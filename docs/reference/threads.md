@@ -2870,7 +2870,8 @@ List.
 - **The way back**: the foot names what he did last. Back shows it with his pick marked, to change; Undo takes
   back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload. A part
   of the thread on show has its own line there, each with its Undo, also after the last part of it; for a pick that went
-  while the card stays it is Back: what he chose comes in sight, and the numbers change it while it is there. That changed pick reads no more than the first did (`keepUnread`): the answer the card
+  while the card stays it is Back: what he chose comes in sight, and the numbers change it while it is there. Back to such a card from
+  another one does the same. Undo stands only on what can still be taken back; all else says Back and names what he chose last. That changed pick reads no more than the first did (`keepUnread`): the answer the card
   stays for is unread still. After an Undo the keys are the card's, his words are in their field, and no failure is said.
   A press on the card's head hands the keys back; a thread is renamed in the List.
 - **Keys** (`one-card-keys.ts` `cardKeysOf`, the one reader for what a key does and for the cap drawn on what it

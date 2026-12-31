@@ -41,11 +41,14 @@ export function OneCardDid({ did, changed, at, onBack }: { /** Those whose threa
   return <div className="one-card-did" data-testid="one-card-did" style={{ '--rows': most.current } as CSSProperties}>{rows.map((d) => <DidOne key={d.key} d={d} last={d === did.at(-1)} here={!!d.part && d.id === at} changed={changed.has(d.key)} onBack={onBack} />)}</div>;
 }
 
+/** The filed press of his Acknowledge `d`, which its Undo takes back. None for what he chose or wrote: that went, and another press the server took on the same card is not it. */
+export const ackFiled = (m: AckStays, d: Did): boolean => !d.sent && !saysNow(m, d).startsWith(CHOSE_WORD) && !!undoOf(m, d.thread, d.ack, true);
+
 /** One of them: its press undone where it can be, else the card with what he chose, to change. */
 function DidOne({ d, last, here, changed, onBack }: { d: Did; /** What the key Z takes back. */ last: boolean; changed: boolean; /** A part of the one on show: only its Undo, or what he chose, further down. */ here: boolean; onBack: (d: Did) => void }) {
   const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
   useEffect(() => onKeptChange(again), []);
-  const word = useAckStaysOf((m) => saysNow(m, d)), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = [useDecisionWaits(d.thread, d.ack), useAckWaits(d.grace ?? '')].some(Boolean), voice = useVoiceSent(d.thread);
+  const word = useAckStaysOf((m) => saysNow(m, d)), undo = useAckStaysOf((m) => ackFiled(m, d) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = [useDecisionWaits(d.thread, d.ack), useAckWaits(d.grace ?? '')].some(Boolean), voice = useVoiceSent(d.thread);
   const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? [word.startsWith(CHOSE_WORD) ? word : '', 'Voice not sent'].filter(Boolean).join(', ') : d.failed ? 'Not sent' : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>

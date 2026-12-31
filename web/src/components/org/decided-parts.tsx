@@ -1,5 +1,6 @@
 /** A decision he made, as every card draws it: the question, and what it offered with his pick marked. */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { wasTakenBack } from '@/api/kept-writes';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import type { Chose } from '../../../../src/core/org/thread-repick';
 import { AskOptions } from './ask-options';
@@ -47,7 +48,7 @@ export function DecidedOptions({ chose: { options, pick, change } }: { chose: Ch
     const ok = await send(change, label, next ?? pick).catch(() => false);
     if (mine !== presses.current) return;
     out.current = null;
-    if (!ok) { at.current = null; setFailed(label); }
+    if (!ok) { at.current = null; if (!change.goesOut || !wasTakenBack(change.goesOut)) setFailed(label); }
     if (!ok || filed.current === label) setNext(null);
   };
   return (

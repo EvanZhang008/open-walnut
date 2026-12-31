@@ -37,8 +37,8 @@ const PLANTS = 'Plant order', BEDS = 'Winter beds', TOOLS = 'Garden tools', BENC
 const LONG = Array.from({ length: 24 }, (_, i) => `Bed ${i + 1}: every plant in it is alive, and the straw over it stays on until the nights are warm again.`).join('\n\n')
 const TABLE = '| Plant | Ordered | Packed |\n|---|---|---|\n| Lavender | 6 | 6 |\n| Salvia | 5 | 4 |\n| Fennel | 3 | 2 |'
 interface Lead { project: string; id: string; made: string[] }
-const leads = new Map<Width, Lead>(), more = new Map<Width, Lead>(), third = new Map<Width, Lead>()
-const APART = 'The shed', HEDGE = 'The long hedge', POLES = 'Bean poles', ROWS = 'Bean rows', MAIL = 'The note to the street'
+const leads = new Map<Width, Lead>(), more = new Map<Width, Lead>(), third = new Map<Width, Lead>(), fourth = new Map<Width, Lead>()
+const APART = 'The shed', HEDGE = 'The long hedge', POLES = 'Bean poles', ROWS = 'Bean rows', MAIL = 'The note to the street', STAKES = 'Vine stakes', PAILS = 'The pails'
 let release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
 
@@ -95,9 +95,22 @@ test.beforeAll(async ({ request }) => {
     ] }))
     await startNode(request, three)
     await nodeOpens(request, three, { title: HEDGE, text: 'The hedge is two metres high.', state: 'needs', options: [{ id: 'a', label: 'Cut it to one' }, { id: 'b', label: 'Let it grow' }], user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes' })
+    // A fourth: an older question under an answer he has read, the newer one far below it.
+    const far = `One card fourth ${w} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Garden', project: far, source: 'local' })).task.id)
+    const four = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: far })).task.id
+    fourth.set(w, { project: far, id: four, made: [four] })
+    const read = { acted: { how: 'ack', at: ago(10) } }
+    fs.writeFileSync(`${walnutHome}/org/threads/${four}.json`, storedThreads({ version: 1, taskId: four, threads: [
+      { ...thread(6, STAKES, [asked(6, 60, 'how are the stakes', 'How are the stakes?', [{ ...said(6, 'A1', 40, 'They stand.'), ...read }, question(1, 30, 'Oak or ash for the last stake?', ['Oak', 'Ash'], { undecided: true, keptOpen: ago(20) })]), asked(4, 25, 'and the wire', 'And the wire?', [{ ...said(4, 'A1', 22, `The wire is long enough.\n\n${LONG}`), ...read }, question(4, 20, 'May the wire rust?', ['It may', 'It may not'])])], 20),
+        state: 'needs', ask: 'May the wire rust?', askId: `ak-0fc0000${k}94`, needsAt: ago(20), reply: 'About it: May the wire rust?', replyAt: ago(20), options: ['It may', 'It may not'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
+      { ...thread(5, PAILS, [asked(9, 50, 'how are the pails doing', 'How are the pails doing?', [said(9, 'A1', 40, 'Nine pails are whole.'), question(2, 30, 'Zinc or wood for the last pail?', ['Zinc', 'Wood'], { undecided: true, keptOpen: ago(20) }), question(3, 20, 'Which pail for the well?', ['The small one', 'The deep one'])])], 20),
+        state: 'needs', ask: 'Which pail for the well?', askId: `ak-0fc0000${k}93`, needsAt: ago(20), reply: 'About it: Which pail for the well?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
+    ] }))
+    await startNode(request, four)
   }
 })
-test.afterAll(async ({ request }) => { await release?.(request); for (const l of [...leads.values(), ...more.values(), ...third.values()]) for (const id of [...l.made].reverse()) await removeTask(request, id) })
+test.afterAll(async ({ request }) => { await release?.(request); for (const l of [...leads.values(), ...more.values(), ...third.values(), ...fourth.values()]) for (const id of [...l.made].reverse()) await removeTask(request, id) })
 
 const thing = (page: Page) => at(page, 'one-card-list')
 const pos = (page: Page) => at(page, 'one-card-pos')
@@ -863,5 +876,101 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await left.focus()
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.id === gone)?.messages.map((m) => m.text).join('\n') ?? '').toContain('Leave it empty')
+  })
+  test('he comes back to a card for what he chose there and a number changes it, an older question never hides under the names, and an Undo is no failure', async ({ page, request }) => {
+    const l = fourth.get(w)!, foot = at(page, 'one-card-did'), kind = { user_kind: 'outward', user_kind_why: 'The test plays a mail to the neighbours' }
+    const labels = (...all: string[]) => all.map((label, n) => ({ id: `w${n}`, label, detail: `The nursery has ${label.toLowerCase()} on Friday`, ...(n === 0 ? { recommended: true } : {}) }))
+    type Row = { id: string; opener?: { text: string; replies?: Array<{ acted?: unknown }> }; messages: Array<{ text: string; replies?: Array<{ acted?: unknown }> }> }
+    const row = async (id: string) => ((await (await request.get(`/api/v1/tasks/${l.id}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!
+    const words = async (id: string) => (await row(id)).messages.map((m) => m.text).join('\n')
+    const unread = async (id: string) => { const t = await row(id); return t.messages.concat((t.opener as never) ?? []).flatMap((m) => m.replies ?? []).filter((x) => !x.acted).length }
+    const made = async (title: string, ...of: string[]) => {
+      const id = await nodeOpens(request, l.id, { title, text: `${title} is long.\n\n${LONG}`, state: 'answered' })
+      await nodeSays(request, l.id, id, { state: 'needs', reply: `What goes along ${title}?`, options: labels(...of), ...kind })
+      return id
+    }
+    const north = await made('The north path', 'Thyme', 'Mint'), south = await made('The south path', 'Sage', 'Chives')
+    const ends = await nodeOpens(request, l.id, { title: 'The east path', text: 'The east path ends at the wall.', state: 'needs', options: labels('Open the wall', 'Leave the wall'), ...kind })
+    const name = (title: string) => thing(page).getByText(title, { exact: true })
+    const go = (title: string) => expect(async () => { if (!(await name(title).count())) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 4) } expect(await name(title).count()).toBeGreaterThan(0) }, `the card of ${title}`).toPass({ timeout: 60_000 })
+    await open(page, w, tid(w, 6), l)
+    await at(page, 'org-threads-card-thread').click()
+
+    // The newer of two answered: the older one, far above and with nothing unread over it, comes in sight.
+    await go(STAKES)
+    await thing(page).getByRole('button', { name: 'It may not' }).scrollIntoViewIfNeeded()
+    await thing(page).getByRole('button', { name: 'It may not' }).click()
+    await expect(foot).toContainText('Chose It may not')
+    const clear = async (el: Locator) => { const a = (await el.boundingBox())!, head = (await thing(page).locator('.org-request-title:visible').first().boundingBox())!, b = (await at(page, 'one-card-body').boundingBox())!; return a.y >= head.y + head.height - 1 && a.y + a.height <= b.y + b.height + 1 }
+    await expect.poll(() => clear(thing(page).getByRole('button', { name: 'Oak' }))).toBe(true)
+    await still(page, 'w-older', w)
+    await page.keyboard.press('2')
+    await expect(foot).toContainText('Chose Ash')
+
+    // Two questions of one Request, both answered and gone: back on it at once both picks stand marked, and another one is named for what he chose.
+    await go(PAILS)
+    // A press in the moment a card comes was meant for the one before, and is none of this one's.
+    await framesDrawn(page, 60)
+    await options(page).filter({ hasText: 'The small one' }).click()
+    await expect(foot).toContainText('Chose The small one')
+    await options(page).filter({ hasText: 'Zinc' }).click()
+    await expect(name(PAILS)).toHaveCount(0)
+    await expect(foot).toContainText(`${PAILS} \u00b7 Chose Zinc`)
+    await expect(foot.getByRole('button', { name: 'Undo' }), 'it went: there is only the way back to it').toHaveCount(0)
+    await expect.poll(() => words(tid(w, 5))).toContain('Zinc')
+    await page.keyboard.press('z')
+    await expect(name(PAILS)).toBeVisible()
+    await expect(thing(page).locator('[data-chosen]')).toHaveCount(2)
+    await still(page, 'w-both', w)
+    await options(page).or(thing(page).locator('.org-answer-options button')).filter({ hasText: 'The deep one' }).first().click()
+    await expect(name(PAILS)).toHaveCount(0)
+    await expect(foot).toContainText(`${PAILS} \u00b7 Chose The deep one`)
+    await expect.poll(() => words(tid(w, 5))).toContain('The deep one')
+
+    // An Undo, and the answer over the question acknowledged after it: no word of a failure.
+    await go('The south path')
+    await page.keyboard.press('1')
+    await expect(foot.getByTestId('one-card-goes')).toBeVisible()
+    await page.keyboard.press('z')
+    await expect(foot.getByTestId('one-card-goes')).toHaveCount(0)
+    await expect(async () => { if (await unread(south)) await page.keyboard.press('Enter'); await framesDrawn(page, 30); expect(await unread(south)).toBeLessThan(2) }).toPass({ timeout: 60_000 })
+    await framesDrawn(page, 30)
+    await expect(thing(page).getByText(/Not sent/)).toHaveCount(0)
+    await still(page, 'w-undone', w)
+
+    // He picked, the card stayed for its answer, he stepped on: back on it he sees his pick, and a number changes it.
+    await go('The north path')
+    await page.keyboard.press('1')
+    await expect(foot).toContainText('Chose Thyme')
+    await expect(foot.getByRole('button', { name: 'Back' }).last()).toBeVisible({ timeout: 30_000 })
+    await expect(foot.getByTestId('one-card-goes')).toHaveCount(0, { timeout: 30_000 })
+    await page.keyboard.press('ArrowRight')
+    await expect(name('The north path')).toHaveCount(0)
+    await page.keyboard.press('z')
+    await expect(name('The north path')).toBeVisible()
+    await expect.poll(() => clear(thing(page).locator('[data-chosen]').first())).toBe(true)
+    await expect(thing(page).locator('[data-picks]')).toHaveCount(1)
+    await expect(foot).toContainText('The north path \u00b7 Chose Thyme')
+    await still(page, 'w-back', w)
+    await page.keyboard.press('2')
+    await expect(foot).toContainText('The north path \u00b7 Chose Mint')
+    await expect.poll(() => words(north), { timeout: 30_000 }).toContain('Mint')
+    await expect(thing(page).getByText(/Not sent/)).toHaveCount(0)
+
+    // One Request: a pick with words of his beside it went; another pick there is a choice of its own, said, undone by its own Undo, and sent.
+    await at(page, 'org-threads-card-request').click()
+    await go('The east path')
+    await thing(page).getByRole('textbox', { name: 'Reply to this decision' }).first().fill('But only at noon')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('1')
+    await expect(foot).toContainText('The east path \u00b7 Chose Open the wall')
+    await expect.poll(() => words(ends), { timeout: 30_000 }).toContain('Open the wall')
+    const back = () => expect(async () => { if (!(await name('The east path').count())) await foot.locator('.one-card-did-one').filter({ hasText: 'The east path' }).getByRole('button').last().click({ timeout: 1_000 }); await expect(name('The east path')).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 })
+    await back()
+    await page.keyboard.press('2')
+    await expect(foot).toContainText('The east path \u00b7 Chose Leave the wall')
+    await expect(foot.getByTestId('one-card-goes')).toBeVisible()
+    await still(page, 'w-waits', w)
+    await expect.poll(() => words(ends), { timeout: 30_000 }).toContain('Leave the wall')
   })
 })

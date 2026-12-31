@@ -36,7 +36,7 @@ const WRITES: Record<string, string> = {
   'OneCardView.tsx: body.scrollBy(0, !of && !fits && by < 8 ? Math.max(80, view.height - 160) : by);': 'the Card view\'s middle, a box of its own with one thing in it: his press on Choices below, or on a number of an option out of sight, brings the options in sight',
   'OneCardView.tsx: if (body && !of && below === \'More\') body.scrollBy(0, Math.max(80, room.current - 48));': 'the same box: his press on More below brings the next page of a long answer, as Space does',
   'OneCardView.tsx: el.scrollTop = 0;': 'the Card view\'s middle, a box of its own with one thing in it: each comes at its start as his press brings it, and no list of cards is in it',
-  'OneCardView.tsx: if (under !== undefined || at.top > view.bottom - 80 || at.bottom < view.top + 40) body.scrollBy({ top: at.top - view.top - (under ?? 64), behavior: matchMedia(\'(prefers-reduced-motion: reduce)\').matches ? \'auto\' : \'smooth\' });':
+  'OneCardView.tsx: if (always || at.top > view.bottom - 80 || at.bottom < top + 40) body.scrollBy({ top: at.top - top - 12, behavior: atOnce || matchMedia(\'(prefers-reduced-motion: reduce)\').matches ? \'auto\' : \'smooth\' });':
     'the same box: after his press on a part of a whole card, the next part that waits for him is brought in sight, and his press on Unread above brings the beginning of that answer',
   'OneCardView.tsx: if (more > 8) { brings(); body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); return; }': 'the same box: his Enter on an answer whose end is below brings that in sight, as Space does',
   'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(b); b.scrollTop = to; }':

@@ -336,10 +336,10 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
     return ok || { why };
   };
   return {
-    answer: async (label, words, images) => { const r = await give('choice', optionWithWords(label, words), images, undefined, label); if (r !== true) setFailed(r.why ?? true); return r === true; },
+    answer: async (label, words, images) => { const r = await give('choice', optionWithWords(label, words), images, undefined, label); if (r !== true && !wasTakenBack(t.id)) setFailed(r.why ?? true); return r === true; },
     reply: async (text, images, draft) => { const r = await give('reply', text, images, draft); if (r !== true && r.why) throw new FollowUpRefused(r.why); return r === true; },
     // The card greys with its Undo; where nothing greys it leaves, and the Undo is a toast's (ack-undo-toast.ts).
-    ack: () => { void give('choice', DECISION_ACK_TEXT, undefined, undefined, undefined, true).then((r) => { if (r !== true && r.why !== UNDONE) setFailed(r.why ?? true); }); },
+    ack: () => { void give('choice', DECISION_ACK_TEXT, undefined, undefined, undefined, true).then((r) => { if (r !== true && r.why !== UNDONE && !wasTakenBack(t.id)) setFailed(r.why ?? true); }); },
     failed: !wasTakenBack(t.id) && (failed || leave.failure?.how === 'choice'), sent: sentFor === t.updatedAt && !held, leave, seenNow,
   };
 }

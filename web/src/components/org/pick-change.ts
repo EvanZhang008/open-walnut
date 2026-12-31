@@ -7,6 +7,7 @@
  * the decision's box (thread-card-boxes.tsx) and a question kept open beside it (KeptAnswer.tsx).
  */
 import { useRef, useState } from 'react';
+import { wasTakenBack } from '@/api/kept-writes';
 import type { OrgThread } from '@/api/org-threads';
 import { asAsked } from './kept-question';
 import { repickHeld, repicksHeld, type RepickThread } from '../../../../src/core/org/thread-repick';
@@ -35,7 +36,7 @@ export function usePickChange(options: ReadonlyArray<{ id: string; label: string
     const mine = (last.current += 1);
     setFailed(null);
     const ok = await change(label).catch(() => false);
-    if (mine === last.current) setFailed(ok ? null : label);
+    if (mine === last.current) setFailed(ok || (goesOut && wasTakenBack(goesOut)) ? null : label);
   };
   return { onChange: (id) => void press(options.find((o) => o.id === id)!.label), failed: options.find((o) => o.label === failed)?.id ?? null, ...(goesOut ? { changeOut: goesOut } : {}) };
 }

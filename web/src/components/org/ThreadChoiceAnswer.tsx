@@ -50,7 +50,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
           const gone = leave?.answer(said, drewTo);
           setSent(true);
           setFailure(undefined);
-          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f.undone ? undefined : f); } };
+          return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f.undone || wasTakenBack(t.id) ? undefined : f); } };
         }}
       />
       </DecidedPick.Provider></AnswerHoldHeight.Provider></AnswerCard.Provider>
