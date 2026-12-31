@@ -1078,8 +1078,10 @@ function staysBeside(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: Th
 }
 /** The id of the question `t` asks as its own: an older record may name it only on the message that asks it, the one that waits there. */
 const ownIdOn = (t?: OrgThread | null): string | undefined => t?.askId ?? oneWaiting(t ?? undefined);
+/** An older record of the question `ev` puts: its message has no id, says the very text, and has no other question of its own. Left beside it, one question would be asked twice. */
+const olderRecord = (r: ThreadReply, ev: ReplyEvent): boolean => !r.askId && !!ev.askId && !(r.ask?.trim() && ev.ask?.trim()) && same(r.text, ev.text);
 /** `ev` asks the question of `r` word for word; a record that keeps the question nowhere but in its text holds it there, whole. */
-const asksIt = (r: ThreadReply, ev: ReplyEvent): boolean => r.kind === 'ask' && (sameQuestionText(r, ev) || (!r.ask?.trim() && !!ev.ask?.trim() && standsIn(ev.ask, r.text)));
+const asksIt = (r: ThreadReply, ev: ReplyEvent): boolean => r.kind === 'ask' && (sameQuestionText(r, ev) || (!r.ask?.trim() && !!ev.ask?.trim() && standsIn(ev.ask, r.text)) || olderRecord(r, ev));
 /**
  * The decision asked now takes over each other asking of its own the user has not answered: the same decision under an older request (a question about it came between), and
  * one with another id, on any request, also when the new one has none (another task's line). Each stays, history, read (askStands ends it by its id too, but
@@ -1099,7 +1101,7 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, other: (r: 
     const head = e.head(k);
     const replies = head?.replies() ?? [];
     const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !other(r) && !apart(r)
-      && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : r.askId ? k !== key || !same(r.text, ev.text) : k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text));
+      && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : r.askId ? k !== key || !same(r.text, ev.text) : (k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text)) || olderRecord(r, ev));
     words ||= replies.some((r) => over(r) && takesWords(r, ev));
     if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at, ev) : r)) });
   }

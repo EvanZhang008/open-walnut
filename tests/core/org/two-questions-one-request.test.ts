@@ -21,6 +21,7 @@ import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { messageStatus, status5Of, statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { afterNextWrite } from '../../../src/core/org/thread-step-check.js'
 import { questionsOn } from '../../../src/core/org/undecided.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -97,6 +98,39 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await op(id, 40, { state: 'answered', reply: 'The path is swept.' })
       expect(await waits(id)).toEqual([S, D])
     })
+  })
+
+  // An older record may lack the question's id, or its line, on the message, on the card or on both. The next write, on whatever card, files what is
+  // missing: it is one question before and after, whatever the record leaves out.
+  it.each<[string, (id: string) => Promise<unknown>]>([
+    ['a write on another card', () => store.openNodeThread(NODE, { title: 'Pond', text: 'The pond came up.', state: 'working', from: 'node', separate_reason: 'It is another matter.' } as never, by())],
+    ['a new title', (id) => op(id, 50, { title: 'Fence posts' })],
+    ['an answer', (id) => op(id, 50, { state: 'answered', reply: 'The gate is painted.' })],
+    ['a message of his', (id) => store.fileThreadMessage(NODE, { text: 'Is the paint dry?', via: 'chat', at: ago(50), threadId: id } as never)],
+  ])('one question in an old record, whatever it leaves out, then %s: still one', async (_n, write) => {
+    const PICK = 'Oak or pine?', TEXT = `Two posts are rotten.\n\n**Your pick: ${PICK}**`, ID = 'th-0000000000d1', PICKS = ['Oak', 'Pine'], yes = [true, false]
+    const shapes = yes.flatMap((cardId) => yes.flatMap((cardAsk) => yes.flatMap((replyId) => yes.flatMap((replyAsk) => yes.map((later) => ({ cardId, cardAsk, replyId, replyAsk, later }))))))
+    const wrong: Raw[] = []
+    for (const s of shapes) {
+      const base = { createdAt: ago(100), updatedAt: ago(70) }
+      await fresh()
+      const card = {
+        ...base, by: by(), id: ID, title: 'Fence', titled: true, state: 'needs', tno: 1, nextN: 9, needsAt: ago(70), reply: TEXT, replyAt: ago(70), reply_by: by(), options: PICKS.map((label, i) => ({ id: `o${i}`, label })),
+        ...(s.cardId ? { askId: 'ask-aaa111' } : {}), ...(s.cardAsk ? { ask: PICK } : {}),
+        messages: [{ id: 'tm-000000000001', at: ago(90), text: 'And the gate?', via: 'chat', req: 1, round: 'A', n: 1, ownAnswer: true, replies: [
+          { name: 'A1', id: 'rp-000000000001', n: 2, at: ago(85), filedAt: ago(85), kind: 'answer', text: 'The gate is fine.', from: 'answer', placed: true, by: by() },
+          { name: 'A2', id: 'rp-000000000002', n: 3, at: ago(70), filedAt: ago(70), kind: 'ask', from: 'ask', text: TEXT, options: PICKS, placed: true, by: by(), ...(s.replyId ? { askId: 'ask-aaa111' } : {}), ...(s.replyAsk ? { ask: PICK } : {}) }] },
+        ...(s.later ? [{ id: 'tm-000000000002', at: ago(60), text: 'How long does oak last?', via: 'chat', req: 2, round: 'B', n: 4, ownAnswer: true }] : [])],
+      }
+      const node = NODE
+      await fresh([JSON.parse(JSON.stringify(card).replaceAll(node, `node-two-questions-${n + 1}`))])
+      const count = async () => { const t = await read(ID); return questionsOn(t as never).length === (await waits(ID)).length ? (await waits(ID)).length : -1 }
+      const seen = [await count()]
+      seen.push(questionsOn(afterNextWrite(await read(ID) as never, Date.now()) as never).length)
+      clock(50); await write(ID); seen.push(await count())
+      if (seen.join() !== '1,1,1') wrong.push({ ...s, seen: seen.join() })
+    }
+    expect(wrong).toEqual([])
   })
 
   // A write repeated: a question that waits, put again in its very words with the same choices and no id, is that one, shown again.

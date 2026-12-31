@@ -37,7 +37,7 @@ describe('the card line reads under="th-..."', () => {
     const line = 'Done.\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2"/>'
     const off = readCardTags(line)
     expect([off.cards, off.errors]).toEqual([[{ thread: 'th-aaaaaaaaaaa1', state: 'answered' }], []])
-    expect(off.left?.map((x) => x.error)).toEqual(['th-aaaaaaaaaaa1: "under" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed)'])
+    expect(off.left?.map((x) => x.error)).toEqual(['th-aaaaaaaaaaa1: "under" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, supersedes, words, apart, react, owed)'])
     const told = (opts = {}) => readCardTags('x\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" bogus="1"/>', opts).left?.[0]?.error
     expect(told()).not.toMatch(/under/)
     expect(told({ under: true })).toMatch(/apart, under, react, owed\)/)

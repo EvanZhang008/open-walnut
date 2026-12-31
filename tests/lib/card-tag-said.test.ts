@@ -174,7 +174,7 @@ describe('with the switch off (C11)', () => {
   })
 
   it('the list of attributes it names is the one of before the switch', () => {
-    expect(leftOf(readCardTags(line('state="answered" mulch="deep"')))).toEqual([`${BED}: "mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed)`])
+    expect(leftOf(readCardTags(line('state="answered" mulch="deep"')))).toEqual([`${BED}: "mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, supersedes, words, apart, react, owed)`])
   })
 })
 
