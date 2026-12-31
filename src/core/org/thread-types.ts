@@ -492,6 +492,8 @@ export interface ThreadReportAsk {
   ask?: string;
   /** Its choices when it was placed: his press on one of them is told from a question of his (thread-return.ts picksChoice). Added 2026-12-23. */
   options?: string[];
+  /** More than one of them may be picked: sent joined with ", ". Added 2026-12-31. */
+  several?: true;
   /** What the report says under it ('': nothing), whole. Its first ones stay while he may choose from the same (report-said.ts worded); for other choices the words for those take their place. Added 2026-12-26. */
   explained?: string;
   /** When the report said them, once they are other words than it was placed with: the time the card shows (choice-reads.ts saidUnderAt). Added 2026-12-26. */

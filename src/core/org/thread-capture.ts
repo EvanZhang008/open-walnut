@@ -26,7 +26,8 @@ import { endedByLine, type EndedAsk, type ReportAsk } from '../sessions/report-a
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
-import { cardAnswerFit, cardAnswerThread, pickedLabel } from './card-answer-thread.js';
+import { cardAnswerFit, cardAnswerThread } from './card-answer-thread.js';
+import { buttonsIn } from '../pressed-button.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { asksDecision, endsUndecided } from './undecided.js';
 import { endedWait } from './asked-answer.js';
@@ -197,8 +198,9 @@ function endsAskThread(t: OrgThread, text: string, inBox: boolean, press?: Press
   // His page says which question he answers and with what: another than this one, or an option of it, ends nothing here.
   const named = pressedQuestion(t, text, press);
   if (named && (!named.waits || named.pick !== undefined)) return false;
-  const said = cardAnswerFit([t], text)?.card.words ?? text;
-  return !pickedLabel(said, options) && !picksChoice(t, said);
+  const frame = cardAnswerFit([t], text)?.card.words, said = frame ?? text;
+  // The very test his press is told by (thread-pressed.ts): words it calls no press ended the question.
+  return !buttonsIn(said, options, { card: frame !== undefined, several: !!t.reportAsk?.several }) && !picksChoice(t, said);
 }
 
 /**

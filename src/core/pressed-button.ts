@@ -79,8 +79,8 @@ export function openingLabel(text: string, labels: readonly string[], ends: read
  * The buttons his message is, or opens with; null when it names none that way. A press sends the label alone,
  * or the label with his words on the lines under it; `card`: words of a card answer (user-status.ts
  * askAnswerText), which joins the two with ". ". `several`: more than one could be ticked, sent joined with
- * ", "; anywhere else a label with a comma after it is a sentence he typed, no press. Labels are compared
- * letter for letter: "no" typed for "No" is no button.
+ * ", " and nothing else between them: a label with a comma and other words after it is a sentence he typed, no
+ * press. Labels are compared letter for letter: "no" typed for "No" is no button.
  */
 export function buttonsIn(text: string, labels: readonly string[], how: { card?: boolean; several?: boolean } = {}): ButtonsSaid | null {
   if (isDecisionAck(text)) return null;
@@ -89,7 +89,8 @@ export function buttonsIn(text: string, labels: readonly string[], how: { card?:
   let rest = text.trim().replace(/[^\S\n]+\n/g, '\n');
   for (let next: string | null = rest; next !== null;) {
     const label = openingLabel(next, labels, ends);
-    if (label === null) break;
+    // Words of his after the comma, not the next label: the whole is his sentence.
+    if (label === null) return null;
     picked.push(label);
     rest = next.slice(label.trim().length);
     next = how.several && rest.startsWith(', ') ? rest.slice(2) : null;

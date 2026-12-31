@@ -97,6 +97,7 @@ describe('buttonsIn: which button a message is, or opens with', () => {
     ['a piece of a label', 'I do it', { card: true }, null],
     ['two labels, where several can be picked', `Leave it, ${I_DO}`, { card: true, several: true }, { picked: ['Leave it', I_DO] }],
     ['two labels and his words, where several can be picked', `Leave it, ${I_DO}. At noon`, { card: true, several: true }, { picked: ['Leave it', I_DO], more: true }],
+    ['a typed sentence that opens with a label, where several can be picked', 'Leave it, I do it on Monday', { card: true, several: true }, null],
     ['two labels where one can be picked', `Leave it, ${I_DO}`, { card: true }, null],
     ['nothing', '  ', {}, null],
   ])('%s', (_n, text, how, want) => {

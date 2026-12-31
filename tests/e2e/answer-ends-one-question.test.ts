@@ -294,6 +294,24 @@ describe('a task with a question on a card and another in its report', () => {
     await waits(w, first, A, 'thread')
   })
 
+  // A choice with a comma and words of his after it is a sentence, no press: nothing says he pressed it, so the session must be told that his words ended the question.
+  it.each<[string, boolean]>([['on its card', true], ['in the task\'s own box, which names no card', false]])('he answers the report\'s question %s with a choice and a condition: it ends by his words, and the session is told', async (how, onCard) => {
+    const w = await node('Rail'), B: Decision = { ask: `Which wood for the rail, ${how}?`, picks: ['Oak', 'Pine'] }
+    const card = await reportAsks(w, B)
+    await setAWhileAgo(w)
+    const words = `Answer to "${B.ask}": Oak, but only the front`
+    const { reportAsk } = await cardOf(w, card)
+    await send(w, words, { ...(onCard ? { threadId: card } : {}), ...pressWire({ ask: reportAsk!.id }) })
+    const read = (await getQueue(w.sid)).at(-1)!.message
+    expect(read).toContain('Oak, but only the front')
+    expect(read).not.toMatch(/pressed|opens with the button/)
+    expect(read).toMatch(/ended the (?:question you had waiting on him|decision that waited there)/)
+    expect(read).toContain(reportAsk!.id)
+    await turnWithNoReport(w)
+    await vi.waitFor(async () => expect((await seen(w, card)).state).not.toBe('needs'), SOON)
+    expect((await statusOf(w))?.state).not.toBe('needs')
+  })
+
   it('he presses a choice on the card, and the task\'s next words ask nothing: the report\'s question stays on its card', async () => {
     const A: Decision = { ask: 'Which gravel for the path?', picks: ['Grey', 'White'] }
     const B: Decision = { ask: 'Who prunes the old pear?', picks: ['The gardener', 'I do'] }

@@ -31,8 +31,7 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
     { on: 'question', options: (t.reportAsk?.options ?? []).map((label) => ({ label })) },
   ];
   for (const p of shown) {
-    // The thread keeps no kind of its task's question: several ticked at once are read there too.
-    const said = buttonsIn(frame ?? text, labelsOf(p.options), { card: frame !== undefined, several: p.on === 'question' });
+    const said = buttonsIn(frame ?? text, labelsOf(p.options), { card: frame !== undefined, several: p.on === 'question' && !!t.reportAsk?.several });
     if (said) return { ...p, ...said };
   }
   return undefined;

@@ -21,7 +21,6 @@
  * through letter-follow-up.ts; only for a task that keeps Threads). Pure but for cardAnswerLetter's reads.
  */
 import { askFormFrom, cardAnswerReadings, type CardAnswer } from '../user-status.js';
-import { openingLabel } from '../pressed-button.js';
 import { exactWords } from '../same-ask.js';
 import { decisionsAsked } from './ask-alike.js';
 import { threadAskText } from './thread-task-ask.js';
@@ -30,8 +29,6 @@ import type { OrgThread } from './threads-model.js';
 import { asksDecision } from './undecided.js';
 
 type AskingThread = Pick<OrgThread, 'id' | 'state' | 'closed' | 'movedTo' | 'ask' | 'reply' | 'title' | 'options' | 'letter' | 'reportAsk' | 'opener' | 'updatedAt'> & Partial<Pick<OrgThread, 'messages'>>;
-
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** The card as it asks each decision that waits on it (ask-alike.ts), one it keeps under newer words too; as it stands when none does: he may resend an answer. */
 const asking = (t: AskingThread): AskingThread[] => { const of = decisionsAsked({ ...t, messages: t.messages ?? [] } as OrgThread); return of.length ? of : [t]; };
@@ -44,11 +41,6 @@ const asking = (t: AskingThread): AskingThread[] => { const of = decisionsAsked(
 function asked(t: AskingThread): ReadonlySet<string> {
   const asks = [...asking(t).map(threadAskText), t.reportAsk?.ask, t.opener?.text, t.letter ? t.title : undefined].filter((a): a is string => !!a?.trim());
   return new Set(asks.flatMap((a) => [exactWords(a), exactWords(askFormFrom(a).summary)]).filter(Boolean));
-}
-
-/** The label his words pick: the words alone, or the label first and his own words after it (askAnswerText joins them with ". " or ", "). */
-export function pickedLabel(words: string, labels: readonly string[]): string | null {
-  return openingLabel(words, labels, ['. ', ', '], flat);
 }
 
 /**

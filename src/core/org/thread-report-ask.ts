@@ -80,7 +80,7 @@ const ASK_MORE_MAX = 1200;
  * card is compared with (taskAskWords): the shown `ask` may be a summary cut short, and a standing ask
  * shows no choices.
  */
-export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords & { /** He answers it with Yes or No: a report has no choices for that. */ yesNo?: true }; /** What its report says under the question, whole ('': nothing): its card says that in place of what it said before (report-said.ts sayOnPlace). */ explained?: string }
+export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords & { /** He answers it with Yes or No: a report has no choices for that. */ yesNo?: true }; /** More than one of its options may be picked. */ several?: true; /** What its report says under the question, whole ('': nothing): its card says that in place of what it said before (report-said.ts sayOnPlace). */ explained?: string }
 
 type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id' | 'ask_answered' | 'asks_answered'>>;
 
@@ -115,7 +115,7 @@ export function taskAskNow(t: Pick<Task, 'phase' | 'status' | 'user_status'> | n
 function askOfItem(item: ActionItem): TaskAsk {
   // Its choices are the thread's (ask-options.ts: one shape wherever a choice is shown).
   const options = item.options ?? item.form?.options;
-  return { id: item.id, ask: item.summary, ...(item.detail?.trim() ? { more: item.detail.trim().slice(0, ASK_MORE_MAX) } : {}), ...(options?.length ? { options } : {}) };
+  return { id: item.id, ask: item.summary, ...(item.detail?.trim() ? { more: item.detail.trim().slice(0, ASK_MORE_MAX) } : {}), ...(options?.length ? { options } : {}), ...(item.form?.kind === 'multi' ? { several: true as const } : {}) };
 }
 
 /** The decision a stored report asks him: its id and words; null for none, or one another task holds. Pure. */
@@ -127,7 +127,7 @@ export const reportAskOf = (r: StatusReport | null | undefined): TaskAsk | null 
 function askOfReport(r: StatusReport | null | undefined, d: { id: string; ask: string } | null): TaskAsk | null {
   if (!d || !r) return null;
   const since = askBegan(r);
-  return { ...d, ...(since ? { since } : {}), asked: { ...reportWords(r, d.id), ...(r.ask_kind === 'yes_no' ? { yesNo: true as const } : {}) }, explained: saidUnder(r.ask_more) };
+  return { ...d, ...(since ? { since } : {}), asked: { ...reportWords(r, d.id), ...(r.ask_kind === 'yes_no' ? { yesNo: true as const } : {}) }, ...(r.ask_kind === 'multi' ? { several: true as const } : {}), explained: saidUnder(r.ask_more) };
 }
 
 /**
@@ -410,7 +410,7 @@ export function askPlaceWords(ask: TaskAsk): string {
 export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
   const options = ask.asked?.yesNo ? choiceShapes([], 'yes_no').map((o) => o.label) : taskAskWords(ask).options;
-  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options] } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
+  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options], ...(ask.several ? { several: true as const } : {}) } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
 }
 
 /** At most this many questions a place remembers of those before it. */
