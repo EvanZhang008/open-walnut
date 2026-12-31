@@ -12,9 +12,12 @@ vi.mock('../../src/constants.js', () => createMockConstants('private-release-con
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { registry } from '../../src/core/integration-registry.js';
-import { ensureProject, getTask, settleBackgroundPushes } from '../../src/core/task-manager.js';
+import { addTask, ensureProject, getTask, setTaskSyncHold, settleBackgroundPushes, updateNote } from '../../src/core/task-manager.js';
 import { getConfig } from '../../src/core/config-manager.js';
 import { createSessionRecord } from '../../src/core/session-tracker.js';
+import { releaseHoldsOfUnsharedServices } from '../../src/core/private-tasks/provider-rules.js';
+import { tendHolds } from '../../src/core/private-tasks/hold-tending.js';
+import type { SyncHold } from '../../src/core/types.js';
 import { createSpySync, createMockPlugin } from '../core/plugin-test-utils.js';
 import { setPrivacyJudgeForTest } from '../../src/core/private-tasks/privacy-judge.js';
 import { settleSyncGates } from '../../src/core/private-tasks/sync-gate.js';
@@ -23,10 +26,13 @@ import { setLocalProofModeForTest, localProofMode } from '../../src/web/routes/l
 import { userWrote } from '../helpers/user-wrote.js';
 
 const PLUGIN = 'fake-tracker';
+/** A service only the user reads: nothing is checked before it. */
+const OWN_LIST = 'fake-own-list';
 const ASKED = 'Please send the greenhouse plan to the team tracker now';
 let server: Server;
 let root = '';
 let sync: ReturnType<typeof createSpySync>;
+let ownList: ReturnType<typeof createSpySync>;
 let n = 0;
 
 async function api(path: string, body: unknown, sid?: string, method = 'POST') {
@@ -36,6 +42,7 @@ async function api(path: string, body: unknown, sid?: string, method = 'POST') {
   const text = await res.text();
   return { status: res.status, json: (text ? JSON.parse(text) : {}) as Record<string, any> };
 }
+const sentText = () => JSON.stringify([...Object.values(sync), ...Object.values(ownList)].flatMap((fn) => (fn as { mock?: { calls: unknown[] } }).mock?.calls ?? []));
 const settle = async () => { for (let i = 0; i < 2; i++) { await settleSyncGates(); await settleBackgroundPushes(); await settleEditStops(); } };
 const codeOf = (r: { json: Record<string, any> }) => r.json.error?.code ?? r.json.code;
 
@@ -52,7 +59,7 @@ async function task(title: string, local: boolean): Promise<{ id: string; sid: s
 async function expectStillPrivate(id: string, title: string) {
   await settle();
   expect(await getTask(id)).toMatchObject({ source: 'local', sync_hold: { state: 'chosen' } });
-  expect(JSON.stringify(Object.values(sync).flatMap((fn) => (fn as { mock?: { calls: unknown[] } }).mock?.calls ?? []))).not.toContain(title);
+  expect(sentText()).not.toContain(title);
 }
 const release = (id: string, user_words: unknown, sid?: string) => api(`/api/v1/tasks/${id}/sync-to-project`, { user_words }, sid);
 
@@ -64,11 +71,16 @@ beforeAll(async () => {
   sync.createTask.mockImplementation(async () => ({ [PLUGIN]: { id: `r-${++n}` } }));
   registry.register(PLUGIN, createMockPlugin({ id: PLUGIN, sync }));
   await ensureProject('Work', PLUGIN);
+  ownList = createSpySync();
+  ownList.createTask.mockImplementation(async () => ({ [OWN_LIST]: { id: `o-${++n}` } }));
+  registry.register(OWN_LIST, { ...createMockPlugin({ id: OWN_LIST, sync: ownList }), syncAudience: 'self' } as never);
+  await ensureProject('Own list', OWN_LIST);
 });
 afterAll(async () => {
   await settle();
   setPrivacyJudgeForTest(null);
   registry.unregister(PLUGIN);
+  registry.unregister(OWN_LIST);
   await stopServer();
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
 });
@@ -132,16 +144,107 @@ describe('a private task keeps its mark', () => {
     expect((await api(`/api/tasks/${other.id}/merge`, { victim_ids: [own.id] })).status, 'the person merges').toBe(200);
   });
 
-  it('settings: a session cannot turn a provider\'s check off, which gives its kept tasks back', async () => {
+  it('settings: a session cannot loosen what a provider checks, by any field; it may add a rule', async () => {
     const own = await task('Greenhouse five', true);
-    for (const private_tasks of [{ providers: { [PLUGIN]: { check: false } } }, { audience: { [PLUGIN]: 'self' } }]) {
-      const r = await api('/api/config', { private_tasks }, own.sid, 'PUT');
-      expect(r.status).toBe(403);
+    const put = (private_tasks: unknown, sid?: string) => api('/api/config', { private_tasks }, sid, 'PUT');
+    const provider = (rules: unknown) => ({ providers: { [PLUGIN]: rules } });
+    expect((await put(provider({ words: ['marigold', 'tulip'] }), own.sid)).status, 'adding hard rules').toBe(200);
+    for (const loose of [
+      provider({ check: false, words: ['marigold', 'tulip'] }), { audience: { [PLUGIN]: 'self' } }, provider({ ai: false, words: ['marigold', 'tulip'] }),
+      provider({ words: ['marigold'] }), provider({ ai_rule: 'Everything may go out', words: ['marigold', 'tulip'] }),
+    ]) {
+      const r = await put(loose, own.sid);
+      expect(r.status, JSON.stringify(loose)).toBe(403);
       expect(r.json.code).toBe('human_only');
     }
-    expect((await getConfig()).private_tasks?.providers?.[PLUGIN]?.check).toBeUndefined();
-    expect((await api('/api/config', { private_tasks: { providers: { [PLUGIN]: { ai_rule: 'Keep paint colours out' } } } }, own.sid, 'PUT')).status, 'the rest stays open to an agent').toBe(200);
-    expect((await api('/api/config', { private_tasks: { providers: { [PLUGIN]: { check: false } } } }, undefined, 'PUT')).status, 'the person turns it off').toBe(200);
+    expect((await getConfig()).private_tasks?.providers?.[PLUGIN]).toEqual({ words: ['marigold', 'tulip'] });
+    expect((await put(provider({ ai_rule: 'Keep paint colours in' }))).status, 'the person rewords it').toBe(200);
+  });
+
+  /** Every hold that is not the user's own Local pick: an automatic pass could release these. */
+  const MODEL_HOLDS: Array<[string, Partial<SyncHold>]> = [
+    ['judged private', { state: 'private', by: 'model' }], ['a hard rule', { state: 'private', by: 'words' }],
+    ['no answer yet', { state: 'unjudged', no_answer: 1, at: '2026-01-01T00:00:00.000Z' }], ['being checked', { state: 'checking' }],
+  ];
+  it.each(MODEL_HOLDS)('a session moves it into a list nothing checks (%s): it stays local', async (name, hold) => {
+    const own = await task(`Greenhouse moved ${name}`, true);
+    const other = await task(`Mover ${name}`, false);
+    await setTaskSyncHold(own.id, { target: PLUGIN, reason: name, at: new Date().toISOString(), ...hold } as SyncHold);
+    expect((await api(`/api/v1/tasks/${own.id}`, { project: 'Own list' }, other.sid, 'PATCH')).status).toBe(200);
+    await settle();
+    await releaseHoldsOfUnsharedServices();
+    await tendHolds();
+    await settle();
+    const now = await getTask(own.id);
+    expect(now).toMatchObject({ source: 'local', project: 'Own list', sync_hold: { target: OWN_LIST } });
+    expect(sentText()).not.toContain(`Greenhouse moved ${name}`);
+    // The person sends it there as before.
+    expect((await release(own.id, undefined)).status).toBe(200);
+    expect((await getTask(own.id)).source).toBe(OWN_LIST);
+  });
+
+  it('a subtask taken out from under its private parent is judged on its own text, never sent unjudged', async () => {
+    const parent = await task('Greenhouse parent', true);
+    const other = await task('Mover of subtasks', false);
+    const { task: child } = await addTask({ title: 'Greenhouse child', project: 'Work', parent_task_id: parent.id } as never);
+    await settle();
+    expect((await getTask(child.id)).sync_hold).toMatchObject({ from_parent: true });
+    setPrivacyJudgeForTest(async () => ({ private: true, reason: 'own garden' }));
+    try {
+      expect((await api(`/api/tasks/${child.id}`, { parent_task_id: '' }, other.sid, 'PATCH')).status).toBeLessThan(300);
+      await tendHolds();
+      await settle();
+    } finally { setPrivacyJudgeForTest(async () => ({ private: false, reason: 'team work' })); }
+    expect(await getTask(child.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private', by: 'model' } });
+    expect(sentText()).not.toContain('Greenhouse child');
+  });
+
+  it('out from under its private parent where only hard rules run: it stays local for a person', async () => {
+    const parent = await task('Greenhouse rules parent', true);
+    const other = await task('Mover of rules subtasks', false);
+    const { task: child } = await addTask({ title: 'Greenhouse rules child', project: 'Work', parent_task_id: parent.id } as never);
+    await settle();
+    const ai = (on: boolean) => api('/api/config', { private_tasks: { providers: { [PLUGIN]: { ai: on } } } }, undefined, 'PUT');
+    expect((await ai(false)).status, 'the person turns the AI rule off').toBe(200);
+    try {
+      expect((await api(`/api/tasks/${child.id}`, { parent_task_id: '' }, other.sid, 'PATCH')).status).toBeLessThan(300);
+      await tendHolds();
+      await settle();
+      expect(await getTask(child.id)).toMatchObject({ source: 'local', sync_hold: { state: 'unjudged' } });
+      expect(sentText()).not.toContain('Greenhouse rules child');
+    } finally { await ai(true); }
+  });
+
+  it('out from under its private parent in a list nothing checks: it stays local for a person', async () => {
+    const parent = await task('Greenhouse list parent', true);
+    const other = await task('Mover of list subtasks', false);
+    const { task: child } = await addTask({ title: 'Greenhouse list child', project: 'Work', parent_task_id: parent.id } as never);
+    await settle();
+    await api(`/api/v1/tasks/${child.id}`, { project: 'Own list' }, other.sid, 'PATCH');
+    await setTaskSyncHold(child.id, (t) => ({ ...t.sync_hold!, asked: undefined, from_parent: true })); // held there from the start
+    expect((await api(`/api/tasks/${child.id}`, { parent_task_id: '' }, other.sid, 'PATCH')).status).toBeLessThan(300);
+    await tendHolds();
+    await releaseHoldsOfUnsharedServices();
+    await settle();
+    expect(await getTask(child.id)).toMatchObject({ source: 'local', sync_hold: { target: OWN_LIST } });
+    expect(sentText()).not.toContain('Greenhouse list child');
+  });
+
+  it.each([['Work', PLUGIN], ['Own list', OWN_LIST]])('closing the copy it left outside sends none of the text written since (%s)', async (project, plugin) => {
+    const spy = plugin === PLUGIN ? sync : ownList;
+    const title = `Shelf labels in ${project}`;
+    const made = await api('/api/v1/tasks', { title, project, description: 'Oak and larch' });
+    await settle();
+    const id = made.json.task.id as string;
+    expect((await getTask(id)).source).toBe(plugin);
+    expect((await api(`/api/v1/tasks/${id}/make-local`, {})).status).toBe(200);
+    await updateNote(id, 'Greenhouse diary line');
+    expect((await getTask(id)).note).toContain('Greenhouse');
+    expect((await api(`/api/v1/tasks/${id}/outside-copy`, { action: 'archive' }, 'any-session')).status).toBe(200);
+    const [closed, phase] = spy.updatePhase.mock.calls.at(-1)! as unknown as [Record<string, unknown>, string];
+    expect([closed.id, phase]).toEqual([id, 'COMPLETE']);
+    expect(closed, 'what the copy held stays as it was').toMatchObject({ title, description: 'Oak and larch', note: '' });
+    expect(JSON.stringify(closed)).not.toContain('Greenhouse');
   });
 
   it('moves, edits and a raw source keep the mark', async () => {

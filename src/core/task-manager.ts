@@ -6533,9 +6533,10 @@ const MOVED_HOLD_PREFIX = 'Moved here';
 export function holdForProject(hold: SyncHold, target: TaskSource | null): SyncHold | null {
   if (!target) return holdWhenProjectLocal(hold);
   if (hold.target === target) return hold;
-  return hold.reason?.startsWith(MOVED_HOLD_PREFIX)
-    ? { ...hold, target, reason: movedHoldReason(target) }
-    : { ...hold, target };
+  if (hold.reason?.startsWith(MOVED_HOLD_PREFIX)) return { ...hold, target, reason: movedHoldReason(target) };
+  // It was kept from one service and now names another, which may check nothing: from here only a
+  // person sends it (`asked: 'unknown'`), never a check that is off there (provider-rules.ts, the gate).
+  return hold.target === 'local' ? { ...hold, target } : { ...hold, target, asked: hold.asked ?? 'unknown' };
 }
 
 function movedHoldReason(target: TaskSource, from?: TaskSource): string {
@@ -6827,6 +6828,7 @@ export async function updateTask(
   // Track parent change for plugin notification (fired after writeStore)
   let parentChangeAction: (() => void) | undefined;
   if (updates.parent_task_id !== undefined) {
+    const parentWas = task.parent_task_id;
     if (updates.parent_task_id === '') {
       // Remove parent
       const oldParent = store.tasks.find(t => t.id === task.parent_task_id);
@@ -6873,6 +6875,9 @@ export async function updateTask(
         pushToPlugin(capturedTask, 'associateSubtask', capturedParent, capturedTask).catch(() => {});
       };
     }
+    // Its parent's hold no longer speaks for it: it is judged on its own text (hold-tending.ts), and
+    // where nothing judges, only a person sends it.
+    if (task.sync_hold?.from_parent && task.parent_task_id !== parentWas) task.sync_hold = { ...task.sync_hold, asked: task.sync_hold.asked ?? 'unknown' };
   }
 
   // Sprint: direct field or via sprint:* tag convention
@@ -12141,8 +12146,11 @@ export async function makeTaskLocal(
     const oldSource = task.source;
     const family = [task, ...store.tasks.filter((t) => t.parent_task_id === task.id && t.source === oldSource)];
     const migrated: MigratedTask[] = [];
+    const rules = await syncRulesFor(await getConfig(), oldSource);
+    const { textHeldOutside } = await import('./private-tasks/push-check.js');
     for (const t of family) {
       const oldExt = t.ext ? structuredClone(t.ext) : undefined;
+      const said = oldExt ? await textHeldOutside(t, oldSource, { stopped: hold.by !== 'user', judged: rules.check && rules.ai }) : {};
       migrated.push({ task: t, oldSource, oldExt, oldTitle: t.title });
       t.source = 'local';
       t.ext = undefined;
@@ -12152,7 +12160,7 @@ export async function makeTaskLocal(
         ...hold, target: oldSource,
         // A project step holds each of its tasks itself (`via`); any other hold is the parent's.
         ...(t === task ? {} : { reason: PARENT_MADE_LOCAL_REASON, no_answer: undefined, ...(hold.via ? {} : { from_parent: true as const }) }),
-        ...(oldExt ? { outside: { source: oldSource, ext: oldExt, state: 'kept' as const } } : {}),
+        ...(oldExt ? { outside: { source: oldSource, ext: oldExt, state: 'kept' as const, said } } : {}),
       };
       t.updated_at = now;
       // Ledgered inside the lock, before any network I/O: a pull never imports the copy again.
@@ -12197,9 +12205,13 @@ export async function actOnOutsideCopy(
   const plugin = registry.get(outside.source);
   if (!plugin) return { done: false, error: `${outside.source} is not loaded, so its copy was not changed` };
   const neutral = action === 'neutralize';
+  // An archive closes the copy as it is: what the task says now that the copy never held (the edit
+  // that made it private) is taken out, for a plugin may send the whole task to close it.
+  const unsaid = neutral ? [] : await (await import('./private-tasks/push-check.js')).textNotOutside(task, outside.source, outside.said);
   const snapshot = {
     ...task, source: outside.source, ext: outside.ext, sync_hold: undefined,
-    ...(neutral ? { title: neutralTitle(task.id), description: '', note: '', summary: '' } : {}),
+    ...(neutral ? { title: neutralTitle(task.id), description: '', note: '', summary: '', conversation_log: undefined }
+      : Object.fromEntries(unsaid.map((f) => [f, f === 'title' ? neutralTitle(task.id) : f === 'conversation_log' ? undefined : '']))),
   } as Task;
   try {
     if (neutral) {

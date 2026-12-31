@@ -872,16 +872,16 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
       res.status(403).json({ error: 'Only you, at this computer, can change where backups go (Settings, Backup).', code: 'person_at_this_machine' })
       return
     }
-    // A task provider's check turned off gives every task it kept local back to that outside
-    // service: the person's own step (core/private-tasks/release-consent.ts).
+    // A task provider's rules loosened let tasks kept local out to that outside service: the
+    // person's own step (core/private-tasks/release-consent.ts).
     if (body.private_tasks !== undefined && callerSidOrOutside(req) !== undefined) {
-      const [{ checksTurnedOff }, { registry }] = await Promise.all([import('../../core/private-tasks/release-consent.js'), import('../../core/integration-registry.js')])
+      const [{ rulesLoosened }, { registry }] = await Promise.all([import('../../core/private-tasks/release-consent.js'), import('../../core/integration-registry.js')])
       const after = writeConfigSection('private_tasks', storedConfig.private_tasks, body.private_tasks, sections) as typeof storedConfig.private_tasks
       const named = [storedConfig.private_tasks, after].flatMap((p) => [...Object.keys(p?.providers ?? {}), ...Object.keys(p?.audience ?? {})])
       const services = [...new Set([...registry.getAll().map((p) => p.id), ...named])].map((id) => ({ id, audience: registry.get(id)?.syncAudience }))
-      const off = checksTurnedOff(storedConfig, { private_tasks: after }, services)
-      if (off.length) {
-        res.status(403).json({ error: `Only the person turns off the check of a task provider (${off.join(', ')}): it sends the tasks kept local to that service (Settings, Tasks, Task providers).`, code: 'human_only' })
+      const loosened = rulesLoosened(storedConfig, { private_tasks: after }, services)
+      if (loosened.length) {
+        res.status(403).json({ error: `Only the person loosens what is checked before a task goes to ${loosened.join(', ')}: turning a check off, taking a hard rule away or rewording the AI rule lets tasks kept local out (Settings, Tasks, Task providers). You may add a hard rule.`, code: 'human_only' })
         return
       }
     }

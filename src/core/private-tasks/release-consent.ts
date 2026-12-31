@@ -10,9 +10,14 @@
  *   - a merge (`refusePrivateMerge`): the merged task is deleted and its mark with it, and its
  *     sessions and threads go to the survivor, so no session merges a private task into another
  *     one, nor another task into a private one that is not its own;
- *   - a provider's check turned off (`checksTurnedOff`): every task the check kept local is given
- *     back to that service (provider-rules.ts releaseHoldsOfUnsharedServices), so only the person
- *     turns it off (routes/config.ts).
+ *   - a provider's rules loosened (`rulesLoosened`): tasks kept local are given back to that service
+ *     (provider-rules.ts releaseHoldsOfUnsharedServices) or pass a check that asks nothing any more,
+ *     so only the person loosens them (routes/config.ts).
+ *
+ * Two more hold by themselves, whoever calls: a move to another service's project keeps the mark
+ * (task-manager.ts holdForProject), and closing the copy a task left outside sends none of its new
+ * text (actOnOutsideCopy). A subtask that leaves its private parent is judged on its own text by the
+ * model before anything goes (hold-tending.ts), and stays local where nothing is judged.
  *
  * Whether the message asks for this very step is the caller's to judge, as its tool says; code
  * holds only what the record can prove. Guard: tests/e2e/private-release-consent.test.ts.
@@ -71,10 +76,18 @@ export async function refusePrivateMerge(callerSid: CallerSid, survivor: Task, v
   };
 }
 
-/** The services whose check is on under `before` and off under `after`: turning it off gives back every task it kept local. Pure. */
-export function checksTurnedOff(
+/**
+ * The services a settings write would let more out to: its check or AI rule turned off, a hard rule
+ * taken away, or its AI rule reworded (code cannot tell a stricter wording from a looser one). Each
+ * gives kept tasks back, or sends what waits to be judged. Adding a rule loosens nothing. Pure.
+ */
+export function rulesLoosened(
   before: Pick<Config, 'private_tasks'>, after: Pick<Config, 'private_tasks'>,
   services: ReadonlyArray<{ id: string; audience?: Parameters<typeof resolveSyncRules>[2] }>,
 ): string[] {
-  return services.filter((s) => resolveSyncRules(before, s.id, s.audience).check && !resolveSyncRules(after, s.id, s.audience).check).map((s) => s.id);
+  return services.filter((s) => {
+    const was = resolveSyncRules(before, s.id, s.audience), is = resolveSyncRules(after, s.id, s.audience);
+    if (!was.check) return false;
+    return !is.check || (was.ai && !is.ai) || (was.ai && is.aiRule !== was.aiRule) || was.words.some((w) => !is.words.includes(w));
+  }).map((s) => s.id);
 }

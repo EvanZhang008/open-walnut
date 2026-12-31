@@ -173,6 +173,40 @@ export async function approveOutsideText(taskId: string, fields: Partial<PushTex
   }
 }
 
+/** The parts of a task a plugin may send whole with any call: its text fields and conversation log. */
+const SENT_PARTS = [...TEXT_FIELDS, 'conversation_log'] as const;
+type SentPart = typeof SENT_PARTS[number];
+type SentHashes = Partial<Record<SentPart, string>>;
+
+/** What Walnut's record says is out at `target` already. */
+const outsideByRecord = (a: Approval | undefined): SentHashes => ({ ...a?.fields, ...(a?.logKey ? { conversation_log: a.logKey } : {}) });
+
+/**
+ * The hash of each part of `task` its copy at `target` holds as the task stops syncing (SyncHold
+ * `outside.said`). `stopped`: a push was refused, so only what the record says went out counts.
+ * `judged`: every push there is judged, so a part that differs from its record waits, unsent; with no
+ * such check a push leaves no record, and the copy has what the task says.
+ */
+export async function textHeldOutside(
+  task: Pick<Task, 'id' | 'conversation_log'> & Partial<PushText>, target: string, how: { stopped: boolean; judged: boolean },
+): Promise<SentHashes> {
+  const recorded = outsideByRecord(approvalFor(await store(), task.id, target));
+  const held: SentHashes = {};
+  for (const part of SENT_PARTS) {
+    if (!task[part]) continue;
+    const now = hash(task[part]!);
+    if (recorded[part] === now || (!how.stopped && !(how.judged && recorded[part] !== undefined))) held[part] = now;
+  }
+  return held;
+}
+
+/** The parts of a task kept local that its outside copy never held (`said`; an older Walnut's hold has
+ *  none: the record then, and nothing on record counts as never held). */
+export async function textNotOutside(task: Pick<Task, 'id' | 'conversation_log'> & Partial<PushText>, target: string, said: SentHashes | undefined): Promise<SentPart[]> {
+  const held = said ?? outsideByRecord(approvalFor(await store(), task.id, target));
+  return SENT_PARTS.filter((part) => !!task[part] && held[part] !== hash(task[part]!));
+}
+
 /** When this process started: a task last changed before it had its text pushed by the Walnut
  *  that ran then. */
 const PROCESS_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);

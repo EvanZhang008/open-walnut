@@ -52,6 +52,8 @@ export function holdNeeds(task: Row, parentOf: (id: string) => Row | undefined, 
   const kept = parent?.source === 'local' && parent.org_role !== 'lead' ? parent.sync_hold : undefined;
   if (readsAsInherited(hold)) return kept && Date.parse(kept.at) <= Date.parse(hold.at) ? 'mark' : null;
   if (hold.from_parent) return kept || (task.parent_task_id && !parent) ? null : 'check';
+  // Only a person sends it (moved here from another service, holdForProject): no check decides it.
+  if (hold.asked === 'unknown') return null;
   if (hold.state === 'unjudged' && hold.no_answer) {
     const at = Date.parse(hold.at);
     return !Number.isFinite(at) || now - at >= retryAfterMs(hold.no_answer) ? 'check' : null;

@@ -100,10 +100,13 @@ async function judgeAndApply(taskId: string): Promise<void> {
     // service is the one it would go to now (its project's), which is where a release sends it.
     const goesTo = (await tm.projectSyncSourceOf(task.project)) ?? hold.target;
     const rules = await syncRulesFor(config, goesTo);
-    if (!rules.check) {
-      await tm.releaseSyncHold(taskId, stillChecking);
-      return;
-    }
+    // No model judges it here. Moved here from another service, or out from under a private parent,
+    // unjudged: a person sends it.
+    const sendUnjudged = async (): Promise<void> => {
+      if (hold.asked !== 'unknown') { await tm.releaseSyncHold(taskId, stillChecking); return; }
+      await tm.setTaskSyncHold(taskId, { ...ownHold(hold), state: 'unjudged', reason: 'It was moved while it was kept local, and no model checks what goes to this service', at: now() }, stillChecking);
+    };
+    if (!rules.check) return sendUnjudged();
     // The hard rules first: they may have been added (to the task or the list) since its create.
     // A word the user accepted for this task (they sent it) is not held against it again.
     const accepted = new Set(await acceptedWords(taskId, goesTo).catch(() => [] as readonly string[]));
@@ -118,8 +121,7 @@ async function judgeAndApply(taskId: string): Promise<void> {
       // (hold-tending.ts), never sent unjudged.
       if (rules.ai) return;
       // The user turned the AI rule off while it waited: the hard rules passed it.
-      await tm.releaseSyncHold(taskId, stillChecking);
-      return;
+      return sendUnjudged();
     }
     const judged = textKey(task);
     let verdict: { private: boolean; reason: string } | null = null;

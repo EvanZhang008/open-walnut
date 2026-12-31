@@ -1705,7 +1705,10 @@ export interface SyncHold {
   /** A synced task turned local: its copy in the outside service, so a later "archive" or
    *  "neutralize" still reaches it and "Sync to …" links it again instead of making a second one.
    *  `ext` is the remote identity it had; `state` what was done to the copy since. */
-  outside?: { source: TaskSource; ext: Record<string, unknown>; state: 'kept' | 'archived' | 'neutralized' };
+  outside?: { source: TaskSource; ext: Record<string, unknown>; state: 'kept' | 'archived' | 'neutralized';
+    /** The hash of each text the copy held when the task stopped syncing: closing the copy later sends
+     *  nothing the task says since (push-check.ts textHeldOutside). Absent on an older Walnut's holds. */
+    said?: Partial<Record<TaskTextField | 'conversation_log', string>> };
 }
 
 /** Private tasks (Settings › Task providers): what keeps a task out of an outside service. */

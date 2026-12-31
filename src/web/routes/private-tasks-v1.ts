@@ -105,7 +105,8 @@ privateTasksV1Router.post('/tasks/:id/sync-to-project', route(async (req, res) =
   }
   const { releaseSyncHold } = await import('../../core/task-manager.js')
   const { serviceName, settleHoldLetter } = await import('../../core/private-tasks/sync-gate.js')
-  const out = await releaseSyncHold(task.id, undefined, 'user')
+  // A session's yes is for the mark it read: one set meanwhile (Local pressed again) stands.
+  const out = await releaseSyncHold(task.id, sid ? (t) => t.sync_hold?.at === task.sync_hold?.at : undefined, 'user')
   if (!out.released) {
     const msg = out.reason === 'already_synced' ? 'The task already syncs to its project\'s service.'
       : out.reason === 'project_local' ? 'Its project does not sync to an outside service.'
