@@ -1,18 +1,18 @@
 /**
- * The top of a chat keeps to a third of its panel (experiment top_thread, web/src/styles/top-thread.css).
+ * The top of a chat keeps to a half of its panel (experiment top_thread, web/src/styles/top-thread.css).
  * Without a limit, a top thread card with its long summary unfolded, and two strips above it,
  * push the whole chat away and leave only the box. No single element may fill the chat's space;
  * the limit is about a third to a half of it.
  *
  * A task with Threads on in a Home column of a narrow, tall window: two letters with long words in
  * the strip, then three threads, the first waiting on the user with a long summary and two choices.
- *   1. The top block (.session-top: the strip and the card) is at most a third of the panel's body;
+ *   1. The top block (.session-top: the strip and the card) is at most a half of the panel's body;
  *      the chat history keeps the rest, in sight. The stepper, the card's choices, its box and its
  *      Snooze are inside the window and inside the top block (never pushed out or covered).
- *   2. The long summary scrolls inside the card (its own scroll, not the page's).
- *   3. A shorter window: still a third of the new height (a share of the body, never a fixed size).
- *   4. The × makes the top one line; Show brings the card back, held to the same third.
- *   6. A 1280 x 800 window (the stepper, head, box and buttons can fill the third and leave the
+ *   2. The long summary shows its first lines and a key to the rest; opened, it scrolls inside the card (its own scroll, not the page's).
+ *   3. A shorter window: still a half of the new height (a share of the body, never a fixed size).
+ *   4. The × makes the top one line; Show brings the card back, held to the same half.
+ *   6. A 1280 x 800 window (the stepper, head, box and buttons can fill a third and leave the
  *      summary 0 px): with the card's boxes, what the card asks reads in its own scroll above its
  *      choices and its field, and the chat keeps its share.
  *   5. A phone with its keyboard up (the body shrinks to a few lines, so a stepper, choices and box
@@ -47,7 +47,7 @@ const WHY = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision o
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
-/** Tall enough that a third holds the strip, the card's rows and three lines of its words. */
+/** Tall enough that a half holds the strip, the card's rows and three lines of its words. */
 const TALL = { width: 1280, height: 2000 }
 test.use({ viewport: TALL })
 
@@ -61,7 +61,9 @@ async function setFlags(request: APIRequestContext, flags: Record<string, boolea
   await flagLedger.set(request, flags)
 }
 
-const LONG = Array.from({ length: 14 }, (_, i) => `Step ${i + 1}: the release notes list the memory fix, the signed build and the rollback plan for the ${STAMP} build, with the checks that ran.`).join('\n\n')
+// Longer than a half of the tallest window here holds.
+const STEPS = 40
+const LONG = Array.from({ length: STEPS }, (_, i) => `Step ${i + 1}: the release notes list the memory fix, the signed build and the rollback plan for the ${STAMP} build, with the checks that ran.`).join('\n\n')
 /** His long question, in his own words: a summary may not say his message back. */
 const ASK = Array.from({ length: 6 }, (_, i) => `Question ${i + 1} from me: is the ${STAMP} app ready for people, and what is still open before we ship it?`).join(' ')
 
@@ -80,18 +82,17 @@ async function linesShown(l: Locator): Promise<{ lines: number; scrolls: boolean
   })
 }
 
-/** The top block's height against its panel body's (a third, or a half when the summary's floor
- *  needs it), the summary's lines, and what must stay in sight. */
-async function measure(page: Page, panel: Locator, share: 3 | 2 = 3): Promise<void> {
+/** The top block's height against its panel body's (a half), the summary's lines, and what must stay in sight. */
+async function measure(page: Page, panel: Locator): Promise<void> {
   const top = panel.getByTestId('session-top')
   const body = panel.locator('.session-panel-body')
   await expect(top).toBeVisible()
   await page.waitForTimeout(300)
   // The choices are a list of rows (decided 2026-11-21), so in a window
   // 800 px tall the top may take its snug room: the summary's floor drops to two lines, within a half.
-  await expect(top).toHaveAttribute('data-room', share === 2 ? /full|snug/ : 'full')
+  await expect(top).toHaveAttribute('data-room', /full|snug/)
   const [t, b] = [await box(top), await box(body)]
-  expect(t.height, `top ${t.height} of body ${b.height}`).toBeLessThanOrEqual(b.height / share + 1)
+  expect(t.height, `top ${t.height} of body ${b.height}`).toBeLessThanOrEqual(b.height / 2 + 1)
   // The words he must read: at least two lines of the summary, inside the top block.
   const summary = wordsOf(panel.getByTestId('top-thread'))
   await expect(summary).toBeVisible()
@@ -162,7 +163,7 @@ test.afterAll(async ({ request }) => {
   }
 })
 
-test('the top keeps to a third of the panel: the long summary scrolls in its card, the chat stays in sight', async ({ page }) => {
+test('the top keeps to a half of the panel: the long summary scrolls in its card, the chat stays in sight', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const video = await startProofVideo(page)
@@ -178,15 +179,17 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   const strip = panel.getByTestId('session-action-needed')
   await expect(strip.locator('[data-testid="action-item"][data-kind="letter"]')).toHaveCount(1)
   await expect(strip).toHaveAttribute('data-pages', '2')
-  await video.caption('Two letters and a thread with a long summary: the top keeps to a third, the chat stays')
+  await video.caption('Two letters and a thread with a long summary: the top keeps to a half, the chat stays')
 
-  // 1. A third at most; the chat, the stepper, the choices, the box and Snooze in sight.
+  // 1. A half at most (a third is what a card takes while that holds all of it: top-card-half.spec.ts); the chat, the stepper, the
+  // choices, the box and Snooze in sight.
   await measure(page, panel)
-  await page.screenshot({ path: `${SHOTS}/1-third.png` })
+  await page.screenshot({ path: `${SHOTS}/1-half.png` })
   await video.hold(1500)
 
-  // 2. The long summary scrolls inside the card.
+  // 2. The long summary is cut after its first lines, with a key for the rest; opened, it scrolls inside the card.
   const summary = wordsOf(card)
+  await card.getByRole('button', { name: /^Show all \(\d+ more lines\)$/ }).click()
   const scroll = await summary.evaluate((el) => ({ h: el.scrollHeight, c: el.clientHeight, y: getComputedStyle(el).overflowY }))
   expect(scroll.h, 'the summary is longer than its room').toBeGreaterThan(scroll.c)
   expect(scroll.y).toBe('auto')
@@ -198,15 +201,15 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   await video.hold(1000)
 
   // 3. Shorter windows: a share of the new height (a half at most, for the summary's lines). At
-  // 1550 px the strip, the card's message rows and three lines of its words no longer fit a third.
+  // 1550 px the strip, the card's message rows and three lines of its words take its room.
   await page.setViewportSize({ width: 1280, height: 1550 })
-  await measure(page, panel, 2)
+  await measure(page, panel)
   // "Earlier" there opens the long question that started the thread: the list scrolls inside the card, the top still within a half.
   await card.getByTestId('org-thread-history').click()
   const list = card.getByTestId('org-thread-messages')
   await expect(list).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/2-earlier.png` })
-  await measure(page, panel, 2)
+  await measure(page, panel)
   const [t, l] = [await box(panel.getByTestId('session-top')), await box(list)]
   expect(l.y + l.height, 'the list ends inside the top').toBeLessThanOrEqual(t.y + t.height + 1)
   const open = await linesShown(list)
@@ -220,13 +223,13 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   await card.getByTestId('org-thread-history').click()
   await expect(list).toHaveCount(0)
   await page.setViewportSize({ width: 1280, height: 1000 })
-  await video.caption('A shorter window: a third, or a half so the summary keeps its lines')
-  await measure(page, panel, 2)
+  await video.caption('A shorter window: a half of the new height, and the summary keeps its lines')
+  await measure(page, panel)
   await page.screenshot({ path: `${SHOTS}/2-shorter.png` })
   await video.hold(1000)
   await page.setViewportSize(TALL)
 
-  // 4. The ×: one line. Show: the card again, held to the same third.
+  // 4. The ×: one line. Show: the card again, held to the same half.
   await video.caption('The × makes it one line; Show brings it back')
   await card.getByTestId('top-thread-hide').click()
   await expect(card).toHaveAttribute('data-hidden', 'true')
@@ -275,6 +278,13 @@ test('a 1280 x 800 window: what the card asks reads in full above its choices an
     expect(t.y + t.height).toBeLessThanOrEqual(h.y + 1)
   }
 
+  /** He scrolls the words to their last line. */
+  const toItsEnd = async () => {
+    await words.hover()
+    await page.mouse.wheel(0, 4000)
+    await expect.poll(() => words.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThanOrEqual(1)
+  }
+
   // 6. The question's own words, both choices and the field, in that order; the chat keeps its share.
   await inTop(words, 'the words of the question')
   await expect(words.getByText('Release the new Mac app now? I recommend it.')).toBeInViewport({ ratio: 1 })
@@ -293,13 +303,11 @@ test('a 1280 x 800 window: what the card asks reads in full above its choices an
   expect(shown.lines, 'the question shows at least three lines').toBeGreaterThanOrEqual(3)
   expect(shown).toMatchObject({ scrolls: true, overflow: 'auto' })
   await page.screenshot({ path: `${SHOTS}/4-800-question.png` })
-  await words.hover()
-  await page.mouse.wheel(0, 4000)
+  await toItsEnd()
   await inTop(words.getByRole('button', { name: /^Show all/ }), 'the key to the rest of a long question')
   await words.getByRole('button', { name: /^Show all/ }).click()
-  await words.hover()
-  await page.mouse.wheel(0, 4000)
-  await expect(words.getByText('Step 14:')).toBeInViewport({ ratio: 1 })
+  await toItsEnd()
+  await expect(words.getByText(`Step ${STEPS}:`)).toBeInViewport({ ratio: 1 })
   expect(await box(words)).toEqual(w)
   expect(errors).toEqual([])
 })
