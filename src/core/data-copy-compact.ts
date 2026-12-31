@@ -25,6 +25,7 @@ import { Transform, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import zlib from 'node:zlib'
 import { WALNUT_HOME } from '../constants.js'
+import { execFileAwake } from '../lib/awake-deadline.js'
 import { log } from '../logging/index.js'
 import { COPY_SUFFIX } from './home-manifest/index.js'
 
@@ -88,9 +89,7 @@ async function exists(p: string): Promise<boolean> {
 
 /** Whether git ignores `rel` in the data repo at `home` (exit 0); a tracked or unignored file, or any error, says no. */
 function gitIgnores(home: string, rel: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile('git', ['-C', home, 'check-ignore', '-q', '--', rel], { timeout: GIT_TIMEOUT_MS }, (err) => resolve(!err))
-  })
+  return execFileAwake(execFile, 'git', ['-C', home, 'check-ignore', '-q', '--', rel], {}, { ms: GIT_TIMEOUT_MS }).then(() => true, () => false)
 }
 
 /**

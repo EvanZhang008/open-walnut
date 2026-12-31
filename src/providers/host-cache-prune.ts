@@ -216,8 +216,8 @@ export interface XcodeCachePruneOpts {
   now?: number
   /** Every path under a folder that a process has open; null = could not tell, so nothing goes. */
   openPaths: (under: string) => Promise<string[] | null>
-  /** True while something compiles, or when that cannot be told: nothing goes. */
-  busy: () => Promise<boolean>
+  /** True while something compiles, null when that cannot be told: nothing goes either way. */
+  busy: () => Promise<boolean | null>
   stop?: SweepStop
 }
 
@@ -230,10 +230,11 @@ export interface XcodeCachePruneOpts {
  * Kept: a folder with anything in it written since the cutoff, or that holds a repo, or that a link
  * leads to; one a process has a file open in (a project's: anywhere in that project's folder; a shared
  * one: anywhere in the derived data, since a build in a script phase shows no compiler); everything
- * while a compile runs. All are read right before each removal, and what stopped the pass is `skipped`.
+ * while a compile runs. All are read right before each removal, and what stopped the pass is `skipped`:
+ * with `inUse` when the caches are in use, which is no failure, and without it when a check did not read.
  */
-export async function pruneXcodeCaches(dirs: readonly string[], olderThanMs: number, opts: XcodeCachePruneOpts): Promise<CachePruneResult & { skipped?: string }> {
-  const out: CachePruneResult & { skipped?: string } = { removedFiles: 0, removedBytes: 0, dirs: [] }
+export async function pruneXcodeCaches(dirs: readonly string[], olderThanMs: number, opts: XcodeCachePruneOpts): Promise<CachePruneResult & { skipped?: string; inUse?: true }> {
+  const out: CachePruneResult & { skipped?: string; inUse?: true } = { removedFiles: 0, removedBytes: 0, dirs: [] }
   const cutoff = (opts.now ?? Date.now()) - olderThanMs
   // Each with its cache folder and the folders whose open files keep it.
   const targets: Array<{ top: string; rel: string; scopes: string[] }> = []
@@ -277,7 +278,9 @@ export async function pruneXcodeCaches(dirs: readonly string[], olderThanMs: num
     }
     if (out.skipped) break
     if (inUse) continue
-    if (await opts.busy()) { out.skipped = 'a compile runs'; break }
+    const compiling = await opts.busy()
+    if (compiling === null) { out.skipped = 'running programs not readable'; break }
+    if (compiling) { out.skipped = 'a compile runs'; out.inUse = true; break }
     if (!(await inPlace(dir))) continue
     try { await fsp.rename(dir, path.join(t.top, `${REMOVING}${process.pid}-${Date.now()}-${out.removedFiles}`)) } catch { continue /* gone, or not ours to move */ }
     out.removedFiles++

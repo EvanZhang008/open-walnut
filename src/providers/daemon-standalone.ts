@@ -87,7 +87,7 @@ import { withCardNote } from '../core/org/card-note.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
-import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
+import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, execFileAwake, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { readSleepsFrom } from '../lib/sleep-ledger.js'
 import { noteMachineClocks, ownMachineRecord } from './machine-record.js'
 import { hostStarvedWithin, startHostStarvedProbe, type HostStarvedProbe } from './host-starved.js'
@@ -6827,23 +6827,15 @@ setRemoteReader(readRemoteHistory)
  * installOlderThanMs (a day or more, host-cache-prune-v2) bun's package cache entries older than that,
  * and with xcodeOlderThanMs (an hour or more, host-cache-prune-v3) Xcode's compile caches older than that.
  */
-/** This host's process list in one `ps` column, or null when it cannot be read in 10 s awake (a `ps` this machine slept through still answers). */
-function psColumn(column: 'args=' | 'comm='): Promise<string | null> {
-  return new Promise((resolve) => {
-    let timer: AwakeTimer | undefined
-    const child = execFile('ps', ['-A', '-ww', '-o', column], { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
-      timer?.clear()
-      resolve(error ? null : String(stdout))
-    })
-    timer = setAwakeTimeout(() => { try { child.kill('SIGTERM') } catch { /* gone */ } }, 10_000)
-  })
-}
+/** This host's process list in one `ps` column, or null when it cannot be read in 10 s awake. */
+const psColumn = (column: 'args=' | 'comm='): Promise<string | null> =>
+  execFileAwake(execFile, 'ps', ['-A', '-ww', '-o', column], { maxBuffer: 64 * 1024 * 1024 }, { ms: 10_000 }).catch(() => null)
 
 /** Whether a bun install (or bunx) runs on this host now, or the process list cannot be read. */
 const bunInstallRunning = async (): Promise<boolean> => { const ps = await psColumn('args='); return ps === null || bunInstallInPs(ps) }
 
-/** Whether anything compiles on this host now, or the process list cannot be read. */
-const compileRunning = async (): Promise<boolean> => { const ps = await psColumn('comm='); return ps === null || compileInPs(ps) }
+/** Whether anything compiles on this host now; null when the process list cannot be read. */
+const compileRunning = async (): Promise<boolean | null> => { const ps = await psColumn('comm='); return ps === null ? null : compileInPs(ps) }
 
 async function cmdTaskDirPruneCaches(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const olderThanMs = Number(cmd.olderThanMs)
@@ -6853,7 +6845,7 @@ async function cmdTaskDirPruneCaches(ws: ServerWebSocket<WsData>, id: number, cm
   const xcodeOlderThanMs = cmd.xcodeOlderThanMs === undefined ? null : Number(cmd.xcodeOlderThanMs)
   if (xcodeOlderThanMs !== null && (!Number.isFinite(xcodeOlderThanMs) || xcodeOlderThanMs < 3_600_000)) return sendError(ws, id, 'taskdir.pruneCaches: xcodeOlderThanMs must be an hour or more')
   return runSweep(ws, id, cmd, 'taskdir.pruneCaches', async (stop) => {
-    const result: { removedFiles: number; removedBytes: number; dirs: string[]; stopped?: string; skipped?: string } = cmd.transpiler === false
+    const result: { removedFiles: number; removedBytes: number; dirs: string[]; stopped?: string; skipped?: string; inUse?: true } = cmd.transpiler === false
       ? { removedFiles: 0, removedBytes: 0, dirs: [] as string[] }
       : await pruneHostCaches(bunTranspilerCacheDirs(daemonEnv, HOME_DIR), olderThanMs, Date.now(), stop)
     if (installOlderThanMs !== null && !stop()) {
@@ -6862,7 +6854,7 @@ async function cmdTaskDirPruneCaches(ws: ServerWebSocket<WsData>, id: number, cm
     }
     if (xcodeOlderThanMs !== null && !stop()) {
       const x = await pruneXcodeCaches(xcodeCacheDirs(HOME_DIR, os.tmpdir()), xcodeOlderThanMs, { busy: compileRunning, openPaths: (under) => readOpenPaths(under, childUse, stop), stop })
-      Object.assign(result, { removedFiles: result.removedFiles + x.removedFiles, removedBytes: result.removedBytes + x.removedBytes, dirs: [...result.dirs, ...x.dirs], ...(x.skipped ? { skipped: `Xcode caches: ${x.skipped}` } : {}) })
+      Object.assign(result, { removedFiles: result.removedFiles + x.removedFiles, removedBytes: result.removedBytes + x.removedBytes, dirs: [...result.dirs, ...x.dirs], ...(x.skipped ? { skipped: `Xcode caches: ${x.skipped}`, ...(x.inUse ? { inUse: true } : {}) } : {}) })
     }
     const why = stop()
     if (why) result.stopped = why

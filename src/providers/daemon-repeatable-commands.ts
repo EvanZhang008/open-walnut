@@ -74,8 +74,8 @@ export function yieldsToUpdatePause(cmd: string): boolean {
 
 /**
  * A command whose work is a cleanup's, in a budget of awake time (task-dir-sweep-gate.ts): it goes on
- * where it was after a sleep of any length, so its caller's wait has no wall clock ceiling
- * (lib/awake-deadline.ts wallCeiling). 2026-12-31: a laptop that woke for seconds every quarter of an
+ * where it was after a sleep of any length, so the wait for it on this same machine has no wall clock
+ * ceiling (lib/awake-deadline.ts wallCeiling); another host does not sleep with this one. 2026-12-31: a laptop that woke for seconds every quarter of an
  * hour would have given up on a step that was still at work, and skipped the steps after it.
  */
 export function waitsOutSleep(cmd: string): boolean {

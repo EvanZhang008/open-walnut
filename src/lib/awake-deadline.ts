@@ -30,6 +30,7 @@
  *
  * No Walnut imports: the CLI bundle and the daemon carry this file.
  */
+import type { execFile } from 'node:child_process'
 import { noteSleepSinceLastLook, sleepIntervals, sleepLedgerMonoNow, sleepLedgerNow, sleptBetween, wakesWithoutSleep } from './sleep-ledger.js'
 
 /**
@@ -165,6 +166,48 @@ export function awakeTimeoutSignal(ms: number, timers: AwakeOpts = {}): AbortSig
   const ctl = new AbortController()
   setAwakeTimeout(() => ctl.abort(new DOMException(`The operation timed out after ${ms}ms`, 'TimeoutError')), ms, timers).unref()
   return ctl.signal
+}
+
+/**
+ * A short helper's output (git, ps) through `run`, an execFile, or its error; given up on once `ms`
+ * passed awake, or once `signal` aborts. Giving up sends it SIGTERM and rejects at once, never after
+ * its pipes close: what it started may hold them for as long as it likes (git's own ssh on a link that
+ * hangs), and a child started on the spawn pool's thread has no pipes here to close. `input` goes to its stdin.
+ */
+export function execFileAwake(
+  run: typeof execFile, file: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number },
+  limits: { ms: number; signal?: AbortSignal; input?: string },
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let timer: AwakeTimer | undefined
+    let ended = false
+    const settle = (): boolean => {
+      if (ended) return false
+      ended = true
+      timer?.clear()
+      limits.signal?.removeEventListener('abort', onAbort)
+      return true
+    }
+    const giveUp = (why: string) => {
+      if (!settle()) return
+      try { child.kill('SIGTERM') } catch { /* gone */ }
+      try { child.stdout?.destroy(); child.stderr?.destroy() } catch { /* gone */ }
+      reject(new Error(`${file} ${args[0] ?? ''}: ${why}`))
+    }
+    const onAbort = () => giveUp('stopped')
+    const child = run(file, args, { ...options, encoding: 'utf8' }, (err, stdout) => {
+      if (!settle()) return
+      if (err) reject(err); else resolve(String(stdout))
+    })
+    if (ended) return
+    timer = setAwakeTimeout(() => giveUp(`no answer in ${limits.ms} ms`), limits.ms, { wallCeiling: false })
+    if (limits.signal?.aborted) return onAbort()
+    limits.signal?.addEventListener('abort', onAbort, { once: true })
+    if (limits.input !== undefined) {
+      child.stdin?.on('error', () => { /* it ended early: its exit code says why */ })
+      child.stdin?.end(limits.input)
+    }
+  })
 }
 
 /**

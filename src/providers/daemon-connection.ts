@@ -4463,7 +4463,7 @@ export class DaemonConnection {
       const onTimeout = () => {
         const pending = this.pendingCommands.get(id)
         if (!pending) return
-        const awakeMore = awakeLeftMs(windowAt, timeoutMs, AFTER_WAKE_GRACE_MS, !waitsOutSleep(cmd))
+        const awakeMore = awakeLeftMs(windowAt, timeoutMs, AFTER_WAKE_GRACE_MS, !(this.hostKey === '__local__' && waitsOutSleep(cmd)))
         if (awakeMore > 0) {
           pending.timer = setTimeout(onTimeout, awakeMore)
           return

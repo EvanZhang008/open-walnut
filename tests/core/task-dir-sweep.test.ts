@@ -356,9 +356,11 @@ describe('sweepTaskDirsOnce', () => {
       const left = async (over: Record<string, () => unknown>) => (await row(over)).notFinished
       expect(await left({})).toBeUndefined()
       expect(await left({ 'taskdir.pruneBuilds': () => ({ ok: true, pruned: [], unfinished: ['a'] }) })).toEqual(['pruneBuilds'])
-      expect(await row({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, stopped: 'deadline', skipped: 'Xcode caches: a compile runs' }) })).toMatchObject({ notFinished: ['pruneCaches'], leftAlone: ['Xcode caches: a compile runs'] })
+      expect(await row({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, stopped: 'deadline', skipped: 'Xcode caches: a compile runs', inUse: true }) })).toMatchObject({ notFinished: ['pruneCaches'], leftAlone: ['Xcode caches: a compile runs'] })
       // In use is no failure: the step looked at everything.
-      expect(await left({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, skipped: 'Xcode caches: a compile runs' }) })).toBeUndefined()
+      expect(await left({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, skipped: 'Xcode caches: a compile runs', inUse: true }) })).toBeUndefined()
+      // A check that did not read is a failure, from a host too old to tell the two apart as well.
+      expect(await left({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, skipped: 'Xcode caches: open files not readable' }) })).toEqual(['Xcode caches: open files not readable'])
       expect(await left({ 'taskdir.pruneBuilds': () => { throw Object.assign(new Error('an earlier one runs'), { errorKind: 'sweep_busy' }) } })).toEqual(['pruneBuilds', 'pruneCaches'])
     })
 

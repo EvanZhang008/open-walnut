@@ -416,9 +416,11 @@ export async function sweepTaskDirsOnce(deps?: {
       const xcodeHours = hurry && conn.hasCapability?.('host-cache-prune-v3') ? xcodeCacheIdleHours(process.env) : 0
       if ((hurry && conn.hasCapability?.('host-cache-prune-v1')) || v2) await step('pruneCaches', async () => {
         const params = { olderThanMs: DAY_MS, ...(hurry ? {} : { transpiler: false }), ...(v2 ? { installOlderThanMs: (hurry ? 3 : 14) * DAY_MS } : {}), ...(xcodeHours > 0 ? { xcodeOlderThanMs: xcodeHours * 3_600_000 } : {}) }
-        const res = await sweepCall<{ removedFiles?: number; removedBytes?: number; skipped?: string }>('taskdir.pruneCaches', params)
+        const res = await sweepCall<{ removedFiles?: number; removedBytes?: number; skipped?: string; inUse?: boolean }>('taskdir.pruneCaches', params)
         row.cachesPruned = { files: res?.removedFiles ?? 0, bytes: res?.removedBytes ?? 0 }
-        if (res?.skipped) (row.leftAlone ??= []).push(res.skipped)
+        // In use is no failure; a check that did not read is one, and so is a host too old to say which.
+        if (res?.skipped && res.inUse === true) (row.leftAlone ??= []).push(res.skipped)
+        else if (res?.skipped) notFinished(res.skipped)
         if ((res?.removedFiles ?? 0) > 0) log.session.info('host caches pruned', { host: conn.host, ...row.cachesPruned })
       })
       if (lowDisk && conn.host === '__local__' && conn.hasCapability?.('task-dir-sizes-v1')) {

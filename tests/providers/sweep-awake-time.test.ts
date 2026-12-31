@@ -12,12 +12,13 @@
  *
  * MACHINE SAFETY: fake clocks and one temp directory of its own; no git, no host.
  */
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
-import { armAwake, awakeLeftMs, AFTER_WAKE_GRACE_MS } from '../../src/lib/awake-deadline.js'
+import { armAwake, awakeLeftMs, execFileAwake, AFTER_WAKE_GRACE_MS } from '../../src/lib/awake-deadline.js'
 import { SWEEP_COMMANDS, sweepStop } from '../../src/providers/task-dir-sweep-gate.js'
 import { waitsOutSleep } from '../../src/providers/daemon-repeatable-commands.js'
 import { taskDirSizes } from '../../src/providers/task-dir-sizes.js'
@@ -50,7 +51,7 @@ describe('a sleep takes nothing from a cleanup', () => {
     expect(stop()).toBe('deadline')
   })
 
-  it('the server waits for a cleanup command through dark wakes of any number, and for other commands up to a ceiling', () => {
+  it("the server waits for this machine's cleanup command through dark wakes of any number, and for other commands up to a ceiling", () => {
     const mark = armAwake()
     for (let i = 0; i < 6; i++) { awake(10_000); asleep(15 * MIN); awakeLeftMs(mark, 5 * MIN) }
     expect(awakeLeftMs(mark, 5 * MIN)).toBe(0)
@@ -58,7 +59,34 @@ describe('a sleep takes nothing from a cleanup', () => {
     for (const cmd of [...SWEEP_COMMANDS, 'workspace.pruneBuilds', 'taskdir.sizes']) expect(waitsOutSleep(cmd), cmd).toBe(true)
     expect(waitsOutSleep('start')).toBe(false)
     const link = fs.readFileSync(path.join(REPO, 'src/providers/daemon-connection.ts'), 'utf8')
-    expect(link).toContain('awakeLeftMs(windowAt, timeoutMs, AFTER_WAKE_GRACE_MS, !waitsOutSleep(cmd))')
+    expect(link).toContain('awakeLeftMs(windowAt, timeoutMs, AFTER_WAKE_GRACE_MS, !(this.hostKey === \'__local__\' && waitsOutSleep(cmd)))')
+  })
+})
+
+describe('a git call given up on ends then', () => {
+  const holdsPipes = "import { spawn } from 'node:child_process'; spawn('sleep', ['30'], { stdio: 'inherit' })"
+
+  it.skipIf(process.platform === 'win32')('at its time or at an abort, though what it started still holds its pipes', async () => {
+    __resetSleepLedgerForTest()
+    const call = (limits: { ms: number; signal?: AbortSignal }) => execFileAwake(execFile, process.execPath, ['--input-type=module', '-e', holdsPipes], {}, limits)
+    await expect(call({ ms: 300 })).rejects.toThrow('no answer in 300 ms')
+    const ac = new AbortController()
+    const stopped = call({ ms: 600_000, signal: ac.signal })
+    ac.abort()
+    await expect(stopped).rejects.toThrow('stopped')
+  }, 20_000)
+
+  it('a child with no pipes here (the spawn pool gives none) is given up on too, and its late answer changes nothing', async () => {
+    __resetSleepLedgerForTest()
+    let late: ((err: Error | null, stdout: string) => void) | undefined
+    const kills: unknown[] = []
+    const run = ((_f: string, _a: string[], _o: unknown, cb: typeof late) => { late = cb; return { stdout: null, stderr: null, stdin: null, kill: (s: unknown) => { kills.push(s); return true } } }) as unknown as typeof execFile
+    const ac = new AbortController()
+    const call = execFileAwake(run, 'git', ['status'], {}, { ms: 600_000, signal: ac.signal })
+    ac.abort()
+    await expect(call).rejects.toThrow('git status: stopped')
+    late!(null, 'clean')
+    expect(kills).toEqual(['SIGTERM'])
   })
 })
 
@@ -100,7 +128,7 @@ describe('no cleanup file times itself by the wall clock', () => {
     'src/providers/task-dir-builds.ts': ['if (!open || Date.now() - open.at > 60_000)'],
   }
   const files = fs.readdirSync(path.join(REPO, 'src/providers'))
-    .filter((f) => /^(task-dir-|host-cache-prune).*\.ts$/.test(f)).map((f) => `src/providers/${f}`)
+    .filter((f) => /^(task-dir-|host-cache-prune).*\.ts$/.test(f)).map((f) => `src/providers/${f}`).concat('src/core/data-copy-compact.ts')
 
   /** A comparison with `Date.now()`, an end built from it, or a timer (a child's own `timeout` too) that counts sleep. */
   const WALL_BUDGET = [
@@ -127,7 +155,7 @@ describe('no cleanup file times itself by the wall clock', () => {
     const found = files.flatMap((f) => wallBudgets(fs.readFileSync(path.join(REPO, f), 'utf8'), AGES[f]).map((l) => `${f}: ${l}`))
     expect(found, 'count the budget awake: sweepStop, sleepLedgerMonoNow (lib/sleep-ledger.ts) or setAwakeTimeout (lib/awake-deadline.ts)').toEqual([])
     const daemon = fs.readFileSync(path.join(REPO, 'src/providers/daemon-standalone.ts'), 'utf8')
-    const from = daemon.indexOf('function psColumn(')
+    const from = daemon.indexOf('const psColumn = ')
     const to = daemon.indexOf('async function cmdTaskDirPruneCaches(')
     expect(from).toBeGreaterThan(-1)
     expect(to).toBeGreaterThan(-1)
