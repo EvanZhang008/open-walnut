@@ -190,7 +190,7 @@ for (const w of WIDTHS) for (const walk of ['longer', 'typed', 'update', 'own'] 
 const parts = (c: Locator, ask: string) => c.evaluate((el, words) => {
   const top = el.getBoundingClientRect().top, all = [...el.querySelectorAll<HTMLElement>('p, button, .org-thread-q')].filter((x) => x.getClientRects().length)
   return Object.fromEntries(Object.entries(words).map(([k, w]) => [k, Math.round((all.find((x) => x.textContent!.includes(w))?.getBoundingClientRect().top ?? top - 1) - top)]))
-}, { question: ask, why: WHY, south: BEDS[0]!, north: BEDS[1]!, his: TYPED })
+}, { line: 'Acknowledged', question: ask, why: WHY, south: BEDS[0]!, north: BEDS[1]!, his: TYPED })
 
 for (const w of WIDTHS) {
   test(`${w}: he answered in his own words and drew the page anew, and the reply comes right under them`, async ({ page, request }) => {
@@ -211,9 +211,9 @@ for (const w of WIDTHS) {
     await framesDrawn(page, 60)
     const was = await parts(c, askOf(w, 'reloaded')), asked = await said(c, askOf(w, 'reloaded')), before = (await c.boundingBox())!
     await shot('1-drawn-anew')
-    // Answered, the question is one line once the card is drawn anew (2026-12-29); his own words stand out of it till somebody replies.
-    expect([was.question! >= 0, was.his! > was.question!], JSON.stringify(was)).toEqual([true, true])
-    expect([was.why, was.south, was.north], 'its explanation and its options are in that line').toEqual([-1, -1, -1])
+    // Answered, the question is in the one line of its Request once the card is drawn anew; the typed answer stands out of it till somebody replies.
+    expect([was.line! >= 0, was.his! > was.line!], JSON.stringify(was)).toEqual([true, true])
+    expect([was.question, was.why, was.south, was.north], 'its explanation and its options are in that line').toEqual([-1, -1, -1, -1])
     const res = await request.patch(`/api/v1/tasks/${lead}/threads/${id}`, { data: { reply: REPLY, state: 'answered', latest: 'Planted' }, headers: { 'x-walnut-caller-sid': sid } })
     expect(res.status(), await res.text()).toBe(200)
     await expect(reply).toHaveCount(1, { timeout: 30_000 })
@@ -221,7 +221,7 @@ for (const w of WIDTHS) {
     await shot('2-replied')
     const after = (await c.boundingBox())!
     console.log(`=== ${w} reloaded replied: ${Math.round(before.height)} to ${Math.round(after.height)} px`, JSON.stringify(was), JSON.stringify(await parts(c, askOf(w, 'reloaded'))))
-    expect.soft(await parts(c, askOf(w, 'reloaded')), 'the line of the question and his words stand').toEqual(was)
+    expect.soft(await parts(c, askOf(w, 'reloaded')), 'the line and his words stand').toEqual(was)
     expect.soft(Math.abs(after.y - before.y), 'and the card does').toBeLessThanOrEqual(1)
     expect.soft(await said(c, askOf(w, 'reloaded')), 'each said once').toEqual(asked)
     await expect.soft(his).toHaveCount(1)

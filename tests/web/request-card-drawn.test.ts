@@ -128,21 +128,22 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(host.textContent!.split('Hurdles, for a start.').length - 1, host.textContent!).toBe(1)
   })
 
-  it('his "ok, thanks" on the answer an open decision came after is in the line with that answer, over the decision, and waits for nothing', async () => {
-    const raw = thread([reply(1, 40, 'answer', 'Two hours of it, at noon.', { acted: { how: 'ack', at: at(30) } }), asks()], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: 'Both stand in pots at the nursery.', replyAt: at(20) })
-    Object.assign(raw.messages[0]!, { answer: { text: 'Both stand in pots at the nursery.', at: at(20), part: true } })
-    const messages = [...raw.messages, { id: 'tm-0a1b2c3d4f05', at: at(30), text: 'ok, thanks', via: 'chat', reactsTo: { req: 1 } }]
+  it('a short thanks right before an open decision stands over it, once, and waits for nothing', async () => {
+    const raw = thread([reply(1, 40, 'answer', 'Example answer about the fern.', { acted: { how: 'ack', at: at(30) } }), asks()], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: 'Example question about the fern bed.', replyAt: at(20) })
+    Object.assign(raw.messages[0]!, { answer: { text: 'Example question about the fern bed.', at: at(20), part: true } })
+    const messages = [...raw.messages, { id: 'tm-0a1b2c3d4f05', at: at(30), text: 'Example thanks.', via: 'chat', reactsTo: { req: 1 } }]
     await draw({ ...raw, id: 'th-0a1b2c3d5f77', messages }, every)
     const said = host.textContent!
-    // Nothing of what he said there waits for an answer, and the decision has none of his words beside it.
-    expect(said).not.toContain('ok, thanks')
-    expect(said).toMatch(/Acknowledged.*Both stand in pots at the nursery\./)
+    // The answer he read is in the line; a decision that waits keeps the words before it over it.
+    expect(said.split('Example thanks.').length - 1, said).toBe(1)
+    expect(said).not.toContain('Example answer about the fern.')
+    expect(said).toMatch(/Acknowledged.*Example thanks..*Example question about the fern bed\./)
     await openLine()
     const open = host.textContent!
-    expect(open.split('ok, thanks').length - 1, open).toBe(1)
-    expect(open).toMatch(/Two hours of it, at noon\..*ok, thanks.*Both stand in pots at the nursery\./)
+    expect(open.split('Example thanks.').length - 1, open).toBe(1)
+    expect(open).toMatch(/Example answer about the fern\..*Example thanks..*Example question about the fern bed\./)
     // All of it in the one Request, the decision among it.
-    expect([...host.querySelectorAll('[data-request]')].filter((el) => el.textContent!.includes('ok, thanks') && el.querySelector('.is-decision')), said).toHaveLength(1)
+    expect([...host.querySelectorAll('[data-request]')].filter((el) => el.textContent!.includes('Example thanks.') && el.querySelector('.is-decision')), said).toHaveLength(1)
   })
 
   // 2026-12-25: a letter's card showed two choices alone, its words folded away as acknowledged.
