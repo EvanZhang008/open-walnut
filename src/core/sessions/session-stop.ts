@@ -21,6 +21,13 @@ const asked = (request: StopRequest): Pick<StopRequest, 'id' | 'requestedAt' | '
   ...(request.over !== undefined ? { over: request.over } : {}),
 })
 
+/** `waiting`, asked for once more by `cause` at `at`: a person's word stays the last one's over Walnut's. */
+function askedAgain(waiting: StopRequest, cause: EndCause | undefined, at = new Date().toISOString()): StopRequest {
+  const before = waiting.again
+  const kept = before && (!cause || (before.by && outranks({ by: before.by, why: before.why ?? 'unknown' }, cause)))
+  return { ...waiting, again: { at, ...(kept ? { by: before.by, why: before.why } : cause ? { by: cause.by, why: cause.why } : {}) } }
+}
+
 export class SessionStopSupersededError extends Error {
   readonly code = 'SESSION_STOP_SUPERSEDED'
   readonly status = 409
@@ -170,21 +177,30 @@ export class SessionStopCoordinator {
       // on. A person's Stop over a switch's is a Stop again.
       const over = cause?.why !== 'session_replaced' ? undefined : waiting?.over ?? overOf(current.stopRequest)
       const stopRequest: StopRequest = waiting
-        ? { ...waiting, ...(theirs ? { by: cause.by, why: cause.why, over: undefined } : {}), ...(over !== undefined ? { over } : {}) }
+        ? { ...askedAgain(waiting, cause), ...(theirs ? { by: cause.by, why: cause.why, over: undefined } : {}), ...(over !== undefined ? { over } : {}) }
         : { ...(over !== undefined ? { over } : {}), id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
       if (current.stopRequest?.id !== stopRequest.id) this.asides.set(stopRequest.id, { from: current.stopRequest?.id ?? null, ids: [] })
       const record = await this.deps.save(sid, { stopRequest })
       this.deps.changed(record)
-      const said: { since?: WorksSince } = {}
-      const settled = this.settle(sid, await this.deliver(record, undefined, said))
-      if (!said.since) return settled
-      // The stop that waited was done long ago; what this one asks to end was started after it, so it is a new stop.
-      const next: StopRequest = { ...asked(stopRequest), id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
-      this.asides.set(next.id, { from: stopRequest.id, ids: [] })
-      const again = await this.deps.save(sid, { stopRequest: next })
-      this.deps.changed(again)
-      return this.settle(sid, await this.deliver(again))
+      return this.settle(sid, await this.deliver(record))
     })
+  }
+
+  /**
+   * `done` waited for its host and was asked for again meanwhile, and its host says that it carried it out long
+   * ago: what works there now was started after it, so the later ask is about that. It is a stop of its own,
+   * under a new id, in the place of the one that is done. Written before it is sent, so a restart keeps it.
+   */
+  private async stopWhatRunsNow(sid: string, done: StopRequest, connection?: SessionStopConnection): Promise<StopRequest> {
+    const { again } = done
+    const next: StopRequest = { ...asked(done), id: randomUUID(), requestedAt: again?.at ?? new Date().toISOString(), state: 'pending', ...(again?.by ? { by: again.by, why: again.why } : {}) }
+    this.asides.delete(done.id)
+    this.asides.set(next.id, { from: done.id, ids: [] })
+    this.retries.get(sid)?.cancel()
+    this.retries.delete(sid)
+    const record = await this.deps.save(sid, { stopRequest: next })
+    this.deps.changed(record)
+    return this.deliver(record, connection)
   }
 
   /** A stop asked again on its own (a retry, a host that came back): one done long ago may find the session at work. */
@@ -204,6 +220,7 @@ export class SessionStopCoordinator {
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       if (current?.stopRequest?.state !== 'pending' || current.stopRequest.id !== id) return
+      if (since && current.stopRequest.again) { this.settle(sid, await this.stopWhatRunsNow(sid, current.stopRequest)); return }
       await this.deps.park(sid)
       const updated = await this.confirmed(sid, current.stopRequest, since)
       this.settle(sid, updated?.stopRequest ?? { ...current.stopRequest, state: 'confirmed' })
@@ -315,9 +332,11 @@ export class SessionStopCoordinator {
     return n
   }
 
-  async flush(host: string, connection?: SessionStopConnection): Promise<void> {
+  /** `except`: sessions whose stop is not to be sent now (offline-handover.ts still looks at them). */
+  async flush(host: string, connection?: SessionStopConnection, except?: { has(sid: string): boolean }): Promise<void> {
     // Kept (src/lib/kept-work.ts): nobody awaits a host's connect; only the read, as each delivery waits on the host.
     for (const record of await keepStoreWork(this.deps.pending(host))) {
+      if (except?.has(record.claudeSessionId)) continue
       await this.serial(record.claudeSessionId, async () => {
         const current = await this.deps.get(record.claudeSessionId)
         if (current?.stopRequest?.state !== 'pending') return
@@ -343,7 +362,11 @@ export class SessionStopCoordinator {
       const current = await this.deps.get(sid)
       const request = current?.stopRequest
       if (request?.state !== 'pending' || request.id !== id) return false
-      if (still && !still(request)) return false
+      if (still && !still(request)) {
+        // Another's stop, which stands; only its asker's own ask on top of it goes.
+        if (request.again && still({ ...request, by: request.again.by, why: request.again.why })) await this.deps.save(sid, { stopRequest: { ...request, again: undefined } })
+        return false
+      }
       // A lost host's stop is the only thing that ends its CLI when it returns: it stays.
       if (current?.hostLost && !current.hostLost.endedAt) return false
       this.retries.get(sid)?.cancel()
@@ -457,6 +480,8 @@ export class SessionStopCoordinator {
         const reply = await conn.send('stop', { sid, reason: 'user', stopRequestId: request.id, ...provenance }, 10_000)
         if (reply.ok === true && reply.stopped === true) {
           const since = reply.noop === true && reply.running === true ? { ...(typeof reply.pid === 'number' ? { pid: reply.pid } : {}) } : undefined
+          const latest = since ? (await this.deps.get(sid))?.stopRequest : undefined
+          if (latest?.id === request.id && latest.state === 'pending' && latest.again) return await this.stopWhatRunsNow(sid, latest, connection)
           const updated = await this.confirmed(sid, request, since)
           if (updated) said.since = since
           return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
@@ -505,9 +530,13 @@ export class SessionStopCoordinator {
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       if (!current || !this.deps.lost) return false
-      if (current.hostLost && !current.hostLost.endedAt) return true
-      const stopRequest: StopRequest = current.stopRequest?.state === 'pending' ? current.stopRequest
-        : { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', by: cause.by, why: cause.why }
+      const waiting = current.stopRequest?.state === 'pending' ? askedAgain(current.stopRequest, cause) : undefined
+      if (current.hostLost && !current.hostLost.endedAt) {
+        if (waiting) await this.deps.save(sid, { stopRequest: waiting })
+        return true
+      }
+      const stopRequest: StopRequest = waiting
+        ?? { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', by: cause.by, why: cause.why }
       const record = await this.deps.save(sid, { stopRequest, archived: true, archive_reason: 'its start was never confirmed' })
       const request = await this.markLost(record, stopRequest, cliHostOf(record), why)
       this.settle(sid, request)

@@ -22,7 +22,7 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { _resetOfflineHandoverForTesting, runOfflineHandover } from '../../src/core/offline-handover.js'
+import { _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting, runOfflineHandover } from '../../src/core/offline-handover.js'
 import { sessionStops } from '../../src/core/sessions/session-stop.js'
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
@@ -41,9 +41,14 @@ const delivery = (seq: number) => rec(seq, { kind: 'delivery', fromSessionId: ''
 
 /** The session's host: the stop it holds, the process it runs, and whether it knows a stop it did before. */
 function makeHost(o: { fence?: string; pid: number | null; older?: boolean }) {
-  const host = { fence: o.fence, pid: o.pid, asked: [] as string[], looked: [] as string[] }
+  const host = { fence: o.fence, pid: o.pid, asked: [] as string[], looked: [] as string[], silent: null as null | 'throws' | 'refuses', worker: null as null | string }
   const command = async (cmd: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
     host.asked.push(cmd)
+    if (host.silent === 'throws') throw new Error('timed out after 10000 ms')
+    if (host.silent === 'refuses') return { ok: false, error: 'Daemon is shutting down; retry after reconnecting' }
+    // A worker of another engine: known by its runtime id, and by nothing else (acp-daemon.ts).
+    if (cmd === 'acpState') return params.sid === host.worker ? { ok: true, result: {} } : { ok: false, errorKind: 'no_worker' }
+    if (cmd === 'status' && host.worker) return { ok: true, exists: false }
     if (cmd === 'status') return { ok: true, exists: true, alive: host.pid !== null, pid: host.pid }
     if (cmd !== 'stop') throw new Error(`the host was asked for ${cmd}`)
     if (!o.older && host.fence === params.stopRequestId) return { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: host.pid !== null, ...(host.pid ? { pid: host.pid } : {}) }
@@ -77,6 +82,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   _resetOfflineHandoverForTesting()
+  _setHandoverBackoffForTesting(null)
   link.current = null
   resetCache()
   _resetSessionTrackerForTesting()
@@ -130,6 +136,47 @@ describe('a stop made while this server was away, taken when it is back', () => 
     await host.drain(stop(1))
     expect(await row()).toMatchObject({ process_status: 'stopped', stopRequest: { id: STOP, state: 'confirmed' } })
     expect(host.looked).toEqual([])
+  })
+
+  it.each(['throws', 'refuses'] as const)('no word on whether it runs (%s) is no end: the stop waits, unsent, and is settled by the next look', async (silent) => {
+    _setHandoverBackoffForTesting([10])
+    const other = 'dddddddd-1111-4222-8333-888888888888'
+    await createSessionRecord(other, 'stop-once-task-2', 'Orchard', undefined, { host: 'devbox', cwd: '/w' })
+    const host = makeHost({ fence: STOP, pid: NEW_PID, older: true })
+    host.silent = silent
+    await host.drain(stop(1), { ...stop(2, LATER), sid: other } as OfflineRecord, resume(3))
+    expect(await row()).toMatchObject({ process_status: 'running', stopRequest: { id: STOP, state: 'pending' } })
+    // The other session's stop is sent; this one never is, which a host of an older build would end the new work by.
+    expect(host.asked.filter((cmd) => cmd === 'stop')).toHaveLength(1)
+    host.silent = null
+    await vi.waitFor(async () => expect((await row()).stopRequest?.state).toBe('confirmed'))
+    expect(host.asked.filter((cmd) => cmd === 'stop')).toHaveLength(1)
+    expect(await row()).toMatchObject({ process_status: 'running', pid: NEW_PID, stopRequest: { id: STOP } })
+    expect(host.pid).toBe(NEW_PID)
+  })
+
+  it('a session of another engine started again after it is asked for by its worker, and goes on running', async () => {
+    await updateSessionRecord(S, { engine: 'codex', acpRuntimeId: 'acp-orchard', pid: undefined })
+    const host = makeHost({ pid: null })
+    host.worker = 'acp-orchard'
+    await host.drain(stop(1), resume(2))
+    expect(host.asked).toEqual(['acpState'])
+    expect(await row()).toMatchObject({ process_status: 'running', stopRequest: { id: STOP, state: 'confirmed' } })
+    expect(host.looked).toEqual([S])
+  })
+
+  it.each([['the host is out of reach', null], ['its answer does not come', 'timed out after 10000 ms']])('a second press while the first waits and %s stops the new work once the host answers', async (_name, error) => {
+    const host = makeHost({ fence: STOP, pid: NEW_PID })
+    const up = link.current as { send: unknown }
+    link.current = error ? { ...up, send: async () => { throw new Error(error) } } : { ...up, connected: false }
+    await updateSessionRecord(S, { pid: NEW_PID, stopRequest: { id: STOP, requestedAt: AT, state: 'pending' } })
+    expect(await sessionStops.request(S, { by: 'human', why: 'asked' })).toMatchObject({ id: STOP, state: 'pending' })
+    link.current = up
+    await sessionStops.flush('devbox')
+    expect(host.pid).toBeNull()
+    const after = await row()
+    expect(after).toMatchObject({ process_status: 'stopped', status_changed_by: 'user', stopRequest: { state: 'confirmed', by: 'human' } })
+    expect(after.stopRequest!.id).not.toBe(STOP)
   })
 
   it('a person who presses Stop while that one still waits stops the new work', async () => {

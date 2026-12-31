@@ -96,7 +96,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   'src/core/leader/switch/home-session-runtime.ts': { 'cron.supervision': ['gated', 1], stop: ['gated', 1] },
   'src/core/human-inbox/item-status.ts': { acpState: ['gated', 1], getState: ['gated', 1] },
   // Whether a session its host started again after a stop still runs: rows this server judges.
-  'src/core/offline-handover.ts': { status: ['gated', 1] },
+  'src/core/offline-handover.ts': { acpState: ['gated', 1], status: ['gated', 1] },
   'src/core/session-channel/host-boot.ts': { acpState: ['host-side', 1], status: ['host-side', 2] },
   'src/core/session-health-monitor.ts': { getState: ['gated', 1] },
   'src/core/session-reconcile.ts': { getState: ['gated', 1] },

@@ -408,17 +408,25 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
     stopsToRun.delete(conn.hostKey);
     try {
       const [{ sessionStops }, { judgeOf }] = await Promise.all([import('./sessions/session-stop.js'), import('./sessions/judge-of.js')]);
+      const unanswered = new Map<string, DrainedStop>();
       for (const [sid, stop] of stops) {
         // One its host judges is that host's to settle, as the flush leaves it.
         if (!stop.resumedAfter || judgeOf(sid) === 'host') continue;
         // The host started it again after that stop, so the stop is done and is not sent: a host of an
         // older build would end what runs now. The rescue below attaches to it.
-        const now = await conn.send('status', { sid }).catch(() => null);
-        await sessionStops.settleDone(sid, stop.id, now?.ok !== false && now?.alive === true ? { ...(typeof now.pid === 'number' ? { pid: now.pid } : {}) } : undefined);
+        const now = await worksThere(conn, sid);
         stops.delete(sid);
-        log.session.info('offline handover: a stop made while away was done before the session was started again; not sent', { host: conn.hostKey, sessionId: sid, stopRequestId: stop.id, alive: now?.alive ?? null });
+        if (now.alive === null) {
+          // No answer is not an end: the stop stays pending, and this looks again.
+          unanswered.set(sid, stop);
+          stopsToRun.set(conn.hostKey, unanswered);
+          if (batch.retryIn === null) scheduleRetry(conn, retryBackoffMs[0]!);
+          continue;
+        }
+        await sessionStops.settleDone(sid, stop.id, now.alive ? { ...(now.pid !== undefined ? { pid: now.pid } : {}) } : undefined);
+        log.session.info('offline handover: a stop made while away was done before the session was started again; not sent', { host: conn.hostKey, sessionId: sid, stopRequestId: stop.id, alive: now.alive });
       }
-      if (stops.size > 0) await sessionStops.flush(conn.hostKey);
+      if (stops.size > 0) await sessionStops.flush(conn.hostKey, undefined, unanswered);
     } catch (err) {
       // Each stays pending on its record; the next connect runs it again.
       log.session.warn('offline handover: the stops the companion sent did not run yet', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) });
@@ -456,6 +464,16 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
     });
   }
   return result;
+}
+
+/** Whether anything of `sid` runs on the host now, asked the way its engine is; null: the host did not say. */
+async function worksThere(conn: HandoverConnection, sid: string): Promise<{ alive: boolean | null; pid?: number }> {
+  const [{ statusReplyAlive, acpWorkerReplyAlive }, { getSessionByClaudeId }, { isAcpEngine }] = await Promise.all([
+    import('../providers/daemon-status-reply.js'), import('./session-tracker.js'), import('./agents/engine-registry.js')]);
+  const row = await getSessionByClaudeId(sid);
+  if (isAcpEngine(row?.engine) && row?.acpRuntimeId) return { alive: acpWorkerReplyAlive(await conn.send('acpState', { sid: row.acpRuntimeId }).catch(() => null)) };
+  const reply = await conn.send('status', { sid }).catch(() => null);
+  return { alive: statusReplyAlive(reply), ...(typeof reply?.pid === 'number' ? { pid: reply.pid } : {}) };
 }
 
 /** The drain's rounds: take what the host hands over, ack what was taken, until it is empty. True once a read found it empty. */
@@ -1828,7 +1846,7 @@ async function applyRecord(
         return;
       }
       await updateSessionRecord(record.sid, { stopRequest: { id: record.stopRequestId, requestedAt: record.requestedAt, state: 'pending' } });
-      const stops = stopsToRun.get(host) ?? new Map<string, { id: string; resumedAfter?: true }>();
+      const stops = stopsToRun.get(host) ?? new Map<string, DrainedStop>();
       stops.set(record.sid, { id: record.stopRequestId });
       stopsToRun.set(host, stops);
       result.replayed++;
@@ -1854,7 +1872,8 @@ function isRefusal(message: string): boolean {
 }
 
 /** The stops drained from a host that its handover still runs, by session; `resumedAfter`: the host started it again later. */
-const stopsToRun = new Map<string, Map<string, { id: string; resumedAfter?: true }>>();
+const stopsToRun = new Map<string, Map<string, DrainedStop>>();
+interface DrainedStop { id: string; resumedAfter?: true }
 /** Sessions a host resumed itself, by host, that this handover still looks at (handover()). */
 const resumesToRescue = new Map<string, Set<string>>();
 

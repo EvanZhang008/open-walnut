@@ -5,6 +5,7 @@ import {
   STOP_OFFLINE_MAX_MS,
   STOP_HOST_UNAVAILABLE,
   SessionStopCoordinator,
+  onlySwitchStop,
   type SessionStopConnection,
   type SessionStopDeps,
 } from '../../src/core/sessions/session-stop.js'
@@ -387,6 +388,109 @@ describe('SessionStopCoordinator with a stop its host carried out before', () =>
     expect(worksOn).not.toHaveBeenCalled()
     h.scheduled.at(-1)!.fn()
     await vi.waitFor(() => expect(worksOn).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('SessionStopCoordinator with a stop asked for again while it waited', () => {
+  const doneBefore = { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true, pid: 5151 }
+  const person = { by: 'human', why: 'asked' } as const
+  const stopped = { ok: true, stopped: true }
+
+  /** A stop carried out on its host is still pending here, and `press` asks for it again while no answer comes. */
+  async function pressedUnheard(press: (stops: SessionStopCoordinator) => Promise<unknown>, over: Partial<SessionRecord> = {}) {
+    const h = makeHarness([makeRecord('s1', { stopRequest: newRequest('away-stop'), ...over })])
+    const worksOn = vi.fn()
+    h.deps.worksOn = worksOn
+    const remote = makeConnection(h.log)
+    h.setConnection('devbox', remote.conn)
+    remote.fail(0, new Error('timed out after 10000 ms'))
+    const stops = h.build()
+    await press(stops)
+    const ids = () => remote.calls.map((c) => c.args.stopRequestId)
+    return { h, remote, stops, worksOn, ids }
+  }
+
+  it.each([
+    ['its own retry', async (h: ReturnType<typeof makeHarness>) => { h.scheduled.filter((e) => !e.cancelled).at(-1)!.fn() }],
+    ['the host that comes back', async (_h: ReturnType<typeof makeHarness>, stops: SessionStopCoordinator) => { await stops.flush('devbox') }],
+    ['the host\'s journal', async (_h: ReturnType<typeof makeHarness>, stops: SessionStopCoordinator) => { await stops.settleDone('s1', 'away-stop', { pid: 5151 }) }],
+  ])('a press nobody answered stops what works now, under a new id, when %s settles the first', async (name, settles) => {
+    const { h, remote, stops, worksOn, ids } = await pressedUnheard((s) => s.request('s1', person))
+    expect(h.read('s1').stopRequest).toMatchObject({ id: 'away-stop', state: 'pending', again: { at: expect.any(String), ...person } })
+    const byJournal = name.includes('journal')
+    if (!byJournal) remote.reply(1, doneBefore)
+    remote.reply(byJournal ? 1 : 2, stopped)
+    await settles(h, stops)
+    await vi.waitFor(() => expect(h.read('s1').stopRequest?.state).toBe('confirmed'))
+    const settled = h.read('s1')
+    expect(settled).toMatchObject({ process_status: 'stopped', stopRequest: person })
+    expect(settled.stopRequest).not.toHaveProperty('again')
+    expect(ids()).toEqual(['away-stop', ...(byJournal ? [] : ['away-stop']), settled.stopRequest!.id])
+    expect(settled.stopRequest!.id).not.toBe('away-stop')
+    // It was never said to work on.
+    expect(worksOn).not.toHaveBeenCalled()
+  })
+
+  it('holds for an archive, a stop that is owed, and for a session whose host is lost', async () => {
+    const archived = { by: 'walnut', why: 'archived' } as const
+    const lost = { at: '2026-09-11T00:20:00.000Z', host: 'devbox', why: 'no route' }
+    for (const [press, over, cause] of [
+      [(s) => s.request('s1', archived), {}, archived],
+      [(s) => s.owe('s1', { by: 'walnut', why: 'start_failed' }, 'its start stayed in doubt'), {}, { by: 'walnut', why: 'start_failed' }],
+      [(s) => s.owe('s1', { by: 'walnut', why: 'start_failed' }, 'its start stayed in doubt'), { hostLost: lost }, { by: 'walnut', why: 'start_failed' }],
+    ] as Array<[(s: SessionStopCoordinator) => Promise<unknown>, Partial<SessionRecord>, object]>) {
+      const h = makeHarness([makeRecord('s1', { stopRequest: newRequest('away-stop'), ...over })])
+      h.deps.lost = async (sid, request, hostLost) => h.deps.save(sid, { stopRequest: request, hostLost })
+      h.setConnection('devbox', null)
+      const stops = h.build()
+      await press(stops)
+      expect(h.read('s1').stopRequest).toMatchObject({ id: 'away-stop', state: 'pending', again: cause })
+      const back = makeConnection(h.log)
+      back.reply(0, doneBefore)
+      back.reply(1, stopped)
+      await stops.flush('devbox', back.conn)
+      expect(back.calls.map((c) => c.args.stopRequestId)).toEqual(['away-stop', h.read('s1').stopRequest!.id])
+      expect(h.read('s1')).toMatchObject({ process_status: 'stopped', stopRequest: { state: 'confirmed', ...cause } })
+    }
+  })
+
+  it('is one stop when nothing works there, and the new one stays pending until its host confirms it', async () => {
+    const one = await pressedUnheard((s) => s.request('s1', person))
+    one.remote.reply(1, { ...doneBefore, running: false, pid: undefined })
+    await one.stops.flush('devbox')
+    expect(one.ids()).toEqual(['away-stop', 'away-stop'])
+    expect(one.h.read('s1')).toMatchObject({ process_status: 'stopped', stopRequest: { id: 'away-stop', state: 'confirmed' } })
+
+    const two = await pressedUnheard((s) => s.request('s1', person))
+    two.remote.reply(1, doneBefore)
+    two.remote.fail(2, new Error('tunnel closed'))
+    await two.stops.flush('devbox')
+    expect(two.h.read('s1')).toMatchObject({ process_status: 'running', stopRequest: { state: 'pending', error: 'tunnel closed', ...person } })
+    expect(two.h.read('s1').stopRequest!.id).not.toBe('away-stop')
+    expect(two.h.scheduled.filter((e) => !e.cancelled)).toHaveLength(1)
+  })
+
+  it('a switch that takes its own ask back leaves the stop a person asked for as it was', async () => {
+    const { h, stops } = await pressedUnheard((s) => s.request('s1', { by: 'walnut', why: 'session_replaced' }), { stopRequest: { ...newRequest('away-stop'), ...person } })
+    expect(h.read('s1').stopRequest?.again).toMatchObject({ why: 'session_replaced' })
+    expect(await stops.withdraw('s1', 'away-stop', 'the switch did not go ahead', onlySwitchStop)).toBe(false)
+    expect(h.read('s1').stopRequest).toMatchObject({ id: 'away-stop', state: 'pending', ...person })
+    expect(h.read('s1').stopRequest?.again).toBeUndefined()
+    // A person's ask on top of one stays theirs, whoever asks after them.
+    const theirs = await pressedUnheard((s) => s.request('s1', person))
+    theirs.remote.fail(1, new Error('timed out after 10000 ms'))
+    await theirs.stops.request('s1', { by: 'walnut', why: 'archived' })
+    expect(theirs.h.read('s1').stopRequest?.again).toMatchObject(person)
+  })
+
+  it('sets aside what waited here before it says that a stop is done', async () => {
+    const h = makeHarness([makeRecord('s1', { stopRequest: newRequest('away-stop') })])
+    await h.build().settleDone('s1', 'away-stop', { pid: 5151 })
+    expect(h.log.filter((l) => !l.startsWith('changed'))).toEqual(['park:s1', 'confirm:s1:confirmed'])
+    // Not this stop, or no longer waiting: nothing of the session is touched.
+    await h.build().settleDone('s1', 'away-stop', { pid: 5151 })
+    await h.build().settleDone('s1', 'another-stop')
+    expect(h.park).toHaveBeenCalledTimes(1)
   })
 })
 
