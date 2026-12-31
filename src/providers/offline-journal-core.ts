@@ -138,7 +138,7 @@ export const JOURNAL_V1_KINDS = ['row', 'settle', 'delivery', 'settings', 'stop'
  * (records a plugin job made) and task-start (a `session` record with `run: 'task'`, a plain task
  * session a job started) are capabilities, not kinds.
  */
-export const JOURNAL_V2_DRAINS = ['task-fields', 'task-create', 'task-move', 'board', 'note', 'session', 'device-actor', 'device-revoke', 'letter', 'routine-run', 'agent-memory', 'plugin-job-actor', 'task-start', 'start-asked']
+export const JOURNAL_V2_DRAINS = ['task-fields', 'task-create', 'task-move', 'board', 'note', 'session', 'device-actor', 'device-revoke', 'letter', 'routine-run', 'agent-memory', 'plugin-job-actor', 'task-start', 'start-asked', 'session-act']
 
 /**
  * Every map the journal store keeps, and what `foldHome` does with it when a home becomes another's
@@ -1617,7 +1617,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
   /** What a record changes, for the order check of a fold: its task or note, its session, its request. */
   function entitiesOf(r: Record<string, unknown>): string[] {
     const out = subjectsOf(r)
-    if (typeof r.sid === 'string' && (r.kind === 'settings' || r.kind === 'stop' || r.kind === 'resume')) out.push(`sid:${r.sid}`)
+    if (typeof r.sid === 'string' && (r.kind === 'settings' || r.kind === 'stop' || r.kind === 'resume' || r.kind === 'session-act')) out.push(`sid:${r.sid}`)
     const row = r.row as { id?: unknown } | undefined
     if (r.kind === 'row' && row && typeof row.id === 'string') out.push(`rq:${row.id}`)
     if (r.kind === 'settle' && typeof r.requestId === 'string') out.push(`rq:${r.requestId}`)

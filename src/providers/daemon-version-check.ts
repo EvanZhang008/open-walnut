@@ -606,6 +606,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/held-catalogs-core.ts',
   // A model or effort change while the companion leads: same rule.
   'src/providers/live-settings-core.ts',
+  // An interrupt or a queued message's change while the companion leads: same rule.
+  'src/providers/session-act-core.ts',
   // The offline search on a host: same rule.
   'src/providers/offline-search-core.ts',
   'src/providers/offline-board-core.ts',

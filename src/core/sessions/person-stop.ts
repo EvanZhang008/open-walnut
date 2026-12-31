@@ -93,6 +93,25 @@ export async function markPersonStop(sessionId: string, by: 'person' | 'stand-in
   (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
 }
 
+/**
+ * A person ended this session's turn through the companion while this Mac was away: the same mark, under
+ * the id and time of that press. False when it stands already, or he stopped the session here since.
+ */
+export async function keepPersonStopMadeAway(sessionId: string, stop: { id: string; at: string }): Promise<boolean> {
+  if ((await import('./judge-of.js')).judgeOf(sessionId) === 'host') return false;
+  const { updateSessionRecordConditionally } = await import('../session-tracker.js');
+  let kept = false;
+  await updateSessionRecordConditionally(sessionId, { personStop: { id: stop.id, at: stop.at, by: 'person', how: 'turn' } }, (row) => {
+    kept = !row.personStop || (row.personStop.id !== stop.id && Date.parse(row.personStop.at) < Date.parse(stop.at));
+    return kept;
+  }, { judgeStub: true });
+  if (kept) {
+    log.session.info('a person stopped the session while this Mac was away: it waits for a person\'s word', { sessionId, stopId: stop.id, at: stop.at });
+    (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
+  }
+  return kept;
+}
+
 /** The stop of this session a person's word ended here: a host that judges it hears of it with the next send (SessionSendEvent.personSpoke). */
 export function spokenStop(sessionId: string): string | undefined { return ended.get(sessionId); }
 

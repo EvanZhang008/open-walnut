@@ -261,7 +261,7 @@ export function createLiveSettings(deps: LiveSettingsDeps) {
     settle(requestId, resp ?? null)
   }
 
-  return { apply, setMode, permissionAnswer, noteAnswered, noteResponse, pending: () => waiters.size, modes: () => ({ ...MODES }) }
+  return { ask, apply, setMode, permissionAnswer, noteAnswered, noteResponse, pending: () => waiters.size, modes: () => ({ ...MODES }) }
 }
 
 export type LiveSettings = ReturnType<typeof createLiveSettings>

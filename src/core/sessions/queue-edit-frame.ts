@@ -10,10 +10,11 @@
  * frame (its riders and headers) goes back in front of edited words that carry
  * none of their own. An editor that kept the frame keeps its own.
  */
-import { parseHinted } from '../hints/hint-format.js';
+import { escapeHintTags, parseHinted, replaceHintedText } from '../hints/hint-format.js';
 import { splitTrailingRiders, withoutLeadingRiders } from '../../lib/history-walnut-riders.js';
 import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
-import { withoutAiOnly } from '../../lib/ai-only-envelope.js';
+import { keepAiOnly, withoutAiOnly } from '../../lib/ai-only-envelope.js';
+import { noticeKeptLast } from './instruction-notice-flight.js';
 
 /** The riders and attachment headers that lead these words ('' for none). */
 export function leadingFrameOf(words: string): string {
@@ -55,4 +56,14 @@ export function keepWalnutFrame(previous: string, edited: string): string {
   }
   if (trail && !ownTrail) out = `${out.replace(/\s+$/, '')}${trail}`;
   return out;
+}
+
+/**
+ * The whole message of a queued row once its words are `edited`: its hint blocks, an App's AI-only brief,
+ * its pictures, files and Walnut's notices stay around the new words, which are escaped. A slash command
+ * takes no block and stays byte-exact unless it types a hint tag (the CLI reads a command only at the start).
+ */
+export function rewordedRow(previous: string, edited: string): string {
+  if (edited.startsWith('/')) return escapeHintTags(edited);
+  return noticeKeptLast(previous, replaceHintedText(previous, keepAiOnly(previous, keepWalnutFrame(previous, edited))));
 }

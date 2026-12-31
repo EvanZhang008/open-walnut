@@ -70,6 +70,8 @@ import { createServedWalnuts } from './served-walnuts-core.js'
 import { createGatewayIdentity, type GatewaySocketFacts } from './gateway-identity-core.js'
 import { createHeldCatalogs } from './held-catalogs-core.js'
 import { createLiveSettings } from './live-settings-core.js'
+import { createSessionActs, SEND_AGAIN } from './session-act-core.js'
+import { findDeliveryMarkers } from './marker-find-core.js'
 import { createOfflineSearch } from './offline-search-core.js'
 import { createBoardOffline } from './offline-board-core.js'
 import { createHostReplica } from './host-replica-core.js'
@@ -1014,7 +1016,7 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * the caller as it is (follower-gateway-core.ts ASK_AGAIN_CAPABILITY).
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', ASK_AGAIN_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,
@@ -2168,10 +2170,10 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
   const answerFn = answerFnOf(cmd.cmd)
   if (answerFn) return answerCommand(ws, cmd, answerFn, (answer) => sendAnswer(ws, id, answer))
   switch (cmd.cmd) {
-    case 'start': return daemonCommands.run(() => cmdStart(ws, id as number, cmd))
+    case 'start': return daemonCommands.run(() => primaryHeldByAct(ws, id as number, cmd) ? undefined : cmdStart(ws, id as number, cmd))
     case 'attach': return daemonCommands.run(() => cmdAttach(ws, id as number, cmd))
     case 'line.fate': return daemonCommands.run(() => cmdLineFate(ws, id as number, cmd))
-    case 'send': return daemonCommands.run(() => cmdSend(ws, id as number, cmd))
+    case 'send': return daemonCommands.run(() => primaryHeldByAct(ws, id as number, cmd) ? undefined : aroundWrite(ws, cmd, () => cmdSend(ws, id as number, cmd)))
     case 'sendRaw': return daemonCommands.run(() => cmdSendRaw(ws, id as number, cmd))
     case 'appendUserMarker': return cmdAppendUserMarker(ws, id as number, cmd)
     case 'stop': return daemonCommands.run(() => cmdStop(ws, id as number, cmd))
@@ -2247,7 +2249,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     // an arbitrary shell command on this host, and a fire carries host data — the
     // whole family belongs to the trusted SSH-tunneled walnut socket only.
     case 'triggers.configure': return daemonCommands.run(() => triggerSet.cmdTriggersConfigure(ws, id as number, cmd))
-    case 'bridgeResume': return daemonCommands.run(() => cmdBridgeResume(ws, id as number, cmd))
+    case 'bridgeResume': return daemonCommands.run(() => aroundWrite(ws, cmd, () => cmdBridgeResume(ws, id as number, cmd)))
     case 'stt': return cmdSttRelay(ws, id as number, cmd)
     case 'stt-result': return cmdSttResult(ws, id as number, cmd)
     case 'session.launch': return cmdLaunchRelay(ws, id as number, cmd)
@@ -3219,6 +3221,46 @@ const liveSettings = createLiveSettings({
   now: () => Date.now(),
   log: (level, msg, data) => logMsg(level, msg, data),
 })
+
+// What a person does to a session here through the companion while it leads: an interrupt, a change of
+// a queued message (session-act-core.ts), each kept for the primary as a `session-act` record.
+const sessionActs = createSessionActs({
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms) }),
+  ask: (sid, prefix, request, timeoutMs) => liveSettings.ask(sid, prefix, request, timeoutMs),
+  turnOf: (sid) => {
+    const session = sessions.get(sid)
+    if (!session || session.state === 'dead') return null
+    const snap = assembleSessionSnapshot(session)
+    return {
+      active: snap.turnActive, lineWaits: session.ttftSendTs != null, lastResultAt: snap.lastResult?.endOffset ?? null,
+      leftRunning: snap.gatingBgCount > 0 || (snap.detachedBgCount ?? 0) > 0 || snap.teamActive || snap.cronActive || (snap.wakeupAt ?? 0) > Date.now(),
+    }
+  },
+  markersOf: (sid, ids) => findDeliveryMarkers(sessions.get(sid)?.jsonlPath || path.join(STREAMS_DIR, sid + '.jsonl'), ids),
+  idsOfLines: (sid, uuids) => core.idsOfLines(sid, uuids),
+  taken: (home) => offlineHost.takesSessionActs(home),
+  journal: (home, record) => offlineHost.noteSessionAct(home, record),
+  pending: (home) => offlineHost.sessionActs(home),
+  log: (level, msg, data) => logMsg(level, msg, data),
+})
+
+/** The primary's words for a session wait while it has not taken what a person did there meanwhile: answered, nothing written. */
+function primaryHeldByAct(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>): boolean {
+  if (!isServerClient(ws) || typeof cmd.sid !== 'string' || typeof cmd.message !== 'string' || !cmd.message) return false
+  if (!sessionActs.holds(offlineHost.ownerOf(cmd.sid) ?? undefined, cmd.sid)) return false
+  if (cmd.cmd === 'start') sendError(ws, id, 'start: what a person did to this session meanwhile is not taken yet', { errorKind: SEND_AGAIN })
+  else sendOk(ws, id, { ok: false, reason: SEND_AGAIN, why: 'session_act' })
+  return true
+}
+
+/** A message's write into a CLI, known to the queue changes while it runs; the companion's own is the person's next word. */
+async function aroundWrite(ws: ServerWebSocket<WsData>, cmd: Record<string, unknown>, write: () => unknown): Promise<void> {
+  const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
+  const ids = (Array.isArray(cmd.markers) ? cmd.markers : []).map((m) => (m as { messageId?: unknown } | null)?.messageId).filter((m): m is string => typeof m === 'string')
+  await sessionActs.around(sid, ids, async () => { await write() }, cmd.cmd === 'bridgeResume' && typeof cmd.message === 'string' && !!cmd.message)
+  if (sid && ws.data?.origin === 'bridge' && cmd.person === true) sessionActs.spoke(offlineHost.ownerOf(sid) ?? undefined, sid)
+}
 
 /** This host's own answer: the write names fields only a leader takes (offline-host-core.ts, `why: 'fields'`). */
 function needsLeaderForFields(r: GatewayResponse): boolean {
@@ -4380,6 +4422,9 @@ async function cmdLeaderSettings(ws: ServerWebSocket<WsData>, id: number, cmd: R
  *   mode {mode}                                        set_permission_mode, kept for the Mac
  *   stop {stopRequestId, requestedAt, force?}          the user stop the Mac's terminate sends,
  *                                                      journaled first (the Mac records it by its id)
+ * And 'leader-control-v2' (session-act-core.ts), each once by its actId:
+ *   interrupt {actId, requestedAt, person?}            ends the running turn, the process stays
+ *   queue {actId, requestedAt, messageId, change, text?}  removes or rewords a message the Mac still queues
  */
 async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (ws.data?.origin !== 'bridge') return sendError(ws, id, 'leader.control: the cloud bridge only')
@@ -4419,6 +4464,10 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
     offlineHost.noteStop(f.home, sid, { id: stopRequestId, requestedAt })
     logMsg('info', 'leader.control: stopping a session for the companion', { sid, epoch: cmd.epoch, stopRequestId })
     return cmdStop(ws, id, stop)
+  }
+  if (cmd.action === 'interrupt' || cmd.action === 'queue') {
+    const r = cmd.action === 'interrupt' ? await sessionActs.interrupt(f.home, sid, cmd) : await sessionActs.queue(f.home, sid, cmd)
+    return r.ok ? sendOk(ws, id, r.fields) : sendError(ws, id, 'leader.control: ' + r.error, { errorKind: r.errorKind })
   }
   return sendError(ws, id, 'leader.control: unknown action', { errorKind: 'bad_request' })
 }

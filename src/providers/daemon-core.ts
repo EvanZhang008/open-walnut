@@ -524,6 +524,8 @@ export interface DaemonCore<S extends CoreSessionData = CoreSessionData> {
    * again for a fire. Reads the stream's tail and the write records, async.
    */
   lineReachedBefore: (jsonlPath: string, uuid: string, messageIds: string[]) => Promise<LineReached | null>
+  /** The message ids of the lines written whole under these uuids (session-act-core.ts: what an interrupt cancelled). */
+  idsOfLines: (sid: string, uuids: string[]) => Promise<string[]>
   /**
    * Append a walnut-injected user marker line to the session's stream file.
    * The CLI never echoes stdin user messages to its stream-json stdout, so
@@ -1751,6 +1753,23 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     }
   }
 
+  /** The message ids of the lines this daemon wrote whole under `uuids` into the session's CLI, from its write records. */
+  async function idsOfLines(sid: string, uuids: string[]): Promise<string[]> {
+    const session = sessions.get(sid)
+    if (!session) return []
+    let records = ''
+    await scanTail(lineRecordPath(session.jsonlPath), LINE_RECORD_SCAN_BYTES, (text) => { records += text })
+    const out = new Set<string>()
+    for (const line of records.split('\n')) {
+      if (!line.includes('"ids"')) continue
+      try {
+        const r = JSON.parse(line) as { uuid?: unknown; ids?: unknown }
+        if (typeof r.uuid === 'string' && uuids.includes(r.uuid) && Array.isArray(r.ids)) for (const id of r.ids) if (typeof id === 'string') out.add(id)
+      } catch { /* a line cut by the read window */ }
+    }
+    return [...out]
+  }
+
   /** Validate markers before writing the first FIFO byte: a bad entry only reports an error and never leaves a half delivery. */
   function normalizeMarkers(markers: unknown): { markers: UserMarkerInput[] } | { error: string } {
     if (markers === undefined || markers === null) return { markers: [] }
@@ -2074,6 +2093,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     handleSendRawCommand,
     handleLineFateQuery,
     lineReachedBefore,
+    idsOfLines,
     handleAppendUserMarker,
   }
 }

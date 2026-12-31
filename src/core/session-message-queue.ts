@@ -48,7 +48,7 @@ import { FileLockTimeoutError } from '../utils/file-lock.js';
 import { noteSettledLine, settledLineUuid } from './session-queue-lines.js';
 import { staleTriggerText } from './routines/trigger-stale.js';
 import type { PendingInstructionNotice } from './sessions/instruction-notice.js';
-import { carriesNotice, markNoticeDelivering, noticeKeptLast } from './sessions/instruction-notice-flight.js';
+import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPersonSendSource, queueSentBy, releasedRowSource, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
 import { standInSourceOf } from './sessions/stand-in-client.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
@@ -56,12 +56,12 @@ import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-wor
 import { spokenStop } from './sessions/person-stop.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
 import { ambientTestRun } from './test-run.js';
-import { dropRepeatedHintBlocks, escapeHintTags, foldTidyIntoThreads, hintBlocksIn, replaceHintedText } from './hints/hint-format.js';
+import { dropRepeatedHintBlocks, foldTidyIntoThreads, hintBlocksIn } from './hints/hint-format.js';
 import { noteUserActivity } from './self-update/idle-gate.js';
 import { endQuietTurn, isHeldNotesRowId, isKeptQuietRowId, isQuietRowId, isRidingQuietRowId, noteQuietTurnDelivery, noteSessionSend as noteQuietTurnSend, quietTurnRow } from './sessions/quiet-turn.js';
-import { aiOnlyEnvelopes, hasAiOnly, keepAiOnly, withoutAiOnly } from '../lib/ai-only-envelope.js';
+import { aiOnlyEnvelopes, hasAiOnly, withoutAiOnly } from '../lib/ai-only-envelope.js';
 import { forgetBriefsTold } from './sessions/app-brief.js';
-import { keepWalnutFrame } from './sessions/queue-edit-frame.js';
+import { rewordedRow } from './sessions/queue-edit-frame.js';
 import { assertDemoAdmission, demoAdmissionClosed, DemoAdmissionClosedError } from './sessions/demo-admission.js';
 import { noteTaskInput } from './sessions/task-input-clock.js';
 import { recordQueuedRow } from './sessions/delivery-ledger.js';
@@ -1206,15 +1206,11 @@ export async function editMessage(
     if (!msg || (msg.status !== 'pending' && msg.status !== 'parked')) return false;
     if (opts?.onlyUnsent && (msg.lineUuid || msg.lineTries || msg.lineInDoubt)) return false;
 
-    // Its hint blocks stay (their state is already recorded); the new words are escaped.
-    // A slash command takes no block and stays byte-exact unless it types a hint tag (the CLI reads a command only at the start).
-    // An App's AI-only brief on the row stays as it was: the editor saw its fold (lib/ai-only-envelope.ts).
-    // Its pictures, files and Walnut's notices in front stay too: the queue card shows only the words
-    // (sessions/queue-edit-frame.ts).
+    // What Walnut wrote around the person's words stays, and the queue card shows only the words
+    // (sessions/queue-edit-frame.ts rewordedRow).
     const priorMessage = msg.message;
     if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
-    msg.message = newText.startsWith('/') ? escapeHintTags(newText)
-      : noticeKeptLast(msg.message, replaceHintedText(msg.message, keepAiOnly(msg.message, keepWalnutFrame(msg.message, newText))));
+    msg.message = rewordedRow(msg.message, newText);
     // Whose words go now decides how a hold's release sends them (send-sent-by.ts releasedRowSource,
     // cold-hold.ts coldSend.source). A stand-in's edit makes the row its own; anyone else's edit of
     // a stand-in's row takes that mark off, so their words never go out as a test run's.
@@ -1361,6 +1357,18 @@ export async function noteTakenOnce(id: string): Promise<void> {
  */
 export async function takenOnce(id: string): Promise<boolean> {
   return fateOf(await getStore(), id) === 'taken';
+}
+
+/**
+ * A message a person removed through the companion that this queue does not hold: a relay of it that
+ * arrives later is not taken. False when it ran here already (nothing to refuse).
+ */
+export async function refuseRemovedMessage(sessionId: string, messageId: string): Promise<boolean> {
+  return mutateStore((s) => {
+    if (fateOf(s, messageId) !== undefined || s.queues[sessionId]?.some((m) => m.id === messageId)) return false;
+    setFate(s, messageId, 'removed', Date.now(), 'discarded');
+    return true;
+  }, true, true);
 }
 
 /** What became of a relayed phone message here (undefined: never seen, or past the horizon). */

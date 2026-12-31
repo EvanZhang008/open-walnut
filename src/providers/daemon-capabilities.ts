@@ -425,6 +425,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // journaled as a `stop` record the primary records under the same id.
   // Optional, like leader-settings-v1.
   'leader-control-v1',
+  // 'leader-control-v2' (session-act-core.ts): `leader.control {action: 'interrupt'}` ends the running
+  // turn with the CLI's own interrupt, and `{action: 'queue'}` removes or rewords a message the primary
+  // still queues; each once by its actId, journaled as a `session-act` record for a primary that drains
+  // the kind. Said in the bridge hello too: without it the companion relays both to the primary.
+  'leader-control-v2',
   // 'follower-v1' (docs/plan/walnut-servers-everywhere.md, "One kind of link"):
   // the server this daemon started for a Walnut says so with `follower.hello
   // {walnutId, home, token}` (the token the daemon started it with), asks

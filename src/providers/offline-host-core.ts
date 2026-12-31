@@ -339,6 +339,12 @@ export type OfflineRecordV2 =
   /** A paired device removed itself while the Mac was away (WP10): the Mac revokes it on drain. */
   | { kind: 'device-revoke'; deviceId: string; name?: string }
   /**
+   * What a person did to a session here through the companion while it led (session-act-core.ts): an
+   * interrupt (`spoke`: his next words ended it), or a queued message removed or reworded. For a Mac
+   * that drains `session-act`; it does the same once, by `actId` (offline-merge/apply-session-act.ts).
+   */
+  | { kind: 'session-act'; act: 'interrupt' | 'spoke' | 'queue-remove' | 'queue-edit'; sid: string; actId: string; requestedAt: string; messageId?: string; text?: string }
+  /**
    * A session's start of a task this host made, which this host could not run: the Mac starts it after
    * the drain (offline-merge/asked-starts.ts), for a Mac that drains `start-asked`; task_start's arguments.
    */
@@ -1612,6 +1618,17 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   function noteStop(home: string, sid: string, stop: { id: string; requestedAt: string }): void {
     append(home, { kind: 'stop', sid, stopRequestId: stop.id, requestedAt: stop.requestedAt })
+  }
+
+  /** The leading Mac takes a person's session acts later (session-act-core.ts). */
+  function takesSessionActs(home: string): boolean { return drainsKind(home, 'session-act') }
+
+  function noteSessionAct(home: string, act: import('./session-act-core.js').SessionActRecord): boolean {
+    return append(home, { kind: 'session-act', ...act }, false, { opId: `${act.act}-${act.actId}` }).ok
+  }
+
+  function sessionActs(home: string): Array<import('./session-act-core.js').SessionActRecord> {
+    return recordsOf(home).filter((r) => (r as { kind: string }).kind === 'session-act') as unknown as Array<import('./session-act-core.js').SessionActRecord>
   }
 
   /**
@@ -5852,7 +5869,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     slicesWritten,
     /** This host's name in the slice the leader gave for `home` (the Mac's name for it), or null. */
     hostOf: (home: string): string | null => slices.get(home)?.host ?? null,
-    configure, sessionLeft, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
+    configure, sessionLeft, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, takesSessionActs, noteSessionAct, sessionActs, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
     /** A same-host send handleLocal may take (its message id set on the payload): the gateway hands it to a follower that answers it. */
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,
     /** A follower's peer message (`follower.peer`): the write into the live CLI and its records. */

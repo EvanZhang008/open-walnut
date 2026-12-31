@@ -46,7 +46,8 @@ export { RefusedWrite, replayFailure };
  * apply-note-attachment.ts, apply-conversation-edit.ts, apply-inbox-reply.ts); `start-asked`, a start
  * asked of a task made while away that its writer could not run, kept and run by this Mac after the
  * drain (asked-starts.ts); `session-send-direct`, a person's send the companion delivered to its session
- * without this Mac, filed in its Threads here (apply-session-send-direct.ts); `approval-state`, the
+ * without this Mac, filed in its Threads here (apply-session-send-direct.ts); `session-act`, a person's
+ * interrupt or queue change the companion made on a host it led (apply-session-act.ts); `approval-state`, the
  * state of an ask the companion keeps for a host it led, kept here as a read-only mirror
  * (apply-approval-state.ts), named in a drain only while its experiment is on (SWITCHED_V2_KINDS).
  */
@@ -63,9 +64,9 @@ export const LEGACY_HOST_DRAINS_CAP = 32;
  * Kinds only a host made after that cap rose writes: no host that keeps the first LEGACY_HOST_DRAINS_CAP
  * knows them, so they go after every kind such a host may write, and it loses nothing by dropping them.
  */
-export const NEWER_HOST_KINDS = ['held-thread-id'] as const;
+export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act'] as const;
 
-export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'approval-state'] as const;
+export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-state'] as const;
 
 /**
  * Kinds this Mac applies only while an experiment is on in its settings (core/experimental.ts), by
@@ -208,7 +209,7 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
  * and its own drain names it), so what a host is told is the same with the experiment on or off.
  */
 export const MAC_DRAINS = [
-  ...APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS) && !(COMPANION_ONLY_V2_KINDS as readonly string[]).includes(k)),
+  ...APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS) && !([...COMPANION_ONLY_V2_KINDS, ...NEWER_HOST_KINDS] as readonly string[]).includes(k)),
   'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'plugin-job-actor', 'task-start',
   ...NEWER_HOST_KINDS,
   // Last: a host server before the drains cap rose keeps only the first LEGACY_HOST_DRAINS_CAP kinds it is told
@@ -647,6 +648,8 @@ export async function applyV2(ctx: V2Context, record: V2Record): Promise<void> {
     case 'start-dropped': return (await import('./asked-starts.js')).applyStartDropped(ctx, record as never);
     // A person's send the companion delivered to its session without this Mac: filed in its Threads.
     case 'session-send-direct': return (await import('./apply-session-send-direct.js')).applySessionSendDirect(ctx, record);
+    // What a person did to a session through the companion while it led its host: done once here too.
+    case 'session-act': return (await import('./apply-session-act.js')).applySessionAct(ctx, record);
     // The state of an ask the companion keeps for a host it led: this Mac's read-only mirror of it.
     case 'approval-state': return (await import('./apply-approval-state.js')).applyApprovalState(ctx, record);
     default: throw new Error(`unknown journal kind ${record.kind}`);

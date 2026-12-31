@@ -62,6 +62,7 @@ out({ type: 'result', subtype: 'success', is_error: false, result: 'ready', sess
 out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
 let buf = ''
 let asked = 0
+let turn = false
 process.stdin.on('data', (chunk) => {
   buf += chunk.toString('utf8')
   let nl
@@ -72,6 +73,12 @@ process.stdin.on('data', (chunk) => {
     // test, answered as the CLI does (set_permission_mode echoes the mode).
     if (msg.type === 'control_request') {
       fs.appendFileSync(inbox.replace('.inbox.jsonl', '.ctrl.jsonl'), JSON.stringify(msg) + '\\n')
+      // An interrupt ends the turn "RUN:" began, as the CLI does; with none running it says only that it heard.
+      if (msg.request && msg.request.subtype === 'interrupt' && turn) {
+        turn = false
+        out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '', session_id: sid })
+        out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+      }
       const echo = msg.request && msg.request.subtype === 'set_permission_mode' ? { response: { mode: msg.request.mode } } : {}
       out({ type: 'control_response', response: Object.assign({ subtype: 'success', request_id: msg.request_id }, echo) })
       continue
@@ -83,6 +90,10 @@ process.stdin.on('data', (chunk) => {
     }
     if (msg.type !== 'user') continue
     fs.appendFileSync(inbox, JSON.stringify({ content: msg.message && msg.message.content }) + '\\n')
+    if (JSON.stringify(msg.message && msg.message.content).includes('RUN:')) {
+      turn = true
+      out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+    }
     // "ASK:" in a message: the CLI asks to run a tool, as Claude Code does in default mode.
     if (JSON.stringify(msg.message && msg.message.content).includes('ASK:')) {
       out({ type: 'control_request', request_id: 'perm-' + (++asked), request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls docs/' } } })
@@ -127,13 +138,13 @@ function connect(h) {
     busy = true
     try {
       for (;;) {
-        const r = await call('offline.drain', { home: cfg.home })
+        const r = await call('offline.drain', { home: cfg.home, kinds: ['session-act'] })
         const records = r.records || []
         if (!records.length) break
         out({ ev: 'drained', host: h.name, records })
-        await call('offline.ack', { home: cfg.home, upTo: Math.max(...records.map((x) => x.seq)) })
+        await call('offline.ack', { home: cfg.home, seqs: records.map((x) => x.seq) })
       }
-      const c = await call('leader.configure', { home: cfg.home, walnutId: cfg.walnutId, backup: true })
+      const c = await call('leader.configure', { home: cfg.home, walnutId: cfg.walnutId, backup: true, drains: ['session-act'] })
       out({ ev: 'configured', host: h.name, epoch: c.epoch, holder: c.holder, why })
       if (c.holder === 'backup') {
         const k = await call('leader.claim', { home: cfg.home })
@@ -562,6 +573,49 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     expect((await request('oldbox', 'status', { sid: B })).alive).toBe(true)
   }, 60_000)
 
+  /** A press as the companion sends it, on session B. */
+  const press = (n: number, more: Record<string, unknown>) => request('oldbox', 'leader.control', {
+    walnutId: WALNUT, epoch: 2, sid: B, actId: `ffffffff-6666-4666-8666-00000000000${n}`, requestedAt: '2026-10-10T10:05:00.000Z', ...more,
+  }, 20_000)
+
+  it('while it leads, the companion interrupts the turn of the session it names, once per press, and its process stays', async () => {
+    const interrupts = () => ctrlOf(oldbox, B).filter((c) => c.request.subtype === 'interrupt')
+    const go = async (text: string) => {
+      expect(await request('oldbox', 'leader.deliver', { walnutId: WALNUT, epoch: 2, delivery: { kind: 'text', toSid: B, text } })).toMatchObject({ ok: true })
+      await waitFor(() => inboxOf(oldbox, B).some((l) => l.includes(text)), 10_000, text)
+    }
+    await go('RUN: the long build')
+    const r = await press(1, { action: 'interrupt', person: true })
+    expect(r, JSON.stringify(r)).toMatchObject({ ok: true, interrupted: true, wasRunning: true })
+    expect(interrupts()).toHaveLength(1)
+    expect((await request('oldbox', 'status', { sid: B })).alive).toBe(true)
+    // The next turn runs when the same press is asked again (its answer was lost): it is not ended by it.
+    await go('RUN: the next build')
+    expect(await press(1, { action: 'interrupt', person: true })).toMatchObject({ ok: true, interrupted: true })
+    expect(interrupts()).toHaveLength(1)
+    expect(await press(2, { action: 'interrupt' })).toMatchObject({ ok: true, wasRunning: true })
+    expect(interrupts()).toHaveLength(2)
+    // Not a session of this Walnut, and none of the other host's sessions heard anything.
+    expect(await press(3, { action: 'interrupt', sid: 'eeeeeeee-9999-4999-8999-999999999999' })).toMatchObject({ ok: false })
+    expect(ctrlOf(devbox, A).filter((c) => c.request.subtype === 'interrupt')).toHaveLength(0)
+  }, 60_000)
+
+  it('while it leads, the companion removes and rewords what the Mac still queues, and never what the session has', async () => {
+    const direct = await request('oldbox', 'send', { sid: B, message: 'Sent by the phone', markers: [{ message: 'Sent by the phone', messageId: 'qm-mobile-in' }] })
+    expect(direct, JSON.stringify(direct)).toMatchObject({ ok: true })
+    expect(await press(4, { action: 'queue', messageId: 'qm-mobile-in', change: 'remove' })).toMatchObject({ ok: false, errorKind: 'refused' })
+    expect(await press(5, { action: 'queue', messageId: 'qm-mobile-gone', change: 'remove' })).toMatchObject({ ok: true })
+    expect(await press(6, { action: 'queue', messageId: 'qm-mobile-new', change: 'edit', text: 'New words' })).toMatchObject({ ok: true })
+    // A server of this Walnut that has not drained yet: its old words are told to come again, and nothing is written.
+    const ws = await connectWs(oldbox.port)
+    const old = await cmd(ws, { cmd: 'send', sid: B, message: 'Old words', markers: [{ message: 'Old words', messageId: 'qm-mobile-new' }] })
+    expect(old).toMatchObject({ ok: false, reason: 'budget_checking' })
+    expect(await cmd(ws, { cmd: 'send', sid: C, message: 'x' })).not.toMatchObject({ reason: 'budget_checking' })
+    ws.close()
+    await sleep(300)
+    expect(inboxOf(oldbox, B).join('\n')).not.toContain('Old words')
+  }, 60_000)
+
   it('the Mac wakes on the same sockets: the daemons tell it, it drains, takes the lead back, and the companion lets go', async () => {
     // Still inside the keepalive: the sleeping primary's sockets were never closed.
     expect(daemonLog(devbox, /client silent, closing it/)).toHaveLength(0)
@@ -572,7 +626,12 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     expect(claims.map((c) => [c.host, c.epoch, c.why]).sort()).toEqual([['devbox', 3, 'leader-lost'], ['oldbox', 3, 'leader-lost']])
     // It drained before it claimed: the journal of each host, in order.
     const drained = (host: string) => primaryEvents().filter((e) => e.ev === 'drained' && e.host === host).flatMap((e) => e.records as OfflineRecord[])
-    expect(drained('oldbox').map((r) => (r.kind === 'op' ? `op:${r.op}` : r.kind))).toEqual(['row', 'delivery', 'row', 'op:board_edit', 'delivery', 'settings', 'delivery', 'stop'])
+    expect(drained('oldbox').map((r) => (r.kind === 'op' ? `op:${r.op}` : r.kind))).toEqual(['row', 'delivery', 'row', 'op:board_edit', 'delivery', 'settings', 'delivery', 'stop',
+      'delivery', 'session-act', 'delivery', 'session-act', 'session-act'])
+    // His interrupt once, with nothing of the one that only made room; the two changes of the Mac's queue, in order.
+    expect(drained('oldbox').filter((r) => (r.kind as string) === 'session-act').map(({ act, sid, messageId, text }: any) => ({ act, sid, messageId, text }))).toEqual([
+      { act: 'interrupt', sid: B }, { act: 'queue-remove', sid: B, messageId: 'qm-mobile-gone' }, { act: 'queue-edit', sid: B, messageId: 'qm-mobile-new', text: 'New words' },
+    ])
     expect(drained('oldbox')[0]).toMatchObject({ row: { id: requestId, fromSessionId: A, toSessionId: B, fromHost: 'devbox', status: 'pending' } })
     expect(drained('oldbox')[2]).toMatchObject({ row: { id: requestId, status: 'replied' } })
     // The terminal's message, delivered by the companion, from no session.
@@ -590,6 +649,11 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
       expect.objectContaining({ kind: 'settings', sid: A, mode: 'bypass' }),
     ])
     await waitFor(() => !leader.isLeading(), 10_000, 'the companion to let go')
+    // The Mac took them, so its words go in again.
+    const ws = await connectWs(oldbox.port)
+    expect(await cmd(ws, { cmd: 'send', sid: B, message: 'New words', markers: [{ message: 'New words', messageId: 'qm-mobile-new' }] })).toMatchObject({ ok: true })
+    ws.close()
+    await waitFor(() => inboxOf(oldbox, B).filter((l) => l.includes('New words')).length === 1, 10_000, 'the new words, once')
   }, 60_000)
 
   it('the old lead is fenced off: a delivery at the old epoch is refused by the host', async () => {
@@ -602,7 +666,9 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     const settings = await request('devbox', 'leader.settings', { walnutId: WALNUT, epoch: 2, sid: A, effort: 'high' })
     expect(settings).toMatchObject({ ok: false })
     expect(['stale_epoch', 'not_leader']).toContain(settings.errorKind)
-    for (const action of [{ action: 'mode', mode: 'plan' }, { action: 'stop', stopRequestId: 'eeeeeeee-5555-4555-8555-555555555555', requestedAt: '2026-10-10T11:00:00.000Z' }]) {
+    for (const action of [{ action: 'mode', mode: 'plan' }, { action: 'stop', stopRequestId: 'eeeeeeee-5555-4555-8555-555555555555', requestedAt: '2026-10-10T11:00:00.000Z' },
+      { action: 'interrupt', actId: 'eeeeeeee-5555-4555-8555-555555555556', requestedAt: '2026-10-10T11:00:00.000Z', person: true },
+      { action: 'queue', actId: 'eeeeeeee-5555-4555-8555-555555555557', requestedAt: '2026-10-10T11:00:00.000Z', messageId: 'qm-mobile-new', change: 'remove' }]) {
       const control = await request('devbox', 'leader.control', { walnutId: WALNUT, epoch: 2, sid: A, ...action })
       expect(control).toMatchObject({ ok: false })
       expect(['stale_epoch', 'not_leader']).toContain(control.errorKind)
