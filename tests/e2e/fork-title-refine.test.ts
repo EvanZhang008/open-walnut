@@ -16,12 +16,14 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-e2e-fork-title'));
 
-// Deterministic, offline model: returns a fixed label for the fork prompt.
+// Deterministic, offline model: returns a fixed label for the fork prompt, in the tag the prompt asks
+// for (title-answer.ts TITLE_TAG_ASK), and only once `model.answers` settles.
+const model = vi.hoisted(() => ({ answers: Promise.resolve() as Promise<void> }));
 vi.mock('../../src/model/model.js', () => ({
-  sendMessage: vi.fn(async () => ({
-    content: [{ type: 'text', text: 'Add Retry Backoff' }],
-    stopReason: 'end_turn',
-  })),
+  sendMessage: vi.fn(async () => {
+    await model.answers;
+    return { content: [{ type: 'text', text: '<title>Add Retry Backoff</title>' }], stopReason: 'end_turn' };
+  }),
 }));
 
 import { WALNUT_HOME } from '../../src/constants.js';
@@ -65,6 +67,9 @@ describe('fork title async refinement', () => {
     // Parent task + a source session record pointing at it (with a cwd).
     const parent = await addTask({ title: 'Webhook Sender', category: 'Inbox' });
     await createSessionRecord(SRC_SID, parent.task.id, 'proj', '/tmp/fork-cwd');
+    // The model has not answered until the placeholder was read.
+    let answer!: () => void;
+    model.answers = new Promise<void>((r) => { answer = r; });
 
     const res = await fetch(apiUrl(`/api/sessions/${SRC_SID}/fork`), {
       method: 'POST',
@@ -81,6 +86,7 @@ describe('fork title async refinement', () => {
     // Immediately the placeholder title is present (no blocking on the LLM).
     const initial = await getTaskById(body.taskId);
     expect(initial.title).toBe('Fork of Webhook Sender');
+    answer();
 
     // The async refine updates the title to `<label> - fork of <parent>`.
     let refined = initial.title;
