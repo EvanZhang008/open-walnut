@@ -47,7 +47,8 @@ export function undoAck(key: string): boolean {
 /**
  * A fast double press on Acknowledge is one press. At the first, something else comes under the pointer: its Undo, "Hide all", a
  * Reply, the next question of a list. The second goes nowhere, whatever stands there by then. Timed as the hand made them
- * (inputPressedAt), so a page slow to draw the first takes no second for a new press.
+ * (inputPressedAt), so a page slow to draw the first takes no second for a new press. A press elsewhere in between, as his Undo
+ * is, ends it: the next Acknowledge is a new press, however soon.
  */
 const DOUBLE_PRESS_MS = 500, SAME_PLACE_PX = 24;
 /** `at`: of the hand; `ran`: when the page came to it. */
@@ -59,6 +60,7 @@ function onClick(e: MouseEvent): void {
   const now: Click = { at: inputPressedAt(e), ran: Date.now(), x: e.clientX, y: e.clientY };
   if (pressed && now.at - pressed.at < DOUBLE_PRESS_MS && Math.hypot(now.x - pressed.x, now.y - pressed.y) < SAME_PLACE_PX) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   click = now;
+  pressed = undefined;
 }
 
 /** All of them go now. */

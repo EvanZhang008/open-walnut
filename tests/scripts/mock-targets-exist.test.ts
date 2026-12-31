@@ -86,3 +86,27 @@ describe('mocked modules exist', () => {
     expect(mockedPaths("w('a.test.ts', \"vi.mock('@/c')\")\nvi.mock('node:fs')")).toEqual([])
   })
 })
+
+/**
+ * The environment a test file asks vitest for in a comment is one this repo installs. A missing one is an error of the run
+ * beside the results, not a failed test, so a file that asked for `happy-dom` never ran a test and read as no failure.
+ * Read as vitest reads it: the first mark anywhere in the file, so this one writes the mark in two parts.
+ */
+describe('the environment a test file asks for exists', () => {
+  const MARK = '@vitest' + '-environment'
+  const asked = (src: string) => /@(?:vitest|jest)-environment\s+([\w-]+)\b/.exec(src)?.[1]
+  it('every one is node or a package the repo declares', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>
+    const there = (name: string) => name === 'node' || Boolean(pkg.dependencies?.[name] ?? pkg.devDependencies?.[name])
+    const missing = testFiles(path.join(ROOT, 'tests')).flatMap((file) => {
+      const name = asked(fs.readFileSync(file, 'utf8'))
+      return name && !there(name) ? [`${path.relative(ROOT, file)}: ${name}`] : []
+    })
+    expect(missing).toEqual([])
+  })
+  it('reads the mark in either comment form', () => {
+    expect(asked(`// ${MARK} happy-dom\nimport x`)).toBe('happy-dom')
+    expect(asked(`/**\n * ${MARK} jsdom\n */`)).toBe('jsdom')
+    expect(asked('const a = 1')).toBeUndefined()
+  })
+})

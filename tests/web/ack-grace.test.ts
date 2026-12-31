@@ -1,13 +1,15 @@
-// @vitest-environment happy-dom
 /**
  * The wait of his Acknowledge of a decision (web/src/components/org/ack-grace.ts): it goes once, after its Undo is over; Undo, or
  * another answer of his to that decision from any place that draws it, takes it back; putting the cards away sends it at once.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// The page's window, before the module listens on it: only its clicks matter here.
+const page = vi.hoisted(() => { const w = new EventTarget(); (globalThis as { window?: unknown }).window = w; return w })
 import { ACK_GRACE_MS, UNDONE, ackOver, ackWaits, afterGrace, sendAcksNow, undoAck } from '../../web/src/components/org/ack-grace'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { sendAcksNow(); vi.useRealTimers() })
+afterAll(() => { delete (globalThis as { window?: unknown }).window })
 
 describe('an Acknowledge waits for its Undo', () => {
   it('and goes once', async () => {
@@ -40,13 +42,15 @@ describe('an Acknowledge waits for its Undo', () => {
 
   it('takes the second press of a fast double one away from whatever came under the pointer', async () => {
     const at = (made: number, x: number, y: number, press: () => void) => {
-      const key = document.body.appendChild(document.createElement('button'))
-      key.addEventListener('click', press)
-      const click = new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })
-      Object.defineProperty(click, 'timeStamp', { value: made })
-      key.dispatchEvent(click)
-      key.remove()
+      const click = new Event('click', { cancelable: true })
+      for (const [name, value] of Object.entries({ timeStamp: made, clientX: x, clientY: y })) Object.defineProperty(click, name, { value })
+      // After the module's own listener, as the key under the pointer hears it.
+      page.addEventListener('click', press, { once: true })
+      page.dispatchEvent(click)
+      page.removeEventListener('click', press)
     }
+    // The page's clock stands past every press below, as it does when a page hears one (input-time.ts).
+    await vi.advanceTimersByTimeAsync(10_000)
     const next = vi.fn(), elsewhere = vi.fn()
     at(1000, 100, 100, () => void afterGrace('th-1', async () => true))
     // The page was busy with the first for a while: the hand was not.
@@ -58,6 +62,11 @@ describe('an Acknowledge waits for its Undo', () => {
     at(1600, 104, 98, next)
     expect(next, 'and so is one that comes later').toHaveBeenCalledTimes(1)
     undoAck('th-1')
+    // Acknowledge, Undo beside it, Acknowledge again, all within half a second: three presses of his.
+    at(3000, 100, 100, () => { void afterGrace('th-1', async () => true) })
+    at(3200, 150, 100, () => { undoAck('th-1') })
+    at(3400, 100, 100, next)
+    expect(next, 'a press after his Undo is a new one').toHaveBeenCalledTimes(2)
   })
 
   it('tells once, when its own press is over and no other', async () => {

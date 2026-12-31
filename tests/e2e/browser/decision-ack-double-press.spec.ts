@@ -205,6 +205,9 @@ for (const [w, h] of SIZES) for (const look of ['plain', 'lighter']) test(`a fas
   await expect(card).not.toContainText('Replied')
   await shot(page, `${tag}-3-gone`)
 
+  // The page draws the answer as it streams, the record holds it a moment later: read before that, nothing of the press is in it.
+  const sid = await panel.getAttribute('data-session-id')
+  await expect.poll(async () => (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).text(), { timeout: 30_000 }).toContain(`processed your message: ${DECISION_ACK_TEXT.slice(0, 40)}`)
   // Drawn anew from the session's record, where the press stands as a message of his (keepsHisLines: the mock CLI writes none).
   await keepsHisLines(page, id, [DECISION_ACK_TEXT])
   await page.reload()
