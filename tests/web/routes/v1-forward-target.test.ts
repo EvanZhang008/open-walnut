@@ -77,7 +77,7 @@ async function refusal(params: Record<string, unknown>): Promise<ForwardError> {
 }
 
 describe('runForwardedCall', () => {
-  it('runs the route as a client off this Mac, without any credential or caller header', async () => {
+  it('runs the route as a client off this Mac, without any credential or session id', async () => {
     const r = await runForwardedCall({
       method: 'GET', url: '/api/v1/echo?days=7&q=a%20b',
       headers: {

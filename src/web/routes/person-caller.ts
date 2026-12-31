@@ -22,7 +22,7 @@
  * record names: `isPersonWriting` and `noSessionIsPerson`, which it never passes (2026-12-25: a labelled
  * script's questions were recorded as the user's own typing). A route that records `person`, `human`
  * or `byPerson` reads WORDS. `isPersonInOwnWindow` is WORDS and no call another Walnut forwards here (the cloud companion's
- * forward keeps none of the caller's session headers, so every call it forwards would read as the
+ * forward marks a caller that names a session as an automation; one that names none reads as the
  * person): the one rule for what reads or writes a hidden note's text, hides or unhides one, and
  * moves, copies or deletes a hidden or locked note (docs/reference/locked-notes.md).
  */

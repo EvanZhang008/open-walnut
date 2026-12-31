@@ -86,7 +86,7 @@ describe('an answer in a later turn, by the number of his chat line', () => {
   it('(c) and a decision the check of the reply\'s end stores early', async () => {
     const n = await looks('Which shelf fits the shed?')
     const q = await asks('Is the gate shut?')
-    const reply = `It is.\n\n<walnut-card open="${shed}"/>\nTwo shelves fit. The deep one holds the pots.\n<walnut-card thread="${shed}" state="needs" ask="Which shelf?" options="Deep; Flat" kind="spending" why="It is his money." latest="A shelf to pick" continues="#${n}"/>\n<walnut-card thread="th-00000000dead" state="nonsense" latest="x"/>`
+    const reply = `It is.\n\n<walnut-card open="${shed}"/>\nTwo shelves fit. The deep one holds the pots.\n<walnut-card thread="${shed}" state="needs" ask="Which shelf?" options="Deep; Flat" kind="user_own" why="He picks the shelf." latest="A shelf to pick" continues="#${n}"/>\n<walnut-card thread="th-00000000dead" needs="you"/>`
     await streamMessage(reply, q.rows)
     expect((await stopHook(reply)).decision).toBe('block')
     await vi.waitFor(async () => expect(waitingOnCard((await threads()).find((t) => t.id === shed) as never).map((w) => w.ask)).toContain('Which shelf?'), { timeout: 20_000, interval: 100 })

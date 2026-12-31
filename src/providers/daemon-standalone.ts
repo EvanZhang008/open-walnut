@@ -6057,12 +6057,15 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   sendOk(ws, id, {})
 }
 
-/** `call` as a NEW relay with nothing sent yet: its Walnut, op, caller and deadline kept. */
+/**
+ * `call` as a NEW relay with nothing sent yet. What an attempt left behind goes; all that says what the
+ * call is stays, so a fact added to it is kept by itself. 2026-12-31: a list of the fields to keep missed
+ * `idempotent`, so a host_exec that waited for a slot (asked again as new relays) was not sent to the
+ * server a deploy started, and its caller heard "timed out, may have started" of a command that never ran.
+ */
 function relayAgainOf(call: GatewayRelayCall, change: Partial<GatewayRelayCall>): GatewayRelayCall {
-  return {
-    home: call.home, capability: call.capability, callerSid: call.callerSid, payload: call.payload, readable: call.readable, deadline: call.deadline,
-    sentOn: null, attempts: 0, pinned: call.pinned, ...(call.caller ? { caller: call.caller } : {}), ...change,
-  }
+  const { run: _run, wentOn: _wentOn, sentAt: _sentAt, readOnly: _readOnly, stoppedRun: _stoppedRun, stoppedAnswer: _stoppedAnswer, busyAgain: _busyAgain, lateAgain: _lateAgain, ...kept } = call
+  return { ...kept, sentOn: null, attempts: 0, ...change }
 }
 
 /**

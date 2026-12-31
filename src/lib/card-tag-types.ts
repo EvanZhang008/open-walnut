@@ -12,6 +12,7 @@ import type { CardReact } from './card-react.js';
  * the reply is the card (Threads are on), so a line is read wherever it stands, carries its part of the reply,
  * and may give `latest`.
  */
+import type { PartKind } from './card-line-words.js';
 export interface CardReadOptions {
   under?: boolean; reply?: boolean;
   /** A line may say which requests it continues and which answer it replaces. */
@@ -30,6 +31,11 @@ export interface CardReadOptions {
    * and title (card-merge-line.ts). The server's readers and CARD_SHOW_READ; the live card only with the phone's port of it.
    */
   mergeRides?: boolean;
+  /**
+   * A line with a wrong part is refused whole, as before 2026-12-30, in place of being read without that part (`CardRead.left`): the live
+   * card only, until the phone's port of it (ios-native CardLineCheck.swift) leaves parts out too, so both draw the same while a turn streams.
+   */
+  wholeLine?: boolean;
   /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
   carry?: PairCarry; last?: boolean;
 }
@@ -159,6 +165,10 @@ export interface CardRead {
   cards: CardTag[];
   /** Why a line was not read: one reason each. */
   errors: string[];
+  /** Of `errors`, those no turn is sent back for: told once after it, for writing the line again would write his words again. Absent when none. */
+  told?: string[];
+  /** What a line that was read got wrong, left out of it: told once after the turn. Never in `errors`. Absent when none. */
+  left?: PartFault[];
   /** The threads of the lines not read (one unreadable, or one of two naming a thread), where the line names one. */
   unread: CardUnread[];
   /**
@@ -195,3 +205,5 @@ export interface CardRead {
 
 /** A pair that went wrong: the thread it opened when that much can be read, and what to tell the session. */
 export interface CardFault { thread?: string; error: string }
+/** A part a read line got wrong and was read without, and its kind (card-line-words.ts LINE_PARTS). */
+export interface PartFault extends CardFault { part: PartKind }

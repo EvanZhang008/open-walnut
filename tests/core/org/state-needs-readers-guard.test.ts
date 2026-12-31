@@ -29,7 +29,7 @@ export const stateReads = (rel: string, source: string) => sitesIn(rel, source, 
  */
 type Asks = 'judge' | 'own' | 'line' | 'move' | 'words' | 'task' | 'old'
 const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
-  'src/core/ask-decision.ts': [4, 'task'],
+  'src/core/ask-decision.ts': [3, 'task'],
   'src/core/org/reflection/day-words.ts': [1, 'task'],
   'src/core/org/answered-in-turn.ts': [2, 'line'],
   'src/core/org/answered-twins.ts': [1, 'judge'],
@@ -108,6 +108,8 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-message-numbers.ts': [1, 'move'],
   'src/core/org/thread-one-body.ts': [2, 'words'],
   'src/core/org/thread-one-matter.ts': [2, 'judge'],
+  'src/core/org/split-ask-id.ts': [1, 'old'],
+  'src/core/org/thread-ask-ids.ts': [1, 'old'],
   'src/core/org/thread-one-shape-steps.ts': [1, 'old'],
   'src/core/org/thread-owed.ts': [2, 'judge'],
   'src/core/org/thread-popup-rules.ts': [4, 'move'],
@@ -161,7 +163,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/worker-status.ts': [1, 'task'],
   'src/lib/card-chat-pieces.ts': [1, 'line'],
   'src/lib/card-merge-line.ts': [1, 'line'],
-  'src/lib/card-tag.ts': [1, 'line'],
+  'src/lib/card-tag.ts': [3, 'line'],
   'src/lib/card-turn-blocks.ts': [1, 'line'],
   'src/lib/card-turn.ts': [1, 'line'],
   'src/web/routes/org-threads-v1.ts': [4, 'line'],

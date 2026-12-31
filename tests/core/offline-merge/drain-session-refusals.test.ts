@@ -33,7 +33,7 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
 })
 
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
-import { getTask, linkSession, updateTaskRaw } from '../../../src/core/task-manager.js'
+import { deleteTask, getTask, linkSession, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 import { closeDb } from '../../../src/core/task-db.js'
@@ -147,9 +147,13 @@ describe('a session record this Mac does not take', () => {
     expect(stops.filter((x) => x.sid === mine)).toEqual([])
   })
 
-  it('a refused run (its task never reached this Mac) has its CLI ended, and the letter says which and where', async () => {
+  it('a refused run (its task was made here and is gone) has its CLI ended, and the letter says which and where', async () => {
     const s = sid()
-    const rec = runRec(s, minted())
+    const create = createRec(minted(), 'Quay gone')
+    await runOfflineHandover(journal([create]).conn as never)
+    await deleteTask(create.taskId)
+    // A start names its session record after its task's create, so this one is known to be decided.
+    const rec = runRec(s, create.taskId, { opId: `${create.opId}-session` })
     const j = journal([rec])
     await runOfflineHandover(j.conn as never)
     expect(j.pending).toHaveLength(0)

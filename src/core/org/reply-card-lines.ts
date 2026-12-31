@@ -10,7 +10,7 @@ import { wroteSinceAnswer, type StatusThreadLine, type ThreadLineState, type Thr
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import type { LineUnwritten } from '../sessions/status-thread-line.js';
 import { newsAtWork } from './reply-said.js';
-import { hisInTurn, partWords, replyPartText, REPLY_PART_MAX, turnMessages, type PartWords } from './reply-part.js';
+import { hisInTurn, partWords, pressesInTurn, replyPartText, REPLY_PART_MAX, turnMessages, type PartWords } from './reply-part.js';
 import { handedThisTurn } from './thread-handed-on.js';
 import { sawMessage, seenUpTo, type ReplySaw } from './reply-card-saw.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
@@ -34,7 +34,7 @@ type LineFields = Pick<StatusReport, 'threads' | 'thread_titles' | 'threads_seen
  * that its thread_update stands (review 2026-11-30: a result given only in the line sat on no card).
  * `newer`: the threads written after an end a newer one outran (turn-end-late.ts): refused (`newer`). Pure.
  */
-export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: TurnBound, turn?: ReplyTurn, newer?: ReadonlySet<string>): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[]; stays: StaysUp[]; unwritten: LineUnwritten[]; noneOfHis: string[] } {
+export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: TurnBound, turn?: ReplyTurn, newer?: ReadonlySet<string>): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[]; stays: StaysUp[]; unwritten: LineUnwritten[]; noneOfHis: string[]; onPress: string[] } {
   const threads: StatusThreadLine[] = [];
   const titles: ThreadMark[] = [];
   const seen: ThreadMark[] = [];
@@ -44,6 +44,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
   const unwritten: LineUnwritten[] = [];
   const stays: StaysUp[] = [];
   const noneOfHis: string[] = []; // the threads whose line's turn answered no message of his there (reply-said.ts answeredNone)
+  const onPress: string[] = []; // those whose line's turn read only choices he pressed there (reply-said.ts onPress)
   let hisAt = '';
   for (const t of file.threads) for (const m of t.messages) if (sawMessage(t, m, saw) && m.at > hisAt) hisAt = m.at;
   for (const c of cards) {
@@ -62,6 +63,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     // The reply's part is the description, the summary or latest its latest line (reply-part.ts).
     const his = hisInTurn(t, turn, (m) => sawMessage(t, m, saw));
     if (!his) noneOfHis.push(t.id);
+    else if (pressesInTurn(t, turn, (m) => sawMessage(t, m, saw))) onPress.push(t.id);
     // Such a one opens again only for words (status-thread-line.ts lineOutcome). A working or
     // waiting line whose part only says the work waits (bareHold) never opens it nor replaces the answer he
     // read: its words are the card's latest line, as on an open card, never stored nowhere (review r1 of 2026-12-11).
@@ -101,5 +103,5 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (c.seen && wroteSinceAnswer(file, t)) seen.push(mark);
     spoke.push({ id: t.id, upTo });
   }
-  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused, opWon, unwritten, noneOfHis, stays };
+  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused, opWon, unwritten, noneOfHis, onPress, stays };
 }

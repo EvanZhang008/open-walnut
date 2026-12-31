@@ -351,7 +351,7 @@ export async function tellCardFollowers(node: string, threadId?: string): Promis
  * failed, a session that was not there, or a restart between the status and the mark), or whose own ask
  * came back on him, since a card that moved or was merged first took his answer along, or whose status shows
  * no question at all (he wrote to it since, and that turn ended with no report: the ask reads as over while its pointer
- * stands, and his answer on the card reached nobody, 2026-12-31); then his later
+ * stands, and an answer on the card would reach nobody); then his later
  * words on the cards tasks follow, and the ends of those cards. The tasks told now. Exported for the
  * clock and tests.
  */

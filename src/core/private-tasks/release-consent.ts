@@ -29,9 +29,6 @@ import { resolveSyncRules } from './provider-rules.js';
 /** The caller of a route: undefined for the person, else its session id or the outside stand-in (changed-by.ts callerSidOrOutside). */
 type CallerSid = string | undefined;
 
-/** A quote shorter than this ("ok", "yes") may answer anything in that chat, so it releases nothing. */
-export const MIN_RELEASE_QUOTE = 10;
-
 const PRESS_SYNC = 'Or leave it to the person: "Sync to ..." in the task\'s menu sends it.';
 
 /** Whether the task's own mark keeps it local, not one a project step made only to stop a sync. */
@@ -45,17 +42,17 @@ export type ReleaseConsent = { ok: true; saidAt?: string; where?: string } | { o
 export async function releaseConsent(task: Task, callerSid: CallerSid, userWords: unknown): Promise<ReleaseConsent> {
   if (callerSid === undefined) return { ok: true };
   const decision = 'Sending a task kept local to an outside service is the user\'s decision.';
-  const { callerTaskOf, verifyUsersWords } = await import('../sessions/user-spoke.js');
+  const { callerTaskOf, MIN_WHOLE_MESSAGE, verifyUsersWords } = await import('../sessions/user-spoke.js');
   if (await callerTaskOf(callerSid) !== task.id) {
     return { ok: false, refusal: `${decision} Only a session of the task itself (${task.id}) may send it, with the user's own words: ask that task. ${PRESS_SYNC}` };
   }
   const words = typeof userWords === 'string' ? userWords.trim() : '';
-  if (words.length < MIN_RELEASE_QUOTE) {
-    return { ok: false, refusal: `${decision} Pass user_words with the message in which the user asked for it, word for word (at least ${MIN_RELEASE_QUOTE} characters). ${PRESS_SYNC}` };
+  if (words.length < MIN_WHOLE_MESSAGE) {
+    return { ok: false, refusal: `${decision} Pass user_words with the message in which the user asked for it, whole and word for word (at least ${MIN_WHOLE_MESSAGE} characters). ${PRESS_SYNC}` };
   }
   const { listTasks } = await import('../task-manager.js');
   // A task with no mark was never kept local by anyone: his words of the last week count.
-  const verdict = await verifyUsersWords(task, task.id, words, await listTasks().catch(() => []), 'sync to an outside service', task.sync_hold?.at ?? null);
+  const verdict = await verifyUsersWords(task, task.id, words, await listTasks().catch(() => []), 'sync to an outside service', task.sync_hold?.at ?? null, Date.now(), 'whole');
   return verdict.ok ? { ok: true, saidAt: verdict.word.at, where: verdict.where } : { ok: false, refusal: `${verdict.refusal} ${PRESS_SYNC}` };
 }
 

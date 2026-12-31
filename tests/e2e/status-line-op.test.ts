@@ -120,7 +120,7 @@ describe('a status answer\'s line never replaces the op\'s summary of its turn',
     const rows = await cliTakes()
     await op({ id, state: 'working', reply: PICTURE2 })
     // A card line the reply gave that could not be read: told on the thread's row of the question.
-    const q = await questionAfter(await turnEnds(rows, `Yes, it moves.\n\n<walnut-card thread="${id}" state="working" summary="Moved." colour="red"/>`))
+    const q = await questionAfter(await turnEnds(rows, `Yes, it moves.\n\n<walnut-card thread="${id}" state="working" summary="Moved "far"."/>`))
     expect(refOf(q.prompt)).toBeDefined()
     expect(await card(id)).toMatchObject({ state: 'working', reply: PICTURE2 })
     expect(ridingKeys(SID)).toContain(`card-line:${id}:yielded`)

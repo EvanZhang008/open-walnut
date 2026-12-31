@@ -220,7 +220,7 @@ describe('each door a session\'s call meets while the leader is away holds an ow
       }
     }
     // The hold is asked whenever no leader takes the call, or one still takes this host's journal.
-    expect(body.slice(hold - 400, hold)).toContain('(!target || offlineHost.pendingHandover(home))')
+    expect(body.slice(hold - 400, hold)).toContain('(!target || offlineHost.pendingHandover(home, callerSid))')
   })
 
   it('the daemon\'s own away answer and its hold of a refused call ask holdOwnClose first', () => {

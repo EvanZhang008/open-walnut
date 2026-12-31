@@ -38,7 +38,7 @@ import { parkMessages } from '../../../src/core/session-queue-park.js';
 import { mutateStore } from '../../../src/core/session-queue-store.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import {
-  AFTER_TURN_REASON, CANCELLED_UNRUN_REASON, COLD_HOLD_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON, SWITCH_HELD_REASON,
+  AFTER_TURN_REASON, CANCELLED_UNRUN_REASON, CHANGE_WAITS_REASON, COLD_HOLD_REASON, MOVE_HELD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON, SWITCH_HELD_REASON,
 } from '../../../src/core/relay-fates.js';
 import { LINE_ENDED_UNANSWERED_REASON, LINE_NOT_ANSWERED_REASON } from '../../../src/providers/claude-code-session.js';
 import {
@@ -129,6 +129,8 @@ describe('never a park a person or a hold decided, nor one only a person can fix
   it('a Stop, a hold, a move, an unanswered line, a deleted folder: left for the person', async () => {
     const kept = [
       STOP_PARKED_REASON, COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, SWITCH_HELD_REASON, PERSON_STOP_REASON,
+      // A message removed or reworded away: its old words never go while the change is still to be made.
+      CHANGE_WAITS_REASON,
       LINE_NOT_ANSWERED_REASON, LINE_ENDED_UNANSWERED_REASON,
     ];
     for (const r of kept) await parked(r.slice(0, 20), r);
@@ -213,7 +215,7 @@ describe('every park reason in src/ is classified', () => {
    * it is listed (HELD in delivery-retry.ts, NOT_LOST_REASON_PREFIXES, or a NEEDS_A_PERSON code).
    */
   const LEFT_FOR_A_PERSON = new Set([
-    'STOP_PARKED_REASON', 'COLD_HOLD_REASON', 'AFTER_TURN_REASON', 'START_RECOVERY_HELD_REASON', 'MOVE_HELD_REASON', 'SWITCH_HELD_REASON', 'PERSON_STOP_REASON',
+    'STOP_PARKED_REASON', 'COLD_HOLD_REASON', 'AFTER_TURN_REASON', 'START_RECOVERY_HELD_REASON', 'MOVE_HELD_REASON', 'SWITCH_HELD_REASON', 'PERSON_STOP_REASON', 'CHANGE_WAITS_REASON',
     'LINE_NOT_ANSWERED_REASON', 'LINE_ENDED_UNANSWERED_REASON',
   ]);
   /** Every other park reason constant, with why the clock may try it again. */

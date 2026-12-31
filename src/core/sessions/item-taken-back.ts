@@ -2,8 +2,8 @@
  * His answer to a decision letter or a Board choice, taken back before the task read it (his Delete of the queued row, a Stop that
  * hands it back to the composer): the letter or the choice asks him again, and its card with it, as it did.
  *
- * Before (2026-12-31) the letter and the Board kept the answer as given: the card lost its options, nothing asked him any more and
- * the task could close, while it had never read a word. His answers to a thread's own question and to what a close left him come
+ * Kept as given, the answer would leave the card without its options and nothing asking, and
+ * the task could close while it had never read a word. His answers to a thread's own question and to what a close left him come
  * back by org/thread-take-back.ts and hold-box.ts.
  *
  * One reading of the queue's own facts (person-row-guard.ts rowsHeTookBack), so a session that runs on another machine counts too:

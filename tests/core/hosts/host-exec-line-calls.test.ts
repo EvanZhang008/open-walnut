@@ -26,7 +26,7 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
 vi.mock('../../../src/core/hosts/host-display-name.js', () => ({ hostDisplayNameFor: (h: string) => h }))
 vi.mock('../../../src/core/sessions/session-send-core.js', () => ({ resolveCaller: async () => ({ kind: 'session', record: { taskId: 't-line', claudeSessionId: 's-line', host: 'devbox' } }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({ getTask: async () => ({ title: 'Line calls' }) }))
-vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: { 'laptop-a': {}, devbox: {}, 'pod-check-1': { pod: {} } } }) }))
+vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: { 'laptop-a': {}, devbox: {}, 'pod-demo-1': { pod: {} } } }) }))
 vi.mock('../../../src/core/hosts/joined-twins.js', () => ({ joinedAliasOf: () => () => null, foundTwinAliasOf: () => () => null }))
 vi.mock('../../../src/core/hosts/host-exec-prompts.js', () => ({ promptRefusal: async () => null }))
 vi.mock('../../../src/core/hosts/host-exec-jobs.js', () => ({ startedRun: () => undefined, noteStarted: async () => {} }))
@@ -35,6 +35,8 @@ vi.mock('../../../src/core/hosts/host-exec-grant.js', () => ({
 }))
 
 import { execOnHost, resetHostExecForTest } from '../../../src/core/hosts/host-exec.js'
+import { lineLengthForTest } from '../../../src/core/hosts/host-exec-line.js'
+import { markServerStopping, resetServerStopping } from '../../../src/core/server-stopping.js'
 import { MAX_RUNNING_PER_TASK, MAX_WAITING_PER_TASK, release, running } from '../../../src/core/hosts/host-exec-slots.js'
 
 /** The task's four places, held by runs that end only when a test says so. */
@@ -43,6 +45,9 @@ function fillTaskCap(): void {
     running.set(`hx-hold-${i}`, { taskId: 't-line', owner: 't-line', host: 'laptop-a', until: Date.now() + 60 * 60_000, at: 0, waitOnly: false })
   }
 }
+
+/** Longer than a run that may go beside a full cap (BESIDE_MAX_MS), so the call waits in the line. */
+const LONG_MS = 5 * 60_000
 
 beforeEach(() => { vi.useFakeTimers(); stand.runs = []; resetHostExecForTest() })
 afterEach(async () => {
@@ -71,7 +76,7 @@ describe('host_exec calls in the line', () => {
 
   it('a call to a pod runs at once while its caller\'s four places are taken on other hosts', async () => {
     fillTaskCap()
-    const onPod = execOnHost({ host: 'pod-check-1', command: 'echo pod' }, 's-line')
+    const onPod = execOnHost({ host: 'pod-demo-1', command: 'echo pod' }, 's-line')
     const onMac = execOnHost({ host: 'laptop-a', command: 'echo mac', timeout_ms: LONG_MS }, 's-line').then(() => null, (e: unknown) => e)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(await onPod).toMatchObject({ running: false, exitCode: 0 })

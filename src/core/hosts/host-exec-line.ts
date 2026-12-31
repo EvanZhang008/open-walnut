@@ -29,6 +29,7 @@
  * adopts one (host-exec-slots.ts confirmPlace, adoptRun). Ratchet: tests/core/hosts/host-exec-line-ratchet.test.ts.
  */
 import { besideMarks, callerScope, capSize, inCapOf, isCallerCap, medianHeldMs, onPlaceFreed, placeFor, running, type Cap, type Place } from './host-exec-slots.js'
+import { onServerStopping } from '../server-stopping.js'
 
 /** How long a relayed refused call's turn waits for its gateway to ask it again (it asks 1 s later). */
 export const RESEND_GAP_MS = 3_000
@@ -75,6 +76,8 @@ function wakeHeads(): void {
   for (const t of heads.values()) t.wake?.()
 }
 onPlaceFreed(wakeHeads)
+/** Every waiting call looks again now: its recheck says that this server stops (host-exec.ts takeSlot). */
+onServerStopping(() => { for (const t of [...line]) t.wake?.() })
 
 function leave(t: Ticket): void {
   const i = line.indexOf(t)
@@ -186,7 +189,7 @@ export interface LineCall {
 }
 
 export interface LineHooks {
-  /** A look at the grant and the host's stop before each try: a revoke throws, and the call leaves the line. */
+  /** A look at the grant and the host's stop before each try: a revoke, or this server's stop, throws, and the call leaves the line. */
   recheck(): Promise<unknown>
   /** Ask the hosts which runs still go at that cap (a background job nobody read again may have ended). */
   look(full: Cap): Promise<void>

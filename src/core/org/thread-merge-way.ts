@@ -301,13 +301,21 @@ function twoDecisionsWords(a: OrgThread, b: OrgThread, tryWay: TryMerge, who: { 
  * task's own question (its place `reportAsk` and the mark `askThread`), so the decision shows once,
  * on the card that stays. `one`: the two are one decision for certain (shareDecisionId, or the
  * caller's word `stated`): only then is a needs held as the task's ask. `into` as it is when `from`
- * waits on him for nothing: a needs `into` held already is never touched (review 2). Pure.
+ * waits on him for nothing: a needs `into` held already is never touched (review 2).
+ *
+ * The caller's word holds a needs as the task's question only where that question is the node's own (`ownAsk`, the id its report
+ * asks now; threads-store.ts mergeThread reads it): only that one is read on the card in its place (thread-report-ask.ts
+ * withHeldAsk). A place another task's question left on a card it was moved or merged into reads as nothing here, so its needs,
+ * words, choices, id and kind stay: taken off with the merge, the question would be asked nowhere.
+ * `ownAsk` absent: the caller does not say whose the question is, and every place is the node's own, as before. Pure.
  */
-export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain: boolean; stated: boolean }): OrgThread {
+export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain: boolean; stated: boolean; ownAsk?: string }): OrgThread {
   let next = into;
+  // The caller's word for a place of the node's own question.
+  const said = (place: { id: string } | undefined): boolean => one.stated && !!place && (one.ownAsk === undefined || place.id === one.ownAsk);
   // His request holding the task's own question takes a needs that is that question as held already:
   // it keeps its own state (an answer on it he has not read stays so), and the needs goes (heldAsTaskAsk's rule).
-  const heldThere = one.certain && askOnHisRequest(into) && isTaskAsk(from, into.reportAsk!.id, one.stated);
+  const heldThere = one.certain && askOnHisRequest(into) && isTaskAsk(from, into.reportAsk!.id, said(into.reportAsk));
   if (from.state === 'needs' && into.state !== 'needs' && !heldThere) {
     next = {
       ...next, state: 'needs',
@@ -328,7 +336,8 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
     // worded anew read as another's, and Walnut opened a second card for it (2026-12-23).
     if (next.askThread && next.askThread.id !== from.reportAsk.id) next.askThread = { ...(from.askThread ?? next.askThread), id: from.reportAsk.id };
   }
-  return one.certain && waitingOn(from).length ? heldAsTaskAsk(next, one.stated) : next;
+  // Held once as the task's own question: a needs that is it by its id, or the caller's word for a place of the node's own question.
+  return one.certain && waitingOn(from).length ? heldAsTaskAsk(next, said(next.reportAsk)) : next;
 }
 
 /**

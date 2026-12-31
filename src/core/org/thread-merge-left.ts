@@ -63,7 +63,7 @@ export function leftUnsaidRefusal(file: ThreadsFile, id: string, into: string, b
 }
 
 /** A merge as it is made: the thread that goes, the one it goes under, and `stays` when they are the other way round than asked. */
-export interface MergeSides { from: MergeOf; into: string; /** What the thread asked to go holds, so it stays. */ stays?: string; refusal?: ThreadError }
+export interface MergeSides { from: MergeOf; into: string; /** What the thread asked to go holds, so it stays. */ stays?: string; refusal?: ThreadError; /** The id of the task's question the one that goes holds the place of (OrgThread.reportAsk). */ place?: string }
 
 /**
  * Before a merge by `by`: which of the two goes (thread-merge-way.ts keptInstead), its title, and the refusal of one that says
@@ -86,7 +86,7 @@ export async function beforeMerge(x: { writer: string; id: string; into: string;
   const from = { id: goes.id, ...(goes.t?.title ? { title: goes.t.title } : {}) };
   // His own merge asks nothing of him.
   const refusal = x.left || x.by === 'human' ? null : leftUnsaidRefusal(goes.file, goes.id, threadIdNow(goes.file, into), x.by, x.opts);
-  return { from, into, ...(stays ? { stays } : {}), ...(refusal ? { refusal } : {}) };
+  return { from, into, ...(stays ? { stays } : {}), ...(refusal ? { refusal } : {}), ...(goes.t?.reportAsk ? { place: goes.t.reportAsk.id } : {}) };
 }
 
 /** What the session is told of a merge made the other way round than it asked: which stays and why, and that `left_open` was about the one that stays. Pure. */

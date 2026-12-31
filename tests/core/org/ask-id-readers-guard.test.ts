@@ -34,6 +34,7 @@ const READ = /\.askId\b(?!\s*=(?!=))|\[\s*['"`]askId['"`]\s*\](?!\s*=(?!=))|\b(?
  */
 const READS: Readonly<Record<string, number>> = {
   'src/core/org/request-records.ts#placeLess': 2,
+  'src/core/org/thread-ask-ids.ts#askIdGiven': 5,
   'src/core/org/thread-requests-replies.ts#besideAsked': 2,
   'src/core/sessions/settled-asks.ts#decisionHolds': 2,
   'src/core/org/ask-words.ts#itsMessage': 2,

@@ -15,6 +15,8 @@ const BED = 'th-1a2b3c4d5e6f'
 const WORDS = 'The bulbs go 15 cm deep.'
 const line = (attrs: string) => `${WORDS}\n\n<walnut-card thread="${BED}" ${attrs}/>`
 const on = (attrs: string) => readCardTags(line(attrs), { said: true })
+/** A line read without what it got wrong: nothing sent back, nothing unread, and what was left out, once each. */
+const leftOf = (read: ReturnType<typeof readCardTags>): string[] => { expect([read.errors, read.unread]).toEqual([[], []]); return (read.left ?? []).map((x) => { expect(x.thread).toBe(BED); return x.error }) }
 
 describe('with the switch on', () => {
   it.each([
@@ -75,18 +77,23 @@ describe('with the switch on', () => {
   })
 
   it('state="update" keeps working\'s rules: no decision fields; words of his may answer the decision that waits there', () => {
-    expect(on('state="update" ask="Plant now?"').errors[0]).toBe(`${BED}: ask go with needs="you" only`)
+    // A question is never dropped: put to him, and the session told how it was read.
+    const asked = on('state="update" ask="Plant now?"')
+    expect(asked.cards).toEqual([{ thread: BED, state: 'needs', ask: 'Plant now?' }])
+    expect(leftOf(asked)).toEqual([`${BED}: ask goes with needs="you": read as a decision`])
     expect(on('state="update" words="bed three"')).toMatchObject({ errors: [], cards: [{ state: 'working', words: 'bed three' }] })
   })
 
-  it('a state that is none names update among the states there are', () => {
-    expect(on('state="planted"').errors).toEqual([`${BED}: state is wip, snoozed, done, not "planted"`])
+  it('a state that is none: the words he sees name the states, and the line goes on as news of the work, never done by a guess', () => {
+    const read = on('state="planted"')
+    expect(read.cards).toEqual([{ thread: BED, state: 'working', update: true }])
+    expect(leftOf(read)).toEqual([`${BED}: state is wip, snoozed, done, not "planted": read as wip`])
   })
 
-  it('a merge goes alone: continues beside it is refused as any other attribute is', () => {
+  it('a merge goes alone: continues beside it is left out as any other attribute is', () => {
     const read = on('merge="th-0f9e8d7c6b5a" continues="#3"')
-    expect(read.cards).toEqual([])
-    expect(read.errors[0]).toContain('merge goes alone')
+    expect(read.cards).toEqual([{ thread: BED, merge: 'th-0f9e8d7c6b5a' }])
+    expect(leftOf(read)).toEqual([expect.stringMatching(/^th-1a2b3c4d5e6f: continues beside a merge: it goes alone/)])
   })
 
   it('same names his messages that ask one question, or none to take that off, on every state', () => {
@@ -99,9 +106,11 @@ describe('with the switch on', () => {
     // Extra words never cost the line its reply: a form nothing can read is left out, past the most the rest are.
     for (const v of ['57', '#0', 'the tulip one', '#5x']) expect(same(`state="answered" same="${v}"`), v).toMatchObject({ cards: [{ thread: BED, state: 'answered' }], errors: [] })
     expect(same(`state="answered" same="${Array.from({ length: CONTINUES_MAX + 1 }, (_, i) => `#${i + 1}`).join(' ')}"`).cards[0]!.same).toHaveLength(CONTINUES_MAX)
-    expect(same('merge="th-0f9e8d7c6b5a" same="#3"').errors[0]).toContain('merge goes alone')
-    // Its own switch: `said` not handed in, it is no attribute, and the line is refused as one naming any unknown word.
-    expect(on('state="answered" same="#3"').errors[0]).toMatch(/^"same" is no attribute of a card line/)
+    expect(leftOf(same('merge="th-0f9e8d7c6b5a" same="#3"'))).toEqual([expect.stringContaining('same beside a merge: it goes alone')])
+    // Its own switch: `request` not handed in, it is no attribute, and left out as any unknown word is.
+    const off = on('state="answered" same="#3"')
+    expect(off.cards).toEqual([{ thread: BED, state: 'answered' }])
+    expect(leftOf(off)).toEqual([expect.stringMatching(/^th-1a2b3c4d5e6f: "same" is no attribute of a card line/)])
   })
 
   it('follows names one message of his, or none; asks is one plain line, cut at a word', () => {
@@ -114,7 +123,7 @@ describe('with the switch on', () => {
     const long = read(`state="answered" asks="${'How deep do they go '.repeat(20)}"`).cards[0]!.asks!
     expect([...long].length).toBeLessThanOrEqual(ASKS_MAX)
     expect(long).toMatch(/(How|deep|do|they|go)\u2026$/)
-    for (const attr of ['follows="#3"', 'asks="How deep?"']) expect(on(`state="answered" ${attr}`).errors[0], attr).toMatch(/is no attribute of a card line/)
+    for (const attr of ['follows="#3"', 'asks="How deep?"']) expect(leftOf(on(`state="answered" ${attr}`)), attr).toEqual([expect.stringMatching(/is no attribute of a card line/)])
   })
 
   it('request= names the Request its title and about are for; a title with none is the thread\'s, as with the switch off', () => {
@@ -128,8 +137,11 @@ describe('with the switch on', () => {
     expect(read('state="answered" request="new" title="The hose" apart="another matter"'), 'it names the thread it opens too').toEqual({ thread: BED, state: 'answered', request: 'new', requestTitle: 'The hose', title: 'The hose', apart: 'another matter' })
     expect([...read(`state="answered" request="new" title="x" about="${'how deep they go '.repeat(30)}"`)!.requestAbout!].length).toBeLessThanOrEqual(REQUEST_ABOUT_MAX)
     expect(on('state="answered" title="Bulbs"').cards[0]).toEqual({ thread: BED, state: 'answered', title: 'Bulbs' })
-    expect(on('state="answered" request="new"').errors[0]).toMatch(/^"request" is no attribute of a card line/)
-    expect(on('state="answered" about="How deep"').errors[0]).toMatch(/^"about" is no attribute of a card line/)
+    for (const [attr, name] of [['request="new"', 'request'], ['about="How deep"', 'about']] as const) {
+      const off = on(`state="answered" ${attr}`)
+      expect(off.cards, attr).toEqual([{ thread: BED, state: 'answered' }])
+      expect(leftOf(off), attr).toEqual([expect.stringMatching(new RegExp(`^th-1a2b3c4d5e6f: "${name}" is no attribute of a card line`))])
+    }
   })
 
   it('a line that says neither reads exactly as with the switch off', () => {
@@ -140,32 +152,29 @@ describe('with the switch on', () => {
 })
 
 describe('with the switch off (C11)', () => {
-  it.each(['continues="#57"', 'replaces="#57"'])('%s is refused in the words of before the switch, and the status question asks', (attrs) => {
+  it.each(['continues="#57"', 'replaces="#57"'])('%s is left out in the words any unknown attribute gets, and the line is read', (attrs) => {
     const read = readCardTags(line(`state="answered" ${attrs}`))
     const name = attrs.slice(0, attrs.indexOf('='))
     // The same words any attribute that is none gets, with the same list of the ones there are.
-    const unknown = readCardTags(line('state="answered" mulch="#57"')).errors[0]!
-    expect(read.errors).toEqual([unknown.replace('"mulch"', `"${name}"`)])
-    const list = read.errors[0]!.slice(read.errors[0]!.indexOf('('))
+    const unknown = leftOf(readCardTags(line('state="answered" mulch="#57"')))[0]!
+    const said = leftOf(read)
+    expect(said).toEqual([unknown.replace('"mulch"', `"${name}"`)])
+    const list = said[0]!.slice(said[0]!.indexOf('('))
     expect(list).not.toContain('continues')
     expect(list).not.toContain('replaces')
-    expect(read.cards).toEqual([])
-    // Not read: the thread it names goes to the status question, as before.
-    expect(read.unread).toEqual([{ thread: BED, needs: false, error: read.errors[0] }])
+    expect(read.cards).toEqual([{ thread: BED, state: 'answered' }])
   })
 
-  it('state="update" is refused in the words of before the switch, and the status question asks', () => {
+  it('state="update" is no state there: the line goes on as wip, and is told once', () => {
     const read = readCardTags(line('state="update"'))
-    expect(read.errors).toEqual([`${BED}: state is wip, snoozed, done, not "update"`])
-    expect(read.cards).toEqual([])
-    expect(read.unread).toEqual([{ thread: BED, needs: false, error: read.errors[0] }])
+    expect(read.cards).toEqual([{ thread: BED, state: 'working' }])
+    expect(leftOf(read)).toEqual([`${BED}: state is wip, snoozed, done, not "update": read as wip`])
     // Under every other switch too: only `said` reads it.
-    expect(readCardTags(line('state="update"'), { under: true, reply: true }).errors).toEqual(read.errors)
+    expect(leftOf(readCardTags(line('state="update"'), { under: true, reply: true }))).toEqual(leftOf(read))
   })
 
-  it('the list of attributes a refusal names is the one of before the switch', () => {
-    const err = readCardTags(line('state="answered" mulch="deep"')).errors[0]!
-    expect(err).toBe('"mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed)')
+  it('the list of attributes it names is the one of before the switch', () => {
+    expect(leftOf(readCardTags(line('state="answered" mulch="deep"')))).toEqual([`${BED}: "mulch" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed)`])
   })
 })
 

@@ -1,12 +1,12 @@
 /**
- * A reworded ask is the same decision, against a real server (src/core/ask-decision.ts): the same
+ * A reworded ask that names its decision is the same one, against a real server (src/core/ask-decision.ts): the same
  * ask in new words is not a change, so it must not wake the node to rewrite its Brief.
  *
  *  - the turn-end status answer, stored the way the status question stores it, mints a decision id
- *    and keeps it when the next turn rewords the ask without a word about it;
+ *    and keeps it when the next turn rewords the ask and names that id, as the status question tells it to;
  *  - the VP's Brief, written while the task asked, reads current after the rewording (no line
  *    moved), and a look at it asks no refresh turn (`fresh`);
- *  - a line set from outside (PUT /report, task_report_set) rewording it keeps the id too;
+ *  - a line set from outside (PUT /report, task_report_set) rewording it under its id keeps the id too;
  *  - a new decision the session says is new moves the Brief's line.
  * Only the Claude CLI is mocked (nothing here runs one).
  */
@@ -89,9 +89,9 @@ describe('one decision across rewordings', () => {
     expect((await call('GET', `/api/v1/tasks/${vpId}/brief`)).json.fresh?.stale).toBe(false)
   })
 
-  it('a turn that rewords it keeps the decision: the Brief stays current and no refresh is asked', async () => {
+  it('a turn that rewords it under its id keeps the decision: the Brief stays current and no refresh is asked', async () => {
     for (const ask of [ASK_2, ASK_3]) {
-      await turnEnd(ask)
+      await turnEnd(ask, [`FOR_USER_ASK_ID: ${first}`])
       expect(await decisionId()).toBe(first)
       expect((await getTask(taskId)).user_status?.ask).toBe(ask)
       const fresh = (await call('GET', `/api/v1/tasks/${vpId}/brief`)).json.fresh
@@ -108,8 +108,8 @@ describe('one decision across rewordings', () => {
     expect(q).toContain('FOR_USER_ASK_ID:')
   })
 
-  it('a line set from outside that rewords it keeps the decision', async () => {
-    const put = await call('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: 'Go ahead with the plot-alpha-1 seed list, set up as I gave it?' })
+  it('a line set from outside that rewords it under its id keeps the decision', async () => {
+    const put = await call('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: 'Go ahead with the plot-alpha-1 seed list, set up as I gave it?', ask_id: first })
     expect(put.status).toBe(200)
     expect((await getTask(taskId)).status_report?.ask_id).toBe(first)
     for (let i = 0; i < 3; i++) await syncUserStatuses(null, Date.now() + 60_000)

@@ -2091,6 +2091,12 @@ export interface MergeOptions {
    * on likeness of their words (thread-merge-way.ts).
    */
   sameDecision?: boolean;
+  /**
+   * The decision id the node's own report asks now ('' for none; threads-store.ts mergeThread reads it): the caller's word that
+   * two cards are one decision holds a needs as the task's question only for a place of that one (thread-merge-way.ts
+   * carriedDecision). Absent: every place is the node's own, as before.
+   */
+  ownAsk?: string;
 }
 
 /**
@@ -2141,7 +2147,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     throw refuse('join', new ThreadError('bad_input', 409, words));
   }
   // The decision `from` waits on him for goes onto the card that stays: its needs and the task's own question.
-  into = carriedDecision(into, from, { certain: stated || shareDecisionId(from, into), stated });
+  into = carriedDecision(into, from, { certain: stated || shareDecisionId(from, into), stated, ...(opts.ownAsk !== undefined ? { ownAsk: opts.ownAsk } : {}) });
   // The words the kept card carries (thread-merge-carry.ts). A moving card the node opened means both
   // were (refused above otherwise): those always carry, as since 2026-11-23. His words are always kept (messages).
   const hisOwn = by === 'human' || !!opts.userWords;

@@ -174,7 +174,7 @@ describe('a decision line after his words on its thread', () => {
     await say('What about the kitchen window instead?', spot.id)
     const rows = await cliTakes()
     // No stop check ran (a hook from before it sent the last lines): the line is read at the turn's end only.
-    const line = `<walnut-card thread="${spot.id}" state="needs" ask="Kitchen window or balcony rail?" summary="${PRICED}" options="Balcony rail; Kitchen window" ${KIND} colour="green"/>`
+    const line = `<walnut-card thread="${spot.id}" state="needs" summary="The basil can stand in two places." options="North sill; South sill" kind="user_own" why="He picks the sill."/>`
     const q = await questionAfter(await turnEnds(rows, `The kitchen window is shaded after noon.\n\n${line}`))
     // Its row says the line was not written and why, in its own words (reply-card-told.ts).
     expect(q.prompt).toContain('your card line was not written: a card line of your reply was not read:')

@@ -265,6 +265,52 @@ describe('the card that took the question leaves needs without his answer', () =
   })
 })
 
+describe("the task's card merged into the lead's card that waits on him", () => {
+  // The lead asks on its own card; the task's card took the task's question and then stopped asking. One thread_update of the
+  // lead brings that card up and merges it in, "the same" decision: the question that waits stays THE question of the kept card,
+  // its words, choices, id and kind, and the task's question link only goes along with it.
+  it.each([['pending', 'pending'], ['still asking', 'needs'], ['Walnut opened for the task\'s question', 'opened']] as const)('the task\'s card %s, decision "same", left_open "none": the lead\'s question still waits as it was asked', async (_how, state) => {
+    const sid = `askback-merge-up-${state}`
+    const id = await taskWithSession(`Leek beds ${state}`, sid)
+    const k = state === 'needs' ? '8' : state === 'pending' ? '9' : '5'
+    let card = ''
+    if (state === 'opened') {
+      // No card of his on the task: the question is put on a card Walnut opens for it (ask-threads.ts), which waits pending.
+      const set = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask: 'Which net goes over the chard of row 5?', ask_more: 'The fine net keeps the birds off.', ask_kind: 'single', ask_options: reportAskOptions('The fine net', 'The wide net', 'No net'), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
+      expect(set.status, message(set)).toBe(200)
+      await vi.waitFor(async () => { await derive(id); expect((await readThreads(id)).threads.find((t) => t.askThread)).toBeTruthy() }, { timeout: 8000 })
+      card = (await readThreads(id)).threads.find((t) => t.askThread)!.id
+    } else {
+      const { askId, ask } = await questionOnHisRequest(k, id, sid, 'chard')
+      card = await cardTakesIt(id, sid, k, 'chard', ask, askId)
+    }
+    if (state === 'pending') {
+      const off = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'pending', reply: 'Waiting for the frost to pass first.' }, sid)
+      expect(off.status, message(off)).toBe(200)
+    }
+    const lead = `th-8${k}8${k}8${k}8${k}`.slice(0, 11)
+    await writeThreadsFor(leadId, (cur) => ({ file: { ...cur, threads: [...cur.threads, { id: lead, title: 'Where the fruit cage goes', titled: true, state: 'working', createdAt: ago(30), updatedAt: ago(30), by: 'human', messages: [{ id: `tm-8${k}8${k}8${k}8${k}`.slice(0, 11), at: ago(30), text: 'Where should the fruit cage go?', via: 'chat' }] } as unknown as OrgThread] }, out: null }))
+    const asked = await call(`/tasks/${leadId}/threads/${lead}`, 'PATCH', { state: 'needs', reply: 'Where does the fruit cage go? The north corner is sheltered.', options: choiceOptions('The north corner', 'By the shed', 'Not this year'), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, LEAD_SID)
+    expect(asked.status, message(asked)).toBe(200)
+    const before = await stored(leadId, lead)
+    expect(before, JSON.stringify(before)).toMatchObject({ state: 'needs' })
+    const m = await call(`/tasks/${leadId}/threads/${card}`, 'PATCH', { merge_into: lead, decision: 'same', left_open: 'none' }, LEAD_SID)
+    expect(m.status, message(m)).toBe(200)
+    const kept = (await readThreads(leadId)).threads.find((t) => [lead, card].includes(t.id) && !t.closed && !t.movedTo)!
+    expect({ id: kept?.id, state: kept?.state, reply: kept?.reply, askId: kept?.askId, kind: kept?.userKind, options: kept?.options?.map((o) => o.label) }, JSON.stringify(kept))
+      .toEqual({ id: lead, state: 'needs', reply: before!.reply, askId: before!.askId, kind: before!.userKind, options: before!.options!.map((o) => o.label) })
+    expect(await waiting(leadId)).toContain(lead)
+    // His pick there ends the lead's question; the task's own question is not lost with the merge: the task still asks it (once
+    // more here: with asks-once on, decision-twins.ts leftToMerged leaves its report to the lead's card instead, see
+    // tests/e2e/merge-same-decision-answer.test.ts).
+    const p = await call(`/tasks/${leadId}/threads`, 'POST', { text: 'The north corner', thread: lead, ask_id: before!.askId })
+    expect(p.status, message(p)).toBeLessThan(300)
+    await deriveSettled(id)
+    expect(await waiting(leadId)).not.toContain(lead)
+    expect((await getTask(id)).status_report?.ask, 'the task\'s question').toBeTruthy()
+  })
+})
+
 describe('a card the task replaced, and presses that are not his', () => {
   it('the task replaces the card with a new one of its own (supersedes): the new card asks, the old question never comes back beside it', async () => {
     const sid = 'askback-replaced-13'

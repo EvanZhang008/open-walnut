@@ -152,7 +152,7 @@ afterAll(async () => {
 })
 
 
-const TREE: Decision = { ask: 'Which tree goes by the gate?', picks: ['Apple', 'Pear'] }
+const TREE: Decision = { ask: 'Which tree is best beside a gate?', picks: ['Apple', 'Pear'] }
 const MORE = 'The apple fruits sooner.', IN_THE_CHAT = 'Take the apple tree then.', CHANGED = 'The nursery has no apple tree left.'
 /** The task's session takes what waits in its queue, as its CLI does: no turn runs in this file. */
 const reads = async (w: Node): Promise<void> => { const rows = await markProcessing(w.sid); await removeProcessed(w.sid, rows.map((r) => r.id)) }

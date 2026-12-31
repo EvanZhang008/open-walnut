@@ -345,6 +345,7 @@ const STOPPED_WRITES: Record<string, { count: number; why: string }> = {
   'src/core/sessions/session-enrich.ts': { count: 1, why: PATCH },
   'src/core/sessions/session-stop.ts': { count: 2, why: PATCH },
   'src/core/sessions/folder-gone.ts': { count: 1, why: PATCH },
+  'src/core/pods/sessions-back.ts': { count: 1, why: `${PATCH}; the pod's machine is gone, and its CLI with it` },
   'src/providers/daemon-connection.ts': { count: 1, why: PATCH },
   'src/providers/claude-code-session.ts': { count: 1, why: PATCH },
   'src/providers/host-start-seed.ts': { count: 1, why: `${PATCH}; a start a person stopped before it was handed to its host: no CLI of the session ever ran, so it holds no prompt` },

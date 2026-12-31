@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest'
 import {
   companionAnswers, consoleReadKindOf, forwardRequestHeaders, forwardResponseHeaders, parseConsoleCopyCall, parseForwardUrl, phoneCopyReadOf,
 } from '../../../src/web/v1-forward/policy.js'
+import { isPersonCaller } from '../../../src/web/routes/person-caller.js'
+import { forwardProofHeader } from '../../../src/lib/forward-proof.js'
 
 describe('companionAnswers: the routes the companion keeps', () => {
   it.each([
@@ -197,7 +199,7 @@ describe('parseForwardUrl', () => {
 })
 
 describe('headers that cross', () => {
-  it('a request carries only its content and cache headers, never a credential or a caller', () => {
+  it('a request carries only its content and cache headers, never a credential or what grants anything', () => {
     expect(forwardRequestHeaders({
       'Content-Type': 'application/json',
       accept: 'application/json',
@@ -205,15 +207,26 @@ describe('headers that cross', () => {
       authorization: 'Bearer secret',
       cookie: 'a=b',
       host: 'evil.example',
-      'x-walnut-caller-sid': 'aaaaaaaa-1111-4111-8111-111111111111',
       'x-walnut-caller-host': 'devbox',
       'x-walnut-origin': '__local__',
       'x-forwarded-for': '1.2.3.4',
     })).toEqual({ 'content-type': 'application/json', accept: 'application/json', 'if-none-match': '"abc"' })
   })
 
+  it.each([
+    ['x-walnut-caller-sid', 'aaaaaaaa-1111-4111-8111-111111111111'], ['x-walnut-caller-unproven', '1'], ['x-walnut-caller-kind', 'automation'],
+  ])('a caller that says it is not the person (%s) crosses as an automation, never by the session it names', (name, value) => {
+    const crossed = forwardRequestHeaders({ [name]: value })
+    expect(crossed).toEqual({ 'x-walnut-caller-kind': 'automation' })
+    // The Mac picks again from what the companion sent: nothing is lost on the second pass.
+    expect(forwardRequestHeaders(crossed)).toEqual(crossed)
+    const onTheMac = (headers: Record<string, string>) => isPersonCaller({ headers: { ...headers, 'x-walnut-origin': 'remote-http', ...forwardProofHeader() }, socket: { remoteAddress: '127.0.0.1' } })
+    expect(onTheMac(crossed)).toBe(false)
+    expect(onTheMac(forwardRequestHeaders({ accept: 'application/json' }))).toBe(true)
+  })
+
   it('a test window\'s marker crosses, so its writes are test objects on the Mac too', () => {
-    expect(forwardRequestHeaders({ 'x-walnut-test-run': 'webdriver', 'x-walnut-caller-sid': 'x' })).toEqual({ 'x-walnut-test-run': 'webdriver' })
+    expect(forwardRequestHeaders({ 'x-walnut-test-run': 'webdriver' })).toEqual({ 'x-walnut-test-run': 'webdriver' })
   })
 
   it('a browser under automation stays one on the Mac: its mark crosses, a headless agent string is named', () => {

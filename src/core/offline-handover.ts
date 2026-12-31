@@ -32,7 +32,7 @@ import { COMPANION_HANDOVER_HOST } from './companion-journal-drain.js';
 import { WaitsApart } from './offline-merge/patch-check.js';
 import { isSameMessageRefusal } from './peers/peer-throttle.js';
 import { journalNamesOf, noteSameJournal, recordRemap } from './offline-merge/ledger.js';
-import { endRefusedRun, refusedRunWords } from './offline-merge/apply-session.js';
+import { endRefusedRun, refusedRunWords, taskRunSession } from './offline-merge/apply-session.js';
 import { isCallId, journalCallId } from '../lib/op-call-id.js';
 import { mergeJournalFill, noteJournalFill, readJournalFill, type JournalFill } from './offline-merge/journal-fill.js';
 import { drainRecoveryKey, noteDrainErrorRaised, noteDrainSettled } from './offline-merge/drain-recovery.js';
@@ -40,6 +40,7 @@ import { homeWritesStopped } from '../lib/leader-clocks.js';
 import { registerHostHandOffWait } from './host-handoff-wait.js';
 import { getSessionByClaudeIdSync } from './session-tracker.js';
 import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js';
+import { companionConfigured, companionEmptyAsOf, companionWaitWords, mark, noteCompanionRead, readCompanionSoon } from './offline-merge/companion-read.js';
 import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
@@ -92,8 +93,8 @@ export interface HandoverResult {
    */
   pending?: true;
   /**
-   * With `pending`: the only records left are held closes of these tasks, each waiting for what is not
-   * here yet (waitApart). The starts asked while away of the host's other tasks need not wait for them
+   * With `pending`: the only records left are of these tasks, each waiting for what is not here yet
+   * (waitApart: a held close, a session whose task came through another journal and what it did). The starts asked while away of the host's other tasks need not wait for them
    * (offline-merge/asked-starts.ts); a move of the host's service set still does (the records are there).
    */
   waitsOnCloses?: string[];
@@ -369,7 +370,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   const batch: Batch = {
     conn, v2, baseline, result, unapplied,
     conflicts: new ConflictLog(conn.hostKey, WALNUT_HOME),
-    remap: new Map(), givenUp: new Set(), apartRows: new Map(), offset: 0, retryIn: null, notYet: new Map(), leftOther: false,
+    remap: new Map(), givenUp: new Set(), apartRows: new Map(), offset: 0, retryIn: null, notYet: new Map(), awaited: new Map(), waits: new Set(), createsLeft: new Set(), left: false, leftOther: false,
     kinds: await drainedV2Kinds(conn.hostKey),
   };
   // Registered before anything can write the log: a resend never takes a live drain's log.
@@ -454,16 +455,26 @@ async function drainRounds(
   const companion = v2 && conn.hostKey === COMPANION_HANDOVER_HOST;
   let ending = false;
   if (companion) batch.kinds = withCreates(batch.kinds);
-  for (let round = 0; round < MAX_ROUNDS; round++) {
+  // Every record up to `past` was looked at in this drain, and what is still there waits: the next read
+  // asks for the ones behind it, so a read full of waiting records never hides the rest. A host of an
+  // older build answers from its journal's start whatever is asked (`fromStart`): read as before.
+  let past = 0;
+  let fromStart = false;
+  // Only a round that took something counts: a read past waiting records moves on through the journal and ends with it.
+  for (let round = 0, first = true; round < MAX_ROUNDS; first = false) {
     // Revoked while this drain runs: the rounds left stay on the host, unread and unacked (N3).
-    if (round > 0 && await drainRevoked(conn)) { batch.result.held = true; batch.leftOther = true; return false; }
+    if (!first && await drainRevoked(conn)) { batch.result.held = true; batch.leftOther = true; return false; }
     const sentAt = Date.now();
-    const reply = await conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...batch.kinds] } : {}) }, RPC_TIMEOUT_MS);
+    const asked = companion ? mark() : 0;
+    const reply = await conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...batch.kinds] } : {}), ...(past > 0 ? { after: past } : {}) }, RPC_TIMEOUT_MS);
     if (reply.ok === false) throw new Error(String(reply.error ?? 'offline.drain refused'));
     batch.fill = mergeJournalFill(batch.fill ?? null, readJournalFill(reply.fill));
     if (v2) measureHostClock(conn.hostKey, sentAt, Date.now(), reply.now);
     batch.offset = hostClockOffset(conn.hostKey) ?? 0;
     const records = ((Array.isArray(reply.records) ? reply.records : []) as OfflineRecord[]).slice().sort((a, b) => a.seq - b.seq);
+    if (past > 0 && records.some((r) => r.seq <= past)) { fromStart = true; past = 0; }
+    // Nothing behind the records this drain left: they are all there is.
+    const onlyLeft = past > 0 && records.length === 0 && batch.left;
     // The companion's answer says which switched kinds its build writes (apply-v2.ts drainedV2Kinds).
     // One this drain left out only because that was not known yet (this Mac just started) is named
     // from the next round on, and an answer that brought nothing gets that round now. The other way
@@ -475,29 +486,36 @@ async function drainRounds(
       noteCompanionWrites(reply.writes);
       // And which of them it still holds something open of: named with the experiment off until it ended.
       noteCompanionHolds(reply.holds);
+      if (batch.kinds.includes('task-create')) noteCompanionRead(asked, records.length > 0 || onlyLeft, reply.taskQueue);
+      if (onlyLeft) return false;
       const named = await drainedV2Kinds(conn.hostKey);
       // The ending round brought something written meanwhile: taken from a round that names every kind.
-      if (ending && records.length > 0) { ending = false; batch.kinds = withCreates(named); continue; }
+      if (ending && records.length > 0) { ending = false; batch.kinds = withCreates(named); past = 0; continue; }
       const now = ending ? named : withCreates(named);
       const changed = now.length !== batch.kinds.length || now.some((k) => !batch.kinds.includes(k));
-      if (changed && records.length === 0) { batch.kinds = now; continue; }
+      if (changed && records.length === 0) { batch.kinds = now; past = 0; continue; }
       // This round's records were handed out for the kinds it named, so they are taken under those
       // (the answer that carries a led ask's last state is the one that says none is held any
       // more); the next round names the new list.
       if (changed) nextKinds = now;
-      if (records.length === 0 && !ending && !named.includes('task-create')) { ending = true; batch.kinds = named; continue; }
+      if (records.length === 0 && !ending && !named.includes('task-create')) { ending = true; batch.kinds = named; past = 0; continue; }
     }
-    if (records.length === 0) return true;
+    if (records.length === 0) return !onlyLeft;
     result.rounds++;
     result.records += records.length;
     const acked: number[] = [];
     let stopped = false;
     for (const record of records) {
+      // What a session did that waits for its task waits behind it, or it would read as a change of a deleted task.
+      const awaits = awaitedTaskOf(batch, record);
+      if (awaits) { batch.notYet.set(record.seq, awaits); batch.waits.add(record.seq); batch.left = true; noteCreateLeft(batch, record); continue; }
       const step = await takeRecord(batch, record);
+      noteAwaited(batch, record, step === 'leave');
       // Left for any reason but a close's wait for what is not here yet: the host's starts wait too.
       if (step === 'stop' || (step === 'leave' && !batch.notYet.has(record.seq))) batch.leftOther = true;
       if (step === 'stop') { stopped = true; break; }
       if (step === 'ack') acked.push(record.seq);
+      else { batch.left = true; noteCreateLeft(batch, record); }
     }
     // Every conflict of what is acked is on disk BEFORE the ack (a write failure throws: no ack).
     batch.conflicts.flush();
@@ -510,7 +528,8 @@ async function drainRounds(
       // copy round from after it.
       try {
         if (acked.length) batch.ackSent = true;
-        if (acked.length) await conn.send('offline.ack', { home: WALNUT_HOME, seqs: acked, now: Date.now() }, RPC_TIMEOUT_MS);
+        // `waits`: what stays there for a session whose task is not here yet, so it holds no other session of the host away.
+        if (acked.length || batch.waits.size) await conn.send('offline.ack', { home: WALNUT_HOME, seqs: acked, now: Date.now(), ...(batch.waits.size ? { waits: [...batch.waits] } : {}) }, RPC_TIMEOUT_MS);
       } finally {
         await noteCopiesAcked(batch, records, acked);
       }
@@ -524,8 +543,10 @@ async function drainRounds(
       if (upTo > 0) await conn.send('offline.ack', { home: WALNUT_HOME, upTo }, RPC_TIMEOUT_MS);
     }
     if (nextKinds) batch.kinds = nextKinds;
-    // A stop waits for its backoff; a round that acked nothing (unknown kinds only) ends here.
-    if (stopped || acked.length === 0) return false;
+    if (v2 && !fromStart) past = nextKinds ? 0 : records[records.length - 1].seq;
+    // A stop waits for its backoff; a round that acked nothing (what waits, unknown kinds) ends here, unless the host says there is more behind it.
+    if (stopped || (acked.length === 0 && !(past > 0 && reply.more === true))) return false;
+    if (acked.length > 0) round++;
   }
   // Out of rounds: more may be there.
   batch.leftOther = true;
@@ -560,8 +581,16 @@ interface Batch {
   offset: number;
   /** A record waits for its backoff: drain again after this many ms. */
   retryIn: number | null;
-  /** Held closes left on the host only to wait for what is not here yet, by seq: the task each closes. */
+  /** Records left on the host only to wait for what is not here yet, by seq: the task each is of. */
   notYet: Map<number, string>;
+  /** Sessions the host started for a task that is not here yet (apply-session.ts), with that task: left with all they did there. */
+  awaited: Map<string, string>;
+  /** The seqs left for those sessions: their own records and what they did (`offline.ack` `waits`). */
+  waits: Set<number>;
+  /** Tasks whose create this drain read and left on the host: they are on their way, whatever the companion says. */
+  createsLeft: Set<string>;
+  /** A record of this drain was left on the host. */
+  left: boolean;
   /** A record was left or stopped for another reason, or the rounds ended before the journal was empty. */
   leftOther: boolean;
   /** Note or memory records were acked (WP11, stage 4d): the host's copy goes again after the drain. */
@@ -572,6 +601,32 @@ interface Batch {
   fill?: JournalFill | null;
   /** The v2 kinds this drain names and takes (apply-v2.ts drainedV2Kinds), read when it starts; the companion's first answer may add one (drainRounds). */
   kinds: readonly string[];
+}
+
+/** A create left behind (its maker waits for its own task): a session started for that task waits for it. */
+function noteCreateLeft(batch: Batch, record: OfflineRecord): void {
+  const task = (record as { kind?: unknown }).kind === 'task-create' ? recordTask(batch, record) : undefined;
+  if (task) batch.createsLeft.add(task);
+}
+
+/** Keep, or let go, a run the host started that waits for its task (takeRecord left it). */
+function noteAwaited(batch: Batch, record: OfflineRecord, left: boolean): void {
+  const sid = taskRunSession(record as { kind?: unknown });
+  if (!sid) return;
+  if (left) { batch.awaited.set(sid, recordTask(batch, record) ?? ''); batch.waits.add(record.seq); }
+  else { batch.awaited.delete(sid); batch.waits.delete(record.seq); }
+}
+
+/** The task a record waits for with its session (Batch.awaited): it is of that session, or of that task. The run's own record goes its own way. */
+function awaitedTaskOf(batch: Batch, record: OfflineRecord): string | undefined {
+  if (batch.awaited.size === 0 || taskRunSession(record as { kind?: unknown })) return undefined;
+  const r = record as { sid?: unknown; callerSid?: unknown; fromSessionId?: unknown; toSessionId?: unknown; toTaskId?: unknown; actor?: { sid?: unknown }; row?: { fromSessionId?: unknown; toSessionId?: unknown } };
+  for (const sid of [r.sid, r.callerSid, r.fromSessionId, r.toSessionId, r.actor?.sid, r.row?.fromSessionId, r.row?.toSessionId]) {
+    const task = typeof sid === 'string' ? batch.awaited.get(sid) : undefined;
+    if (task !== undefined) return task || 'unknown';
+  }
+  const task = recordTask(batch, record) ?? (typeof r.toTaskId === 'string' ? r.toTaskId : undefined);
+  return task && [...batch.awaited.values()].includes(task) ? task : undefined;
 }
 
 /**
@@ -598,7 +653,7 @@ let retryBackoffMs = [5_000, 30_000, 120_000];
  * by the link's name each counted its own tries and its own wait (2026-12-09: a close that waited
  * under one name was tried again at once under the other).
  */
-const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number; notYetAll?: number; freeFor?: string; told?: true }>();
+const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number; notYetAll?: number; freeFor?: string; told?: true; since?: number; unbounded?: true }>();
 /**
  * A record's waits for an input that is not here yet (WaitsApart notYet) take none of its tries, up to
  * NOT_YET_TRIES in one stretch: 5 s, 30 s, then a minute each, about 20 minutes of this server trying
@@ -608,11 +663,18 @@ const failing = new Map<string, { count: number; nextAt: number; reason: string;
  * laptop wakes for a moment many times in a night's sleep, and each wake is a try that cannot be made).
  * NOT_YET_TOTAL bounds all of a record's free waits, stretches together: a link that comes and goes
  * for ever, with reads that never answer, does not hold a close for ever.
+ *
+ * A session a host started whose task is not here yet (`run: 'task'`) is not bounded by tries while a
+ * companion is set up: only a read of the companion to its end, asked for after the record came
+ * (offline-merge/companion-read.ts; `since`: when it came, on its count), shows that its task does not
+ * come. Until then these bounds only say when the person is told that it waits. Nor is one whose task's
+ * create this same host still holds (its maker waits too): that create is read before it, and decided first.
  */
 const NOT_YET_TRIES = 20;
 const NOT_YET_TOTAL = 200;
 const NOT_YET_WAITS_MS = [5_000, 30_000, 60_000];
 const NOT_YET_GAP_MS = 10 * 60_000;
+let notYetWaitsMs = NOT_YET_WAITS_MS;
 let notYetTries = NOT_YET_TRIES;
 let notYetTotal = NOT_YET_TOTAL;
 /**
@@ -654,9 +716,10 @@ export function _setReservationWaitForTesting(ms: number | null): void {
   reservationWaitMs = ms ?? RPC_TIMEOUT_MS;
 }
 
-/** Tests only: shorter backoff steps, and fewer waits for an input not here yet that take no try. */
-export function _setHandoverBackoffForTesting(steps: number[] | null, opts: { notYetTries?: number; notYetTotal?: number } = {}): void {
+/** Tests only: shorter backoff steps, fewer waits for an input not here yet that take no try, and shorter ones. */
+export function _setHandoverBackoffForTesting(steps: number[] | null, opts: { notYetTries?: number; notYetTotal?: number; notYetWaitsMs?: number[] } = {}): void {
   retryBackoffMs = steps ?? [5_000, 30_000, 120_000];
+  notYetWaitsMs = opts.notYetWaitsMs ?? NOT_YET_WAITS_MS;
   notYetTries = opts.notYetTries ?? NOT_YET_TRIES;
   notYetTotal = opts.notYetTotal ?? NOT_YET_TOTAL;
   failing.clear();
@@ -771,17 +834,18 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
    * record's entry carries its bodies in full (the host frees them at the ack); false
    * when they cannot be read from the host. A session a host started alone for a task
    * (`run: 'task'`) that is not taken has its CLI ended once the letter says so (apply-session.ts
-   * endRefusedRun): nothing on this Mac would ever look at it. `why`: the entry's mark (a held close
+   * endRefusedRun): nothing on this Mac would ever look at it, unless its refusal leaves it running
+   * (RefusedWrite leavesRunning). `why`: the entry's mark (a held close
    * the Mac could not check, which no letter lists: letter-rules.ts heldCloseUnchecked).
    */
-  const letter = async (kind: import('./offline-merge/conflict-log.js').ConflictKind, reason: string, why?: string): Promise<boolean> => {
+  const letter: TakeState['letter'] = async (kind, reason, why, opts = {}) => {
     let attached: NoteBodies | null = {};
     if (isNoteRecord(record)) {
       bodies ??= noteBodies(batch, record);
       attached = await bodies;
       if (!attached) return false;
     }
-    const ending = NOT_TAKEN.has(kind) ? refusedRunWords(record, host) : '';
+    const ending = NOT_TAKEN.has(kind) && !opts.leavesRunning ? refusedRunWords(record, host) : '';
     // A chat message's words stay out of the log (words-at-rest.ts): its length is kept.
     const entry = { kind, seq: record.seq, ...(opId ? { opId } : {}), recordKind: record.kind, ...(taskId ? { taskId } : {}), ...(why ? { why } : {}), reason: reason + ending, record: withoutChatWords(record), ...(actor ? { actor } : {}), ...attached };
     let written: boolean;
@@ -926,7 +990,7 @@ interface TakeState {
   taskId: string | undefined;
   callerSid: string | undefined;
   opName: string;
-  letter: (kind: import('./offline-merge/conflict-log.js').ConflictKind, reason: string, why?: string) => Promise<boolean>;
+  letter: (kind: import('./offline-merge/conflict-log.js').ConflictKind, reason: string, why?: string, opts?: { leavesRunning?: boolean }) => Promise<boolean>;
 }
 
 /** A note record's texts for its letter entry: the base it was made on and the save itself. */
@@ -1107,7 +1171,7 @@ async function applyTaken(
   st: TakeState & {
     key: import('./offline-merge/ledger.js').LedgerKey | null;
     held: import('./offline-merge/ledger.js').Reserved | null;
-    fail: { count: number; nextAt: number; reason: string; notYet?: number; notYetAll?: number; told?: true } | undefined;
+    fail: { count: number; nextAt: number; reason: string; notYet?: number; notYetAll?: number; told?: true; since?: number; unbounded?: true } | undefined;
   },
 ): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
@@ -1115,6 +1179,8 @@ async function applyTaken(
   const { key, held, retryKey, fail, taskId, callerSid, opName, letter } = st;
   const { recordApplied, lookupJournaled } = await import('./offline-merge/ledger.js');
   const owned = held?.owner ? held : null;
+  // Read before the apply looks for a run's task: what a later read brings, this apply may not have seen.
+  const emptyAsOf = companionEmptyAsOf();
   try {
     if (V1_KINDS.has(record.kind)) {
       await applyRecord(host, record, batch.baseline, batch.result, batch.unapplied, batch.offset);
@@ -1147,7 +1213,7 @@ async function applyTaken(
     // A Board write made on the host is a Board conflict (its text kept in the letter); a held one
     // (holdWrite: the host never applied it) is a session's own call refused, told to that session.
     const hostBoard = (record.kind as string) === 'board' || (record.kind === 'op' && record.op.startsWith('board_') && record.held !== true);
-    if (err instanceof RefusedWrite && await letter(hostBoard ? 'board' : 'refused', reason)) {
+    if (err instanceof RefusedWrite && await letter(hostBoard ? 'board' : 'refused', reason, undefined, { leavesRunning: err.leavesRunning })) {
       // The server's own answer to the write, the one the same call made online gets:
       // lettered (on disk first) and acked at once, and the session that made it is told.
       batch.result.failed++;
@@ -1164,16 +1230,26 @@ async function applyTaken(
     if (err instanceof WaitsApart && (batch.v2 || record.kind !== 'delivery')) {
       // Not here yet (its host answers no read now, a read under way): the wait takes no try, within its own bound.
       // A try long after the last wait was due is a new stretch (this server slept, or the link was down).
-      const stretch = fail?.notYet && Date.now() - fail.nextAt < NOT_YET_GAP_MS ? fail.notYet : 0;
+      const run = err.notYet === true && taskRunSession(record as { kind?: unknown }) !== null;
+      const byCompanion = run && await companionConfigured();
+      // Its task's create waits on this same host: it comes from there, and is decided there.
+      const onItsWay = run && !!taskId && batch.createsLeft.has(taskId);
+      // What another place was to bring was waited for without a bound, so those waits spend none of these.
+      const unbounded = byCompanion || onItsWay;
+      const before = fail?.unbounded && !unbounded ? undefined : fail;
+      const stretch = before?.notYet && Date.now() - before.nextAt < NOT_YET_GAP_MS ? before.notYet : 0;
       const notYet = err.notYet ? stretch + 1 : fail?.notYet ?? 0;
-      const notYetAll = (fail?.notYetAll ?? 0) + (err.notYet ? 1 : 0);
-      const free = err.notYet === true && notYet <= notYetTries && notYetAll <= notYetTotal;
-      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}), ...(err.untilDone ? { untilDone: err.untilDone, told: fail?.told } : {}) });
+      const notYetAll = (before?.notYetAll ?? 0) + (err.notYet ? 1 : 0);
+      const early = err.notYet === true && notYet <= notYetTries && notYetAll <= notYetTotal;
+      const since = fail?.since ?? mark();
+      const over = byCompanion && !onItsWay && emptyAsOf > since;
+      const free = unbounded ? !over : early;
+      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, over, since, unbounded, tell: byCompanion && !onItsWay && !early, reason: over ? `${reason}, and your cloud companion has handed over all it recorded` : reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}), ...(err.untilDone ? { untilDone: err.untilDone, told: fail?.told } : {}) });
     }
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
       // Its waits for what is not here yet stay counted (a plain failure between two of them reset them).
-      failing.set(retryKey, { count, nextAt: Date.now() + wait, reason, ...(fail?.notYet ? { notYet: fail.notYet, notYetAll: fail.notYetAll ?? fail.notYet } : {}) });
+      failing.set(retryKey, { count, nextAt: Date.now() + wait, reason, ...(fail?.notYet ? { notYet: fail.notYet, notYetAll: fail.notYetAll ?? fail.notYet } : {}), ...(fail?.since ? { since: fail.since } : {}), ...(fail?.unbounded ? { unbounded: true as const } : {}) });
       batch.retryIn = wait;
       batch.result.failed++;
       // Walnut could not apply its own record: an error that names the session it concerns,
@@ -1206,7 +1282,11 @@ async function applyTaken(
  * behind it drain on ('leave'; v2 acks name their seqs), tried again on the backoff, each wait a line
  * at info. A wait for what may come by itself (`notYet`: its host answers no read yet, a read under
  * way) takes no try, up to NOT_YET_TRIES of them in one stretch. Past it, a best-effort record is given up quietly: acked, no letter, nothing for the
- * person, one row for Walnut Health. A session's own record only it can make again (`callerOnly`: a
+ * person, one row on the diagnostics page, but for a session the host started (`run: 'task'`) whose task never
+ * came: its process runs there and nothing here would ever look at it, so it is lettered and ended as a
+ * refused one is (endRefusedRun). While a companion is set up, such a session is given up only once the
+ * companion was read to its end after the record came and its task is still not here (`over`); until
+ * then it waits however long, and the person is told once that it does, and for what (tellOfWait). A session's own record only it can make again (`callerOnly`: a
  * held close whose ships could not be read, held-close-ships.ts) is given up to that session alone:
  * its notice says what to do, its entry in the drain's log carries the mark no letter lists
  * (letter-rules.ts), one warn and no error line (round 2 review, N1: as a plain error it held every
@@ -1217,27 +1297,31 @@ async function applyTaken(
  */
 async function waitApart(
   batch: Batch, record: OfflineRecord,
-  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; notYet: number; notYetAll: number; free: boolean; reason: string; callerOnly?: string; untilDone?: () => Promise<void>; told?: true },
+  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; notYet: number; notYetAll: number; free: boolean; over: boolean; since: number; unbounded: boolean; tell: boolean; reason: string; callerOnly?: string; untilDone?: () => Promise<void>; told?: true },
 ): Promise<'ack' | 'leave' | 'stop'> {
   const row = queuedRowOf(record);
   if (row) batch.apartRows.set(row, record.seq);
   const host = batch.conn.hostKey;
   const ids = { host, seq: record.seq, kind: record.kind, opId: recordOpId(record) };
-  const waited = st.notYet ? { notYet: st.notYet, notYetAll: st.notYetAll } : {};
+  const run = taskRunSession(record as { kind?: unknown }) !== null;
+  const waited = { ...(st.notYet ? { notYet: st.notYet, notYetAll: st.notYetAll } : {}), since: st.since, ...(st.unbounded ? { unbounded: true as const } : {}) };
+  // A run of a task, as long as it waits, or a session's close of a task it names, for its free waits: only
+  // that task's starts wait for it (HandoverResult.waitsOnCloses).
+  const freeFor = (run || (st.callerOnly && st.free)) && st.taskId ? st.taskId : undefined;
+  if (freeFor) batch.notYet.set(record.seq, freeFor);
   if (st.free) {
+    if (run) readCompanionSoon();
+    if (st.tell && !(await tellOfWait(batch, record, st))) return 'stop';
     // `count` is the tries taken before: this wait adds none.
-    const wait = NOT_YET_WAITS_MS[Math.min(st.notYet, NOT_YET_WAITS_MS.length) - 1]!;
-    // A session's close of a task it names: only that task's starts wait for it (HandoverResult.waitsOnCloses).
-    const freeFor = st.callerOnly && st.taskId ? st.taskId : undefined;
+    const wait = notYetWaitsMs[Math.min(st.notYet, notYetWaitsMs.length) - 1]!;
     failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true, ...waited, ...(freeFor ? { freeFor } : {}) });
-    if (freeFor) batch.notYet.set(record.seq, freeFor);
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
     log.session.info('offline handover: a record waits for what is not here yet; no try is taken, the rest drain on', { ...ids, callerSid: st.callerSid, taskId: st.taskId, wait: st.notYet, of: notYetTries, tries: st.count, retryInMs: wait, why: st.reason });
     return 'leave';
   }
-  if (st.count <= retryBackoffMs.length) {
+  if (st.count <= retryBackoffMs.length && !st.over) {
     const wait = retryBackoffMs[st.count - 1];
-    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true, ...waited });
+    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true, ...waited, ...(freeFor ? { freeFor } : {}) });
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
     if (st.callerOnly) log.session.info('offline handover: a session\'s record waits apart; the rest drain on', { ...ids, callerSid: st.callerSid, taskId: st.taskId, attempt: st.count, retryInMs: wait, why: st.reason });
     else log.session.info('offline handover: a best-effort record waits apart; the rest drain on', { ...ids, attempt: st.count, retryInMs: wait, why: st.reason });
@@ -1256,13 +1340,14 @@ async function waitApart(
     }
     return 'leave';
   }
+  batch.notYet.delete(record.seq);
   const { recordApplied } = await import('./offline-merge/ledger.js');
-  if (st.callerOnly) {
+  if (st.callerOnly || run) {
     // Only a session this server knows can be told (sessions/caller-notice.ts skips any other, and one
     // reason a close waits apart is exactly that its session is not known here). Not known: the entry
     // carries no mark, so the user's letter lists it and the give-up is never lost in silence
     // (round 3 review, R3-1).
-    const tellable = !!st.callerSid && !!(await (await import('./session-tracker.js')).getSessionByClaudeId(st.callerSid).catch(() => null));
+    const tellable = !!st.callerOnly && !!st.callerSid && !!(await (await import('./session-tracker.js')).getSessionByClaudeId(st.callerSid).catch(() => null));
     // On disk first, as every entry; a log that cannot be written keeps the record (letterNotWritten).
     if (!(await st.letter('given-up', st.reason, tellable ? st.callerOnly : undefined))) return 'stop';
     failing.delete(st.retryKey);
@@ -1270,7 +1355,8 @@ async function waitApart(
     if (st.key) recordApplied(st.key, { outcome: 'given-up', detail: st.reason, source: 'drain' });
     log.session.warn(tellable
       ? 'offline handover: a session\'s record that waited apart was given up; only its session is told'
-      : 'offline handover: a session\'s record that waited apart was given up; its session is not known here, the user\'s letter lists it', { ...ids, callerSid: st.callerSid, taskId: st.taskId, attempts: st.count - 1, why: st.reason });
+      : run ? 'offline handover: a session the host started was given up, its task never came; it is ended and the user\'s letter names it'
+        : 'offline handover: a session\'s record that waited apart was given up; its session is not known here, the user\'s letter lists it', { ...ids, callerSid: st.callerSid, taskId: st.taskId, attempts: st.count - 1, why: st.reason });
     if (st.callerSid) batch.unapplied.push({ callerSid: st.callerSid, op: st.opName, taskId: st.taskId ?? '', reason: st.reason });
     return 'ack';
   }
@@ -1280,6 +1366,23 @@ async function waitApart(
   if (st.key) recordApplied(st.key, { outcome: 'given-up', detail: st.reason, source: 'drain' });
   log.session.error('offline handover: a best-effort record was given up', { ...ids, attempts: st.count - 1, why: st.reason });
   return 'ack';
+}
+
+/**
+ * The person hears once that a session a host started waits for its task, and for what: a `waiting` entry in
+ * this drain's letter, remembered in the ledger (`waits:<op id>`), so neither a later drain nor a restart
+ * says it again. False: the entry could not be written, and the record waits for that (letterNotWritten).
+ */
+async function tellOfWait(batch: Batch, record: OfflineRecord, st: Pick<TakeState, 'letter' | 'taskId'>): Promise<boolean> {
+  const { lookupJournaled, recordApplied } = await import('./offline-merge/ledger.js');
+  const host = batch.conn.hostKey;
+  const key = { hostKey: host, home: WALNUT_HOME, opId: `waits:${recordOpId(record) ?? record.seq}`, rev: 1 };
+  if (lookupJournaled(key)) return true;
+  const sid = taskRunSession(record as { kind?: unknown });
+  if (!(await st.letter('waiting', `session ${sid} on ${host} works for a task (${st.taskId}) that has not reached ${thisMachine()}: ${companionWaitWords()}. The session goes on there, and what it does is kept there until its task is here`))) return false;
+  recordApplied(key, { outcome: 'applied', source: 'drain', detail: 'told that it waits' });
+  log.session.warn('offline handover: a session the host started waits for its task; the user\'s letter says so', { host, seq: record.seq, sessionId: sid, taskId: st.taskId, for: companionWaitWords() });
+  return true;
 }
 
 /**

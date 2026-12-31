@@ -53,6 +53,7 @@ import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, hisOwnAct, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { pressesOn } from './thread-status5.js';
 import { keepAsWaited, namedAlone, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { passedInSilence, passedOver } from './thread-return.js';
 import { saysNothingNew } from './ask-words.js';
@@ -238,6 +239,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       return;
     }
     const sig = `${a.at}\u0001${a.text}`;
+    // Said to a choice he pressed while a question of his waits: no answer to that one (unnamed-answer.ts).
+    if (was && !here && wroteSlot(m) && !isTold(itSays) && onPress(m.id) && unnamedAnswer(was, true)) { toPress.set(sig, { i: [...(toPress.get(sig)?.i ?? []), i], key, ev: { at: a.at, text: a.text, ...itSays, from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...wrote } }); return; }
     // The slot was filed before with other words (the node rewrote its answer: a correction): the
     // new reply replaces the one filed from it, found by the time the old mark keeps.
     const had = m.answerFiled ? m.answerFiled.slice(0, m.answerFiled.lastIndexOf('#')) : null;
@@ -1261,11 +1264,11 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
     const text = r.kind === 'ask' && ev.kind !== 'ask' && askSays(r, ev.text) ? r.text : textOf(r, ev);
     const says = isTold(ev) && r.kind === 'update' && !r.acted && !sameWrite(r, ev) ? r : merged(r);
     const from = r.from !== 'opener' && (r.kind === 'ask' || ev.kind === 'ask') ? fromBoth(r, ev) : ev.from;
-    // Words said now answer him, though those they go into did not.
+    // Words said now answer him, though those they go into did not; ones that answer none still do not where they were only told of before.
     const { noAnswer, askedOver, ...kept } = r, { noAnswer: none, ...answers } = ev;
     // A question put later than these words, by another write, with none of its own.
     const over = same(text, r.text) && (askedOver || (ev.kind === 'ask' && r.kind !== 'ask' && r.at < ev.at && !sameDoor(r, ev)));
-    replies[i] = sayingNow({ ...kept, ...(noAnswer && (none || isTold(ev)) ? { noAnswer } : {}), ...(over ? { askedOver: true as const } : {}), ...withoutUndef(answers), text, from, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' || grew(r, ev) ? ev.at : r.at }, says);
+    replies[i] = sayingNow({ ...kept, ...((noAnswer && (none || isTold(ev))) || (none && isTold(r)) ? { noAnswer: true as const } : {}), ...(over ? { askedOver: true as const } : {}), ...withoutUndef(answers), text, from, name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' || grew(r, ev) ? ev.at : r.at }, says);
     // It answers whom it answered before as well: words that grew take no message's answer away.
     if (r.for && ev.for && !isTold(r)) replies[i] = { ...replies[i]!, for: [...new Set([...r.for, ...ev.for])].sort((x, y) => x - y) };
     // Merged into the reply it replaces (its words grew): no reply replaces itself, and it keeps the

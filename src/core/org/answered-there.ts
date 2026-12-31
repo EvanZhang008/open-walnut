@@ -88,9 +88,12 @@ const same = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim().to
 /** The question `r` as his answer at another place leaves it: his pick as `r` itself offers it, wherever it stands among its choices. */
 export function endedBy(r: ThreadReply, a: AnswerThere): ThreadReply {
   const { pick, acked } = a.said, words = a.byIds || acked ? undefined : hisChoice(a.said);
-  const own = pick === undefined || a.byIds ? undefined : choicesOf(r).find((c) => same(c.label, pick)) ?? { label: pick };
+  const offered = pick === undefined ? undefined : choicesOf(r).find((c) => same(c.label, pick));
+  // A question an agent said is the one he answered (his-answers.ts AnsweredAsk `same`) that does not offer his pick: his words
+  // answer it as they are, never mapped to one of its choices.
+  const own = pick === undefined || a.byIds || (a.said.same && !offered) ? undefined : offered ?? { label: pick };
   const { keptOpen: _open, undecided: _left, ...asked } = acked ? ackedOn(r, a.said.at) : choseOn(r, a.said.at, own);
-  return { ...asked, acted: { ...asked.acted!, there: { thread: a.thread, ...(a.task ? { task: a.task.id } : {}), ...(words && words !== pick ? { words: cutLines(words, WORDS_MAX) } : {}) } }, voidWhy: whyThere(a) };
+  return { ...asked, acted: { ...asked.acted!, there: { thread: a.thread, ...(a.task ? { task: a.task.id } : {}), ...(words && (words !== pick || !own) ? { words: cutLines(words, WORDS_MAX) } : {}) } }, voidWhy: whyThere(a) };
 }
 
 /** Whether the question `r` ended by the answer that `a` took the place of. */

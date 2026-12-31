@@ -34,7 +34,8 @@ vi.mock('../../src/utils/fs.js', async (importOriginal) => {
 });
 
 import { WALNUT_HOME, SESSION_QUEUE_FILE } from '../../src/constants.js';
-import { enqueueMessage, findQueuedMessage, getQueue, loadQueue, QueueNotStoredError, resetCache, takeLinesForHost } from '../../src/core/session-message-queue.js';
+import { enqueueMessage, findQueuedMessage, getQueue, loadQueue, parkIfQueued, QueueNotStoredError, resetCache, takeLinesForHost } from '../../src/core/session-message-queue.js';
+import { CHANGE_WAITS_REASON } from '../../src/core/relay-fates.js';
 import type { QueueStore } from '../../src/core/session-queue-store.js';
 import { putQueuedRows, takeQueuedRows, landHeldRows } from '../../src/core/sessions/engine-switch-io.js';
 import { noteTransitTarget, resetTransitState, rowsOnTheWay, settleStrandedTransits } from '../../src/core/session-queue-transit.js';
@@ -124,6 +125,18 @@ describe('who may place a transit', () => {
 });
 
 describe('an engine switch moves its held rows through the queue file', () => {
+  it('a message that waited for a change made while the Mac was away goes in as it was in the next session, and waits on in its own', async () => {
+    for (const [to, status] of [['new', 'pending'], ['old', 'parked']] as const) {
+      restart();
+      await enqueueMessage('old', `waits, to ${to}`);
+      await parkIfQueued(await getQueue('old'), CHANGE_WAITS_REASON);
+      const held = await takeQueuedRows('old', `es-to-${to}`);
+      expect(held.map((r) => r.status)).toEqual(['parked']);
+      await putQueuedRows(to, held, `es-to-${to}`, { release: true });
+      expect((await getQueue(to)).map((r) => [r.message, r.status])).toEqual([[`waits, to ${to}`, status]]);
+    }
+  });
+
   it('a crash between the take and the put leaves the rows in the transit, and the restart places them', async () => {
     await enqueueMessage('old', 'first');
     await enqueueMessage('old', 'second');

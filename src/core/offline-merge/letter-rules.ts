@@ -46,10 +46,11 @@ export function writerSessionId(e: ConflictEntry): string | undefined {
  * (offline-handover.ts tellCallers); the user can do nothing with it, so it is no letter.
  * 2026-10-30: an agent on clouddev called task_update with a `note` field while the Mac
  * slept, and the user's inbox got "1 change made while your Mac was away did not merge
- * cleanly". A person's own refused write, and every content conflict, still letter.
+ * cleanly". A person's own refused write, and every content conflict, still letter, and so does the
+ * record of a session a host started (`session`): it is a process of his that is ended or left running.
  */
 export function refusedBySession(e: ConflictEntry): boolean {
-  return e.kind === 'refused' && writerSessionId(e) !== undefined;
+  return e.kind === 'refused' && e.recordKind !== 'session' && writerSessionId(e) !== undefined;
 }
 
 /**

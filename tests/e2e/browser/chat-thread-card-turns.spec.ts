@@ -99,7 +99,7 @@ async function heldDecision(page: Page, title: string, gate: string, after: stri
   await expect(choices, 'nothing is stored yet, so nothing to press').toHaveCount(0)
   // What the session's Stop hook sends: the reply's last lines, its words as x (stop-unanswered-hook.ts), with one line
   // no reader takes, so the turn is sent on.
-  const res = await page.request.get(`/api/v1/me/open?hook=stop&reply_lang=0:0&last_lines=${encodeURIComponent(`x\n${line}\n<walnut-card thread="${id}" state="nearly"/>`)}`, { headers: { 'x-walnut-caller-sid': sessionId } })
+  const res = await page.request.get(`/api/v1/me/open?hook=stop&reply_lang=0:0&last_lines=${encodeURIComponent(`x\n${line}\n<walnut-card thread="${id}" needs="you"/>`)}`, { headers: { 'x-walnut-caller-sid': sessionId } })
   expect(((await res.json()) as { stop: unknown }).stop, 'the turn is sent on').not.toBeNull()
   await expect(choices, 'the turn still goes on').toHaveText([/1 November/, /15 November/], { timeout: 15_000 })
   return { ...chat, id, card, choices, end: () => fs.writeFileSync(last, 'open') }

@@ -27,6 +27,7 @@ export type ConflictKind =
   | 'task-deleted'    // the Mac deleted the task; the queued write carried a value
   | 'refused'         // the Mac refused the write (the answer an online call gets)
   | 'given-up'        // the write threw three times; it and later writes of its task are attached
+  | 'waiting'         // nothing is decided: a session a host started waits there for its task (offline-handover.ts tellOfWait)
   | 'actor-dropped'   // the device that made it is no longer paired with this Mac
   | 'parent-refused'  // a parent link the Mac refused (missing, a cycle, too deep)
   | 'create-collision'// a created task's id was taken; it got a new id

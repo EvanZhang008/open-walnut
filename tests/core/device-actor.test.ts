@@ -278,7 +278,7 @@ describe('the rules on a real auth.json', () => {
     const before = await raw()
     await expect(rotateDevice('mac-primary', { by: by('my-phone') })).rejects.toMatchObject({ status: 403, code: 'device_change_refused' })
     expect(await raw()).toEqual(before)
-    expect(await verifyDeviceToken(t['mac-primary'])).toEqual({ name: 'mac-primary' })
+    expect(await verifyDeviceToken(t['mac-primary'])).toEqual({ name: 'mac-primary', ownerServer: true })
   })
 
   it('TAKEOVER: a phone removing the Mac\'s pairing is refused, and so is another Mac', async () => {

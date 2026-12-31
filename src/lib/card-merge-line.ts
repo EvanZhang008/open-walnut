@@ -17,6 +17,7 @@
  * Without it (the live card, until the phone's port reads these forms: ios-native CardLineCheck.swift) a merge goes
  * alone, with words and state="answered" only, as before. Pure, shared with the web client.
  */
+import type { LeftPart } from './card-line-words.js';
 import type { CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 import { stripAboutTag } from '../core/org/message-about.js';
 
@@ -26,32 +27,37 @@ export const MERGE_DETAILS = ['state', 'latest', 'title', 'request', 'about'] as
 /**
  * One card line read: the ordinary lines it stands for (a decision merge line is two), and what it said that is not written.
  * `said`: the state a merge line gave (none, "answered", or "needs" with its decision), so the same merge written with another
- * state is not folded into it (addTailLines).
+ * state is not folded into it (addTailLines). `left`: what it got wrong and was read without. `told`: an error no turn is sent back for.
  */
-export type LineRead = { cards: CardTag[]; note?: string; said?: MergeSaid } | { error: string; unnamed?: string };
+export type LineRead = { cards: CardTag[]; note?: string; said?: MergeSaid; left?: LeftPart[] } | { error: string; unnamed?: string; told?: true };
 
 /** The state a merge line gave, beside the merge: an answer, or a decision on its target. */
 type MergeSaid = 'answered' | 'needs';
 
 /** A decision read as a thread's own line (card-tag.ts stateLine), passed in so this module needs none of the reader's internals. */
-type DecisionOf = (thread: string, got: ReadonlyMap<string, string>) => { card: CardTag } | { error: string };
+type DecisionOf = (thread: string, got: Map<string, string>) => { card: CardTag; left?: LeftPart[] } | { error: string };
 
 /**
  * A line naming `merge`, its attributes read (`got`, card-tag.ts parseCardLine): the merge, and with `mergeRides` the
  * decision it carries on its target, or why it is none. `needsOnly`: what only a decision carries. Pure.
  */
-export function mergeLine(thread: string, merge: string, got: ReadonlyMap<string, string>, opts: CardReadOptions, needsOnly: readonly string[], decisionOf: DecisionOf): LineRead {
-  const asked = got.get('words');
-  const state = got.get('state');
+export function mergeLine(thread: string, merge: string, given: ReadonlyMap<string, string>, opts: CardReadOptions, needsOnly: readonly string[], decisionOf: DecisionOf): LineRead {
+  const got = new Map(given), asked = got.get('words'), state = got.get('state');
   const needs = !!opts.mergeRides && state === 'needs';
   // state="answered" may ride it: the reply answers his question and merges its thread in one line (the merge's own result).
   const rides = new Set<string>(['thread', 'merge', 'words', 'state', ...(opts.mergeRides ? MERGE_DETAILS : []), ...(needs ? needsOnly : [])]);
-  if ((state !== undefined && state !== 'answered' && !needs) || [...got.keys()].some((a) => !rides.has(a))) {
-    return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is closed into it; words="..." only when he asked to combine them, state="done" only when this reply answers it${opts.mergeRides ? `, needs="you" with its ask and options for his decision on ${merge}` : ''})` };
+  if (state !== undefined && state !== 'answered' && !needs) rides.delete('state');
+  const beside = [...got.keys()].filter((a) => !rides.has(a)), left: LeftPart[] = [];
+  if (beside.length) {
+    const alone = `${beside.join(', ')} beside a merge: it goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is closed into it; words="..." only when he asked to combine them, state="done" only when this reply answers it${opts.mergeRides ? `, needs="you" with its ask and options for his decision on ${merge}` : ''})`;
+    // A question or choices for him that cannot ride the merge would end as a line that asks nothing: it holds the turn.
+    if (beside.some((a) => a === 'ask' || a === 'options')) return { error: `${thread}: ${alone}` };
+    for (const a of beside) got.delete(a);
+    left.push({ kind: 'besideMerge', why: alone });
   }
   const card: CardTag = { thread, merge, ...(asked ? { words: asked } : {}) };
   if (!needs) {
-    const said = state === 'answered' ? { said: 'answered' as const } : {};
+    const said = { ...(state === 'answered' ? { said: 'answered' as const } : {}), ...(left.length ? { left } : {}) };
     return got.has('latest') ? { cards: [card], ...said, note: `${thread}: latest="..." on its merge line was not written: the merge removes ${thread}, and ${merge} keeps its own newest line; give ${merge}'s latest on a line of ${merge}` } : { cards: [card], ...said };
   }
   const ends = new Map(got);
@@ -60,7 +66,7 @@ export function mergeLine(thread: string, merge: string, got: ReadonlyMap<string
   const read = decisionOf(merge, ends);
   // Its error names the line's own thread, which the session wrote (the decision is on the target).
   if ('error' in read) return { error: read.error.replace(`${merge}: `, () => `${thread} (the decision on ${merge} its merge line carries): `) };
-  return { cards: [card, { ...read.card, rides: thread }], said: 'needs' };
+  return { cards: [card, { ...read.card, rides: thread }], said: 'needs', left: [...left, ...(read.left ?? [])] };
 }
 
 /** A card's fields that say what the line is: its words above it are where it stands, and `rides` how it was written. */
@@ -84,25 +90,26 @@ export function sameLine(a: CardTag, b: CardTag): boolean {
  * merge lines it is a half of (`units`, by span), what it said that is not written and whether it has no words of its
  * own (`bare`: setParts).
  */
-export interface TailLine { card: CardTag; at: number[]; words: number[]; units: number[]; notes: string[]; said?: MergeSaid; bare?: true }
+export interface TailLine { card: CardTag; at: number[]; words: number[]; units: number[]; notes: string[]; left?: LeftPart[]; said?: MergeSaid; bare?: true }
 
 /**
- * The read of span `n` added to `read`: a decision merge line as its two halves, one unit; the same line again folded in.
+ * The read of span `n` added to `read`: a decision merge line as its two halves, one unit; the same line again folded in, with what it got wrong.
  * A merge whose line gave another state than the one folded (`said`: answered beside needs) stays a line of its own, so
  * both are refused, its decision with them, told once (onePerThread, namedTwice: review r23a r2, N4).
  * A decision folded with the same decision a merge line carried keeps `rides` in either order, so the writer puts it only
  * when that merge goes through (review r23a r2, N2).
  */
-export function addTailLines(read: TailLine[], r: { cards: CardTag[]; note?: string; said?: MergeSaid }, n: number, opts: CardReadOptions): void {
+export function addTailLines(read: TailLine[], r: { cards: CardTag[]; note?: string; said?: MergeSaid; left?: LeftPart[] }, n: number): void {
   const units = r.cards.length > 1 ? [n] : [];
   r.cards.forEach((c, k) => {
     // The merge half of a decision merge line: its words are its decision's.
     const own = units.length && k === 0 ? [] : [n];
     const notes = r.note ? [r.note] : [];
-    const said = c.merge ? r.said : undefined;
-    const again = opts.mergeRides ? read.find((e) => sameLine(e.card, c) && !(e.said && said && e.said !== said)) : undefined;
-    if (!again) { read.push({ card: c, at: [n], words: own, units, notes, ...(said ? { said } : {}) }); return; }
+    const said = c.merge ? r.said : undefined, left = r.left && k === r.cards.length - 1 ? { left: r.left } : {};
+    const again = read.find((e) => sameLine(e.card, c) && !(e.said && said && e.said !== said));
+    if (!again) { read.push({ card: c, at: [n], words: own, units, notes, ...left, ...(said ? { said } : {}) }); return; }
     again.at.push(n); again.words.push(...own); again.units.push(...units); again.notes.push(...notes);
+    if (left.left) again.left = [...(again.left ?? []), ...left.left];
     if (said && !again.said) again.said = said;
     if (c.words && !again.card.words) again.card = { ...again.card, words: c.words };
     if (c.rides && !again.card.rides) again.card = { ...again.card, rides: c.rides };

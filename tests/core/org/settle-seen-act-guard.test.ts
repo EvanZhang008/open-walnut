@@ -152,6 +152,8 @@ describe('his act is read by its mark, decided once when filed', () => {
     const OTHER: Record<string, string> = {
       'src/core/sessions/held-notices-sweep.ts': 'a held notice verdict',
       'src/core/leader/switch/standby-page.ts': 'a key of the standby page',
+      'src/providers/session-act-core.ts': 'what a person did to a session while the primary was away (a Stop, a queued message changed)',
+      'src/providers/offline-host-core.ts': 'the same act, read from its journal record',
       'web/src/components/sessions/SessionChatHistory.tsx': 'a hold step',
       'web/src/components/org/hold-order.ts': 'a hold step',
       'web/src/components/org/ThreadOrganizeRun.tsx': 'what the continue key of an Organize run does (resume or refresh)',

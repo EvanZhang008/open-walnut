@@ -373,7 +373,7 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's. `turn`: every line of the turn.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], turn: readonly CardTag[] = []): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], turn: readonly CardTag[] = [], onPress = false): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
   const store = await import('./threads-store.js');
   const file = oneQuestions(await store.readThreads(taskId));
   const why = notOpenReason(file, card.thread);
@@ -402,7 +402,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
     target = opened;
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
-    const said = saidOfLines([card]);
+    const said = saidOfLines([card])?.map((s) => (onPress ? { ...s, onPress: true as const } : s));
     noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(spoke ? { spoke } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).

@@ -169,7 +169,7 @@ async function turnEndReport(
   // The decision id its answer said, read before the stamp: one that is not its own last question's gets a new id there.
   const { readDeclared } = await import('../ask-decision.js');
   const saidId = readDeclared(report.ask_id, undefined).id;
-  // The decision it asks keeps its id across rewordings (ask-decision.ts).
+  // The decision it names keeps its id, in whatever words (ask-decision.ts).
   report = askStamped(report, prev, open, open.kept ? {} : (await import('./hold-items.js')).idBesideHeld(current, prev, report));
   // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
   const { askSinceStamp } = await import('./user-spoke.js');

@@ -73,7 +73,7 @@ import { askOwnerKept, askOwnerOf, askOwnerTask } from './thread-task-ask.js';
 import { forgetPointerThreads, pointersOf } from './node-view-compute.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
-import { askPlaceOf, endAskPlacedLate, placeOnThreads, type TaskAsk } from './thread-report-ask.js';
+import { askPlaceOf, endAskPlacedLate, placeOnThreads, taskAskNow, type TaskAsk } from './thread-report-ask.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { fileAfterHisMessage, standingAskOf } from './one-decision-answered.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
@@ -83,7 +83,7 @@ import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-thread
 import { withoutLeftToo } from '../action-needed.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { stampWatchNews } from './thread-watch-stamp.js';
-import { giveOwnCardsDecisions } from './card-decision.js';
+import { asksOwn, giveOwnCardsDecisions } from './card-decision.js';
 import type { ReplyTurn } from './thread-question.js';
 import { takenOut, withBranchBefore } from './thread-branch-before.js';
 import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
@@ -1407,6 +1407,11 @@ export class ThreadChangedError extends ThreadError {
 export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'stateStays' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords']; asker?: string } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
+  // The question the node's own status asks now, by the id its place goes by ('' for none): the caller's "same" holds only a place
+  // of that one (MergeOptions.ownAsk). Its report's only while no status is derived yet: a status that asks it not now (snoozed,
+  // answered, left to another card) shows nothing in its place. A node with no task record says nothing of it.
+  const node = opts.sameDecision ? await (await import('../task-manager.js')).getTask(taskId).catch(() => null) : null;
+  const report = node?.status_report, ownAsk = node ? taskAskNow(node)?.id ?? (!node.user_status && asksOwn(report) ? report.ask_id ?? '' : '') : undefined;
   let joined = false;
   const thread = await mutateThreads(taskId, (cur) => {
     if (opts.when && !opts.when(cur)) throw new ThreadChangedError(fromId);
@@ -1414,7 +1419,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     if (opts.hisWords && opts.userWords) cur = withHisWordsFrom(cur, fromId, opts.userWords, opts.hisWords);
     // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).
     joined = by !== 'agent' && !!cur.threads.find((t) => t.id === fromId)?.forNow;
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.stateStays ? { stateStays: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.home ? { home: opts.home } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(ownAsk !== undefined ? { ownAsk } : {}), ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.lineToCome ? { lineToCome: true } : {}), ...(opts.stateStays ? { stateStays: true } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}), ...(opts.sameDecision ? { sameDecision: true } : {}), ...(opts.home ? { home: opts.home } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };

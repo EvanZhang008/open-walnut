@@ -13,7 +13,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-unnamed-a
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { withMergeSaid } from '../../../src/core/org/merge-message.js'
+import { unnamedAnswer } from '../../../src/core/org/unnamed-answer.js'
+import { pickedOf, status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
@@ -418,6 +420,21 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(noted.messages.flatMap((m: Raw) => (m.replies ?? []).filter((r: Raw) => r.mergeOf))).toHaveLength(1)
     expect(pickedOf(noted as never)).toEqual(pick)
     expect(unnamedAnswer(noted as never)).toMatchObject({ to: [], which: [{ id: bell.id }] })
+  })
+  it('words that only told how the choice goes, said again with more once it is done, still answer no question', async () => {
+    const bell = await pickedBesideOne(), GOES = 'The steel one goes on the gate.', DONE = `${GOES} It hangs well.`
+    await update({ reply: GOES, state: 'working' })
+    expect(await waits()).toEqual([bell.id])
+    await update({ reply: DONE, state: 'answered', done: true })
+    expect([await waits(), (await stands(DONE)).map(([, none]: Raw) => none)]).toEqual([[bell.id], [true]])
+  })
+  it('the turn on his choice files its words under that choice alone, however the older question is owed', async () => {
+    const bell = await pickedBesideOne(), t = await readThreads(N), pick = (await thread()).messages.at(-1), began = new Date(Date.now() + 1000).toISOString()
+    // The chat's own read filed the same words first, as answering none: the choice reads as taken up by then.
+    const read = { ...t, threads: t.threads.map((x) => ({ ...x, messages: x.messages.map((m) => (m.id === bell.id ? { ...m, replies: [...((m as Raw).replies ?? []), { id: rp(90), name: 'C9', at: new Date(Date.parse(pick.at) + 1).toISOString(), filedAt: began, kind: 'answer', text: WORDS, from: 'answer', placed: true, noAnswer: true }] } : m)) })) }
+    const parts = partAnswers(read as never, [{ thread: ID, part: WORDS, state: 'answered' } as never], () => true, { after: new Date(Date.parse(pick.at) - 1).toISOString(), upTo: began }, began)
+    expect(parts.flatMap((p: Raw) => p.messages ?? p.ids ?? [p.message])).not.toContain(bell.id)
+    expect(parts).toHaveLength(1)
   })
   it('a choice pressed on a letter counts the same', async () => {
     const bell = await ask('and who hears the bell', 1), t = await thread()

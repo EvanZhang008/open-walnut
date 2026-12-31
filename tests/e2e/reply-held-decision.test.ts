@@ -31,7 +31,8 @@ const WORDS = 'The soil is ready on both days, and the bulbs are in the shed. On
 const ASK = 'Which day do we plant the bulbs?'
 const line = (id: string, ask = ASK, more = '') => `<walnut-card thread="${id}" state="needs"${more} ask="${ask}" options="1 November; 15 November" kind="user_own" why="only you know which day you prefer" latest="Pick a planting day"/>`
 /** A line no reader takes: the check sends the turn on for it. */
-const BROKEN = (id: string) => `<walnut-card thread="${id}" state="nearly"/>`
+// A line no part of which can be read, so it holds the turn (a wrong state alone is read as wip now).
+const BROKEN = (id: string) => `<walnut-card thread="${id}" needs="you"/>`
 const open = async () => (await readThreads(flow.taskId)).threads.filter((t) => !t.closed && !t.mergedInto)
 const thread = async (id: string) => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!
 const asking = async () => (await open()).filter((t) => t.state === 'needs').map((t) => [t.id, t.ask])

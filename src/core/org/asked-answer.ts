@@ -52,8 +52,9 @@ export function waitingOnCard(t: OrgThread): Waiting[] {
   const item = (['letter', 'choice'] as const).find((kind) => liveHeld(t, kind)), its = item && itemQuestion(t, item);
   const own: Waiting[] = questionsOn(t).filter((r) => (!report || r.askId !== report.id) && !(its && sameReply(r, its))).map((r) => ({ kind: 'own', ...(r.askId ? { id: r.askId } : {}), at: r.at, ask: r.ask ?? r.text, labels: labels(choicesOf(r)), r }));
   if (item) own.unshift({ kind: item, at: t.needsAt ?? t.createdAt, ask: t.ask ?? t.title, labels: labels(t[item]?.options), ...(item === 'letter' ? { id: t.letter!.id } : { id: t.choice!.id }) });
-  // Not filed as a message of its own (a card from before the requests): the card's own question and choices.
-  else if (t.state === 'needs' && !own.some((w) => !w.r!.undecided)) own.push({ kind: 'own', ...(t.askId ? { id: t.askId } : {}), at: t.needsAt ?? t.createdAt, ask: t.ask ?? t.title, labels: labels(t.options) });
+  // Not filed as a message of its own (a card from before the requests): the card's own question and choices. One question per
+  // id: a message that asks it under the card's own id, left open, is that question already (a merge files the one it brings so).
+  else if (t.state === 'needs' && !own.some((w) => !w.r!.undecided || (!!t.askId && w.id === t.askId))) own.push({ kind: 'own', ...(t.askId ? { id: t.askId } : {}), at: t.needsAt ?? t.createdAt, ask: t.ask ?? t.title, labels: labels(t.options) });
   return report ? [...own, { kind: 'report', id: report.id, at: report.at, ask: report.ask ?? t.title, labels: report.options ?? [] }] : own;
 }
 

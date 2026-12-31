@@ -1,7 +1,7 @@
 /**
  * His answer to a decision letter or a Board choice, taken back before the task read it: it asks him again, on its card with its options,
  * and holds a close as before (src/core/sessions/item-taken-back.ts). Both ways he takes one back: his Delete of the queued
- * row, and a Stop that hands it back to the composer. Before (2026-12-31) the letter kept his answer as given, so nobody asked him again.
+ * row, and a Stop that hands it back to the composer. Kept as given, the letter would ask nobody again.
  *
  * What's real: server, task store, threads store, letters, routes, the socket, the switches, the message queue. Mocked: constants
  * and the Claude CLI (no turn runs; a Stop is the event the engine sends for it). Invented garden data.

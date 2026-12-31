@@ -29,12 +29,15 @@ export interface ConflictLetter {
 }
 
 const VALUE_PREVIEW = 160;
+const SESSION_REASON_MAX = 1000;
 
 interface Words {
   subject: (n: number) => string;
   companion: string;
   host: (key: string) => string;
   head: (who: string) => string;
+  /** A letter that only says what waits: nothing was changed or dropped. */
+  waitingOnly: { subject: (n: number) => string; head: string };
   settledLine: (n: number, all: string) => string;
   moreLine: (n: number, all: string) => string;
   line: (target: string, item: string, entryLink: string) => string;
@@ -62,6 +65,7 @@ interface Words {
     taskDeleted: (field: string, away: string) => string;
     refused: (reason: string) => string;
     givenUp: (reason: string) => string;
+    waiting: (reason: string) => string;
     actorDropped: (reason?: string) => string;
     parentRefused: (reason: string) => string;
     createCollision: (reason: string) => string;
@@ -91,6 +95,10 @@ const WORDS: ByLang<Words> = {
     companion: 'your cloud companion',
     host: (key) => `host ${key}`,
     head: (who) => `While your Mac was away, ${who} saved changes. When they were applied, these needed a choice. Each item says what was kept; the other side is kept in full in the linked entry.\n\n`,
+    waitingOnly: {
+      subject: (n) => `${n === 1 ? 'A session' : `${n} sessions`} started while your Mac was away ${n === 1 ? 'waits for its task' : 'wait for their tasks'}`,
+      head: 'Nothing was ended or lost. Your Mac takes over what is listed here by itself once what it waits for arrives.\n\n',
+    },
     settledLine: (n, all) => {
       const one = n === 1;
       return `\n${n} other change${one ? '' : 's'} to task settings (a phase, a priority, a date, a place, a link) ${one ? 'was' : 'were'} settled automatically: the newer change was kept (on a tie, the Mac's). ${one ? 'It needs' : 'They need'} nothing from you and ${one ? 'is' : 'are'} in [the full list](${all}).\n`;
@@ -117,6 +125,7 @@ const WORDS: ByLang<Words> = {
       taskDeleted: (f, away) => `the task was deleted on the Mac; a change made while away was dropped (${f}: "${away}").`,
       refused: (reason) => `the Mac refused a change made while away: ${clause(reason)}.`,
       givenUp: (reason) => `could not apply: ${clause(reason)}.`,
+      waiting: (reason) => `waits, nothing of it is lost: ${clause(reason)}.`,
       actorDropped: (reason) => `a change from a device that is no longer paired was not applied${reason ? ` (${reason})` : ''}.`,
       parentRefused: (reason) => `the parent link was not applied: ${clause(reason)}.`,
       createCollision: (reason) => `a task created while away got a new id (${reason}).`,
@@ -145,6 +154,10 @@ const WORDS: ByLang<Words> = {
     companion: '你的云端伴侣上',
     host: (key) => `主机 ${key} 上`,
     head: (where) => `你的 Mac 离线期间，有一些改动保存在${where}。应用这些改动时，下面几项需要取舍。每一项都写明了保留的是哪一边；另一边的内容完整保存在所链接的记录里。\n\n`,
+    waitingOnly: {
+      subject: (n) => `你的 Mac 离线期间启动的 ${n} 个会话正在等它的任务`,
+      head: '没有任何会话被结束，也没有丢失任何内容。等的东西一到，你的 Mac 会自动接手下面列出的会话。\n\n',
+    },
     settledLine: (n, all) => `\n另有 ${n} 处任务设置的改动（阶段、优先级、日期、位置、链接）已自动处理：保留了较新的改动（时间相同时保留 Mac 上的）。这些不需要你处理，都在[完整列表](${all})里。\n`,
     moreLine: (n, all) => `\n还有 ${n} 项在[完整列表](${all})里。\n`,
     line: (target, item, entryLink) => `- ${target}：${item} [完整记录](${entryLink})\n`,
@@ -168,6 +181,7 @@ const WORDS: ByLang<Words> = {
       taskDeleted: (f, away) => `这个任务已在 Mac 上删除，离线期间的一处改动被丢弃（${f}：“${away}”）。`,
       refused: (reason) => `Mac 拒绝了离线期间的一处改动：${reason}。`,
       givenUp: (reason) => `无法应用：${reason}。`,
+      waiting: (reason) => `正在等待，内容都还在：${reason}。`,
       actorDropped: (reason) => `一台已不再配对的设备所做的改动没有应用${reason ? `（${reason}）` : ''}。`,
       parentRefused: (reason) => `父任务链接没有应用：${reason}。`,
       createCollision: (reason) => `离线期间新建的一个任务换了新 id（${reason}）。`,
@@ -193,15 +207,20 @@ const WORDS: ByLang<Words> = {
   },
 };
 
-function preview(w: Words, v: unknown): string {
+function preview(w: Words, v: unknown, max = VALUE_PREVIEW): string {
   let s = typeof v === 'string' ? v : v === undefined ? w.none : JSON.stringify(v);
   s = s.replace(/\s+/g, ' ').trim();
   if (!s) s = w.empty;
-  return s.length > VALUE_PREVIEW ? `${s.slice(0, VALUE_PREVIEW)}...` : s;
+  return s.length > max ? `${s.slice(0, max)}...` : s;
 }
 
 function fieldName(w: Words, f: string | undefined): string {
   return f === 'project+group_id' || f === 'human_note' ? w.fields[f] : f ?? w.fields.change;
+}
+
+/** Why an item is as it is: in full for a session's own record, whose words say where its process and its work are. */
+function reasonOf(w: Words, e: ConflictEntry): string {
+  return preview(w, e.reason, e.recordKind === 'session' ? SESSION_REASON_MAX : VALUE_PREVIEW);
 }
 
 function itemLine(w: Words, e: ConflictEntry, drainId: string): string {
@@ -210,8 +229,9 @@ function itemLine(w: Words, e: ConflictEntry, drainId: string): string {
   switch (e.kind) {
     case 'task-field': return i.taskField(fieldName(w, e.field), e.kept === 'replica', p(e.mac), p(e.replica));
     case 'task-deleted': return i.taskDeleted(fieldName(w, e.field), p(e.replica));
-    case 'refused': return `${i.refused(p(e.reason))}${e.bodiesLost ? w.lost : ''}`;
-    case 'given-up': return `${i.givenUp(p(e.reason))}${e.bodiesLost ? w.lost : w.attached}`;
+    case 'waiting': return i.waiting(reasonOf(w, e));
+    case 'refused': return `${i.refused(reasonOf(w, e))}${e.bodiesLost ? w.lost : ''}`;
+    case 'given-up': return `${i.givenUp(reasonOf(w, e))}${e.bodiesLost ? w.lost : w.attached}`;
     case 'actor-dropped': return i.actorDropped(e.reason ? p(e.reason) : undefined);
     case 'parent-refused': return i.parentRefused(p(e.reason));
     case 'create-collision': return i.createCollision(p(e.reason));
@@ -276,7 +296,8 @@ export function conflictLetterIn(lang: LetterLang, file: ConflictLogFile): Confl
   const settledLine = settled > 0 ? w.settledLine(settled, all) : '';
   // Room for the tail: the settled line and the longest "more" line it may need.
   const budget = LETTER_BODY_MAX - Buffer.byteLength(settledLine) - Buffer.byteLength(w.moreLine(n, all));
-  let body = w.head(who);
+  const waitingOnly = needed.every((i) => file.entries[i].kind === 'waiting');
+  let body = waitingOnly ? w.waitingOnly.head : w.head(who);
   let shown = 0;
   for (const i of needed) {
     const e = file.entries[i];
@@ -291,7 +312,7 @@ export function conflictLetterIn(lang: LetterLang, file: ConflictLogFile): Confl
   if (shown < n) body += w.moreLine(n - shown, all);
   body += settledLine;
   if (shown < n || settled > 0) links.push(all);
-  return { subject: w.subject(n), markdown: body, taskRefs: taskRefs.slice(0, 20), links, needed: n, listed: shown, settled };
+  return { subject: waitingOnly ? w.waitingOnly.subject(n) : w.subject(n), markdown: body, taskRefs: taskRefs.slice(0, 20), links, needed: n, listed: shown, settled };
 }
 
 const SAMPLE_BASE = { v: 2 as const, home: '/tmp/walnut-sample', startedAt: '2026-11-02T00:00:00.000Z' };
@@ -321,6 +342,7 @@ export const OFFLINE_CONFLICT = letterKind<ConflictLogFile>({
       entries: [
         { kind: 'given-up', seq: 1, recordKind: 'op', taskId: 't-2', reason: 'write timed out' },
         { kind: 'board', seq: 2, recordKind: 'board', boardTaskId: 't-3', reason: 'edit did not match' },
+        { kind: 'waiting', seq: 5, recordKind: 'session', taskId: 't-4', reason: 'its task has not reached the Mac' },
         { kind: 'conversation', seq: 3, recordKind: 'conversation-edit', kept: 'replica', mac: 'Old name', replica: 'New name' },
         { kind: 'note', seq: 4, recordKind: 'note', notePath: 'Garden/seed-list.md', why: 'locked', kept: 'mac', replica: 'A line typed away.' },
       ],

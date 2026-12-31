@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'

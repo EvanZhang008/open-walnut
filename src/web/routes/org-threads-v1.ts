@@ -1329,6 +1329,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
       if (across) mergedOn = across.on
       thread = across ? across.thread : await mergeThread(task.id, goes, keeps, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}), asker })
     }
+    // Said to be one decision, the card that went held another task's question: that task's report is left to the card that stays.
+    if (sameDecision && thread && before.place) await (await import('../../core/sessions/decision-twins.js')).leftToMerged(mergedOn?.task ?? task.id, thread, before.place)
   }
   if (mergeInto && leftOpen && !leftUnsaid && thread) {
     const on = mergedOn?.task ?? task.id

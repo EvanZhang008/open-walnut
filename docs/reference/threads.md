@@ -1565,6 +1565,17 @@ read as one line; its `summary` keeps its line breaks, every other value is one 
 never closes is a line that cannot be read: hidden, and sent back with its reason (`cardSpans`, the
 one rule every reader goes through; 2026-12-01, the row under Known problems).
 
+A part of a line that cannot be taken is left out and the rest is written (`card-tag.ts` `CardRead.left`). Each
+kind of wrong part is in one table, `card-line-words.ts` `LINE_PARTS`: one he misses nothing by (a state no word
+of the three, read as wip; a time that is no time; words beside a merge) is told once with "Write nothing again
+for it"; one he needs (choices, a question, needs="you", his words to close, a merge, under) is asked for alone
+by the one `thread_update` call that adds it, never the words again (`reply-card-told.ts` `refusal.part`;
+a send-back for one wrong word makes the session write its whole reply again, and the chat then shows two nearly
+equal messages). A line holds the turn when nothing can be taken from it or what it misses cannot be added
+afterwards: a broken tag or quote, no thread id or two of them, `needs="you"` or choices with no question, a
+place that is no Request's (`continues`, `request`, `replaces`). A line with `ask=` or `options=` is a decision
+whatever its state says.
+
 `state` is where the thread stands: `wip`, `snoozed` (on others or a time) or `done`. `needs="you"` says the reply
 wants him: with `ask` and `options` he chooses, without them he reads it. Left out, a done line asks him to read it,
 and so do the words of a wip or snoozed one (`core/org/reply-said.ts` `onlyTold`; until 2026-12-27 they only told, and 9 of

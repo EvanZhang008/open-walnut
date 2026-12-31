@@ -1,14 +1,14 @@
 /**
- * One decision, one id, whatever its words. A task may reword the same question at every report
- * (a "is it done?", a time estimate or a "go with the recommendation?" added) with no new fact in
+ * One decision, one id, whatever its words, where the task that asks says which it is. A task may reword the same
+ * question at every report (a "is it done?", a time estimate or a "go with the recommendation?" added) with no new fact in
  * it. Such an ask must not read as new at every refresh, or the user is asked the same thing again
  * and again.
  *
  * The task that asks keeps the id: Walnut mints one when a task first asks the user something
  * (`ask_id` on its report), shows it to the session in the turn-end status question, and keeps it
- * on every later report that asks again, in any words, unless the session says the ask is a new
- * decision (FOR_USER_ASK_ID: new) or names what is really new about it (FOR_USER_ASK_NEW: a new
- * fact, option or deadline), which counts its revision up. A report set from outside the turn
+ * on every later report that names it, in any words, or that asks in the very same words and names none. Any other words
+ * with no id are another question: which one it is, only the task can say, never how alike the words look. What is really
+ * new about it (FOR_USER_ASK_NEW: a new fact, option or deadline) counts its revision up. A report set from outside the turn
  * (task_report_set) keeps it the same way.
  *
  * News is the decision and its facts, never the wording: `decisionKey` is the id, its revision, how
@@ -17,7 +17,7 @@
  * org-follow.ts, threads-model.ts) compares that key; tests/core/ask-decision-news-guard.test.ts
  * lists them and runs the real rewordings through each. Pure.
  */
-import { askKey, askShape, sameAskReworded, sameAskText, sameDirections, SAME_ASK_MIN_WORDS, type AnswerDecision } from './same-ask.js';
+import { askedInWords, askKey, askShape, sameAskReworded, sameAskText, sameDirections, SAME_ASK_MIN_WORDS, type AnswerDecision } from './same-ask.js';
 import { normalizeText } from './human-inbox/duplicate-letter.js';
 import type { AskKind, StatusReport, UserStatus } from './user-status.js';
 
@@ -355,9 +355,9 @@ export interface AskDeclared { id?: string; isNew?: boolean; newFact?: string }
 
 /**
  * The report as stored: a needs report keeps the decision of the one before it (or the one it
- * remembers, asked again within ASK_MEMORY_MS in other words) unless the session says it is a new
- * decision; a new fact the session names counts the revision up once. Any other report remembers the
- * last decision (`last_ask`). `declared` is what the session wrote; with none Walnut keeps the id.
+ * remembers, asked again within ASK_MEMORY_MS) where the session names it by its id, or names none and asks in the very
+ * same words; else it is a new decision. A new fact the session names counts the revision up once. Any other report
+ * remembers the last decision (`last_ask`). `declared` is what the session wrote.
  */
 export function stampAskDecision(
   report: StatusReport, prev: StatusReport | null | undefined,
@@ -376,7 +376,6 @@ export function stampAskDecision(
   if (report.state !== 'needs' || !report.ask) {
     return recent ? { ...rest, last_ask: memory! } : rest;
   }
-  const asked = prev?.state === 'needs' && !!prev.ask;
   let keep = false;
   let said = false;
   if (memory && recent && !declared.isNew) {

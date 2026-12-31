@@ -192,7 +192,7 @@ afterAll(async () => {
 })
 
 
-const TREE: Decision = { ask: 'Which tree goes by the gate?', picks: ['Apple', 'Pear'] }
+const TREE: Decision = { ask: 'Which tree is best beside a gate?', picks: ['Apple', 'Pear'] }
 const MORE = 'The apple fruits sooner.', TYPED = 'Neither for now, I look in the shed first.', IN_THE_CHAT = 'Take the apple tree then.'
 const HOWS = ['presses a choice', 'writes in the chat, and the task marks it as the answer', 'types words of his own on the card'] as const
 type How = (typeof HOWS)[number]

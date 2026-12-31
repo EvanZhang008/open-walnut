@@ -413,6 +413,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/internal-lines.ts',
   // A reply as written lined up with it as shown, for the hidden lines (internal-lines.ts imports it).
   'src/lib/reply-parts.ts',
+  // The mark above an answer, cut from a reply's words (reply-parts.ts and internal-lines.ts import it).
+  'src/lib/answer-tag.ts',
   // Thread card lines of a reply, taken off with the other hidden lines (internal-lines.ts imports it).
   'src/lib/card-tag.ts',
   // The emoji a reply puts on his message, and which row is his (history-parse.ts imports them).

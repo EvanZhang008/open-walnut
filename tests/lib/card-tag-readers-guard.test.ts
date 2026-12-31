@@ -631,12 +631,14 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     expect(CARD_STREAM_READ.mergeCloses).toBeUndefined()
     expect(CARD_SHOW_READ.mergeRides).toBe(true)
     expect(CARD_STREAM_READ.mergeRides).toBeUndefined()
+    // And wholeLine: a line with a wrong part is refused whole there, as the phone's port refuses it, where every other reader reads it without that part.
+    expect([CARD_STREAM_READ.wholeLine, CARD_SHOW_READ.wholeLine]).toEqual([true, undefined])
     // The difference, read: a decision on a merge line is the merge and the target's decision to the server, and refused
     // by the live card as by the phone's port, so the two draw the same words while the turn streams.
     const rides = `${WORDS}\n\n<walnut-card thread="th-0a1b2c3d4e5f" merge="th-1b2c3d4e5f60" state="needs" ask="Wire or wood?" options="Wire; Wood"/>`
-    expect(readCardTags(rides, CARD_STREAM_READ).errors[0]).toMatch(/merge goes alone/)
+    expect(readCardTags(rides, CARD_STREAM_READ).errors[0]).toMatch(/beside a merge: it goes alone/)
     expect(readCardTags(rides, { ...CARD_SHOW_READ, reply: true }).cards.map((c) => [c.thread, c.state])).toEqual([['th-0a1b2c3d4e5f', undefined], ['th-1b2c3d4e5f60', 'needs']])
-    expect(CARD_STREAM_READ).toEqual({ ...shown, reply: true })
+    expect(CARD_STREAM_READ).toEqual({ ...shown, reply: true, wholeLine: true })
   })
 
   it('the live card reads a stream through cardStreamParts only, in the one web module that draws it', () => {

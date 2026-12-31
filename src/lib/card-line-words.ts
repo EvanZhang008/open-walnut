@@ -58,3 +58,87 @@ export function statusLineState(raw: string): 'working' | 'waiting' | 'answered'
 /** A stored state as the status question lists it. */
 export const listedState = (state: string): string =>
   ({ working: 'wip', pending: 'snoozed', waiting: 'snoozed', answered: 'done' } as Record<string, string>)[state] ?? state;
+
+/**
+ * What a card line got wrong and was read without (card-tag.ts CardRead `left`), each wrong part of one kind in ONE table. A kind
+ * says whether he misses something by its loss: the session is told once (core/org/reply-card-told.ts refusal.part), and for a
+ * part he needs it is asked for that part alone, in the one call that adds it to what is stored, never the words again. A part
+ * he needs that no call can add afterwards is no kind here: that line holds the turn (card-tag.ts returns an error for it).
+ * A new wrong part must take a kind from this table (tests/lib/card-line-parts-guard.test.ts).
+ */
+/** What he misses with the part gone, and the one call that adds only it (`T`: the line's thread). */
+export interface PartNeed { misses: string; call: (thread: string) => string }
+
+const update = (thread: string, rest: string): string => `thread_update {"id":"${thread}",${rest}}`;
+
+/** Every kind of wrong part: `null` when nothing he needs went with it. */
+export const LINE_PARTS = {
+  /** An attribute no card line has, like no needed one. */
+  stray: null,
+  /** An attribute named twice: the first is read. */
+  twice: null,
+  /** A state none of the four, or two of them: read as wip, never done by a guess, which he would take for work going on. */
+  state: { misses: 'It reads as wip', call: (t) => update(t, '"state":"<wip, snoozed or done>"') },
+  /** The same beside a decision: the decision is read, and its state is no other. */
+  stateBeside: null,
+  /** needs= of another word beside a state that can be read. */
+  needsWord: null,
+  /** ask= or options= with no needs="you": read as a decision. */
+  asDecision: null,
+  /** A wait's time that is no time, or one beside no snooze. */
+  until: null,
+  /** seen= or covers= other than "yes". */
+  yesOnly: null,
+  /** kind=, why= or decision= with no decision. */
+  needsOnly: null,
+  /** A decision id that is none. */
+  decisionId: null,
+  /** Other attributes beside a merge: the merge is read. */
+  besideMerge: null,
+  /** A typed-wrong options=: his decision has no buttons. */
+  options: { misses: 'His decision has no choices', call: (t) => update(t, '"options":[{"label":"<your pick>","recommended":true},{"label":"<other>"}]') },
+  /** A typed-wrong ask=: the decision asks its latest= line. */
+  ask: { misses: 'His question is not the one you meant', call: (t) => update(t, '"ask":"<the question>"') },
+  /** A typed-wrong needs=: he is asked nothing. */
+  needs: { misses: 'He is asked nothing', call: (t) => update(t, '"needs":"you","ask":"<the question>","options":[{"label":"<your pick>","recommended":true}],"user_kind":"<kind>","user_kind_why":"<why>"') },
+  /** A typed-wrong words=: his ask to close it is not done. */
+  words: { misses: 'His ask to close it is not done', call: (t) => update(t, '"close":"acked","user_words":"<his words, exactly>"') },
+  /** merge= naming no other open thread: nothing was merged. */
+  merge: { misses: 'Nothing was merged', call: (t) => update(t, '"merge_into":"<th-... it goes into>","left_open":"<what is still open, or none>"') },
+  /** under= naming no other open thread, or beside apart=: it stands on its own. */
+  under: { misses: 'It is not under the thread you meant', call: (t) => update(t, '"branch_of":"<th-... it goes under>"') },
+} as const satisfies Record<string, PartNeed | null>;
+
+export type PartKind = keyof typeof LINE_PARTS;
+
+/** One wrong part of a line: its kind and why, in the session's words. */
+export interface LeftPart { kind: PartKind; why: string }
+
+/** The needed kind an unknown attribute was most likely typed for (one letter off), else `stray`. `ask` and `options` count only on a decision (settledKind). Pure. */
+export function strayKind(name: string): PartKind {
+  let best: PartKind = 'stray', most = 2;
+  for (const k of Object.keys(LINE_PARTS) as PartKind[]) {
+    if (LINE_PARTS[k] === null) continue;
+    const d = distance(name.toLowerCase(), k);
+    if (d < most) { best = k; most = d; }
+  }
+  return best;
+}
+
+/** Edits between two short names (Levenshtein). Pure. */
+function distance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length]!;
+}
+
+/** A part's kind once the line is read: a state beside a decision is nothing he misses, and a typed-wrong ask= or options= counts only on one. Pure. */
+export function settledKind(kind: PartKind, decision: boolean): PartKind {
+  if (kind === 'state' && decision) return 'stateBeside';
+  if ((kind === 'ask' || kind === 'options') && !decision) return 'stray';
+  return kind;
+}

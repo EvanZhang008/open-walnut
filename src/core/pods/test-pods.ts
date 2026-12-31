@@ -30,6 +30,7 @@ import { patience } from './patience.js'
 import { backendWithRoom, bringUp, LINE_DEADLINE_MS, OPEN_DEADLINE_MS, testRate, wakeUp } from './manager.js'
 import { loadMonths, monthReached, monthTogether } from './spend.js'
 import { TEST_POD_PREFIX } from './test-pod-name.js'
+import { clause } from '../../utils/format.js'
 
 /** Nothing ran in a lent pod this long: its borrower is gone (a build host that restarted), and it is free again. */
 const LENT_QUIET_MS = 30 * 60_000
@@ -242,7 +243,7 @@ async function replace(b: PodBackendConfig, seen: TestPod, why: string): Promise
   const mine = await edit((pods) => {
     const p = pods.find((x) => x.name === name)
     if (!p || p.state !== seen.state || p.lent?.to !== seen.lent?.to) return false
-    Object.assign(p, { state: 'failed', at: now(), message: `It is replaced: ${why}.` })
+    Object.assign(p, { state: 'failed', at: now(), message: `It is replaced: ${clause(why)}.` })
     return true
   })
   if (!mine) return

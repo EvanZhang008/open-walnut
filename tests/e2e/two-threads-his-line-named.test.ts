@@ -74,7 +74,7 @@ describe('a reply on two threads, his newest line only in the chat', () => {
 
   it('(e) the same when the check of the reply\'s end stores the decision early', async () => {
     const q = await asks('Which lid should I buy?')
-    const reply = two([compost, 'Two lids fit. The heavy one stays on in the wind.', `<walnut-card thread="${compost}" state="needs" ask="Which lid?" options="Heavy; Light" kind="spending" why="It is his money." latest="A lid to pick" continues="#${q.n}"/>`], [pond, 'The pump is quiet.', `<walnut-card thread="${pond}" state="nonsense" latest="Quiet"/>`])
+    const reply = two([compost, 'Two lids fit. The heavy one stays on in the wind.', `<walnut-card thread="${compost}" state="needs" ask="Which lid?" options="Heavy; Light" kind="user_own" why="He picks the lid." latest="A lid to pick" continues="#${q.n}"/>`], [pond, 'The pump is quiet.', `<walnut-card thread="${pond}" needs="you"/>`])
     await streamMessage(reply, q.rows)
     expect((await stopHook(reply)).decision).toBe('block')
     await vi.waitFor(async () => expect(waitingOnCard((await threads()).find((t) => t.id === compost) as never).map((w) => w.ask)).toContain('Which lid?'), { timeout: 20_000, interval: 100 })

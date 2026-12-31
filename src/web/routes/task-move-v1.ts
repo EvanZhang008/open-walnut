@@ -35,7 +35,7 @@ import { log } from '../../logging/index.js'
 import { endOfFailure, tellSwitchAsker, type SwitchEnd } from '../../core/sessions/switch-asker.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
-import { PRIVATE_NEEDS_OK, PRIVATE_WORDS, privateFirstTime } from '../../core/transfer/private-consent.js'
+import { PRIVATE_NEEDS_OK, PRIVATE_WORDS, privateFirstTime, refusePrivateMove } from '../../core/transfer/private-consent.js'
 import { FINISHED } from '../../core/sessions/team-move.js'
 import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
 
@@ -174,14 +174,13 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
         : { fromHost: (await placeNow(task)).host, running: [] }) })
       return
     }
-    // Only a person confirms a private task (private-consent.ts); an agent that moves one quotes the user's words for it.
+    // Only a person confirms a private task (private-consent.ts); an agent that moves one quotes the user's words for it, checked in the record.
     const byAgent = !!callerSid(req) || !!callerUnprovenOf(req)
     if (byAgent && body.private_ok !== undefined) {
       res.status(403).json({ error: 'private_ok is the user\'s own word: only they confirm that a private task goes to a new host', code: 'private_ok_person_only' }); return
     }
-    if (byAgent && !(typeof body.user_request === 'string' && body.user_request.trim()) && await privateFirstTime(task, host)) {
-      res.status(403).json({ error: 'This task is private and never ran on that host: move it only when the user asked for it, with their words in user_request', code: PRIVATE_NEEDS_OK }); return
-    }
+    const refusal = byAgent ? await refusePrivateMove(task, host, body.user_request) : null
+    if (refusal) { res.status(403).json({ error: refusal, code: PRIVATE_NEEDS_OK }); return }
     // A move sets where a task with no session starts and starts nothing, so words and a model have no session to go to.
     if (!conversation && (typed || body.engine || body.model)) {
       res.status(409).json({ error: 'This task has no session yet, so a move only sets where it will start: leave out text, engine and model, or start it there now with task_start and host', code: 'no_conversation' }); return

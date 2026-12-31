@@ -59,7 +59,7 @@ import { writeMarksWhenHere } from './held-session-marks.js';
 import { rowsInCli, takeUnreadLines } from './unread-lines.js';
 import { pushHostSliceForSession, takeSessionFromHostCopy } from '../host-slice-sync.js';
 import { carryPersonStop, heldByPersonStop } from './person-stop.js';
-import { briefOf, hostPath, landHeldRows, putBackStopped, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
+import { briefOf, hostPath, landHeldRows, putBackStopped, deliverableThere, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
@@ -1121,7 +1121,7 @@ async function handOver(
   const tracker = await import('../session-tracker.js');
   // What was held for a move is deliverable where it lands, in a new session or an earlier one resumed: a
   // switch that took the place of a move waiting to run again carries such rows too.
-  held = held.map(releaseMoveHeld);
+  held = held.map(deliverableThere);
   if (prepared.resume) {
     const resumed = await resumeEarlier(taskId, state, old, prepared.resume, prepared.transcriptPath, held).catch(async (err: unknown) => {
       log.session.warn('engine switch: resuming the earlier session failed, starting a new one', {
@@ -1289,7 +1289,7 @@ async function handOver(
       return [] as HeldRow[];
     });
     // As the transit holds them: the first of these carries the conversation, and must land first.
-    held = (await import('../session-queue-transit.js')).inSentOrder([...held, ...late.map(releaseMoveHeld)]);
+    held = (await import('../session-queue-transit.js')).inSentOrder([...held, ...late.map(deliverableThere)]);
   }
   const carried = prepared.context
     ? await stashSwitchContext(sessionId, prepared.context, state.id, held).catch((err: unknown) => {

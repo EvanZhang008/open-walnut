@@ -35,6 +35,7 @@ import { unpairedOf } from './turn-unpaired.js';
 import type { Task } from '../types.js'; import { applyCloseCard, applyNeedsCard, asksStanding, cardsNow, cardsNowRead, closesNow, droppedWhy, lineSlot, needsKey, passedOverBy, unclosed, upAlready, turnLinesNow } from './reply-card-decision.js';
 import { applyThreadLines } from '../sessions/status-threads.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
+import { partRefusals } from './reply-card-part.js';
 import { linesLostTold, readRefusals, refusal, lineAnswers, resetToldRefusals, tellRefusals, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
 import { unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
@@ -129,6 +130,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const blocks = reads.slice(0, -1).map((r) => r.cards);
     // A pair that went wrong in the turn (lib/card-pairs.ts), its words on no card, and what a read line said that is not written (lib/card-merge-line.ts): told once.
     refuse(...reads.flatMap((r) => [...(r.faults ?? []), ...(r.notes ?? [])]).map((f) => refusal.opening(f.error, f.thread)));
+    // What a line got wrong beside what it says: it is written without that, and what he still needs of it is asked for alone.
+    refuse(...partRefusals(reads.flatMap((r) => r.left ?? [])));
     const last = new Set(said.map(lineSlot));
     const earlier = earlierLines(nowFile, blocks).filter((c) => !last.has(lineSlot(c)));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
@@ -274,7 +277,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         continue;
       }
       try {
-        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, x.lines.map((l) => l.c));
+        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, x.lines.map((l) => l.c), current.some((t) => t.id === c.thread && pressesInTurn(t, x.turn, (m) => sawMessage(t, m, x.saw))));
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question, r.unheard)); yielded.push(c.thread); continue; }
         applied.push(c.thread); if (r.beside) refuse(refusal.leftUnread(...r.beside));
         if (namesNoQuestion(c) && c.decision !== 'same') refuse(refusal.noAsk(c));
@@ -320,7 +323,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
     // One write to every reader of the node: a page never sees the lines without the answers. Each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
     const elsewhere: (() => Promise<void>)[] = [];
     await writtenAsOne(task.id, async () => {
-      const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, withAnswered(saidLines, (id) => !lines.noneOfHis.includes(id))) : [];
+      const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, withAnswered(saidLines, lines)) : [];
       applied.push(...changed, ...await writeStaysUp(task.id, lines.stays)); await also.opened();
       // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).
       refuse(...unwrittenRefusals(said.outcomes ?? [])); x.unwritten.push(...unwrittenOf(said.outcomes ?? []));

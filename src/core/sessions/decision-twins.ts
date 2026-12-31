@@ -30,7 +30,7 @@ import { asksOnceOn } from '../ask-repeat.js';
 import { whyThere, type AnswerThere, type TakenThere } from '../org/answered-there.js';
 import { askingById, asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
 import type { HeldCardEnd, HeldOnCard } from '../org/held-on-card.js';
-import { offersMore, threadWords } from '../org/ask-alike.js';
+import { asksHim, offersMore, threadWords } from '../org/ask-alike.js';
 import { choiceShapes } from '../org/ask-card.js';
 import { replyAsksDecision, sameDecisionId } from '../org/ask-id-words.js';
 import { withoutOwnAsk } from '../org/ask-taken-report.js';
@@ -304,7 +304,7 @@ async function reportAsksAgain(task: Task, gone: readonly TakenThere[]): Promise
  * card does not, when that card only retells this task's own question, or when the task may not be told that card's words.
  * `input`: the write, for its same_ask_reason. Never throws.
  */
-export async function pointedAtTwin(task: Task, report: StatusReport, named: string | undefined, all: readonly Task[], input?: { same_ask_reason?: unknown } | null): Promise<StatusReport> {
+export async function pointedAtTwin(task: Task, report: StatusReport, named: string | undefined, all: readonly Task[], input?: { same_ask_reason?: unknown } | null, o: { said?: true } = {}): Promise<StatusReport> {
   try {
     const prev = task.status_report;
     if (!named || !asksOwn(report) || report.ask_distinct || sameAskReasonOf(input) || (asksOwn(prev) && prev.ask_id?.toLowerCase() === named.toLowerCase()) || !threadsOnNow() || !(await asksOnceOn())) return report;
@@ -315,13 +315,56 @@ export async function pointedAtTwin(task: Task, report: StatusReport, named: str
       // Only the cards he sees: a task whose Threads are off shows those Walnut opened for its questions alone.
       // Nor one that lists this task: such a card reads as a pointer to the task's question (thread-task-ask.ts threadAskedIn), and each would leave it to the other.
       const seen = askThreadsServed(owner, (await readThreads(owner.id)).threads).filter((t) => !t.tasks?.includes(task.id) && t.askOwner?.task !== task.id);
-      const on = seen.flatMap((card) => { const as = askingById(card, named); return as && !offersMore(words, threadWords(as)) ? [{ card, as }] : []; })[0];
+      // `said`: an agent said by a field that the two are one (a merge's decision "same"): other choices do not keep it asking beside.
+      const on = seen.flatMap((card) => { const as = askingById(card, named); return as && (o.said || !offersMore(words, threadWords(as))) ? [{ card, as }] : []; })[0];
       if (!on || !(await mayBeTold(task, owner.id, on.card.tasks, all))) continue;
       log.task.info('decision twins: the report asks what a card asks him already, left to it', { taskId: task.id, holder: owner.id, threadId: on.card.id });
       return { ...report, same_as: owner.id, decision_owner: pointerTo(cardAsk(owner, on.as)) };
     }
   } catch (err) { failed('the cards around a report were not read', task.id)(err); }
   return report;
+}
+
+/**
+ * A merge an agent said joins one decision (thread_update decision "same") took the card of another task's question, its place
+ * `placeId`, under `keep` of `node`, which asks him its own: that task's report is left to `keep` by its pointer (pointedAtTwin,
+ * said by a field), so he is asked once there and that task is told his answer, as his own words (card-answered.ts). By ids alone.
+ * The node's own question is held on the kept card itself, once (thread-merge-way.ts carriedDecision). Never throws.
+ */
+export async function leftToMerged(node: string, keep: OrgThread, placeId: string): Promise<void> {
+  try {
+    const asked = keep.askId;
+    if (!asked || !asksHim(keep)) return;
+    const { taskStoreSnapshot } = await import('../task-manager.js');
+    const all = await taskStoreSnapshot();
+    const asker = all.find((t) => t.id !== node && asksOwn(t.status_report) && t.status_report!.ask_id === placeId && !t.status_report!.decision_owner);
+    if (!asker) return;
+    const left = await pointedAtTwin(asker, asker.status_report!, asked, all, null, { said: true });
+    if (!left.decision_owner) return;
+    const { changeReportAsk } = await import('./report-set.js');
+    await changeReportAsk(asker.id, (r) => (r.ask_id === placeId && !r.decision_owner ? { ...r, same_as: left.same_as, decision_owner: left.decision_owner } : null));
+  } catch (err) { failed('a merged question was not left to the card that stays', node)(err); }
+}
+
+/**
+ * That merge taken back (thread-merge-back.ts splitBack, the one way every Undo of a merge goes): the place `placeId` is on its
+ * own card again, so the task whose report leftToMerged left to `kept` of `node` asks its own question again at once, apart
+ * from the kept card's (the Undo says they are two). Its pointer comes off before he answered there (no told_at), with a new
+ * `at`, as the status folds a question by it (same-ask.ts stampOf). By ids alone. Never throws.
+ */
+export async function mergeTakenBack(node: string, kept: string, placeId: string): Promise<void> {
+  try {
+    const rows = (await (await import('../org/threads-store.js')).readThreads(node)).threads;
+    const leftHere = (r: StatusReport | undefined): boolean => !!r && r.ask_id === placeId && pointsAtCard(r.decision_owner, node, kept, rows) && !r.decision_owner!.told_at;
+    const asker = (await (await import('../task-manager.js')).taskStoreSnapshot()).find((t) => leftHere(t.status_report));
+    if (!asker) return;
+    const { changeReportAsk } = await import('./report-set.js');
+    await changeReportAsk(asker.id, (r) => {
+      if (!leftHere(r)) return null;
+      const { same_as: _same, decision_owner: _owner, ...own } = r;
+      return { ...own, ask_distinct: true, at: new Date().toISOString() };
+    });
+  } catch (err) { failed('a merge taken back gave no question back to its task', node)(err); }
 }
 
 /** Where the question of `taskId`'s report is asked now, as its own card says it: the place its pointer names, by ids alone where the task may not be told it. Never throws. */

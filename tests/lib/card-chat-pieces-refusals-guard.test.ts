@@ -43,9 +43,10 @@ const PER_LINE_UNCLOSED: Trip = {
   why: 'a tag that never closes', opts: CARD_STREAM_READ, error: /no closing/,
   raw: ['The hedge is trimmed.', end(A), 'The pond is clean.', unclosedLine, 'The gate is oiled.', end(C)].join('\n'), threads: [A, C],
 };
+// A line with a wrong part is read without it (2026-12-30): only one nothing can be taken from is refused.
 const PER_LINE_UNREAD: Trip = {
-  why: 'an attribute the reader does not know', opts: CARD_STREAM_READ, error: /no attribute/,
-  raw: ['The hedge is trimmed.', end(A), 'The pond is clean.', tag(`thread="${B}" state="answered" colour="green"`), 'The gate is oiled.', end(C)].join('\n'), threads: [A, C],
+  why: 'a value the reader cannot read', opts: CARD_STREAM_READ, error: /could not be read/,
+  raw: ['The hedge is trimmed.', end(A), 'The pond is clean.', tag(`thread="${B}" state="answered" summary="the tag "oak" is on it"`), 'The gate is oiled.', end(C)].join('\n'), threads: [A, C],
 };
 const NAMED_TWICE: Trip = {
   why: 'one thread named by two lines', opts: CARD_STREAM_READ, error: /only one of them can stand/,
@@ -70,7 +71,7 @@ const MISPLACED: Trip = {
 const REFUSALS: Array<{ at: string; trips: Trip[] }> = [
   { at: 'errors.push(error);', trips: [PER_LINE_UNCLOSED, PER_LINE_UNREAD] }, // notRead's own push
   { at: 'notRead(lines[s.start], unclosedError(lines[s.start]), true); continue;', trips: [PER_LINE_UNCLOSED] },
-  { at: 'notRead(raw, r.error);', trips: [PER_LINE_UNREAD] },
+  { at: 'notRead(raw, r.error, false, r.told);', trips: [PER_LINE_UNREAD] },
   { at: 'errors.push(...twice.errors);', trips: [NAMED_TWICE] }, // a thread named twice (card-merge-line.ts namedTwice)
   { at: 'let cards = read.filter(', trips: [NAMED_TWICE] },
   { at: 'errors.push(`a reply holds at most', trips: [OVER_CAP] },
@@ -132,8 +133,8 @@ const STATE_LINES = [...CARD_STATES.filter((s) => s !== 'needs').map((s) => end(
 
 /** End lines the reader refuses when read alone: each still ends an opened part's card. */
 const REFUSED_ALONE: ReadonlyArray<{ why: string; line: string }> = [
-  { why: 'an attribute the reader does not know', line: tag(`thread="${A}" state="answered" colour="green"`) },
-  { why: 'a state the reader does not know', line: tag(`thread="${A}" state="blooming"`) },
+  { why: 'a value the reader cannot read', line: tag(`thread="${A}" state="answered" summary="the tag "oak" is on it"`) },
+  { why: 'a decision with nothing to decide', line: tag(`thread="${A}" state="needs" options="North;South"`) },
   { why: 'under and apart together', line: tag(`thread="${A}" state="answered" under="${B}" apart="the shed is another matter"`) },
 ];
 

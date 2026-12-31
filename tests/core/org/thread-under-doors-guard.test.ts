@@ -65,6 +65,7 @@ const WORDS: Record<string, string> = {
   'src/core/hints/hint-registry.ts BUILT_IN': 'the description of the note on his message in the hint registry; the note itself offers under (threadHintText, cardLineWords)',
   'src/core/op-cards.ts threadWords': 'the receipt card of a merge op already made: no choice is offered there',
   'src/core/org/threads-model.ts splitMessageInto': 'the refusal of a split into the thread it is already in',
+  'src/lib/card-line-words.ts LINE_PARTS.merge': 'the one call that adds a merge= the line named no open thread for: the merge the session already chose, asked again with the id it meant; the branch is its under kind beside it (branch_of)',
   'src/lib/card-merge-line.ts mergeLine': 'the reader\'s words for a merge line it cannot read (moved out of card-tag.ts parseCardLine): its form, and with mergeRides the decision it may carry, no choice',
   'src/ops/org-thread-parents.ts op:thread_parent.description': 'the parents op itself: it names a merge only for two asks of the same question',
   'src/ops/org-threads.ts op:thread_update.description': 'the op\'s own schema: branch_of\'s argument says another question of a thread\'s matter (BRANCH_OF_ARG), and the branch paragraph rides the prompt while threads_layers is on',

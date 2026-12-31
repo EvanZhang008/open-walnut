@@ -18,13 +18,12 @@
  * Idempotent by the act's id and the row. Logs name ids only.
  */
 import { log } from '../../logging/index.js';
+import { CHANGE_WAITS_REASON } from '../relay-fates.js';
 import { RefusedWrite, WaitsApart } from './patch-check.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 
 /** A row in the runner's hands is let go within moments (its write was refused by the host): waited for this long, then the records behind it go on. */
 const ROW_BUSY_MS = 2_000;
-/** Why a row is set aside until its person's change is made on it (shown on the message). */
-const CHANGE_WAITS_REASON = 'Not sent: you changed this message while your Mac was away, and the change is still being made. Walnut goes on by itself.';
 /** The person's own act, by the door it came through. */
 const HIM = { by: 'human', door: 'companion' } as const;
 

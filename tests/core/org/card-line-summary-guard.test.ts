@@ -262,6 +262,6 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     expect(lines).toMatch(/const opWrote = opWroteThisTurn\(t, op\);[\s\S]*?if \(opWrote && !part\.part\) \{[\s\S]*?\} else \{[\s\S]*?threads\.push\(/)
     expect(lines.match(/threads\.push\(/g)).toHaveLength(1)
     // Both decision callers pass the turn's bound.
-    expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound, saidOut, x\.lines\.map\(\(l\) => l\.c\)\)/)
+    expect(card).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound, saidOut, x\.lines\.map\(\(l\) => l\.c\)[,)]/)
   })
 })

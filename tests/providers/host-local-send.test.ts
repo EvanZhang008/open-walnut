@@ -384,14 +384,37 @@ describe('the server\'s throttle, applied by the host', () => {
     expect((await send(h, A, { to: TASK_B, text: 'step 11', expect_reply: false }).result)?.ok).toBe(true)
   })
 
-  it('the same text to the same session twice within 5 minutes is refused; another text or session is not', async () => {
+  it('the same words twice within seconds, with no id of their own, are one send tried twice: refused; later, or other words, are a new message', async () => {
     const h = harness()
-    expect((await send(h, A, { to: TASK_B, text: 'same', expect_reply: false }).result)?.ok).toBe(true)
-    const again = await send(h, A, { to: TASK_B, text: 'same', expect_reply: false }).result
+    const say = async (text: string, more: Record<string, unknown> = {}) => (await send(h, A, { to: TASK_B, text, expect_reply: false, ...more }).result)
+    expect((await say('same'))?.ok).toBe(true)
+    const again = await say('same')
     expect(!again?.ok && again?.error.code).toBe('throttled')
-    expect((await send(h, A, { to: TASK_B, text: 'different', expect_reply: false }).result)?.ok).toBe(true)
-    h.clock.now += 301_000
-    expect((await send(h, A, { to: TASK_B, text: 'same', expect_reply: false }).result)?.ok).toBe(true)
+    expect((await say('different'))?.ok).toBe(true)
+    h.clock.now += 10_001
+    expect((await say('same'))?.ok).toBe(true)
+    // With an id, the id tells: the same words under another are a new message, the same id is a retry for five minutes.
+    expect((await say('named', { messageId: 'qm-walk-1' }))?.ok).toBe(true)
+    expect((await say('named', { messageId: 'qm-walk-2' }))?.ok).toBe(true)
+    h.clock.now += 299_000
+    const retry = await say('named', { messageId: 'qm-walk-1' })
+    expect(!retry?.ok && retry?.error.code).toBe('throttled')
+  })
+
+  it('a send with no id is known by its words also once the gateway looked at it first, and one that wrote nothing is no repeat', async () => {
+    const h = harness()
+    const viaGateway = async (text: string) => {
+      const payload: Record<string, unknown> = { name: 'task_send', args: { to: TASK_B, text, expect_reply: false } }
+      expect(h.host.localCandidate(HOME, A, 'tools.call', payload)).toBe(true)
+      return h.host.handleLocal(HOME, A, 'tools.call', payload)
+    }
+    h.failDelivery.reason = 'the pipe is gone'
+    expect(await viaGateway('same')).toBeNull()
+    h.failDelivery.reason = null
+    expect((await viaGateway('same'))?.ok).toBe(true)
+    const again = await viaGateway('same')
+    expect(!again?.ok && again?.error.code).toBe('throttled')
+    expect(h.delivered).toHaveLength(1)
   })
 })
 

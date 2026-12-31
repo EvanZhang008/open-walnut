@@ -38,6 +38,8 @@ import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
 import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
+import { partRefusal } from './reply-card-part.js';
+import type { PartFault } from '../../lib/card-tag-types.js';
 import { closeKey, needsKey } from './reply-card-decision.js';
 import { clause } from '../../utils/format.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
@@ -47,7 +49,7 @@ import { readWhole, refusalMark, resetStopSent, rideKey, shortOf, stopSentRead, 
 import type { GoesOnRefusal } from './thread-goes-on.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'asksOn' | 'leftUnread' | 'stands' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'unwritten' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
+export type RefusalKind = 'asksOn' | 'leftUnread' | 'part' | 'stands' | 'seen' | 'until' | 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'unwritten' | 'cut' | 'newer' | 'turnunread' | 'said' | 'notapplied';
 
 /** A card line that was not written, or (`notice`) one that was and whose session is told something of it. */
 export interface LineRefusal {
@@ -133,6 +135,8 @@ export const refusal = {
   until: (c: CardTag, err: unknown, runs?: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:${c.thread}:${c.until ?? ''}`, reason: `${c.thread}: the time you gave (until="${c.until ?? ''}") is not set: ${errorText(err)} ${runs ? `You are woken at ${runs} instead` : 'Nothing wakes you for it'}; give its snoozed line again with until="4h" or a time still to come to change that.` }),
   /** The question of a status answer, put on the reply its turn wrote (ask-on-reply.ts): where it stands now. */
   asksOn: (thread: string, askId: string, ask: string): LineRefusal => ({ kind: 'asksOn', thread, key: `asksOn:${askId}`, reason: `${thread}: your question "${oneLine(ask)}" (${askId}) stands on your reply there now, with its choices, until he answers. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
+  /** What a line of `thread` got wrong and was read without, said once (reply-card-part.ts). */
+  part: (thread: string, parts: readonly PartFault[]): LineRefusal => partRefusal(thread, parts),
   /** A decision line that left out covers=, with messages of its Request he has not read (ask-beside-reply.ts): once for that decision. */
   leftUnread: (thread: string, askKey: string, note: string): LineRefusal => ({ kind: 'leftUnread', thread, key: `leftUnread:${thread}:${askKey}`, reason: note, notice: true, decision: true, standing: true }),
   /** A state line under the decision the turn's own thread_update asked (reply-card-op.ts opAskedThisTurn): it stays up. */
@@ -289,6 +293,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'opening':
     case 'asksOn':
     case 'leftUnread':
+    case 'part':
     case 'stands':
     case 'seen':
     case 'until':

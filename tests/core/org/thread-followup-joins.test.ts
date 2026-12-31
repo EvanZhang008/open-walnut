@@ -163,9 +163,11 @@ describe('who may be joined: the session\'s branch in the turn answering him (pu
 })
 
 describe('a line names a separate piece of work under a thread (under= with apart=)', () => {
-  it('read only while the switch is on; off, the line is refused as before', () => {
+  it('read only while the switch is on; off, the line is read as apart alone, and the session told', () => {
     const tag = '<walnut-card thread="th-0a0a0a0a0a01" state="answered" under="th-0a0a0a0a0a02" apart="ordering new beech whips for the gap"/>'
-    expect(readCardTags(tag, { under: true }).errors).toEqual([expect.stringContaining('not both')])
+    const off = readCardTags(tag, { under: true })
+    expect([off.errors, off.cards]).toEqual([[], [{ thread: 'th-0a0a0a0a0a01', state: 'answered', apart: 'ordering new beech whips for the gap' }]])
+    expect(off.left?.map((x) => x.error)).toEqual([expect.stringContaining('not both: apart is read')])
     expect(readCardTags(tag, { under: true, underApart: true }).cards).toEqual([expect.objectContaining({ under: 'th-0a0a0a0a0a02', apart: 'ordering new beech whips for the gap' })])
   })
 })
@@ -187,8 +189,9 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
 
   it('under= with apart="<why>" is a separate piece of work: its branch stands', async () => {
     const { taskId, hedge, fresh } = await node()
-    const apart = line(fresh, hedge).replace('/>', ' apart="ordering new beech whips for the gap"/>')
-    expect([...await joinLines(taskId, lines(apart), turn, SID, () => {})]).toEqual([])
+    const apart = readCardTags(line(fresh, hedge).replace('/>', ' apart="ordering new beech whips for the gap"/>'), { under: true, underApart: true }).cards
+    expect(apart.map((c) => [!!c.under, !!c.apart])).toEqual([[true, true]])
+    expect([...await joinLines(taskId, apart, turn, SID, () => {})]).toEqual([])
     expect((await threadOf(taskId, fresh)).mergedInto).toBeUndefined()
     expect(joinedRows(taskId)).toEqual([])
   })

@@ -245,6 +245,8 @@ describe('callers of the session endpoint outside cloud-ingest.ts', () => {
     // The leader setup's companion witness place: an unread pairing is said as unread, never "not paired".
     'src/core/leader/switch/setup-facts.ts',
     'src/core/leader/switch/witness-direct.ts',
+    // Whether a companion may hold what a kept record waits for: an unread pairing counts as one.
+    'src/core/offline-merge/companion-read.ts',
     'src/providers/cloud-session-link.ts',
   ]
   const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

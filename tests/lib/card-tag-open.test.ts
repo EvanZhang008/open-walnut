@@ -492,7 +492,7 @@ describe('a line of a thread the turn never opened', () => {
 
   // Review answer-once r2, M1: a merge line the reader refuses claims nothing, so A's words stay open and A's fault
   // tells them, as without the option, in one message or with the turn going on in a later one.
-  it('a merge line not read as a card (unknown attribute) leaves its target\'s words open and told', () => {
+  it('a merge line not read as a card (a value it cannot read) leaves its target\'s words open and told', () => {
     const shapes: Array<[string, string[]]> = [
       ['a value it cannot read', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" words="the tag "oak" is on it"/>`)]],
       ['a value it cannot read, split', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" words="the tag "oak" is on it"/>`), 'More.']],

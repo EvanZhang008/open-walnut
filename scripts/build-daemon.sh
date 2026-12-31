@@ -302,6 +302,7 @@ SOURCES=(
   src/lib/history-turn-window.ts
   src/lib/internal-lines.ts
   src/lib/reply-parts.ts
+  src/lib/answer-tag.ts
   src/lib/card-tag.ts
   src/lib/card-react.ts
   src/core/history-reactions.ts

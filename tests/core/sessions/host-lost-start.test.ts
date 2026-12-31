@@ -78,6 +78,16 @@ describe('a start on another host when the session host is gone', () => {
     expect(probed).toEqual(['clouddev', 'laptop'])
   })
 
+  it('a private task moves off the lost host for the user, and for an agent only on his recorded words', async () => {
+    const { task } = await taskOnLaptop('stopped')
+    Object.assign(task, { sync_hold: { target: 'x', state: 'private', at: '2026-12-01T00:00:00Z' } })
+    unreachable()
+    const start = (extra: Record<string, unknown>) => moveFromLostHost(task, { taskIdPrefix: task.id, host: 'clouddev', message: 'Go on.', source: 'test', ...extra })
+    await expect(start({ callerSid: 'lead-sid', userRequest: 'Please move the parser to the other machine' })).rejects.toMatchObject({ statusCode: 403, body: { code: 'private_needs_ok' } })
+    expect(M.moves).toEqual([])
+    expect(await start({})).toMatchObject({ hostLost: { from: 'laptop' } })
+  })
+
   it('a start with no message sends the task\'s description, as a continue does; a stopped conversation moves too', async () => {
     const { task } = await taskOnLaptop('stopped')
     unreachable()

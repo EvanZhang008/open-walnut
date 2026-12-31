@@ -65,9 +65,18 @@ describe('which ids of the hidden text are links', () => {
   })
 
   it('a card line the parser cannot read has no link, exactly as written', () => {
-    for (const bad of [line(`thread="${A}" state="sleeping"`), line(`thread="${A}" color="red" state="done"`), `<walnut-card thread="${A}" state="done">`, line('thread="none" state="done"')]) {
+    for (const bad of [line(`thread="${A}" state="done" summary="the tag "oak" is on it"`), line(`thread="${A}" needs="you"`), `<walnut-card thread="${A}" state="done">`, line('thread="none" state="done"')]) {
       const text = `before\n${bad}\nafter`
       expect(hiddenPieces(text), bad).toEqual([{ kind: 'text', text }])
+    }
+  })
+
+  // 2026-12-30: a line with a wrong part is read without it, so its thread is a link like any read line's.
+  it('a card line read without a part it got wrong links its thread', () => {
+    for (const odd of [line(`thread="${A}" state="sleeping"`), line(`thread="${A}" color="red" state="done"`)]) {
+      const pieces = hiddenPieces(`before\n${odd}\nafter`)
+      expect(joined(pieces), odd).toBe(`before\n${odd}\nafter`)
+      expect(ids(pieces).map((p) => `${p.attr}:${p.id}`), odd).toEqual([`thread:${A}`])
     }
   })
 

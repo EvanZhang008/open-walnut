@@ -164,7 +164,7 @@ describe('every way a host reaches this leader is classified for a revoke', () =
     const handover = bodyOf(read('src/core/offline-handover.ts'), 'async function handover(')
     expect(handover.indexOf('drainRevoked(conn)')).toBeGreaterThan(-1)
     expect(handover.indexOf('drainRevoked(conn)')).toBeLessThan(handover.indexOf('const batch: Batch'))
-    expect(bodyOf(read('src/core/offline-handover.ts'), 'async function drainRounds(')).toMatch(/for \(let round[^\n]*\n[^\n]*\n\s*if \(round > 0 && await drainRevoked\(conn\)\)/)
+    expect(bodyOf(read('src/core/offline-handover.ts'), 'async function drainRounds(')).toMatch(/for \(let round = 0, first = true;[^\n]*; first = false\) \{\n[^\n]*\n\s*if \(!first && await drainRevoked\(conn\)\)/)
     // A start: the first line of the routing check every start path takes; a new process: the first lines of the command gate.
     expect(bodyOf(read('src/providers/claude-code-session.ts'), 'private async assertStartRouting(')).toMatch(/\{\s*\/\/[^\n]*\n\s*assertHostNotRevoked\(data\.host,/)
     expect(bodyOf(read('src/providers/ephemeral-session-gate.ts'), 'export function gateSessionCommand(')).toMatch(/const canonicalCommand = canonical\(cmd, params\)\n(\s*\/\/[^\n]*\n)*\s*const spawns = !!canonicalCommand && REVOKED_REFUSES_COMMANDS\.has\(canonicalCommand\)\n\s*if \(spawns\) assertHostNotRevoked\(scope\.host,/)

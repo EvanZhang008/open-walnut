@@ -204,9 +204,9 @@ describe('the card lines at a turn\'s end', () => {
 
   it('a line that cannot be read comes back with the one reason and the form, and is not also called missing', async () => {
     fresh()
-    const held = await stop(`x\n<walnut-card thread="${FENCE}" state="finished"/>`)
+    const held = await stop(`x\n<walnut-card thread="${FENCE}" needs="you"/>`)
     expect(held.decision).toBe('block')
-    expect(held.reason).toBe(`Walnut: a card line of your reply was not read: ${FENCE}: state is wip, snoozed, done, not "finished". Its form: ${CARD_TAG_FORM} ${cardStopEnd(1)}`)
+    expect(held.reason).toBe(`Walnut: a card line of your reply was not read: ${FENCE}: needs="you" goes with state="wip", "snoozed" or "done": where the thread stands. Its form: ${CARD_TAG_FORM} ${cardStopEnd(1)}`)
     expect(held.reason).not.toContain('holds no card line')
   })
 

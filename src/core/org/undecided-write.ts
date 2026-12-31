@@ -139,8 +139,8 @@ const oneQuestion = (a: ThreadReply, b: ThreadReply): boolean => { const words =
  * on two cards is two decisions until someone says it is one, and the merge says it of what it brought alone: two the card
  * (`before`, as it stood) kept already stay two. And by ids alone: the question a card it took (`took`, as each stood) waited on
  * under its own id, where this card holds the task's own question in its place for it (thread-merge-way.ts carriedDecision), is
- * asked once, as the task's question; its words stay as asked before (2026-12-31: kept open beside the task's question, he was
- * asked twice for what the merge called one). Pure.
+ * asked once, as the task's question; its words stay as asked before (kept open beside the task's question, what the
+ * merge called one would be asked twice). Pure.
  */
 export function askSameOnce(e: Edit, at: string, before: OrgThread | undefined, took: readonly OrgThread[] = []): void {
   const by = (r: ThreadReply): string => r.askId ?? r.at, stood = new Set(before ? repliesOn(before).filter((r) => r.kind === 'ask').map(by) : []);

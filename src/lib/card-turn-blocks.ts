@@ -65,9 +65,9 @@ export function readTurnBlocks(messages: ReadonlyArray<string | undefined>, opts
   for (const [i, blocks] of cut.entries()) {
     const mine = decidedLast(ownWords(read.splice(0, blocks.length))), last = mine.at(-1)!;
     if (mine.length > 1) {
-      const unclosed = mine.flatMap((r) => r.unclosed ?? []);
-      Object.assign(last, { errors: mine.flatMap((r) => r.errors), unread: mine.flatMap((r) => r.unread), unnamed: mine.flatMap((r) => r.unnamed), tagged: true, ...(unclosed.length ? { unclosed } : {}) });
-      for (const r of mine.slice(0, -1)) { r.errors = []; r.unread = []; r.unnamed = []; delete r.unclosed; }
+      const unclosed = mine.flatMap((r) => r.unclosed ?? []), left = mine.flatMap((r) => r.left ?? []), told = mine.flatMap((r) => r.told ?? []);
+      Object.assign(last, { errors: mine.flatMap((r) => r.errors), unread: mine.flatMap((r) => r.unread), unnamed: mine.flatMap((r) => r.unnamed), tagged: true, ...(unclosed.length ? { unclosed } : {}), ...(left.length ? { left } : {}), ...(told.length ? { told } : {}) });
+      for (const r of mine.slice(0, -1)) { r.errors = []; r.unread = []; r.unnamed = []; delete r.unclosed; delete r.left; delete r.told; }
     }
     out.reads.push(...mine); out.texts.push(...mine.map((_r, k) => (k < blocks.length ? blocks[k] : ''))); out.of.push(...mine.map(() => i));
   }

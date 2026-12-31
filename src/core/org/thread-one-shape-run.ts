@@ -41,6 +41,7 @@
  * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
  * - `message_ids` is named alone too: a first post's copy stored with no id gets the post's (thread-message-ids.ts).
+ * - `ask_ids` is named alone too: a decision stored with no id gets one, on its card and its message, and a card whose id is not its waiting question's takes that one; a card of a task kept local stays (thread-ask-ids.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - `follows_joined` is named alone too, and only counts: Requests on open cards now, and with every link an agent made one (thread-follows-joined.ts).
  * - `requests_untitled` is named alone too, and only counts: Requests on open cards with no title, and the AI's messages in none (thread-requests-untitled.ts).
@@ -90,6 +91,7 @@ import { recordsReportOf, type RecordsReport } from './request-records-step.js';
 import { lastReportOf, type LastReport } from './thread-last-id.js';
 import type { MergesSaid } from './thread-merges-said.js';
 import type { IdsGiven } from './thread-message-ids.js';
+import type { AskIdGiven } from './thread-ask-ids.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import type { LostDecision, Missed, TypedMissed } from './thread-missed.js';
 import { BANDS, type UnseenRead } from './thread-read-unseen.js';
@@ -236,6 +238,8 @@ export interface ShapeReport {
   decision_pairs?: PairsReport;
   /** First posts' `copies` that `message_ids` gave the post's id; `unnamed`: other messages without one, which the next write of their card names. `left`: threads that stay as they are, with why. */
   ids?: { threads: number; copies: number; unnamed: number; left: Listed<ThreadRef & { why: NonNullable<IdsGiven['left']> }> };
+  /** Cards whose waiting decision `ask_ids` gave an id, and those that stay with none, with why. */
+  ask_ids?: { given: Listed<ThreadRef & { ask_id: string; was?: string }>; left: Listed<ThreadRef & { why: NonNullable<AskIdGiven['left']> }> };
   last_word_id?: LastReport;
   /** What questions said before, stored as messages of their own (thread-older-wordings.ts), of `waiting_wordings` and `older_wordings`: `moved` into the list of their question's message, and what `stays`. */
   older_wordings?: WordingsReport;
@@ -330,7 +334,8 @@ async function work(node: string, now: number, steps: readonly string[], given?:
   const threads: unknown[] = [], ids = new Set<string>();
   const out: Worked = { stored: is.stored, hash: hashOf(is.stored), next: { file: { ...(is.stored as object | null), threads }, ids }, before: NO_COUNTS, after: NO_COUNTS, made: [], faults: [], passed: 0 };
   const threadsNow = threadsIn(is.stored).filter((t) => !inList(skip, idOf(t))), its = { lost: given?.lost?.[node], settle: given?.settle?.[node], questions: given?.questions?.[node], answered: given?.answered?.[node], reword: given?.reword?.[node], asks: given?.asks?.[node], titles: given?.titles?.[node], pairs: given?.pairs?.[node], chat: given?.chat?.[node], place: given?.place?.[node], join: given?.join?.[node] };
-  const on: OnNode = { named: namedOn(threadsNow), ...its, ...(its.lost || its.questions ? { there: new Set(threadsNow.filter(isRaw).flatMap((t) => storedReplies(t).map((r) => r.id)).filter((id) => id !== undefined)) } : {}) };
+  const local = steps.includes('ask_ids') && await keptLocalNode(node);
+  const on: OnNode = { named: namedOn(threadsNow), ...its, ...(local ? { local } : {}), ...(its.lost || its.questions ? { there: new Set(threadsNow.filter(isRaw).flatMap((t) => storedReplies(t).map((r) => r.id)).filter((id) => id !== undefined)) } : {}) };
   if (steps.includes('old_texts') && threadsNow.some((t) => isRaw(t) && lacksNumbers(t))) {
     await loadNumberMarks(node);
     const all: Array<{ kept: Raw; t: OrgThread }> = [];
@@ -618,6 +623,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('requests_untitled')) out.requests_untitled = await untitledOf(threads);
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
+  if (asked.includes('ask_ids')) out.ask_ids = askIdsOf(threads);
   if (asked.includes('older_wordings') || asked.includes('waiting_wordings')) out.older_wordings = wordingsReportOf(threads);
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
   if (asked.includes('question_words')) out.question_words = questionWordsReportOf(threads);

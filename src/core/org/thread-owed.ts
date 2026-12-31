@@ -112,8 +112,8 @@ export function questionRefusal(t: OwedThread & { id: string }, what: string): O
   const q = owedQuestions(t)[0];
   if (!q) return null;
   const why = q.why === 'holding' ? 'only your holding words' : 'none under it, nothing of yours since';
-  // While several of his Requests wait, a thread_update answers none of them: the line that names it does (unnamed-answer.ts).
-  const named = (unnamedAnswer(t as never)?.which.length ?? 0) > 1 && requestOn(t.messages.find((m) => m.id === q.id) as Parameters<typeof requestOn>[0]);
+  // While several of his Requests wait, or one beside a choice he pressed, a thread_update answers none of them: the line that names it does (unnamed-answer.ts).
+  const named = !!unnamedAnswer(t as never)?.which.length && requestOn(t.messages.find((m) => m.id === q.id) as Parameters<typeof requestOn>[0]);
   const call = !named ? answerCall(t.id) : `on your card line, ${nameIt({ req: named.req, id: q.id })}`;
   const say = (n: number) => `Not ${what}: his message ${q.id} ${JSON.stringify(clip(q.text, n))} has no answer yet (${why}). Answer it: ${call}; or close on his words (user_words).`;
   let n = QUOTE_MAX;

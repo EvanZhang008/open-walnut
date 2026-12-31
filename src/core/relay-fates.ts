@@ -79,12 +79,18 @@ export const COLD_HOLD_REASON = 'Held for the session\'s next wake: it is idle a
 export const PERSON_STOP_REASON = 'Held: you stopped this session. It goes in with your next message';
 
 /**
+ * Why a message a person removed or reworded while the primary was away waits: the change is not made yet, and until it is no
+ * clock may send the old words (core/offline-merge/apply-session-act.ts takes it out, or puts the new words in line).
+ */
+export const CHANGE_WAITS_REASON = 'Not sent: you changed this message while your Mac was away, and the change is still being made. Walnut goes on by itself.';
+
+/**
  * The parks that are holds on their own clock: the row goes by itself when that clears (a turn's
- * end, a cold session's wake, a restart's recovery, a move's end, a person's word after their Stop), never a failure. The delivery
+ * end, a cold session's wake, a restart's recovery, a move's end, a person's word after their Stop, a change of theirs made), never a failure. The delivery
  * ledger marks such a park `via: wait` (session-queue-exits.ts), and its sender is told only if it
  * still waits long after (sessions/undelivered-tell.ts WAIT_TELL_MS).
  */
-export const HOLD_REASONS: ReadonlySet<string> = new Set([COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, SWITCH_HELD_REASON, PERSON_STOP_REASON]);
+export const HOLD_REASONS: ReadonlySet<string> = new Set([COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, SWITCH_HELD_REASON, PERSON_STOP_REASON, CHANGE_WAITS_REASON]);
 
 /** The slice of the queue store the fates work on. */
 export interface FateStore {

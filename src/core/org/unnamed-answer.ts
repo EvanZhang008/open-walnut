@@ -22,9 +22,9 @@ import { askedTogether } from './request-groups.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { saidAgain } from './same-question.js';
 import { unreadByNode } from './thread-requests-edit.js';
-import { unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
+import { pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
-import { requestKey, requestOn, validReplies, type RequestThread } from './thread-requests.js';
+import { requestKey, isTold, requestOn, validReplies, type RequestThread } from './thread-requests.js';
 
 type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; ownAnswer?: true; passedAt?: string };
 /** A Request that waits: its newest waiting message's number and id, with the node that gave the number when another. */
@@ -33,7 +33,7 @@ export interface WaitingRequest { req?: number; id?: string; node?: string; /** 
 export interface UnnamedAnswer {
   /** The messages of his it answers, oldest first; none: it answers nothing. */
   to: string[];
-  /** The Requests that wait, when there are several. */
+  /** The Requests that wait, when there are several, or one beside a choice of his the words may be about. */
   which: WaitingRequest[];
 }
 

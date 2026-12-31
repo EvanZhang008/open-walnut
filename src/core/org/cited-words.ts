@@ -24,7 +24,7 @@ export async function citedWordsNotHis(taskId: string, callerTaskId: string, a: 
     const [{ getTask, listTasks }, { verifyUsersWords }] = await Promise.all([import('../task-manager.js'), import('../sessions/user-spoke.js')]);
     const task = await getTask(taskId).catch(() => null);
     if (!task) return null;
-    const check = await verifyUsersWords(task, callerTaskId, words, await listTasks().catch(() => []), 'question', new Date(0).toISOString(), Date.now(), true);
+    const check = await verifyUsersWords(task, callerTaskId, words, await listTasks().catch(() => []), 'question', new Date(0).toISOString(), Date.now(), 'sentence');
     if (check.ok) return null;
   } catch {
     // An unreadable record proves nothing of his: the refusal stands.

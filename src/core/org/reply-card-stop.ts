@@ -4,7 +4,8 @@
  * its card lines whole (providers/stop-unanswered-hook.ts LAST_LINES_SCRIPT; never the user's words),
  * and Walnut answers block for two things only, since each further check over an agent's words can
  * hold a turn that is otherwise done:
- *  - `unread`: a card line cannot be read (lib/card-tag.ts names what is wrong);
+ *  - `unread`: a card line cannot be read: its tag or a quote is broken, it names no thread, or it asks him with no question. What else is wrong in one
+ *    is left out of it and told once after the turn (lib/card-tag.ts CardRead `left`), for a line sent back came with its words said twice;
  *  - `missing`: a message of his that this turn read was filed under an open thread of the task, and the
  *    reply holds no card line for that thread (no message of the turn since
  *    his message reached it does, turnLinesSoFar, reachedTurn), nor did this session write that thread
@@ -198,7 +199,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // sent back nor noted from here; the turn's end reads the whole reply and tells one that is truly
   // unclosed (reply-card.ts applyReplyCards). 2026-12-01: an older hook's shape of a right tag over
   // lines was sent back as unclosed.
-  const cut = new Set(read.unclosed ?? []);
+  // Nor one whose words would be written again for it (CardRead `told`): the turn's end tells it.
+  const cut = new Set([...(read.unclosed ?? []), ...(read.told ?? [])]);
   noteUnreadDecisions(taskId, file, read.unread.filter((u) => !u.unclosed));
   const things: Array<{ key: string; line: string; thread?: string }> = read.errors.filter((e) => !cut.has(e)).map((e) => ({ key: `unread:${e}`, line: CARD_STOP_LINES.unread(e) }));
   // Kept for the turn's end, which writes them; each names the thread its card's record names (reply-card-named.ts).

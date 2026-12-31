@@ -124,7 +124,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     const id = await standing(first)
     const rows = await starts(next)
     // A line that cannot be read holds the reply, whose decision is stored while the turn goes on.
-    const reply = `${closes(id)}\n<walnut-card thread="${id}" state="maybe"/>`
+    const reply = `${closes(id)}\n<walnut-card thread="${id}" needs="you"/>`
     await streamMessage(reply, rows)
     expect((await stopHook(reply)).decision).toBe('block')
     await vi.waitFor(async () => expect((await card(id)).state).toBe('needs'), { timeout: 10_000, interval: 50 })
@@ -140,7 +140,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     const x = about('coop', onDb), first = `How is the ${x}?`, next = `What should the new ${x} be made of?`, early = `Which wood for the floor of the ${x}?`
     const id = await standing(first)
     const rows = await starts(next)
-    const reply = `${opens(id)}\n\n${CLOSING}\n\n${needs(id).replace(' needs=', ` ask="${early}" needs=`)}\n<walnut-card thread="${id}" state="maybe"/>`
+    const reply = `${opens(id)}\n\n${CLOSING}\n\n${needs(id).replace(' needs=', ` ask="${early}" needs=`)}\n<walnut-card thread="${id}" needs="you"/>`
     await streamMessage(reply, rows)
     expect((await stopHook(reply)).decision).toBe('block')
     await vi.waitFor(async () => expect((await card(id)).ask).toBe(early), { timeout: 10_000, interval: 50 })

@@ -328,23 +328,26 @@ describe('an ask only the user approves stands on his words in Walnut\'s record'
       }
       return out
     }
-    const wide: string[] = []
+    const named: string[] = []
     let calls = 0
     for (const f of files) {
       const c = fs.readFileSync(f, 'utf8')
       for (const m of c.matchAll(/(?<!function )\bverifyUsersWords\(/g)) {
         calls++
         const args = argsOf(c, m.index! + 'verifyUsersWords'.length)
-        if (args.length >= 8 && args[7] !== 'false') wide.push(`${path.relative(path.join(__dirname, '../../..'), f)}: ${args[7]}`)
+        if (args.length >= 8 && args[7] !== "'most'") named.push(`${path.relative(path.join(__dirname, '../../..'), f)}: ${args[7]}`)
       }
     }
     expect(calls).toBeGreaterThanOrEqual(4)
-    expect(wide).toEqual(['src/core/org/cited-words.ts: true'])
+    // What cannot be undone, a private task let out, takes the whole message and no less.
+    expect(named.sort()).toEqual([
+      "src/core/org/cited-words.ts: 'sentence'", "src/core/private-tasks/release-consent.ts: 'whole'", "src/core/transfer/private-consent.ts: 'whole'",
+    ])
   })
   it('the check reads his words after the ask, from the task, the caller and threads linked to the task', () => {
     const c = code('src/core/sessions/user-spoke.ts')
     expect(c).toMatch(/async function hisWordsAbout[\s\S]*?userOwnWordsIn\(t\)[\s\S]*?linkedThreadWords\(n\.id, target\.id\)/)
-    expect(c).toMatch(/export async function verifyUsersWords[\s\S]*?hisWordsAbout\([\s\S]*?quotesHisMessage\(w, given\)[\s\S]*?Date\.parse\(f\.w\.at\) > sinceMs/)
+    expect(c).toMatch(/export async function verifyUsersWords[\s\S]*?hisWordsAbout\([\s\S]*?QUOTES\[match\]\(w, given\)[\s\S]*?Date\.parse\(f\.w\.at\) > sinceMs/)
     // Only threads about the task, and never a message an agent filed there.
     expect(c).toMatch(/async function linkedThreadWords[\s\S]*?\(t\.tasks \?\? \[\]\)\.includes\(taskId\)[\s\S]*?m\.via !== 'import'/)
     // The time is the decision's own (ask_since), stamped by both report writers.

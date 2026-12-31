@@ -138,6 +138,8 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
     adoptCommandHome: (_ws: unknown, cmd: unknown) => cmd,
     BRIDGE_ALLOWED_COMMANDS: new Set(), BRIDGE_SESSION_COMMANDS: new Set(), BRIDGE_READ_COMMANDS: new Set(), FOLLOWER_ALLOWED_COMMANDS: new Set(), LANE_ALLOWED_COMMANDS: new Set(),
     waitsForNews,
+    // No act of a person holds a session here, and a write is no moved session's (daemon-standalone.ts).
+    primaryHeldByAct: () => false, aroundWrite: (_ws: unknown, _cmd: unknown, write: () => unknown) => write(),
     bridgeHearsSession: () => true, bridgeReadsSession: () => true, followerScope: () => false, safeSend: vi.fn(), sendError: vi.fn(), logMsg: vi.fn(),
     // host_exec runs: none here is resumable, so every read is admitted like other work.
     hostExec: { resumableJob: () => false },
@@ -212,7 +214,7 @@ describe('daemon command drain', () => {
         DAEMON_DIR: '/fixture', path, Buffer, sessionStartGate: gate,
         sessions: new Map(), acp: { hasWorker: () => false }, process: { kill },
         fs: { existsSync: (p: string) => cancelled.has(p), promises: { mkdir: async () => {}, writeFile: async (p: string) => { cancelled.add(p); } } },
-        sessionStopVersions: new Map(), cronRuntime: () => null, startSessionProcess, addSubscriber: vi.fn(), sendOk, sendError: vi.fn(),
+        sessionStopVersions: new Map(), cronRuntime: () => null, startInItsPlace: startSessionProcess, addSubscriber: vi.fn(), sendOk, sendError: vi.fn(),
         // The frame names no arguments, so no argv file is read (cli-argv-files.ts).
         cliArgvFiles: { resolveRefs: (args: string[]) => ({ args, missing: [] }), rememberRefs: vi.fn() }, logMsg: vi.fn(),
       });

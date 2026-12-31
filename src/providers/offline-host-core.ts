@@ -98,7 +98,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   brokenOff: { stays: 'keyed by message id' },
   relayGone: { stays: 'keyed by request id and message id' },
   peerSends: { stays: 'the peer throttle, keyed by the sending session' },
-  peerDups: { stays: 'keyed by sender, target and text' },
+  peerDups: { stays: 'keyed by sender, target and message id, or words' },
   spokenSince: { stays: 'keyed by session id' },
 }
 
@@ -3216,21 +3216,32 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const PEER_SEND_WINDOW_MS = 60_000
   const PEER_SEND_MAX = 10
   const PEER_DUP_WINDOW_MS = 300_000
-  /** Per-sender send times, and (sender, target, message id) → when it went: the server's own peer throttle rules. */
+  /** A send its caller gave no id is told from its retry by its words, for this long (core/send-retry.ts RETRY_WINDOW_MS). */
+  const PEER_RETRY_WINDOW_MS = 10_000
+  /** Per-sender send times, and (sender, target, message id or words) → when it went: the server's own peer throttle rules. */
   const peerSends = new Map<string, number[]>()
   const peerDups = new Map<string, number>()
+  /** The arguments whose message id this host made up (localCall): read again, they still have none of their own. */
+  const namedHere = new WeakSet<object>()
+  const peerDupKey = (sender: string, target: string, mid: string, unnamed?: string): string => `${sender}|${target}|${unnamed === undefined ? mid : `words:${unnamed}`}`
 
-  function admitPeerSend(sender: string, target: string, mid: string): GatewayResult | null {
+  /** A send that was let in and then wrote nothing: the same one, tried again, is no repeat. */
+  function peerSendFailed(sender: string, target: string, mid: string, unnamed?: string): void {
+    peerDups.delete(peerDupKey(sender, target, mid, unnamed))
+  }
+
+  function admitPeerSend(sender: string, target: string, mid: string, unnamed?: string): GatewayResult | null {
     const now = deps.now()
     const recent = (peerSends.get(sender) ?? []).filter((t) => now - t < PEER_SEND_WINDOW_MS)
     if (recent.length >= PEER_SEND_MAX) {
       peerSends.set(sender, recent)
       return fail('throttled', 'peer send throttled: do not retry in a loop', { retryAfterMs: Math.max(1, recent[0] + PEER_SEND_WINDOW_MS - now) })
     }
-    const dupKey = `${sender}|${target}|${mid}`
+    const dupKey = peerDupKey(sender, target, mid, unnamed)
+    const window = unnamed === undefined ? PEER_DUP_WINDOW_MS : PEER_RETRY_WINDOW_MS
     const last = peerDups.get(dupKey)
-    if (last !== undefined && now - last < PEER_DUP_WINDOW_MS) {
-      return fail('throttled', 'the same message was just sent to this session: do not resend', { retryAfterMs: Math.max(1, last + PEER_DUP_WINDOW_MS - now) })
+    if (last !== undefined && now - last < window) {
+      return fail('throttled', 'the same message was just sent to this session: do not resend', { retryAfterMs: Math.max(1, last + window - now) })
     }
     recent.push(now)
     peerSends.set(sender, recent)
@@ -3293,7 +3304,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     })
   }
 
-  async function localSend(home: string, callerSid: string, args: Record<string, unknown>, text: string, mid: string): Promise<GatewayResult | null> {
+  async function localSend(home: string, callerSid: string, args: Record<string, unknown>, text: string, mid: string, unnamed: boolean): Promise<GatewayResult | null> {
     if (typeof args.to !== 'string' || !args.to.trim()) return null
     const target = localTarget(home, args.to)
     if (!target || target.sid === callerSid) return null
@@ -3301,7 +3312,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // A complete target (and a forced reopen of one) is the server's to decide, as is a lead that handed over.
     if (completeTask(home, target.taskId)) return null
     if (target.taskId && tasksWithOverlay(home).some((t) => t.id === target.taskId && t.handed_over_to)) return null
-    const denied = admitPeerSend(callerSid, target.sid, mid) ?? roomFor(home)
+    const words = unnamed ? text : undefined
+    const denied = roomFor(home) ?? admitPeerSend(callerSid, target.sid, mid, words)
     if (denied) return denied
     const slice = slices.get(home)!
     const me = callerIdentity(home, callerSid)
@@ -3314,7 +3326,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }, { title: typeof args.title === 'string' ? args.title : undefined })
     // Nothing written: the server may still reach it (it resumes a stopped CLI).
     const delivered = await deliverPeer(home, { fromSessionId: callerSid, toSessionId: target.sid, toTaskId: target.taskId, envelope, messageId: mid, row, online: true, handOff: rules.handOffOf(args, !!row) })
-    if (!delivered.ok) return null
+    if (!delivered.ok) {
+      if (!delivered.mayHaveRun) peerSendFailed(callerSid, target.sid, mid, words)
+      return null
+    }
     deps.log('info', 'host: message delivered on this host', { home, from: callerSid, to: target.sid, requestId: row?.id, messageId: mid })
     return sentResult(home, target, { requestId: row?.id, messageId: mid })
   }
@@ -3362,7 +3377,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     try {
       return call.args.in_reply_to !== undefined
         ? await localReply(home, call.callerSid, call.args, call.text, call.mid)
-        : await localSend(home, call.callerSid, call.args, call.text, call.mid)
+        : await localSend(home, call.callerSid, call.args, call.text, call.mid, call.unnamed)
     } catch (err) {
       deps.log('warn', 'host: same-host delivery failed, leaving it to the server', { home, error: (err as Error).message })
       return null
@@ -3375,7 +3390,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * server's. The gateway asks it first for a host's own Walnut server too, which then decides the
    * rest (replica/away-sends.ts): the payload carries the same message id either way.
    */
-  function localCall(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): { callerSid: string; args: Record<string, unknown>; text: string; mid: string } | null {
+  function localCall(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): { callerSid: string; args: Record<string, unknown>; text: string; mid: string; unnamed: boolean } | null {
     if (!deps.pendingPrompt || capability !== 'tools.call') return null
     // Whether a test run may write is the server's to say (core/test-run.ts).
     if (ofTestRun(payload)) return null
@@ -3399,12 +3414,16 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // So does a structured reply (result / evidence / not_done): the server keeps its fields
     // on the request and the replier's task, where the Board reads Partial.
     if (args.result !== undefined || args.evidence !== undefined || args.not_done !== undefined || args.score !== undefined) return null
-    if (typeof args.messageId !== 'string' || !/^qm-[A-Za-z0-9-]{1,64}$/.test(args.messageId)) {
+    const given = typeof args.messageId === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(args.messageId)
+    const unnamed = namedHere.has(args) || (!given && !messageIdOfCallId(payload.callId))
+    if (!given) {
       // From the caller's call id when it sent one (src/lib/op-call-id.ts): a retry of the same
       // call then carries the same message id, here and at the server, and is written once.
-      payload.args = { ...args, messageId: messageIdOfCallId(payload.callId) || `qm-host-${deps.randomHex(8)}` }
+      const named = { ...args, messageId: messageIdOfCallId(payload.callId) || `qm-host-${deps.randomHex(8)}` }
+      if (unnamed) namedHere.add(named)
+      payload.args = named
     }
-    return { callerSid, args, text, mid: String((payload.args as Record<string, unknown>).messageId) }
+    return { callerSid, args, text, mid: String((payload.args as Record<string, unknown>).messageId), unnamed }
   }
 
   // ── a peer message the host's own Walnut server decided (`follower.peer`, follower-peer-v1) ──
@@ -3678,14 +3697,17 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // The brakes the same message meets on this host's own path: the server's peer throttle while
       // it answers (handleLocal), the away write budget otherwise (opTaskSend); a full journal either way.
       // A start met them already (startForMessage).
-      const denied = start ? null : (online ? admitPeerSend(from, to, mid) : admitWrite(from)) ?? roomFor(home)
+      const denied = start ? null : roomFor(home) ?? (online ? admitPeerSend(from, to, mid) : admitWrite(from))
       if (denied) return denied
       const toTaskId = str(req.toTaskId) || undefined
       const secs = rules.clampReplyTimeoutSecs(typeof ask?.secs === 'number' ? ask.secs : undefined)
       const row = ask ? requestRow({ id: rqId, fromSessionId: from, toSessionId: to, toTaskId, preview: str(ask.preview), secs, online }) : undefined
       // The hand-off the follower read from the call's arguments (away-sends.ts), checked again here.
       const delivered = await deliverPeer(home, { fromSessionId: from, toSessionId: to, toTaskId, envelope: text, messageId: mid, row, online, opId, handOff: rules.handOffOf(req.handOff, !!row), start })
-      if (!delivered.ok) return notWritten(delivered, 'message', 'delivery failed')
+      if (!delivered.ok) {
+        if (!delivered.mayHaveRun) peerSendFailed(from, to, mid)
+        return notWritten(delivered, 'message', 'delivery failed')
+      }
       deps.log('info', 'offline host: a follower\'s message delivered', { home, from, to, requestId: row?.id, messageId: mid, online, started: start })
       p.claim?.written(sentResult(home, { sid: to, taskId: toTaskId, title: sessionOf(home, to)?.title }, { requestId: row?.id, messageId: mid }))
       return ok({ delivered: true, targetSessionId: to, ...(toTaskId ? { targetTaskId: toTaskId } : {}), messageId: mid, ...(row ? { requestId: row.id } : {}), ...(start ? { resumed: true } : {}) })

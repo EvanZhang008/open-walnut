@@ -338,7 +338,7 @@ async function saveTaskReport(
   const open = await keepOpenQuestion(task, given, saidOfAnother(over, prev) ? { ...rest, close_why: undefined } : rest, prev, known ? `task:${known.taskId}` : 'agent');
   const changed: StatusReport = sid ? { ...open.report, session_id: sid } : open.report;
   const needsSince = needsSinceOf(changed, task.status_report);
-  // The decision it asks keeps its id across rewordings, unless the caller says it is new (ask-decision.ts), or a refused close holds the one before (hold-items.ts).
+  // The decision it names keeps its id, in whatever words; with none named, the very same words do (ask-decision.ts), or a refused close holds the one before (hold-items.ts).
   const beside = open.kept ? {} : idBesideHeld(task, prev, changed);
   const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, open, beside);
   // When that decision began to be asked: the user's words for it must follow (user-spoke.ts).

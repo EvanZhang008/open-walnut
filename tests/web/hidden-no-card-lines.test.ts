@@ -208,7 +208,8 @@ describe('a reply\'s pieces while its end line streams in (chat-cards-held.ts, s
     return out
   }
   // Every line the parser refuses for what it holds by the time its thread and state are written: never a card while
-  // it streams, so the words never go plain, then into a card, then back (review rawline r1 M1).
+  // it streams, so the words never go plain, then into a card, then back (review rawline r1 M1). The chat reads a line as
+  // the live card and the phone's port do (CARD_STREAM_READ wholeLine): one with a wrong part is refused whole here too.
   const REFUSED: Array<[string, string]> = [
     ['an unknown attribute', tag(`thread="${BEDS}" color="green" state="done"`)],
     ['an unknown state', tag(`thread="${BEDS}" state="finished"`)],

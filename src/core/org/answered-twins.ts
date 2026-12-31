@@ -28,11 +28,16 @@ export const askingById = (t: OrgThread, id: string): OrgThread | undefined => (
  * that keeps no word of its choices proves nothing.
  */
 export function asksWhatHeSaid(t: OrgThread, said: AnsweredAsk): OrgThread | null {
-  const as = said.options && said.certain ? askingById(t, said.decision) ?? (said.same ? askingById(t, said.same) : undefined) : undefined;
-  if (!as) return null;
-  // One id over other choices: he would never see the new one, nor be offered the one he picked.
-  const asked = threadWords(as), his = { options: [...said.options!] };
-  return offersMore(asked, his) || offersMore(his, asked) || (as.needsAt ?? as.createdAt) > said.at ? null : as;
+  const as = said.options && said.certain ? askingById(t, said.decision) : undefined;
+  if (as) {
+    // One id over other choices: he would never see the new one, nor be offered the one he picked.
+    const asked = threadWords(as), his = { options: [...said.options!] };
+    return offersMore(asked, his) || offersMore(his, asked) || (as.needsAt ?? as.createdAt) > said.at ? null : as;
+  }
+  // Said to be one by an agent, by a field, and he saw the other one only: his answer ends it whatever its choices, told there as
+  // his own words (answered-there.ts endedBy), and its task judges whether they settle it.
+  const named = said.certain && said.same ? askingById(t, said.same) : undefined;
+  return named && (named.needsAt ?? named.createdAt) <= said.at ? named : null;
 }
 
 /** How each question of `t` that he answered in one of `said` ends; null: he answered none there, or `t` holds words of his that wait first. */

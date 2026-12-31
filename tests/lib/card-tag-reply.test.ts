@@ -35,12 +35,12 @@ describe('reading a reply as its cards', () => {
     expect(readCardTags(`<walnut-card thread="${A}" state="answered" summary="Two metres."/>`, { reply: true }).cards[0].part).toBe('')
   })
 
-  it('off: a line further up is misplaced, latest is no attribute, and no part is read', () => {
+  it('off: a line further up is misplaced, latest is no attribute and is left out, and no part is read', () => {
     const up = `Fence: two metres.\n<walnut-card thread="${A}" state="answered"/>\n${['one', 'two', 'three', 'four'].map((w) => `Line ${w}.`).join('\n')}`
     expect(readCardTags(up).errors).toEqual([`the card line for ${A} is not among the reply's last lines: move it to the end`])
     const latest = readCardTags(`Done.\n<walnut-card thread="${A}" state="answered" latest="Result"/>`)
-    expect(latest.cards).toEqual([])
-    expect(latest.errors[0]).toMatch(/^"latest" is no attribute of a card line \(thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed\)$/)
+    expect([latest.cards, latest.errors]).toEqual([[{ thread: A, state: 'answered' }], []])
+    expect(latest.left?.map((x) => x.error)).toEqual([expect.stringMatching(new RegExp(`^${A}: "latest" is no attribute of a card line \\(thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed\\)$`))])
     expect(readCardTags(`Done.\n<walnut-card thread="${A}" state="answered"/>`).cards).toEqual([{ thread: A, state: 'answered' }])
   })
 

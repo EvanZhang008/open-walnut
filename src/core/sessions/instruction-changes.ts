@@ -102,8 +102,8 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // CARD_REST (org/thread-rules.ts): a decision and what he has not read of its question are one message (org/ask-beside-reply.ts).
   { on: '2026-12-29', meaning: '6492b49f337a', why: 'an update and then a decision that says it all again is the same thing to read twice' },
   { on: '2026-12-29', wording: ['9bdda04fa4b6', '276cd2bf7f6b'] },
-  // thread-rules.ts CARD_REST: a line's question is its ask= alone (lib/card-question.ts).
-  { on: '2026-12-29', meaning: 'b1fa17635dfd', why: 'no question is read out of your words now: without ask= the card shows none' },
+  // thread-rules.ts CARD_REST: a line's question is its ask=, else its latest= line (lib/card-tag.ts stateLine), never its words.
+  { on: '2026-12-29', meaning: 'b1fa17635dfd', why: 'no question is read out of your words now: the card asks its ask=, else its latest= line' },
   // org/thread-rules.ts, one matter is one thread and one Request in it (org/request-place.ts): a line speaks of a Request only for another or an older one.
   { on: '2026-12-30', meaning: '29fb1c5dfdb4', why: 'one matter over several cards, or several Requests of one card, is read in pieces' },
   { on: '2026-12-30', meaning: 'e03dc779a1c7', why: 'a title for each message splits one matter into many Requests' },

@@ -18,7 +18,7 @@ const SID_C = 'cccccccc-3333-4333-8333-333333333333'
 const TASK_C = 'mtaskccc-0003'
 const SID_D = 'dddddddd-4444-4444-8444-444444444444'
 const TASK_D = 'mtaskddd-0004'
-const FAR = { sid: 'eeeeeeee-5555-4555-8555-555555555555', taskId: 'mtaskeee-0005', title: 'Quay lead', host: 'harbourbox' }
+const FAR = { sid: 'eeeeeeee-5555-4555-8555-555555555555', taskId: 'mtaskeee-0005', title: 'Quay lead', host: 'devbox' }
 
 afterEach(() => cleanupJournalDirs())
 

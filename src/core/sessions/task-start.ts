@@ -1108,6 +1108,12 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
     log.session.info('task start: the session host does not answer, but it is not gone', { taskId: task.id, from: anchor.host, why: gone.why });
     throw new QuickStartError(`This task's session runs on ${anchor.host}, which does not answer, and it cannot move to ${params.host || thisMachine()} yet: ${clause(gone.why)}.`, 409, { code: 'host_unreachable', host: anchor.host });
   }
+  if (params.callerSid || params.callerUnproven) {
+    const { PRIVATE_NEEDS_OK, refusePrivateMove } = await import('../transfer/private-consent.js');
+    const { normalizeHost } = await import('../transfer/planner.js');
+    const refusal = await refusePrivateMove(task, normalizeHost(params.host), params.userRequest);
+    if (refusal) throw new QuickStartError(refusal, 403, { error: refusal, code: PRIVATE_NEEDS_OK });
+  }
   log.session.warn('task start: the task\'s session host is gone; moving it instead', { taskId: task.id, from: anchor.host, to: params.host, error: gone.error });
   const { requestEngineSwitch, EngineSwitchError } = await import('./engine-switch.js');
   let moved: Awaited<ReturnType<typeof requestEngineSwitch>>;

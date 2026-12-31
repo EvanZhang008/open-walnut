@@ -18,11 +18,20 @@
  *     session_id), so the Ask panel finds it after a reload and on every device;
  *   - title and organize scheduled here, never on the host (it holds no credentials).
  *
+ * A run's task may have come through another journal: the companion that led records a task, and
+ * another machine runs its session (made-while-away.ts). The two drains have no order, so a `run: 'task'`
+ * record whose task is not here yet waits apart for it (WaitsApart notYet), what its session did there
+ * waiting with it (offline-handover.ts), instead of being refused and its process ended. It is refused at
+ * once when its task's create was decided here and left no task. The wait ends without its task only when
+ * the companion was read to its end after the record came (companion-read.ts), or, with no companion set
+ * up, when it runs out: it is then given up into the letter and its process ended as a refused run's is. A record of a kind of run this server does not
+ * know is refused, its process left alone: the letter names the session.
+ *
  * Idempotent: an existing record for the sid is a no-op. A task the Mac never got (its
  * create was refused) refuses the session too, into the letter.
  *
  * What a host may claim: only a task its OWN journal created (the task's created_by_op is
- * an op this Mac drained from that host), so a compromised host can never attach a session
+ * an op this Mac drained from that host), or, for a run, one the companion made (whoseRunTask), so a compromised host can never attach a session
  * to one of this Mac's tasks or stamp it as an ask; and only a mode this Mac's template for
  * that host allows (bypass only with the host's ask_bypass), else the record takes the
  * plain default (a resume from this Mac never runs in a mode the user did not allow).
@@ -55,10 +64,9 @@
 import { isInboxProject } from '../inbox-project.js';
 import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
-import { WALNUT_HOME } from '../../constants.js';
-import { RefusedWrite } from './patch-check.js';
+import { RefusedWrite, WaitsApart } from './patch-check.js';
 import { resolveTaskId, withOp } from './apply-fields.js';
-import { lookupDrained } from './ledger.js';
+import { createDecided, madeBy, runTaskId, whoseRunTask } from './made-while-away.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { SESSION_MODEL_CLI_MAP, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from '../types.js';
 import { folderRecord } from '../sessions/folder-record.js';
@@ -112,16 +120,28 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
     ctx.result.skipped++;
     return;
   }
-  const taskId = resolveTaskId(ctx.hostKey, String(record.taskId ?? ''), ctx.remap);
+  // Before anything waits for its task: what this server can never take is not waited for.
+  if (record.routine === undefined && record.run !== undefined && record.run !== 'task') {
+    throw new RefusedWrite(`session ${sid} on ${ctx.hostKey} is of a kind of run ${thisMachine()} does not know (${String(record.run)}); it was not taken over and is left running there`);
+  }
+  const run = taskRunSession(record) !== null;
+  const minted = String(record.taskId ?? '');
+  const taskId = run ? runTaskId(ctx.hostKey, minted, ctx.remap) : resolveTaskId(ctx.hostKey, minted, ctx.remap);
   const task = await taskOrNull(taskId);
-  if (!task || task.id !== taskId) throw new RefusedWrite(`the task of that ask (${taskId}) is not on ${thisMachine()}`);
-  if (!task.created_by_op || lookupDrained(WALNUT_HOME, task.created_by_op, ctx.hostKey)?.outcome !== 'applied') {
+  if (!task || task.id !== taskId) {
+    if (run && taskId && !createDecided(record.opId)) throw new WaitsApart(`the task of session ${sid} (${taskId}) has not reached ${thisMachine()}`, { notYet: true });
+    throw new RefusedWrite(`the task of that ask (${taskId}) is not on ${thisMachine()}`);
+  }
+  const whose = run ? whoseRunTask(ctx.hostKey, task) : madeBy(ctx.hostKey, task) ? 'run' : 'other';
+  if (whose === 'unknown') {
+    throw new RefusedWrite(`session ${sid} on ${ctx.hostKey} works for a task whose origin ${thisMachine()} no longer knows (${taskId}); it was not taken over and is left running there`, { leavesRunning: true });
+  }
+  if (whose === 'other') {
     throw new RefusedWrite(`the task of that ask (${taskId}) was not created by ${ctx.hostKey} while ${thisMachine()} was away`);
   }
   // A run the host started from the routine template: a routine's, or a plugin job's new task's.
   if (record.routine !== undefined) return await adoptRun(ctx, record, sid, task, routineOf(record));
-  if (record.run === 'task') return await adoptRun(ctx, record, sid, task, null);
-  if (record.run !== undefined) throw new RefusedWrite(`a session record of a run ${thisMachine()} does not know (${String(record.run)})`);
+  if (run) return await adoptRun(ctx, record, sid, task, null);
   const agentId = agentOf(record);
   const cwd = typeof record.cwd === 'string' && record.cwd.startsWith('/') ? record.cwd : undefined;
   const mode = await allowedMode(ctx.hostKey, record.mode, sid);
@@ -193,23 +213,38 @@ export function taskRunSession(record: { kind?: unknown; run?: unknown; routine?
   return typeof record.sid === 'string' && SID_RE.test(record.sid) ? record.sid : null;
 }
 
-/** The letter's words for a refused or given-up run whose CLI is ended (endRefusedRun), or ''. */
-export function refusedRunWords(record: { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown }, hostKey: string): string {
+/**
+ * The letter's words for a refused or given-up run whose CLI is ended (endRefusedRun), or '': that it is
+ * asked to end, what stays true when its host does not answer, and how to get back to what it did.
+ */
+export function refusedRunWords(record: { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown; cwd?: unknown }, hostKey: string): string {
   const sid = taskRunSession(record);
-  return sid ? `; its session ${sid} on ${hostKey} is being ended` : '';
+  if (!sid) return '';
+  const cwd = typeof record.cwd === 'string' && record.cwd ? ` in ${record.cwd}` : '';
+  return `; its session ${sid} on ${hostKey} is being ended (it goes on there if ${hostKey} cannot be reached). Its conversation and its files stay there: to go on from it, run "claude --resume ${sid}"${cwd} on ${hostKey}`;
 }
+
+/** Between two asks to end a run whose host gave no answer. */
+let endAgainMs: readonly number[] = [5_000, 60_000, 5 * 60_000];
+/** Tests only: shorter waits (null: the real ones). */
+export function _setEndAgainForTesting(ms: readonly number[] | null): void { endAgainMs = ms ?? [5_000, 60_000, 5 * 60_000]; }
 
 /**
  * A refused or given-up run's CLI, ended through the daemon that owns it (owner-stop.ts: the
- * server never signals a pid). Not awaited: the drain goes on whatever the daemon answers.
+ * server never signals a pid). Not awaited: the drain goes on whatever the daemon answers. A host that
+ * gave no answer (its link went down as the drain ended) is asked again a few times.
  */
-export function endRefusedRun(record: { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown }, hostKey: string): void {
+export function endRefusedRun(record: { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown }, hostKey: string, asked = 0): void {
   const sid = taskRunSession(record);
   if (!sid) return;
   void (async () => {
     const { stopThroughOwner } = await import('../sessions/owner-stop.js');
     const outcome = await stopThroughOwner({ claudeSessionId: sid, host: hostKey }, 'maintenance', `its start while ${thisMachine()} was away was not adopted`);
-    log.session.info('offline handover: a session this Mac did not adopt was asked to end', { host: hostKey, sessionId: sid, outcome });
+    const again = outcome === 'unreachable' || outcome === 'unknown' ? endAgainMs[asked] : undefined;
+    if (again !== undefined) setTimeout(() => endRefusedRun(record, hostKey, asked + 1), again).unref?.();
+    const line = { host: hostKey, sessionId: sid, outcome, asks: asked + 1, ...(again !== undefined ? { againInMs: again } : {}) };
+    if (outcome === 'stopped' || again !== undefined) log.session.info('offline handover: a session this Mac did not adopt was asked to end', line);
+    else log.session.warn('offline handover: a session that was not adopted goes on on its host; it did not end when asked', line);
   })().catch((err: unknown) => log.session.warn('offline handover: a session this Mac did not adopt could not be asked to end', { host: hostKey, sessionId: sid, error: err instanceof Error ? err.message : String(err) }));
 }
 

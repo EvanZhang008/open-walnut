@@ -52,7 +52,7 @@ const TAUGHT: string[] = [...new Set(RULE_TEXTS.flatMap((t) => [...t.matchAll(/<
 /** One line per attribute, on a thread, with a value that may or may not read: the strip hides it either way. */
 const PER_ATTRIBUTE = ATTRS.map((a) => (a === 'thread' ? `<walnut-card thread="${BED}"/>` : `<walnut-card thread="${BED}" ${a}="${a === 'merge' || a === 'under' || a === 'open' ? SHED : 'garden'}"/>`))
 
-/** Lines a reader refuses (sent back by the Stop hook): an unknown state, an unknown attribute, a merge that does not go alone. */
+/** Lines a reader refuses (sent back by the Stop hook): nothing can be taken from them. One with a wrong part is read without it. */
 const REFUSED = [
   `<walnut-card thread="${BED}" state="done" summary="the tag "oak" is on it"/>`,
   `<walnut-card thread="${BED}" state="needs" options="Larch; Oak"/>`,

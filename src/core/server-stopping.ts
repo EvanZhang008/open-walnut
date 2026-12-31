@@ -14,8 +14,15 @@
 let stopping = false
 let why: string | undefined
 
+const atStop = new Set<() => void>()
+/** Call `fn` as this server begins its stop, before a daemon link closes: work that only waits says so while its caller still hears it. */
+export function onServerStopping(fn: () => void): void { atStop.add(fn) }
+
 /** This server began its own stop (stopServer's entry). */
-export function markServerStopping(): void { stopping = true }
+export function markServerStopping(): void {
+  stopping = true
+  for (const fn of atStop) { try { fn() } catch { /* the stop goes on */ } }
+}
 
 /** A server started in this process again (tests start and stop many). */
 export function resetServerStopping(): void { stopping = false; why = undefined }

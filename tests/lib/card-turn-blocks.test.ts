@@ -84,7 +84,9 @@ describe('the blocks of one message', () => {
     const { reads } = readTurnBlocks([[block(B, 'Ten pots.', 'state="soon"'), block(A, 'The pump runs.'), block(A, 'The filter is clean.')].join('\n')], READ)
     expect(reads).toHaveLength(2)
     expect(reads[0]!.errors).toEqual([])
-    expect(reads[1]!.errors).toEqual([expect.stringContaining(B)])
-    expect(reads[1]!.unread.map((u) => u.thread)).toEqual([B])
+    // Read without it, as wip: told once, with the message's last block, and sent back for nothing.
+    expect(reads[0]!.cards.map((c) => [c.thread, c.state])).toEqual([[B, 'working'], [A, 'answered']])
+    expect([reads[0]!.left, reads[1]!.errors, reads[1]!.unread]).toEqual([undefined, [], []])
+    expect(reads[1]!.left?.map((x) => x.thread)).toEqual([B])
   })
 })

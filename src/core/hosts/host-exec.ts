@@ -44,6 +44,7 @@ import { sleepLedgerNow, sleptBetween } from '../../lib/sleep-ledger.js'
 import { log } from '../../logging/index.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { ambientAnswerBy } from '../../lib/answer-by.js'
+import { isServerStopping, serverStopNote } from '../server-stopping.js'
 import { JOB_ID_RE, shellQuote } from '../../providers/host-exec-core.js'
 import type { RunShape } from './host-exec-legacy.js'
 import { redact } from './host-exec-redact.js'
@@ -557,8 +558,12 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
     ...(line.signal ? { signal: line.signal } : {}), relayed: caller.host !== LOCAL, ...(line.callId ? { callId: line.callId } : {}),
   }, {
     // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
-    // full host after the whole wait, and asks the host nothing more.
-    recheck,
+    // full host after the whole wait, and asks the host nothing more. This server's stop is told too,
+    // while the links are open: nothing ran, and the caller's gateway sends the call to the next server.
+    recheck: async () => {
+      if (isServerStopping()) throw new HostExecError(`The Walnut server is restarting${serverStopNote()} while this call waited for a free place; nothing ran. Send it again once Walnut is back, in a few seconds.`, 503, 'server_restarting', { nothingSent: true })
+      return await recheck()
+    },
     look: (full) => refreshRunning(capPlaces(full, owner, host), share()),
     lookEveryMs: SLOT_REFRESH_MS, pollMs: SLOT_POLL_MS,
   })

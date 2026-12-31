@@ -189,7 +189,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const t = await stored('Q', id)
     const g = await rest(null, 'POST', `/api/v1/sessions/${SIDS.Q}/messages`, { text: `Larch${n}`, messageId: `qm-u-${db ? 'd' : 'c'}1111111-2222-4333-8444-555555555555`, threadId: id, threadAsk: t.askId, threadPick: `Larch${n}` })
     expect([200, 201, 202], g.text.slice(0, 300)).toContain(g.status)
-    await vi.waitFor(async () => expect((await stored('Q', id)).state).not.toBe('needs'), { timeout: 10_000, interval: 200 })
+    await vi.waitFor(async () => expect((await stored('Q', id)).state).toBe('working'), { timeout: 10_000, interval: 200 })
     await updateSessionRecord(SIDS.Q!, { host: undefined } as never)
   })
 })

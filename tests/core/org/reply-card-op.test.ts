@@ -244,7 +244,7 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
   it('the turn\'s end passes the turn\'s bound, and tells a yielded decision', () => {
     const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
     const end = src('reply-card.ts')
-    expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound, saidOut, x\.lines\.map\(\(l\) => l\.c\)\)/)
+    expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound, saidOut, x\.lines\.map\(\(l\) => l\.c\)[,)]/)
     expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since, r\.question, r\.unheard\)\)/)
   })
 })

@@ -502,7 +502,7 @@ its own), through its own routes, over its copies and its journal:
   (`offline-host-core.ts` withHeldHere); another read of the same data says what is held and not in it.
   An older companion says nothing (the slice answers) and an older process manager reads nothing of it.
 - its `leader.claim` gives the machine's live session limit too (`liveLimit`: the user's number for that
-  host less the companion's own live sessions), kept with the lead and gone with it. Its process manager
+  host less the companion's own live sessions), said again with each `leader.witness`, kept with the lead and gone with it. Its process manager
   holds it with one count of live processes, starts and resumes under way (`start-places.ts`): what an
   agent or a clock starts past it is `needs_leader {why:'machine_full'}` or held, kept for the Mac; what a
   person sends passes and is counted. No number (the Mac leading, an older companion): as before.
@@ -808,6 +808,33 @@ while an older one ran is never dropped with it. Undrained `start-asked` records
 queued op on the companion, and records of kinds the Mac's last drain did not name do not count as due.
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
 and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
+
+**A run's record and its task may come through two journals** (`offline-merge/made-while-away.ts`): the
+companion that leads makes a task, another machine runs it. The two drains have no order, so a `run:
+'task'` record whose task is not here yet waits apart, with what its session did behind it
+(`offline-handover.ts` Batch.awaited), and other work of the host drains on. A task made by that host or
+by the companion is taken, never a third machine's or the Mac's own. Who made it is read from what the
+task keeps for good (`created_by_op`, whose shape names the companion: `task-op-id.ts`), since its marks
+hold 32 changes and the ledger 30 days; a maker nobody can name any more leaves the process running and
+names the session in a letter. Refused at once when its create was decided here and left no task.
+
+Tries never end that wait while a companion is set up: only a read of its journal and its task queue to
+their end, asked for after the record came, with the task still not here (`offline-merge/companion-read.ts`;
+the companion says in each drain answer how many task writes its queue holds, `taskQueue`; an older one
+says nothing, which is not "none"). Until then nothing is acked or ended, and after about 20 minutes one
+letter says that the session waits and for what. A session whose task's create this same host still
+holds (its maker waits for a task of its own) waits for that create, whatever the companion says. With no
+companion, or once it is turned off, the wait runs out after about 20 minutes.
+Then, and for any refused run, its process is asked to end through its owner (again a few times when the
+host gives no answer) and the letter says how to go on from its conversation.
+
+What waits hides nothing: a drain reads on past the records it left (`offline.drain {after}`), and the ack
+names them (`waits`), so they hold their host away for that session's own calls alone (`pendingHandover`).
+A host of an older build knows neither: its first 200 records are read, and it stays away for all.
+
+A start the companion kept also waits, up to 30 minutes, for a machine whose record says it ran the task,
+and for the journal of the machine it would run on (`asked-starts.ts` machineUnread), since that may
+already hold the task's session. Test: `tests/core/offline-merge/drain-session-other-journal.test.ts`.
 
 **The leader's message to a session stopped on another host starts it there** (`leader.deliver {start}`,
 capability `leader-deliver-start-v1`, experiment `companion_own_machine` read on the companion;

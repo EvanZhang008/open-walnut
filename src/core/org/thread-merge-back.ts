@@ -67,7 +67,11 @@ export async function splitBack(node: string, intoRaw: string, fromId: string, b
   if (!r) return { thread: null, messages: [], node };
   log.task.info('org threads: a merge taken back', { taskId: node, by, into: r.into, from: fromId, messages: r.messages.length, ...(read.home ? { home: read.home } : {}) });
   // As stored: the write's own layers (its numbers, a title cleaned) are on it.
-  return { thread: (await store.readThreads(where)).threads.find((t) => t.id === fromId) ?? r.thread, messages: r.messages, node: where };
+  const back = (await store.readThreads(where)).threads.find((t) => t.id === fromId) ?? r.thread;
+  // A task's question its place took to the kept card asks on its own again, at once (decision-twins.ts mergeTakenBack).
+  const place = back.reportAsk?.id ?? r.thread.reportAsk?.id;
+  if (place) await (await import('../sessions/decision-twins.js')).mergeTakenBack(node, r.into, place);
+  return { thread: back, messages: r.messages, node: where };
 }
 
 /** The sentence of a rule that refused, as the threads routes say it. */

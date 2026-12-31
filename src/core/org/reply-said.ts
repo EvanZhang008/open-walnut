@@ -47,6 +47,8 @@ export interface SaidLine extends ReplySays {
    * answer there said again (thread-requests-replies.ts restatedAnswer). Unset: today's place.
    */
   answeredNone?: true;
+  /** All the turn read of his there is choices he pressed (reply-part.ts pressesInTurn): words that name no question answer none that waits (unnamed-answer.ts). */
+  onPress?: true;
   /** Finished with nothing new for him (state done): its reply is stored acknowledged (thread-requests.ts REPLY_ACTS `done`). */
   done?: true;
   /** The words of a thread_update, which names no message of his (unnamed-answer.ts). */
@@ -117,7 +119,7 @@ export function saidFor(said: readonly SaidLine[] | null | undefined, thread: st
 /** The lines' words, each marked `stored` where they stand already (`on`: those threads, each with the message). Pure. */
 export const withStored = (said: SaidLine[] | undefined, on: ReadonlyMap<string, StoredAt>): SaidLine[] | undefined => (on.size ? said?.map((s) => { const stored = on.get(s.thread); return stored ? { ...s, stored } : s; }) : said);
 
-/** The lines' words, each marked `answeredNone` where the turn answered no message of his on its thread (`answered` says no). Pure. */
-export function withAnswered(said: readonly SaidLine[] | undefined, answered: (thread: string) => boolean): SaidLine[] | undefined {
-  return said?.map((s) => (answered(s.thread) ? s : { ...s, answeredNone: true as const }));
+/** The lines' words, each marked `answeredNone` where the turn answered no message of his on its thread, and `onPress` where it answered only choices he pressed. Pure. */
+export function withAnswered(said: readonly SaidLine[] | undefined, { noneOfHis, onPress }: { noneOfHis: readonly string[]; onPress: readonly string[] }): SaidLine[] | undefined {
+  return said?.map((s) => (noneOfHis.includes(s.thread) ? { ...s, answeredNone: true as const } : onPress.includes(s.thread) ? { ...s, onPress: true as const } : s));
 }

@@ -177,13 +177,12 @@ describe('Walnut\'s own doors know the layer', () => {
 })
 
 describe('5. switch off', () => {
-  it('a line\'s under is refused, nothing hangs', async () => {
+  it('a line\'s under is no attribute: the line is read without it and holds no turn, nothing hangs', async () => {
     await switches(false)
     const { rows, id } = await asks('Is varnish better than paint for the tiller?')
     const under = await stopHook(`Varnish, so the grain shows.\n\n${line(id, ` title="Tiller finish" under="${hull}"`)}`)
-    expect(under.decision).toBe('block')
-    // Off, under is no attribute: refused in the words it had before the switch existed.
-    expect(under.reason).toContain('"under" is no attribute of a card line (')
+    // Off, under is no attribute: the line is read without it and the AI is told once (lib/card-tag.ts CardRead `left`), so the turn goes on.
+    expect(under.decision).not.toBe('block')
     await turnEnds(rows, `Varnish, so the grain shows.\n\n${line(id, ' title="Tiller finish" apart="the tiller wood, not the hull paint"')}`)
     await settled(id)
     expect((await thread(id)).branchOf).toBeUndefined()

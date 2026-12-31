@@ -214,7 +214,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const foldIt = useLeanCallback(() => { head.hold(); if (link.current === 'open') link.current = 'over'; if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
   const showIt = useLeanCallback(() => { head.hold(); show(); }, [show]);
   // Asked for this card, never whether the session runs: every card of a node's list reads that one session, so a turn's
-  // start and its end drew them all, for the few his message waits on (2026-12-30: 42 cards at each send).
+  // start and its end would draw them all, for the few the message waits on.
   const streams = cardStreamIn(useExperimentalFlags());
   const roomNow = useSessionStatusOf(sid, (s) => streams && inTurn(t, live, runningOf(s)));
   const kept = useKeptRoom(t, roomNow, useLiveSwapped(t), !below);

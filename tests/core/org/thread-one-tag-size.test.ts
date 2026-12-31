@@ -155,7 +155,8 @@ describe('what left the block is taught by the refusal that fires', () => {
     expect(read(Array.from({ length: 7 }, (_, i) => `<walnut-card thread="th-aaaaaaaaaa0${i}" state="answered"/>`))).toMatch(/at most 6 card lines/)
     expect(readCardTags(`${a}\nOne.\nTwo.\nThree.\nFour.`).errors.join(' ')).toMatch(/not among the reply's last lines: move it to the end/)
     expect(read(['<walnut-card thread="th-aaaaaaaaaaaa" state="answered" summary="he said "yes" today"/>'])).toMatch(/a quote inside a value is &quot;/)
-    expect(read(['<walnut-card thread="th-aaaaaaaaaaaa" merge="th-bbbbbbbbbbbb" state="working"/>'])).toMatch(/merge goes alone/)
+    // A merge with more beside it is read as the merge alone, and that is told once.
+    expect(readCardTags('Done.\n<walnut-card thread="th-aaaaaaaaaaaa" merge="th-bbbbbbbbbbbb" state="working"/>').left?.map((x) => x.error)).toEqual([expect.stringMatching(/state beside a merge: it goes alone/)])
     // What goes back carries the line's form with the reason.
     expect(CARD_STOP_LINES.unread('x')).toContain('<walnut-card thread="th-..." state="done"/>')
   })

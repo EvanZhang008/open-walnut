@@ -159,7 +159,7 @@ async function windowedTranscript(r: SessionRecord, host: string, until: number)
 
 export type HeldRow = import('../session-queue-store.js').QueuedMessage;
 
-import { CANCELLED_UNRUN_REASON, heldForNextSession, MOVE_HELD_REASON } from '../relay-fates.js';
+import { CANCELLED_UNRUN_REASON, CHANGE_WAITS_REASON, heldForNextSession, MOVE_HELD_REASON } from '../relay-fates.js';
 import { heldByPersonStop } from './person-stop.js';
 import { overtakenByStop } from './switch-stop.js';
 export { MOVE_HELD_REASON };
@@ -168,6 +168,15 @@ export { MOVE_HELD_REASON };
 export function releaseMoveHeld(r: HeldRow): HeldRow {
   if (r.status !== 'parked' || !heldForNextSession(r.parkedReason)) return r;
   return { ...leftParked(r), status: 'pending' };
+}
+
+/**
+ * A held row in its task's next session: deliverable there. One that waited for a change made while this Mac was away goes in
+ * as it was, for that change ends with the session it named (offline-merge/apply-session-act.ts movedAway says so to the person).
+ */
+export function deliverableThere(r: HeldRow): HeldRow {
+  if (r.status === 'parked' && r.parkedReason === CHANGE_WAITS_REASON) return { ...leftParked(r), status: 'pending' };
+  return releaseMoveHeld(r);
 }
 
 /** The stop a row put in line on `sessionId` now is fenced by (null: none); undefined while one is pending: the row keeps its own. */
@@ -285,7 +294,7 @@ export async function putQueuedRows(sessionId: string, rows: HeldRow[], switchId
   return landTransit(switchId, sessionId, {
     rows,
     prepare: (row) => {
-      const r = opts?.release ? releaseMoveHeld(row) : row;
+      const r = opts?.release ? (row.sessionId === sessionId ? releaseMoveHeld(row) : deliverableThere(row)) : row;
       const { lineUuid: _l, lineTries: _t, lineTracked: _k, ...rest } = closeTaken(r, now);
       return { ...withFence(rest, fence), sessionId };
     },

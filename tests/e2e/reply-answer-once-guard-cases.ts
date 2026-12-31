@@ -160,7 +160,7 @@ export const CASES: Case[] = [
   // Review answer-once r2, M1: QA round 4 with the turn going on in a later message, and a merge line the reader refuses:
   // the merge line claims nothing, so the target's open words are told by its pair's fault (card-pairs.ts noClaim).
   { name: 'two messages: target opened, words, merge, a waiting line of his thread, then more words (QA round 4, split)', kinds: ['open', 'merge', 'waiting', 'none'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${line('waiting', x, h)}`, 'More soon.'] },
-  { name: 'one message: target opened, words, a merge line with an unknown attribute', kinds: ['open', 'merge'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${x}" merge="${h}" colour="red"`)}`] },
+  { name: 'one message: target opened, words, a merge line that cannot be read', kinds: ['open', 'merge'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${x}" merge="${h}" title="a "big" one"`)}`] },
   // Review answer-once r2, M2: interim words with the merge line before the tool calls, then the target opened again with its
   // answer: each message's words stay, once: an update and the result of one turn are both read (thread-requests-replies.ts).
   { name: 'two messages: target opened, interim words, merge; then target opened again, words, its answered line', kinds: ['open', 'merge', 'answered'], merges: true, interim: 'Looking into it now.', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\nLooking into it now.\n${line('merge', x, h)}`, `${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${h}" state="answered"`)}`] },

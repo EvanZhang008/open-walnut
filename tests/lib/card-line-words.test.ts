@@ -44,10 +44,17 @@ describe('a card line in the few words', () => {
     expect(card('state="wip" needs="you"', {})).toEqual(card('state="answered"', {}))
   })
 
-  it.each([['needs="him" state="wip"', 'needs is you or nothing'], [`needs="nothing" ${ASK}`, 'needs him'], ['needs="you"', 'where the thread stands'], ['state="open"', 'wip, snoozed, done']])('%s is refused with the words to use', (attrs, why) => {
-    const r = read(attrs)
+  it('needs="you" with nothing to show him is refused with the words to use', () => {
+    const r = read('needs="you"')
     expect(r.cards).toHaveLength(0)
-    expect(JSON.stringify(r)).toContain(why.replace(/"/g, '\\"'))
+    expect(r.errors).toEqual([expect.stringContaining('where the thread stands')])
+  })
+
+  // 2026-12-30: one wrong word costs the line nothing else; the session is told the words to use, once.
+  it.each([['needs="him" state="wip"', 'working', 'needs is you or nothing'], [`needs="nothing" ${ASK}`, 'needs', 'needs him'], ['state="open"', 'working', 'wip, snoozed, done']] as const)('%s is read as %s, with the words to use', (attrs, state, why) => {
+    const r = read(attrs)
+    expect([r.cards.map((c) => c.state), r.errors]).toEqual([[state], []])
+    expect(r.left?.[0]?.error).toContain(why)
   })
 })
 

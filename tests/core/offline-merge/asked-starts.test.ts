@@ -26,6 +26,17 @@ const h = vi.hoisted(() => ({
   calls: [] as Array<{ name: string; args: Record<string, unknown>; opts: Record<string, unknown> }>,
   told: [] as Array<{ text: string; reason: string }>,
   during: null as null | (() => Promise<void>),
+  /** Where task_start would run a kept start, and the machine's link. */
+  host: '',
+  link: { cap: true, asked: [] as string[], fails: null as Error | null },
+}))
+
+vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => { if (h.host === 'unknown') throw new Error('the project names no machine now'); return { host: h.host } } }))
+vi.mock('../../../src/core/hosts/link.js', () => ({
+  link: async (host: string) => {
+    if (h.link.fails) throw h.link.fails
+    return { hasCapability: () => h.link.cap, drainJournalSoon: () => { h.link.asked.push(host) } }
+  },
 }))
 
 vi.mock('../../../src/core/server-role.js', () => ({ role: () => h.role }))
@@ -88,6 +99,8 @@ beforeEach(() => {
   h.told.length = 0
   h.running.clear()
   h.during = null
+  h.host = ''
+  h.link = { cap: true, asked: [], fails: null }
 })
 
 afterAll(() => {
@@ -277,5 +290,104 @@ describe('the Mac runs a start asked while away', () => {
     }
     await vi.waitFor(() => expect(h.calls).toHaveLength(1), { timeout: 5_000 })
     await vi.waitFor(() => expect(askedStarts()).toEqual([]), { timeout: 5_000 })
+  })
+})
+
+describe('a start the companion kept waits for the machine it would run on', () => {
+  /** A task the companion made, its start kept by it. */
+  async function keptByCompanion(extra: Partial<AskedStart> = {}): Promise<string> {
+    const id = madeTask('companion')
+    await keepAskedStart(ask(id, 'companion', extra))
+    return id
+  }
+
+  it('its journal not read since the ask: read first, then the session it brought is found and nothing starts', async () => {
+    h.host = 'newdev'
+    const id = await keptByCompanion()
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    await vi.waitFor(() => expect(h.link.asked).toEqual(['newdev']))
+    // The drain took the session that machine had started for the task.
+    h.tasks.set(id, { ...h.tasks.get(id)!, session_id: SID, session_ids: [SID] })
+    noteDrainEnded(['newdev'], false)
+    await runAskedStarts('drain')
+    expect(h.calls).toEqual([])
+    expect(askedStarts()).toEqual([])
+    expect(h.told).toEqual([])
+  })
+
+  it('that journal brought none: the start runs, once', async () => {
+    h.host = 'newdev'
+    const id = await keptByCompanion()
+    await runAskedStarts('test')
+    noteDrainEnded(['newdev'], false)
+    await runAskedStarts('drain')
+    expect(h.calls.map((c) => c.args.id)).toEqual([id])
+  })
+
+  it('it left the task\'s session waiting there: the start waits too; another task\'s does not hold it', async () => {
+    h.host = 'newdev'
+    const id = await keptByCompanion()
+    noteDrainEnded(['newdev'], true, [id])
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    noteDrainEnded(['newdev'], true, ['another-task'])
+    await runAskedStarts('test')
+    expect(h.calls).toHaveLength(1)
+  })
+
+  it('the machine that ran it is named by its waiting record, wherever the task would start now', async () => {
+    for (const now of ['', 'cloudbox']) {
+      h.host = now
+      h.link.cap = false
+      const id = await keptByCompanion()
+      noteDrainEnded(['newdev'], true, [id])
+      await runAskedStarts('test')
+      expect(h.calls).toEqual([])
+      // Its record taken, and the session with it.
+      h.tasks.set(id, { ...h.tasks.get(id)!, session_id: SID, session_ids: [SID] })
+      noteDrainEnded(['newdev'], false)
+      await runAskedStarts('drain')
+      expect(h.calls).toEqual([])
+      expect(askedStarts()).toEqual([])
+    }
+  })
+
+  it('where it would start cannot be told now: it waits, for the task\'s own wait at most', async () => {
+    h.host = 'unknown'
+    const id = await keptByCompanion()
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    vi.setSystemTime(Date.now() + TASK_WAIT_MS + 1)
+    try { await runAskedStarts('later') } finally { vi.useRealTimers() }
+    expect(h.calls.map((c) => c.args.id)).toEqual([id])
+  })
+
+  it('a machine that never answers holds it for the task\'s own wait, not for ever', async () => {
+    h.host = 'newdev'
+    h.link.fails = new Error('no route')
+    await keptByCompanion()
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    vi.useFakeTimers({ now: Date.now() + TASK_WAIT_MS + 1_000, toFake: ['Date'] })
+    try { await runAskedStarts('later') } finally { vi.useRealTimers() }
+    expect(h.calls).toHaveLength(1)
+  })
+
+  it('a machine that keeps no journal holds nothing', async () => {
+    h.host = 'newdev'
+    h.link.cap = false
+    await keptByCompanion()
+    await runAskedStarts('test')
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1))
+  })
+
+  it('a start another host kept waits for its own journal alone', async () => {
+    h.host = 'newdev'
+    const id = madeTask('devbox')
+    await keepAskedStart(ask(id, 'devbox'))
+    await runAskedStarts('test')
+    expect(h.calls).toHaveLength(1)
+    expect(h.link.asked).toEqual([])
   })
 })

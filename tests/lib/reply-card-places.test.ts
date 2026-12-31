@@ -60,6 +60,14 @@ describe('replyCardPlaces', () => {
     expect(read(written, 'The beds are\u2026').words).toEqual([[A, 'The beds are\u2026']]);
   });
 
+  // The phone draws a saved row by these cuts: a line the server files without its wrong part is a card here too, so its words are not plain in the chat beside the card.
+  it('a line with a wrong part is its card without that part, and a line nothing can be read of is none', () => {
+    const stray = `<walnut-card thread="${A}" state="done" latest="Seeds are in" colour="green"/>`;
+    expect(read(reply('The beds are dug.', stray)).words).toEqual([[A, 'The beds are dug.']]);
+    expect(read(reply('The beds are dug.', `<walnut-card thread="${A}" state="finished" latest="Seeds are in"/>`)).words).toEqual([[A, 'The beds are dug.']]);
+    expect(read(reply('The beds are dug.', `<walnut-card thread="${A}" state="done latest="Seeds are in"/>`)).cards).toBeUndefined();
+  });
+
   it('says nothing for a reply with no card line, and for a text that is not this reply', () => {
     expect(replyCardPlaces('The beds are dug.', 'The beds are dug.')).toBeUndefined();
     expect(replyCardPlaces(undefined, 'The beds are dug.')).toBeUndefined();

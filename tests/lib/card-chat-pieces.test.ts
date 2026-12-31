@@ -173,6 +173,13 @@ describe('chatCardPieces draws what was written, whatever the whole reply\'s rea
     expect(chatCardPieces(plain)).toEqual([{ kind: 'words', text: 'Weed the onions.' }, peas]);
   });
 
+  // 2026-12-30: the server reads such a line without the part; the chat draws it as the live card and the phone's port do, refused whole.
+  it('a line with an attribute the reader does not know is read without it by the server, refused whole by the chat', () => {
+    const odd = `<${CARD_TAG_NAME} thread="${A}" state="answered" colour="green"/>`;
+    expect(readCardTags(['Weed the onions.', odd].join('\n'), CARD_SHOW_READ).cards.map((c) => [c.thread, c.state])).toEqual([[A, 'answered']]);
+    expect(chatCardPieces(['Weed the onions.', odd].join('\n'))).toBeNull();
+  });
+
   it('an opened part that ends with its own thread\'s merge line is a card, before and after its line', () => {
     const merge = `<${CARD_TAG_NAME} thread="${A}" merge="${B}"/>`;
     const before = [cardOpenLine(A), 'Prune the roses in March.'].join('\n');

@@ -3479,7 +3479,8 @@ directory on that host.
   leaves where they are (`code` `finished`, or `private_needs_ok`: a private task that never
   ran on that host, moved only when a person's request lists it in `private_ok: [taskId]`;
   an agent's request with `private_ok` is `403 private_ok_person_only`, and an agent moves such
-  a task by its own id only with `user_request`, else `403 private_needs_ok`). `Task.team_move`
+  a task by its own id only with `user_request` quoting one whole message the user wrote in its chat or
+  a thread about it since it was made private, checked in Walnut's record, else `403 private_needs_ok`). `Task.team_move`
   (`{ id, host, at, total, there, members: [{ taskId, title, state, words?, code? }] }`,
   state `next`, `waiting`, `moving`, `there`, `failed` or `skipped`; the counts include the lead
   and leave out finished members) shows each one's step, a member moved again alone too;

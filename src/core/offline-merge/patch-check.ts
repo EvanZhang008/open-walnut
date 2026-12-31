@@ -17,7 +17,17 @@ import type { FieldWrite } from './task-fields.js';
 import { companionFieldRefusal } from './companion-task-fields.js';
 
 /** A queued write the server answered with a refusal (validation, a guard), not a Walnut failure. */
-export class RefusedWrite extends Error {}
+export class RefusedWrite extends Error {
+  /**
+   * Set: a session's record that is not taken over, but whose process stays (nothing proves it had no
+   * right to its task): the letter names it, and nothing asks it to end (offline-handover.ts).
+   */
+  readonly leavesRunning?: true;
+  constructor(message?: string, opts: { leavesRunning?: boolean } = {}) {
+    super(message);
+    if (opts.leavesRunning) this.leavesRunning = true;
+  }
+}
 
 /**
  * A best-effort record whose input is not here yet (a session the leader does not know yet: its

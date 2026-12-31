@@ -196,6 +196,12 @@ type RequestView = ReturnType<typeof requestsOf>[number];
 type HisMessage = Status5Thread['messages'][number];
 /** A message of his a request waits on, and which of its replies answer it. */
 interface His { m: HisMessage; answers: (r: ThreadReply) => boolean; /** It acts on the request and is numbered in none (reactsTo). */ unnumbered?: true; /** A choice he pressed, with no words of his own beside it, or an answer the agent marked (ThreadMessage.quoted), which it has read and taken: it asks for an act, and for no answer in words. */ pick?: true }
+/** His words are one line, in a thread's own box: a letter's own answer is told by the letter. */
+const alone = (m: HisMessage): boolean => m.via !== 'letter' && !((m as { text?: string }).text ?? '').trim().includes('\n');
+/** A choice he pressed with no words beside it, or an answer the agent marked: it asks for an act, and for no answer in words. Pure. */
+const pressOnly = (m: HisMessage): boolean => !!(m as { quoted?: unknown }).quoted || (!!(m as { picked?: true }).picked && alone(m));
+/** Words of the node's after a choice he pressed show it was taken up, though they answer no question of his (unnamed-answer.ts): the choice asked for none. Never the note of a merge, which nobody said to him. */
+const tookUp = (r: ThreadReply, m: HisMessage): boolean => !!r.noAnswer && !r.mergeOf && (r as { by?: string }).by !== 'human' && r.at > m.at;
 /**
  * His messages each request waits on: those numbered in it, and what he picked or wrote on a decision of it in the
  * decision's own field, which acts on the request and has no number (`reactsTo`): without it, a question typed there
@@ -207,18 +213,20 @@ function hisOf(t: Status5Thread, requests: readonly RequestView[]): ReadonlyMap<
     const key = requestKey(m.reactsTo.req, m.reactsTo.reqNode);
     acts.set(key, [...(acts.get(key) ?? []), m]);
   }
-  // A letter's own answer is told by the letter.
-  const alone = (m: HisMessage) => m.via !== 'letter' && !((m as { text?: string }).text ?? '').trim().includes('\n'), picked = (m: HisMessage) => !!(m as { picked?: true }).picked, marked = (m: HisMessage) => !!(m as { quoted?: unknown }).quoted;
   return new Map(requests.map((v) => {
     const { answers } = placesOf(byId, v, v.messageIds);
-    const numbered = v.messageIds.map((id, i): His => { const m = byId.get(id)!; return { m, answers: (r) => answers(r, i), ...(marked(m) || (picked(m) && alone(m)) ? { pick: true } : {}) }; });
+    const numbered = v.messageIds.map((id, i): His => { const m = byId.get(id)!, pick = pressOnly(m); return { m, answers: (r) => answers(r, i) || (pick && tookUp(r, m)), ...(pick ? { pick: true } : {}) }; });
     const acted = (v.no === undefined ? [] : acts.get(requestKey(v.no, v.node)) ?? []).flatMap((m): His[] => {
       const asked = v.replies.filter((r) => r.kind === 'ask' && r.at <= m.at);
-      return asked.length ? [{ m, unnumbered: true, answers: (r) => !r.noAnswer && r.at > m.at, ...(marked(m) || (alone(m) && (picked(m) || asked.some((r) => pickedIn(r, m as never)))) ? { pick: true } : {}) }] : [];
+      const pick = pressOnly(m) || (alone(m) && asked.some((r) => pickedIn(r, m as never)));
+      return asked.length ? [{ m, unnumbered: true, answers: (r) => (!r.noAnswer && r.at > m.at) || (pick && tookUp(r, m)), ...(pick ? { pick: true } : {}) }] : [];
     });
     return [v, [...numbered, ...acted]];
   }));
 }
+
+/** The choices he pressed on `t` and his answers the agent marked, by id, taken up or not: what was said to one is no answer in words to a question of his. Pure. */
+export const pressesOn = (t: Status5Thread): ReadonlySet<string> => new Set([...hisOf(t, requestsOf(t)).values()].flat().flatMap((x) => (x.pick ? [x.m.id] : [])));
 
 /**
  * The replies of its request that stand in the box of a message of his that has no number, once its answer slot is filed as one of
@@ -236,13 +244,13 @@ function inSlotOf(t: Status5Thread, { m, unnumbered, answers }: His, replies: re
 
 /** What the node's messages answer of his besides the request each is stored under (`also`: his messages by the reply), those he is through with (`heard`), and those with a task that has not answered yet (`others`). */
 interface Covered { also: ReadonlyMap<ThreadReply, readonly string[]>; heard: ReadonlySet<string>; others: ReadonlySet<string> }
-/** Every reply under a message of his that may answer one of his, with when that message was sent. A request read from a thread before numbers has its replies on no message. Pure. */
-export function repliesUnderHis(t: Status5Thread, requests: readonly RequestView[]): Array<{ r: ThreadReply; asked: string; under: string }> {
+/** Every reply under a message of his that may answer one of his, with when that message was sent. A request read from a thread before numbers has its replies on no message. `none`: those that answer no question too. Pure. */
+export function repliesUnderHis(t: Status5Thread, requests: readonly RequestView[], none = false): Array<{ r: ThreadReply; asked: string; under: string }> {
   const under = [
     ...t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies).map((r) => ({ r, asked: m.at, under: m.id }))),
     ...requests.filter((v) => v.derived && v.messageIds.length).flatMap((v) => { const last = v.messageIds[v.messageIds.length - 1]!, asked = t.messages.find((m) => m.id === last)?.at ?? v.at; return v.replies.map((r) => ({ r, asked, under: last })); }),
   ];
-  return under.filter(({ r }) => !r.noAnswer);
+  return none ? under : under.filter(({ r }) => !r.noAnswer);
 }
 
 /**
@@ -274,7 +282,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], hisIn: Re
     naming.set(key, [...(naming.get(key) ?? []), r]);
   }
   const back = t.state === 'answered' || t.state === 'pending' || t.state === 'needs';
-  const fullAnswers = (back ? repliesUnderHis(t, requests) : []).filter(({ r }) => r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted))).sort((a, b) => a.r.at.localeCompare(b.r.at));
+  const fullAnswers = (back ? repliesUnderHis(t, requests, true) : []).filter(({ r }) => r.kind === 'answer' || (carriesWords(r) && (t.state !== 'needs' || !!r.acted))).sort((a, b) => a.r.at.localeCompare(b.r.at));
   const stands = answerStands(t);
   const under = (r: ThreadReply, id: string) => also.set(r, [...(also.get(r) ?? []), id]);
   let unrecorded: boolean | undefined;
@@ -298,7 +306,7 @@ function coveredIn(t: Status5Thread, requests: readonly RequestView[], hisIn: Re
       if (said.some((r) => hisOwnAct(r.acted?.how) && r.acted!.at >= last)) { heard.add(id); continue; }
       const since = [last || reachedAt(m as { at: string; arrivedAt?: string }), hand?.settledAt ?? '', takenOffAt(m)].sort().pop()!;
       // An act has no number for words to be filed under: those said after it may stand under a request he sent before. A choice asks for none, so any words after it show it was taken up.
-      const answer = fullAnswers.find((x) => (unnumbered || x.asked >= m.at) && x.r.at > since && (pick || stands(x.under, id)));
+      const answer = fullAnswers.find((x) => (unnumbered || x.asked >= m.at) && x.r.at > since && (pick ? !x.r.noAnswer || tookUp(x.r, m) : !x.r.noAnswer && stands(x.under, id)));
       if (answer) under(answer.r, id);
       else if (holdReplaced(t as never, m as never) || (!stands.own(id) && alone() && summaryAnswers(t as never, m as never))) heard.add(id);
     }

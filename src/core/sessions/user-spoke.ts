@@ -345,6 +345,18 @@ export function quotesHisMessage(w: SpokenWord, userWords: string): boolean {
   return quoteParts(userWords).some((p) => p === msg || (p.length >= WHOLE_QUOTE && msg.includes(p) && p.length * 2 >= msg.length));
 }
 
+/** His message under this many characters ("ok", "yes") may answer anything in that chat, so it lets nothing out for good. */
+export const MIN_WHOLE_MESSAGE = 10;
+
+/**
+ * Whether `userWords`, or a part of them in quotation marks, is his message `w` in full, and that
+ * message (never the words around it) is long enough to say what it asks. Pure.
+ */
+function quotesWholeMessage(w: SpokenWord, userWords: string): boolean {
+  const msg = plain(w.text).replace(/ /g, '');
+  return msg.length >= MIN_WHOLE_MESSAGE && quoteParts(userWords).includes(msg);
+}
+
 /** The words a caller passes, and each part of them in quotation marks, compared without case, marks or spaces. */
 function quoteParts(userWords: string): string[] {
   return [userWords, ...[...userWords.matchAll(/["\u201c\u300c\u300e]([^"\u201d\u300d\u300f]+)["\u201d\u300d\u300f]/g)].map((m) => m[1])]
@@ -363,6 +375,8 @@ export function quotesHisSentence(w: SpokenWord, userWords: string): boolean {
     .map((x) => plain(x).replace(/ /g, '')).filter((x) => x.length >= WHOLE_QUOTE);
   return quoteParts(userWords).some((p) => said.includes(p));
 }
+
+const QUOTES = { most: quotesHisMessage, sentence: quotesHisSentence, whole: quotesWholeMessage };
 
 /** Where his words may answer an ask about `target`, each read once. Never throws. */
 async function hisWordsAbout(
@@ -391,12 +405,14 @@ async function hisWordsAbout(
  * caller's own chat when it is no Org node, or in a thread linked to the task on any Org node. A
  * message an agent filed into a thread (via "import") is never his. A typo counts as his: the quote
  * is matched to his record, not to a dictionary. Otherwise the refusal says what to do next.
- * `wholeSentence`: one whole sentence of his message counts too (quotesHisSentence; an ask's cited words only).
+ * `match`: `most` (more than half of his message, the default); `sentence`: one whole sentence of it
+ * counts too (quotesHisSentence; an ask's cited words only); `whole`: only the message in full, for
+ * what cannot be undone, where the part left out may be his "no".
  */
 export async function verifyUsersWords(
   target: Spoken & Pick<Task, 'title'>, callerTaskId: string, userWords: string | undefined,
   everything: ReadonlyArray<Spoken & Pick<Task, 'title'>>, what: string, askSince: string | null, nowMs = Date.now(),
-  wholeSentence = false,
+  match: 'most' | 'sentence' | 'whole' = 'most',
 ): Promise<UsersWordsCheck> {
   const given = (userWords ?? '').trim();
   const where = `${what} of "${target.title}" (${target.id})`;
@@ -409,7 +425,7 @@ export async function verifyUsersWords(
   }
   const sources = await hisWordsAbout(target, callerTaskId, everything);
   const sinceMs = askSince ? Date.parse(askSince) : nowMs - UNPLACED_QUOTE_MS;
-  const found = sources.flatMap((s) => s.words.filter((w) => quotesHisMessage(w, given) || (wholeSentence && quotesHisSentence(w, given))).map((w) => ({ w, label: s.label })))
+  const found = sources.flatMap((s) => s.words.filter((w) => QUOTES[match](w, given)).map((w) => ({ w, label: s.label })))
     .sort((a, b) => Date.parse(b.w.at) - Date.parse(a.w.at));
   const after = found.filter((f) => Date.parse(f.w.at) > sinceMs);
   if (after.length) return { ok: true, word: after[0].w, where: after[0].label };

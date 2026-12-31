@@ -162,7 +162,7 @@ The user's status (`docs/reference/user-status.md`):
 
 - **One status the user reads, the same everywhere** (`src/core/user-status.ts`): derived from the phase plus facts, stored as `user_status`; only a real ask is Needs you. (`docs/reference/user-status.md`)
 - **A status change is pushed one level up, and a "needs you" says when it was checked** (`status-push.ts`, `needs-recheck.ts`). (`docs/reference/user-status.md`)
-- **One decision shows once**: tasks of one team asking the same fold to one ask, a reworded ask keeps its decision id, and an answered decision stays answered by that id or word for word. (`docs/reference/user-status.md`)
+- **One decision shows once**: tasks of one team asking the same fold to one ask, a reworded ask keeps its decision id where the task names it, and an answered decision stays answered by that id or word for word. (`docs/reference/user-status.md`)
 
 Hints (`docs/reference/message-hints.md`):
 

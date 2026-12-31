@@ -77,6 +77,18 @@ export function bare(src: string): string {
   return codeOf(src).replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, (m) => m[0] + m.slice(1, -1).replace(/[^\n]/g, ' ') + m[0])
 }
 
+/** The body of the function declared at `at`: past its parameters, which may be taken apart in braces of their own, and a type it returns in some. */
+function functionBody(code: string, at: number): string {
+  const params = spanFrom(code, at)
+  const end = params.from + params.text.length
+  let open = code.indexOf('{', end)
+  for (; open >= 0; open = code.indexOf('{', open + 1)) {
+    const type = code.slice(end, open).replace(/=>/g, '')
+    if (type.split('<').length === type.split('>').length) break
+  }
+  return open < 0 ? '' : spanFrom(code, open, '{', '}').text
+}
+
 /** Every node loop of a file's code (`bare`): its body. */
 export function nodeLoops(code: string): string[] {
   if (!SEED.test(code)) return []
@@ -84,7 +96,7 @@ export function nodeLoops(code: string): string[] {
   // name the file assigns straight from it (`const nodes = threadTaskIds()`).
   const calls = ['threadTaskIds']
   for (const m of code.matchAll(/\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
-    const body = spanFrom(code, code.indexOf('{', m.index!), '{', '}').text
+    const body = functionBody(code, m.index!)
     if (SEED.test(body)) calls.push(m[1]!)
   }
   const call = new RegExp(`\\b(?:${calls.join('|')})\\(`)
@@ -121,7 +133,7 @@ export function readsModel(body: string, fileCode: string, file: string, models:
   if (MODEL.test(body)) return true
   const code = bare(fileCode)
   for (const m of code.matchAll(/\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
-    if (new RegExp(`\\b${m[1]}\\(`).test(body) && MODEL.test(spanFrom(code, code.indexOf('{', m.index!), '{', '}').text)) return true
+    if (new RegExp(`\\b${m[1]}\\(`).test(body) && MODEL.test(functionBody(code, m.index!))) return true
   }
   const resolve = (spec: string) => rel(path.resolve(path.dirname(path.join(ROOT, file)), spec.replace(/\.js$/, '.ts')))
   const src = codeOf(fileCode)
@@ -138,7 +150,10 @@ export function readsModel(body: string, fileCode: string, file: string, models:
 const found = (): Record<string, string[]> => {
   const out: Record<string, string[]> = {}
   for (const file of sources()) {
-    const loops = nodeLoops(bare(fs.readFileSync(file, 'utf8')))
+    const src = fs.readFileSync(file, 'utf8')
+    // thread-at-work.ts has a function of the same name: the tasks of one thread, never the nodes.
+    if (/import\s*\{[^}]*\bthreadTaskIds\b[^}]*\}\s*from\s*'[^']*thread-at-work\.js'/.test(src)) continue
+    const loops = nodeLoops(bare(src))
     if (loops.length) out[rel(file)] = loops
   }
   return out
@@ -152,12 +167,14 @@ describe('a writer that walks the nodes stops at a leader switch\'s stop', () =>
       'for (const b of dueNodes(all, now)) if (homeWritesStopped()) break',
       'async function toRead() { return (await threadTaskIds()).filter(Boolean) }',
       'for (const c of (await toRead()).sort()) { z(c) }',
+      'async function some({ only }: { only?: string[] } = {}): Promise<{ ids: string[] }> { return { ids: only ?? await threadTaskIds() } }',
+      'for (const e of (await some({})).ids) { u(e) }',
       'for (const d of other) { y(d) }',
       'while (all.length) { all.pop() }',
       'await Promise.all(all.map(async (n) => w(n)))',
       'await inBatches(await threadTaskIds(), async (id) => v(id))',
     ].join('\n'))
-    expect(nodeLoops(code)).toEqual(['{ x(a) }', ' if (homeWritesStopped()) break', '{ z(c) }', '{ all.pop() }', '(async (n) => w(n))', '(await threadTaskIds(), async (id) => v(id))'])
+    expect(nodeLoops(code)).toEqual(['{ x(a) }', ' if (homeWritesStopped()) break', '{ z(c) }', '{ u(e) }', '{ all.pop() }', '(async (n) => w(n))', '(await threadTaskIds(), async (id) => v(id))'])
   })
 
   it('a gate named only in a string or a comment is no gate; a model read through one wrapper is seen', () => {

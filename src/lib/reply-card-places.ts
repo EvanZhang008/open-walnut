@@ -6,7 +6,7 @@
  * for the primary, core/sessions/transcript-from-jsonl.ts for a host's stream file).
  *
  * What a card is comes from card-chat-pieces.ts (chatCardPieces, foldCardPieces), the web chat's own
- * split, so both chats draw the same cards. This file only finds those words in `text`: line by line,
+ * split, each line read as the server filed it (CARD_FILED_READ). This file only finds those words in `text`: line by line,
  * in order, since hiding takes whole lines out and never moves one.
  *
  * Offsets are UTF-16 code units (a JavaScript string's own index, NSString's in Swift) into the very
@@ -14,6 +14,7 @@
  * reply, nothing is said: a client then draws the reply plain, never a card with wrong words. Pure.
  */
 import { chatCardPieces, foldCardPieces, replyMerges } from './card-chat-pieces.js';
+import { CARD_FILED_READ } from './card-stream.js';
 
 /** A run of the row's `text`: UTF-16 offsets, `to` past the last unit. */
 export interface TextRun { from: number; to: number }
@@ -36,7 +37,8 @@ function standsAs(raw: string, shown: string, first: boolean, last: boolean): bo
  */
 export function replyCardPlaces(written: string | undefined, text: string): ReplyCardPlace[] | undefined {
   if (!written || !text) return undefined;
-  const pieces = chatCardPieces(written);
+  // Each line read as the server filed it: a line with a wrong part is its card's without that part, never words plain beside it.
+  const pieces = chatCardPieces(written, false, CARD_FILED_READ);
   if (!pieces) return undefined;
   // Folded with each piece's number as its words, so a folded card says which pieces it is made of.
   const folded = foldCardPieces(pieces.map((p, i) => ({ ...p, text: `${i}` })), replyMerges(written)).pieces;

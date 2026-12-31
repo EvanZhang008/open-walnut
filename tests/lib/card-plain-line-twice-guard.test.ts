@@ -65,14 +65,17 @@ describe('two plain state lines of one thread: the first is read, only the later
     expect(Object.keys(ON_PLAIN).sort()).toEqual([...CARD_ATTRIBUTES].sort())
   })
 
-  // Review dupline r1, m3: a `never` is checked, not stated: a plain state line carrying it reads as no plain state line
-  // (refused, or another kind of line: state="answered" with merge is the merge line).
-  it('each attribute a plain line never carries makes it no plain state line, on every plain state', () => {
+  // Review dupline r1, m3: a `never` is checked, not stated: a plain state line carrying it reads as another kind of line
+  // (a question is a decision, state="answered" with merge is the merge line), or as the plain line without it, told (2026-12-30).
+  it('each attribute a plain line never carries makes it no plain state line, or is left out of it and told, on every plain state', () => {
     for (const [attr, v] of Object.entries(ON_PLAIN)) {
       if (typeof v === 'string') continue
       for (const s of PLAIN_STATES) {
         const read = readCardTags(`${WORDS}\n\n${tag(`thread="${A}" state="${s}"${v.never}`)}`, REPLY_READ)
-        expect(read.cards.filter((c) => plainStateLine(c)), `${attr} on ${s}`).toEqual([])
+        const plain = read.cards.filter((c) => plainStateLine(c))
+        if (!plain.length) continue
+        expect(plain.map((c) => attr in c), `${attr} on ${s}`).toEqual([false])
+        expect((read.left ?? []).map((x) => x.error).join('\n'), `${attr} on ${s}`).toContain(attr)
       }
     }
   })

@@ -98,8 +98,8 @@ function keep(taskId: string, next: Kept): void {
 /**
  * Keep a task's record true to its status, `all` its asks now: a mark whose ask was dropped learns it is gone (so the same id asked
  * again is new), and a mark that no longer holds is dropped for good. Told by the block that draws the asks and by every status the
- * page hears (hooks/useTasks.ts): a task that asks nothing has no block, and an answer he took back before the task read it brought
- * his question back as answered until a reload (2026-12-31).
+ * page hears (hooks/useTasks.ts): a task that asks nothing has no block, and an answer taken back before the task read it would
+ * bring the question back as answered until a reload.
  */
 export function noteAsksNow(taskId: string, all: readonly ActionItem[]): void {
   const cur = kept.get(taskId);

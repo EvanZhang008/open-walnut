@@ -114,7 +114,7 @@ describe('a start that never closes is hidden and sent back, never text', () => 
     expect(read.unclosed).toEqual([unclosed(start)])
     expect(read.tagged).toBe(true)
     // A line refused for another reason is no start with no end.
-    const other = readCardTags(`${WORDS}\n<walnut-card thread="${BREAD}" state="finished"/>`)
+    const other = readCardTags(`${WORDS}\n<walnut-card thread="${BREAD}" state="needs" options="Rye; Wheat"/>`)
     expect(other.unclosed).toBeUndefined()
     expect(other.unread[0].unclosed).toBeUndefined()
     expect(read.text).toBe(`${WORDS}\nstock this week.`)

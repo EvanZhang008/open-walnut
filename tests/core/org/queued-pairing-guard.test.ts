@@ -92,6 +92,7 @@ const PAIRING: Record<string, Record<string, string>> = {
     'src/core/org/reply-part.ts > hisInTurn': 'whether the turn answered any message of the thread, with its caller\'s saw predicate',
     'src/core/org/reply-part.ts > owedBefore': 'how far the session read (the turn\'s newest message of his it saw), for the messages a full answer also goes under, with its caller\'s saw predicate',
     'src/core/org/reply-part.ts > partMessageIds': 'the messages a part is filed under, with the saw predicate its caller hands it',
+    'src/core/org/reply-part.ts > pressesInTurn': 'whether the turn read only choices he pressed, with the saw predicate its caller hands it (sawMessage)',
   },
   // Whether a part fills holding words on its thread (QA r28, 2026-12-13): the store's only, read at the turn's end, when which
   // threads the turn's lines name is known; the live card keeps the fill while it streams (review r1, M2 and M3).

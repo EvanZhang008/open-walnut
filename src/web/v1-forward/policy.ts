@@ -10,14 +10,15 @@
  * for itself, which headers cross, and how big a call may be. The companion
  * reads it to decide whether to forward (proxy.ts); the Mac reads it again
  * before it runs a forwarded call (target.ts), so a call the companion should
- * never have sent is refused there too. No imports but the reader of an approval id's owner
- * and the automation mark's reader (each with none): both sides load it.
+ * never have sent is refused there too. Imports only small readers of a header or an id: both sides load it.
  */
 import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
 import { AUTOMATED_CLIENT_HEADER, automatedClientOf } from '../../core/sessions/automated-client.js'
 import { SEND_CLIENT_HEADER, sendClientOf } from '../../core/sessions/sent-from.js'
 import type { IncomingHttpHeaders } from 'node:http'
 import { CALLER_HEADER, CALLER_TASK_HEADER } from '../../lib/caller-name.js'
+import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { CALLER_UNPROVEN_HEADER } from '../../lib/caller-unproven.js'
 import { callerNameOf } from '../middleware/caller-log-fields.js'
 
 /** The methods a forwarded call may use. */
@@ -504,9 +505,22 @@ export function contentEncodingOf(headers: IncomingHttpHeaders): Record<string, 
   return pick(headers, (n) => n === 'content-encoding')
 }
 
-/** Only the content and cache headers and the test-run marker: never a credential, a cookie, or a Walnut header a route decides by; a caller's name crosses as a label for the log. */
+/**
+ * What says a caller is not the person: the session it names, a session its host could not prove, a
+ * script's mark. A forwarded call with none of them reads as the person on the Mac
+ * (routes/person-caller.ts), so dropping them silently made a session's call through the companion his.
+ */
+const NOT_THE_PERSON = ['x-walnut-caller-sid', CALLER_UNPROVEN_HEADER, CALLER_KIND_HEADER]
+
+/**
+ * Only the content and cache headers and the test-run marker: never a credential, a cookie, or a Walnut
+ * header that grants anything; a caller's name crosses as a label for the log. A caller that says it is
+ * not the person crosses as an automation, never by its session id: nothing checked that id on the way,
+ * and many a route gives a named session its task's own rights (the host commands its task was granted).
+ */
 export function forwardRequestHeaders(input: unknown): Record<string, string> {
   const out = pick(input, (n) => REQUEST_HEADERS.has(n))
+  if (Object.keys(pick(input, (n) => NOT_THE_PERSON.includes(n))).length) out[CALLER_KIND_HEADER] = 'automation'
   // A browser under automation stays one on the Mac (core/sessions/automated-client.ts): its mark
   // crosses, and a headless browser's agent string, which does not, is named by it. It only lowers.
   const kind = input && typeof input === 'object' ? automatedClientOf(input as Record<string, string | string[] | undefined>) : undefined

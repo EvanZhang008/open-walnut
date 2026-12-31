@@ -33,25 +33,31 @@ const layersOn = () => threadsLayersFlag.set(true)
 afterEach(() => { threadsLayersFlag.forget() })
 
 describe('the card line reads under="th-..."', () => {
-  it('only when told the switch is on; off, refused in the words it had before', () => {
+  it('only when told the switch is on; off, left out in the words it had before, and the line read', () => {
     const line = 'Done.\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2"/>'
     const off = readCardTags(line)
-    expect(off.cards).toEqual([])
-    expect(off.errors).toEqual(['"under" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed)'])
-    expect(readCardTags('x\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" bogus="1"/>').errors[0]).not.toMatch(/under/)
-    expect(readCardTags('x\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" bogus="1"/>', { under: true }).errors[0]).toMatch(/apart, under, react, owed\)/)
+    expect([off.cards, off.errors]).toEqual([[{ thread: 'th-aaaaaaaaaaa1', state: 'answered' }], []])
+    expect(off.left?.map((x) => x.error)).toEqual(['th-aaaaaaaaaaa1: "under" is no attribute of a card line (thread, state, needs, until, title, summary, merge, seen, ask, options, kind, why, since, decision, covers, words, apart, react, owed)'])
+    const told = (opts = {}) => readCardTags('x\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" bogus="1"/>', opts).left?.[0]?.error
+    expect(told()).not.toMatch(/under/)
+    expect(told({ under: true })).toMatch(/apart, under, react, owed\)/)
   })
 
   it('beside a state, never with merge or apart, never itself or a non-id', () => {
     const ok = readCardTags('Done.\n<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2"/>', { under: true })
     expect(ok.errors).toEqual([])
     expect(ok.cards[0]).toEqual({ thread: 'th-aaaaaaaaaaa1', state: 'answered', under: 'th-aaaaaaaaaaa2' })
-    for (const bad of [
-      '<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa1"/>',
-      '<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="the hull one"/>',
-      '<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2" apart="the sail loft, not the hull"/>',
-      '<walnut-card thread="th-aaaaaaaaaaa1" merge="th-aaaaaaaaaaa2" under="th-aaaaaaaaaaa3"/>',
-    ]) expect(readCardTags(`x\n${bad}`, { under: true }).cards, bad).toEqual([])
+    // A wrong under is left out and told: the line stands as the rest says (2026-12-30).
+    for (const [bad, card] of [
+      ['<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa1"/>', { thread: 'th-aaaaaaaaaaa1', state: 'answered' }],
+      ['<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="the hull one"/>', { thread: 'th-aaaaaaaaaaa1', state: 'answered' }],
+      ['<walnut-card thread="th-aaaaaaaaaaa1" state="answered" under="th-aaaaaaaaaaa2" apart="the sail loft, not the hull"/>', { thread: 'th-aaaaaaaaaaa1', state: 'answered', apart: 'the sail loft, not the hull' }],
+      ['<walnut-card thread="th-aaaaaaaaaaa1" merge="th-aaaaaaaaaaa2" under="th-aaaaaaaaaaa3"/>', { thread: 'th-aaaaaaaaaaa1', merge: 'th-aaaaaaaaaaa2' }],
+    ] as const) {
+      const read = readCardTags(`x\n${bad}`, { under: true })
+      expect([read.cards, read.errors], bad).toEqual([[card], []])
+      expect(read.left?.[0]?.error, bad).toMatch(/under/)
+    }
   })
 })
 

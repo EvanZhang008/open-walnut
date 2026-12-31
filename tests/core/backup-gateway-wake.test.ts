@@ -101,9 +101,9 @@ describe('a message to a stopped session elsewhere', () => {
 it('which host may: by its capability alone, whichever it is, and never with the switch off', async () => {
   const linkHas = (host: string, cap: string) => host !== 'olderbox' && cap === 'leader-deliver-start-v1'
   on.experiment = true
-  expect(await startsStoppedSessions('harbourbox', linkHas)).toBe(true)
+  expect(await startsStoppedSessions('newdev', linkHas)).toBe(true)
   expect(await startsStoppedSessions('__cloudbox__', linkHas)).toBe(true)
   expect(await startsStoppedSessions('olderbox', linkHas)).toBe(false)
   on.experiment = false
-  expect(await startsStoppedSessions('harbourbox', linkHas)).toBe(false)
+  expect(await startsStoppedSessions('newdev', linkHas)).toBe(false)
 })

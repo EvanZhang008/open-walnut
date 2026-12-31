@@ -80,6 +80,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { keptFromProviders } from './private-tasks/visibility.js';
 import { isInboxProject } from './inbox-project.js';
 import { experimentCache } from './experimental-cache.js';
+import { clause } from '../utils/format.js';
 
 const flag = experimentCache('asks_once_across_org');
 /** The experiment, read from the config now. */
@@ -429,7 +430,7 @@ const kindlessLost = (ask: string): string => `Your status answer then asked the
  * CLI is alive (sessions/ask-answer.ts noteToLiveSession); else a line on its next message. Never throws.
  */
 async function tellAnswered(taskId: string, sessionId: string, ask: string, line: string, key: string, why: string): Promise<'sent' | 'riding' | 'none'> {
-  const body = `At the end of your last turn you asked the user: "${clip(ask, 200)}". It is not on him: ${why}. ${line}`;
+  const body = `At the end of your last turn you asked the user: "${clip(ask, 200)}". It is not on him: ${clause(why)}. ${line}`;
   try {
     return await tellInConversation({ taskId, sessionId, note: 'the user already answered what your turn asked', body, key: `ask-repeat:${key}`, wakes: true });
   } catch (err) {

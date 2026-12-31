@@ -26,11 +26,11 @@ const HEAD = '<walnut-card';
 // tests/lib/card-tag-readers-guard.test.ts pins it equal to CARD_SHOW_READ by pairs, less `underApart`
 // (threads_followup_joins): the phone's port reads the same cases (tests/fixtures/card-stream/cases.json),
 // so the live card takes under with apart only together with that port.
-export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, request: true, reply: true };
+export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, request: true, reply: true, wholeLine: true };
 /**
- * A line read as the server files it. Today the same as CARD_STREAM_READ; once the live card refuses a line with a wrong part
- * whole (`wholeLine`), this one still reads it without that part. Only a settled reply whose row's record names that thread is
- * cut so (web/src/components/sessions/chat-cards-recorded.ts).
+ * The same less `wholeLine`: a line with a wrong part read without that part, as the server files it. A settled reply whose row's
+ * record names that thread is cut so (web/src/components/sessions/chat-cards-recorded.ts), and so is the cut a saved row sends the
+ * phone (reply-card-places.ts): words the card holds are not plain in the chat too.
  */
 export const CARD_FILED_READ: Readonly<CardReadOptions> = { under: true, said: true, request: true, reply: true };
 

@@ -245,18 +245,3 @@ export interface FileStays {
   words: string; names?: string[]; count?: number; bytes?: number; why: string; again?: true;
 }
 export interface MoveFiles { goes: FileGoes[]; stays: FileStays[] }
-
-// kept-start.ts
-
-/** What a start named beside its place, as its task keeps it (`Task.start_choices`, kept-start.ts). */
-export interface StartChoices {
-  engine?: SessionEngine;
-  model?: string;
-  effort?: SessionEffort;
-  mode?: SessionMode;
-  create_cwd?: true;
-  /** A person picked the folder (org-own-folder.ts). */
-  cwd_chosen?: true;
-  workspace?: { provider: string; inputs?: unknown };
-  no_workspace?: true;
-}

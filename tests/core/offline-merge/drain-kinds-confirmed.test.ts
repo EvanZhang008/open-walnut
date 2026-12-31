@@ -154,7 +154,7 @@ describe('both sides name the same kinds', () => {
     const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
     const journal = read('src/core/companion-journal.ts')
     expect(journal).toContain('const writes = [...SWITCHED_KINDS_WRITTEN, CREATES_SAY_NOT_LOCAL]')
-    expect(journal).toContain('return { ok: true, ...out, writes, holds }')
+    expect(journal).toContain('return { ok: true, ...out, writes, holds')
     // The door hands the store's answer on whole.
     expect(read('src/web/routes/bridge-journal.ts')).toContain('res.json(out.ok ? out : {')
     const handover = read('src/core/offline-handover.ts')

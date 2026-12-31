@@ -74,7 +74,7 @@ async function boot(): Promise<number> {
 type Relay = Record<string, unknown> & { relayId: number; at: number; payload: { name: string; args: Record<string, unknown> } }
 
 /** A server's socket: open it and say hello with its run; every relay it is sent, with when. */
-async function connect(port: number, run: string): Promise<{ ws: WebSocket; requests: Relay[] }> {
+async function connect(port: number, run: string, resendIds = false): Promise<{ ws: WebSocket; requests: Relay[] }> {
   const ws = await new Promise<WebSocket>((resolve, reject) => {
     const w = new WebSocket(`ws://127.0.0.1:${port}`)
     w.on('open', () => resolve(w))
@@ -88,7 +88,7 @@ async function connect(port: number, run: string): Promise<{ ws: WebSocket; requ
       if (m.ev === 'gateway-request') requests.push({ ...m, at: Date.now() })
     } catch { /* not a frame */ }
   })
-  expect((await rpc(ws, { cmd: 'hello', run })).ok).toBe(true)
+  expect((await rpc(ws, { cmd: 'hello', run, ...(resendIds ? { resendIds: true } : {}) })).ok).toBe(true)
   return { ws, requests }
 }
 

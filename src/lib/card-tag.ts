@@ -91,7 +91,7 @@ import { memoByText } from './bounded-cache.js';
 import { outsideFence } from '../core/org/message-about.js';
 import { openingOf, cardPairs, carryActive, tagText, withHad, withoutEmptyOpenings } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
-import { fewWords, LINE_STATES, olderState } from './card-line-words.js';
+import { fewWords, LINE_STATES, olderState, settledKind, strayKind, type LeftPart, type LineFacts, type PartKind } from './card-line-words.js';
 import { choicesRead } from './card-question.js';
 import { CONTINUES_MAX, requestAlone, requestPlaces, requestTitled, saidPlaces } from './card-said-places.js';
 import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
@@ -195,16 +195,22 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   if (!line.endsWith('/>')) return { error: `a card line is one self-closing tag, written ${CARD_TAG_FORM}` };
   const body = line.slice(HEAD.length, -2);
   const got = new Map<Attribute, string>();
+  // What it got wrong beside a thread and a state that can be read: left out and told once, each of its kind (card-line-words.ts).
+  const left: LeftPart[] = [], wrong = (kind: PartKind, why: string): void => { left.push({ kind, why }); };
   let at = 0;
   for (;;) {
     ATTRIBUTE.lastIndex = at;
     const m = ATTRIBUTE.exec(body);
     if (!m) break;
     const name = (CARD_ALIASES[m[1]] ?? m[1]) as Attribute;
-    if (!known.includes(name)) return { error: `"${m[1]}" is no attribute of a card line (${known.join(', ')})` };
-    if (got.has(name)) return { error: `a card line names ${name} once` };
-    got.set(name, name === 'summary' ? keptLines(m[2]) : oneLine(m[2]));
     at = ATTRIBUTE.lastIndex;
+    const value = name === 'summary' ? keptLines(m[2]) : oneLine(m[2]);
+    if (!known.includes(name)) wrong(strayKind(m[1]), `"${m[1]}" is no attribute of a card line (${known.join(', ')})`);
+    else if (!got.has(name)) got.set(name, value);
+    // Two threads: which card it means cannot be known. Two states: never done by a guess.
+    else if (name === 'thread' && got.get(name) !== value) return { error: `a card line names one thread, not "${got.get(name)}" and "${value}"` };
+    else if (name === 'state' && got.get(name) !== value) { wrong('state', `a card line names state once, not "${got.get(name)}" and "${value}": read as wip`); got.set(name, 'wip'); }
+    else if (got.get(name) !== value) wrong('twice', `a card line names ${name} once: the first one is read`);
   }
   const rest = body.slice(at).trim();
   if (rest) return { error: `the card line could not be read from "${rest.replace(/\s+/gu, ' ').slice(0, 40)}": each attribute is name="value", and a quote inside a value is &quot;` };
@@ -214,13 +220,20 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   got.delete('react');
   got.delete('owed');
   // Its state in the words he sees, or in the older ones: every rule below reads the older (card-line-words.ts).
-  const older = olderState({ state: got.get('state') ?? '', needs: got.get('needs'), asks: ASKS.some((x) => got.has(x)), ends: got.has('words') }, !!opts.said);
+  const facts = (): LineFacts => ({ state: got.get('state') ?? '', needs: got.get('needs'), asks: ASKS.some((x) => got.has(x)), ends: got.has('words') });
+  let older = olderState(facts(), !!opts.said);
+  // A needs= of another word, or "nothing" on a question, says nothing: its state and its question do. "you" with neither asks him nothing that can be shown.
+  if ('error' in older && got.get('needs') !== 'you') { wrong('needsWord', older.error); got.delete('needs'); older = olderState(facts(), !!opts.said); }
+  // A line with a question or choices for him is a decision whatever else it says: dropped, he would never see them. With no question it holds (stateLine).
+  const asks = ASKS.filter((a) => got.has(a));
+  if (asks.length && ('error' in older || older.state !== 'needs')) { wrong('asDecision', `${asks.join(' and ')} go${asks.length > 1 ? '' : 'es'} with needs="you": read as a decision`); older = { state: 'needs' }; }
   if ('error' in older) return { error: `${got.get('thread') ?? 'a card line'}: ${older.error}` };
   const nothing = got.get('needs') === 'nothing' && (older.state === 'working' || older.state === 'waiting');
   got.delete('needs');
   const until = got.get('until');
-  if (until !== undefined && (older.state === 'needs' || !['snoozed', 'waiting'].includes(got.get('state') ?? ''))) return { error: `${got.get('thread') ?? 'a card line'}: until (when the wait ends) goes with state="snoozed" only` };
-  if (until !== undefined && !UNTIL.test(until)) return { error: `${got.get('thread') ?? 'a card line'}: until is a duration ("4h", "3d"), a date or an ISO time, not "${until}"` };
+  const badUntil = until === undefined ? undefined : older.state === 'needs' || !['snoozed', 'waiting'].includes(got.get('state') ?? '') ? 'until (when the wait ends) goes with state="snoozed" only'
+    : UNTIL.test(until) ? undefined : `until is a duration ("4h", "3d"), a date or an ISO time, not "${until}"`;
+  if (badUntil) { wrong('until', badUntil); got.delete('until'); }
   const aside = older.state === SAID_STATE && got.get('state')?.trim().toLowerCase() === 'snoozed';
   if (older.state) got.set('state', older.state);
   const thread = got.get('thread') ?? '';
@@ -234,43 +247,56 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   }
   const merge = got.get('merge');
   if (merge !== undefined) {
-    if (!THREAD_ID.test(merge) || merge === thread) return { error: `${thread}: merge names another open thread (th-...), not "${merge}"` };
-    return mergeLine(thread, merge, got, opts, NEEDS_ONLY, (id, ends) => stateLine(id, ends as ReadonlyMap<Attribute, string>, opts));
+    const bad = !THREAD_ID.test(merge) || merge === thread ? `merge names another open thread (th-...), not "${merge}"` : undefined;
+    // With no state beside it the line says nothing else.
+    if (bad && !got.get('state')) return { told: true, error: `${thread}: ${bad}` };
+    if (!bad) return withLeft(thread, mergeLine(thread, merge, got, opts, NEEDS_ONLY, (id, ends) => stateLine(id, ends as Map<Attribute, string>, opts)), left);
+    wrong('merge', `${bad}: nothing was merged`);
+    got.delete('merge');
   }
   const read = stateLine(thread, got, opts);
-  return 'card' in read ? { cards: [aside || nothing ? { ...read.card, ...(aside ? { aside } : {}), ...(nothing ? { nothing } : {}) } : read.card] } : read;
+  return withLeft(thread, 'card' in read ? { cards: [aside || nothing ? { ...read.card, ...(aside ? { aside } : {}), ...(nothing ? { nothing } : {}) } : read.card], left: read.left } : read, left);
 }
 
-/** A line with no merge, its attributes read (parseCardLine): its state and what goes with it. Pure. */
-function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: CardReadOptions): { card: CardTag } | { error: string } {
-  const said = got.get('state') ?? '';
+/** `r` with what its line got wrong (`left`, and its own), each naming the thread. Pure. */
+function withLeft(thread: string, r: LineRead, left: readonly LeftPart[]): LineRead {
+  if ('error' in r) return r;
+  const decision = r.cards.some((c) => c.state === 'needs');
+  const { left: own = [], ...rest } = r, all = [...left, ...own].map((x) => ({ kind: settledKind(x.kind, decision), why: `${thread}: ${x.why}` }));
+  return { ...rest, ...(all.length ? { left: all } : {}) };
+}
+
+/** A line with no merge, its attributes read (parseCardLine): its state, what goes with it, and what it got wrong (`left`), read without. Pure. */
+function stateLine(thread: string, got: Map<Attribute, string>, opts: CardReadOptions): { card: CardTag; left: LeftPart[] } | { error: string } {
+  const left: LeftPart[] = [], without = (kind: PartKind, why: string, ...names: Attribute[]): void => { left.push({ kind, why }); for (const n of names) got.delete(n); };
+  let said = got.get('state') ?? '';
   const states: readonly string[] = opts.said ? [...CARD_STATES, SAID_STATE] : CARD_STATES;
-  if (!states.includes(said)) return { error: `${thread}: state is ${LINE_STATES.join(', ')}, not "${said}"` };
+  // One whose state cannot be read goes on: never done by a guess.
+  if (!states.includes(said)) { left.push({ kind: 'state', why: `state is ${LINE_STATES.join(', ')}, not "${said}": read as wip` }); said = opts.said ? SAID_STATE : 'working'; }
   // state="update" is working to every rule below and to every reader; only `update` keeps the word.
   const update = said === SAID_STATE;
   const state = update ? 'working' : said;
-  const seen = got.get('seen');
-  if (seen !== undefined && seen !== 'yes') return { error: `${thread}: seen is "yes" or left out` };
-  const covers = got.get('covers');
-  if (covers !== undefined && covers !== 'yes') return { error: `${thread}: covers is "yes" or left out` };
+  for (const n of ['seen', 'covers'] as const) if (got.has(n) && got.get(n) !== 'yes') without('yesOnly', `${n} is "yes" or left out`, n);
   const needs = state === 'needs';
   // Beside words= a decision's id says which one his words answer.
   const names = !!got.get('words') && WAITING_ID.test(got.get('decision') ?? '');
   const stray = NEEDS_ONLY.filter((a) => got.has(a) && !(names && a === 'decision'));
-  if (!needs && stray.length) return { error: `${thread}: ${stray.join(', ')} go with needs="you" only` };
+  if (!needs && stray.length) without('needsOnly', `${stray.join(', ')} go with needs="you" only`, ...stray);
+  const seen = got.get('seen'), covers = got.get('covers');
   // Its words stand above the line, said once: with no ask= of its own its question is its one line of what is newest (card-question.ts).
   const asked = got.get('ask') || (needs ? got.get('latest') || got.get('title') : undefined);
   if (needs && !asked) return { error: `${thread}: a decision takes latest="what he decides, in one line"` };
+  if (got.has('decision') && !names && !DECISION_ID.test(got.get('decision')!) && !(CARD_DECISIONS as readonly string[]).includes(got.get('decision')!)) without('decisionId', `decision is "same", "new" or the task's decision id (ask-...), not "${got.get('decision')}"`, 'decision');
   const decision = got.get('decision');
   const decisionId = !names && decision !== undefined && DECISION_ID.test(decision) ? decision : undefined;
-  if (decision !== undefined && !names && !decisionId && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same", "new" or the task's decision id (ask-...), not "${decision}"` };
   const under = got.get('under');
-  if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) return { error: `${thread}: under names another open thread (th-...), not "${under}"` };
+  if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) without('under', `under names another open thread (th-...), not "${under}"`, 'under');
   // threads_followup_joins: under with apart is a separate piece of work under that thread (its why); else one or the other.
-  if (under !== undefined && got.has('apart') && !opts.underApart) return { error: `${thread}: under (a separate question of that thread) or apart (another matter), not both` };
+  if (got.has('under') && got.has('apart') && !opts.underApart) without('under', 'under (a separate question of that thread) or apart (another matter), not both: apart is read', 'under');
   const options = choicesRead(got.get('options') ?? '');
   // request="#57" is continues="#57" in the word agents are told now, and is read as that; a title beside it is for that Request.
   const forIt = opts.request && opts.said && !['continues', 'replaces'].some((name) => got.has(name as Attribute)) ? requestAlone(got.get('request')) : undefined;
+  // A place that is no Request's cannot be put right afterwards: the line holds the turn.
   const places = saidPlaces(thread, said, forIt ?? got.get('continues'), got.get('replaces'), forIt === undefined ? 'continues' : 'request');
   if ('error' in places) return places;
   const request = requestPlaces(got.get('same'), got.get('follows'), got.get('asks'));
@@ -290,7 +316,7 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   if (seen) card.seen = true;
   if (covers) card.covers = true;
   if (options.length) card.options = options;
-  return { card };
+  return { card, left };
 }
 
 /**
@@ -434,8 +460,10 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const unnamed: string[] = [];
   const read: TailLine[] = [];
   const unclosed: string[] = [];
-  const notRead = (raw: string, error: string, open = false) => {
+  const told: string[] = [];
+  const notRead = (raw: string, error: string, open = false, soft = false) => {
     errors.push(error);
+    if (soft) told.push(error);
     if (open) unclosed.push(error);
     const u = unreadOf(raw, error);
     if (u) unread.push(open ? { ...u, unclosed: true } : u);
@@ -446,10 +474,12 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     // It closes a thread's second pair: the first is its card (card-pairs.ts).
     if (pairs?.dropped.has(n)) continue;
     const raw = tagOf(s);
-    const r = parseCardLine(raw, opts);
-    if ('error' in r) { if (r.unnamed !== undefined) unnamed.push(r.unnamed); else notRead(raw, r.error); continue; }
+    const one = parseCardLine(raw, opts);
+    // The live card refuses a line with a wrong part whole, as the phone's port does (CardReadOptions wholeLine).
+    const r = opts.wholeLine && !('error' in one) && one.left?.length ? { error: one.left[0]!.why } : one;
+    if ('error' in r) { if (r.unnamed !== undefined) unnamed.push(r.unnamed); else notRead(raw, r.error, false, r.told); continue; }
     // A decision merge line is two lines, one unit; the same line again is one (card-merge-line.ts).
-    addTailLines(read, r, n, opts);
+    addTailLines(read, r, n);
   }
   const kept = onePerThread(read);
   // A merge line's claim on its target's open words holds only when the line is read as a card (card-pairs.ts noClaim).
@@ -466,16 +496,19 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   if (parts) setParts(read, parts, !pairs && opts.reply ? partRanges(lines, spans).map((r) => r.own) : undefined);
   const twice = namedTwice(read, opts.mergeCloses ? WORDS_ON_NO_CARD : '');
   errors.push(...twice.errors);
+  told.push(...twice.errors);
   unread.push(...twice.unread);
   // Asked again with the parts set: a plain slot reads its first line with words (card-merge-line.ts plainLineRead).
   const keptNow = onePerThread(read);
   let cards = read.filter(keptNow).map((e) => e.card);
   // What a line read said that is not written (card-merge-line.ts): told once after the turn.
+  let left = [...new Map(read.filter(keptNow).flatMap((e) => (e.left ?? []).map((x) => [x.why, { thread: e.card.thread, error: x.why, part: x.kind }] as const))).values()];
   let notes = [...new Map(read.filter(keptNow).flatMap((e) => e.notes.map((note) => [note, { thread: e.card.thread, error: note }] as const))).values()];
   if (tail.length > CARD_MAX) {
     errors.push(`a reply holds at most ${CARD_MAX} card lines, not ${tail.length}`);
     cards = [];
     notes = [];
+    left = [];
   }
   // A whole card line further up, for a thread the last lines do not name: it was meant, and is in the wrong place.
   // A start further up that never closes was meant too: never hidden unsaid.
@@ -494,7 +527,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const card = owner.map((n) => n >= 0);
   // Every opening as written: a reader of stored lines, their words left out, sees a full pair with nothing in it.
   const opens = [...new Set(written.map((s) => (s.closed ? openingOf(tagText(lines, s)) : null)).flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...withReacts, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...withReacts, ...(told.length ? { told } : {}), ...(left.length ? { left } : {}), ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */
