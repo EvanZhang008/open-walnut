@@ -12,6 +12,7 @@ export interface DriverPod {
   createdAt?: string
   message?: string
   lost?: boolean
+  savedAt?: string
   keptGb?: number
 }
 
@@ -33,6 +34,8 @@ export interface PodDriver {
    * that cannot say and one that did not answer are left out: none of them may be put to sleep unasked.
    */
   quietFor?(names: string[]): Promise<Map<string, number>>
+  /** Begin to delete it, keeping the snapshot it would go back to for a week. Only with the 'set-aside' capability. */
+  setAside?(name: string): Promise<void>
   /** Delete it and everything it kept, for good. */
   close(name: string): Promise<void>
   /** A small text kept in the cluster across the controller's restarts (the month's estimate). */

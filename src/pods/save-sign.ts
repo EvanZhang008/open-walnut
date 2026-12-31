@@ -74,6 +74,6 @@ export class SaveSigner {
     const creds = await this.credentials()
     const now = new Date(this.now())
     const key = `${this.config.prefix ?? 'pods/'}${name}`
-    return { url: signedUrl({ method: op === 'put' ? 'PUT' : 'GET', config: this.config, key, creds, now }), expiresAt: new Date(now.getTime() + EXPIRES_S * 1000).toISOString() }
+    return { url: signedUrl({ method: op === 'put' ? 'PUT' : 'GET', config: this.config, key, creds, now }), at: now.toISOString(), expiresAt: new Date(now.getTime() + EXPIRES_S * 1000).toISOString() }
   }
 }

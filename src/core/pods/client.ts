@@ -18,6 +18,7 @@ export interface PodsClient {
   sleep(name: string): Promise<PodView>
   wake(name: string): Promise<PodView>
   recover(name: string): Promise<PodView>
+  setAside(name: string): Promise<PodView>
   close(name: string): Promise<void>
   saveUrl(name: string, req: SaveUrlRequest): Promise<SaveUrl>
   fileUrl(sha256: string, req: FileUrlRequest): Promise<SaveUrl>
@@ -72,6 +73,7 @@ export function podsClient(b: PodBackendConfig): PodsClient {
     sleep: (name) => call('POST', at(name, 'sleep'), {}),
     wake: (name) => call('POST', at(name, 'wake'), {}),
     recover: (name) => call('POST', at(name, 'recover'), {}),
+    setAside: (name) => call('POST', at(name, 'set-aside'), { confirm: name }),
     saveUrl: (name, req) => call('POST', at(name, 'save-url'), req),
     fileUrl: (sha256, req) => call('POST', `/v1/files/${encodeURIComponent(sha256)}/url`, req),
     close: async (name) => { await call('POST', at(name, 'close'), { confirm: name }) },

@@ -8,9 +8,14 @@ import { Workers } from '../../../src/pods/substrate-workers.js'
 
 const MIN = 60_000
 
+interface Snap { uuid: string; generation: number; owner: string; locality?: string; durableSnapshot: { state: string } }
+const isStored = (x: Snap) => x.durableSnapshot.state === 'SNAPSHOT_STORAGE_STATE_COMPLETED'
+
 /** A Substrate that keeps actors in memory and records what it was asked. */
-function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; quiet?: (actor: string) => Promise<number>; scaling?: boolean; paused?: (t: number) => void; pulls?: (actor: string, stop?: AbortSignal) => Promise<void> | undefined; onItsWay?: (actor: string, verb: string) => Promise<void> | undefined; reading?: () => Promise<void> } = {}) {
-  const actors = new Map<string, { state: string; template?: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean }>()
+function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; quiet?: (actor: string) => Promise<number>; scaling?: boolean; paused?: (t: number) => void; pulls?: (actor: string, stop?: AbortSignal) => Promise<void> | undefined; onItsWay?: (actor: string, verb: string) => Promise<void> | undefined; reading?: () => Promise<void>; stores?: boolean } = {}) {
+  const actors = new Map<string, { state: string; template?: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean; snaps?: Snap[] }>()
+  const tags = new Map<string, string>()
+  let snapshots = 0
   /** What a resume says of a snapshot it cannot read, as often as `left`. */
   let unread: { why: string; left: number } | undefined
   const workers = new Map<string, string>([['w1', 'WORKER_STATE_ACTIVE']])
@@ -18,6 +23,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const invites: string[] = []
   const notes = new Map<string, string>()
   const held: Array<() => void> = []
+  const noteFails = { key: '', left: 0 }
   let hold = false
   let fail: string | undefined
   let onPause: ((ms: number) => Promise<void>) | undefined
@@ -25,12 +31,14 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const ate = async (args: string[], input?: string, stop?: AbortSignal): Promise<string> => {
     const [verb, kind, name] = args as [string, string, string]
     if (verb === 'get') await opts.reading?.()
-    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ ...(a.template ? { actorTemplate: { name: a.template } } : {}), metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ uuid: a.stored ? OWN : 'template-1', generation: a.stored ? 2 : 1, owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker }, workerPod: `pod-of-${a.worker}` } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
+    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ ...(a.template ? { actorTemplate: { name: a.template } } : {}), metadata: { name: n, uid: `uid-${n}`, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: a.snaps ?? [{ uuid: a.stored ? OWN : 'template-1', generation: a.stored ? 2 : 1, owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker }, workerPod: `pod-of-${a.worker}` } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
     if (kind === 'workers') return JSON.stringify({ workers: [...workers].map(([n, state]) => ({ metadata: { name: n }, nodeName: n.replace('w', 'node-'), status: { state } })) })
+    if (kind === 'tags') return JSON.stringify({ tags: [...tags].map(([n, createTime]) => ({ metadata: { name: n, createTime } })) })
     calls.push(`${verb} ${kind} ${name}${args.includes('--mode=sync') ? ' sync' : ''}`)
     if (hold) await new Promise<void>((r) => held.push(r))
     if (fail === verb) throw new Error(`${verb} was refused`)
     if (kind === 'egress-policy') { expect(JSON.parse(input ?? '')).toMatchObject({ rules: [{ any: 1 }] }); return '' }
+    if (kind === 'tag') { if (verb === 'create') tags.set(name, new Date(clock.t).toISOString()); else tags.delete(name); return '' }
     const a = actors.get(name)
     const template = args.includes('--template') ? args[args.indexOf('--template') + 1] : a?.template
     if (template === 'broken' && verb === 'create') throw new Error('no such template')
@@ -40,7 +48,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     if (verb === 'resume') {
       if (a?.state === 'ACTOR_STATE_CRASHED') throw new Error('crashed: revert it first')
       if (unread && unread.left-- > 0) {
-        actors.set(name, { state: 'ACTOR_STATE_CRASHED', stored: a?.stored, uploading: a?.uploading, crash: `resume failed: atelet Restore: ${unread.why}` })
+        actors.set(name, { state: 'ACTOR_STATE_CRASHED', stored: a?.stored, uploading: a?.uploading, snaps: a?.snaps, crash: `resume failed: atelet Restore: ${unread.why}` })
         throw new Error(`actor tasks/${name} crashed`)
       }
       // With scaling each worker holds one, as the real ones do.
@@ -48,8 +56,10 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
       if (opts.scaling && !free) throw new Error('no worker has room for the actor')
       const pull = opts.pulls?.(name, stop)
       if (pull) { actors.set(name, { state: 'ACTOR_STATE_RESUMING', template, worker: free }); await pull }
-      actors.set(name, { state: 'ACTOR_STATE_RUNNING', ...(template ? { template } : {}), worker: free })
+      actors.set(name, { state: 'ACTOR_STATE_RUNNING', ...(template ? { template } : {}), worker: free, ...(a?.snaps ? { snaps: a.snaps } : {}) })
     }
+    if (opts.stores && verb === 'suspend') { actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', snaps: [...(a?.snaps ?? []).filter(isStored), { uuid: `own-${++snapshots}`, generation: snapshots + 1, owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] }); return '' }
+    if (opts.stores && verb === 'revert') { actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', snaps: (a?.snaps ?? []).filter(isStored) }); return '' }
     if (verb === 'suspend' || verb === 'revert') actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', template, stored: true })
     if (verb === 'suspend') await opts.onItsWay?.(name, 'suspended')
     return ''
@@ -65,14 +75,15 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const start = () => new SubstrateDriver({
     ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5 }, kube, () => {}, () => clock.t) } : {}),
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
-    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(ms); clock.t += ms; opts.paused?.(clock.t) },
+    notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { if (noteFails.key === k && noteFails.left-- > 0) throw new Error('no answer'); notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(ms); clock.t += ms; opts.paused?.(clock.t) },
     ...(opts.quiet ? { askQuiet: opts.quiet } : {}),
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
   const driver = start()
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
-  return { driver, start, pool, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
+  const stored = () => { for (const a of actors.values()) for (const x of a.snaps ?? []) x.durableSnapshot = { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }
+  return { driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
 }
 const NAME = 'pod-abc-123'
 const OWN = '0a1b2c3d'
@@ -161,7 +172,7 @@ describe('the Substrate backend', () => {
   it('does not call a pod lost while its first snapshot is on its way', async () => {
     const f = fake()
     f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'out of memory', uploading: true })
-    expect(await f.one()).toMatchObject({ state: 'crashed' })
+    expect(await f.one()).toMatchObject({ state: 'waking' })
     f.clock.t += 6 * MIN
     expect(await f.one()).toMatchObject({ state: 'failed', lost: true })
   })
@@ -249,12 +260,12 @@ describe('the Substrate backend', () => {
     await once.driver.wake(NAME); await once.settle()
     expect(once.calls).toEqual([`resume actor ${NAME}`, `revert actor ${NAME}`, `resume actor ${NAME}`])
     expect((await once.one())?.state).toBe('awake')
-    // For longer: failed with its reason, so the leader asks again at its next pass, and that wake starts from the snapshot.
+    // For longer: crashed with its reason, and the leader asks again.
     const long = fake()
     long.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true }); long.unreadable(why, 2)
     await long.driver.wake(NAME); await long.settle()
     const pod = await long.one()
-    expect(pod?.state).toBe('failed'); expect(pod?.lost).toBeUndefined()
+    expect(pod?.state).toBe('crashed'); expect(pod?.lost).toBeUndefined()
     await long.driver.wake(NAME); await long.settle()
     expect((await long.one())?.state).toBe('awake')
   })
@@ -288,6 +299,114 @@ describe('the Substrate backend', () => {
     expect((await f.one())?.state).toBe('awake')
     f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'worker pod went away', stored: true })
     expect(await f.one()).toMatchObject({ state: 'crashed', message: 'worker pod went away' })
+  })
+
+  describe('until a snapshot is in object storage', () => {
+    const awake = async () => { const f = fake({ stores: true }); f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' }); return f }
+    /** One stored at `t`, then another begun two minutes later that is still on its machine. */
+    const older = async () => {
+      const f = await awake(); const t = f.clock.t
+      await f.driver.sleep(NAME); await f.settle(); f.stored()
+      await f.driver.wake(NAME); await f.settle(); f.clock.t += 2 * MIN
+      await f.driver.sleep(NAME); await f.settle()
+      return { f, t: new Date(t).toISOString() }
+    }
+    const GONE = 'node holding the actor\'s latest snapshot no longer exists'
+
+    it('its pod is falling asleep, not asleep, and a message wakes it at once', async () => {
+      const f = await awake()
+      await f.driver.sleep(NAME); await f.settle()
+      expect(await f.one()).toMatchObject({ state: 'sleeping', message: expect.stringContaining('being stored') })
+      f.stored()
+      expect(await f.one()).toMatchObject({ state: 'asleep' })
+      await f.driver.wake(NAME); await f.settle()
+      await f.driver.sleep(NAME); await f.settle()
+      const t = f.clock.t
+      await f.driver.wake(NAME); await f.settle()
+      expect((await f.one())?.state).toBe('awake')
+      expect(f.clock.t).toBe(t)
+    })
+    it('is not waited for for ever', async () => {
+      const f = await awake()
+      await f.driver.sleep(NAME); await f.settle(); f.clock.t += 6 * MIN
+      expect(await f.one()).toMatchObject({ state: 'asleep' })
+    })
+    it('a machine lost with it leaves the older one, with its time, and nobody goes back to that unasked', async () => {
+      const { f, t } = await older(); f.calls.length = 0
+      f.unreadable(GONE, 1)
+      await f.driver.wake(NAME); await f.settle()
+      expect(await f.one()).toMatchObject({ state: 'crashed', savedAt: t })
+      expect(f.calls).toEqual([`resume actor ${NAME}`])
+      // The time outlives the controller.
+      expect((await f.start().list())[0]).toMatchObject({ savedAt: t })
+      await f.driver.recover(NAME); await f.settle()
+      expect((await f.one())?.state).toBe('awake')
+    })
+    it('writes down when a save of an awake pod was begun, after the pod is back at work', async () => {
+      const f = await awake(); await f.driver.tick(); f.clock.t += 20 * MIN
+      const t = new Date(f.clock.t).toISOString()
+      await f.driver.tick(); await f.settle(); f.stored()
+      expect((await f.one())?.state).toBe('awake')
+      const a = f.actors.get(NAME)!
+      f.actors.set(NAME, { ...a, state: 'ACTOR_STATE_CRASHED', worker: undefined, crash: 'worker pod went away' })
+      expect(await f.one()).toMatchObject({ state: 'crashed', savedAt: t })
+    })
+    it('says no time for a snapshot begun before anybody wrote it down', async () => {
+      const f = fake()
+      f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'worker pod went away', stored: true })
+      expect((await f.one())?.savedAt).toBeUndefined()
+    })
+    it('sets the older one aside for a week, then lets it go', async () => {
+      const { f } = await older()
+      f.unreadable(GONE, 1)
+      await f.driver.wake(NAME); await f.settle(); f.calls.length = 0
+      await f.driver.setAside(NAME); await f.settle()
+      const [tag] = f.tags.keys()
+      expect(tag).toMatch(new RegExp(`^old-.*-${NAME}$`)); expect(tag!.length).toBeLessThanOrEqual(63)
+      expect(f.calls).toEqual([`revert actor ${NAME}`, `create tag ${tag}`, `delete actor ${NAME}`])
+      expect(await f.driver.list()).toEqual([])
+      f.tags.set('template-tag', '2020-01-01T00:00:00Z')
+      await f.driver.tick(); f.clock.t += 6 * 24 * 60 * MIN; await f.driver.tick()
+      expect(f.tags.has(tag!)).toBe(true)
+      f.clock.t += 2 * 24 * 60 * MIN; await f.driver.tick()
+      expect([...f.tags.keys()]).toEqual(['template-tag'])
+    })
+    it('goes on with it after the controller was ended in the middle, and never touches a later pod of that name', async () => {
+      const { f } = await older()
+      f.unreadable(GONE, 1)
+      await f.driver.wake(NAME); await f.settle()
+      f.holdCalls(); await f.driver.setAside(NAME).catch(() => {}); await f.settle()
+      const next = f.start()
+      f.actors.get(NAME)!.state = 'ACTOR_STATE_SUSPENDED'
+      expect((await next.list())[0]).toMatchObject({ state: 'closing' })
+      f.release(); await f.settle(); await next.tick(); await f.settle()
+      expect(await next.list()).toEqual([]); expect(f.tags.size).toBeGreaterThan(0)
+      f.notes.set('aside', JSON.stringify({ [NAME]: 'uid-of-one-before' })); f.calls.length = 0
+      f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+      const last = f.start(); await last.tick(); await f.settle()
+      expect((await last.list())[0]).toMatchObject({ state: 'asleep' }); expect(f.calls).toEqual([])
+    })
+    it('is never taken for unfinished later: a pod at work is left alone, and a note that could not be written is not forgotten', async () => {
+      const { f } = await older()
+      f.unreadable(GONE, 1)
+      await f.driver.wake(NAME); await f.settle()
+      f.failOn('create'); f.failNotes('aside', 1); await f.driver.setAside(NAME).catch(() => {}); await f.settle()
+      f.failOn()
+      f.notes.set('aside', JSON.stringify({ [NAME]: `uid-${NAME}` }))
+      f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1', stored: true }); f.calls.length = 0
+      const next = f.start(); await next.tick(); await f.settle()
+      expect(f.calls.filter((c) => !c.startsWith('suspend') && !c.startsWith('resume'))).toEqual([])
+      expect((await next.list())[0]).toMatchObject({ state: 'awake' })
+      expect(f.notes.get('aside')).toBe('{}')
+    })
+    it('keeps the pod when its older snapshot could not be set aside', async () => {
+      const { f } = await older()
+      f.unreadable(GONE, 1)
+      await f.driver.wake(NAME); await f.settle()
+      f.failOn('create'); await f.driver.setAside(NAME); await f.settle()
+      expect(await f.one()).toMatchObject({ state: 'failed', message: 'create was refused' })
+      expect(f.calls).not.toContain(`delete actor ${NAME}`)
+    })
   })
 
   it('does not call a pod lost for an older snapshot it can still go back to', async () => {

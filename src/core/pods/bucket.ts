@@ -11,7 +11,7 @@ import { semaphore } from '../../utils/semaphore.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
 import { podsClient } from './client.js'
 import { polledStatus } from './status.js'
-import { RESTORE_TALK, RESTORE_WORK, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from './bucket-scripts.js'
+import { RESTORE_BESIDE, RESTORE_TALK, RESTORE_WORK, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from './bucket-scripts.js'
 import { linesOf } from './scripts.js'
 import { isTestPod } from './test-pod-name.js'
 
@@ -64,10 +64,12 @@ export function saveCopy(b: PodBackendConfig, pod: string, last: TaskPod['bucket
 }
 
 async function saveOnce(b: PodBackendConfig, pod: string, last: TaskPod['bucket'] | undefined): Promise<Copy> {
+  // Before it is packed: what the pod did after this may be missing from it.
+  const began = (await polledStatus(b)).at
   const out = linesOf(await run(pod, SAVE_BUILD, [String(PART_MAX_BYTES)], BUILD_MS))
   try {
     // A part that could not be packed or sent keeps the copy it had.
-    const next: Copy = { at: new Date().toISOString(), ...(last?.talk ? { talk: last.talk } : {}), ...(last?.work ? { work: last.work } : {}) }
+    const next: Copy = { at: new Date().toISOString(), ...(last?.talk ? { talk: last.talk } : {}), ...(last?.work ? { work: last.work } : {}), ...(last?.changed_at ? { changed_at: last.changed_at } : {}), ...(last?.packed_at ? { packed_at: last.packed_at } : {}) }
     const failed: string[] = []
     for (const part of SAVE_PARTS) {
       const what = part === 'talk' ? 'its conversations' : 'its work'
@@ -75,9 +77,11 @@ async function saveOnce(b: PodBackendConfig, pod: string, last: TaskPod['bucket'
       const sha = out[part]?.split(' ')[0]
       if (!sha || last?.[part] === sha) continue
       try {
-        const { url } = await podsClient(b).saveUrl(pod, { op: 'put', part })
+        const { url, at } = await podsClient(b).saveUrl(pod, { op: 'put', part })
         await run(pod, SAVE_PUT, [`${out.dir}/${part}.tgz`, url], MOVE_MS)
         next[part] = sha
+        // An older controller says no time: the ones before are no longer true.
+        Object.assign(next, { changed_at: began, packed_at: at })
       } catch (err) { failed.push(`${what}: ${(err as Error).message.slice(0, 160)}`) }
     }
     return { ...next, ...(failed.length ? { failed: failed.join('; ') } : {}) }
@@ -93,6 +97,23 @@ export async function restoreCopy(b: PodBackendConfig, pod: string, cwd: string,
   if (!copy.work) return copy.failed ?? null
   const out = linesOf(await run(pod, RESTORE_WORK, [(await podsClient(b).saveUrl(pod, { op: 'get', part: 'work' })).url, cwd], 20 * 60_000))
   return [out.lost, copy.failed].filter(Boolean).join('; ') || null
+}
+
+/** The copy as it is, in `folder` of the pod's home, for its sessions to compare with what is there. */
+export async function putBeside(b: PodBackendConfig, pod: string, folder: string, copy: Copy): Promise<void> {
+  for (const part of SAVE_PARTS) if (copy[part]) await run(pod, RESTORE_BESIDE, [(await podsClient(b).saveUrl(pod, { op: 'get', part })).url, `${folder}/${part}`], MOVE_MS)
+}
+
+/**
+ * A pod that was lost can go back to its last snapshot, or be made again from the copy. The snapshot has more
+ * (programs, files outside the repositories), so the copy is taken only when it surely is whole and newer.
+ */
+export function newerOf(savedAt: string | undefined, copy: Copy | undefined): 'snapshot' | 'copy' | 'unknown' {
+  if (!copy?.talk && !copy?.work) return 'snapshot'
+  const snap = Date.parse(savedAt ?? '')
+  // Begun between the two times, each may have what the other has not.
+  if (snap >= Date.parse(copy.packed_at ?? copy.at)) return 'snapshot'
+  return snap < Date.parse(copy.changed_at ?? '') && copy.talk && copy.work && !copy.failed ? 'copy' : 'unknown'
 }
 
 // ── When ──

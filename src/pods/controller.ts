@@ -161,7 +161,7 @@ export class PodController {
       if (told) (await this.estimate()).idle = told
       const e = await this.count(pods)
       return {
-        protocol: PODS_PROTOCOL, backend: this.driver.backend, capabilities: [...this.driver.capabilities, ...(this.signer ? ['save' as const, 'files' as const] : [])],
+        protocol: PODS_PROTOCOL, at: new Date(this.now()).toISOString(), backend: this.driver.backend, capabilities: [...this.driver.capabilities, ...(this.signer ? ['save' as const, 'files' as const] : [])],
         limits: { maxAwake: this.o.maxAwake, monthUsd: this.o.monthUsd },
         awake: pods.filter((p) => AWAKE_STATES.has(p.state)).length,
         month: { month: e.month, usd: round(e.usd) },
@@ -259,6 +259,22 @@ export class PodController {
         this.log(`closed ${name} and deleted what it kept`)
       }
       return { closed: true as const }
+    })
+  }
+
+  setAside(name: string, confirm: unknown): Promise<PodView> {
+    return this.serial(async () => {
+      if (confirm !== name) throw new PodsError(400, 'bad_request', 'confirm must be the pod\'s own name')
+      if (!this.driver.setAside) throw new PodsError(400, 'unsupported', 'This backend sets nothing aside')
+      const { pods, pod } = await this.one(name)
+      if (!pod) throw new PodsError(404, 'not_found', `No pod ${name}`)
+      if (pod.state === 'closing') return this.view(pod, await this.estimate())
+      if (pod.state !== 'crashed') throw new PodsError(400, 'bad_request', `${name} is ${pod.state}: only a pod that was lost is set aside`)
+      await this.count(pods)
+      await this.driver.setAside(name)
+      await this.unseen(name, false)
+      this.log(`set ${name} aside`)
+      return this.after(name, 'closing', pod.taskId)
     })
   }
 

@@ -340,6 +340,23 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   one whose snapshot is no longer in object storage, which Substrate finds out only when it reads it for a
   wake; the leader then clears it away and makes the pod again from the copy outside the cluster. A
   snapshot that only could not be read is tried again;
+- a pod is `sleeping` until its snapshot is in object storage, and keeps its machine that long (seconds). A
+  message then wakes it at once from what is on the machine. After 5 minutes it counts as asleep;
+- the driver writes down when each snapshot was begun (`snapshots` in the config map), and says it of a pod
+  that was lost (`savedAt`). When its machine went before the newest one was stored, only an older one is
+  left. The leader then compares that time with when the copy outside the cluster last changed (`newerOf` in
+  `bucket.ts`), both by the controller's clock, and writes what it chose on the task (`pod.back`) before it
+  does anything, so a restart goes on with the same choice:
+  - the copy is whole and surely newer: the older snapshot is set aside (a tag `old-<time>-<pod>`, deleted
+    after a week: `KEEP_OLD_MS`; the driver finishes one that was cut short), and the pod is made again
+    from the copy;
+  - the snapshot is surely newer: the pod goes back to it;
+  - it cannot be told, or the pod could not be made again (its repository or its cluster opens none, the
+    snapshot could not be set aside): the pod goes back to its snapshot, and the copy is unpacked beside it in
+    `~/walnut-copy-<time>` before a newer copy can take its place. A message waits for that, 10 minutes at most.
+
+  Its sessions are told what is gone, with the message that waited or else in front of their next one. A
+  pod asleep and whole always wakes from its snapshot;
 - the number of workers follows the awake pods (`workers` in `config.json`): one each and `spare` more,
   none when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
   back (`nodes.yaml`). A pod that needs a machine first says so and waits up to 8 minutes for it.

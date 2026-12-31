@@ -41,7 +41,7 @@ export function podServer(controller: PodController, tokenSha256: string): http.
       if (req.method === 'GET' && url.pathname === '/v1/pods') { const s = await controller.status(url.searchParams.get('idle') ?? undefined); controller.heard(); return s }
       const file = /^\/v1\/files\/([^/]+)\/url$/.exec(url.pathname)
       if (req.method === 'POST' && file) { controller.heard(); return controller.fileUrl(file[1], await bodyOf(req) as unknown as FileUrlRequest) }
-      const m = /^\/v1\/pods\/([^/]+)\/(open|sleep|wake|recover|close|save-url)$/.exec(url.pathname)
+      const m = /^\/v1\/pods\/([^/]+)\/(open|sleep|wake|recover|close|set-aside|save-url)$/.exec(url.pathname)
       if (req.method !== 'POST' || !m) throw new PodsError(404, 'not_found', 'No such call')
       const body = await bodyOf(req)
       controller.heard()
@@ -52,6 +52,7 @@ export function podServer(controller: PodController, tokenSha256: string): http.
         case 'wake': return controller.wake(name)
         case 'recover': return controller.recover(name)
         case 'save-url': return controller.saveUrl(name, body as unknown as SaveUrlRequest)
+        case 'set-aside': return controller.setAside(name, (body as unknown as CloseRequest).confirm)
         default: return controller.close(name, (body as unknown as CloseRequest).confirm)
       }
     })().then(

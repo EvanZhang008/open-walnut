@@ -86,6 +86,23 @@ describe('PodController', () => {
     await expect(c.close('pod-a', 'pod-a')).resolves.toEqual({ closed: true })
   })
 
+  it('sets aside only a pod that was lost, only by its own name, and only where the backend can', async () => {
+    const c = make()
+    await open(c, 'a')
+    await expect(c.setAside('pod-a', 'pod-a')).rejects.toMatchObject({ code: 'unsupported' })
+    const aside: string[] = []
+    Object.assign(d, { setAside: async (n: string) => { aside.push(n); d.pods.get(n)!.state = 'closing' } })
+    for (const state of ['awake', 'asleep', 'waking', 'failed'] as const) {
+      d.pods.get('pod-a')!.state = state
+      await expect(c.setAside('pod-a', 'pod-a')).rejects.toMatchObject({ code: 'bad_request' })
+    }
+    d.pods.get('pod-a')!.state = 'crashed'
+    await expect(c.setAside('pod-a', 'pod-b')).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(c.setAside('pod-a', 'pod-a')).resolves.toMatchObject({ state: 'closing' })
+    await expect(c.setAside('pod-a', 'pod-a')).resolves.toMatchObject({ state: 'closing' })
+    expect(aside).toEqual(['pod-a'])
+  })
+
   it('every call is idempotent, a close needs the name again, and another task\'s name is refused', async () => {
     const c = make()
     await open(c, 'a')

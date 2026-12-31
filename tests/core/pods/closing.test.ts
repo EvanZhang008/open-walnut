@@ -20,7 +20,7 @@ vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...await orig<obj
 vi.mock('../../../src/lib/leader-clocks.js', async (orig) => ({ ...await orig<object>(), homeWritesStopped: () => at.stopped }))
 vi.mock('../../../src/constants.js', async (orig) => ({ ...await orig<object>(), IS_EPHEMERAL: false }))
 
-const { closePodIfSafe, closeTestRunPod, closeVerdict, dropTriedPod, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
+const { closePodIfSafe, closeTestRunPod, closeVerdict, dropTriedPod, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setAsideOlderPod, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
 const { REMOTE_SCRIPT } = await import('../../../src/core/pods/closing-scripts.js')
 const { namedPathsIn, readManifest, savedRoot } = await import('../../../src/core/pods/saved.js')
 const { savedLink } = await import('../../../src/core/pods/saved-link.js')
@@ -429,6 +429,31 @@ describe('a test run\'s pod', () => {
     await expect(closeTestRunPod('demo-1')).rejects.toThrow(/no test run/)
     expect(closed).toEqual([])
   })
+})
+
+describe('a pod lost with an older snapshot than its copy', () => {
+  const B = { id: 'one', host: 'ctl' }
+  const over = (answers: Array<object | undefined>) => {
+    const asked: string[] = []
+    setClosingDepsForTest({ ...world, now: () => clock += 60_000, client: () => ({
+      setAside: async (n: string) => { asked.push(`aside ${n}`); return answers.shift() },
+      status: async () => { const p = answers.length > 1 ? answers.shift() : answers[0]; return { pods: p ? [{ name: POD, ...p }] : [] } },
+      close: async () => { asked.push('close') },
+    }) as never })
+    return asked
+  }
+  let clock = 0
+  it('is gone once its cluster has it no more, and nothing deletes it here', async () => {
+    const asked = over([{ state: 'closing' }, { state: 'closing' }, undefined])
+    expect(await setAsideOlderPod(B, POD)).toBe(true)
+    expect(asked).toEqual([`aside ${POD}`])
+  })
+  it('says so when it could not be set aside, and when it takes too long', async () => {
+    over([{ state: 'closing' }, { state: 'failed', message: 'no tag' }])
+    await expect(setAsideOlderPod(B, POD)).rejects.toThrow('no tag')
+    over([{ state: 'closing' }, { state: 'closing' }])
+    expect(await setAsideOlderPod(B, POD)).toBe(false)
+  }, 20_000)
 })
 
 describe('a pod nothing ran in', () => {

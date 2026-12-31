@@ -31,6 +31,7 @@ import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
 import { forgetPolled } from './status.js'
 import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
 import { savePod, type SaveResult, type ScriptRunner } from './saved.js'
+import type { PodView } from '../../pods/protocol.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
 
 export const CHECK_EVERY_MS = 6 * 60 * 60_000
@@ -514,6 +515,24 @@ export async function dropLostPod(b: PodBackendConfig, name: string): Promise<vo
   if (view && !view.lost) throw new Error(`${name} is not lost`)
   if (view) await deps.client(b).close(name)
   forgetPolled(b.id)
+}
+
+/**
+ * One that was lost with an older snapshot than its copy (bucket.ts newerOf): it goes, and its cluster keeps
+ * that snapshot for a week. False: still under way after five minutes. It throws when it could not be done.
+ */
+export async function setAsideOlderPod(b: PodBackendConfig, name: string): Promise<boolean> {
+  if (!mayClose()) throw new Error('This server closes no pods')
+  const until = deps.now() + 5 * 60_000
+  let view: PodView | undefined = await deps.client(b).setAside(name)
+  while (view?.state === 'closing') {
+    if (deps.now() > until) return false
+    await new Promise((r) => setTimeout(r, 2_000))
+    view = (await deps.client(b).status()).pods.find((p) => p.name === name)
+  }
+  forgetPolled(b.id)
+  if (view) throw new Error(view.message ?? `${name} could not be set aside`)
+  return true
 }
 
 /** A test pod's delete (test-pods.ts dropTestPod, which knows it for one). */

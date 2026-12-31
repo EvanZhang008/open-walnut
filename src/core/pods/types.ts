@@ -48,7 +48,15 @@ export interface TaskPod {
   /** Opened again for a session whose pod was deleted: what was kept of it is put back first. */
   again?: true
   /** The copy outside the cluster (bucket.ts): when it was last made, and what each part's file was then. */
-  bucket?: { at: string; talk?: string; work?: string; failed?: string }
+  bucket?: { at: string; talk?: string; work?: string; failed?: string
+    /** When the save that last changed it began and when it was packed, by the controller's clock: what a snapshot's time is compared with. */
+    changed_at?: string; packed_at?: string }
+  /**
+   * Its machine was lost: what it goes back to. Written before anything is done, so every try after a restart
+   * does the same, and gone once its sessions were told. `snapshot`: when that was begun. `beside`: the copy may
+   * be newer, or could not be used, so it is unpacked beside the work, and no new copy is made until it is.
+   */
+  back?: { at: string; to: 'copy' | 'snapshot'; snapshot?: string; beside?: true; /** When it first could not be put there. */ since?: string }
   /** What was copied to this machine before it went. */
   saved?: { at: string; sessions: number; files: number; bytes: number }
 }

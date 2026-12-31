@@ -13,6 +13,7 @@
  *   POST /v1/pods/<name>/wake      {}           -> PodView
  *   POST /v1/pods/<name>/recover   {}           -> PodView   (only when capabilities has 'recover')
  *   POST /v1/pods/<name>/close     CloseRequest -> { closed: true }
+ *   POST /v1/pods/<name>/set-aside CloseRequest -> PodView (only when capabilities has 'set-aside'; `closing` until it is gone)
  *   POST /v1/pods/<name>/save-url  SaveUrlRequest -> SaveUrl (only when capabilities has 'save'; of a pod that is gone too)
  *   POST /v1/files/<sha256>/url    FileUrlRequest -> SaveUrl (only when capabilities has 'files')
  *
@@ -51,6 +52,8 @@ export interface PodView {
   message?: string
   /** Failed for good: nothing of it was kept, so neither wake nor recover can bring it back. */
   lost?: boolean
+  /** Crashed: when the snapshot it would go back to was begun, by the controller's clock. Absent: not known. */
+  savedAt?: string
   /** What it keeps while asleep, in GB (a disk's size, or a snapshot's). */
   keptGb?: number
   /** Estimated cost of this pod in the current month, US dollars. */
@@ -64,6 +67,8 @@ export interface PodView {
 
 export interface PodsStatus {
   protocol: number
+  /** The controller's clock as it answered (ISO). */
+  at?: string
   backend: string
   /** Of this backend: 'recover' (crashed pods go back to their last snapshot), 'live-sleep' (programs go on after a wake). */
   capabilities: PodCapability[]
@@ -77,8 +82,9 @@ export interface PodsStatus {
 /**
  * 'save': its controller signs addresses for a copy of a pod's conversations and unlanded work outside the cluster.
  * 'files': and for a file many pods need (a program, the newest commits), which goes up once and is fetched by each.
+ * 'set-aside': a pod left with an older snapshot than its copy can be cleared away, and that snapshot stays for a week.
  */
-export type PodCapability = 'recover' | 'live-sleep' | 'save' | 'files'
+export type PodCapability = 'recover' | 'live-sleep' | 'save' | 'files' | 'set-aside'
 
 /** talk: the conversations. work: commits that landed nowhere and what is not committed. One file each, the newest only. */
 export const SAVE_PARTS = ['talk', 'work'] as const
@@ -87,7 +93,7 @@ export interface SaveUrlRequest { op: 'put' | 'get'; part: (typeof SAVE_PARTS)[n
 export interface FileUrlRequest { op: 'put' | 'get' }
 export const FILE_SHA_RE = /^[0-9a-f]{64}$/
 /** For one request of that one file, until then. It is a secret until then: never logged. */
-export interface SaveUrl { url: string; expiresAt: string }
+export interface SaveUrl { url: string; expiresAt: string; /** When it was signed, by the controller's clock. */ at?: string }
 
 export interface OpenRequest {
   taskId: string

@@ -112,6 +112,11 @@ export const RESTORE_TALK = `${GET}
 tar -C "$H" --skip-old-files -xzf "$D/part.tgz"
 `
 
+/** $1 the address of a part, $2 the folder under the home it is unpacked in, as it is. */
+export const RESTORE_BESIDE = `${GET}
+mkdir -p "$H/$2" && tar -C "$H/$2" -xzf "$D/part.tgz"
+`
+
 /**
  * On a new pod: $1 the address of `work`, $2 the new checkout, which its repository is put back on.
  * Prints `back=<repositories>`, and `lost=<what did not come back>` when something did not. Asked again
