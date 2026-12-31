@@ -4954,6 +4954,7 @@ export class DaemonConnection {
         host: this.hostKey, relayId, sessionId, messageId,
       })
       // The try before this one may have ended between its row and the thing his words were for (words he took back read 'removed' above).
+      if (framed.threadAsk) message = await (await import('../core/session-message-queue.js')).asReworded(messageId, message)
       if (framed.threadAsk) await this.relayedFromHoldBox((await (await import('../core/session-tracker.js')).getSessionByClaudeId(sessionId).catch(() => null))?.taskId, { id: messageId, sessionId, text: message }, framed)
       reply = { relayId, result: { messageId } }
     } else {

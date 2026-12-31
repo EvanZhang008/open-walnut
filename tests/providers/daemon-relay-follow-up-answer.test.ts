@@ -97,6 +97,16 @@ describe('the relay\'s reply when his words answered a decision', () => {
     expect(await getQueue(SID)).toEqual([])
   })
 
+  it('a frame that comes again after its row was stored files the words he edited it to, as the first one did', async () => {
+    const { settleAbsentMessage } = await import('../../src/core/session-message-queue.js')
+    await settleAbsentMessage(SID, 'qm-mobile-orchard07', { text: 'Hold it' })
+    const filed: unknown[] = []
+    vi.spyOn(DaemonConnection.prototype as unknown as { relayedFromHoldBox: (t: unknown, sent: { text: string }) => Promise<void> }, 'relayedFromHoldBox').mockImplementation(async (_t, sent) => { filed.push(sent.text) })
+    for (let i = 0; i < 2; i++) await relay('qm-mobile-orchard07', { threadId: undefined, threadAsk: 'ask-1' })
+    expect(filed).toEqual(['Hold it', 'Hold it'])
+    expect((await getQueue(SID))[0].message).toContain('Hold it')
+  })
+
   it('no answer: his words are queued as before', async () => {
     expect(await relay('qm-mobile-orchard05')).toMatchObject({ result: { messageId: 'qm-mobile-orchard05' } })
     expect((await getQueue(SID)).map((m) => m.id)).toEqual(['qm-mobile-orchard05'])

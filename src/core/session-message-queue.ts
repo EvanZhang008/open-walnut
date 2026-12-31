@@ -35,7 +35,7 @@ import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
-  givenUpByPerson, fateOf, forgetReworded, rewordedTo, settleAbsent, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
+  givenUpByPerson, fateOf, noteReworded, rewordedTo, settleAbsent, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
   noteRelayedHandOut,
 } from './relay-fates.js';
@@ -150,6 +150,8 @@ export async function enqueueMessage(
   sessionId: string,
   message: string,
   opts?: { id?: string; userUuid?: string; stopFence?: string | null; relayTaken?: boolean; sentAt?: number; lineUuid?: string;
+    /** With relayTaken: the text was made from his words (a letter's reply, a Board choice), never replaced by them (sessions/relayed-row.ts). */
+    relayComposed?: boolean;
     /** With stopFence: the session its sender sent to, when the task has another by now (a switch or a move). */
     sentTo?: string;
     /** With lineUuid: the row's place in that line (QueuedMessage.lineAt), as the leader sent it. */
@@ -260,8 +262,9 @@ export async function enqueueMessage(
     // This row's own earlier try landed (its write threw after the rename): not a second copy.
     if (s.queues[sessionId].some((m) => m.id === msg.id)) return { queueDepth: s.queues[sessionId].length, existing: null };
     // Its person edited it through the companion before it came: it goes in the new words, never the old.
-    reworded = opts?.relayTaken && opts.id ? rewordedTo(s, opts.id) : undefined;
-    if (reworded !== undefined) { msg.message = rewordedRow(message, reworded); forgetReworded(s, msg.id); }
+    // What was made from his words (a letter's reply, a Board choice) was made from the new ones, and stays whole.
+    reworded = opts?.relayTaken && !opts.relayComposed && opts.id ? rewordedTo(s, opts.id) : undefined;
+    if (reworded !== undefined) msg.message = rewordedRow(message, reworded);
     s.queues[sessionId].push(msg);
     return { queueDepth: s.queues[sessionId].length, existing: null };
   };
@@ -439,6 +442,8 @@ export async function sendMessageToSession(
     stopFence?: string | null;
     /** A phone message relayed by the companion (DaemonConnection): its fate goes with its row. */
     relayTaken?: boolean;
+    /** With relayTaken: `message` was made from his words, never replaced by them (sessions/relayed-row.ts). */
+    relayComposed?: boolean;
     /**
      * With `messageId`: this queue takes the id once, ever (enqueueMessage `onceById`). A send of an id it took
      * already stores nothing and tells no one (no session send, no queued row in the panel); `onStored` is still
@@ -701,7 +706,7 @@ export async function sendMessageToSession(
         recentText: message,
         ...(opts?.stopFence !== undefined ? { stopFence: opts.stopFence, sentTo } : {}),
         ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
-        ...(opts?.relayTaken ? { relayTaken: true, ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}) } : {}),
+        ...(opts?.relayTaken ? { relayTaken: true, ...(opts.relayComposed ? { relayComposed: true } : {}), ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}) } : {}),
         ...(opts?.onceById && opts.messageId ? { onceById: true } : {}),
         ...(opts?.lineUuid ? { lineUuid: opts.lineUuid } : {}),
         ...(opts?.closesPrompt || isPersonSendSource(opts?.source) ? { closesPrompt: true } : {}),
@@ -1216,6 +1221,7 @@ export async function editMessage(
     const priorMessage = msg.message;
     if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
     msg.message = rewordedRow(msg.message, newText);
+    if (rewordedTo(s, messageId) !== undefined) noteReworded(s, messageId, newText);
     // Whose words go now decides how a hold's release sends them (send-sent-by.ts releasedRowSource,
     // cold-hold.ts coldSend.source). A stand-in's edit makes the row its own; anyone else's edit of
     // a stand-in's row takes that mark off, so their words never go out as a test run's.
@@ -1369,7 +1375,7 @@ export async function settleAbsentMessage(sessionId: string, messageId: string, 
   return mutateStore((s) => settleAbsent(s, sessionId, messageId, change), true, true);
 }
 
-/** A relayed message as it is taken here: in the words its person gave it since, when they edited it before it came. */
+/** A relayed message as it is taken here, each time it comes: in the words its person gave it since, when they edited it before it came. */
 export async function asReworded(messageId: string, message: string): Promise<string> {
   const words = rewordedTo(await getStore(), messageId);
   return words === undefined ? message : rewordedRow(message, words);
@@ -1409,6 +1415,9 @@ export async function revertToPending(messages: QueuedMessage[]): Promise<void> 
         if (existing.status === 'processing') existing.status = 'pending';
       } else if (Object.values(s.transit ?? {}).some((t) => t.rows.some((r) => r.id === m.id)) || Object.values(s.queues).some((q) => q.some((r) => r.id === m.id))) {
         // A switch took it along (sessions/unread-lines.ts): put back here it would run twice.
+        if (queue.length === 0) delete s.queues[m.sessionId];
+      } else if (givenUpByPerson(s, m.id)) {
+        // Removed by its person while this delivery had it (offline-merge/apply-session-act.ts): never put back.
         if (queue.length === 0) delete s.queues[m.sessionId];
       } else {
         log.session.warn('revertToPending: message missing from store — re-inserting (loss averted)', {

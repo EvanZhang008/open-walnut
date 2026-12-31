@@ -17,8 +17,11 @@ export interface RelayedAs {
   sentAt?: number;
 }
 
-/** The queue options a row carrying `r` into session `sid` takes (none without a relay). */
-export function relayedRowOpts(r: RelayedAs | undefined, sid: string): { relayTaken?: true; stopFence?: string | null; sentAt?: number } {
+/**
+ * The queue options a row carrying `r` into session `sid` takes (none without a relay). `relayComposed`: the
+ * row's text was made from his words, the edited ones when he edited them (asReworded), so they never replace it.
+ */
+export function relayedRowOpts(r: RelayedAs | undefined, sid: string): { relayTaken?: true; relayComposed?: true; stopFence?: string | null; sentAt?: number } {
   if (!r) return {};
-  return { relayTaken: true, ...(r.sessionId === sid ? { stopFence: r.stopFence } : {}), ...(r.sentAt !== undefined ? { sentAt: r.sentAt } : {}) };
+  return { relayTaken: true, relayComposed: true, ...(r.sessionId === sid ? { stopFence: r.stopFence } : {}), ...(r.sentAt !== undefined ? { sentAt: r.sentAt } : {}) };
 }
