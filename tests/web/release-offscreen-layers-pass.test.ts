@@ -715,6 +715,6 @@ describe('a release pass and the line anchor (useLineAnchor.ts)', () => {
     // chat would come back at another place. Each of the three links is needed.
     expect(read('release-offscreen-layers.ts')).toContain('wrote(box.scrollTop - before);');
     expect(read('SessionChatHistory.tsx')).toContain('useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom, lineAnchor.held);');
-    expect(read('useLineAnchor.ts')).toContain('door.current = (by) => { if (origin) origin.at += by; topAtRead += by; clampTop += by; if (chasing) chaseHeld(by); };');
+    expect(read('useLineAnchor.ts')).toMatch(/door\.current = \(by\) => \{\s+if \(origin\) origin\.at \+= by;\s+topAtRead \+= by;\s+clampTop \+= by;\s+if \(chasing\) chaseHeld\(by\);\s+letGoOverRows\(\);\s+\};/);
   });
 });

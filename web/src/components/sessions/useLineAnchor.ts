@@ -80,7 +80,7 @@
  */
 import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 import { isShown, type RouteShownSignal } from '@/contexts/RouteShownContext';
-import { applyLineAnchor, pushedDown, ROWS_HELD_EVENT, followsAtResize, lineAnchorDrift, readLineAnchor, type LineAnchor } from './line-anchor';
+import { applyLineAnchor, pushedDown, ROWS_HELD_EVENT, followsAtResize, lineAnchorDrift, lineInRows, readLineAnchor, type LineAnchor } from './line-anchor';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 import { endLayerRelease } from './release-offscreen-layers';
 import { isTimelineRow } from './timeline-rows';
@@ -271,8 +271,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     };
     const readSoon = () => { if (!readRaf && !chasing && !held) readRaf = requestAnimationFrame(read); };
 
-    /** The chase under way takes the box to its end (it puts no line back). */
-    let toEnd = false;
+    /** The line the chase under way puts back (none: it takes the box to its end). */
+    let chased: LineAnchor | undefined;
     const stopChase = () => {
       if (chaseRaf) cancelAnimationFrame(chaseRaf);
       chaseRaf = 0;
@@ -288,7 +288,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     const chase = (step: () => void, a?: LineAnchor, sameWidth = false) => {
       stopChase();
       chasing = true;
-      toEnd = !a;
+      chased = a;
       let before = el.scrollTop;
       revertTo = before;
       /** Where this hook left the box: its own write, never another writer's (see the header). */
@@ -349,11 +349,28 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       settledNow();
     };
 
+    /**
+     * Another hold scrolled the box to keep the rows where they stood. A line over all the rows did not go
+     * with them (older rows opened between the two), so it is not where he reads: put back, it takes his rows
+     * away (2026-12-31, "Load earlier turns" at the top of the box: 2,394 px). The line he sees now is.
+     */
+    const letGoOverRows = () => {
+      if (origin && !lineInRows(origin.a, el)) origin = null;
+      const a = chasing ? chased : held ?? anchor;
+      if (!a || lineInRows(a, el)) return;
+      stopChase();
+      held = null;
+      anchor = null;
+      if (readRaf) cancelAnimationFrame(readRaf);
+      read();
+      settledNow();
+    };
+
     // The reader was moved off the end on purpose (a jump, the find bar): a follow read before that is over, and so
     // is a chase to the end. A chat a jump brought on screen is laid out in the jump's first frame, and was chased back.
     const onMoved = () => {
       following = false;
-      if (!chasing || !toEnd) return;
+      if (!chasing || chased) return;
       stopChase();
       readSoon();
       settledNow();
@@ -484,7 +501,13 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     // chase's places too: else its next frame takes the hold's scroll for another writer's and lets
     // go of the line, and of the line kept for the width the box left (2026-12-19, WebKit, trunk:
     // after a round of full screen the chat stood 183368 px from its end, 908 before).
-    door.current = (by) => { if (origin) origin.at += by; topAtRead += by; clampTop += by; if (chasing) chaseHeld(by); };
+    door.current = (by) => {
+      if (origin) origin.at += by;
+      topAtRead += by;
+      clampTop += by;
+      if (chasing) chaseHeld(by);
+      letGoOverRows();
+    };
     // It read the rows with the edge where it is now, so that is no push left to make up for.
     const rowsHeld = (e: Event) => {
       door.current((e as CustomEvent<number>).detail);

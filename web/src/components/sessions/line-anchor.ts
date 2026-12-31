@@ -38,6 +38,11 @@ function rowOf(node: Node, el: HTMLElement): HTMLElement | null {
   return row;
 }
 
+/** Whether the line is one of the chat's rows: not what stands over them ("Load earlier turns", the first prompt's card). */
+export function lineInRows(a: LineAnchor, el: HTMLElement): boolean {
+  return a.row !== undefined || rowOf(a.node, el) !== null;
+}
+
 /** The text nodes of `root`, in order. */
 function textNodes(root: Node): Text[] {
   const out: Text[] = [];
