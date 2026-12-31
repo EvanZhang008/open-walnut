@@ -5,7 +5,8 @@
  * id or task title, at the start of a session, in the note of what changed, in the answer of an open and of a create, also for a thread
  * that waits on his decision, which his own page still lists. The same for thread_list and thread_get an agent calls
  * (src/web/routes/org-threads-v1.ts): the row is left out, and its id answers that it is kept private. A plain task below is named
- * as before. Invented garden data.
+ * as before. Every thread op is in DOORS, so a new one without the rule (src/web/routes/thread-kept-gate.ts) turns this red: what
+ * would take or widen a kept thread is refused, quoting nothing; a write the lead may make answers with the id alone. Invented garden data.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -24,6 +25,7 @@ import { createdAnswerFor, heldKeyOf, othersToJoin, resetThreadsHeldCacheForTest
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import express from 'express'
+import { opNames } from '../../../src/ops/index.js'
 import request from 'supertest'
 
 type Any = any
@@ -112,6 +114,9 @@ describe('the tasks below a lead, one of them kept local', () => {
     const app = express(); app.use(express.json()); app.use('/api/v1', (await import('../../../src/web/routes/org-threads-v1.js')).orgThreadsV1Router)
     const got = await request(app).get(`/api/v1/tasks/${helper}/threads/${handed.id}`).set('x-walnut-caller-sid', SID)
     expect([got.status, got.body.thread?.title]).toEqual([200, 'Handed over'])
+    // Through the id of another task, as a note Walnut gave it names the card: the calling session's own task has it (2026-12-31).
+    const through = await request(app).get(`/api/v1/tasks/${lead}/threads/${handed.id}`).set('x-walnut-caller-sid', SID)
+    expect([through.status, through.body.thread?.title]).toEqual([200, 'Handed over'])
     const LEAD_SID = '5e55104a-0000-4000-8000-0000000b1e55'
     const lead1 = await request(app).get(`/api/v1/tasks/${lead}/threads/${handed.id}`).set('x-walnut-caller-sid', LEAD_SID)
     expect([lead1.status, JSON.stringify(lead1.body).includes('Handed over')]).toEqual([403, false])
@@ -124,6 +129,87 @@ describe('the tasks below a lead, one of them kept local', () => {
     const wrote = await request(app).patch(`/api/v1/tasks/${lead}/threads/${q.id}`).set('x-walnut-caller-sid', LEAD_SID).send({ latest: 'Looked at by the lead' })
     expect([wrote.status, wrote.body.thread, leaks(JSON.stringify(wrote.body))]).toEqual([200, { id: q.id }, []])
     expect(wrote.body.kept_private).toContain('kept private by its task')
+  })
+
+  /** Each thread op, and how its door is held to a thread kept from the caller: refused, the id alone, or why it names no such thread. */
+  const DOORS: Record<string, 'refused' | 'id alone' | string> = {
+    thread_get: 'refused',
+    thread_update: 'id alone; tasks, add_tasks and a merge on either side refused',
+    thread_file: 'id alone',
+    thread_split: 'refused',
+    thread_move: 'refused',
+    thread_list: 'a list leaves the kept rows out (the test above)',
+    thread_create: 'its answer names nothing of them (createdAnswerFor, the test above)',
+    thread_compact: 'its answer counts replies by thread id, no words of them',
+    thread_parent: 'names parents over the caller\'s own threads only',
+    thread_benchmark: 'names no thread by id',
+  }
+
+  it('every thread op is in DOORS', () => {
+    expect(Object.keys(DOORS).sort()).toEqual(opNames().filter((n) => n.startsWith('thread_')).sort())
+  })
+
+  describe('the doors, as the lead\'s agent, on a thread kept from it', () => {
+    const LEAD_SID = '5e55104a-0000-4000-8000-0000000b1e55'
+    const QUESTION = 'Slate or wood for the pond lid?'
+    let app: express.Express, q: Any, own: Any
+    const asLead = (r: request.Test) => r.set('x-walnut-caller-sid', LEAD_SID)
+    const told = (got: request.Response) => [got.status, got.body?.error?.code ?? got.body?.code, leaks(JSON.stringify(got.body)).concat(JSON.stringify(got.body).includes(QUESTION) ? [QUESTION] : [])]
+    beforeAll(async () => {
+      app = express(); app.use(express.json())
+      for (const m of ['org-threads-v1.js', 'thread-items-v1.js', 'thread-holder-v1.js'] as const) {
+        const mod: Any = await import(`../../../src/web/routes/${m}`)
+        app.use('/api/v1', mod.orgThreadsV1Router ?? mod.threadItemsV1Router ?? mod.threadHolderV1Router)
+      }
+      q = (await poppedThreadsFor(lead)).find((t) => t.title === 'Which pond cover')!
+      own = await open(lead, 'Gate hinges')
+    })
+
+    it.each([
+      ['tasks', () => ({ tasks: [lead] })],
+      ['add_tasks', () => ({ add_tasks: [lead] })],
+      ['merge_into its own', () => ({ merge_into: own.id, left_open: 'none' })],
+    ])('thread_update with %s is refused, quoting nothing', async (_what, patch) => {
+      const got = await asLead(request(app).patch(`/api/v1/tasks/${lead}/threads/${q.id}`).send(patch()))
+      expect(told(got)).toEqual([403, 'kept_private', []])
+    })
+
+    it('a merge of its own thread into the kept one is refused', async () => {
+      const got = await asLead(request(app).patch(`/api/v1/tasks/${lead}/threads/${own.id}`).send({ merge_into: q.id, left_open: 'none' }))
+      expect(told(got)).toEqual([403, 'kept_private', []])
+    })
+
+    it('thread_split, a split within, thread_move and an Undo are refused', async () => {
+      // Refused before the message is looked for: any message id of the form will do.
+      const message = 'tm-0000000ab001'
+      for (const [path, send] of [['split', { message }], ['split', { message, within: 'apart' }], ['move', { to: lead }], ['undo', { kind: 'merge', at: new Date().toISOString(), owner: asks }]] as const) {
+        const got = await asLead(request(app).post(`/api/v1/tasks/${lead}/threads/${q.id}/${path}`).send(send))
+        expect([path, ...told(got)]).toEqual([path, 403, 'kept_private', []])
+      }
+      expect((await poppedThreadsFor(lead)).find((t) => t.id === q.id)?.title).toBe('Which pond cover')
+    })
+
+    it('user_words naming no decision there: refused by the decisions\' ids alone', async () => {
+      const got = await asLead(request(app).patch(`/api/v1/tasks/${lead}/threads/${q.id}`).send({ user_words: 'Slate', decision: 'ask-000000000000' }))
+      expect(told(got).slice(2)).toEqual([[]])
+      expect(got.status).toBeGreaterThanOrEqual(400)
+    })
+
+    it('thread_file and its artifacts answer with the id alone', async () => {
+      const filed = await asLead(request(app).post(`/api/v1/tasks/${lead}/threads`).send({ thread: q.id, text: 'The lead looked at the lid.' }))
+      expect([filed.body.thread, leaks(JSON.stringify(filed.body))]).toEqual([{ id: q.id }, []])
+      expect(filed.body.kept_private).toContain('kept private by its task')
+      const items = await asLead(request(app).post('/api/v1/org/thread-items').send({ node: lead, thread: q.id, artifacts: [{ kind: 'link', ref: 'https://example.com/lid' }] }))
+      if (items.status === 200) expect([items.body.thread, leaks(JSON.stringify(items.body))]).toEqual([{ id: q.id }, []])
+      else expect(leaks(JSON.stringify(items.body))).toEqual([])
+    })
+
+    it('the holder of its id names no title to the agent; his page has it', async () => {
+      const agent = await asLead(request(app).get(`/api/v1/threads/${q.id}/holder`))
+      expect([agent.status, agent.body.title, leaks(JSON.stringify(agent.body))]).toEqual([200, undefined, []])
+      const page = await request(app).get(`/api/v1/threads/${q.id}/holder`)
+      expect(page.body.title).toBe('Which pond cover')
+    })
   })
 
   it('a task made local later drops out at the next read of the list', async () => {

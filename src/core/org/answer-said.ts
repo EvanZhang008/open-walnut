@@ -12,6 +12,7 @@
  *  - else they answer nothing (`none`), and a line's state="done" closes the card as he asked.
  * In the first four a line never closes the card, whatever state it gives: he may have a reply there to read.
  */
+import { keptFromTask } from './thread-kept-from.js';
 import { ambientAnswerBy } from '../../lib/answer-by.js';
 import { log } from '../../logging/index.js';
 import type { CardTag } from '../../lib/card-tag.js';
@@ -44,10 +45,10 @@ export function toAnswer(c: CardTag): CardTag {
 
 type On = { t: OrgThread; w: Waiting; was?: ThreadMessage };
 /** What `words` are about on thread `threadId` now; null: they answered it already. */
-function aboutOn(file: ThreadsFile, threadId: string, words: string, decision?: string): On | Unended | null {
+function aboutOn(file: ThreadsFile, threadId: string, words: string, decision?: string, quiet?: boolean): On | Unended | null {
   const t = file.threads.find((x) => x.id === threadId);
   if (!t) return { why: `${threadId} is no thread there` };
-  const hit = whichDecision(t, decision);
+  const hit = whichDecision(t, decision, quiet);
   if ('w' in hit) return { t, w: hit.w };
   if (t.messages.some((m) => answering(t, decision)(m) && quotesHim(m.text, words))) return null;
   const beside = decision ? endedBeside(t, decision) : undefined;
@@ -75,7 +76,9 @@ const sameWords = (a: string, b: string): boolean => quotesHim(a, b) && quotesHi
  */
 export async function answerSaid(taskId: string, threadId: string, words: string, o: { writer: string; decision?: string }): Promise<Unended | null> {
   const store = await import('./threads-store.js');
-  const file = await store.readThreads(taskId), first = aboutOn(file, threadId, words, o.decision);
+  const file = await store.readThreads(taskId), thread = file.threads.find((x) => x.id === threadId);
+  // A thread kept from the writer is told by its decisions' ids alone (thread-kept-from.ts).
+  const first = aboutOn(file, threadId, words, o.decision, await keptFromTask(o.writer, taskId, thread));
   if (!first || 'why' in first) return first;
   const by = (ambientAnswerBy() ?? Infinity) - ANSWER_RETURN_MS, until = Math.min(by, Date.now() + CHAT_READ_MS);
   const found = await Promise.all([...new Set([taskId, o.writer])].map((task) => hisWordsOn(task, words, first.w.at, until)));

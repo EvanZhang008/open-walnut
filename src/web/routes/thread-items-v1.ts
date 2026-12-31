@@ -17,6 +17,7 @@
  * (thread-message-fields.ts itemsRefusal), and the answer is 200 only when the stored thread holds
  * what was set (stampsHeld).
  */
+import { livesOnNode, shownUnlessKept } from './thread-kept-gate.js'
 import { Router, type Request } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
@@ -154,7 +155,9 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
   if (b.check === true) { refuseItems((await readThreads(node)).threads, stamps); res.json({ ok: true }); return }
+  const lives = await livesOnNode(task.id, node, id)
   const thread = await writeItemStamps(node, stamps)
   log.task.info('org thread items set', { taskId: node, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
-  res.json({ thread: await inItsTree(node, thread) })
+  // Set on a thread kept from this task: its id and the one sentence (thread-kept-gate.ts).
+  res.json(await shownUnlessKept(req, task.id, lives, id, async () => ({ thread: await inItsTree(node, thread) })))
 }))

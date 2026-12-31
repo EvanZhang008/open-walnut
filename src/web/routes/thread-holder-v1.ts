@@ -25,6 +25,8 @@ import { log } from '../../logging/index.js'
 import { sendLinkFailure } from '../middleware/link-failure-answer.js'
 import { sendV1Error } from './v1-control-relay.js'
 import { keepsThreads } from '../../core/org/keeps-threads.js'
+import { keptFromTask, keptWords } from '../../core/org/thread-kept-from.js'
+import { callerSidOrOutside } from './changed-by.js'
 import type { ThreadHolder } from '../../core/org/thread-holder-find.js'
 import type { Task } from '../../core/types.js'
 
@@ -50,7 +52,9 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
       if (!hit) { sendV1Error(res, 404, 'no_thread', `No thread ${id}.`); return }
       if (hit.gone) { sendV1Error(res, 404, 'task_gone', `The task that kept thread ${id} no longer exists.`); return }
       log.web.info('thread holder found', { threadId: id, taskId: hit.node, ms: Date.now() - started })
-      res.json({ thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed, ...(hit.noView ? { no_view: true } : {}) })
+      // An agent's ask for a thread kept from its task (thread-kept-gate.ts), or from any when its session names none: no title, no task.
+      const shown = { thread_id: id, task_id: hit.node, title: hit.thread.title, closed: !!hit.thread.closed, ...(hit.noView ? { no_view: true } : {}) }
+      return keptHolder(req, hit).then((kept) => { res.json(kept ? { thread_id: id, kept_private: keptWords(id) } : shown) })
     })
     .catch((err: unknown) => {
       // A host away (a read that met a link failure) is the 503 every host outage is, never a 500 card.
@@ -59,6 +63,14 @@ threadHolderV1Router.get('/threads/:id/holder', (req: Request, res: Response) =>
       sendV1Error(res, 500, 'internal', err instanceof Error ? err.message : String(err))
     })
 })
+
+/** Whether the caller is kept from the holder's thread: as its session's task, or, a caller with none, as no task of the tree. */
+async function keptHolder(req: Request, hit: NonNullable<Hit>): Promise<boolean> {
+  const sid = callerSidOrOutside(req)
+  if (sid === undefined) return false
+  const viewer = await (await import('../../core/sessions/user-spoke.js')).callerTaskOf(sid)
+  return keptFromTask(viewer ?? '', hit.node, hit.thread)
+}
 
 /** The thread's holder, whether that task still exists, and whether anything can show its Threads. */
 async function holderOf(id: string): Promise<Hit> {

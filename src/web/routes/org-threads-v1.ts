@@ -133,6 +133,7 @@ import { withoutSaidAsk } from '../../core/org/ask-in-words.js'
 import { livesOn, namedPlace, refuseMergedWords, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
+import { livesOnNode, refuseKept, refuseKeptIds, shownUnlessKept } from './thread-kept-gate.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
@@ -733,7 +734,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', fromCopyOr(leaderOnly), rou
     const there = named ?? (named === null ? null : header(req, 'x-walnut-caller-sid') && !record ? await threadWhereItLives(task.id, id) : await elsewhereThread(task.id, id))
     // An agent asks for a thread of a task kept local from this one: it is told that, and nothing of the thread.
     // A task named on a thread handed to it reads it: the hand-off is the private task's own word.
-    if (there && callerSidOrOutside(req) !== undefined && !(there.thread.tasks ?? []).includes(task.id) && (await keptFromViewer(task.id))(there.node)) throw new RouteError(403, 'kept_private', `Thread ${id} is kept private by its task.`)
+    await refuseKept(req, task.id, there, id)
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
@@ -797,8 +798,8 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     const { drewTo } = drewToOf(b.threadDrewTo);
     const boxed = box ? await (await import('../../core/org/thread-capture.js')).boxFields({ threadId: thread!, box, ...(notLive ? { fileOnly: true } : {}) }) : {}
     const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...boxed, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'threadPick') ? { pick: str(b, 'threadPick') } : {}), ...(drewTo ? { drewTo } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
-    const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
-    res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
+    // Filed on a thread kept from this task: its id and the one sentence (thread-kept-gate.ts).
+    res.status(r.created ? 201 : 200).json(await shownUnlessKept(req, task.id, there, thread!, async () => ({ task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner: (await poppedOne({ node: r.node, thread: r.thread })).owner, delivery: r.message.delivery }), { message: { id: r.message.id }, created: r.created, duplicate: r.duplicate }))
     return
   }
   // Freedom first (the user, 12-21): a filing always goes through on its first call, whatever is open.
@@ -1175,6 +1176,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
   const writes = Object.keys(patch).length > 0 || !!snoozes || !!titles
   const there = named !== undefined && !mergeInto ? (writes ? named : null) : writes && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null
+  // A thread kept private by its task is not handed on by a task it is kept from: tasks= and add_tasks= are refused whole (thread-kept-gate.ts).
+  if (patch.tasks || patch.add_tasks) await refuseKept(req, task.id, there, id)
   // Kept by his page while Walnut was away: it never takes away what came after he pressed (core/org/held-press.ts).
   const late = by === 'human' && (patch.close || patch.snooze) && !patch.ack_answers && !patch.ack_replies ? pressedAt(b.pressed_ago) : undefined
   if (late) {
@@ -1238,14 +1241,14 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     }
     if (titles && !titleOnly) thread = await writeRequestCalls(...titledAt)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch), snoozed: snoozes?.replies.length, titled: titles?.length })
-    // Written on a thread of a task kept local from this one: the receipt names its id alone (thread-popup.ts keptFrom), unless the thread was handed to this task.
-    if (callerSidOrOutside(req) !== undefined && !(thread.tasks ?? []).includes(task.id) && (await keptFromViewer(task.id))(there.node)) {
-      res.json({ task_id: task.id, thread: { id: thread.id }, kept_private: `Written. Thread ${thread.id} is kept private by its task, so nothing of it is shown here.` })
-      return
-    }
-    // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
-    const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
-     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, beside, was ? await listedNote(was, thread, by, patch) : undefined, snoozeRaisedNote(thread, patch.snooze, by), hisSnoozeNote(thread, patch.snooze, by), snoozeStandsNote(thread, patch, by), waitNote(thread, patch, by)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, thread, places)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
+    // Written on a thread kept from this task (as it stood before this call): its id and the one sentence, with what this call
+    // left undone, quoting nothing of the thread (thread-kept-gate.ts).
+    const wrote: OrgThread = thread
+    res.json(await shownUnlessKept(req, task.id, { node: there.node, thread: was ?? there.thread }, id, async () => {
+      // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
+      const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
+      return { task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, wrote) }), ...(carries ? { carries } : {}) }, ...cardNote(unasked, beside, was ? await listedNote(was, wrote, by, patch) : undefined, snoozeRaisedNote(wrote, patch.snooze, by), hisSnoozeNote(wrote, patch.snooze, by), snoozeStandsNote(wrote, patch, by), waitNote(wrote, patch, by)), ...titlesDone, ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await updateToFix(by, patch, wrote, places)), ...(await otherAsks(there.node, by, patch.state === 'needs', wrote, patch)) }
+    }, { ...cardNote(unasked), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) }))
     return
   }
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
@@ -1269,6 +1272,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
       const was = threadIdOf(req) !== id ? threadIdOf(req) : str(b, 'merge_into')
       throw new ThreadError('same_thread', 400, `Thread ${was} is under ${id} already (it was merged there): nothing to merge, write ${id}.`)
     }
+    // Nothing is written yet: a merge of a thread kept from this task, on either side, is refused whole (thread-kept-gate.ts).
+    await refuseKeptIds(req, task.id, [id, mergeInto])
     const turn = await callerTurn(req, task, by)
     const before = await beforeMerge({ writer: task.id, id, into: mergeInto, by, left: leftOpen, opts: { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
     if (before.refusal) throw before.refusal
@@ -1306,12 +1311,14 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', leaderOnly, route(as
   const b = body(req)
   const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
   const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
-  // Split where it lives, on any node (core/org/thread-id-place.ts livesOn).
+  // Split where it lives, on any node (core/org/thread-id-place.ts livesOn); never a thread kept from this task, nor into one (thread-kept-gate.ts).
   const node = await livesOn(task.id, id, named)
+  await refuseKept(req, task.id, await livesOnNode(task.id, node, id), id)
   const message = str(b, 'message') ?? ''
   if (!THREAD_MESSAGE_ID_RE.test(message)) throw new RouteError(400, 'bad_request', 'message (a tm- id of this thread) is required')
   const mergeInto = await mergeIntoNow(node, str(b, 'merge_into'))
   if (mergeInto !== undefined && !THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `merge_into must be a thread id (th-...), not ${mergeInto}`)
+  await refuseKeptIds(req, task.id, [mergeInto])
   if (b.keep_open !== undefined && typeof b.keep_open !== 'boolean') throw new RouteError(400, 'bad_request', 'keep_open must be true or false.')
   if (b.request !== undefined && typeof b.request !== 'boolean') throw new RouteError(400, 'bad_request', 'request must be true or false.')
   if (b.request === true && mergeInto) throw new RouteError(400, 'bad_request', 'request branches the request out into a sub-thread of its own: leave merge_into out.')
@@ -1347,8 +1354,9 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', leaderOnly, route(asy
   const b = body(req)
   const named = await namedPlace(task.id, threadIdOf(req), ownerOf(req, b))
   const id = named ? threadIdOf(req) : await threadNowOf(req, task.id)
-  // Moved from where it lives, on any node (core/org/thread-id-place.ts livesOn).
+  // Moved from where it lives, on any node (core/org/thread-id-place.ts livesOn); never a thread kept from this task (thread-kept-gate.ts).
   const node = await livesOn(task.id, id, named)
+  await refuseKept(req, task.id, await livesOnNode(task.id, node, id), id)
   const to = (str(b, 'to') ?? '').trim()
   if (!to) throw new RouteError(400, 'bad_request', 'to (the node, a task in its team, a project or a VP\'s name) is required')
   const by = await writerOf(req)
@@ -1399,6 +1407,9 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', leaderOnly, route(asy
   const at = str(b, 'at') ?? ''
   if (!Number.isFinite(Date.parse(at))) throw new RouteError(400, 'bad_request', 'at must be the time of the change, as the thread list gives it (undoable).')
   const other = str(b, 'thread')
+  // An Undo of a merge, split or move of a thread kept from this task, or with one, is refused as they are (thread-kept-gate.ts).
+  await refuseKept(req, task.id, await livesOnNode(task.id, named?.node ?? task.id, id), id)
+  await refuseKeptIds(req, task.id, [other])
   const { undoThreadChange } = await import('../../core/org/thread-change-undo.js')
   const out = await undoThreadChange(named?.node ?? task.id, id, { kind, at, ...(other ? { thread: other } : {}) }, await writerOf(req))
   const thread = out.thread ? await inItsTree(out.node, out.thread) : null

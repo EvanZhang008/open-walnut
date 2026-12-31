@@ -108,15 +108,15 @@ export function endedBeside(t: OrgThread, id: string): { w: Waiting; by: ThreadM
   return r && by ? { w: { kind: 'own', id, at: r.at, ask: r.ask ?? r.text, labels: choicesOf(r).map((c) => c.label), r }, by } : undefined;
 }
 
-/** `w` as the agent names it: by its id, with its first words. */
-const named = (w: Waiting): string => `${w.id ? `decision="${w.id}" ` : ''}(${w.ask.replace(/\s+/g, ' ').slice(0, 60)})`;
+/** `w` as the agent names it: by its id, with its first words; `quiet`, a thread kept from the agent (thread-kept-from.ts): its id alone. */
+const named = (w: Waiting, quiet?: boolean): string => (quiet && w.id ? `decision="${w.id}"` : `${w.id ? `decision="${w.id}" ` : ''}(${w.ask.replace(/\s+/g, ' ').slice(0, 60)})`);
 
-/** The decision of `t` the agent's word is about: the one it names, else the one that waits; or why none, in one line for it (`none`: nothing waits there). */
-export function whichDecision(t: OrgThread, id?: string): { w: Waiting } | { why: string; none?: true } {
+/** The decision of `t` the agent's word is about: the one it names, else the one that waits; or why none, in one line for it (`none`: nothing waits there). `quiet`: named by their ids alone. */
+export function whichDecision(t: OrgThread, id?: string, quiet?: boolean): { w: Waiting } | { why: string; none?: true } {
   const on = waitingOnCard(t), its = id ? on.filter((w) => w.id?.toLowerCase() === id.toLowerCase()) : on;
   if (!on.length) return { none: true, why: `no decision waits on him on ${t.id}${t.closed ? ', which is closed; what is new for him goes on another thread' : '; his words close it only with state="done" on the line, or close in thread_update'}` };
-  if (!its.length) return { why: `${id} is no decision that waits on ${t.id}; name one of these: ${on.map(named).join(', ')}` };
-  if (its.length > 1) return { why: `${its.length} decisions wait on ${t.id}; name the one his words answer, on the line or in thread_update: ${its.map(named).join(', ')}` };
+  if (!its.length) return { why: `${id} is no decision that waits on ${t.id}; name one of these: ${on.map((w) => named(w, quiet)).join(', ')}` };
+  if (its.length > 1) return { why: `${its.length} decisions wait on ${t.id}; name the one his words answer, on the line or in thread_update: ${its.map((w) => named(w, quiet)).join(', ')}` };
   const w = its[0]!;
   if (w.kind === 'letter') return { why: `${t.id} waits on his letter ${w.id}: answer that with human_inbox_answer {"id":"${w.id}"} and his words in user_words` };
   if (w.kind === 'choice') return { why: `${t.id} waits on a Board choice (${w.id}): it ends on its Board, by his press or your edit there` };
