@@ -635,7 +635,8 @@ describe('createThread', () => {
     const [sentTo, sentText, sentOpts] = mocks.sendMessageToSession.mock.calls.at(-1)!
     expect(sentTo).toBe(standby)
     // The ask's step clock rides along (core/sessions/send-steps.ts).
-    expect(sentOpts).toEqual({ source: 'side-thread', hinted: true, clock: expect.objectContaining({ mark: expect.any(Function) }) })
+    // The question as he typed it, with no hint, is what a Stop hands back.
+    expect(sentOpts).toEqual({ source: 'side-thread', hinted: true, words: 'why hasPipe?', clock: expect.objectContaining({ mark: expect.any(Function) }) })
     // The question itself is verbatim; rich mode (the default) rides behind it.
     expect(shown(sentText)).toBe('why hasPipe?')
 

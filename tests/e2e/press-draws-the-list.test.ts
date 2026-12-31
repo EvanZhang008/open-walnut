@@ -50,7 +50,7 @@ const threadOf = (n: number) => {
     id: `th-${key}`, title: `Water the ${crop} bed ${n}`, titled: true, state: 'answered', createdAt: ago(400 + n * 10), updatedAt: ago(200 + n * 10),
     // Two answers each: his Acknowledge of one leaves the card with the other.
     messages: [1, 2].map((i) => ({
-      id: `tm-${key.slice(0, -1)}${n % 10}${i}`.slice(0, 15), at: ago(390 + n * 10 - i), text: `How much water for the ${crop} bed ${n}, part ${i}?`, via: 'chat', readsNothing: true,
+      id: `tm-${key.slice(1)}${i}`, at: ago(390 + n * 10 - i), text: `How much water for the ${crop} bed ${n}, part ${i}?`, via: 'chat', readsNothing: true,
       answer: { text: `Part ${i}: two litres a day for bed ${n}.`, at: ago(380 + n * 10 - i), part: true },
     })),
   }
@@ -113,7 +113,7 @@ it('one Acknowledge draws the list at his press and at the answer, and no card b
   const second = new Date().getSeconds()
   if (second >= 50) await act(async () => { await rest((61 - second) * 1000) })
   drawn()
-  const key = host.querySelector('[data-testid="org-thread-entry-ack"]:not([disabled])')!
+  const key = host.querySelector(':is([data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]):not([disabled])')!
   const card = key.closest('[data-testid="org-thread"]')!.getAttribute('data-thread-id')!
   await act(async () => { click(key); await rest(800) })
   const pressed = drawn()

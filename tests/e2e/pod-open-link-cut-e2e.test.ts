@@ -25,6 +25,7 @@ vi.mock('../../src/core/hosts/host-connect-action.js', async (orig) => ({ ...awa
 vi.mock('../../src/core/pods/host.js', async (orig) => ({ ...await orig<object>(), describePod: async () => {}, learnPod: async () => {}, claudeNotReady: async () => null }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import type { Task } from '../../src/core/types.js'
 import { getConfig, updateConfig } from '../../src/core/config-manager.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { driveOpen } from '../../src/core/pods/manager.js'
@@ -130,8 +131,13 @@ describe('the link to a pod is cut while it is opened', () => {
       if (cuts.length === 1) void fs.access(path.join(podHome, 'setup-runs')).then(() => { if (cuts.length === 1) { cuts.push('setup'); cutFor(9_000) } }, () => {})
     }, 200)
     const cfg = (await getConfig()).pods!.repos![0]
-    await driveOpen(taskId, { repo: cfg, from: { host: DEV, cwd: work } } as never).finally(() => clearInterval(watch))
-    const pod = (await getTask(taskId))!.pod!
+    let pod: NonNullable<Task['pod']>
+    try {
+      await driveOpen(taskId, { repo: cfg, from: { host: DEV, cwd: work } } as never)
+      pod = (await getTask(taskId))!.pod!
+      // The open leaves its setup going (START_SETUP): it runs on under the second cut, and ends.
+      await vi.waitFor(() => fs.access(path.join(pod.cwd!, 'ready')), { timeout: 20_000, interval: 200 })
+    } finally { clearInterval(watch) }
     expect(cuts, JSON.stringify(pod)).toEqual(['relay', 'setup'])
     expect(pod).toMatchObject({ backend: 'one', state: 'awake', ready_at: expect.any(String) })
     expect(pod.note).toBeUndefined()
@@ -140,6 +146,5 @@ describe('the link to a pod is cut while it is opened', () => {
     await vi.waitFor(() => expect(h.poked).toBe(1))
     expect(git(pod.cwd!, 'rev-parse', 'HEAD')).toBe(sha)
     expect(await fs.readFile(path.join(podHome, 'setup-runs'), 'utf8')).toBe('run\n')
-    await fs.access(path.join(pod.cwd!, 'ready'))
   }, 55_000)
 })

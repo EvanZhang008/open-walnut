@@ -49,16 +49,16 @@ defineOp({
       + 'comes back running:true with its job_id: host_exec_read waits on it; never run it again (host_exec_list finds a job whose answer '
       + 'was lost). A task runs at most 4 commands at once (on a pod, 4 on each) and a host 8 (64 on a cloud machine that stays on), '
       + 'plus 2 and 4 for runs of 2 minutes or less (a background run only with timeout_ms <= 120000; 429 busy after a wait in line, '
-      + 'naming the holders and when to resend). The answer shows the first lines and the last 6,000 characters of output; `outputShown` names the log file there and the host_exec_read that shows '
-      + 'the rest. Lines that look like a credential are hidden.',
+      + 'naming the holders and when to resend). The answer shows the first lines and the last 6,000 characters of output; '
+      + '`outputShown` names the log file there and the host_exec_read for the rest. Lines that look like a credential are hidden.',
     'Background runs and `&`. What a line starts with `&` (`cmd &`, `nohup cmd &` too) stays in its process group: about 2 s after its '
       + 'shell exits it gets SIGTERM. To keep a process running, start it as its own job, '
-      + 'background:true and no `&`, and wait on it with wait_for.',
+      + 'background:true and no `&`, with wait_for.',
     'wait_for. The call returns as soon as a line of output matches `output` (a JavaScript regular expression tested on each line on '
       + 'its own; flags "i" or "u"; partial:true also tests a line still being written, such as a prompt), `port` listens there, or '
       + '`file` exists there (one path, relative to cwd, never a pattern); else when the run ends or the wait runs out. A wait ends '
       + 'with its job. Programs that hold their output off a terminal: run them unbuffered (python3 -u, stdbuf -oL) or wait for their '
-      + 'port. wait_ms is how long the call waits, at most 10 minutes. `waitedFor` says what held, and the answer\'s `next` is the '
+      + 'port. wait_ms: how long the call waits, at most 10 minutes. `waitedFor` says what held, and the answer\'s `next` is the '
       + 'exact read that waits on. Full rules: docs/reference/host-exec.md in the Walnut repository.',
   ].join('\n\n'),
   input: {
