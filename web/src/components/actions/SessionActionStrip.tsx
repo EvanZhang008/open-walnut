@@ -281,13 +281,13 @@ const writes = (top: HTMLElement): string => { const { key, end } = writtenOn(to
 
 /**
  * All a fit goes by, as it stands now: the room, the card as it is written, how much of its newest box shows where its boxes are
- * scrolled to, and the size of every part of it (a font that came in, a style of the page around it: what changes the card with
- * no change of its own).
+ * scrolled to, whether his focus is in it (cut options count what is below them only while it is not, top-give-way.ts), and the size of
+ * every part of it (a font that came in, a style of the page around it: what changes the card with no change of its own).
  */
 function fitsBy(el: HTMLElement): string {
   const { above, half } = topRooms(el);
   const sizes = [el, ...el.querySelectorAll('*')].map((part) => { const r = part.getBoundingClientRect(); return `${r.width}x${r.height}`; });
-  return [above, half, el.parentElement!.clientWidth, window.innerWidth, window.innerHeight, heightHeld(el), newestBoxShown(el), sizes.join(' '), el.outerHTML].join('|');
+  return [above, half, el.parentElement!.clientWidth, window.innerWidth, window.innerHeight, heightHeld(el), newestBoxShown(el), el.contains(document.activeElement), sizes.join(' '), el.outerHTML].join('|');
 }
 
 /** Whether he is typing in a field of the card. */
@@ -315,8 +315,9 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     let fitted: string | null = null, reworded = false;
     // Each room is tried on the page: the chat under it stands where it stood.
     const fit = () => {
-      // Not read for words: they ask every frame while they stream, and the next one makes it stale.
-      const from = reworded || typingIn(el) || !last ? null : `${JSON.stringify(last)} ${writes(el)}`;
+      // Not read for words: they ask every frame while they stream, and the next one makes it stale. Nor for a card held as it
+      // stood for his caret: once that is elsewhere, the same card is fitted at a level of its own.
+      const from = reworded || typingIn(el) || fieldTaken() || !last ? null : `${JSON.stringify(last)} ${writes(el)}`;
       reworded = false;
       tryingSizes([el], fitTop);
       fitted = from !== null && `${JSON.stringify(last)} ${writes(el)}` === from ? fitsBy(el) : null;
