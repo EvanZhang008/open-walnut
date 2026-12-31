@@ -1,15 +1,15 @@
 /**
- * A narrow session column keeps its header readable (2026-10-02 report:
- * three columns side by side, or the Mac app zoomed in, wrapped the tool row one
- * chip per line, drew the window buttons over the chips, and ran the title row's
- * pills past the panel edge over the phase circle).
+ * A narrow session column keeps its header readable. With several columns side
+ * by side, or the Mac app zoomed in, the tool row must not wrap one chip per
+ * line, the window buttons must not cover the chips, and the title row's pills
+ * must not run past the panel edge over the phase circle.
  *
  * Real density: the task carries the pills a busy task has (Trigger, Worker,
  * Leader · 1), on a real session on the fixture server. They stay on the title
- * row (2026-11-03: only link tags fold into the tags control; no status badge):
+ * row (only link tags fold into the tags control; no status badge):
  * beside the title in a wide row, and on a line of their own under the title,
- * each in full, in a narrow one (since 2026-11-04), the kebab staying on the title's
- * line. The column is clamped to the widths the report showed (400 → 180px); at
+ * each in full, in a narrow one, the kebab staying on the title's
+ * line. The column is clamped to narrow widths (400 → 180px); at
  * each one the tool row is a single line inside the panel, the hidden chips sit in
  * a "..." menu that opens them, the title keeps all the room the kebab (and in a
  * wide row the pills) leave it, each pill opens what it opens, and a widened
@@ -335,9 +335,9 @@ export function headerNarrowTests(): void {
       await shootHeader(panel, String(width))
     }
     // Watch, Locate, Minimize, Lock, Expand and Close stay at every width the chips can leave room for
-    // (2026-12-16: Minimize used to go first, and on his three-panel window it was gone from two panels). The keys are the button family's width since b9516f627d (header-tool-helpers.ts), so
+    // (Minimize must not fold away first, or narrow side-by-side panels lose it). The keys are the button family's width (header-tool-helpers.ts), so
     // 400px holds Fork and Changed, and Files, Terminal and Board wait in the row's "..." menu. No Scripts
-    // chip and no Open in new tab button any more (2026-11-19).
+    // chip and no Open in new tab button.
     expect(states[400].toolRow.visible.filter((id) => id === 'fork' || VIEW_CHIPS.includes(id)), `400px: ${states[400].toolRow.visible}`).toEqual(['fork', 'changed'])
     expect(states[400].toolRow.visible, `400px: ${states[400].toolRow.visible}`).toContain('minimize')
     for (const state of [wide, ...Object.values(states)]) {

@@ -1,23 +1,23 @@
 /**
- * Each question of his on a thread is one white card, a Request with its Responses (experiment
- * threads_request_response; the design page he picked on 2026-12-23: web/src/components/org/RequestCard.tsx,
- * request-runs.ts), on a node's Threads-only view at 1280 and 390 px, the switches as production has them plus
- * this one. Real server, his real clicks, invented greenhouse threads:
+ * Each question of the user's on a thread is one white card, a Request with its Responses (experiment
+ * threads_request_response: web/src/components/org/RequestCard.tsx, request-runs.ts), on a node's
+ * Threads-only view at 1280 and 390 px, the switches at their production defaults plus this one.
+ * Real server, real browser clicks, invented greenhouse threads:
  *
- *  0. Every word written to him stands under its own Request, whatever it was marked.
- *  0. One column at every width: the Request and its plain line, his words, each Response, a time under each.
- *  1. A question he asked twice is one card with both times he asked, each with its own Response; one with no answer
+ *  0. Every word written to the user stands under its own Request, whatever it was marked.
+ *  0. One column at every width: the Request and its plain line, the user's words, each Response, a time under each.
+ *  1. A question asked twice is one card with both times it was asked, each with its own Response; one with no answer
  *     says so; the card's key counts the cards.
  *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
- *  3. What he is done with is one line in its place, never behind Load earlier: a press opens it where it stands, and
+ *  3. What the user is done with is one line in its place, never behind Load earlier: a press opens it where it stands, and
  *     Expand all opens every one. Two or more of them side by side are one line for all ("Acknowledged", "Requests 1 to 2" at its end), each a line
- *     of its own under it once he opens that. It folds when he comes back from elsewhere in Walnut, never at his press.
- *  4. One answer filed under two of his questions is said once and read once.
+ *     of its own under it once that is opened. It folds when the user comes back from elsewhere in Walnut, never at the press.
+ *  4. One answer filed under two questions is said once and read once.
  *  6. The switch off: one box per message, as before.
- *  7. No Request says WIP (the thread's head does); it says Acknowledged when he acted on the newest words under it, or on a full answer elsewhere on the
- *     thread that covers it; one covered by an answer he has not read stays in view till he reads that answer.
- *  8. A decision he made keeps its options as they were while it waited, each with its description and the recommended one marked,
- *     greyed, his pick named: at his press and after a reload, as tall as before. Asked as agents ask (the thread's PATCH, a letter).
+ *  7. No Request says WIP (the thread's head does); it says Acknowledged when the user acted on the newest words under it, or on a full answer elsewhere on the
+ *     thread that covers it; one covered by an unread answer stays in view till that answer is read.
+ *  8. A decision the user made keeps its options as they were while it waited, each with its description and the recommended one marked,
+ *     greyed, the chosen one named: at the press and after a reload, as tall as before. Asked as agents ask (the thread's PATCH, a letter).
  *  9. Sixty messages read by one press: the card's own field stays where it stands, and Clear all with its Undo changes no line.
  *
  * Stills of each step: test-results/request-response/<step>-<width>.png.
@@ -76,7 +76,7 @@ const heater = (w: Width) => ({
     asked(msg(w, 1, 5), 5, 10, 'should we just swap in a bigger switch', null, { asks: 'Should we fit a bigger switch?' }),
   ],
 })
-/** His card of 2026-12-24: messages he acknowledged whose answers the thread keeps only as replies, and one still to read. */
+/** Acknowledged messages whose answers the thread keeps only as replies, and one still to read: each must show its Response on the card. */
 const OLD = 2
 const seedlings = (w: Width) => ({
   id: threadId(w, OLD), title: `Moving the seedlings ${STAMP}`, titled: true, state: 'answered', createdAt: at(6000), updatedAt: at(20), latest: 'They go out on Saturday',

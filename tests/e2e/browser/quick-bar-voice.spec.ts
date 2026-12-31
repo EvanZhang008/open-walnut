@@ -1,6 +1,6 @@
 /**
  * The quick bar's mic is a switch that stays as it was left
- * (web/src/components/quickbar/quickbar-voice.ts), in Chromium. Decided 2026-12-04: the bar opens
+ * (web/src/components/quickbar/quickbar-voice.ts), in Chromium. The bar opens
  * with the mic on or off as it was last set, so recording needs no extra step each time, and Enter
  * during a take must not lose speech that is still being transcribed.
  *   - Cmd-K opens silent until the mic is turned on once; Cmd-Shift-K turns it on in the bar, and
@@ -277,7 +277,7 @@ test('words put back under a take that is ending by itself: its count never send
   let releaseFinal: () => void = () => {}
   const finalHeld = new Promise<void>((done) => { releaseFinal = done })
   await page.route('**/api/stt/transcribe**', async (r) => { await finalHeld; await r.fallback() })
-  const TYPED = 'Move the review to Friday'
+  const TYPED = 'Water the beds on Friday'
   const sent = (text: string) => sends.bodies.filter((b) => b.text === text).length
   await openApp(page)
   sends.fail = true
@@ -454,7 +454,7 @@ test('words put back while a take is still being written out: the take goes firs
   let releaseFinal: () => void = () => {}
   const finalHeld = new Promise<void>((done) => { releaseFinal = done })
   await page.route('**/api/stt/transcribe**', async (r) => { await finalHeld; await r.fallback() })
-  const TYPED = 'Move the review to Friday'
+  const TYPED = 'Water the beds on Friday'
   const sent = (text: string) => sends.bodies.filter((b) => b.text === text).length
   await openApp(page)
   // A typed message that never went out: its card offers to put the words back.

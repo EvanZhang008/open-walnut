@@ -79,7 +79,7 @@ export const line = (panel: Locator): Locator => panel.getByTestId('draft-v6-lin
 export const whereMenu = (page: Page): Locator => page.getByTestId('draft-v6-where-menu')
 export const projectMenu = (page: Page): Locator => page.getByTestId('draft-v6-project-menu')
 export const hostMenu = (page: Page): Locator => page.getByTestId('draft-v6-host-menu')
-/** The draft's send arrow (the v6 draft has no send words: Evan crossed out "Start task", 2026-11-23). */
+/** The draft's send control: the v6 draft sends by an arrow alone, with no "Start task" words. */
 export const sendArrow = (panel: Locator): Locator => panel.locator('.draft-v6-input .wn-input-send')
 
 /** The lower row's More: the draft's one menu (tier, priority, dates, the task source). */
@@ -161,17 +161,16 @@ export async function expectSameGeometry(panel: Locator, base: Geometry, step: s
     composer: [g.composer.x, g.composer.y, g.composer.width, g.composer.height].map(Math.round),
     lower: [g.lower.x, g.lower.y, g.lower.width, g.lower.height].map(Math.round),
   })
-  // The draft fits its body at the user's window: one that scrolls moved its composer by the
-  // overflow when the composer took the focus, and a classic scrollbar narrowed it (WebKit,
-  // 2026-12-01: 13 px, then 12 px).
+  // The draft must fit its body at the test's window size: a body that scrolls moves its composer
+  // by the overflow when the composer takes the focus, and a classic scrollbar narrows it (WebKit).
   const scroll = await panel.locator('.draft-v6-body').evaluate((b) => ({ over: b.scrollHeight - b.clientHeight, top: b.scrollTop }))
   expect(scroll, `the draft scrolls: ${step}`).toEqual({ over: 0, top: 0 })
   expect(round(now), `the composer moved: ${step}`).toBe(round(base))
 }
 
 /** The Where picker reads whole at its width: every name on its side is a line or two of whole
- *  words (squeezed into a row, one broke a letter a line and grew over the list and the footer,
- *  2026-12-03), the side, the list and the footer do not overlap, and the Finder columns never
+ *  words (squeezed into a row, a name can break a letter a line and grow over the list and the
+ *  footer), the side, the list and the footer do not overlap, and the Finder columns never
  *  slide up under their labels. */
 export async function expectPickerReadsWhole(menu: Locator, step: string): Promise<void> {
   await expect.poll(async () => menu.evaluate((el) => {
@@ -193,7 +192,7 @@ export async function expectPickerReadsWhole(menu: Locator, step: string): Promi
   }), { message: `the Where picker reads whole: ${step}` }).toEqual([])
 }
 
-/** The whole window (the user's size) once animations settle: every state is reviewed in its page. */
+/** The whole window once animations settle, so that a screenshot shows each state in its page. */
 export async function shot(page: Page, name: string): Promise<void> {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity), undefined, { timeout: 5_000 }).catch(() => {})
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })

@@ -1,14 +1,14 @@
 /**
- * What he asked and nobody answered says so until it is answered (2026-12-26, the user: he must never miss a sentence of his
- * that nobody answered, and an answer stands at the Request it answers). He asks one thing in each of two Requests; the
- * agent says words that name neither, answers one by its number, says that it is still at work, then asks him to decide.
+ * A sentence the user sent that has no answer says so until it is answered, so that none is missed,
+ * and an answer stands at the Request it answers. The user asks one thing in each of two Requests; the
+ * agent says words that name neither, answers one by its number, says that it is still at work, then asks the user to decide.
  * After each step, and after the page is loaded again: the sentence nobody answered says "No reply yet" beside its own time, once, and its Request never "Acknowledged";
  * the answered one shows its answer with a key of its own; the one whose decision waits says "Needs you".
  * A sentence the agent passed over and a new one in the same Request are two that wait: words that name none answer neither.
  * A question typed at the card's foot, under words that name none, and one typed with Reply in the first box are two that wait, each in
- * the box where he put it (2026-12-27): words that name none answer neither and move neither, live and loaded again.
- * One sentence sent in a Request with an answer to read and a decision that waits ends both: it stands there once, at his press, filed and loaded again.
- * And in Time: a line of his in no box, then his Reply in an older Request, answered: the line waits on.
+ * the box where the user put it: words that name none answer neither and move neither, live and loaded again.
+ * One sentence sent in a Request with an answer to read and a decision that waits ends both: it stands there once, at the user's press, filed and loaded again.
+ * And in Time: a user's line in no box, then a Reply in an older Request, answered: the line waits on.
  * Real server and real clicks; the CLI is the mock. Invented garden threads.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'

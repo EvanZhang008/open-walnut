@@ -1,9 +1,8 @@
 /**
- * The selection pill's Quote and Comment (2026-11-01): comments on several passages
- * collect while the user reads, and nothing is sent until Send is pressed. The first
- * design put them in the box as text; instead, the commented words stay marked in the
- * message, and the pending ones are listed above the composer, one row each, three in
- * view, never as text.
+ * The selection pill's Quote and Comment: comments on several passages collect while
+ * the user reads, and nothing is sent until Send is pressed. The commented words stay
+ * marked in the message, and the pending ones are listed above the composer, one row
+ * each, three in view, never as text in the box, which holds only what the user typed.
  *
  *   Quote / Comment    the passage gets an orange mark and a chip at its end; a row
  *                      for it appears above the composer; the composer keeps only

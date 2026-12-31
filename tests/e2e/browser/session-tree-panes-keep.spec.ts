@@ -1,9 +1,9 @@
 /**
- * Tree Mode keeps its pages. Seen to go wrong (2026-11-04): a comment in Tree
- * Mode dropped to one page, although the mode shows several; a turn in the right
- * page threw the left one to the bottom. The pages have equal widths by default
- * and can be resized (2026-11-11); there are up to three columns, each with room
- * for the current question and the previous one (2026-11-16).
+ * Tree Mode keeps its pages. A comment in Tree Mode must not drop it to one
+ * page, because the mode shows several; a turn in the right page must not throw
+ * the left one to the bottom. The pages have equal widths by default and can be
+ * resized; there are up to three columns, each with room for the current question
+ * and the previous one.
  * On the split fixture (Main > 1 > 1.1 > 1.1.1, siblings 2, 1.2) in the
  * full-screen sheet, with real clicks, keys and mouse selections:
  *
@@ -156,8 +156,8 @@ test.describe('Tree Mode keeps its pages', () => {
     expect(await segments(panel)).toEqual(['Main conversation [L]', `2 ${T.Q2} [R]`])
   })
 
-  test('switching between siblings at one level keeps the pages (2026-11-10)', async ({ page }) => {
-    // The user's report: going to the third question of a level showed it alone.
+  test('switching between siblings at one level keeps the pages', async ({ page }) => {
+    // A pick of any sibling in a level keeps its parent pages; it never shows alone.
     const panel = await openSheet(page)
     await openQuestion(panel, T.Q11)
     await expectPages(panel, THREE_MID)

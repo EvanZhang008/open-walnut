@@ -625,15 +625,15 @@ test('a change made in Settings shows up in the session kebab', async ({ page })
  * EVICTION ORDER on a shrink — only the RIGHTMOST UNLOCKED column may go, and every
  * survivor must stay exactly where it was.
  *
- * Reported as "when I change 3→2 a random window hides". Root cause was
- * `trimUnlockedToMax` rebuilding the strip from its lock-partitioned halves
- * (`[...unlocked.slice(0, keep), ...locked]`), which did two unrequested things:
- *   - a locked column sitting LEFT of the survivors was moved to the right, so a
- *     pinned panel visibly jumped across the strip during an unrelated count change;
- *   - the slice counted within the unlocked run rather than along the visual row, so
- *     with the rightmost column locked it dropped the MIDDLE one.
+ * A 3→2 change must hide a predictable column, never a seemingly random one. The
+ * failure mode is `trimUnlockedToMax` rebuilding the strip from its lock-partitioned
+ * halves (`[...unlocked.slice(0, keep), ...locked]`), which does two unwanted things:
+ *   - a locked column sitting LEFT of the survivors is moved to the right, so a
+ *     pinned panel visibly jumps across the strip during an unrelated count change;
+ *   - the slice counts within the unlocked run rather than along the visual row, so
+ *     with the rightmost column locked it drops the MIDDLE one.
  * Asserted through the real UI (not just the pure helper) because the visual row order
- * is what the complaint is about.
+ * is what this rule protects.
  */
 async function visibleSessionIds(page: Page): Promise<string[]> {
   return page.evaluate(() =>

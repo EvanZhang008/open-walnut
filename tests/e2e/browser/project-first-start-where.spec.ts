@@ -20,8 +20,8 @@ import {
 } from './project-first-start-helpers'
 
 test.skip(process.env.PW_WORKSPACE_FIXTURE !== '1', 'needs PW_WORKSPACE_FIXTURE=1 on its own PW_TEST_PORT')
-// The user's window (1200 x 794), light theme: the screenshots are reviewed at this size.
-test.use({ viewport: { width: 1200, height: 794 }, deviceScaleFactor: 1, colorScheme: 'light' })
+// A small desktop window, light theme: a fixed size keeps the screenshots comparable between runs.
+test.use({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1, colorScheme: 'light' })
 // One after another: the experiment is a server-wide setting.
 test.describe.configure({ mode: 'default' })
 
@@ -477,8 +477,8 @@ test('the row by keyboard, and the send arrow: Tab reaches Where, Enter opens it
   await expect(sendArrow(panel)).toBeDisabled()
   expect(starts.n).toBe(0)
 
-  // Review round 1 (M6): each field is a real button. Where comes first, Repo or package after it in
-  // the tab order (Evan, 2026-11-23: the folder before the package).
+  // Each field is a real button. Where comes first, Repo or package after it in the tab order: the
+  // folder is chosen before the package.
   await projectField(panel).getByTestId('draft-v6-project-open').focus()
   await page.keyboard.press('Enter')
   await expect(projectMenu(page)).toBeVisible()
@@ -514,7 +514,7 @@ test('Recent follows the machine picked on the left, a typed piece keeps the nam
   await menu.getByTestId('draft-v6-where-list').getByText('Recent').click()
   const rows = menu.getByTestId('draft-v6-folder-row')
   const hostsShown = async () => [...new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))]
-  // Evan, 2026-12-05: once a machine is picked, its Recent is that machine's. The picker opens on
+  // Once a machine is picked, Recent lists only that machine's folders. The picker opens on
   // the draft's machine, so its list holds this machine's folders only...
   const recent = menu.getByTestId('draft-v6-side-recent')
   await expect(recent).toHaveText(`Recent on ${LOCAL_NAME}`)

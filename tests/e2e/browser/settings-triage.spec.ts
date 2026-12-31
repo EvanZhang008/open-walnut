@@ -6,8 +6,8 @@
  * nothing (the useAutoSave baseline trap — a baseline that differs from the
  * rendered default rewrites the config on every visit), and a save spreads the
  * sibling `triage.*` keys the card does not render instead of replacing the key
- * whole (updateConfig replaces `triage` wholesale). Since 2026-11-14 the card offers
- * Slack only: new mail goes to the mail router, and the card says so.
+ * whole (updateConfig replaces `triage` wholesale). The card offers Slack only: new
+ * mail goes to the mail router, and the card says so.
  *
  * Engines: this file is Chromium, and the WebKit half is deliberately READ-ONLY
  * (settings-triage.webkit.spec.ts is NOT added for the same reason
@@ -24,7 +24,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { putExactSection } from './config-section-helpers'
 
 test.describe.configure({ mode: 'serial' })
-// A cold SPA navigation under machine load has eaten 27s of the default budget.
+// A cold SPA navigation under machine load can use up most of the default budget.
 test.setTimeout(90_000)
 
 type TriageConfig = {
@@ -147,7 +147,7 @@ test.describe('Settings → Inbox Triage', () => {
   })
 
   test('an old mail-only config runs nothing, and ticking Slack drops the mail', async ({ page, request }) => {
-    // The production config of 2026-11-14: triage on, mail only. Mail is the mail router's now.
+    // An older config shape: triage on, mail as the only source. Mail belongs to the mail router.
     const current = await serverTriage(request)
     const put = await request.put('/api/config', { data: { triage: { ...current, enabled: true, sources: ['mail'] } } })
     expect(put.ok()).toBe(true)
@@ -170,8 +170,8 @@ test.describe('Settings → Inbox Triage', () => {
   })
 
   test('the no-source line shows while triage is off too', async ({ page, request }) => {
-    // It says what a run needs, so it holds in every state (2026-11-22 audit: it was hidden while
-    // the switch was off, and the off page lost that line).
+    // It says what a run needs, so it holds in every state and must not be hidden while the
+    // switch is off.
     const current = await serverTriage(request)
     try {
       const put = await request.put('/api/config', { data: { triage: { ...current, enabled: false, sources: [] } } })

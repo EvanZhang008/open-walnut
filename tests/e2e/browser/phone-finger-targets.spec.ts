@@ -1,19 +1,16 @@
 /**
  * On a phone every control on every page takes a finger (C19: 44 px each way, in hit testing).
  *
- * 2026-11-27, the UI audit at 390 px on the user's data: Home, Notes, Mail, Calendar, Routines and
- * Settings passed, because each had been fixed screen by screen, while Org, Memory, Agents,
- * Commands, Apps and the Time page drew 22 to 36 px taps: the shared keys, tabs, segments,
- * disclosures and switches had no phone rule at their definitions. They have one now
- * (buttons.css, choice-controls.css), and this walks every page the router draws, read from the
+ * Fixing targets screen by screen leaves the other pages small, so the shared keys, tabs, segments,
+ * disclosures and switches carry their phone rule at their definitions (buttons.css,
+ * choice-controls.css). This walks every page the router draws at phone width, read from the
  * source (the built-in apps in core-app-list.ts, App.tsx's own routes, and every plugin page the
  * Apps page links to), so a new page is checked the day it appears. Each page is read on its first
  * screen and on every screen down its main scroller, and a target whose centre a neighbour's 44 px
  * reaches over (it would take the tap) fails too.
  *
- * One test per page, from the same list (2026-11-30: one test walking all 16 pages took 145 s on a
- * dev host and ran out of its 240 s on every CI run, where runners are about twice as slow), and
- * each read waits on the page itself (its data in, its fonts loaded, its targets still over two
+ * One test per page, from the same list (one test walking every page would run out of its time
+ * limit on a slow CI runner), and each read waits on the page itself (its data in, its fonts loaded, its targets still over two
  * frames), never a fixed pause.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -51,15 +48,15 @@ function routedPages(): string[] {
 }
 
 /**
- * What the walk reads: every page the router draws, and the Settings panes the audit found (the
- * Calendar pane on 2026-12-13: its "Show all" and "Hide all" were words drawn by hand, 49x17).
+ * What the walk reads: every page the router draws, and the Settings panes with controls of their
+ * own (the Calendar pane's "Show all" and "Hide all" must be full targets, not bare words).
  */
 const PAGES = [...routedPages(), '/settings#usage', '/settings#hooks', '/settings#calendar']
 
 /**
- * Settings panes whose icon keys a pane rule drew 44 px tall (2026-12-13), each with a key it must
- * show: the Advanced pane's row marks were 24x44, a host row's More 28x44 under a finger. Only
- * their shape is read here: the hosts Overview has small targets of its own, still to fix.
+ * Settings panes whose icon keys a pane rule could stretch to 44 px tall and leave narrow, each
+ * with a key it must show: the Advanced pane's row marks and a host row's More. Only their shape
+ * is read here: the hosts Overview has small targets of its own, still to fix.
  */
 const ICON_KEY_PANES: Record<string, string> = {
   '/settings#advanced': '.settings-row-actions .btn-icon',
@@ -106,7 +103,7 @@ async function settled(page: Page): Promise<void> {
 /**
  * The icon keys of the page that are not a circle, on screen or scrolled away. An icon key keeps
  * its circle on a phone: its 44 px is the family's target, never a height a screen's rule gives it
- * (2026-12-13: 24x44 and 28x44 capsules in three Settings panes). Not a mail action: on a phone it
+ * (a height alone turns the circle into a narrow capsule). Not a mail action: on a phone it
  * shows its name under its icon, a column by design.
  */
 function iconKeyShapes(page: Page): Promise<string[]> {
@@ -123,7 +120,7 @@ async function scanPage(page: Page): Promise<string[]> {
   // A link inside a sentence takes the sentence's line, as the standard's link in text does: the
   // shared check skips what is aria-hidden, so the walk hides those (this page is read, then left).
   // Before every read, not once: a sentence whose data arrives late brings its link with it
-  // (2026-12-13: the Usage pane's "Open Sessions" came in after the one pass, on a loaded host).
+  // (the Usage pane's "Open Sessions" can come in after a single pass on a loaded host).
   const hideSentenceLinks = () => page.evaluate(() => {
     for (const a of document.querySelectorAll<HTMLElement>('a[href]')) {
       const line = a.parentElement?.textContent?.trim().length ?? 0
@@ -168,8 +165,8 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test('the walk reads every page the audit found from the router', () => {
-  // The source still names the pages the audit found (a rename here would make the walk empty).
+test('the walk reads the known pages from the router', () => {
+  // The source still names the known pages (a rename here would make the walk empty).
   for (const p of ['/', '/notes', '/calendar', '/routines', '/apps', '/settings', '/org', '/agents', '/commands', '/memory']) {
     expect(PAGES, `the walk reads ${p} from the source`).toContain(p)
   }
@@ -192,8 +189,8 @@ for (const [url, key] of Object.entries(ICON_KEY_PANES)) {
 
 // A page the walk reads with its data in is not the page a person sees first: the Passwords page
 // opens on the master-password screen until the vault is unlocked, and its text actions (Forgot
-// master password?) are .btn-link keys. 2026-12-01: CI read that screen (its fixture vault was
-// locked) and found a 147x20 key the dev host never drew, because its fixture vault was open.
+// master password?) are .btn-link keys. Whether the walk reads that screen depends on the fixture
+// vault being locked or open, so a small key there could go unseen.
 // So this test sets the vault up and opens the page with no vault session, as a new window does.
 test('/passwords locked gives every control of the master-password screen and its recovery step a 44 px target on a phone', async ({ page }) => {
   await page.goto('/')
@@ -213,7 +210,7 @@ test('the phone bar holds its keys, and every plugin page the Apps page links to
   const pluginPages = await page.evaluate(() => [...new Set([...document.querySelectorAll('a[href^="/apps/"]')]
     .map((a) => a.getAttribute('href') || ''))].filter((h) => /^\/apps\/[^/]+/.test(h)))
   // Every key of the phone's bar sits inside the bar: a key made relative keeps no desktop offset
-  // (2026-11-27 review: the Menu key moved 12 px right and down when it stopped being static).
+  // (desktop offsets move the Menu key right and down once it stops being static).
   const outside = await page.evaluate(() => {
     const bar = document.querySelector('.phone-topbar')!.getBoundingClientRect()
     return [...document.querySelectorAll<HTMLElement>('.phone-topbar button')].filter((b) => {

@@ -8,8 +8,8 @@
  * `/api/sessions/:id/permission` itself. The timeline card seeded its status ONCE
  * and never re-read it (stream blocks render under index keys, so nothing
  * remounted it), so approving from the rail left Approve/Deny armed in the
- * session; clicking them 404'd, and the card stamped "Denied" on a request the
- * user had just APPROVED.
+ * session; clicking them returned a 404, and the card stamped "Denied" on a request
+ * that was already APPROVED.
  *
  * The POST is held for HOLD_MS at the network layer, so any propagation that still
  * rode the round-trip (or its `session:permission-resolved` echo) would fail the
@@ -412,8 +412,8 @@ test('a request that settled elsewhere reads "Already answered", not "Denied"', 
 
   await expect(timelineCard).toContainText('Already answered', { timeout: 15_000 })
   await expect(timelineCard).not.toContainText('Denied')
-  // Settled, not re-armed: the zombie-card loop (2026-08-11) was the user clicking
-  // Approve into a 404 eight times.
+  // Settled, not re-armed: a card that offers its buttons again after a 404 invites
+  // an endless loop of clicks that can never succeed.
   await expect(timelineCard.getByRole('button', { name: 'Allow' })).toHaveCount(0)
   await page.screenshot({ path: `${SCREENSHOT_DIR}/04-stale-not-denied.png` })
 })

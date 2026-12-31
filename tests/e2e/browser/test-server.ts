@@ -2254,7 +2254,7 @@ await fs.writeFile(
  *  The spec reads it back from GET /api/sessions/pw-envelope-peer-session rather
  *  than copying it (importing this module would boot a second server). */
 const ENVELOPE_PEER_TITLE =
-  'Mac side: Fable 5.1 rollout (CLI >= 2.1.255, config pull, proxy restart) then confirm the daemon version on every host'
+  'Garden side: seed list 1.2 refresh (labels >= 1.2.100, water the beds, repaint the shed) then confirm the shelf labels in every greenhouse'
 const vscodeFixtureRoot = path.join(tmpBase, 'projects', 'editor-fixture')
 await fs.mkdir(vscodeFixtureRoot, { recursive: true })
 

@@ -1,26 +1,26 @@
 /**
  * Voice input must not throw away the passage the user selected.
  *
- * Until 2026-09-10, starting voice input and transcribing it cleared the selection.
- * Two separate things took it, and both were Walnut's own:
+ * Starting voice input and transcribing it can clear the selection in two separate
+ * ways, and both are Walnut's own:
  *
  *  1. the MIC PRESS. `main.tsx` clears any selection a left mousedown lands outside
  *     of (it kills the macOS inactive-selection flash), and the pill went with it.
- *     Measured before the fix: 33 characters selected on mousemove, zero immediately
- *     after mousedown. Fixed at the press: `data-keep-selection` on the mic BUTTON
- *     opts out of the guard. Red-checked — with the opt-out removed the first test
- *     below fails on exactly that line;
+ *     Without an opt-out the selection is empty immediately after mousedown.
+ *     Handled at the press: `data-keep-selection` on the mic BUTTON opts out of
+ *     the guard. With the opt-out removed the first test below fails on exactly
+ *     that line;
  *  2. the TRANSCRIPT LANDING. Writing dictated words into the composer takes focus,
  *     and no fix can hold a document selection through that (measured in both
  *     engines). So one moment before the focus moves the composer asks the quote
  *     pill to HOLD: the pill keeps the passage it captured, paints it from the side
  *     (`::highlight(walnut-held-quote)`), and Pin / Ask / Copy keep working on it.
- *     Red-checked the same way: without the hold request the pill is gone.
+ *     Without the hold request the pill is gone.
  *
- * ⚠️ NOTHING IS INFERRED FROM THE SELECTION. From 2026-09-10 to 09-16 the landing
- * turned the selection into the composer's thread anchor ("asking about: …") instead.
- * Reported 2026-09-16 with a screenshot: the reader had dragged over one word while
- * reading, dictated a question about something else, and got a chip nobody asked for;
+ * ⚠️ NOTHING IS INFERRED FROM THE SELECTION. The landing must not turn the selection
+ * into the composer's thread anchor ("asking about: …"). A reader may select a word
+ * while reading and dictate a question about something else, so an inferred anchor
+ * would add a chip that does not belong to the question;
  * sent as-is, the turn would have been filed under that reply with the word quoted
  * above the question. Opening a question is the pill's Ask button's job (since
  * 2026-10-23 Ask opens the question's card in Conversation Mode), and the stray-word
@@ -227,7 +227,7 @@ test.describe('Voice input keeps the selected passage', () => {
       await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
 
       // Speaking — for long enough that several live drafts land (one every 2s).
-      // THIS is the window the report was about: "while I'm talking, it deselects".
+      // THIS is the window that matters: the selection must survive while recording runs.
       // Each draft is a real write into the composer, and every one of them must
       // leave the selection, the pill and the page's focus exactly where they were.
       // Sampled every 250ms rather than asserted once at the end, so a single frame

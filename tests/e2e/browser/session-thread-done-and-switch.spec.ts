@@ -1,13 +1,13 @@
 /**
- * Two things the user saw in a real session (2026-10-06), in Conversation Mode:
+ * Two rules of Conversation Mode:
  *
- * 1. One turn answered two questions (a question line the CLI took mid-turn).
- *    The first question's card kept saying "Answering…" after its answer was
- *    out, and the second never showed in progress. The live turn now belongs to
+ * 1. One turn can answer two questions (the CLI takes a question line mid-turn).
+ *    The first question's card must not keep saying "Answering…" once its answer
+ *    is out, and the second must show in progress. So the live turn belongs to
  *    its NEWEST `[Qn]` tag: the question it left is answered, the one it moved
  *    on to is answering, each card holds only its own words, and each passage's
  *    scanning line follows.
- * 2. Archive (the word is never Done, 2026-10-08): `Archive` (no check glyph, it
+ * 2. Archive (the word is never Done): `Archive` (no check glyph, it
  *    is an action) folds the question into the map's `N archived` row, which
  *    shows it again on a click; its passage keeps its line, in grey, while an
  *    open passage is amber; Unarchive brings it all back.

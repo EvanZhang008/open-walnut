@@ -2,8 +2,8 @@
  * Ask here asks in the view on screen, the pill's caret picks the other one,
  * and a question asked inline folds in the main chat by default. In Tree Mode
  * a further Ask here opens the next level down, because the reader is already
- * in the tree; until 2026-11-03 it jumped to the main conversation. Ask here
- * also offers a choice of inline or tree mode for that one question.
+ * in the tree; it never jumps to the main conversation. Ask here also offers a
+ * choice of inline or tree mode for that one question.
  *
  * In Tree Mode, a plain Ask pushes a new question page one level below the page
  * the passage is on and stays in Tree Mode, also from a question's page (one
@@ -232,8 +232,8 @@ test.describe('Ask here asks in the view on screen; Ask inline and Ask in Tree p
     await expectTreeAsk(page, panel, 1, PHRASE)
     await shot(page, '6-tree-ask-root')
     // Sent from that page and answered there, then asked again on a passage of
-    // its answer: the user's 2026-11-03 report, where the second Ask went back
-    // to the main conversation. It goes one level further down.
+    // its answer: the second Ask goes one level further down, never back to
+    // the main conversation.
     await composer(panel).fill(QUESTION)
     await composer(panel).press('Enter')
     const answer = `processed your message: ${QUESTION}`

@@ -5,7 +5,7 @@
  *  · turn fold: the steps before a turn's answer (two reads, two edits, a
  *    message to the lead; notices, sends and replies) are ONE folded row; the
  *    session's words after the person's message (its narration too) and the
- *    answer show (2026-11-09: a whole answer folded under "Sent 1 · Ran 2 tools");
+ *    answer show (an answer must never fold under a row of step counts);
  *    a failure inside says so in the header;
  *  · quiet turns: a turn a peer's message started that ended with the
  *    no-action line is one folded row that counts what happened ("Received 1
@@ -91,7 +91,7 @@ test('everything before a turn\'s answer is one row; the answer shows', async ({
   await expect(fold.locator(':scope > .tool-run-toggle .tool-run-label')).toHaveText(/^Sent 1(?: to [^·›]+?)? \u00b7 Ran 4 tools$/)
   await expect(fold).toHaveAttribute('data-open', 'false')
   // Folded, the steps, the sent card and the short words on the way are off screen
-  // (design 1, 2026-11-11: the person's question, one line, the answer).
+  // (the layout is the person's question, one line, the answer).
   expect(await history.innerText()).not.toContain('FOLD_NARRATION_A')
   expect(await history.innerText()).not.toContain('FOLD_SENT_TITLE')
   // The person's own message shows.
@@ -126,8 +126,8 @@ test('sends, replies and messaging ops fold with the steps, reasoning included; 
 })
 
 test('a send in the same message as the words folds to one closed line before the answer', async ({ page }) => {
-  // A sent message auto-collapses to a closed line like "Sent 1 message", and (2026-11-11,
-  // design 1) the short words on the way fold with it.
+  // A sent message auto-collapses to a closed line like "Sent 1 message", and
+  // the short words on the way fold with it.
   test.setTimeout(90_000)
   const panel = await openFoldSession(page)
   const history = panel.locator('.session-history')
@@ -168,7 +168,7 @@ test('a failure folded before an answer says so in the header', async ({ page })
 })
 
 test('an answer to the person shows in full even with the line under it; nothing reads "No action needed"', async ({ page }) => {
-  // 2026-10-25: a long answer to the user's own question was folded under "No action needed".
+  // An answer to the person's own question must never fold under "No action needed": they asked for it.
   test.setTimeout(90_000)
   const panel = await openFoldSession(page)
   const history = panel.locator('.session-history')

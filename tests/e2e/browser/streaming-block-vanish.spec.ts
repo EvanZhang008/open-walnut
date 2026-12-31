@@ -1,9 +1,9 @@
 /**
  * Playwright browser test: Streaming blocks must NEVER vanish across a turn boundary.
  *
- * Reproduces this bug: while a session was generating with blocks 1 to 4 on
- * screen, the start of block 5 made all four disappear, come back after about
- * 1s, then disappear again.
+ * Covers this failure mode: while a session generates with several blocks on
+ * screen, the start of the next block makes the earlier ones disappear, come
+ * back briefly, then disappear again.
  *
  * Root cause (fixed): when a turn completed, `batch-completed` triggered a history
  * refetch. The old turn-boundary cleanup cleared streaming blocks by POSITION
@@ -263,7 +263,7 @@ test.describe('Streaming blocks survive turn boundaries (evidence-based promotio
   });
 
   test('a completed block WITHOUT a twin in the arrived delta is KEPT, not deleted (broken/incomplete archive)', async ({ page }) => {
-    // Edge case the user insisted on: turn-end does NOT guarantee the archive is
+    // Edge case: turn-end does NOT guarantee the archive is
     // flushed correctly. Network glitch / process stuck / parser bug can produce a
     // delta that is MISSING the block's twin (or has different content). Destruction
     // must be conditioned on the twin arriving — never on timing. If the archive is

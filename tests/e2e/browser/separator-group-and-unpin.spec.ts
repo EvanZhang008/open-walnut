@@ -1,21 +1,19 @@
 /**
- * Reported pinned-area drag bugs, one spec.
+ * Pinned-area drag rules, one spec.
  *
- * Round 1 (2026-08-24), a fork group sitting above a divider line: dragging a new
- * task into the group pushed a task already in it below the line, though the whole
- * group must stay above it. Also, a task dragged into a group in the pinned area
- * could not be dragged out again.
+ * A fork group sitting above a divider line stays above it as a whole when a new
+ * task is dragged into the group. A task dragged into a group in the pinned area
+ * can be dragged out again.
  *
- * Round 2 (2026-08-25): the bugs remained, and after a drop the whole group could
- * end up outside its place. Two more root causes fell out: a drop on
- * the group CHIP fell through to the plain reorder (card parked above the whole
- * cluster, no join), and a line anchored `before` a card RODE ALONG when that
- * card was dragged elsewhere — rule 5 in tier-separators.ts re-anchors it to the
- * band's neighbours that stayed.
+ * A drop on the group CHIP joins the group. It must not fall through to the plain
+ * reorder, which parks the card above the whole cluster with no join. A line
+ * anchored `before` a card must not RIDE ALONG when that card is dragged
+ * elsewhere: rule 5 in tier-separators.ts re-anchors it to the band's neighbours
+ * that stayed.
  *
  *  1. A GROUP IS ONE UNIT, like a project folder. A divider line anchors to a card
- *     id, so when a card joined a group the line followed that card INTO the
- *     cluster and split it: members the user had put above the line ended up below
+ *     id, so when a card joins a group the line could follow that card INTO the
+ *     cluster and split it, leaving members from above the line below
  *     it. The line must land on a group boundary, never between two members.
  *
  *  2. There was no way to drag a card OUT of the pinned area. `onUnpinTask` was
@@ -260,9 +258,9 @@ test('a divider line never splits a group: a card joining the cluster keeps ever
 })
 
 test('dropping a card on the group CHIP joins the group — it never parks above the cluster', async ({ page }) => {
-  // Second report, 2026-08-25 (screenshots): the drop fell through to the plain
-  // reorder, so the card landed immediately ABOVE the whole group with no join,
-  // and the divider line rode along with it — "the whole thing move outside".
+  // The drop must not fall through to the plain reorder: that lands the card
+  // immediately ABOVE the whole group with no join, and the divider line rides
+  // along with it, so the group ends up on the wrong side of the line.
   test.setTimeout(150_000)
   const proj = `SepChip${Date.now().toString(36)}`
   const m1 = await createTask('chip member one', proj)
@@ -274,7 +272,7 @@ test('dropping a card on the group CHIP joins the group — it never parks above
   for (const t of [m1, m2, m3, joiner, outsider]) await pinToFocus(t.id)
   await reorderOwn([m1.id, m2.id, m3.id, joiner.id, outsider.id])
   await presetTierViewModes(page, { focus: 'custom' })
-  // The user's exact layout: the line directly under the group, the joiner under it.
+  // Layout under test: the line directly under the group, the joiner under it.
   await putSeparators([{ id: 'sep_chip', tier: 'focus', mode: 'custom', after: m3.id, before: joiner.id }])
 
   const errors: string[] = []

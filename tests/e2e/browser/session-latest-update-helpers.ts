@@ -3,8 +3,8 @@
  * the turn-complete self-report writes (Overall = the whole session, Latest =
  * the last turn), opened on demand in a popover.
  *
- * Until 2026-10-26 they were a grey card above every composer, which used
- * scarce space for little value, so they moved into the "+" menu.
+ * They live in the "+" menu, not in a card above the composer, because the
+ * space there is scarce.
  * Both engines run the matrix (the Mac
  * app is a WKWebView).
  *
@@ -31,11 +31,11 @@ export const TIP_SESSION = 'pw-latest-update-session';
 export const OTHER_SESSION = 'pw-latest-update-other';
 export const SHOT_DIR = process.env.RECAP_SHOT_DIR ?? '/tmp/latest-update';
 
-/** The reported case: a Chinese display language ("overall: reworking the
- *  composer layout", "latest: deployed, verified", "a new round: added a close button"). */
-export const OVERVIEW_ZH = '\u91cd\u505a composer \u5e03\u5c40\uff0c\u8ba9\u6eda\u52a8\u6761\u6b62\u4e8e\u6700\u540e\u4e00\u884c\uff1b\u4fee\u590d\u5df2\u63d0\u4ea4\u3002';
-export const RECAP_ZH = '\u5df2\u90e8\u7f72\u5230 3456\uff0cWebKit \u4e0e Chromium \u9a8c\u8bc1\u901a\u8fc7\u3002';
-export const RECAP_NEXT = '\u65b0\u7684\u4e00\u8f6e\uff1a\u52a0\u4e86\u5173\u95ed\u6309\u94ae\u3002';
+/** Invented CJK recap text (overall: tidying a garden; latest: beds watered,
+ *  checked; next: tomatoes planted), so both rows are tested in a Chinese display language. */
+export const OVERVIEW_ZH = '\u6574\u7406\u82b1\u56ed seed list\uff0c\u7ed9\u82d7\u5e8a\u6d47\u6c34\uff1b\u68da\u5b50\u5df2\u5237\u6f06\u3002';
+export const RECAP_ZH = '\u5df2\u6d47\u6c34 3 \u6b21\uff0cAlice \u4e0e Bob \u6838\u5bf9\u5b8c\u6bd5\u3002';
+export const RECAP_NEXT = '\u65b0\u7684\u4e00\u8f6e\uff1a\u79cd\u4e86\u4e24\u6392\u756a\u8304\u3002';
 
 export interface TipRecord {
   recap?: string;
@@ -45,8 +45,8 @@ export interface TipRecord {
 }
 
 export const BOTH: TipRecord = {
-  overview: OVERVIEW_ZH, overviewAt: '2026-09-18T09:00:00.000Z',
-  recap: RECAP_ZH, recapAt: '2026-09-18T09:00:00.000Z',
+  overview: OVERVIEW_ZH, overviewAt: '2026-01-01T09:00:00.000Z',
+  recap: RECAP_ZH, recapAt: '2026-01-01T09:00:00.000Z',
 };
 
 function rows(prefix: string, n: number) {

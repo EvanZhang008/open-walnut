@@ -105,7 +105,7 @@ test('Recent and Most used on the picked machine; a search spans every machine; 
   // The order is one choice with the draft's own list (another test may have left Most used).
   await menu.getByTestId('draft-v6-where-list').getByText('Recent').click()
   await expect(rows(menu).first()).toHaveAttribute('data-name', 'recent-one')
-  // The list is the picked machine's own (Evan, 2026-12-05): another machine's folder waits for a search.
+  // The list is the picked machine's own: another machine's folder shows only in a search.
   await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Last used on ${LOCAL_NAME}`)
   await expect(rows(menu).filter({ hasText: DEVBOX.label })).toHaveCount(0)
   // Nothing picked at open: the button keeps what the draft has.
@@ -113,13 +113,13 @@ test('Recent and Most used on the picked machine; a search spans every machine; 
   await menu.getByTestId('draft-v6-where-list').getByText('Most used').click()
   await expect(rows(menu).first()).toHaveAttribute('data-name', 'busy-one')
   await shot(page, 'picker-most-used')
-  // A word picks its first hit for Enter; clearing it picks nothing again (review: Enter then saved
-  // the last hit instead of the folder the draft had).
+  // A word picks its first hit for Enter; clearing it picks nothing again, so Enter
+  // keeps the folder the draft had and does not save the last hit.
   const search = menu.getByTestId('draft-v6-where-search')
   await search.pressSequentially('elsewhere', { delay: 20 })
   await expect(footer(menu).dest).toContainText('/srv/elsewhere')
   await expect(footer(menu).use).toHaveText('Use this folder')
-  // A search with no hit saves nothing: Enter keeps the picker open (review round 2).
+  // A search with no hit saves nothing: Enter keeps the picker open.
   await search.fill('zqxjnomatch')
   await expect(menu.getByText('No folder matches “zqxjnomatch”')).toBeVisible({ timeout: 20_000 })
   await expect(footer(menu).use).toBeDisabled()

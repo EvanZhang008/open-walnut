@@ -1,7 +1,7 @@
 /**
  * A router's watched folders, picked from the mailboxes' own folder lists in the router's one
- * settings dialog, opened from Apps › Mail and from the Org page (2026-11-14, the user: the folders
- * load by themselves and are picked; the settings are a popup window, not a drawer).
+ * settings dialog, opened from Apps › Mail and from the Org page. The folder lists load without a
+ * separate action, so folders are ticked rather than typed; the settings are a centered dialog, not a drawer.
  *
  * The dense mail fixture's second mailbox carries nested folders (PW_MAIL_DENSE_NESTED), as an IMAP
  * LIST answers them. Run with PW_VIDEO=1 for the proof clips.
@@ -18,7 +18,7 @@ test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 test.setTimeout(180000);
 test.beforeAll(async () => {
-  // The fixture's boot takes 43 s alone (2026-12-24); the file's test.setTimeout does not reach a hook, which had 60 s.
+  // The fixture's boot can take most of a minute; the file's test.setTimeout does not reach a hook, so the hook sets its own.
   test.setTimeout(300_000);
   server = new MailFixtureServer();
   fixture = await server.start({ PW_MAIL_ROUTER: '1', PW_MAIL_DENSE: '1', PW_MAIL_DENSE_NESTED: '1' });

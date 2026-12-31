@@ -1,8 +1,8 @@
 /**
  * The selection menu is an ordinary overlay menu in every view that has it: it opens over
- * the text and never pushes the text apart. On 2026-11-05 the Ask inline / Ask in Tree
- * choice was broken over a table, and a design that opened the choice in a gap pushed into
- * the text was rejected.
+ * the text and never pushes the text apart. That includes the Ask inline / Ask in Tree
+ * choice over a table: opening it in a gap in the text would move the words being read,
+ * so it must not do that.
  *
  * The bar is one component (QuotePinSelectionBar, placed by useMenuPlacement) mounted by
  * every session timeline that can keep a pin: Conversation Mode, Tree Mode's page, a page
@@ -196,8 +196,8 @@ async function expectBar(page: Page, scope: Locator, phrase: string, where: stri
   await expectInColumn(scope, g, `bar at ${where}`)
   const lines = await passageRects(scope, phrase, ANSWER)
   expect(lines.filter((r) => overlaps(g.box, r)), `the bar is never on the selected words (${where})`).toEqual([])
-  // Under the passage when the bar and a menu fit there (the mockup the user was
-  // shown), above it otherwise, so a menu never has to flip onto the words.
+  // Under the passage when the bar and a menu fit there, above it otherwise, so a
+  // menu never has to flip onto the words.
   const bottom = Math.max(...lines.map((r) => r.top + r.height))
   const floor = await scope.locator('.session-history').first().evaluate((el) => Math.min(el.getBoundingClientRect().bottom, window.innerHeight))
   if (floor - bottom >= 8 + g.box.height + 4 + 110) expect(g.box.y, `the bar is under the passage (${where})`).toBeGreaterThanOrEqual(bottom - 0.5)

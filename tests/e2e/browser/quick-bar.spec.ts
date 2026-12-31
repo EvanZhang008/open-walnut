@@ -71,7 +71,7 @@ test('speak, the name said first picks the VP, and two seconds later it sends an
   // The live words, and the chip already shows who the words go to.
   await expect(box(page)).toHaveValue(DRAFT, { timeout: 15_000 })
   await expect(chip(page)).toHaveText('Walnut VP')
-  // The keys say what they do now: Esc stops listening, Enter sends (2026-11-20, "done" read as nothing).
+  // The key hints name the action: Esc stops listening, Enter sends. "done" would not say what happens.
   await expect(page.locator('.qb-keys')).toHaveText(/esc\s*stop listening.*↵\s*send/)
   await expect(page.locator('.qb-keys')).not.toContainText('done')
   await shot(page, '1-listening')

@@ -1,10 +1,10 @@
 /**
- * The transcript's selection pill offers both ways to ask (2026-10-15), like the
- * Files tab's "Ask here / Quote in chat"; the second is named "Quote" here since
- * 2026-10-22. "Ask here" asks about the passage in
- * Conversation Mode (2026-10-23: from Tree Mode the column switches and the card
+ * The transcript's selection pill offers both ways to ask, like the Files tab's
+ * "Ask here / Quote in chat"; the second is named "Quote" here.
+ * "Ask here" asks about the passage in
+ * Conversation Mode (from Tree Mode the column switches and the card
  * opens beside the passage); "Quote" keeps the passage for the MAIN conversation's
- * next message (2026-11-01: a row above its composer, never text in the box, see
+ * next message (a row above its composer, never text in the box, see
  * session-quote-comment-stack.spec.ts), and leaves a question's own draft where it was.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
@@ -102,7 +102,7 @@ test.describe('Selection pill: Ask here and Quote', () => {
 
     // Ask here still asks about the passage: from Tree Mode the column switches
     // to Conversation Mode and the question's card opens beside the passage, its
-    // own box focused; the composer stays on the main conversation (2026-10-27:
+    // own box focused; the composer stays on the main conversation (
     // nothing is quoted into it unless the reader asks). (Quote showed the end of
     // the conversation, where its message will land.)
     await composer.fill('')
@@ -119,8 +119,8 @@ test.describe('Selection pill: Ask here and Quote', () => {
     await shot(page, 'ask-here-card')
   })
 
-  // 2026-11-05, the user: the comment flow stays on its page. A quote on a
-  // question page waits in that page's composer and goes with its question.
+  // The comment flow stays on its page: a quote on a question page waits in
+  // that page's composer and goes with its question.
   test('Tree Mode on a question page: Quote stays on the page, its quote waits with the draft', async ({ page }) => {
     const panel = await open(page, MAP_SESSION, MAP_TASK, MAP_READY)
     await mapRow(panel, MAP_TITLES.Q4).click()

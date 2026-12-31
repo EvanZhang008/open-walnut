@@ -1,9 +1,9 @@
 /**
  * A reply the turn-end reply-language check sent back (src/core/sessions/reply-language-stop.ts) leaves
  * no line of its note in any chat: not in the web chat (the Mac app draws the same page), not in the
- * "Hidden by Walnut" fold a developer can open, not in the phone's transcript route. 2026-11-30, Walnut
- * VP for the user: "不在他的聊天里留任何一行". The transcript has the shape a real Claude Code run
- * wrote (reply-language-fixture.ts), the server parses it for real.
+ * "Hidden by Walnut" fold a developer can open, not in the phone's transcript route. The note is an
+ * instruction to the model only, so it must not show up as chat content. The transcript has the shape
+ * Claude Code writes (reply-language-fixture.ts), and the server parses it with its normal parser.
  */
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'

@@ -1,14 +1,14 @@
 /**
- * The workers line under a lead's chat, open: one worker a row, in a vertical list (2026-12-22:
- * eleven workers drawn as wrapping chips were cluttered and hard to scan).
+ * The workers line under a lead's chat, open: one worker a row, in a vertical list, because
+ * many workers drawn as wrapping chips are cluttered and hard to scan.
  * Every row starts at one left edge, shows its whole title, and ends in its open mark and its
  * unlink key at one right edge, inside the column, by itself after the lead's turn and inside the live
- * turn's "<engine> is working…" row (SessionWorkingIndicator.tsx). 2026-11-25: at 820px (a 508px
- * column) the lead's own turn widened the line past the column: the nested row is a flex item, and a
+ * turn's "<engine> is working…" row (SessionWorkingIndicator.tsx). At 820px (a 508px
+ * column) the lead's own turn can widen the line past the column: the nested row is a flex item, and a
  * flex item's min-width is its content's unless it says otherwise.
  *
- * On a phone (390px) a row is 44px tall and no finger target covers another: the first worker's
- * target once covered the toggle, so a tap meant to fold the list opened that worker (2026-11-25).
+ * On a phone (390px) a row is 44px tall and no finger target covers another: if the first worker's
+ * target covers the toggle, a tap meant to fold the list opens that worker.
  */
 import fs from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -173,8 +173,8 @@ test('a short list starts folded too: one line, its toggle opens it and the choi
 })
 })
 
-// 2026-12-22, the user's own flow at his size: open, read down, open a worker, come back, release one, fold.
-test.describe('eleven workers in his window', () => {
+// The full flow at a desktop size: open, read down, open a worker, come back, release one, fold.
+test.describe('eleven workers in a desktop window', () => {
 test.use({ viewport: { width: 1440, height: 900 } })
 test('the open list reads one worker a row; a row opens its worker, its key releases it, and the toggle folds it', async ({ page }) => {
   test.setTimeout(240_000)
@@ -275,7 +275,7 @@ test('on a phone the open list folds with a tap on its line, by itself and insid
   const line = panel.getByTestId('session-workers-working')
   await expect(line).toBeVisible({ timeout: 60_000 })
   const toggle = panel.getByTestId('session-workers-toggle')
-  // Folded, the line says what they are: subtasks, his word for them (2026-11-25).
+  // Folded, the line says what the workers are: subtasks, the term the UI uses for them.
   await expect(toggle).toHaveText(LINE_WORDS)
   if ((await line.getAttribute('data-open')) !== 'true') await toggle.click()
   await expect(line).toHaveAttribute('data-open', 'true')

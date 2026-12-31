@@ -794,10 +794,10 @@ test.describe('Doc comments: at their words, in their sidecar, to the AI with th
   })
 
   test('the HTML preview of a page its own script writes, slow to finish loading: Comment still opens, first time and after a reload', async ({ page }) => {
-    // The page builds its text from a script as it is parsed, then waits on an image: its text
-    // reached the console before its 'ready' did, and the 'ready' wiped it. Nothing sent it again,
-    // so every Comment (and Ask here) on that load did nothing (2026-11-17, the user's diff page,
-    // its third comment after an agent rewrote it).
+    // The page builds its text from a script as it is parsed, then waits on an image, so its text
+    // reaches the console before its 'ready' does. The 'ready' must not wipe that text: nothing
+    // sends it again, and every Comment (and Ask here) on that load would do nothing. A reload
+    // after the file is rewritten has the same order of messages.
     await page.setViewportSize({ width: 1720, height: 960 })
     const dir = path.dirname(docPath)
     const name = 'scripted-report.html'

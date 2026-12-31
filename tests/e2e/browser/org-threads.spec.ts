@@ -13,14 +13,14 @@
  *     at once, waiting for its answer; the lead titles it, sets it working with a reply and a task:
  *     the card shows each, the task's live status dot; a second ask about the same subject is
  *     merged by the lead and the card says 2 messages, its messages in order; the lead splits one
- *     out by mistake, and his Undo on that card puts it back;
+ *     out by mistake, and Undo on that card puts it back;
  *  2. Follow up sends a message filed under that thread (stored as a follow-up), the card counts it;
  *     Acknowledge takes it out of the open list into "N closed this week" (who and when stored),
  *     Reopen brings it back; another page and back, and a reload, open on Threads again;
  *  3. a long Unicode request reads in full when opened; an Acknowledge the server refuses puts the
  *     card back and says on the card it did not save;
  *  4. a thread the lead opens itself (thread_create, from mail) shows its post as the lead's, with
- *     where it came from; his Follow up lands under it;
+ *     where it came from; a Follow up lands under it;
  *  5. five asks with three answers (two pairs answered at once), the last answer long, Markdown,
  *     with its tasks line: the card holds the summary and only the last answer (what it answers
  *     in one line, not yet known, whole, no raw markup, its task as a live
@@ -136,7 +136,7 @@ test.beforeAll(async ({ request }) => {
   const { fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT)
   releaseOneCard = await holdServerFlags(request, walnutHome, { threads_one_card: true })
   const cwd = `${fixtureRoot}/projects/walnut`
-  ids.work = await createTask(request, `Build Threads ${STAMP}`, LED)
+  ids.work = await createTask(request, `Write seeds ${STAMP}`, LED)
   ids.other = await createTask(request, `Other ${STAMP}`, LED)
   const contact = await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: LED })
   ids.lead = contact.task.id
@@ -155,12 +155,12 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   await openThreads(page)
   const detail = page.getByTestId('org-detail')
   const before = (await openThreadsOf(request)).length
-  // The lead writes on the thread while its turn runs: one it says nothing of goes at the turn's end, his message kept as chat (thread-chat-first.ts).
-  const first = `snapshot-long-turn:15000:The Org page is a mess: add a Threads view ${STAMP}`
+  // The lead writes on the thread while its turn runs: one it says nothing of goes at the turn's end, the user's message kept as chat (thread-chat-first.ts).
+  const first = `snapshot-long-turn:15000:Plan the garden: write the seed list ${STAMP}`
   await sendToLead(page, first)
   await expect.poll(async () => (await openThreadsOf(request)).length, { timeout: 30_000 }).toBe(before + 1)
   const t1 = (await threads(request)).find((t) => t.messages[0]?.text === first)!
-  // Shown at once, in Walnut's words until the lead titles it: in Pending triage, one line with its count till he opens it.
+  // Shown at once, in Walnut's words until the lead titles it: in Pending triage, one line with its count until the user opens it.
   const triage = page.getByTestId('org-rail').locator('[data-testid="org-thread-group"][data-group="triage"]')
   await expect(triage.getByTestId('org-thread-group-head')).toContainText('Pending triage')
   await triage.getByTestId('org-thread-group-head').click()
@@ -170,18 +170,18 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   await expect(card(page, t1.id)).not.toContainText('Not answered yet')
   await expect(card(page, t1.id).getByTestId('org-thread-count')).toHaveText(/^1 message/)
 
-  await leadUpdates(request, t1.id, { title: `Org: Threads view ${STAMP}`, ask: 'One thread per request, with Acknowledge', state: 'working', reply: 'Handed to **Build Threads**', add_tasks: [ids.work] })
+  await leadUpdates(request, t1.id, { title: `Garden: seed list ${STAMP}`, ask: 'One thread per request, with Acknowledge', state: 'working', reply: 'Handed to **Write seeds**', add_tasks: [ids.work] })
   const c1 = card(page, t1.id)
-  await expect(c1.getByTestId('org-thread-title')).toHaveText(`Org: Threads view ${STAMP}`)
+  await expect(c1.getByTestId('org-thread-title')).toHaveText(`Garden: seed list ${STAMP}`)
   await expect(c1).toHaveAttribute('data-state', 'working')
   await expect(c1.getByTestId('org-thread-state')).toHaveText('WIP')
-  await expect(c1.getByTestId('org-thread-reply').locator('strong')).toHaveText('Build Threads')
-  await expect(c1.locator(`[data-testid="org-thread-task"][data-task-id="${ids.work}"]`)).toContainText(`Build Threads ${STAMP}`)
+  await expect(c1.getByTestId('org-thread-reply').locator('strong')).toHaveText('Write seeds')
+  await expect(c1.locator(`[data-testid="org-thread-task"][data-task-id="${ids.work}"]`)).toContainText(`Write seeds ${STAMP}`)
   await expect(c1.locator(`[data-testid="org-thread-task"][data-task-id="${ids.work}"] i`)).toHaveCount(1)
 
   // A second ask right after the first is a thread of its own while its turn runs, however soon it
   // follows: only the lead joins them (thread-chat-first.ts), and does here.
-  const second = `snapshot-long-turn:6000:and group my asks about one subject ${STAMP}`
+  const second = `snapshot-long-turn:6000:and sort the seed list by garden bed ${STAMP}`
   await sendToLead(page, second)
   const t2 = async () => (await threads(request)).find((t) => t.messages[0]?.text === second)
   await expect.poll(async () => !!(await t2()), { timeout: 30_000 }).toBe(true)
@@ -216,13 +216,13 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
 
 test('Follow up files under the thread; once answered Acknowledge closes it, Reopen brings it back; a reload keeps them', async ({ page, request }) => {
   await openThreads(page)
-  const t1 = (await threads(request)).find((t) => t.title === `Org: Threads view ${STAMP}`)!
+  const t1 = (await threads(request)).find((t) => t.title === `Garden: seed list ${STAMP}`)!
   const c1 = card(page, t1.id)
   await expect(c1).toBeVisible()
   // The follow-up box is always on the card, with no click needed to open it, and is named for
   // the thread it goes to.
   await expect(c1.getByTestId('org-thread-follow-open')).toHaveCount(0)
-  await expect(c1.getByTestId('org-thread-follow')).toHaveAttribute('aria-label', `Follow up on \u201cOrg: Threads view ${STAMP}\u201d`)
+  await expect(c1.getByTestId('org-thread-follow')).toHaveAttribute('aria-label', `Follow up on \u201cGarden: seed list ${STAMP}\u201d`)
   const follow = `also show pictures in the thread ${STAMP}`
   // Typed key by key: his press in the field leaves the card where it is, in the ones in progress (2026-12-24: it drew
   // the card anew in the list above, and his caret and his keys went with the old field).
@@ -420,12 +420,12 @@ test('a thread the lead opens itself shows its post as the lead\'s, and his Foll
   expect((await threads(request)).find((t) => t.id === opened.id)?.messages.map((m) => m.via)).toEqual(['follow-up'])
 })
 
-test('a thread waiting on him leads the VP\'s row and header, and the header has no "open" pill', async ({ page, request }) => {
+test('a thread waiting on the user leads the VP\'s row and header, and the header has no "open" pill', async ({ page, request }) => {
   // A thread that needs action is shown by the thread label with its number, not by "Needs you",
   // and comes first in the list. The count of open threads is not needed, so it is not shown.
   const title = `Pick a header design ${STAMP}`
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
-    data: { title, text: 'Which of the three?', from: 'node', options: choiceOptions('The first design', 'The second design', 'The third design'), user_kind: 'user_own', user_kind_why: 'He asked to pick the design himself' },
+    data: { title, text: 'Which of the three?', from: 'node', options: choiceOptions('The first design', 'The second design', 'The third design'), user_kind: 'user_own', user_kind_why: 'The choice of design belongs to the user' },
     headers: { 'x-walnut-caller-sid': ids.leadSid },
   })
   expect(res.status(), await res.text()).toBe(201)

@@ -3,13 +3,12 @@
  * appear, the way the saved turn shows them: "Sent 2 ›" above the answer, never the
  * cards themselves.
  *
- * Until 2026-11-10 a lead's live turn drew its two op cards ("To <task>",
- * "To Thread") open under "Thinking ›" and folded them into "Sent 2 ›" only when
- * the turn ended, about 10 s later. The live turn must have its folded shape from
- * the start, with no change when it ends. A send
- * was never a run member (tool-merge.ts), so the live step groups took it as a row
- * a person reads and drew it open; it is a step of the turn now ('send' in
- * stream-step-groups.ts), as history counts it.
+ * The live turn must have its folded shape from the start, with no change when it
+ * ends: op cards ("To <task>", "To Thread") drawn open under "Thinking ›" and folded
+ * only at the end would make the page jump. A send is not a run member
+ * (tool-merge.ts), so the live step groups must count it as a step of the turn
+ * ('send' in stream-step-groups.ts), as history does, and not as a row a person
+ * reads, which is drawn open.
  *
  * A MutationObserver records every frame in which any message card (an op card or
  * a received card) is drawn outside an opened fold, from before the first block.
@@ -51,18 +50,18 @@ async function labelsAfter(hist: Locator, needle: string): Promise<string[]> {
   }, needle);
 }
 
-const SEND = `walnut tools call task_send '${JSON.stringify({ to: 'pw-task-001', title: 'LS_SEND_TITLE ten designs for the fold', text: 'LS_SEND_BODY Evan wants ten designs. Make each one match the tool rows.' })}'`;
-const THREAD = { id: 'th-ls-1', reply: 'LS_THREAD_REPLY handed to the card task; ten designs coming.' };
+const SEND = `walnut tools call task_send '${JSON.stringify({ to: 'pw-task-001', title: 'LS_SEND_TITLE six labels for the shelf', text: 'LS_SEND_BODY The library needs six shelf labels. Make each one match the returns box.' })}'`;
+const THREAD = { id: 'th-ls-1', reply: 'LS_THREAD_REPLY handed to the label task; six labels coming.' };
 
 test('a live turn\'s sends and cards fold into the turn from the first frame, and stay folded', async ({ page }) => {
-  await mockSession(page, [{ role: 'user', text: 'LS_ASK I do not like the big box', timestamp: at(0) }], 'running');
+  await mockSession(page, [{ role: 'user', text: 'LS_ASK Make shelf labels for the village library', timestamp: at(0) }], 'running');
   const hist = await open(page);
   await waitForWs(page);
   await expect(hist).toContainText('LS_ASK', { timeout: 15000 });
   await watchCards(page);
 
-  // The reported turn: reasoning, a send still running, its answer, a thread update, then the words.
-  await injectEvent(page, 'session:thinking-delta', { sessionId: SESSION_ID, delta: 'LS_REASONING pass it to the card task.', msgId: 'ls_think' });
+  // The turn: reasoning, a send still running, its answer, a thread update, then the words.
+  await injectEvent(page, 'session:thinking-delta', { sessionId: SESSION_ID, delta: 'LS_REASONING pass it to the label task.', msgId: 'ls_think' });
   await injectEvent(page, 'session:tool-use', { sessionId: SESSION_ID, toolName: 'Bash', toolUseId: 'ls-send', input: { command: SEND } });
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${SHOTS}/t0-send-running.png` });
@@ -82,8 +81,8 @@ test('a live turn\'s sends and cards fold into the turn from the first frame, an
   await expect.poll(() => labelsAfter(hist, 'LS_ASK')).toEqual([expect.stringMatching(/^(?=.*Received 1 message)(?=.*Sent 2)/)]);
 
   // The answer: the turn's words stay open below the fold.
-  await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'LS_ANSWER got it, ten designs coming.', msgId: 'ls_answer' });
-  await expect(hist.getByText('LS_ANSWER got it, ten designs coming.')).toBeVisible();
+  await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'LS_ANSWER got it, six labels coming.', msgId: 'ls_answer' });
+  await expect(hist.getByText('LS_ANSWER got it, six labels coming.')).toBeVisible();
   // Ten seconds on, it reads the same: nothing opened or moved.
   const box = await hist.locator('[data-testid="step-group-fold"], [data-testid="turn-fold"]').last().boundingBox();
   await page.waitForTimeout(10_000);

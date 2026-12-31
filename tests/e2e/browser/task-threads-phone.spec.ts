@@ -1,11 +1,11 @@
 /**
  * A leader task's Threads on the phone layout (web/src/components/sessions/PhoneSessionHeaderRows.tsx,
- * the same switch as the desktop menu's Open group: session-threads-model.ts). 2026-11-18, Walnut VP
- * for the user: the phone needs "⋮ › Turn on/off Threads" and the Threads view too.
+ * the same switch as the desktop menu's Open group: session-threads-model.ts). The phone layout offers
+ * "⋮ › Turn on/off Threads" and the Threads view, so both layouts have the same controls.
  *
  *   1. The top bar's ⋮ on a leader's session offers "Turn on Threads"; it turns them on and opens
  *      the Threads view as a phone layer.
- *   2. Back to the chat, his message there is filed as a thread; once the leader keeps it, the ⋮'s
+ *   2. Back to the chat, a message sent there is filed as a thread; once the leader keeps it, the ⋮'s
  *      "Threads" row shows its card.
  *   3. "Turn off Threads" stores them off and the row offers to turn them on again.
  *
@@ -95,7 +95,7 @@ test('the phone ⋮ turns a leader\'s Threads on, shows them, and turns them off
   await expect.poll(() => threadsOn(leader.id)).toBe(true)
   await expect(pane.getByTestId('org-threads-empty')).toBeVisible()
 
-  // ── 2. Back to the chat; his message is filed; the leader keeps it; the card shows ──
+  // ── 2. Back to the chat; the user's message is filed; the leader keeps it; the card shows ──
   await backButton(page).click()
   await expect(pane).toHaveCount(0)
   const composer = layer.locator('.session-panel-input:not(.tree-split-input) .chat-input-textarea')

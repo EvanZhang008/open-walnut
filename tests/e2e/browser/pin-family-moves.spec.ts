@@ -1,8 +1,8 @@
 /**
  * A task's subtasks move with it when its pin changes from the task menu.
  *
- * 2026-12-07: the user took a leader out of Focus from its row menu ("Pin to") and its
- * workers stayed in Focus. With the `pin_family_moves` experiment every pinned subtask goes
+ * Changing only the leader's pin from its row menu ("Pin to") would leave its workers behind
+ * in Focus. With the `pin_family_moves` experiment every pinned subtask goes
  * where its parent goes (src/core/pin-family.ts): the server moves them in the same write and
  * the page draws the move at once. A subtask that is off the board is never pinned by it, and
  * Undo puts each task back where it was.
@@ -142,10 +142,10 @@ test('unpinning a leader from its menu takes every pinned subtask off the board;
   await expect.poll(() => pinnedOrder(f.all), { timeout: 10_000 }).toEqual(orderBefore)
 })
 
-test('the state the user was in: a leader already off the board, Pin to Satellite brings its Focus subtasks along', async ({ page }) => {
+test('a leader already off the board: Pin to Satellite brings its Focus subtasks along', async ({ page }) => {
   const tag = `Famsat${Date.now().toString(36)}`
   const f = await family(tag)
-  // The leader was taken off the board before the rule existed: its subtasks are still in Focus.
+  // Only the leader is off the board (a pin change without the family rule): its subtasks are still in Focus.
   await place([f.leader], null)
   await openHome(page, tag)
   await selectSection(page, 'Focus')

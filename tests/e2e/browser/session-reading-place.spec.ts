@@ -1,11 +1,11 @@
 /**
- * Every chat pane keeps the reader's place. Until 2026-11-09 a click in the main
- * chat that opened another panel made the chat jump to the bottom. One rule for every way a pane
+ * Every chat pane keeps the reader's place. A click in the main chat that opens
+ * another panel must not make the chat jump to the bottom. One rule for every way a pane
  * changes: opening a question from the main chat (Main moves into the left
  * page), going back to one page, picking another question, switching between
  * Conversation Mode and Tree Mode, a turn in another pane, a reload. A pane
  * returns to the message the reader was on, at the same height, and only the
- * reader's own scroll moves it. A pane he left at the bottom stays at the bottom.
+ * reader's own scroll moves it. A pane left at the bottom stays at the bottom.
  *
  * On the place fixture (a twelve-turn main conversation, questions asked from
  * its third and eighth answers, three turns each) in the full-screen sheet,
@@ -331,9 +331,9 @@ test.describe('every chat pane keeps the reader\'s place', () => {
   })
 
   test('with chat_send_keeps_place on, a send from a page at its kept place leaves it there', async ({ page }) => {
-    // 2026-12-15, the user: he reads a point earlier in a chat, writes about it, and the send must
-    // not throw him to the newest message (web/src/utils/send-keeps-place.ts). A Tree Mode page had
-    // a jump of its own after its composer's send (TreeSplitLeft), beside the page's rule.
+    // A reader may write about a point earlier in a chat, so with the flag on a send must keep that
+    // point on screen, not jump to the newest message (web/src/utils/send-keeps-place.ts). A Tree Mode
+    // page also handles its composer's send itself (TreeSplitLeft), so it must follow the same rule.
     await pinPageFlags(page, ['chat_send_keeps_place'])
     const panel = await openSheet(page)
     await clickAt(page, await askedRow(page, rightBody(panel), T.Q1))

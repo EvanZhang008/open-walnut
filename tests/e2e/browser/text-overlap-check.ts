@@ -2,8 +2,8 @@
  * The text-overlap check: finds two lines of text drawn over each other inside one root (a card,
  * a panel). Every line of every text node under the root is one rectangle (its range's client
  * rects), cut to what its scrolling or clipping ancestors show; two of them from different text
- * nodes that cover each other by more than a sliver are an overlap (2026-11-23, the user's top
- * card: the thread's summary line drawn over the "Conversation · 1 message" toggle, unreadable).
+ * nodes that cover each other by more than a sliver are an overlap, because both become unreadable
+ * (for example a card's summary line drawn over the toggle below it).
  *
  * The members are found on the live page, never from a list of class names, so a line added to a
  * card later is checked by the same sweep. `findTextOverlaps` runs in the page (locator.evaluate)

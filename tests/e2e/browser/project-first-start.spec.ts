@@ -27,7 +27,7 @@ import {
 } from './project-first-start-helpers'
 
 test.skip(process.env.PW_WORKSPACE_FIXTURE !== '1', 'needs PW_WORKSPACE_FIXTURE=1 on its own PW_TEST_PORT')
-// The user's window (1200 x 794), light theme: the screenshots are reviewed at this size.
+// A fixed viewport, scale and light theme keep the geometry checks and screenshots comparable between runs.
 test.use({ viewport: { width: 1200, height: 794 }, deviceScaleFactor: 1, colorScheme: 'light' })
 // One after another: the experiment is a server-wide setting.
 test.describe.configure({ mode: 'default' })
@@ -75,7 +75,7 @@ test('the tiles, the row and Quick chat: a switch never moves the composer', asy
   await expect(tile(panel, 'task')).toHaveAttribute('aria-selected', 'true')
   await expect(tile(panel, 'chat')).toHaveAttribute('aria-selected', 'false')
   await expect(tile(panel, 'chat').locator('img')).toHaveCount(1)
-  // One row: Where (the host first), then Repo or package (Evan, 2026-11-23). No old pill is left.
+  // One row: Where (the host first), then Repo or package. No old pill is left.
   await expect(projectField(panel)).toContainText('Repo or package')
   expect((await whereField(panel).boundingBox())!.x).toBeLessThan((await projectField(panel).boundingBox())!.x)
   await expect(whereField(panel).getByTestId('draft-v6-host')).toHaveText(LOCAL_NAME)

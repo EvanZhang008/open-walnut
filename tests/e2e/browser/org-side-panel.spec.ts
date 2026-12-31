@@ -5,8 +5,8 @@
  *   - a task with no session shows what it is and how to start one; × closes the panel
  *   - a reload keeps the opened task; Home opens it on home instead
  *   - a narrow window lays the panel over the detail; a phone shows it alone and Back returns
- *   - on a wide window Back closes what was opened beside the page and stays on Org (2026-12-13:
- *     it went to Home); over a kept panel it returns to that panel; × agrees with Back
+ *   - on a wide window Back closes what was opened beside the page and stays on Org, never going
+ *     to Home; over a kept panel it returns to that panel; × agrees with Back
  * The fixture is shared, so this file makes its own project and removes what it made.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -273,9 +273,9 @@ test('a phone opened on a link to a task, then another task, then ×: no panel a
 })
 
 test('a panel opened or closed beside the page moves the rail in the same frame, never one frame in the old place', async ({ page }) => {
-  // 2026-12-13, his data at 1280 px: the rail beside the chat goes above it while a task stands
-  // beside the page. Back drew one frame with the rail full width, and the Threads list's scroll
-  // keeper held his card in that frame: the list moved 303 px.
+  // At 1280 px the rail beside the chat goes above it while a task stands beside the page. Back
+  // must not draw even one frame with the rail full width: the Threads list's scroll keeper would
+  // hold its card at that frame's position, and the list would jump.
   await page.setViewportSize({ width: 1280, height: 775 })
   await openLeadBare(page)
   await openTasksBy(page, 'all')

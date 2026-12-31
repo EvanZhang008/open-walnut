@@ -14,7 +14,7 @@
  *   3. A worker released elsewhere (API) leaves the open picker at once.
  *   4. Escape closes the picker alone, then the menu.
  *   5. A big team (12 workers) gets a filter; Enter releases the highlighted one.
- *   6. The Leader pill's flyout (2026-10-05 follow-up ask): every open worker's row
+ *   6. The Leader pill's flyout: every open worker's row
  *      ends in an unlink icon that releases it in place; the flyout stays on the
  *      rest, and the last open one leaving takes the pill with it.
  *

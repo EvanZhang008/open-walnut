@@ -126,7 +126,7 @@ test.beforeAll(async ({ request }) => {
   // The lead opens a thread of its own that he answers from its card, as its session does with thread_create.
   ids.opened = (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, {
     title: OPENED, text: 'Should the quick menu get a global shortcut? I would use Cmd+K.', from: 'node',
-    user_kind: 'user_own', user_kind_why: 'He asked to pick the quick menu shortcut himself.',
+    user_kind: 'user_own', user_kind_why: 'A shortcut is a personal preference, so the user picks it.',
     options: [{ label: 'Cmd+K', recommended: true }, { label: 'No shortcut' }],
   }, ids.leadSid)).thread.id
 })

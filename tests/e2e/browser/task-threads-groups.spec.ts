@@ -110,7 +110,7 @@ test.beforeAll(async ({ request }) => {
     // His message, sent from another session, that no turn here has placed yet (thread-for-now.ts settleForNow): Pending triage.
     { id: T.triage, title: `Rhubarb forcing pots ${STAMP}`, titled: true, state: 'new', createdAt: at(1), updatedAt: at(1), forNow: at(1), messages: [{ id: 'tm-00000000f091', at: at(1), text: 'Do we have forcing pots for the rhubarb?', via: 'chat', sid: 'sess-garden-phone' }] },
   ]
-  const team = [posted(T.team, 'A second water butt by the greenhouse', 'needs', 'A second butt costs forty and fills in one storm. Buy it?', 25, { user_kind: 'user_own', user_kind_why: 'It is his own money.' })]
+  const team = [posted(T.team, 'A second water butt by the greenhouse', 'needs', 'A second butt fits by the door and fills in one storm. Add it?', 25, { user_kind: 'user_own', user_kind_why: 'It is his own garden.' })]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.task}.json`, JSON.stringify({ version: 1, taskId: ids.task, threads: own }))
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.team}.json`, JSON.stringify({ version: 1, taskId: ids.team, threads: team }))

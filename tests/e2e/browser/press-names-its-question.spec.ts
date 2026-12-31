@@ -1,11 +1,11 @@
 /**
- * A press answers the question he saw, and what he answered stays decided (2026-12-27). His page still draws one question
- * while the task asks another with the same options: his "Oak" is his answer to the one he read, and the other waits for him.
- * An option with a line of his, and words alone in the decision's own field, stand after a reload as they stood at his send:
- * the question with its explanation, its options off, his words. The explanation he decided on is on the card once, with that
- * question, in every view. And on the card a report made, the question asked again
- * leaves the one he answered folded as it was. A question of the task's report that he did not answer keeps its options
- * after he answers another card of the task and a turn that reports nothing (2026-12-28: a field alone was left). The page's own presses, a real server, invented garden words.
+ * A press answers the question the page shows, and an answered question stays decided. A page can still draw one question
+ * while the task asks another with the same options: the press answers the drawn one, and the other keeps waiting.
+ * An option sent with a typed line, and words alone in the decision's own field, stand after a reload as they stood when sent:
+ * the question with its explanation, its options off, the typed words. The explanation of a decided question is on the card once,
+ * with that question, in every view. On a card made by a report, asking the question again
+ * leaves the answered one folded. An unanswered question of the task's report keeps its options, not only a text field,
+ * after another card of the task is answered and a turn reports nothing. The page's own presses, a real server, invented garden words.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -22,7 +22,7 @@ const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...PROD, 'ask_threads', 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_ack_every_card', 'threads_kept_by_walnut', 'threads_reply_said']
 const SIZES = [[1568, 995], [390, 844]] as const
-const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
+const KIND = { user_kind: 'spending', user_kind_why: 'the oak boards use up more of the garden supplies' }
 const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.', AGAIN = 'The shop called back. The oak came in this morning after all.'
 const NEXT: Record<string, readonly string[]> = { stale: ['Shall the old boat be burned as firewood?', 'Is the kettle in the shed worth mending?'], words: ['When does the mason come?', 'How deep is the new well?'] }
 const EXPLAINED = 'Oak lasts twice as long at the gate.', ROTTEN = 'It has rotted through.', OWN = 'Neither, ask the porter first'

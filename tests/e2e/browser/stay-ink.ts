@@ -3,11 +3,11 @@
  *
  * - blankRun: the tallest vertical run inside it with no visible ink (text, a picture, an icon, a
  *   field or a key that is drawn, a box's drawn outline), from its top to its bottom. A part hidden with its room kept is such
- *   a run (2026-12-11: about 170 px where a decision's options were, 140 px where its field was).
+ *   a run (a decision's hidden options or its hidden field leave a tall empty gap).
  * - deadControls: every key and field in it that is drawn, looks live and takes no pointer: neither
  *   hit by a pointer at its middle (where it stands, or scrolled into view when it is outside the viewport or under a pinned row) nor greyed with the stay's own words colour (--ack-stay-words, read
- *   through css-color.ts), nor a key turned off wearing the family's off look (--btn-off-text). Such a key looks live and does nothing (2026-12-11: the
- *   Acknowledge key did not respond to clicks).
+ *   through css-color.ts), nor a key turned off wearing the family's off look (--btn-off-text). Such a key looks live and does nothing,
+ *   so a press on it gets no response.
  *
  * controlRow is one row of small controls as the CSS draws it (buttons.css .btn-sm min-height), read
  * from the page, never copied.
@@ -91,7 +91,7 @@ export function deadControls(el: Locator): Promise<string[]> {
     probe.remove()
     // The family's one off look (buttons.css: a key turned off wears --btn-off-text), as the engine draws it on
     // an off key in the card: a key turned off and drawn so does not look live (the stay leaves such keys out of
-    // its grey, thread-ack-stay.css, the 2026-12-11 03:10Z amendment D3).
+    // its grey, thread-ack-stay.css).
     const offProbe = document.createElement('button')
     offProbe.className = 'btn btn-sm'
     offProbe.setAttribute('aria-disabled', 'true')
@@ -106,7 +106,7 @@ export function deadControls(el: Locator): Promise<string[]> {
       return !!hit && (hit === e || e.contains(hit))
     }
     // A key outside the viewport, or under a row pinned over the list it scrolls in, is hit by no pointer where it
-    // stands and is no dead key: he scrolls to it. So it is judged where he would press it, brought to the middle of
+    // stands and is no dead key: it can be scrolled to. So it is judged where it would be pressed, brought to the middle of
     // its scrollers, or a little beside it, and every scroller is put back as it was before the next read. A key that takes no pointer
     // there either (covered, or with no pointer events) is dead.
     const takesPointerInView = (e: HTMLElement): boolean => {
@@ -114,7 +114,7 @@ export function deadControls(el: Locator): Promise<string[]> {
       for (let x: Element | null = e.parentElement; x; x = x.parentElement) was.push([x, x.scrollTop, x.scrollLeft])
       e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
       let takes = takesPointer(e)
-      // The middle of a phone's short list is under the pinned names once a name takes three lines (2026-12-25): he scrolls on a little.
+      // On a phone the middle of a short list can be under the pinned names when a name takes three lines, so the list is scrolled a little further.
       const list = was.map(([x]) => x).find((x) => x.scrollHeight > x.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(x).overflowY))
       for (const dy of [-40, -80, 160, 40]) { if (takes || !list) break; list.scrollTop += dy; takes = takesPointer(e) }
       for (const [x, top, left] of was) { if (x.scrollTop !== top) x.scrollTop = top; if (x.scrollLeft !== left) x.scrollLeft = left }

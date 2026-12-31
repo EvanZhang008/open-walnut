@@ -3,8 +3,8 @@
  * shared utilities are web/src/styles/text-fit.css). A title, name, subject or summary is cut when
  * an ellipsis or a line clamp hides part of it; metadata may cut, a title never.
  *
- * 2026-11-21, the UI audit on the user's own data: task titles, Org names and notification titles
- * lost the words that tell items apart while the icons and times beside them kept their room.
+ * Task titles, Org names and notification titles carry the words that tell items apart, so they must
+ * not lose them while the icons and times beside them keep their room.
  */
 import type { Page } from '@playwright/test'
 
@@ -92,9 +92,9 @@ export interface SpilledTitle {
  * grow with its wrapped title (a floor height in a column flex box that ran out of room, or a
  * fixed height), so its other lines are drawn over the next row.
  *
- * 2026-12-13: Home's Recent tab in a narrow panel. Its list is a column flex box that scrolls;
- * each card has a 27 px floor and could shrink, so every card went back to 27 px and titles on
- * two or three lines were drawn over the rows under them.
+ * Example: a list that is a scrolling column flex box in a narrow panel, such as Home's Recent tab.
+ * If its cards have a floor height and may shrink, each card falls back to the floor and titles on
+ * two or three lines are drawn over the rows under them.
  *
  * Two ways a title shows it. Its box runs past a box it stands in (a row that centres its parts
  * keeps the title's box whole): the walk goes up from the title and stops at the first box that

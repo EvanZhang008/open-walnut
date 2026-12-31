@@ -1,9 +1,9 @@
 /**
  * A reply the turn-end reply-language check sends back leaves the user's OPEN chat at once, while
- * its rewrite is still being written (src/core/sessions/reply-sent-back.ts). 2026-12-02, CEO for
- * the user: when the reply is held, he sees nothing of it. The live case: the English reply streams,
- * the server's `session:reply-sent-back` names it, the rewrite in his language streams and the turn
- * ends; the saved history is the server's real parse of the same turn (reply-language-fixture.ts),
+ * its rewrite is still being written (src/core/sessions/reply-sent-back.ts). A held reply is never
+ * visible to the user, since only its rewrite is the answer. The flow: the English reply streams,
+ * the server's `session:reply-sent-back` names it, the rewrite in the user's language streams and the
+ * turn ends; the saved history is the server's real parse of the same turn (reply-language-fixture.ts),
  * which keeps the held reply only in the developer's fold of the rewrite.
  *
  * The session's events are injected on the page's own socket (the captured-WS harness of
@@ -11,7 +11,7 @@
  * turn ends, then the real answer. PW_PROOF_VIDEO=1 records it.
  *
  * The reply is not drawn while it streams either (src/lib/reply-language-live.ts, stream/sent-back.ts
- * heldTail): it does not read in his language, so the check may send it back; it would show once a
+ * heldTail): it does not read in the user's language, so the check may send it back; it would show once a
  * tool followed it or the turn ended. The user's script is served as the gate's route answers it.
  */
 import fs from 'node:fs'
@@ -47,7 +47,7 @@ function deltasOf(text: string): string[] {
   return out
 }
 
-/** The gate's answer: his setting asks for Chinese, with the `reply_language_gate` experiment on. */
+/** The gate's answer: the user's setting asks for Chinese, with the `reply_language_gate` experiment on. */
 async function routeReplyLanguage(page: Page) {
   await page.route('**/api/v1/me/reply-language', (route) => route.fulfill({ json: { rule: 'Talk to the user in Chinese.', script: 'han', on: true, outward: null } }))
 }
@@ -123,7 +123,7 @@ test('a held reply leaves the open chat at once, and only its rewrite shows', as
   await page.waitForTimeout(800)
 
   // 1. The English reply streams, as Claude Code writes it before the Stop hook runs: it does not read
-  // in his language, so no frame shows it while it streams.
+  // in the user's language, so no frame shows it while it streams.
   await watchFor(page, hist, HELD_TOKEN)
   await stream(page, RL_ORIGINAL, 'msg_rl_1', 90)
   await page.waitForTimeout(600)
@@ -138,7 +138,7 @@ test('a held reply leaves the open chat at once, and only its rewrite shows', as
   // 3. A late piece of the held reply (it raced the hook's call) stays hidden, then the rewrite streams.
   await injectEvent(page, 'session:text-delta', { sessionId: RL_SESSION_ID, taskId: RL_TASK_ID, delta: ` ${HELD_TOKEN} a late tail.`, msgId: 'msg_rl_1' })
   await page.waitForTimeout(400)
-  // The rewrite: a few words of his language around the English answer he asked for. Too few words
+  // The rewrite: a few words of the user's language around an English answer. Too few words
   // to be sure of while it streams, so it shows by the turn's end at the latest.
   await stream(page, RL_REWRITE, 'msg_rl_2', 90)
   await page.waitForTimeout(600)
@@ -158,9 +158,9 @@ test('a held reply leaves the open chat at once, and only its rewrite shows', as
   expect(errors).toEqual([])
 })
 
-// 2026-12-02: a progress line in another language never shows (his setting names progress lines too);
-// one in his language shows once its tool starts.
-test('words before a tool show once the tool starts in his language, never in another', async ({ page }) => {
+// A progress line in another language never shows as written (the language setting covers progress
+// lines too); one in the user's language shows once its tool starts.
+test('words before a tool show once the tool starts in the language of the user, never in another', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await pinHiddenLines(page, false)
@@ -196,8 +196,8 @@ test('words before a tool show once the tool starts in his language, never in an
   expect(errors).toEqual([])
 })
 
-// 2026-12-02, Walnut VP for the user: a progress line in another language shows translated once its
-// translation is here (web/src/stream/step-translate.ts), never as written.
+// A progress line in another language shows translated once its translation is here
+// (web/src/stream/step-translate.ts), never as written.
 test('a progress line in another language shows translated once its translation comes', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))

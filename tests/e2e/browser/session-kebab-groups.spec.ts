@@ -1,22 +1,15 @@
 /**
- * The session ⋮ menu, grouped by object (2026-10-27, the user's pick of three
- * designs; it had grown to 27 rows). First level: the task's frequent rows (Task
- * detail, Status, Pin to, with the strip's Columns row on top), two task groups (Dates,
- * Move & transfer), three session groups (Views, with the Inbox tab first; Copy & open;
- * Debug: Raw input & output and the debug snapshot), Restart and Terminate, then
- * Session info (Created, Updated, Host). 2026-11-02: the task half is TaskMenuRows, the
- * same rows as the task list's menu (Snooze until first, Move & transfer, Team; Watch and Locate are
- * the header's window buttons since 2026-11-19, so a session menu has neither row). Each group opens its rows in place, like Status.
- * 2026-10-30: rows the grouping had dropped came back: the panel count row, the task's
- * source row (now in Move & transfer) and the Created / Updated / Host rows (the Session
- * info group).
- * 2026-11-02, regrouped: Open (the header's views and
- * what Views held), Window and the Columns switch lead; Pin to, Dates and a plugin's fields are
- * each their own group; one Session group holds Copy & open, Debug, Restart, Terminate and
- * Session info (with the time it took).
- * 2026-11-22, the UI audit (standard.md "Big menus"): two named sections, Session (Open, Window,
- * Columns, then that group, now "Info & tools" with Session info leading it, closed) and Task (its rows,
- * one rule, its groups), Delete task last under its own rule.
+ * The session ⋮ menu, grouped by object so that a long list of rows stays easy to scan
+ * (standard.md "Big menus"). It has two named sections:
+ * - Session: Open (the header's views and the Inbox tab), Window and the Columns switch (the
+ *   panel count row), then the "Info & tools" group, closed at first. Session info leads that
+ *   group (Created, Updated, Host and the time it took); Copy & open, Debug (Raw input & output
+ *   and the debug snapshot), Restart and Terminate are in it too.
+ * - Task: its rows, one rule, its groups, then Delete task last under its own rule. This half is
+ *   TaskMenuRows, the same rows as the task list's menu (Snooze until first, Move & transfer with
+ *   the task's source row, Team). Pin to, Dates and a plugin's fields are each their own group.
+ * Watch and Locate are the header's window buttons, so a session menu has neither row.
+ * Each group opens its rows in place, like Status.
  */
 import fs from 'node:fs/promises'
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'

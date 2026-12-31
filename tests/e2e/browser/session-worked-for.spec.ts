@@ -1,6 +1,6 @@
 /**
- * Design 1, "Worked for" (2026-11-11, chosen from the session chat designs, without
- * its line; messages sent and received are one of the new row types too).
+ * The "Worked for" fold of a session chat. It has no rule under its line, and
+ * messages sent and received are row types of their own.
  * A finished turn reads as the person's
  * message, one quiet line "Worked for 2m 16s · Received 1 message · Sent 2 · Ran
  * 3 tools", and the answer. Opened, the turn is ONE flat list: every step the same
@@ -32,26 +32,26 @@ async function injectEvent(page: Page, name: string, data: unknown) {
 const kit = createEnvelopeKit()
 const received = kit.buildWalnutMessage({
   kind: 'peer-note',
-  attrs: { from: 'Stability ledger [abcd1234]', title: 'WF_RECV the memory check is done' },
-  body: 'WF_RECV_BODY The page holds 1.6 GB on your data; the heap is mostly chat history.',
+  attrs: { from: 'Seed list [abcd1234]', title: 'WF_RECV the seed count is done' },
+  body: 'WF_RECV_BODY The list holds 16 kinds of seed; the longest part is the beans.',
 })
-const at = (s: number) => new Date(Date.UTC(2026, 10, 11, 6, 0, s)).toISOString()
-const sendCommand = `walnut tools call task_send '{"to":"mw1abcde-1234","title":"WF_SENT Measure the page","text":"WF_SENT_BODY Please measure the real page on his data and fix the heaviest item first."}'`
+const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 6, 0, s)).toISOString()
+const sendCommand = `walnut tools call task_send '{"to":"mw1abcde-1234","title":"WF_SENT Water the beds","text":"WF_SENT_BODY Please water the north beds and start with the driest one."}'`
 const HISTORY = [
-  { role: 'user', text: 'WF_ASK for the side bar of the task, show the parent title after Worker', timestamp: at(0) },
-  { role: 'assistant', text: '', msgId: 'wf-a1', timestamp: at(20), thinking: 'I am looking at the side bar screenshot first.', tools: [
+  { role: 'user', text: 'WF_ASK for the shelf labels of the library, show the shelf number after the name', timestamp: at(0) },
+  { role: 'assistant', text: '', msgId: 'wf-a1', timestamp: at(20), thinking: 'I am reading the shelf label list first.', tools: [
     { name: 'Read', toolUseId: 'wf-t1', input: { file_path: '/repo/web/src/components/tasks/TaskSidebar.tsx' }, result: 'export function TaskSidebar() {}' },
-    { name: 'Bash', toolUseId: 'wf-t2', input: { command: 'git log --oneline -3' }, result: 'WF_OUTPUT a1b2c3 fix(sidebar): parent title\nd4e5f6 test(sidebar)' },
+    { name: 'Bash', toolUseId: 'wf-t2', input: { command: 'git log --oneline -3' }, result: 'WF_OUTPUT a1b2c3 fix(labels): shelf number\nd4e5f6 test(labels)' },
     { name: 'Bash', toolUseId: 'wf-t3', input: { command: sendCommand }, result: '{"ok":true,"delivery":"queued"}' },
   ] },
   { role: 'user', text: received, timestamp: at(40) },
-  { role: 'assistant', text: 'WF_WORDS It is the same deliverable, so I reopen it with force.', msgId: 'wf-a2', timestamp: at(60) },
+  { role: 'assistant', text: 'WF_WORDS It is the same shelf list, so I reopen it with force.', msgId: 'wf-a2', timestamp: at(60) },
   { role: 'assistant', text: '', msgId: 'wf-a3', timestamp: at(70), tools: [
     { name: 'Grep', toolUseId: 'wf-t4', input: { pattern: 'WorkerPill' }, result: 'No matches found', isError: true },
-    { name: 'Bash', toolUseId: 'wf-t5', input: { command: 'walnut tools call task_create @c.json', description: 'Create task for Claude Code default auto mode' }, result: 'Permission for this action was denied by the Claude Code auto mode classifier.', isError: true },
+    { name: 'Bash', toolUseId: 'wf-t5', input: { command: 'walnut tools call task_create @c.json', description: 'Create task for the returns box label' }, result: 'Permission for this action was denied by the Claude Code auto mode classifier.', isError: true },
   ] },
-  { role: 'assistant', text: 'WF_ANSWER Both things are handed to the side bar task; nothing has landed yet.', msgId: 'wf-a4', timestamp: at(136) },
-  { role: 'user', text: 'WF_ASK2 and the Mac extension one?', timestamp: at(200) },
+  { role: 'assistant', text: 'WF_ANSWER Both things are handed to the shelf label task; nothing is printed yet.', msgId: 'wf-a4', timestamp: at(136) },
+  { role: 'user', text: 'WF_ASK2 and the returns box one?', timestamp: at(200) },
 ]
 
 test.beforeEach(async ({ page }) => {
@@ -124,7 +124,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(outside).toBe(0)
     const lifted = history.locator('[data-testid="lifted-step"]')
     await expect(lifted).toHaveCount(1)
-    await expect(lifted).toContainText('Create task for Claude Code default auto mode')
+    await expect(lifted).toContainText('Create task for the returns box label')
     await expect(lifted).toContainText('Permission for this action was denied')
     await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${theme}-1-collapsed.png` }).catch(() => {})
 
@@ -149,9 +149,9 @@ for (const theme of ['light', 'dark'] as const) {
     }))
     expect(Math.abs(heights.sent - heights.cmd)).toBeLessThanOrEqual(4)
     expect(Math.abs(heights.recv - heights.cmd)).toBeLessThanOrEqual(4)
-    await expect(body.locator('.provenance-card[data-envelope-kind="outbound"]').first()).toContainText('WF_SENT Measure the page')
-    await expect(body.locator('.provenance-card:not([data-envelope-kind="outbound"])')).toContainText('WF_RECV the memory check is done')
-    await expect(body.locator('[data-testid="folded-words"]')).toContainText('WF_WORDS It is the same deliverable')
+    await expect(body.locator('.provenance-card[data-envelope-kind="outbound"]').first()).toContainText('WF_SENT Water the beds')
+    await expect(body.locator('.provenance-card:not([data-envelope-kind="outbound"])')).toContainText('WF_RECV the seed count is done')
+    await expect(body.locator('[data-testid="folded-words"]')).toContainText('WF_WORDS It is the same shelf list')
     await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${theme}-2-opened.png` }).catch(() => {})
 
     // One row opened to its detail: a command's output, then a sent message's text.
@@ -161,7 +161,7 @@ for (const theme of ['light', 'dark'] as const) {
     await beat(page)
     const sent = body.locator('.provenance-card[data-envelope-kind="outbound"]').first()
     await sent.locator('.op-card-main').click()
-    await expect(sent).toContainText('WF_SENT_BODY Please measure the real page')
+    await expect(sent).toContainText('WF_SENT_BODY Please water the north beds')
     await beat(page)
     await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${theme}-3-row-opened.png` }).catch(() => {})
     await sent.locator('.op-card-main').click()

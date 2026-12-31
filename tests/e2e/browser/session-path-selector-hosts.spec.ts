@@ -1,10 +1,10 @@
 /**
  * Session path selector — first-run and remote-host robustness.
  *
- * Two shipped reports from a fresh install: "typing / lists nothing" (the live
- * listing skipped one-character paths) and "my remote host shows no folders,
- * no error" (a first connect installs the daemon, ran past the 15s list-dirs
- * cap, and the failure was an 11px 0.55-opacity italic line).
+ * Two requirements on a fresh install. Typing / must list the root, so the live
+ * listing must not skip one-character paths. A remote host whose folders cannot
+ * be listed yet must say so legibly: a first connect installs the daemon and can
+ * outlast the 15s list-dirs cap, and a small faint line is too easy to miss.
  *
  * The remote host is injected through page.route: no ssh is spawned, and the
  * server contract itself is pinned in tests/web/routes/list-dirs-pending.test.ts.
@@ -16,11 +16,11 @@ import { resetServerHostFixture } from './host-problems-helpers'
 import { dropFakes } from './route-teardown'
 
 // /usr as a path segment. The root's listing is the machine's own: Ubuntu 24.04 also has
-// /bin.usr-is-merged and its twins, which a plain 'usr' matched too (2026-11-01, CI).
+// /bin.usr-is-merged and its twins, which a plain 'usr' would match too.
 const USR_DIR = /(?:^|\/)usr(?:\/|$)/
 
-const HOST = 'devbox'
-const HOST_LABEL = 'Big dev box'
+const HOST = 'box-one'
+const HOST_LABEL = 'Lighthouse model box'
 
 // A server host fixture another spec left loaded would push real frames for `devbox`.
 test.beforeAll(async ({ request }) => { await resetServerHostFixture(request) })

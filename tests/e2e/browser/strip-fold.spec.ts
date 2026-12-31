@@ -1,16 +1,16 @@
 /**
  * The question card above a chat folds to one line, and never takes half the window
- * (web/src/components/actions/SessionActionStrip.tsx; 2026-11-23, the user, on a question card that
- * covered half of his small screen in a task with Threads off: asking why it kept appearing, for a
- * way to collapse it, and why Threads off still showed it).
+ * (web/src/components/actions/SessionActionStrip.tsx). On a small screen an open card would cover the
+ * chat, so it has a height limit and a fold. Threads off does not hide it: the question still needs
+ * an answer.
  *
- *   1. A task with Threads off asks him (its turn-end report): above its chat the question card shows,
+ *   1. A task with Threads off asks a question (its turn-end report): above its chat the question card shows,
  *      within a third of the panel's body plus its buttons, never half of it.
  *   2. Its × folds it to one line that names the question; kept over a reload.
  *   3. A new question while folded: the line names the new one, still one line.
  *   4. Show brings the card back.
  * Real: the fixture server, a mock CLI session, the report route, the status sync.
- * STRIP_DATA=<json> plays the user's own question (its words, choices, his flags and window size);
+ * STRIP_DATA=<json> plays a question from a file (its text, options, flags and window size);
  * PROOF_VIDEO_DIR=<dir> records it (proof-video.ts).
  */
 import fs from 'node:fs'
@@ -26,10 +26,10 @@ const DATA: PlayData | null = process.env.STRIP_DATA ? JSON.parse(fs.readFileSyn
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots/strip-fold`
-const ASK = DATA?.ask ?? `Stop this problem here, or fix the code and run it again for a review ${STAMP}?`
-const MORE = DATA?.ask_more ?? Array.from({ length: 6 }, (_, i) => `Point ${i + 1}: the model is right, but the code does not run yet and misses a check.`).join(' ')
-const NEXT = DATA?.next_ask ?? `Start the next problem with its data model or its API ${STAMP}?`
-const OPTIONS = DATA?.options ?? [{ label: 'Stop here, next problem', recommended: true }, { label: 'Fix it, then review' }]
+const ASK = DATA?.ask ?? `Keep this seed list as it is, or sort it and print it again for the shed ${STAMP}?`
+const MORE = DATA?.ask_more ?? Array.from({ length: 6 }, (_, i) => `Point ${i + 1}: the list is right, but the labels are not printed yet and one bed is missing.`).join(' ')
+const NEXT = DATA?.next_ask ?? `Start the next bed with its seed list or its labels ${STAMP}?`
+const OPTIONS = DATA?.options ?? [{ label: 'Keep it, start next bed', recommended: true }, { label: 'Sort it, then print' }]
 const made: string[] = []
 // Every flag it sets is put back exactly as it was, unset included (server-flags.ts).
 const flagLedger = serverFlags()
@@ -69,12 +69,12 @@ test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('These checks write tasks: run them on a test server, never production')
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   await setFlags(request, { ...(DATA?.flags ?? {}), action_needed_everywhere: true })
-  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: DATA?.title ?? `Practice round ${STAMP}`, project: `Study ${STAMP}`, source: 'local' })
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: DATA?.title ?? `Garden plan ${STAMP}`, project: `Garden ${STAMP}`, source: 'local' })
   taskId = task.id
   made.push(taskId)
-  ;({ sessionId: sid } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Round ready ${STAMP}`, taskId }))
-  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? '', { timeout: 90_000 }).toContain(`Round ready ${STAMP}`)
-  // Threads off for this task, as the user had it.
+  ;({ sessionId: sid } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Beds ready ${STAMP}`, taskId }))
+  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? '', { timeout: 90_000 }).toContain(`Beds ready ${STAMP}`)
+  // Threads off for this task: the card must show without them.
   await call(request, 'patch', `/api/tasks/${taskId}`, { threads_on: false })
   await report(request, ASK)
 })

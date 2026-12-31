@@ -343,9 +343,8 @@ test('the real /recheck route answers a bounded, honest shape', async ({ page })
 
 
 // ── Local sessions must never be told to "reconnect" ─────────────────────────
-// Until 2026-09-03 a session running on the user's own Mac was told to
-// reconnect. A local session has no host and nothing to reconnect to, so both
-// the button and the banner have to drop that wording.
+// A local session has no host and nothing to reconnect to, so neither the
+// button nor the banner may use reconnect wording or name a host.
 test('a LOCAL session says Recheck, not Reconnect, and its banner names no host', async ({ page }) => {
   const calls = { n: 0 }
   await freezeSessionInError(page, { host: null, hostname: null, errorMessage: null })

@@ -1,21 +1,21 @@
 /**
- * The guard over every greyed card a walk draws (the 2026-12-11 03:10Z amendment): installed in the page
+ * The guard over every greyed card a walk draws: installed in the page
  * before it loads, it reads ten times a second each card greyed whole ([data-ack-stay]) and each greyed box
  * ([data-ack-stay-box]) and notes a fault when
  *  - a key in sight in it looks pressable: its ground or words are not the family's off look (a key of
  *    the same classes, aria-disabled, drawn outside any card: buttons.css), or it is not marked off;
  *  - it leaves an empty gap: the card's box runs on more than GAP_PX below the last thing drawn in it;
  *  - a greyed box of any kind (an entry, a decision, an approval: [data-ack-stay-box], or a box [data-entry] or
- *    an approval held in a card greyed whole) holding the stay's label, in its flow or drawn at his press over
+ *    an approval held in a card greyed whole) holding the stay's label, in its flow or drawn at the press over
  *    it, runs on more than BOX_GAP_PX below the last thing drawn in it, where a hidden key counts as drawn only
- *    where the label stands over it (QA 1215e item 4: an approval's hidden "Approve, and stop asking me" left
- *    37 px under "Approved", which the card's foot never showed);
+ *    where the label stands over it (an approval's hidden "Approve, and stop asking me" can leave a blank
+ *    under "Approved" that a check of the card's foot does not show);
  *  - a label of a list that keeps the stay's keys in sight stands in no root that holds a slot for it
- *    (`data-stay-rootless`: drawn at his press it would have nowhere to go);
+ *    (`data-stay-rootless`: drawn at the press it would have nowhere to go);
  *  - once its stay ended (the card let go, or live again) and no copy is leaving, its list shows no
  *    card for LIST_BLANK_MS while scrolled off its start, or is scrolled past the end of its content
- *    (2026-12-11, r15: at 390 px, 7 s after his Follow up's stay let the card go, the list showed only
- *    the room kept below it). Read for STAY_END_WATCH_MS after each stay's end.
+ *    (on a narrow screen a list could otherwise show only the room kept below a card that was let go).
+ *    Read for STAY_END_WATCH_MS after each stay's end.
  * The stay's own keys (.thread-ack-stay-key: Undo, Reopen, Clear all), the "Moved to" link of a copy and a key marked live ([data-stay-live])
  * are the keys that work, and are left out. A spec calls armStayLookGuard in its beforeEach and
  * expectNoStayLookFaults in its afterEach, so every press it walks is read. The text a greyed card shows
@@ -35,7 +35,7 @@ export const STAY_END_WATCH_MS = 12_000
 /**
  * The rows a list's blank check counts as a card in view: every row the Threads list draws (a card, a
  * card still coming, a folded row, a move note). A row kind left out reads a list that shows it as blank
- * (2026-12-17: a screen's request cards in view counted as none). tests/web/stay-look-guard-rows.test.ts holds
+ * (request cards in view would count as none). tests/web/stay-look-guard-rows.test.ts holds
  * this list to every row the product reads a list's place by (threads-search-place.ts LIST_PLACE_ROWS).
  */
 export const LIST_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="org-thread-folded"], [data-testid="org-thread-move-note"], [data-testid="thread-time-item"]'
@@ -87,7 +87,7 @@ function guardOver({ gap, boxGap, blankMs, watchMs, rows, groups }: typeof GUARD
     for (let s = el.parentElement; s; s = s.parentElement) if (/auto|scroll/.test(getComputedStyle(s).overflowY)) return s
     return null
   }
-  // A greyed box holding the stay's label (in it, or the card's drawn at his press over it): the room under its last
+  // A greyed box holding the stay's label (in it, or the card's drawn at the press over it): the room under its last
   // drawn thing. A hidden part counts as drawn only where the label stands over it (its rows overlap the label's).
   const readBox = (b: HTMLElement) => {
     const r = b.getBoundingClientRect()
@@ -139,8 +139,8 @@ function guardOver({ gap, boxGap, blankMs, watchMs, rows, groups }: typeof GUARD
     for (const [host, list] of stays) if (!nowStays.has(host) && list) ended.set(list, { at: now, blank: null })
     stays = nowStays
     readEnded(now)
-    // A label of a list that keeps the stay's keys in sight with no root slot around it: drawn at his press it
-    // would have nowhere to go (stay-label.tsx StayLabel `data-stay-rootless`; review ov6 r2 m4, the decision box).
+    // A label of a list that keeps the stay's keys in sight with no root slot around it: drawn at the press it
+    // would have nowhere to go (stay-label.tsx StayLabel `data-stay-rootless`; the decision box included).
     for (const el of Array.from(document.querySelectorAll('[data-stay-rootless]'))) note(`a stay label with no root slot in card ${nameOf(el)}`)
     for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-ack-stay-box], [data-ack-stay] :is([data-entry], [data-approval-held])'))) readBox(b)
     for (const host of Array.from(document.querySelectorAll('[data-ack-stay], [data-ack-stay-box]'))) {
@@ -158,7 +158,7 @@ function guardOver({ gap, boxGap, blankMs, watchMs, rows, groups }: typeof GUARD
       const r = host.getBoundingClientRect()
       if (r.height <= 0) continue
       let bottom = r.top
-      // A label drawn at his press (stay-label.tsx, the old cards: the owner's decision 2026-12-14) leaves the room of
+      // A label drawn at the press (stay-label.tsx, the old cards) leaves the room of
       // the keys it stood over kept, hidden, so nothing moves: those keys count as drawn, as when the label stood over them.
       const atPress = !!host.querySelector(':scope > .thread-ack-stay-label[data-at-press]')
       for (const el of Array.from(host.querySelectorAll('*'))) {

@@ -1,10 +1,9 @@
 /**
  * The live draft hears the recording, not the Web Audio side capture.
  *
- * 2026-11-08, in the Mac app: a clear sentence mixing Chinese and English came
- * out as unrelated words. The draft was built from the side
- * capture, which in WebKit gets zeros whenever its read of the mic runs ahead,
- * while the recorder kept every word. This scenario breaks the side capture on
+ * A draft built from the side capture can turn clear speech into unrelated
+ * words: in WebKit that capture gets zeros whenever its read of the mic runs
+ * ahead, while the recorder keeps every word. This scenario breaks the side capture on
  * purpose (every block it sees is silence, the worst case of those holes) and
  * checks that the audio each draft uploads still carries the tone the mic plays:
  * the draft reads the recorder's own audio. Registered by
@@ -86,10 +85,10 @@ export function registerLiveDraftRecorderScenarios(): void {
   })
 
   test('the first live text comes about a second after the recorder starts, and the stop sends the clip at once', async ({ page }) => {
-    // Seen 2026-11-20: no text showed for a long time after speech began, and
-    // the final text was slow to come after the stop. The first draft waited for the
-    // 2 s interval; this holds it near a second, and the stop's upload close
-    // behind the stop, whatever the engine does with it.
+    // Live text must show soon after speech begins, and the final text soon
+    // after the stop. A first draft that waits for a 2 s interval is too late;
+    // this holds it near a second, and the stop's upload close behind the
+    // stop, whatever the engine does with it.
     test.setTimeout(120_000)
     const sttLogs: string[] = []
     page.on('console', (m) => { if (/\[stt\]/.test(m.text())) sttLogs.push(m.text().slice(0, 160)) })
@@ -145,8 +144,8 @@ export function registerLiveDraftRecorderScenarios(): void {
   })
 
   test('a take that starts with a pause shows its first words soon after the speech starts', async ({ page }) => {
-    // 2026-11-20, the user's own take began with a pause. Measured here at
-    // about 0.9 s from the first sound to the first words; 2 s is the limit.
+    // Silence at the start of a take must not delay the first words once speech
+    // begins. From the first sound to the first words, 2 s is the limit.
     test.setTimeout(120_000)
     await useSyntheticMic(page)
     // The mic is silent from its first sample until the test speaks.

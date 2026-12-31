@@ -1,8 +1,8 @@
 /**
  * A developer sees what Walnut hid from a reply, folded under it; everyone else sees nothing
- * (Settings > Advanced "Show lines Walnut hides", `ui.show_hidden_lines`; 2026-11-25, the user:
- * a developer switch, on by default for him, off for ordinary users, and when shown it is a fold).
- * Unset, it follows the server's `installDir` (Walnut runs from its own source checkout).
+ * (Settings > Advanced "Show lines Walnut hides", `ui.show_hidden_lines`). The lines help debug
+ * Walnut itself and are noise in ordinary use, so they stay in a closed fold even when shown.
+ * Unset, it follows the server's `installDir`: on when Walnut runs from its own source checkout, else off.
  *
  * History and the WS are mocked (mock-session-harness.ts); the config read is answered by
  * hidden-lines-helpers.ts, and the config writes go nowhere, so the shared fixture server's setting never changes.

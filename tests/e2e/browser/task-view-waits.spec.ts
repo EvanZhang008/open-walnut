@@ -3,16 +3,15 @@
  * while its task is not in hand, and that the read failed with a Retry, never an empty column
  * beside the chat (web/src/components/sessions/task-view-state.ts).
  *
- * 2026-12-18, on a copy of the user's data: a page load showed a panel kept on its Threads view
- * with the column blank for over 16 s. The view drew only once the session's task was in hand
- * (the board's list, or the task's own record), nothing said so meanwhile, and a task read that
- * failed once was never tried again, so the column could stay blank for good.
+ * The view can draw only once the session's task is in hand (from the board's list, or the task's
+ * own record). On a slow page load that takes a while, so the column must say what it waits for,
+ * and a failed task read must be tried again, or the column could stay blank for good.
  *
  * Against the real server and the real page: a real task with Threads on and its session. Every
  * way the task reaches the page is held or failed (the board's list, its own record, and the
- * socket's events of it: task-arrival-hold.ts), so the order is exact. 2026-12-19: with only the
- * two reads held, a task:updated the server sent as the session's turn settled brought the task
- * in over the socket, and the pane drew where this check expected it to wait.
+ * socket's events of it: task-arrival-hold.ts), so the order is exact. Holding only the
+ * two reads is not enough: a task:updated the server sends as the session's turn settles brings
+ * the task in over the socket, and the pane then draws where this check expects it to wait.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -120,8 +119,8 @@ test('a panel reopened on its Threads view says what it waits for, offers Retry 
 })
 
 test('a Threads view whose code is still loading says so under its own bar, then draws', async ({ page }) => {
-  // 2026-12-19, on a copy of the user's data: the task arrived before the code of the Threads
-  // pane, and the column stood empty until it came (the boundary around the views fell back to nothing).
+  // The task can arrive before the code of the Threads
+  // pane. The boundary around the views needs a visible fallback, or the column stands empty until then.
   await isolateUiPrefs(page)
   // (Its own turn-on: the walk above turns Threads off at its end, when both run on one worker.)
   await call(page.request, 'patch', `/api/tasks/${ids.task}`, { threads_on: true })

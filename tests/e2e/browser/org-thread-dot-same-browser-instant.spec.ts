@@ -1,12 +1,11 @@
 /**
  * A thread acted on in the Org page moves its node's dot and number in the same frame
- * (2026-11-19: after a thread was acknowledged, the red dot on its node's row stayed for
- * about twenty seconds; it must clear at once).
+ * (after a thread is acknowledged, the red dot on its node's row must clear at once).
  *
- * Why it lagged: the thread cards were optimistic, but the node's row reads its count off
- * `task.user_status.threads`, a field the SERVER derives (src/core/user-status-sync.ts), and
- * that derive waited 1.5 s of debounce queued behind passes of every task (2 to 11 s each on
- * his data): 20 to 35 s on production.
+ * Why it can lag: optimistic thread cards are not enough, because the node's row reads its count
+ * off `task.user_status.threads`, a field the SERVER derives (src/core/user-status-sync.ts). A
+ * derive that waits for a debounce and queues behind passes of every task takes many seconds
+ * when there are many tasks.
  *
  * Two halves, both held here:
  *  - this window: the page predicts the derived count from the list it draws
@@ -51,8 +50,8 @@ async function post<T>(request: APIRequestContext, url: string, data: unknown, h
 }
 
 /** The node opens a thread with an answer for the user to read, as its thread_create op does: it
- *  counts on his row and its card has Acknowledge (a Needs you card answers in its ask row instead,
- *  with no Acknowledge, since 2026-11-20). */
+ *  counts on the node's row and its card has Acknowledge (a Needs you card answers in its ask row
+ *  instead, with no Acknowledge). */
 async function openThread(request: APIRequestContext, title: string): Promise<string> {
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`,
     { title, text: `${title}: the answer is in.`, reply: `${title}: the answer is in.`, from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': ids.leadSid })
@@ -74,7 +73,7 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
   }
 }
 
-// The row's red dot (OrgListRow): its label is the count his view shows ("2 threads").
+// The row's red dot (OrgListRow): its label is the count the user's view shows ("2 threads").
 const badge = (page: Page) => page.locator(`[data-testid="org-channel"][data-key="${rowKey}"] [data-testid="org-channel-dot"]`)
 const threads = (n: number | string) => `${n} thread${Number(n) === 1 ? '' : 's'}`
 const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
@@ -184,8 +183,8 @@ test('a write the server refuses puts the count back and says so', async ({ page
   // Refused: the row and the card are back, and the page says it did not save.
   await expect(badge(page)).toHaveAttribute('aria-label', threads(String(before)), { timeout: 10_000 })
   await expect(card(page, d).getByTestId('org-thread-ack')).toBeVisible()
-  // Said on that card beside the Acknowledge he pressed, in plain words, since 2026-12-08
-  // (thread-write-failure.tsx): the list-wide "did not save" line with the server's sentence is gone.
+  // Said on that card beside the pressed Acknowledge, in plain words (thread-write-failure.tsx),
+  // not in a list-wide line with the server's sentence.
   await expect(card(page, d).getByTestId('org-thread-write-failed')).toHaveText('Not saved. Try again.')
   await expect(card(page, d).getByTestId('org-thread-write-failed')).toHaveAttribute('data-how', 'ack')
   expect(await shownThreads(request)).toBe(before)

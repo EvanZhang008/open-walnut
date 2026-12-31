@@ -448,8 +448,8 @@ test('a URL on line 2+ is clickable INLINE in the note text — no separate chip
   await expect(bar.locator('.session-notes-textarea')).toHaveCount(0)
 
   // Clicking into the note opens the editor whose MODEL holds the full text —
-  // this is what makes shortening safe ("customer can use cursor when they go
-  // left and you expand to all").
+  // this is what makes shortening safe: the cursor can move through the whole
+  // URL, because edit mode expands the shortened form to the full text.
   await preview.click({ position: { x: 2, y: 2 } })
   const textarea = bar.locator('.session-notes-textarea')
   await expect(textarea).toBeVisible()

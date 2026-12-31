@@ -1,12 +1,12 @@
 /**
- * A slow key's line names what made it slow, on a page as heavy as the user's (web/src/utils/
+ * A slow key's line names what made it slow, on a heavily loaded page (web/src/utils/
  * frame-timing.ts, page-shape.ts, input-latency-monitor.ts keyDetail).
  *
- * Why (2026-12-22): a day of real use had 225 `key over budget` lines, and 202 of them named no
- * callback, no phase and no draw, nor which page he typed on: nothing said where those frames went.
+ * Why: a `key over budget` line that names no callback, no phase, no draw and no page cannot be
+ * acted on, because nothing in it says where the frame's time went.
  *
- * Here, Home as heavy as his (typing-hold-page.ts openHeavyHome: four chats, a dense task list, every
- * experiment on), the production bundle, in
+ * Here, a heavily loaded Home (typing-hold-page.ts openHeavyHome fills it with chats and tasks and
+ * turns the experiments on, so a key has real work to compete with), the production bundle, in
  * both engines (the Mac app is WebKit): one key in a chat's composer is made slow on purpose by
  * each kind of cause, and its line must name that kind:
  *  - its own handlers: a keydown handler that runs long (the key's `handlers` part is the largest);

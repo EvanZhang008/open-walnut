@@ -1,6 +1,6 @@
 /**
- * Finds the vertical scrollers of a page that are wider inside than their box (2026-11-20, the
- * user on the phone: a page that scrolls up and down must never drag sideways). CSS gives an
+ * Finds the vertical scrollers of a page that are wider inside than their box. A page that scrolls
+ * up and down must not also move sideways, least of all under touch on a phone. CSS gives an
  * element with `overflow-y: auto` an `overflow-x: auto` too, so one block wider than its column
  * makes the whole page scroll sideways; on `overflow-x: hidden` the same block is cut off instead.
  * Either is a bug: the block must be laid out to the width (long text wraps, flex and grid

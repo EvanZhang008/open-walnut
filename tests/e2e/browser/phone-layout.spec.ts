@@ -1,13 +1,13 @@
 /**
  * The web console on a phone (iPhone 15 emulation: 393px wide, touch, mobile).
  *
- * The report: "the UI on phone looks so bad, the page is not even full". On a
- * phone the task panel was a 40% band over an empty 60% (the chat starts hidden),
- * the floating menu button covered the task search and every full-bleed page's
- * heading, the drawer opened as the desktop icon rail, a task panel hidden on the
- * desktop (a synced flag) left the phone an empty page, Notes kept a 260px tree
- * beside a 130px editor, and every field was under 16px, so iOS zoomed the page in
- * on focus. These pin the phone layout: one surface at a time under a top bar.
+ * Every page must fill the phone screen, one surface at a time under a top bar:
+ * the task panel takes the full height even though the chat starts hidden, the
+ * menu button never covers the task search or a full-bleed page's heading, the
+ * drawer opens with labels and not as the desktop icon rail, a task panel hidden
+ * on the desktop (a synced flag) does not leave the phone an empty page, Notes
+ * shows its tree or its editor and not both side by side, and every field is at
+ * least 16px, because iOS zooms the page in on focus below that.
  *
  * Runs on both engines: `--project chromium` and `PW_WEBKIT=1 --project webkit`
  * (iOS Safari is WebKit). The first load of each test is a `goto`; everything
@@ -39,8 +39,8 @@ test.beforeAll(async () => {
 /**
  * Layout flags ride ui-prefs to the SHARED fixture server, so every test isolates
  * the mirror and seeds its own starting flags once per test (not on every load).
- * The defaults are the reporting user's: chat hidden, the desktop rail collapsed,
- * a narrow desktop task panel.
+ * The defaults are the desktop flags most likely to break a phone layout: chat
+ * hidden, the desktop rail collapsed, a narrow desktop task panel.
  */
 async function bootPhone(page: Page, prefs: Record<string, string> = {}): Promise<string[]> {
   await isolateUiPrefs(page)
