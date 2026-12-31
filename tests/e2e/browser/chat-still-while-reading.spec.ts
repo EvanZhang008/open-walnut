@@ -192,7 +192,8 @@ test('a press beside the chat that sends it off and back is said in the page log
   await hist.evaluate(async (b) => {
     const frame = () => new Promise((r) => requestAnimationFrame(r)), was = b.scrollTop
     // Brought into view by its element, as a jump of the page does (scroll-jump.ts): no scrollTop is written on the way there.
-    const far = b.querySelector('p')!
+    // A page of it further down: the first line may stand a few px off, which is no flash to say, and at the end he would follow it.
+    const top = b.getBoundingClientRect().top, far = [...b.querySelectorAll('p')].find((p) => p.getBoundingClientRect().top - top > 900)!
     far.dispatchEvent(new Event('walnut-scroll-jump', { bubbles: true })); far.scrollIntoView()
     await frame(); await frame(); await frame(); b.scrollTop = was
   })
