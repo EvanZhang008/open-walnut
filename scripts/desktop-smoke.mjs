@@ -68,12 +68,13 @@ const answers = async (port) => {
   return res.ok
 }
 
-const pidAlive = (pid) => {
+export const pidAlive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 1) return false
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
-function listener(port) {
+/** The pid that listens on `port`, as text, or null. */
+export function listener(port) {
   try {
     return execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8' }).trim().split('\n')[0] || null
   } catch { return null }
@@ -368,7 +369,7 @@ async function main() {
  * started and its pid file no longer names, a CLI it spawned) was started by this
  * smoke: say which, stop it, and wait, so the dir can be removed.
  */
-async function stopHolders(work) {
+export async function stopHolders(work) {
   // Open files only, not a working directory: a shell that merely sits in the
   // dir (the one that ran this smoke) is not a writer. Never this process or its parent.
   const own = new Set([process.pid, process.ppid])

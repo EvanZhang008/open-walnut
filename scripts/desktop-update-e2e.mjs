@@ -51,12 +51,13 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { accountInfo } from '../src/lib/account.ts'
-import { carriedFor, installedVersion, machineArch } from './desktop-smoke.mjs'
+import { carriedFor, installedVersion, listener, machineArch, pidAlive, stopHolders } from './desktop-smoke.mjs'
 import { backWatch, changeSteps, presser } from './lib/desktop-edition-steps.mjs'
 import { freePort } from './lib/free-port.mjs'
 import { startAppWindowVideo, writesOwnSnapshots } from './lib/app-window-video.mjs'
 import { isMain } from './lib/is-main.mjs'
 import { editionDmgName } from './mac-editions.mjs'
+import { stopOwnDaemon } from './release-rehearsal/own-daemon.mjs'
 
 const MAKE_DMG = path.join(import.meta.dirname, '..', 'desktop', 'make-dmg.sh')
 
@@ -116,7 +117,6 @@ const plistVersion = (app) => plistValue(app, 'CFBundleShortVersionString')
 /** AppEdition.of: a Swift app has no such key. */
 const editionOf = (app) => { try { return plistValue(app, 'WalnutEdition') } catch { return 'swift' } }
 const REAL_ID = 'com.local.walnut-desktop'
-const pidAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const answers = async (port) => (await fetch(`http://127.0.0.1:${port}/api/config`, { signal: AbortSignal.timeout(3000) })).ok
 
 // The release build's own sized, retried create (desktop/make-dmg.sh): 2026-11-08, a bare
@@ -430,21 +430,27 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
       } catch { /* no process table: nothing to stop */ }
       return 0
     })()
+    const server = Number(listener(port))
     if (!exited) app.kill('SIGTERM')
     if (newPid > 1) process.kill(newPid, 'SIGTERM')
     await until('the apps to quit', 30_000, async () => !pidAlive(newPid) && (exited || !pidAlive(app.pid))).catch(() => {})
+    // An app ended by a signal does not stop its server: the server looks every second whether its app is still
+    // there, then stops by itself (src/lib/exit-on-orphan.ts), and writes into this folder until it did.
+    const left = await until('the server to stop after its app', 60_000, async () => !pidAlive(server)).then(() => null, (err) => err)
     // An isolated daemon is not launchd's: it outlives the server unless stopped.
-    try {
-      const dpid = Number(fs.readFileSync(path.join(work, 'daemon', 'daemon.pid'), 'utf8').trim())
-      if (dpid > 1) process.kill(dpid, 'SIGTERM')
-    } catch { /* none started */ }
+    await stopOwnDaemon(env.WALNUT_DAEMON_DIR)
+    // One an app before this one started is not in the pid file any more.
+    await stopHolders(work)
     feed.server.close()
     console.log(`  the update item said: ${pillSeen().join(' | ') || '(nothing reported)'}`)
     if (recording) {
       const mp4 = await recording.stop(video).catch((err) => { console.log(`  video: ${err.message}`); return null })
       console.log(`  video: ${mp4 ?? 'none'} (${recording.frames()} frames of the app's own window)`)
     }
-    if (!keep && results.every((r) => r.ok)) fs.rmSync(work, { recursive: true, force: true })
+    const passed = results.every((r) => r.ok)
+    // A walk that failed says its own reason.
+    if (left && passed) throw left
+    if (!keep && passed) fs.rmSync(work, { recursive: true, force: true })
   }
   return results
 }

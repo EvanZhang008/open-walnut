@@ -65,7 +65,7 @@ describe('stopOwnDaemon', () => {
   })
 
   it('is the one place a rehearsal or smoke script signals its daemon', () => {
-    for (const rel of ['scripts/desktop-smoke.mjs', 'scripts/release-rehearsal/walnut.mjs']) {
+    for (const rel of ['scripts/desktop-smoke.mjs', 'scripts/desktop-update-e2e.mjs', 'scripts/release-rehearsal/walnut.mjs']) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8')
       expect(src, rel).toContain('stopOwnDaemon(')
       expect(src, rel).not.toMatch(/daemon\.pid/)
@@ -81,5 +81,15 @@ describe('stopOwnDaemon', () => {
     const cleanup = src.slice(src.indexOf('await stopOwnDaemon('))
     expect(cleanup.indexOf('await stopHolders(work)')).toBeGreaterThan(0)
     expect(src).toMatch(/if \(!opts\.keep\) removeWorkDir\(work\)/)
+  })
+
+  it('the Mac app update walk ends only after the server of the app it stopped, its daemon and every holder are gone', () => {
+    // 2026-12-31: every step passed, and then the caller could not remove the work dir. An app ended by a signal
+    // leaves its server to notice that within a second, and the server writes its cache until it stopped.
+    const src = fs.readFileSync(path.join(ROOT, 'scripts/desktop-update-e2e.mjs'), 'utf8')
+    const steps = ['const server = Number(listener(port))', "app.kill('SIGTERM')", '!pidAlive(server)', 'await stopOwnDaemon(', 'await stopHolders(work)', 'fs.rmSync(work,']
+    const at = steps.map((s) => src.lastIndexOf(s))
+    expect(at).not.toContain(-1)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
   })
 })
