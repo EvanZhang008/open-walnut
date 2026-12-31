@@ -7,9 +7,10 @@
  *
  * The field he types in stays where it is on the screen, and so does all under it: the words over it go up by the height
  * of his sentence, as in a chat. A message he has not read never goes off the screen for it: what is missing the field
- * comes down by. With the card's end on the screen it is that end which stays, and all at the foot with it: the field is
- * pinned over a card that grew, and held by itself it let his sentence come in behind it. Nothing moves with the field
- * pinned over more of the card.
+ * comes down by. His own words come first: what of them is behind a Request's pinned last row comes up over that row,
+ * whatever goes off the top (underRow). With the card's end on the screen it is that end which stays, and all at the foot
+ * with it: the field is pinned over a card that grew, and held by itself it let his sentence come in behind it. Nothing
+ * moves with the field pinned over more of the card.
  */
 import { lineTopOf, topLineIn } from '@/components/sessions/line-anchor';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -104,18 +105,30 @@ const tookDown = (list: Element, { line, was }: FieldStays): number => {
 /** Once his sentence is drawn: the list goes up by its height. The one way for the card's own field and for a Reply's (thread-box-reply.tsx). */
 export function keepField(at: FieldStays | null): void {
   const list = at?.was && at.el.isConnected ? scrollerOf(at.el) : null, stood = list?.scrollTop;
-  if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => roomOver(list, at.unread) + tookDown(list, at));
+  if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => Math.max(roomOver(list, at.unread) + tookDown(list, at), underRow(list, at.el)));
   // The list's keeper goes on from there: it let go for this scroll, and what is drawn before the next frame moved him by all of its height.
   if (list && list.scrollTop !== stood) holdInBox(list, { el: at!.el });
+}
+/**
+ * How much of `el` is behind and under its last row, pinned at the list's end: his next sentence comes in there. 0 with the row at its own place,
+ * and with more of it than he has in sight: the words before him would all go for it.
+ */
+export function underRow(list: HTMLElement, el: Element): number {
+  const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta');
+  if (!row || !pinnedHeight(row)) return 0;
+  const at = row.getBoundingClientRect(), box = getComputedStyle(el), px = (v: string) => Number.parseFloat(v) || 0;
+  const under = el.getBoundingClientRect().bottom - px(box.paddingBottom) - px(box.borderBottomWidth) - px(getComputedStyle(row).marginBottom) - at.bottom;
+  return under > 1 && under < at.top - wordsTop(list, el) ? under : 0;
 }
 /**
  * The same for the field of a Reply in `el`, a Request or a decision: the end of `el` stays, and the field, its last row,
  * with it (2026-12-26: it came back lower by his sentence, behind the card's pinned last row, and he typed the next one unseen).
  * What he has not read in `el` itself he replies to now, so it may go up with the rest.
+ * With that end under the view the row stands pinned over it, and his sentence would come in behind the row: the end comes up to it (underRow).
  */
 export function replyStays(el: Element | null | undefined): FieldStays | null {
   const list = el && scrollerOf(el);
-  return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)), line: lineAtMiddle(list, el) } : null;
+  return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom - underRow(list, el)), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)), line: lineAtMiddle(list, el) } : null;
 }
 
 /** The field he sent from, and how far down its message it stands: found there once the field is drawn no more. */

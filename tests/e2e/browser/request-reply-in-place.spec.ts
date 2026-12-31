@@ -131,6 +131,8 @@ async function openCard(page: Page, s: { w: number; h: number; tag: string }): P
 const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
 const still = async (page: Page, name: string, s: { w: number }) => { fs.mkdirSync(STILLS, { recursive: true }); await page.screenshot({ path: `${STILLS}/${name}-${s.w}.png`, animations: 'disabled' }) }
 const top = (el: Locator) => el.evaluate((x) => x.getBoundingClientRect().top)
+/** Whether it begins over the end of its list, where he sees it. */
+const begins = (el: Locator) => el.evaluate((x) => { let n = x.parentElement!; while (!/auto|scroll/.test(getComputedStyle(n).overflowY)) n = n.parentElement!; return x.getBoundingClientRect().top < n.getBoundingClientRect().bottom })
 
 for (const s of SIZES) {
   test(`his Reply is a message of the Request he typed it in, then and after a reload (${s.w})`, async ({ page }) => {
@@ -144,7 +146,7 @@ for (const s of SIZES) {
     await page.keyboard.type(words)
     await expect(field.locator('textarea')).toHaveValue(words)
     await still(page, '1-typed', s)
-    const before = { next: await top(cardN(card, 3)) }
+    const before = { next: await top(cardN(card, 3)), seen: await begins(cardN(card, 3)) }
     await page.keyboard.press('Enter')
 
     const mine = box.locator('.org-request-said').filter({ hasText: words })
@@ -157,7 +159,8 @@ for (const s of SIZES) {
     await expect.poll(async () => { now = await place(); return !!now.mine && !!now.row && !!now.last }).toBe(true)
     expect(now.mine.y, 'after the answers before it').toBeGreaterThan(now.last.y)
     expect(now.mine.y + now.mine.height, 'over the row with Reply').toBeLessThanOrEqual(now.row.y + 1)
-    const still0 = async () => { expect(Math.abs((await top(cardN(card, 3))) - before.next), 'the Request under it').toBeLessThan(1) }
+    // Where the Request under it was in sight it stands; where this one's own end was under the view, his words come up to the row held there.
+    const still0 = async () => { if (before.seen) expect(Math.abs((await top(cardN(card, 3))) - before.next), 'the Request under it').toBeLessThan(1) }
     await still0()
     // Filed: the server's own record says it is part of that Request, and the page as he left it stands.
     const stored = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; sameAs?: string }> }> }).threads.find((t) => t.id === threadId(s))?.messages.find((m) => m.text === words)?.sameAs)

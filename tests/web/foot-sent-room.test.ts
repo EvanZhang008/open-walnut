@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { fieldStays, roomOver, sentFrom, unreadInSight, seesMessage } = await import('../../web/src/components/org/foot-sent')
+const { fieldStays, roomOver, sentFrom, underRow, unreadInSight, seesMessage } = await import('../../web/src/components/org/foot-sent')
 let doc: Document
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -72,6 +72,26 @@ describe('how far the list goes up for a sentence of his', () => {
     tall(card.querySelector('.org-request-title')!, title)
     expect(roomOverUnread(ul as HTMLElement)).toBe(room)
   })
+})
+
+describe('how much of a Request is behind its last row, pinned at the end of the list', () => {
+  /** A Request from `top` to `bottom`, its pinned last row at 450 to 496; the words before it begin at 120. */
+  const request = (top: number, bottom: number, pin = true) => {
+    const ul = list() as HTMLElement
+    ul.innerHTML = `<section data-request="tm-1"><div class="org-thread-entry-meta"${pin ? ' data-pinned' : ''}></div></section>`
+    const el = ul.querySelector('section')!, row = el.querySelector('div')!
+    Object.defineProperty(row, 'offsetHeight', { value: 46 })
+    row.getBoundingClientRect = () => ({ top: 450, bottom: 496 }) as DOMRect
+    el.getBoundingClientRect = () => ({ top, bottom }) as DOMRect
+    return underRow(ul, el)
+  }
+  // At 390 px his own sentence stood behind that row: the list had stopped at a message he had not read in the Request over it.
+  it.each([
+    ['a sentence of his came in behind the row: all of it', [200, 560, true], 64],
+    ['the row at its own place: nothing', [200, 496, true], 0],
+    ['a row that is not pinned hides nothing', [200, 560, false], 0],
+    ['more behind the row than he has in sight over it: the words before him stay', [200, 900, true], 0],
+  ] as const)('%s', (_name, [top, bottom, pin], under) => { expect(request(top, bottom, pin)).toBe(under) })
 })
 
 describe('the field that comes in for his next words after an answer in a decision\'s own field', () => {
