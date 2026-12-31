@@ -85,7 +85,7 @@ const PAIRING: Record<string, Record<string, string>> = {
   turnMessages: {
     'src/core/org/reply-card.ts > applyReplyCards': 'his messages of the turn a line with request="#57" is read by, with sawMessage: one still queued is none',
     'src/core/org/reply-card.ts > writeCards': 'his messages of the turn that go in one Request, read with sawMessage',
-    'src/core/org/reply-card.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
+    'src/core/org/reply-card-lines.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
     'src/core/org/reply-part-answers.ts > outsideAnswer': 'the messages the words outside every card are filed under, with the saw predicate its caller hands it (sawMessage)',
     'src/core/org/thread-goes-on.ts > goesOnAsks': 'his chat message of the turn that a seen="yes" rests on, read with sawMessage: one still queued is none',
@@ -104,7 +104,7 @@ const PAIRING: Record<string, Record<string, string>> = {
     'web/src/components/org/card-live-thread.ts > liveAnswers': 'the messages the words being written go under on the live card, never one the session\'s queue still holds (the thread\'s `queued`)',
   },
   hisInTurn: {
-    'src/core/org/reply-card.ts > cardLines': 'whether a line\'s words are a reply to him, read with sawMessage',
+    'src/core/org/reply-card-lines.ts > cardLines': 'whether a line\'s words are a reply to him, read with sawMessage',
     'src/core/org/reply-card.ts > writeCards': 'whether a card he wrote on after the turn has a message the turn answered, whose words the part answers file, read with sawMessage',
   },
   partAnswers: { 'src/core/org/reply-part-answers.ts > filePartAnswers': 'the parts filed as answers, with the saw predicate reply-card.ts hands it (sawMessage)' },
@@ -113,7 +113,7 @@ const PAIRING: Record<string, Record<string, string>> = {
     // Another function of the same name (a replica's note of a read), not this one.
     'src/providers/host-replica-core.ts > createHostReplica': 'a host replica\'s own noteRead, unrelated to thread messages (same name only)',
   },
-  seenUpTo: { 'src/core/org/reply-card.ts > cardLines': 'the newest message a card line saw, read with sawMessage' },
+  seenUpTo: { 'src/core/org/reply-card-lines.ts > cardLines': 'the newest message a card line saw, read with sawMessage' },
   owedMessage: { 'src/core/org/reply-card-stop.ts > check': 'the message the Stop check owes a line for, skipping his queued lines through queuedUnread' },
   listForQuestion: { 'src/core/sessions/status-thread-question.ts > threadQuestionOf': 'the status question\'s fence, with the queued lines its caller read' },
   // Every message up to the turn's end after the read mark, except the ones `turn.queued` names: his
@@ -214,7 +214,7 @@ describe('every pairing of a turn\'s words with his messages reads the queue per
   })
 
   it('the card lines\' pairings all read the one predicate, sawMessage', () => {
-    const lines = code('src/core/org/reply-card.ts').split('\n')
+    const lines = ['reply-card', 'reply-card-lines'].flatMap((f) => code(`src/core/org/${f}.ts`).split('\n'))
     const calls = lines.filter((l) => /\b(turnMessages|hisInTurn|filePartAnswers|noteRead)\(/.test(l))
     expect(calls.length).toBeGreaterThanOrEqual(4)
     for (const l of calls) expect(l, l.trim()).toMatch(/sawMessage\(t, m, (?:x\.)?saw\)/)

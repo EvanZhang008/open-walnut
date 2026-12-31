@@ -4,7 +4,8 @@
  *
  * 2026-11-30, production: half the turn ends that wrote card lines had no Stop check of them, and
  * the lines their end refused (a merge, a decision lacking a field, a line for a closed thread) were
- * only a log row. The node believed them written. So in src/core/org/reply-card.ts:
+ * only a log row. The node believed them written. So in src/core/org/reply-card.ts and its
+ * reading of the state lines (reply-card-lines.ts):
  *  - every refusal is built by a `refusal.<kind>(` builder (never an object literal with a reason);
  *  - each reaches `refuse(`, the one function that collects them, and `refused.push(` appears only
  *    inside it; `tellRefusals(`, which logs and tells them, is called once, with what it collected;
@@ -15,11 +16,12 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 
-const FILE = 'src/core/org/reply-card.ts'
-const src = fs.readFileSync(FILE, 'utf8')
+/** Read as one text: the turn's end, then the state lines it reads. */
+const FILES = ['src/core/org/reply-card.ts', 'src/core/org/reply-card-lines.ts']
+const rows = FILES.flatMap((file) => fs.readFileSync(file, 'utf8').split('\n').map((text, i) => ({ text, at: `${file}:${i + 1}` })))
 /** The code without its comments, line for line (a word in a comment drops nothing). */
-const code = src.split('\n').map((l) => l.replace(/^\s*(\/\/|\*|\/\*\*).*$/, '').replace(/(?<=[\s;,{}()])\/\/ .*$/, ''))
-const at = (i: number) => `${FILE}:${i + 1}`
+const code = rows.map(({ text }) => text.replace(/^\s*(\/\/|\*|\/\*\*).*$/, '').replace(/(?<=[\s;,{}()])\/\/ .*$/, ''))
+const at = (i: number) => rows[i]!.at
 
 /** The lines [start, end) of the function whose header matches `head`, by brace depth. */
 function bodyOf(head: RegExp): [number, number] {

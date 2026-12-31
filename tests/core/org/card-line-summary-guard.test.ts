@@ -257,7 +257,7 @@ describe('class guard: no card line sets a summary over the op\'s fuller word un
     expect(callers('openNewDecision').sort()).toEqual(['core/org/reply-card-decision.ts', 'core/org/reply-card-decision.ts'])
     // A state line is planned only past cardLines' check.
     const card = read(`${ORG}/reply-card.ts`)
-    const lines = body(card, 'cardLines')
+    const lines = body(read(`${ORG}/reply-card-lines.ts`), 'cardLines')
     // With the reply's part the line goes on, the op's summary kept as its latest line (review round 2, S5).
     expect(lines).toMatch(/const opWrote = opWroteThisTurn\(t, op\);[\s\S]*?if \(opWrote && !part\.part\) \{[\s\S]*?\} else \{[\s\S]*?threads\.push\(/)
     expect(lines.match(/threads\.push\(/g)).toHaveLength(1)

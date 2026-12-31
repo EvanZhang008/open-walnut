@@ -40,7 +40,7 @@ function body(src: string, name: string): string {
 
 /** Each place a line's words become a line's `progress`, `file fn`, with the rule that holds it. */
 const WORDS: Record<string, string> = {
-  'src/core/org/reply-card.ts cardLines': 'a card line: its words come from partWords with the switch on (checked below)',
+  'src/core/org/reply-card-lines.ts cardLines': 'a card line: its words come from partWords with the switch on (checked below)',
   'src/core/sessions/status-threads.ts readThreadLines': 'a status answer\'s line: planned as one (side), so statusLineWords makes its words the latest line',
   'src/core/sessions/status-thread-split.ts readSplitLines': 'a status answer\'s split line: its words reach planThreadWrites as a status answer\'s line, through statusLineWords',
   'src/core/sessions/status-thread-split.ts linesAfterSplits': 'the same split line once its message is its own thread: planned as a status answer\'s line, through statusLineWords',
@@ -135,7 +135,7 @@ describe('class guard: a line\'s words become a description only through the rep
 
   it('every op and route that writes a description from a caller is named', () => {
     expect(opWritersSet()).toEqual(Object.keys(OP_WRITERS).sort())
-    expect(body(read(`${ORG}/reply-card.ts`), 'cardLines')).toMatch(/const opLatest = opWrote && part\.part \? opSummaryAsLatest\(t\) : undefined;/)
+    expect(body(read(`${ORG}/reply-card-lines.ts`), 'cardLines')).toMatch(/const opLatest = opWrote && part\.part \? opSummaryAsLatest\(t\) : undefined;/)
   })
 
   it('every place a line\'s words go into a line is named, and none named is gone', () => {
@@ -146,7 +146,7 @@ describe('class guard: a line\'s words become a description only through the rep
   })
 
   it('the rule\'s gates: cardLines reads partWords, planThreadWrites reads statusLineWords first, a status answer is planned as one', () => {
-    const card = body(read(`${ORG}/reply-card.ts`), 'cardLines')
+    const card = body(read(`${ORG}/reply-card-lines.ts`), 'cardLines')
     // The turn's one read of his messages there (hisInTurn), read once and handed to partWords (it also marks answeredNone).
     expect(card).toMatch(/const his = hisInTurn\(t, turn, /)
     expect(card).toMatch(/const read = partWords\(c, his, /)
