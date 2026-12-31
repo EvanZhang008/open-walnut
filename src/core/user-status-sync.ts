@@ -20,7 +20,7 @@
  */
 import { aheadOfNow } from './cron/future-marks.js';
 import { eventLoopP99Ms } from './event-loop-monitor.js';
-import { switchesMoved } from './switch-epoch.js';
+import { switchesReadFrom } from './switch-epoch.js';
 import { experimentalEnabled } from './experimental.js';
 import { workerStatus } from './worker-status.js';
 import { currentLastWords } from './sessions/last-words.js';
@@ -297,6 +297,8 @@ let threadFileReads = 0;
 export function _sweepFactSourcesForTesting(): void { dropSlow(); }
 export function _dropNodeThreadsForTesting(): void { threadsChanged(); }
 export function _threadFileReadsForTesting(): number { return threadFileReads; }
+/** Tests: every switch read as on a config change. */
+export function _readSwitchesForTesting(): Promise<boolean> { return experimentSwitched(); }
 
 /** Per org node: its Threads file as read, kept until its Threads change; each pass joins them
  *  with the task asks they point at (withTaskAsks: the tasks as they are now, and his word to them)
@@ -2183,8 +2185,8 @@ export async function syncHoldingAck(m: typeof import('./org/holding-ack-switch.
   if (fallback) return;
   const on = experimentalEnabled(flags, m.HOLDING_ACK_ID);
   const boxed = experimentalEnabled(flags, 'threads_card_boxes');
-  m.setHoldingAck(on, boxed);
-  const moment = m.holdingAckMoment(m.holdingAckNow(), config.experimental_on?.[m.HOLDING_ACK_ID], new Date().toISOString());
+  // Set once, with its moment: set without it first, the switch epoch moved twice on every config change.
+  const moment = m.holdingAckMoment(on && boxed, config.experimental_on?.[m.HOLDING_ACK_ID], new Date().toISOString());
   m.setHoldingAck(on, boxed, moment.since);
   // The moment holding words with real words are read only by his act from: recorded once, never taken off.
   const heldRecorded = config.experimental_on?.[m.HELD_READ_BY_HIM_KEY];
@@ -2318,8 +2320,9 @@ async function experimentSwitched(): Promise<boolean> {
   // A card with an open sub-card under it stays open (org/thread-layers-switch.ts): the settle rules and the branch write.
   layers.setBranchKeepsParent(experimentalEnabled(flags, 'threads_branch_keeps_parent'));
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
-  // Every switch above is read now: a view kept over the earlier values (org/node-view.ts) is made again.
-  switchesMoved();
+  // Every switch above is read now: a view kept over other values (org/node-view.ts) is made again. All of
+  // them come from these fields alone (tests/core/experimental-sync.test.ts holds it), so the same fields move none.
+  switchesReadFrom(JSON.stringify([flags ?? null, config.experimental_on ?? null, isFallbackConfig(config), readsSwitches(config)]));
   return moved || threadsMoved || threadsOnMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || askThreadsMoved;
 }
 

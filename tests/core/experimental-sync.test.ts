@@ -6,7 +6,9 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { updateConfig } from '../../src/core/config-manager.js';
-import { syncUserStatuses, stopUserStatusSync } from '../../src/core/user-status-sync.js';
+import { _readSwitchesForTesting, syncUserStatuses, stopUserStatusSync } from '../../src/core/user-status-sync.js';
+import { switchEpoch } from '../../src/core/switch-epoch.js';
+import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental.js';
 
 beforeEach(async () => { stopUserStatusSync(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 afterAll(async () => { stopUserStatusSync(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
@@ -73,5 +75,47 @@ describe('experimental stored status across a tree', () => {
     expect((await getTask(m.id)).user_status).toMatchObject({ state: 'waiting', kind: 'lead' });
     expect((await getTask(p.id)).user_status).toMatchObject({ state: 'read', toRead: 'result', category: 'close' });
     expect((await getTask(p.id)).phase).toBe('IN_PROGRESS');
+  });
+});
+
+describe('the switch epoch on a config change', () => {
+  beforeEach(async () => { await fs.mkdir(WALNUT_HOME, { recursive: true }); });
+
+  it('a change that moves no switch keeps every kept view, one that does drops them', async () => {
+    await updateConfig({ experimental: { threads_feed_stable: false } });
+    await _readSwitchesForTesting();
+    const before = switchEpoch();
+    await updateConfig({ favorites: { projects: ['garden'] } } as never);
+    await _readSwitchesForTesting();
+    await _readSwitchesForTesting();
+    expect(switchEpoch()).toBe(before);
+    // Its setter (org/thread-feed-switch.ts) does not move the epoch itself: the sync's reading must.
+    await updateConfig({ experimental: { threads_feed_stable: true } });
+    await _readSwitchesForTesting();
+    expect(switchEpoch()).toBeGreaterThan(before);
+    const on = switchEpoch();
+    await updateConfig({ experimental: { threads_feed_stable: false } });
+    await _readSwitchesForTesting();
+    expect(switchEpoch()).toBeGreaterThan(on);
+  });
+
+  it('with every experiment on, the same config read again moves nothing', async () => {
+    await updateConfig({ experimental: Object.fromEntries(EXPERIMENTAL_FEATURES.map((f) => [f.id, true])) as never });
+    // The first readings record the moments a switch came on (experimental_on), a change of their own.
+    for (let i = 0; i < 3; i++) await _readSwitchesForTesting();
+    const before = switchEpoch();
+    for (let i = 0; i < 3; i++) await _readSwitchesForTesting();
+    expect(switchEpoch()).toBe(before);
+  });
+
+  it('the sync reads its switches from the fields the epoch compares, and no other', async () => {
+    const src = await fs.readFile(new URL('../../src/core/user-status-sync.ts', import.meta.url), 'utf8');
+    const start = src.indexOf('export async function syncHoldingAck(');
+    const end = src.indexOf('switchesReadFrom(JSON.stringify(', start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const fields = new Set([...src.slice(start, end).replace(/\/\/.*$/gm, '').matchAll(/\bconfig\??\.(\w+)/g)].map((m) => m[1]));
+    // A switch read from another field: add that field to what switchesReadFrom is given, then here.
+    expect([...fields].sort()).toEqual(['experimental', 'experimental_on']);
   });
 });

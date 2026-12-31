@@ -31,6 +31,7 @@ const NOT_KEYED: Record<string, string> = {
   'core/org/keeps-threads.ts threadsOn': 'its setter moves the switch epoch (in the key)',
   'core/org/keeps-threads.ts askThreads': 'its setter moves the switch epoch (in the key)',
   'core/switch-epoch.ts epoch': 'the switch epoch itself, part of every kept key',
+  'core/switch-epoch.ts readAs': 'what the switches were last read from: another value moves the epoch',
   'core/org/thread-kept.ts freeze': 'the freezer of what is kept (set in a test run), no switch',
   'core/org/thread-view.ts memo': 'the memo of one read, set and cleared around it, never across reads',
   'core/org/thread-view.ts exchangesWorked': 'a count of the work done, for tests',

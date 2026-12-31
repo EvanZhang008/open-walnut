@@ -113,9 +113,8 @@ export async function readHoldingAck(readConfig: () => Promise<{ experimental_on
   if (isFallback(config)) return false;
   const was = holdingAckSince();
   const [on, boxed] = await Promise.all([flag.on(), boxes.on()]);
-  setHoldingAck(on, boxed);
   const recorded = config.experimental_on?.[HOLDING_ACK_ID];
-  setHoldingAck(on, boxed, holdingAckMoment(holdingAckNow(), recorded === undefined ? was : recorded, new Date().toISOString()).since);
+  setHoldingAck(on, boxed, holdingAckMoment(on && boxed, recorded === undefined ? was : recorded, new Date().toISOString()).since);
   const heldWas = heldRecorded;
   setHeldReadFrom(config.experimental_on?.[HELD_READ_BY_HIM_KEY]);
   return was !== holdingAckSince() || heldWas !== heldRecorded;
