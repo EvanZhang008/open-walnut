@@ -22,6 +22,7 @@
  */
 
 import type { SessionSnapshot } from '../../providers/daemon-fold.js'
+import { sameStreamEpoch } from '../../providers/stream-epoch-core.js'
 import { taskDirLine } from '../work-place.js'
 import type {
   RestartLossVerdict,
@@ -64,10 +65,13 @@ export function factsFromSnapshot(snap: SessionSnapshot, lastActiveMs: number): 
 
 /**
  * The host's stream ends before what was already read of it: the machine is back at an earlier state (a
- * snapshot, a copy), and the last turn it folds is an older one. A stream Walnut rewrote shorter is not that.
+ * snapshot, a copy), and the last turn it folds is an older one. Not so when that stream is a shorter copy
+ * Walnut made of the very file that was read (`readEpoch`). A file nothing links to it counts as earlier: a
+ * finished turn told to check and carry on costs little, a cut one taken for finished stands still.
  */
-export function foldsEarlierState(snap: Pick<SessionSnapshot, 'v' | 'rewrittenFrom'>, readTo: number | undefined): boolean {
-  return readTo !== undefined && !snap.rewrittenFrom && snap.v < readTo
+export function foldsEarlierState(snap: Pick<SessionSnapshot, 'v' | 'rewrittenFrom' | 'rewrittenEarlier'>, readTo: number | undefined, readEpoch: string | undefined): boolean {
+  if (readTo === undefined || snap.v >= readTo) return false
+  return !readEpoch || ![snap.rewrittenFrom, ...(snap.rewrittenEarlier ?? [])].some((e) => !!e && sameStreamEpoch(e, readEpoch))
 }
 
 /**

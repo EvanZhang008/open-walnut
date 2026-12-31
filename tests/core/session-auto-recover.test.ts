@@ -249,13 +249,17 @@ describe('a turn its process left unfinished on a host that was out of contact',
     cut(w, 'earlier', {}, snap({ v: 80, lastResult: { isError: false, endOffset: 70 } }))
     cut(w, 'whole', {}, snap({ v: 120, turnActive: true, lastResult: null }))
     cut(w, 'finished', {}, snap({ v: 120, lastResult: { isError: false, endOffset: 115 } }))
-    // Rewritten shorter by Walnut: the same turns, so its fold is this turn's.
-    cut(w, 'rewritten', {}, snap({ v: 80, lastResult: { isError: false, endOffset: 70 }, rewrittenFrom: 'epoch-before' }))
-    for (const sid of ['earlier', 'whole', 'finished', 'rewritten']) expect(sar.takeCutTurn(sid, 100), sid).toBe(true)
+    // Rewritten shorter by Walnut from the file that was read: the same turns, so its fold is this turn's.
+    const shorter = { v: 80, lastResult: { isError: false, endOffset: 70 }, rewrittenFrom: '1:10:1000', streamEpoch: '1:11:2000' }
+    cut(w, 'rewritten', { streamEpoch: '1:10:1000' }, snap(shorter))
+    // The rewritten file was the one read, and the machine is back at a state right after the rewrite.
+    cut(w, 'after-rewrite', { streamEpoch: '1:11:2000' }, snap(shorter))
+    const all = ['earlier', 'whole', 'finished', 'rewritten', 'after-rewrite']
+    for (const sid of all) expect(sar.takeCutTurn(sid, 100), sid).toBe(true)
     expect(sar.recovering('earlier')).toBe(true)
     await w.advance(1000)
-    expect(Object.fromEntries(['earlier', 'whole', 'finished', 'rewritten'].map((s) => [s, w.loss(s)?.verdict])))
-      .toEqual({ earlier: 'resume', whole: 'resume', finished: 'settled', rewritten: 'settled' })
+    expect(Object.fromEntries(all.map((s) => [s, w.loss(s)?.verdict])))
+      .toEqual({ earlier: 'resume', whole: 'resume', finished: 'settled', rewritten: 'settled', 'after-rewrite': 'resume' })
     expect([...w.handBacks].sort()).toEqual(['task-finished', 'task-rewritten'])
   })
 

@@ -3499,6 +3499,8 @@ export interface SessionRestartLoss {
     status?: string; lastActiveAt?: string; permission?: boolean;
     /** How far the leader had read its stream (bytes): a stream that ends before it is of an earlier state. */
     readTo?: number;
+    /** The stream file `readTo` counts in. */
+    readEpoch?: string;
   };
   /** ISO time the resume message went out (state 'sent'). */
   sentAt?: string;

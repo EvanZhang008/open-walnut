@@ -2723,7 +2723,7 @@ export class ClaudeCodeSession {
     const detachedBgActive = this._detachedBgCount() > 0
     const wakeupPending = this._wakeupArmed()
     // A person's stop, and a process with no turn open (spawned, nothing sent), cut nothing.
-    const cut = processEnded && !outcome && !interrupted && !(this._interruptPromise && this._stopByPerson) && this._processStatus === 'running'
+    const cut = processEnded && !outcome && !this._settledCommandFailure && !interrupted && !(this._interruptPromise && this._stopByPerson) && this._processStatus === 'running'
     if (cut) {
       this._cutTurn = { gen: this._turnGen, readTo: this._readOffset }
       this.offerCutTurn()
@@ -10793,7 +10793,7 @@ export class ClaudeCodeSession {
 
         // The end of a turn its process seemed to leave unfinished, read after the process was found gone
         // (a refused write can overtake the stream): past what was read then, so it did finish.
-        if (this._turnResultEmitted && this._cutTurn?.gen === this._turnGen && (this._currentEventV ?? -1) > this._cutTurn.readTo) {
+        if (this._turnResultEmitted && this._cutTurn?.gen === this._turnGen && this._cutTurn.readTo >= 0 && (this._currentEventV ?? -1) > this._cutTurn.readTo) {
           log.session.info('the end of a turn whose process was found gone came after all', { sessionId: this.claudeSessionId, taskId: this.taskId, v: this._currentEventV })
           this._cutTurn = undefined
           this._turnResultEmitted = false

@@ -271,7 +271,7 @@ export class SessionAutoRecover {
     const b = before ?? record
     this.startClassify(record, cause, {
       status: b.process_status, lastActiveAt: b.lastActiveAt, permission: !!b.pendingPermission,
-      ...(opts.readTo !== undefined && opts.readTo > 0 ? { readTo: opts.readTo } : {}),
+      ...(opts.readTo !== undefined && opts.readTo > 0 ? { readTo: opts.readTo, ...(record.streamEpoch ? { readEpoch: record.streamEpoch } : {}) } : {}),
     }, !!opts.fallbackInFlight)
     return true
   }
@@ -640,7 +640,7 @@ export class SessionAutoRecover {
       return
     }
     // A machine back at an earlier state folds an earlier turn: that one's end says nothing of this one.
-    const earlier = !!snap && foldsEarlierState(snap, before.readTo)
+    const earlier = !!snap && foldsEarlierState(snap, before.readTo, before.readEpoch)
     const facts = snap && !earlier
       ? factsFromSnapshot(snap, beforeActive)
       : factsFromRecord({
