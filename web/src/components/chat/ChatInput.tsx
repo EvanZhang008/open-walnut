@@ -910,12 +910,17 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (n.from === keeperRef.current || n.key !== draftKeyRef.current) return;
     const shown = composeDraft(valueRef.current, tableRef.current);
     if (n.kind === 'gone') {
-      for (const id of n.files ?? []) attachments.remove(id);
-      const left = withoutWords(shown, n.text);
+      // What another page wrote since is not in this box while the caret is (above): only words typed here and not stored yet
+      // are written from it. The store itself loses the words by takeFromDraft, and with them alone in it the box shows the rest.
+      const typing = !!pendingDraftRef.current, left = withoutWords(shown, n.text);
+      if (left !== shown) {
+        applyText(left.trim() || typing ? left : withoutWords(shownDraft(n.key), n.text), { keepRefs: false, elsewhere: true });
+        if (typing) { saveDraft(left); flushDraft(); }
+      }
+      const gone = new Set(n.files), kept = keepsKeyRef.current && gone.size ? readKeptAttachments(n.key) : [];
+      for (const id of gone) attachments.remove(id);
+      if (kept.length) attachments.restore(kept.filter((a) => !gone.has(a.id)));
       if (left === shown) return;
-      applyText(left, { keepRefs: false, elsewhere: true });
-      saveDraft(left);
-      flushDraft();
       requestAnimationFrame(() => { if (textareaRef.current) fitTextarea(textareaRef.current); });
       return;
     }

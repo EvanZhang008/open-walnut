@@ -211,6 +211,23 @@ describe('words he took back, once he answers the same thing elsewhere', () => {
     expect(b.text()).toBe('')
     await b.unmount(); await p.close()
   })
+  it('two windows on the session, both with the caret in the box: what he typed in the other one stays', async () => {
+    const p = await panel(), b = box()
+    await b.mount({ draftKey: MAIN })
+    await b.type(WORDS)
+    focusOn(b.textarea())
+    p.note(MAIN, WORDS)
+    await says()
+    await later()
+    // Typed in the other window and stored there: this box, with the caret in it, does not follow.
+    shim.storage.setItem(MAIN, `The soil is dry.\n\n${WORDS}\n\nAnd oil the hinge.`)
+    expect(b.text()).toBe(WORDS)
+    server.answered = true
+    await fires('task:updated')
+    await later()
+    expect([readDraft(MAIN), b.text()]).toEqual(['The soil is dry.\n\nAnd oil the hinge.', 'The soil is dry.\n\nAnd oil the hinge.'])
+    await b.unmount(); await p.close()
+  })
   it('a page loaded again knows them still', async () => {
     const p = await panel()
     writeDraft(MAIN, WORDS)

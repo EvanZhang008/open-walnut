@@ -1,7 +1,7 @@
 /**
- * Which decision words he took back had answered, by name (src/core/sessions/given-back.ts askedByRow): read by the rule that says
- * what an answer is, so words typed in another box of the card, thanks and chat lines name none, and neither take his words out of
- * his chat box nor count as his answer. What he answers since is read by the same function (tests/e2e/item-taken-back.test.ts).
+ * Which decision words he took back had answered, by name (src/core/sessions/given-back.ts askedByRow): read from what the
+ * message and the card keep of it, so words the card took as no answer (another box of it, thanks, a chat line) name none, and neither
+ * take his words out of his chat box nor count as his answer. What he answers since is read by the same function (tests/e2e/item-taken-back.test.ts).
  */
 import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -13,7 +13,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
-import { fileThreadMessage, noteWordsTakenBack, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { answerToOf, askedByRow } from '../../../src/core/sessions/given-back.js'
@@ -21,27 +21,27 @@ import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-mod
 
 const AT = '2026-01-07T09:00:00.000Z'
 const said = (over: Partial<ThreadMessage> & Record<string, unknown> = {}): ThreadMessage =>
-  ({ id: 'tm-2', at: AT, text: 'The bark, please.', via: 'follow-up', by: 'human', key: 'qm-1', delivery: { state: 'dropped', at: AT, withdrawn: true }, ...over }) as ThreadMessage
-const card = (m: ThreadMessage): OrgThread =>
-  ({ id: 'th-garden', title: 'The beds', state: 'needs', ask: 'Peat or bark?', askId: 'ask-garden01', createdAt: AT, updatedAt: AT, messages: [{ id: 'tm-1', at: AT, text: 'Which mulch?', via: 'chat', by: 'human' }, m] }) as unknown as OrgThread
-const named = (m: ThreadMessage) => askedByRow([card(m)], 'qm-1')
+  ({ id: 'tm-000000000002', at: AT, text: 'The bark, please.', via: 'follow-up', by: 'human', key: 'qm-1', ...over }) as ThreadMessage
+/** The card, its question answered at `at` or waiting. */
+const card = (m: ThreadMessage, at?: string): OrgThread =>
+  ({ id: 'th-garden', title: 'The beds', state: at ? 'working' : 'needs', createdAt: AT, updatedAt: AT, messages: [{ id: 'tm-000000000001', at: AT, text: 'Which mulch?', via: 'chat', by: 'human', replies: [{ name: 'A1', id: 'rp-000000000001', at: AT, filedAt: AT, text: 'Both are dry.', kind: 'ask', from: 'ask', ask: 'Peat or bark?', askId: 'ask-garden01', ...(at ? { acted: { at, how: 'reply', ended: true } } : {}) }] }, m] }) as unknown as OrgThread
 
 describe('what words he took back had answered', () => {
-  it('his words on the question, taken back by now, name it', () => {
-    expect(named(said())).toEqual(['ask-garden01'])
-    expect(named(said({ answers: { ask_id: 'ask-garden02' } }))).toEqual(['ask-garden02'])
+  it('the question the card keeps as answered by them, whichever field they were typed in', () => {
+    for (const over of [{}, { re: 'tm-000000000001' }, { re: 'tm-000000000001', reReplies: ['A1'] }]) expect(askedByRow([card(said(over), AT)], 'qm-1')).toEqual(['ask-garden01'])
+  })
+  it('the question the message names', () => {
+    for (const over of [{ answers: { ask_id: 'ask-garden02' } }, { re: 'tm-000000000001', repick: { askId: 'ask-garden02' } }, { onQuestion: { askId: 'ask-garden02', named: true } }]) expect(askedByRow([card(said(over))], 'qm-1')).toEqual(['ask-garden02'])
   })
   it.each([
-    ['typed in another box of the card', { re: 'tm-1' }],
-    ['kept beside its question', { beside: true }],
-    ['thanks', { onQuestion: { askId: 'ask-garden01', thanks: true } }],
-    ['on a question the card had replaced by then', { answers: { ask_id: 'ask-garden01', stale: true } }],
-    ['typed in the chat', { via: 'chat' }],
-    ['of another row', { key: 'qm-9' }],
-  ])('none: %s', (_what, over) => expect(named(said(over))).toEqual([]))
-  it('another option of a decision he picked on, from its own box, names it', () => {
-    expect(named(said({ re: 'tm-1', repick: { askId: 'ask-garden01' } }))).toEqual(['ask-garden01'])
-  })
+    ['the card took them as no answer: its question waits', {}, undefined],
+    ['typed in another box of the card', { re: 'tm-000000000001' }, undefined],
+    ['another message answered it', {}, '2026-01-07T09:05:00.000Z'],
+    ['kept beside its question', { beside: true, onQuestion: { askId: 'ask-garden01' } }, undefined],
+    ['thanks', { onQuestion: { askId: 'ask-garden01', thanks: true } }, undefined],
+    ['on a question the card had replaced by then', { answers: { ask_id: 'ask-garden01', stale: true } }, undefined],
+    ['of another row', { key: 'qm-9' }, AT],
+  ])('none: %s', (_what, over, at) => expect(askedByRow([card(said(over), at)], 'qm-1')).toEqual([]))
 })
 
 // As the store files them: an answer from the question's own field says which box it was typed in too.
@@ -49,7 +49,7 @@ it.each([
   ['at the card\'s foot', 'The one that lasts, please.', () => ({})],
   ['in the question\'s own field', 'The one that lasts, please.', (q: { name?: string }) => ({ re: 'tm-0d0000000031', reReplies: [q.name] })],
   ['as a choice of that field', 'Oak', (q: { name?: string }) => ({ re: 'tm-0d0000000031', reReplies: [q.name] })],
-])('his answer %s names its question once he took it back', async (_where, text, at) => {
+])('his answer %s names its question', async (_where, text, at) => {
   const node = 'garden-lead', id = 'th-0d0000000031', sid = '5e55104a-0000-4000-8000-0000000ca5e3', dir = path.join(WALNUT_HOME, 'org', 'threads')
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -62,11 +62,7 @@ it.each([
   const read = async () => (await readThreads(node)).threads.find((t) => t.id === id)! as unknown as OrgThread & { messages: Array<{ replies?: Array<{ kind?: string; name?: string; askId?: string }> }> }
   const q = (await read()).messages[0]!.replies!.find((r) => r.kind === 'ask')!
   await fileThreadMessage(node, { text, at: new Date().toISOString(), via: 'follow-up', threadId: id, sid, key: 'qm-field', ...at(q) } as never)
-  await noteWordsTakenBack(node, 'qm-field')
-  // An id is given to the question with his answer, on the message that names it.
-  const now = await read(), his = now.messages.at(-1)! as unknown as { onQuestion?: { askId?: string } }
-  expect(askedByRow([now], 'qm-field')).toEqual([expect.stringMatching(/^ask-/)])
-  if (his.onQuestion) expect(askedByRow([now], 'qm-field')).toEqual([his.onQuestion.askId])
+  expect(askedByRow([await read()], 'qm-field')).toEqual([expect.stringMatching(/^ask-/)])
 })
 
 it('an answer\'s name is read from a client only whole', () => {

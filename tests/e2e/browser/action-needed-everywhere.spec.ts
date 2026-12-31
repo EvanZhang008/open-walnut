@@ -687,6 +687,16 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
   })
 }
 
+/** Where each line queued for the session is on its way: `taken` by the turn, `written` behind it. A Stop before then keeps his words as not sent, with a Retry, and gives none back. */
+const linesOf = (request: APIRequestContext, sid: string) => async (): Promise<string[]> =>
+  ((await (await request.get(`/api/v1/sessions/${sid}/queue`)).json()) as { messages: Array<{ stage: string }> }).messages.map((m) => m.stage)
+/** The session at work on something else, its turn begun: what he sends now waits in its queue. */
+async function worksOn(request: APIRequestContext, sid: string): Promise<void> {
+  const r = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: 'slow:900000 Rake the path first.' } })
+  expect(r.status(), await r.text()).toBe(202)
+  await expect.poll(linesOf(request, sid), { timeout: 60_000 }).toEqual(['taken'])
+}
+
 // A Stop gives him his unread answer back in the message box. Answered otherwise where it was asked, those words are what he
 // decided against, one press of Enter from being sent: they leave the box, and what he typed beside them stays.
 for (const [width, height] of [[1568, 980], [390, 844]] as const) {
@@ -696,7 +706,6 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
     const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests', 'letters_as_threads']
     const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
     try {
-      const works = async (sid: string) => { const r = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: 'slow:900000 Rake the path first.' } }); expect(r.status(), await r.text()).toBe(202) }
       const shown = async (sid: string): Promise<Locator> => {
         await page.setViewportSize({ width: 1568, height: 980 })
         await seedColumns(page, [sid])
@@ -715,17 +724,28 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
       const t = await refusedOver(request, `Millet beds ${width} ${STAMP}`, `Which bed for the millet ${width} ${STAMP}?`, ['The north bed', 'The south bed'], undefined, undefined, false)
       expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true } })).ok()).toBe(true)
 
+      // A question of the task's own report, on its card, answered in words both times.
+      const other = await createTask(request, `Millet rows ${width} ${STAMP}`), r = { task: other, sid: await startSession(request, other, `Millet rows ready ${width} ${STAMP}`) }
+      await expect.poll(async () => (await (await request.get(`/api/tasks/${other}`)).json()).task?.phase, { timeout: 90_000 }).toBe('NEED_ACTION')
+      expect((await request.patch(`/api/tasks/${other}`, { data: { threads_on: true } })).ok()).toBe(true)
+      const report = await request.put(`/api/v1/tasks/${other}/report`, { headers: { 'x-walnut-caller-sid': r.sid }, data: { state: 'needs', ask: `Which rows for the millet ${width} ${STAMP}?`, ask_kind: 'single', ask_options: ['The east bed', 'The west bed'], ask_more: 'Both are dug.', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes' } })
+      expect(report.ok(), await report.text()).toBe(true)
+
       for (const q of [
         { how: 'letter', sid, picks: ['Sign it', 'Not yet'], elsewhere: () => request.post(`/api/v1/human-inbox/${letterId}/answer`, { data: { actionId: 'b' } }) },
         { how: 'card', sid: t.sid, picks: ['The north bed', 'The south bed'], elsewhere: undefined },
+        { how: 'typed', sid: r.sid, picks: ['The east bed', 'The west bed'], elsewhere: undefined },
       ]) {
         let pane = await shown(q.sid)
         const options = () => pane.getByTestId('session-top').locator(ASKED_OPTIONS).locator('visible=true')
         const input = () => pane.getByRole('textbox', { name: 'Send a message to this session' })
         await expect(options()).toHaveText(q.picks, { timeout: 90_000 })
-        await works(q.sid)
-        await options().first().click()
+        await worksOn(request, q.sid)
+        const types = async (words: string) => { const field = pane.getByTestId('session-top').locator('textarea').locator('visible=true').first(); await field.fill(words); await field.press('Enter') }
+        if (q.how === 'typed') await types(q.picks[0]!)
+        else await options().first().click()
         await expect(options()).toHaveCount(0, { timeout: 60_000 })
+        await expect.poll(linesOf(request, q.sid), { timeout: 30_000 }).toEqual(['taken', 'written'])
         await pane.locator('.chat-stop-btn-icon').first().click()
         await expect(input()).toHaveValue(new RegExp(`${q.picks[0]}$`), { timeout: 30_000 })
         const back = await input().inputValue()
@@ -740,6 +760,7 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
         await expect(options()).toHaveText(q.picks, { timeout: 60_000 })
         // The phone's width: he answers the letter on another device, this page only open.
         if (width < 600 && q.elsewhere) expect((await q.elsewhere()).ok()).toBe(true)
+        else if (q.how === 'typed') await types('The west bed, it is wide')
         else await options().last().click()
         await expect(input()).toHaveValue('And oil the hinge.', { timeout: 30_000 })
         await page.screenshot({ path: test.info().outputPath(`given-back-${q.how}-answered-${width}.png`) })
@@ -750,6 +771,44 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
     } finally { await release(request) }
   })
 }
+
+// Both windows hold the words a Stop gave back, each with its caret in the box, so neither follows what the other stores.
+test('an answer he took back, two windows open on its task: he answers otherwise in one, and what he typed there stays, a reload included', async ({ page, request, context }) => {
+  test.setTimeout(300_000)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests', 'letters_as_threads']
+  const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+  try {
+    const t = await refusedOver(request, `Rye beds ${STAMP}`, `Which bed for the rye ${STAMP}?`, ['The north bed', 'The south bed'], undefined, undefined, false)
+    expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true } })).ok()).toBe(true)
+    const second = await context.newPage(), shown = async (p: Page): Promise<Locator> => { await seedColumns(p, [t.sid]); await loadHome(p); return panelOf(p, t.sid) }
+    for (const p of [page, second]) { await p.setViewportSize({ width: 1568, height: 980 }); await isolateUiPrefs(p); await pinPageFlags(p, THREADS, []) }
+    let one = await shown(page)
+    const two = await shown(second)
+    // The window opened last is in front, and one behind it draws no frame for a click to wait on.
+    await page.bringToFront()
+    const input = (panel: Locator) => panel.getByRole('textbox', { name: 'Send a message to this session' }), options = one.getByTestId('session-top').locator(ASKED_OPTIONS).locator('visible=true')
+    await expect(options).toHaveText(['The north bed', 'The south bed'], { timeout: 90_000 })
+    await worksOn(request, t.sid)
+    await options.first().click()
+    await expect(options).toHaveCount(0, { timeout: 60_000 })
+    await input(two).focus()
+    await expect.poll(linesOf(request, t.sid), { timeout: 30_000 }).toEqual(['taken', 'written'])
+    await one.locator('.chat-stop-btn-icon').first().click()
+    for (const panel of [one, two]) await expect(input(panel)).toHaveValue(/The north bed$/, { timeout: 30_000 })
+    await expect(options).toHaveText(['The north bed', 'The south bed'], { timeout: 60_000 })
+    await input(one).press('End')
+    for (let n = 0; n < 2; n++) await input(one).press('Shift+Enter')
+    await input(one).pressSequentially('And oil the hinge.')
+    // Stored, and the other window has not followed it.
+    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), `draft:session:${t.sid}`), { timeout: 10_000 }).toMatch(/The north bed\n\nAnd oil the hinge\.$/)
+    await options.last().click()
+    for (const panel of [one, two]) await expect(input(panel)).toHaveValue('And oil the hinge.', { timeout: 30_000 })
+    one = await shown(page)
+    await expect(input(one)).toHaveValue('And oil the hinge.', { timeout: 60_000 })
+    await second.close()
+  } finally { await release(request) }
+})
 
 for (const alone of [true, false]) {
   test(`he writes in the chat, answers on the card and takes that answer back, ${alone ? 'the one thing left' : 'two other things left beside it'}: the card asks again, and the top counts it once`, async ({ page, request }) => {

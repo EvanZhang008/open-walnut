@@ -10,9 +10,9 @@
  */
 import { bus, EventNames } from '../event-bus.js';
 import { ASK_OVER } from '../ask-decision.js';
-import { decisionNamedIn, decisionReply, hisOwnMessage, mayAnswer, wentAs } from '../org/thread-answer-facts.js';
-import { askMarkId } from '../org/ask-thread-mark.js';
-import { answeredAsk, spokeOf } from '../org/same-question.js';
+import { decisionNamedIn, hisOwnMessage, mayAnswer, wentAs } from '../org/thread-answer-facts.js';
+import { answeredAll } from '../org/thread-picked.js';
+import { answeredAsk } from '../org/same-question.js';
 import { sameDecisionId } from '../org/ask-id-words.js';
 import type { OrgThread } from '../org/threads-model.js';
 
@@ -45,21 +45,18 @@ export function heardTakenBack(rows: readonly string[]): void {
 }
 
 /**
- * The questions his words `m` on card `t` answered, by name: the one the message keeps, wherever on the card it was typed. One that keeps
- * none speaks to the card's own question, but not from another box of the card, which leaves its decision open (thread-answer-facts.ts
- * decisionReply). Pure.
+ * The questions his words `m` answered, by name: the one the message keeps, and every one the card `t` keeps as answered by it
+ * (thread-picked.ts answeredAll), whichever field he typed in. Words the card took as no answer name none, and its question waits. Pure.
  */
 const answeredBy = (t: OrgThread, m: OrgThread['messages'][number]): string[] => {
-  const said = { ...m, delivery: m.delivery?.by ? { by: m.delivery.by } : undefined };
-  if (!hisOwnMessage(said) || !mayAnswer(said) || m.onQuestion?.thanks || m.answers?.stale) return [];
-  const named = decisionNamedIn(m) ?? answeredAsk(m);
-  return named ? [named] : decisionReply(said) ? spokeOf(t, { ...m, delivery: undefined }, askMarkId(t)) ?? [] : [];
+  if (!hisOwnMessage(m) || !mayAnswer(m) || m.onQuestion?.thanks || m.answers?.stale) return [];
+  return [decisionNamedIn(m) ?? answeredAsk(m), ...answeredAll(t, m).map((r) => r.askId)].filter((id): id is string => !!id);
 };
 
-/** The questions the words sent as `row` had answered on these threads, by name: read once they are marked taken back. Pure. */
+/** The questions the words sent as `row` had answered on these threads, by name: read before they are marked taken back, which clears what the cards keep of it. Pure. */
 export function askedByRow(threads: readonly OrgThread[], row: string): string[] {
-  const ids = threads.flatMap((t) => t.messages.filter((m) => wentAs(m, row)).flatMap((m) => answeredBy(t, m)));
-  return [...new Set(ids)];
+  const its = (m: OrgThread['messages'][number]) => wentAs(m, row) && !m.delivery?.withdrawn;
+  return [...new Set(threads.flatMap((t) => t.messages.filter(its).flatMap((m) => answeredBy(t, m))))];
 }
 
 /** Whether he himself answered `to` after `since` (epoch ms), on whatever page or device. Never throws. */
@@ -82,7 +79,7 @@ export async function answeredElsewhereSince(to: AnswerTo, since: number): Promi
     const last = task.status_report?.last_ask;
     if (last?.over && sameDecisionId(last.id, to.id) && (last.over.there || last.over.why === ASK_OVER.card) && after(last.over.there?.at ?? last.over.at)) return true;
     const { threads } = await (await import('../org/threads-store.js')).readThreads(to.task);
-    return threads.some((t) => t.messages.some((m) => after(m.at) && m.delivery?.state !== 'dropped' && !m.delivery?.withdrawn && answeredBy(t, m).some((id) => sameDecisionId(id, to.id))));
+    return threads.some((t) => t.messages.some((m) => after(m.at) && !m.delivery?.withdrawn && answeredBy(t, m).some((id) => sameDecisionId(id, to.id))));
   } catch {
     return false;
   }

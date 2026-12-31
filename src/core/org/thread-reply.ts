@@ -390,15 +390,16 @@ async function sendRepliesTimed(s: SessionRecord, owner: string, going: Array<{ 
 }
 
 async function markWithdrawn(owner: string, qm: string): Promise<void> {
-  await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'dropped', at, withdrawn: true }));
-  await saidWhatItAsked(owner, qm);
+  await saidWhatItAsked(owner, qm, () => settleByRow(owner, qm, (d, at) => ({ ...d, state: 'dropped', at, withdrawn: true })));
 }
 
-/** The words of row `qm` on the threads of `owner` are taken back, and his chat box is told which questions they were to. */
-async function saidWhatItAsked(owner: string, qm: string): Promise<void> {
+/** The words of row `qm` on the threads of `owner` are taken back (`settle` first), and his chat box is told which questions they had answered. */
+async function saidWhatItAsked(owner: string, qm: string, settle?: () => Promise<unknown>): Promise<void> {
   const [store, { askedByRow, saysGivenBack }] = await Promise.all([import('./threads-store.js'), import('../sessions/given-back.js')]);
+  const ids = askedByRow((await store.readThreads(owner)).threads, qm);
+  await settle?.();
   await store.noteWordsTakenBack(owner, qm);
-  saysGivenBack(qm, askedByRow((await store.readThreads(owner)).threads, qm).map((id) => ({ kind: 'ask', task: owner, id })));
+  saysGivenBack(qm, ids.map((id) => ({ kind: 'ask', task: owner, id })));
 }
 
 const takeBackMissed = (err: unknown): void => log.task.warn('org thread replies: a take-back was not written', { error: err instanceof Error ? err.message : String(err) });
