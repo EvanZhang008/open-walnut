@@ -2814,7 +2814,7 @@ if (outputFormat === 'stream-json') {
       // `{thread}` in the words is the thread the session writes on: the one his message's hint names, or,
       // for his chat (held on no card), the one it opens itself first (mock-claude-chat-thread.mjs).
       // With ` gate:<file>` the stream stops at `[[gate]]` until <file> exists
-      // (60 s at most), so a spec can look at a reply half written (tests/e2e/browser/card-stream.spec.ts).
+      // (60 s at most, or ` gate-s:<n>`), so a spec can look at a reply half written (tests/e2e/browser/card-stream.spec.ts).
       // `stream-partial-saymulti:<base64url>` says several assistant messages in one turn (a turn its Stop hook sent on),
       // split at a line `[[next]]`; inside a message `[[gate]]`, `[[gate1]]`... pause until the gate file
       // (`<gate>`, `<gate>-1`...) exists. `{thread}` is as above
@@ -2885,7 +2885,7 @@ if (outputFormat === 'stream-json') {
           };
           await stream(head);
           if (tail !== undefined) {
-            const capAt = Date.now() + 60_000;
+            const capAt = Date.now() + (Number((mode.match(/\sgate-s:(\d+)/) || [])[1]) || 60) * 1000;
             while (gate && !fs.existsSync(gate) && Date.now() < capAt) await new Promise((r) => setTimeout(r, 100));
             await stream(tail);
           }

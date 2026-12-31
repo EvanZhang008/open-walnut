@@ -73,6 +73,9 @@ const ROWS = [
 const GATES = gateFiles(STAMP, 'card-reply')
 /** The drip Reply's gate: opened by the last test, once every other walk has run. */
 const held = { gate: '', seed: '', second: '' }
+/** Longer than all the walks between a Reply and the last test take on a busy host (a minute on a quick one): a gate that let go before it had the
+ *  session answer in the middle of the later sends, and the second Reply got no answer of its own. */
+const HOLD_S = 240
 const ANSWER_LINES = ['<walnut-card open="{thread}"/>', 'CR_ANSWER The drip line can wait [[gate]] until Saturday.', '<walnut-card thread="{thread}" state="answered" latest="Drip line"/>']
 
 test.describe.configure({ mode: 'serial' })
@@ -282,7 +285,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await fieldOf(drip).press('Shift+Enter')
   await expect(fieldOf(drip)).toHaveValue('CR_LINE\n')
   const gate = held.gate = await GATES.make('drip')
-  await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, gate)} CR_REPLY`)
+  await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, gate, HOLD_S)} CR_REPLY`)
   await expect(drip).not.toHaveAttribute('data-ack-stay-box', '')
   const topBefore = await settledTop(drip)
   await fieldOf(drip).press('Enter')
@@ -317,7 +320,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await page.reload()
   await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
-  // Still waiting while the session holds its answer (its gate holds a minute at most).
+  // Still waiting while the session holds its answer (its gate holds HOLD_S at most).
   if (!(await dripAnswered(request))) await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   // Greyed after the reload too, from the stored thread alone.
   await expect(drip).toHaveAttribute('data-ack-stay-box', '')
@@ -327,7 +330,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect(fieldOf(drip)).toBeFocused()
   // Its answer held at a gate of its own too, opened by the last walk with the first one's.
   held.second = await GATES.make('second')
-  await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, held.second)} CR_SECOND and the hose?`)
+  await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, held.second, HOLD_S)} CR_SECOND and the hose?`)
   await fieldOf(drip).press('Enter')
   await saidOnCard(hist, drip, 'CR_SECOND')
   await expect.poll(async () => (await stored(request, T.drip))?.messages.some((m) => m.text.includes('CR_SECOND')) ?? false, { timeout: 20_000 }).toBe(true)
@@ -357,7 +360,7 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await shot(page, seed, 'reply-open-420')
   // The session holds its answer at a gate, so the reload below comes before any answer is stored.
   const gate = held.seed = await GATES.make('seed')
-  await fieldOf(seed).fill(`${sayDirective(ANSWER_LINES, gate)} CR_SEEDREPLY should the tray go outside?`)
+  await fieldOf(seed).fill(`${sayDirective(ANSWER_LINES, gate, HOLD_S)} CR_SEEDREPLY should the tray go outside?`)
   await fieldOf(seed).press('Enter')
   const sent = seed.getByTestId('chat-thread-card-sent')
   await saidOnCard(hist, seed, 'CR_SEEDREPLY')

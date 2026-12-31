@@ -29,10 +29,11 @@ export async function openHome(page: Page): Promise<void> {
 
 /**
  * The words the session says, as the mock CLI reads them (`{thread}` is the thread his message was typed
- * on, or, for his chat, the one the session opens itself: tests/providers/mock-claude-chat-thread.mjs): 60 ms a chunk, paused at `[[gate]]` until `gate` is written.
+ * on, or, for his chat, the one the session opens itself: tests/providers/mock-claude-chat-thread.mjs): 60 ms a chunk, paused at `[[gate]]` until `gate` is written,
+ * for 60 s at most, or `holdS`.
  */
-export function sayDirective(lines: readonly string[], gate: string): string {
-  return `chunk-delay:60 stream-partial-say:${Buffer.from(lines.join('\n')).toString('base64url')} gate:${gate}`
+export function sayDirective(lines: readonly string[], gate: string, holdS?: number): string {
+  return `chunk-delay:60 stream-partial-say:${Buffer.from(lines.join('\n')).toString('base64url')} gate:${gate}${holdS ? ` gate-s:${holdS}` : ''}`
 }
 
 /** Gate files of a spec's streams (gate-files.ts). */
