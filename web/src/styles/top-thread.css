@@ -177,6 +177,8 @@
 .session-top .top-thread-list .org-answer-options.org-answer-options :is(.btn, a[href], [tabindex], input) { scroll-margin-block: 4px; }
 /* Weaker than the levels that hide them (min, box, above). */
 .session-top .ask-card-answer .org-answer-options { display: flex; flex-direction: column; }
+/* Above a chat the field and its Acknowledge share a line in a narrow column too: a line more there is a choice less in sight. */
+.session-top .top-thread-list .ask-card-answer .org-answer-words { flex-basis: 160px; }
 .session-top .top-thread-list .org-answer-options > :is(.btn, .light-option, .org-answer-check) { flex: none; }
 .session-top .top-thread-list .org-thread > .org-thread-boxes-ground.has-decision,
 .session-top .top-thread-list .ask-card > .ask-card-detail:has(> .org-thread-boxes-ground.has-decision) {
