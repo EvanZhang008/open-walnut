@@ -58,7 +58,7 @@ import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey, goneWords, leftReplies, wroteAnswer } from './thread-box-draft';
-import { asAsked, askedNow } from './kept-question';
+import { asAsked, askedNow, besideBox, gaveTo } from './kept-question';
 import { DecisionAloneContext } from './card-field-slot';
 import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
@@ -175,7 +175,12 @@ export function pressedAck(m: AckStays, c: Conversation, b: CardBox<OrgThreadMes
 }
 
 /** Greyed at his press, its Undo on it: read already, though drawn as it stood. One that asks him another thing since is not: only what he answered is grey in it. */
-export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) && boxesIn(c).every((b) => b.kind === 'decision' || !boxHoldsUnread(c.t, b, (k) => boxGreyed(m, c.t.id, k.id, k.at))) : pressedAll(m, c)));
+export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) && !asksBeside(m, c) && boxesIn(c).every((b) => b.kind === 'decision' || !boxHoldsUnread(c.t, b, (k) => boxGreyed(m, c.t.id, k.id, k.at))) : pressedAll(m, c)));
+/** An older question stands open in it beside the one he answered: he answered the newer first, and that one is his still. */
+function asksBeside(m: AckStays, c: Conversation): boolean {
+  const row = m.stays.get(c.t.id)?.row, own = row ? besideBox(row, true).filter(({ r }) => !gaveTo(row, r) && !gaveTo(c.t, r)) : [];
+  return own.length > 0 && boxesIn(c).some((b) => b.messages.some((x) => own.some((q) => q.under === x.id)));
+}
 /** Every box of it he pressed, with no message in it still his (the box's mark is the name of one of them), and none of the rest waits: a sentence of his with no reply yet leaves its Request open. */
 function pressedAll(m: AckStays, c: Conversation): boolean {
   const boxes = boxesIn(c), did = (b: CardBox<OrgThreadMessage>): boolean => { const a = b.ack ?? pressedAck(m, c, b); return boxGreyed(m, c.t.id, a?.id, a?.at) && !boxHoldsUnread(c.t, b, (k) => boxGreyed(m, c.t.id, k.id, k.at)); };

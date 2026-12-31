@@ -38,7 +38,7 @@ const LONG = Array.from({ length: 24 }, (_, i) => `Bed ${i + 1}: every plant in 
 const TABLE = '| Plant | Ordered | Packed |\n|---|---|---|\n| Lavender | 6 | 6 |\n| Salvia | 5 | 4 |\n| Fennel | 3 | 2 |'
 interface Lead { project: string; id: string; made: string[] }
 const leads = new Map<Width, Lead>(), more = new Map<Width, Lead>(), third = new Map<Width, Lead>()
-const APART = 'The shed', HEDGE = 'The long hedge', POLES = 'Bean poles', MAIL = 'The note to the street'
+const APART = 'The shed', HEDGE = 'The long hedge', POLES = 'Bean poles', ROWS = 'Bean rows', MAIL = 'The note to the street'
 let release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
 
@@ -79,6 +79,8 @@ test.beforeAll(async ({ request }) => {
     fs.writeFileSync(`${walnutHome}/org/threads/${two}.json`, storedThreads({ version: 1, taskId: two, threads: [
       { ...thread(8, POLES, [asked(9, 60, 'how are the bean poles doing', 'How are the bean poles doing?', [said(9, 'A1', 40, 'Nine poles stand and the string is on.'), question(2, 30, 'Reed or willow for the last pole?', ['Reed', 'Willow'], { undecided: true, keptOpen: ago(20) }), question(3, 20, 'Which can waters them?', ['The tin one', 'The long one'])])], 20),
         state: 'needs', ask: 'Which can waters them?', askId: `ak-0fc0000${k}93`, needsAt: ago(20), reply: 'About it: Which can waters them?', replyAt: ago(20), options: ['The tin one', 'The long one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
+      { ...thread(9, ROWS, [asked(5, 50, 'how are the bean rows doing', 'How are the bean rows doing?', [question(7, 28, 'Straw or bark between the rows?', ['Straw', 'Bark'], { undecided: true, keptOpen: ago(18) }), question(8, 18, 'Who ties them up?', ['The boy', 'The neighbour'])])], 18),
+        state: 'needs', ask: 'Who ties them up?', askId: `ak-0fc0000${k}98`, needsAt: ago(18), reply: 'About it: Who ties them up?', replyAt: ago(18), options: ['The boy', 'The neighbour'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
     ] }))
     await startNode(request, two)
     await nodeOpens(request, two, { title: MAIL, text: `The note tells the street about the wall.\n\n${LONG}\n\n${LONG}`, state: 'needs', options: [{ id: 'a', label: 'Hand it out' }, { id: 'b', label: 'Keep it' }], user_kind: 'outward', user_kind_why: 'It goes to the neighbours' })
@@ -429,6 +431,16 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(async () => { if ((await thing(page).getAttribute('data-thing').catch(() => null)) === poles) await page.keyboard.press('1'); await expect(page.locator(`[data-testid="one-card-list"][data-thing="${poles}"]`)).toHaveCount(0, { timeout: 1_500 }) }).toPass({ timeout: 30_000 })
     await expect(at(page, 'one-card-did')).toContainText('Chose The tin one')
     await expect.poll(async () => (await rows()).find((t) => t.title === POLES)!.messages.map((m) => m.text).join('\n')).toMatch(/Reed[^]*The tin one/)
+    // The newer of two answered first: the older stays his, on the card he is on, and goes with his answer to it.
+    await go(ROWS)
+    await thing(page).getByRole('button', { name: 'The boy' }).click()
+    await expect(at(page, 'one-card-did')).toContainText('Chose The boy')
+    await expect(thing(page).getByText('Straw or bark between the rows?').first()).toBeVisible()
+    await still(page, 'j-newer', w)
+    await expect(thing(page).getByRole('button', { name: 'Straw' })).toBeEnabled()
+    await thing(page).getByRole('button', { name: 'Straw' }).click()
+    await expect(at(page, 'one-card-did')).toContainText('Chose Straw')
+    await expect.poll(async () => (await rows()).find((t) => t.title === ROWS)!.messages.map((m) => m.text).join('\n')).toMatch(/The boy[^]*Straw/)
 
     // An answer that comes on the card he is on is said over it, and seen before anything there takes a press.
     const pots = await nodeOpens(request, l.id, { title: 'The pots', text: `The pots are clean.\n\n${LONG}`, state: 'answered' })
