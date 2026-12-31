@@ -41,6 +41,8 @@ export type ListedJob = {
   schedule?: { everyMs?: number; kind?: string; expr?: string; tz?: string }
   check?: { run?: string; host?: string; cwd?: string; timeoutSeconds?: number }
   executor?: { type?: string; config?: { target?: unknown; prompt?: unknown } }
+  /** Nobody hears from its host now (core/routines/host-away.ts withHostAway). */
+  away?: { sinceMs?: number; asleep?: boolean }
   state?: {
     lastCheck?: AuditEntry; nextRunAtMs?: number; lastRunAtMs?: number; fireCount?: number; pausedAtMs?: number
     consecutiveErrors?: number; checkLog?: AuditEntry[]; fireLog?: AuditEntry[]
@@ -252,6 +254,16 @@ function leanEntry(entry: AuditEntry): AuditEntry {
   return { ...rest, delivery: kept }
 }
 
+/** In place of a next check that will not come: its pod sleeps, or its host is out of reach. */
+function notChecking(job: ListedJob): Record<string, unknown> | undefined {
+  if (!job.away) return undefined
+  const since = iso(job.away.sinceMs)
+  const what = job.check ? 'check' : 'run'
+  return { notChecking: job.away.asleep
+    ? `its pod sleeps${since ? ` since ${since}` : ''}: no ${what} until a message to its task wakes it`
+    : `its host is out of reach${since ? ` since ${since}` : ''}: no ${what} is reported until it is back` }
+}
+
 /** One short row: facts only, the last check and the last fire as one line each. */
 export function compactRow(job: ListedJob, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const target = targetOf(job)
@@ -266,7 +278,7 @@ export function compactRow(job: ListedJob, extra: Record<string, unknown> = {}):
     ...(lastFire ? { lastFire } : {}),
     // A plain timed routine (the task view lists those too) has runs, not checks.
     ...(!job.check && iso(job.state?.lastRunAtMs) ? { lastRunAt: iso(job.state?.lastRunAtMs) } : {}),
-    ...(next ? { nextCheckAt: next } : {}),
+    ...(notChecking(job) ?? (next ? { nextCheckAt: next } : {})),
     ...timeFields(job),
     ...ackFields(job),
   }

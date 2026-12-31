@@ -80,6 +80,7 @@ const RETURNS: Record<string, { count: number; how: string }> = {
   'src/core/transfer/task-work.ts': { count: 1, how: `a task moved to another host starts there; ${RIDES}` },
   'src/core/workspaces/remake.ts': { count: 2, how: "a remake's end calls continueInNewFolder as Walnut (pick 'waited'); kickRemake's remake ends there too" },
   'src/core/pods/host.ts': { count: 1, how: `the task's folder in its new pod, before a session runs there; one opened again sends what waited itself (manager.ts sendPending); ${RIDES}` },
+  'src/core/pods/checks.ts': { count: 1, how: `the task's folder on the machine its trigger checks run on, where no session is, and on its own pod, where it stands already; ${RIDES}` },
   'src/core/hosts/host-mcp-images.ts': { count: 1, how: 'a folder for images, no session moves; nothing waits on it' },
 }
 

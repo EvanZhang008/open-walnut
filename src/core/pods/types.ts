@@ -105,6 +105,8 @@ export interface PodsConfig {
   prefer?: string
   /** Days after its task is done that a pod and its disk go (default 2). */
   delete_after_days?: number
+  /** The host alias of the machine the trigger checks of task pods run on, so they go on while a pod sleeps (checks.ts). */
+  checks_host?: string
   /** How many test pods to keep by fixed names, pod-test-1 on (test-pods.ts). */
   test_pods?: number
   /** No new pod opens in any cluster once this month's estimates together reach it, US dollars (default 5000). */
@@ -128,6 +130,8 @@ export interface PodsOverview {
   pods: PodOverviewRow[]
   /** Every cluster together. */
   month?: PodsMonth
+  /** The machine their trigger checks run on (checks.ts); absent: none is set up, and a check stops while its pod sleeps. */
+  checks?: { host: string; connected: boolean }
   /** The pods that run tests (core/pods/test-pods.ts), counted in `month` too. */
   tests?: { pods: number; in_use: number; month_usd: number }
 }

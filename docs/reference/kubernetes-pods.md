@@ -15,7 +15,7 @@ A task pod is such a host too, made and removed by Walnut, and left out of every
 
 | Part | Where | What it does |
 |---|---|---|
-| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), how long a step may take (`patience.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), a cluster taken out of the settings (`kept-backends.ts`), the clock (`watch.ts`) |
+| The leader's side | `src/core/pods/` | Which start gets a pod (`start.ts`), open, wake and sleep (`manager.ts`), how long a step may take (`patience.ts`), an open that failed in one cluster and goes to the next (`another-cluster.ts`), the pod as a host and its copy of the repository (`host.ts`, `scripts.ts`), save and delete (`saved.ts`, `closing.ts`), reading what was kept once a pod is gone (`saved-link.ts`), where a pod's trigger checks run (`checks.ts`), a cluster taken out of the settings (`kept-backends.ts`), the clock (`watch.ts`) |
 | The protocol | `src/pods/protocol.ts` | What the leader and a controller say: `open`, `sleep`, `wake`, `recover`, `close`, and the list |
 | Test pods | `src/core/pods/test-pods.ts` | Pods lent to a queue of test runs, one borrower at a time |
 | Is it idle | `src/providers/daemon-pod-quiet.ts`, `src/pods/quiet.ts` | The pod's own word on whether anything runs in it, and how the controller reads it |
@@ -148,6 +148,40 @@ under the backend, and the controller has it a minute later.
   each such pod once (`unseen`), reads how its sessions ended, makes the copy, and lets it sleep again.
 
 The controller never wakes a pod: that is the leader's, for a message or a person.
+
+### Triggers of a pod that sleeps
+
+A trigger's check runs on the clock of the Walnut server of its host, and a pod that sleeps, was lost or is
+deleted has no clock. So a check written in a pod runs on the **checks machine** (`pods.checks_host`): one
+small host in a cluster that never sleeps and serves the pods of every cluster (`src/core/pods/checks.ts`).
+It is so from the moment the check is armed, never moved at a sleep: the controller puts pods to sleep while
+the leader is away, and a lost pod says nothing first.
+
+- **What it has.** The task's `$WALNUT_TASK_DIR/triggers` folder at the same path, 5 MB at most (our number,
+  `FOLDER_MAX_KB`), and the tools of the pods' image. It is copied when a check is tested, armed or changed,
+  after each turn and before each sleep. No checkout, nothing the task installed, no other file of the pod.
+  `trigger_test` from a pod runs there too, so its author sees at once what is missing.
+- **As whom.** The same account name as in a pod, with the same network rules or narrower (`checks.yaml`:
+  ports 443 and 80, no private network, no metadata address, no other pod), no cluster token, no cloud
+  identity, no sudo, and none of the user's notes or memory. A check's `walnut` calls act for the task that
+  wrote it, as they do from its pod. So it reaches nothing there that it could not reach from its pod. Of the
+  sessions on other machines only those on a task's pod may put a check there. All tasks' checks share the
+  machine and its account: one can read another's script and make `walnut` calls in its name. So a script holds
+  no secret, the prompt a fire delivers is never sent there, and a host the user refused to any task that may have a
+  script there is refused to every check there (`hosts/host-exec-grant.ts`).
+- **A check that must read the pod itself** (its checkout, a build's output): nothing in a sleeping pod changes,
+  so such a check has nothing to find until the pod wakes. Its author names the pod as `host`, and the answer
+  says that it stops while the pod sleeps and that a `wait_until` must stand beside it, which does wake the pod. Once
+  the pod sleeps with a check due, the task above is told, once for the trigger (`routines/host-away.ts`).
+- **With no checks machine**, or while it is not connected as the check is armed, the check runs in the pod in the same way, and is said and told the same.
+- **What shows it.** `trigger_list` has `notChecking` in place of the next check, and so do the task's trigger
+  card and Routines, for a pod that sleeps and for any host out of reach for 5 minutes. A host that stays
+  on and is out of reach for an hour is told to the trigger's team; a laptop, after a day.
+
+Nothing else that wakes a task runs in its pod. A routine's clock stays on the leader for a task on a pod
+(`clock-placement.ts` leaves pods out). A `wait_until`, a reply, a message and a notice are the leader's, and
+wait in the session's queue while the pod wakes. A session's own wakeup or `/loop` keeps its pod awake until it is over. With the
+leader's computer asleep the checks go on, and a fire is delivered once it is back, as any message to a pod.
 
 ## Test pods
 
@@ -316,6 +350,9 @@ token. The token is made on the leader's machine (`local/pods/<backend>.token` i
 the cluster holds only its SHA-256, so a shell anywhere in the cluster cannot open or close a pod. The
 file views refuse it and the plaintext backup mirror leaves it out.
 
+The checks machine is a namespace of its own (`walnut-checks`) with less than a task pod: see Triggers of a pod
+that sleeps. It is not in the controller's pod, whose link the leader's token passes through.
+
 A task pod has no cluster token (`automountServiceAccountToken: false`), nothing reaches it, and it
 reaches the internet and DNS but not the machine's metadata address, other pods or private networks
 (the network policy in `tasks.yaml`; the cluster must enforce network policies). Inside, the task is
@@ -356,6 +393,11 @@ root through `sudo`.
    and turn the experiment on.
    Through `PUT /api/config` (an agent, the CLI) send only the entry you add or change: `backends` go
    by `id` and `repos` by `name`, the others stay, and `remove: true` with the name takes one out.
+6. The checks machine (Triggers of a pod that sleeps): first `checks_host: checks-box` under `pods`, so that it is
+   marked as it joins and none of the user's data goes there. Then Settings > Remote Hosts > Add a machine, named
+   `checks-box`, and within its 10 minutes `TASK_IMAGE=... INVITE=... infra/kubernetes/pods/install-checks.sh`.
+   It asks for a tenth of a CPU and 512 MB, and runs on the controller's machine when there is room. A machine
+   that was there before cannot be made the checks machine: remove it and let it join again.
 
 `config.json` of the controller:
 

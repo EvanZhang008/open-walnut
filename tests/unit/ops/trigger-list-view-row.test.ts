@@ -53,3 +53,14 @@ describe('a routine as a short row reads it', () => {
     expect(job).toEqual(before)
   })
 })
+
+describe('a trigger nobody hears from', () => {
+  const job = { id: 'j', name: 'n', enabled: true, schedule: { everyMs: 60_000 }, check: { run: 'x', host: 'pod-larch' }, state: { nextRunAtMs: 5 } } as ListedJob
+  it('says that it is not checking in place of a next check that will not come, in the short row made from the lean one too', () => {
+    expect(compactRow(job)).toHaveProperty('nextCheckAt')
+    const asleep = compactRow(leanForRow({ ...job, away: { sinceMs: 0, asleep: true } }))
+    expect(asleep.notChecking).toBe('its pod sleeps since 1970-01-01T00:00:00.000Z: no check until a message to its task wakes it')
+    expect(asleep).not.toHaveProperty('nextCheckAt')
+    expect(compactRow({ ...job, away: { sinceMs: 0 } }).notChecking).toContain('out of reach')
+  })
+})

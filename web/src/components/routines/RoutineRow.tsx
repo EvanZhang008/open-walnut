@@ -15,7 +15,7 @@ import { DisclosureButton, DisclosureChevron, ToggleSwitch } from '@/components/
 import { AuditRow } from './RoutineAuditRow';
 import {
   auditHistory, clockHostTitle, describeAgo, describeCheck, describeClockHost, describeClockWait,
-  describeAuditEntry, describeExecutorBadge, describeFireTally, describeLastCheck, describeRoutineTiming, describeRunTime,
+  describeAuditEntry, describeAway, describeExecutorBadge, describeFireTally, describeLastCheck, describeRoutineTiming, describeRunTime,
   scheduleTitle,
 } from '@/utils/routine-format';
 import { describeMissed, describeRunEntry, runEntryFailed } from '@/utils/routine-runs';
@@ -194,7 +194,7 @@ export function RoutineRow({
               </>
             )}
             <dt>When</dt>
-            <dd>{describeRoutineTiming(routine.schedule, routine.enabled && !waiting ? routine.state : undefined, routine.wake)}</dd>
+            <dd>{describeRoutineTiming(routine.schedule, routine.enabled && !waiting ? routine.state : undefined, routine.wake, describeAway(routine))}</dd>
             <dt>Runs</dt>
             <dd>
               {routine.check

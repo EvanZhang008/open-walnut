@@ -228,6 +228,13 @@ export function describeNextRun(state: RoutineState | undefined): string | null 
   return `Next run ${pointInTime(next)}`;
 }
 
+/** In place of the next run when it will not come: its host sleeps or is out of reach. */
+export function describeAway(routine: { away?: { asleep?: boolean }; check?: unknown }): string | null {
+  if (!routine.away) return null;
+  const not = routine.check ? 'Not checking' : 'Not running';
+  return routine.away.asleep ? `${not} while its pod sleeps` : `${not}: its host is out of reach`;
+}
+
 /**
  * "after 20 new items" — the counter half of a wake routine's trigger.
  * Null when there is nothing to say: no events, or a threshold of 0 (clock only).
@@ -244,9 +251,11 @@ export function describeRoutineTiming(
   schedule: RoutineSchedule,
   state?: RoutineState,
   wake?: RoutineWake,
+  /** Said in place of the next run (describeAway). */
+  away?: string | null,
 ): string {
   const parts = [describeSchedule(schedule)];
-  const next = describeNextRun(state);
+  const next = state && away ? away : describeNextRun(state);
   if (next) parts.push(next);
   // The clock is not the whole trigger for a wake routine, and a card that shows
   // only the interval reads as "this runs twice a day" when it can run any time.

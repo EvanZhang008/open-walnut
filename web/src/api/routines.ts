@@ -188,6 +188,8 @@ export interface Routine {
   /** Its missed runs, newest first; absent when none. */
   missed?: RoutineMissedRun[];
   owner?: RoutineOwner;
+  /** Nobody hears from its host now, so nothing is checked: since when, and whether it is a pod that sleeps. */
+  away?: { sinceMs: number; asleep?: boolean };
 }
 
 export interface RoutineCheckTestResult {

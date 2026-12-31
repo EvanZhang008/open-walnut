@@ -6,6 +6,7 @@
 import { listWithMoved, newHostRow } from '../hosts/new-host-keep.js'
 import type { NetMember } from './net-mac.js'
 import { POD_ROW, podMarkFor } from '../pods/host.js'
+import { checksMarkFor } from '../pods/checks.js'
 import { adoptHostRows, type HostAdoption } from './net-adopt.js'
 
 /**
@@ -86,7 +87,7 @@ export async function reconcileHosts(members: NetMember[], opts: { drop?: string
       }
       const alias = freeAlias(m.name, hosts)
       // A pod Walnut opened itself is marked as one from its first row (core/pods/host.ts).
-      const pod = podMarkFor(m.name)
+      const pod = podMarkFor(m.name) ?? checksMarkFor(doc.pods, m.name)
       hosts[alias] = newHostRow({ hostname: netHostname(alias), label: m.name, transport: 'net', endpoint: m.id, enabled: true, ...(pod ? { pod, ...POD_ROW } : {}) }, doc.experimental)
       byEndpoint.set(m.id, alias)
       added.push(alias)

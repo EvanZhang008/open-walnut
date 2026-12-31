@@ -33,7 +33,7 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { removeRoutine, runRoutineNow, setRoutineEnabled } from '@/stores/routines-store';
 import {
-  auditHistory, clockHostTitle, describeCheck, describeClockHost, describeFireTally,
+  auditHistory, clockHostTitle, describeAway, describeCheck, describeClockHost, describeFireTally,
   describeLastCheck, describeNextRun, describeRunTime, describeSchedule, describeTriggerOff, scheduleTitle, triggerRunState,
 } from '@/utils/routine-format';
 import { TRIGGER_STOP_AFTER_ERRORS } from '../../../../src/core/cron/trigger-run-state';
@@ -94,7 +94,7 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
   const fireCount = routine.state.fireCount ?? routine.state.fireLog?.length ?? 0;
   const run = triggerRunState(routine);
   const off = describeTriggerOff(routine);
-  const nextRun = off ? null : describeNextRun(routine.state);
+  const nextRun = off ? null : describeAway(routine) ?? describeNextRun(routine.state);
   // checkLog carries the fires too (a fire absent from it would read as a gap in
   // the clock), and fireLog is the fire-only memory that survives a burst of quiet
   // checks; auditHistory merges them so one fire is one row.

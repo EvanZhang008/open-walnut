@@ -175,6 +175,8 @@ async function validateCheckForSave(
     const templateRun = exemptTemplateRun(check, checkCallerOrigin(origin));
     if (templateRun) check.run = templateRun;
     else await assertCheckHostAllowed(host, origin);
+    // A changed script of a pod's check goes along with the change (pods/checks.ts).
+    if (existing) await (await import('../pods/checks.js')).freshPodCheck(host, checkCallerOrigin(origin));
   }
   await requireTriggerDaemon(host);
   return host;
@@ -293,7 +295,7 @@ export async function listRoutines(includeDisabled: boolean, opts?: { kept?: boo
   }
   const service = await requireCronService();
   const jobs = opts?.kept ? await service.listKept({ includeDisabled }) : await service.list({ includeDisabled });
-  return owned({ jobs: jobs.map((j) => withMissed(j)) });
+  return owned({ jobs: await (await import('./host-away.js')).withHostAway(jobs.map((j) => withMissed(j))) });
 }
 
 /**
@@ -310,7 +312,8 @@ export async function getRoutine(id: string, opts?: { kept?: boolean }): Promise
     : opts?.kept ? await service.listKept({ includeDisabled: true }) : await service.list({ includeDisabled: true });
   const job = jobs.find((j) => j.id === id);
   if (!job) throw new SessionControlError(`Cron job not found: ${id}`, 404);
-  return owned({ job: withMissed(job) });
+  const { withHostAway } = await import('./host-away.js');
+  return owned({ job: (service ? await withHostAway([withMissed(job)]) : [withMissed(job)])[0] });
 }
 
 /**

@@ -5,6 +5,8 @@
  * and those that ran then come with the next configure (providers/trigger-unsent-checks.ts): so
  * only a window in which the link was up the whole time and this machine never woke counts.
  * Told once per stall (until a newer check comes), the way a missed run is (missed-runs.ts).
+ * A check in a task's pod is no member: the pod sleeps with no outage of its link on record, and this notice
+ * would wake it after every sleep. host-away.ts tells of that one, without waking it.
  */
 import { noteWatchTold } from '../watch-guard/told.js';
 import { log } from '../../logging/index.js';
@@ -90,7 +92,7 @@ export function checkLinkUp(host: string, from: number, to: number): boolean {
 
 function defaultDeps(): CheckStallDeps {
   return {
-    jobs: primaryRoutineJobs,
+    jobs: jobsOffPods,
     linkUp: checkLinkUp,
     async tellTeam({ taskId, job, stall }) {
       const { tellTriggerTeam } = await import('./trigger-health.js');
@@ -101,6 +103,18 @@ function defaultDeps(): CheckStallDeps {
     mainTaskId: primaryMainTaskId,
     now: () => Date.now(),
   };
+}
+
+/** Those whose check runs on no task's pod. */
+export async function jobsOffPods(): Promise<CronJob[]> {
+  const jobs = await primaryRoutineJobs();
+  const { getConfig } = await import('../config-manager.js');
+  const { taskOfPodRow } = await import('../pods/checks.js');
+  const { POD_NAME_RE } = await import('../../pods/protocol.js');
+  const config = await getConfig({ view: true });
+  // A pod that is gone has no row left, only its name.
+  const onPod = (host: string | undefined) => !!host && (taskOfPodRow(config, host) !== undefined || (POD_NAME_RE.test(host) && !config.hosts?.[host]));
+  return jobs.filter((j) => !onPod(j.check?.host));
 }
 
 /** The enabled routines as the primary records them; none on a follower, whose copy is not where checks and runs are recorded. */

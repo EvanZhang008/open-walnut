@@ -19,6 +19,12 @@
  * host left out: a session on that host cannot read it, so the task above it (its lead) is told
  * instead. Walnut tells rather than moves the job: a check reads its own host's files and tools, so
  * only the team knows where it can run.
+ *
+ * Two kinds of host are judged sooner (HostKind). One that stays on is out of reach only when something
+ * is wrong, so an hour is enough. A task's pod that sleeps runs nothing at all until someone wakes it:
+ * a check that its author put there by name is told as soon as one was due, to the task above, since
+ * telling its own task would wake the pod after each sleep; and once for the trigger, not once per sleep.
+ * Every other check of a pod runs on a machine that does not sleep (pods/checks.ts).
  */
 import { noteWatchTold } from '../watch-guard/told.js';
 import path from 'node:path';
@@ -36,6 +42,10 @@ import { primaryMainTaskId, primaryRoutineJobs } from './check-stalls.js';
 
 /** Down this long within a job's silence (this Walnut awake and running) before its team hears it. */
 export const HOST_AWAY_TELL_MS = 24 * 60 * 60 * 1000;
+/** The same for a host that stays on. */
+export const STAYS_ON_TELL_MS = 60 * 60 * 1000;
+/** A check due this long ago in a pod that sleeps was missed, not late. */
+export const POD_ASLEEP_GRACE_MS = 5 * 60_000;
 /** Right after this machine woke or a server started, links are still coming back: no sweep judges then. */
 export const HOST_AWAY_SETTLE_MS = 10 * 60_000;
 
@@ -57,8 +67,13 @@ export function silentSinceOf(job: CronJob): number {
   return reported ?? job.state.expectFromMs ?? job.createdAtMs;
 }
 
+/** `asleep`: a task's pod that sleeps or is gone. `stays-on`: a machine that is never off by itself. */
+export type HostKind = 'asleep' | 'stays-on' | 'other';
+
 export interface HostAway {
   host: string;
+  /** Set when it is a pod that sleeps. */
+  asleep?: true;
   /** When the job last reported (silentSinceOf): the key it is told once under. */
   silentSinceMs: number;
   /** When the link went down this time. */
@@ -78,17 +93,24 @@ export interface HostAwayClock {
 }
 
 /** The outage that silences `job` at `now`, or null. */
-export function hostAwayOf(job: CronJob, now: number, clock: HostAwayClock): HostAway | null {
+export function hostAwayOf(job: CronJob, now: number, clock: HostAwayClock, kind: HostKind = 'other'): HostAway | null {
   if (!job.enabled) return null;
   const host = jobHostOf(job);
   if (!host) return null;
+  if (kind === 'asleep') {
+    const since = silentSinceOf(job);
+    const due = !Number.isFinite(since) ? undefined
+      : job.check && job.schedule.kind === 'every' ? since + job.schedule.everyMs : scheduleNextRunAtMs({ ...job, enabled: true }, since);
+    if (due === undefined || due + POD_ASLEEP_GRACE_MS > now) return null;
+    return { host, asleep: true, silentSinceMs: since, downSinceMs: clock.downSince(host) ?? since, awayMs: now - since, kind: job.check ? 'trigger' : 'routine' };
+  }
   const downSinceMs = clock.downSince(host);
   if (downSinceMs === undefined || !(downSinceMs < now)) return null;
   const silentSinceMs = silentSinceOf(job);
   if (!Number.isFinite(silentSinceMs) || !(silentSinceMs < now)) return null;
   let awayMs = 0;
   for (const d of clock.downIntervals(host, silentSinceMs, now)) awayMs += clock.awakeBetween(d.start, d.end);
-  if (awayMs < HOST_AWAY_TELL_MS) return null;
+  if (awayMs < (kind === 'stays-on' ? STAYS_ON_TELL_MS : HOST_AWAY_TELL_MS)) return null;
   // Nothing came due in the silence (a weekly routine): nothing was missed yet.
   const due = scheduleNextRunAtMs({ ...job, enabled: true }, silentSinceMs);
   if (due === undefined || due > now) return null;
@@ -101,6 +123,12 @@ export function hostAwayNotice(job: Pick<CronJob, 'id' | 'name'>, away: HostAway
   const what = away.kind === 'trigger' ? 'trigger' : 'routine';
   const whose = audience.kind === 'owner' ? `The ${what}` : `The ${what} of task "${audience.owner.title}" (${audience.owner.id})`;
   const verb = away.kind === 'trigger' ? 'checked' : 'ran';
+  if (away.asleep) {
+    return `${whose} "${job.name}" (${job.id}) is not being checked: it runs only in the task's pod ${away.host}, which sleeps, and its last check was at ${new Date(away.silentSinceMs).toISOString()}. `
+      + 'It checks again when the pod wakes, which a message to the task does. '
+      + `To have it checked while the pod sleeps, ${audience.kind === 'owner' ? 'arm it' : 'have the task arm it'} again without a host: it then runs on a machine that does not sleep, which has only the task's triggers folder. `
+      + 'You are told once for this trigger; trigger_list shows it as not checking for as long as it is so.';
+  }
   const why = audience.kind === 'owner'
     ? ' You are told as the first task of its owner chain (its owner, the task it delivers into, then Main) that could be reached.'
     : ' You are told because that task cannot be reached: its sessions are on that host or it has none.';
@@ -113,9 +141,50 @@ export function hostAwayNotice(job: Pick<CronJob, 'id' | 'name'>, away: HostAway
     + `which has been unreachable since ${new Date(away.downSinceMs).toISOString()} (about ${hours} h of that while this Walnut was up). ${maybe} ${move}${why}`;
 }
 
+/** What a trigger told of once for good is recorded under: no silence begins at that time. */
+const asleepKeyOf = (job: CronJob): number => -job.createdAtMs;
+
+/** The hosts of Walnut's config by kind. */
+export async function hostKindsNow(): Promise<(host: string) => Promise<HostKind>> {
+  const [{ getConfig }, { isPodHost }, { hostStaysOn }, { checksHostOf }] = await Promise.all([
+    import('../config-manager.js'), import('../pods/rows.js'), import('../hosts/capability-reader.js'), import('../pods/checks.js'),
+  ]);
+  const config = await getConfig({ view: true });
+  const hosts = config.hosts ?? {};
+  return async (host) => {
+    if (host === checksHostOf(config)) return 'stays-on';
+    const row = Object.hasOwn(hosts, host) ? hosts[host] : undefined;
+    if (isPodHost(host, hosts)) return !row || row.enabled === false ? 'asleep' : 'other';
+    return await hostStaysOn(host).catch(() => false) ? 'stays-on' : 'other';
+  };
+}
+
+/** Down this long, a host's checks are shown as not reported: a link that drops for a moment is no news. */
+const SHOWN_AFTER_MS = 5 * 60_000;
+
+/** `jobs` with `away` on each that runs on a host nobody hears from now: since when, and whether it is a pod that sleeps. */
+export async function withHostAway<T extends object>(jobs: T[], now = Date.now()): Promise<T[]> {
+  const on = (j: T) => { const job = j as unknown as CronJob; return job.enabled && job.state ? jobHostOf(job) : undefined; };
+  if (!jobs.some(on)) return jobs;
+  const { getConfig } = await import('../config-manager.js');
+  const { isPodHost } = await import('../pods/rows.js');
+  const hosts = (await getConfig({ view: true })).hosts ?? {};
+  return jobs.map((j) => {
+    const host = on(j);
+    if (!host) return j;
+    const row = Object.hasOwn(hosts, host) ? hosts[host] : undefined;
+    const asleep = isPodHost(host, hosts) && (!row || row.enabled === false);
+    const since = linkDownSince(host);
+    if (!asleep && (since === undefined || now - since < SHOWN_AFTER_MS)) return j;
+    return { ...j, away: { sinceMs: since ?? silentSinceOf(j as unknown as CronJob), ...(asleep ? { asleep: true } : {}) } };
+  });
+}
+
 export interface HostAwayDeps {
   jobs(): Promise<CronJob[]>;
   clock: HostAwayClock;
+  /** What each host is, read once per pass. */
+  hostKinds?(): Promise<(host: string) => HostKind | Promise<HostKind>>;
   /** False right after this machine woke or a server started: links are still coming back. */
   settled(now: number): boolean;
   tellTeam(input: { taskId: string; job: CronJob; away: HostAway }): Promise<boolean>;
@@ -137,11 +206,20 @@ export async function noticeHostAwayOnce(deps: HostAwayDeps = defaultDeps()): Pr
   // A silence told about stays recorded until the job reports again (or is gone or paused).
   const keep: Record<string, number> = {};
   for (const job of jobs) {
-    if (jobHostOf(job) && told[job.id] === silentSinceOf(job)) keep[job.id] = told[job.id];
+    if (jobHostOf(job) && (told[job.id] === silentSinceOf(job) || told[job.id] === asleepKeyOf(job))) keep[job.id] = told[job.id];
   }
-  const fresh = jobs.map((job) => (keep[job.id] === undefined ? { job, away: hostAwayOf(job, now, deps.clock) } : null))
-    .filter((e): e is { job: CronJob; away: HostAway } => !!e?.away);
-  for (const { job, away } of fresh) keep[job.id] = away.silentSinceMs;
+  const kindOf = await deps.hostKinds?.() ?? (() => 'other' as const);
+  const fresh: Array<{ job: CronJob; away: HostAway }> = [];
+  for (const job of jobs) {
+    const host = jobHostOf(job);
+    if (!host) continue;
+    const kind = await kindOf(host);
+    // Told that its pod sleeps, it is told again only of another kind of silence.
+    if (keep[job.id] !== undefined && (kind === 'asleep' || keep[job.id] !== asleepKeyOf(job))) continue;
+    const away = hostAwayOf(job, now, deps.clock, kind);
+    if (away) fresh.push({ job, away });
+  }
+  for (const { job, away } of fresh) keep[job.id] = away.asleep ? asleepKeyOf(job) : away.silentSinceMs;
   const changed = Object.keys(keep).length !== Object.keys(told).length || Object.entries(keep).some(([k, v]) => told[k] !== v);
   // Recorded before anyone is told: a notice that fails is never retried into a session every sweep.
   if (changed) await deps.writeTold(keep);
@@ -185,10 +263,14 @@ function defaultDeps(): HostAwayDeps {
   return {
     jobs: primaryRoutineJobs,
     clock: hostAwayClock,
+    hostKinds: hostKindsNow,
     settled: hostsSettled,
     async tellTeam({ taskId, job, away }) {
       const { tellTriggerTeam } = await import('./trigger-health.js');
-      const out = await tellTriggerTeam({ taskId, jobId: job.id, awayHost: away.host, reach: 'team', text: (a) => hostAwayNotice(job, away, a) });
+      const tell = (reach: 'team' | 'above' | 'owner') => tellTriggerTeam({ taskId, jobId: job.id, ...(reach === 'owner' ? {} : { awayHost: away.host }), reach, text: (a) => hostAwayNotice(job, away, a) });
+      // Nobody above can be told: its own task then, once, though that wakes its pod.
+      const above = await tell(away.asleep ? 'above' : 'team');
+      const out = away.asleep && above.to === null ? await tell('owner') : above;
       await noteWatchTold('host-away', job.id, away.silentSinceMs, out);
       return out.to !== null;
     },

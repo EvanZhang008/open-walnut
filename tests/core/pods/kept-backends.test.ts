@@ -12,6 +12,7 @@ const DIR = path.resolve(__dirname, '../../../src/core/pods')
 /** Reads of the settings themselves, and why a cluster taken out does not matter to them. */
 const MAY: Record<string, [number, string]> = {
   'kept-backends.ts': [2, 'it adds the kept ones'],
+  'checks.ts': [1, 'the host rows, and the one machine the checks of every cluster run on'],
   'host.ts': [1, 'only the host rows'],
   'saved.ts': [1, 'only the host rows'],
   'manager.ts': [1, 'a pod is opened again only while a cluster is set up'],

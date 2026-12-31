@@ -21,6 +21,7 @@ import { requireTriggerDaemon, triggerHost } from './trigger-daemon.js';
 import { createRoutine } from './routines-core.js';
 import { sameCheckNow, type SameCheck } from './same-check.js';
 import type { CronJob } from '../cron/types.js';
+import type { PodCheckPlace } from '../pods/checks.js';
 import { HOST_TRIGGER_ID_RE } from './host-trigger-id.js';
 import { TRIGGER_DESCRIPTION_MAX, parseEveryMs } from './trigger-fields.js';
 import { TRIGGER_WATCH_INVALID, parseTriggerWatch } from './trigger-watches.js';
@@ -133,10 +134,13 @@ export async function testRoutineCheck(
   const templateCheck = parseTemplateRun(run) !== null;
   assertCheckLeavesScreenAlone(run);
   const caller = await callerSessionPlace(callerSid);
-  const host = templateCheck ? triggerHost(str(rawCheck.host) || LOCAL_HOST) : triggerHost(str(rawCheck.host) || caller.host);
-  // The directory trigger_create would arm it in (the calling session's, when it names none), so the
+  // The host and directory trigger_create would arm it on (the calling session's, when it names none), so the
   // test runs where the trigger will, and its time is remembered under the same check.
-  const cwd = str(rawCheck.cwd) || (templateCheck ? '' : caller.cwd);
+  const podCheck = templateCheck ? null
+    : await podCheckPlace(caller.host, str(rawCheck.host) || (await runsOnOwnPod(str(b.id), caller.host) ? caller.host : ''));
+  const host = templateCheck ? triggerHost(str(rawCheck.host) || LOCAL_HOST)
+    : podCheck && 'host' in podCheck ? podCheck.host : triggerHost(str(rawCheck.host) || caller.host);
+  const cwd = str(rawCheck.cwd) || (templateCheck ? '' : podCheck && 'host' in podCheck ? podCheck.cwd : caller.cwd);
   if (!exemptTemplateRun({ run, cwd, host }, checkCallerOrigin(origin))) await assertCheckHostAllowed(host, origin);
   const conn = await requireTriggerDaemon(host);
   const check = {
@@ -156,7 +160,26 @@ export async function testRoutineCheck(
     { host, limitSeconds: check.timeoutSeconds, startedAt: Date.now() },
     () => runTestOnce(host, conn, { check, ...(id ? { triggerId: id } : {}), ...(checkCaller ? { checkCaller } : {}), home: WALNUT_HOME }),
   );
-  return answerOf((await waitTestRun<FinishedTest>(started, answerBy))!);
+  const answer = answerOf((await waitTestRun<FinishedTest>(started, answerBy))!);
+  return podCheck ? { ...answer, podCheck } : answer;
+}
+
+/**
+ * Where a check written in a session on `from` runs when that is a task's pod (pods/checks.ts): on the machine
+ * that does not sleep, unless its author named the pod. null: no pod has a part in it.
+ */
+async function podCheckPlace(from: string, named: string): Promise<PodCheckPlace | null> {
+  const { checksHostNow, isTaskPod, placePodCheck } = await import('../pods/checks.js');
+  if (named && named !== await checksHostNow()) return await isTaskPod(named) ? { pod: named, why: 'its host was named' } : null;
+  return from ? placePodCheck(from) : null;
+}
+
+/** A trigger its author put on its own pod is tested there. */
+async function runsOnOwnPod(id: string, host: string): Promise<boolean> {
+  if (!id || !host) return false;
+  const { getRoutine } = await import('./routines-core.js');
+  const job = (await getRoutine(id).catch(() => null))?.job as CronJob | undefined;
+  return job?.check?.host === host;
 }
 
 /** `callsRefused`: the run's `walnut` calls Walnut refused as written (check-call-refused.ts). */
@@ -181,7 +204,7 @@ export interface TestPending {
   runningForMs: number;
 }
 
-export type TestCheckAnswer = FinishedTest | { pending: TestPending };
+export type TestCheckAnswer = (FinishedTest | { pending: TestPending }) & { podCheck?: PodCheckPlace };
 
 function answerOf(waited: TestRunWait<FinishedTest>): TestCheckAnswer {
   if (waited.done) return waited.value;
@@ -466,6 +489,8 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
   timeLimit?: CreateTimeLimit;
   /** Armed triggers of the same task already running this same check on this host (same-check.ts). */
   sameCheck?: SameCheck[];
+  /** Written on a task's pod: where it runs, and that it stops while the pod sleeps when it runs there. */
+  podCheck?: PodCheckPlace;
 }> {
   const b = record(body) ?? {};
   // A trigger a host created while this server was away comes back under its own id
@@ -530,9 +555,17 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
   // never in the caller's directory on another host.
   // A template's command runs with no directory (exemptTemplateRun), so it never
   // takes the caller's; one given explicitly still counts against it.
-  const cwd = fromTemplate ? '' : str(b.cwd) || (parseTemplateRun(run) ? '' : resolved.cwd) || '';
+  const ownCwd = fromTemplate ? '' : str(b.cwd) || (parseTemplateRun(run) ? '' : resolved.cwd) || '';
   // The target task's folder brings its host only when the check runs in it.
-  const host = fromTemplate ? LOCAL_HOST : triggerHost(str(b.host) || resolved.host || (cwd && cwd === resolved.cwd ? resolved.cwdHost : undefined));
+  const ownHost = fromTemplate ? LOCAL_HOST : triggerHost(str(b.host) || resolved.host || (ownCwd && ownCwd === resolved.cwd ? resolved.cwdHost : undefined));
+  // Written on a task's pod, which sleeps: it runs on the machine that does not, unless its author names the pod.
+  // So does one its pod armed while this server was away: the pod names itself in every replay, its author did not.
+  const caller = await callerSessionPlace(callerSid);
+  const named = hostId && str(b.host) === caller.host ? '' : str(b.host);
+  const podCheck = fromTemplate ? null : await podCheckPlace(caller.host, named) ?? (named ? null : await podCheckPlace(ownHost, ''));
+  const host = podCheck && 'host' in podCheck ? podCheck.host : ownHost;
+  // The session's own folder is a checkout the other machine lacks; a folder its author chose is kept.
+  const cwd = podCheck && 'host' in podCheck ? (hostId && str(b.cwd) === caller.cwd ? '' : str(b.cwd)) || podCheck.cwd : ownCwd;
   // A name an old host cut from the prompt (its replay) is relabelled too.
   // A template's label is its own, never a cut of the prompt.
   const name = !str(b.name) && fromTemplate?.label
@@ -616,7 +649,7 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
     parked: wait.parked, ...(wait.reason ? { notParked: wait.reason } : {}),
     ...(sameCheck.length ? { sameCheck: sameCheck.map((c) => c.id) } : {}),
   });
-  return { job: created.job, host, nextCheckAt: null, wait, timeLimit, ...(sameCheck.length ? { sameCheck } : {}) };
+  return { job: created.job, host, nextCheckAt: null, wait, timeLimit, ...(sameCheck.length ? { sameCheck } : {}), ...(podCheck ? { podCheck } : {}) };
 }
 
 /** The new trigger's time limit and what its last test run says about it (trigger_create reads it). */

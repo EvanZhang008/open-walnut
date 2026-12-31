@@ -183,7 +183,9 @@ export async function compileTriggersForHost(
   // Only the Mac hands clocks out; any other server pushes its checks alone.
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return compileTriggerDefs(jobs, checkHosts);
-  const { keptOff } = await (await import('../replication/host-private.js')).keptOffHostNow(aliases);
+  // No session runs on the machine of the pods' checks, so no prompt goes there either: the fire waits for the server.
+  const noSessions = aliases.includes(await (await import('../pods/checks.js')).checksHostNow() ?? '');
+  const keptOff = noSessions ? () => true : (await (await import('../replication/host-private.js')).keptOffHostNow(aliases)).keptOff;
   const { placeClocksForHost, noteWatchedTasks } = await import('./clock-placement.js');
   noteWatchedTasks(jobs);
   // Each alias's clocks are placed as its own (a clock's holder is the alias), one after

@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-  auditClock, auditHistory, auditTarget, clockHostTitle, describeAgo, describeAuditEntry, describeCheck, describeClockWait,
+  auditClock, auditHistory, auditTarget, clockHostTitle, describeAgo, describeAuditEntry, describeAway, describeCheck, describeClockWait,
   describeExecutorBadge, describeFireTally, describeLastCheck, describeRunTime, describeSchedule,
   CUSTOM_SCHEDULE, scheduleTitle,
 } from '../../web/src/utils/routine-format';
@@ -407,3 +407,12 @@ describe('describeExecutorBadge', () => {
     expect(describeExecutorBadge({ type: 'claude-code', config: { host: 'devbox' } }, { 'claude-code': 'Claude Code' })).toBe('Claude Code @ devbox');
   });
 });
+
+describe('describeAway', () => {
+  it('stands in for the next run when none will come, and says nothing otherwise', () => {
+    expect(describeAway({ check: {}, away: { asleep: true } })).toBe('Not checking while its pod sleeps')
+    expect(describeAway({ check: {}, away: {} })).toBe('Not checking: its host is out of reach')
+    expect(describeAway({ away: {} })).toBe('Not running: its host is out of reach')
+    expect(describeAway({ check: {} })).toBeNull()
+  })
+})

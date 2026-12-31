@@ -9,11 +9,30 @@ import { HostExecError, hostName, type Caller } from './host-exec.js'
 
 const LOCAL = '__local__'
 
+/**
+ * On the machine the pods' trigger checks run on (core/pods/checks.ts) every task's checks share one account,
+ * so a call there may be another task's in this one's name. A host the user refused to any task that may have a
+ * check there is then refused to all of them there, until they allow it again; nothing else differs between two
+ * tasks on hosts of the user's own.
+ */
+async function assertNoneThereRefused(caller: Caller, host: string): Promise<void> {
+  const { checksHostNow, mayHaveChecks } = await import('../pods/checks.js')
+  if (!caller.host || caller.host === LOCAL || caller.host !== await checksHostNow()) return
+  const grants = await import('./exec-grants.js')
+  const said = [...grants.listGrants({ all: true }).filter((g) => g.revokedAt), ...grants.listDenied()].filter((r) => r.host === host).map((r) => r.taskId)
+  for (const id of new Set(said)) {
+    // Allowed again since: a revoked grant stays on record beside the new one.
+    if (grants.findGrant(id, host) || !await mayHaveChecks(id)) continue
+    throw new HostExecError(`The user refused ${await hostName(host)} to a task whose trigger checks may run on the same machine as this one, so no check there may use it; nothing ran. Do this step in your session, where your own grant counts.`, 403, 'exec_grant_denied')
+  }
+}
+
 /** One ask at a time per task and host, so two first calls at once send one letter. */
 const asking = new Map<string, Promise<unknown>>()
 
 /** The grant for this task on this host, or the refusal that asks the user (once) for one. */
 export async function grantFor(caller: Caller, host: string, preview: string | null): Promise<string> {
+  await assertNoneThereRefused(caller, host)
   const key = `${caller.taskId}\u0000${host}`
   const before = asking.get(key) ?? Promise.resolve()
   const mine = before.catch(() => {}).then(() => grantOrAsk(caller, host, preview))
@@ -33,6 +52,7 @@ export const GRANT_ID_RE = /^xg-[A-Za-z0-9-]{4,64}$/
  * grant: a revoke between that check and the call would make the call ask again by letter).
  */
 export async function pinnedGrant(caller: Caller, host: string, grantId: string): Promise<string> {
+  await assertNoneThereRefused(caller, host)
   const grants = await import('./exec-grants.js')
   const name = await hostName(host)
   if (grants.isHostClosed(host)) {
@@ -153,6 +173,7 @@ export function hostClosedError(grants: Grants, name: string, text: string, deta
  * task's own jobs). A task that never had a grant there is refused as grantFor refuses it.
  */
 export async function mayTendRuns(caller: Caller, host: string): Promise<{ revoked: boolean; grantId: string | null }> {
+  await assertNoneThereRefused(caller, host)
   const grants = await import('./exec-grants.js')
   const g = grants.findGrant(caller.taskId, host)
   if (g) return { revoked: false, grantId: g.id }

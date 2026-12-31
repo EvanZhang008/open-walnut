@@ -13,6 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-new-host-
 import { CONFIG_FILE, WALNUT_HOME } from '../../../src/constants.js'
 import { getConfig, updateConfig } from '../../../src/core/config-manager.js'
 import { hostKeepFor } from '../../../src/core/host-replica.js'
+import { checksHostOf } from '../../../src/core/pods/checks.js'
 import { newHostUnsaid, newHostsKeepNoNotes, settleNewHosts, settleNewHostRows } from '../../../src/core/hosts/new-host-keep.js'
 import { answerFoundHost } from '../../../src/core/hosts/found-hosts-store.js'
 import { __setDaemonTwinsForTest } from '../../../src/core/hosts/daemon-twins.js'
@@ -136,6 +137,16 @@ describe('a row that says nothing', () => {
     const config = await getConfig()
     expect(config.hosts!.newbox).toMatchObject({ hostname: netHostname('newbox'), keep: { notes: false } })
     expect(gets(config, 'newbox')).toEqual([false, false])
+  })
+
+  it('the machine of the pods\' trigger checks is marked as it joins and gets nothing of the user\'s, and no machine that was there is made one', async () => {
+    await start('version: 1\npods:\n  checks_host: checks-box\n')
+    await reconcileHosts([{ id: 'cd'.repeat(32), name: 'checks-box', role: 'host' } as NetMember])
+    const config = await getConfig()
+    expect(config.hosts!['checks-box']).toMatchObject({ pod: { backend: 'checks', controller: true }, server: { enabled: false }, keep: { notes: false, memory: false, attachments: false } })
+    expect(checksHostOf(config)).toBe('checks-box')
+    await start('version: 1\npods:\n  checks_host: devbox\nhosts:\n  devbox:\n    hostname: dev.example.test\n')
+    expect(checksHostOf(await getConfig())).toBeUndefined()
   })
 
   it('another machine under a known name is new: the name of a removed host, a row pointed elsewhere, a found host that never had its yes', async () => {

@@ -31,11 +31,13 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { setTriggerDaemonLookupForTest, type TriggerDaemon } from '../../src/core/routines/trigger-daemon.js'
+import { PACK_CHECKS, setPodChecksIoForTest } from '../../src/core/pods/checks.js'
 import { executeOp } from '../../src/ops/index.js'
 import { resolveApiBase } from '../../src/ops/executor.js'
 import { handleGatewayCapability } from '../../src/core/peers/capability-router.js'
 import { PeerThrottle } from '../../src/core/peers/peer-throttle.js'
-import { addTask } from '../../src/core/task-manager.js'
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { folderRecord } from '../../src/core/sessions/folder-record.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { handleSessionControlRelay } from '../../src/core/sessions/session-controls.js'
 import { createDevice } from '../../src/core/device-auth.js'
@@ -357,6 +359,86 @@ describe('the ops and the passthrough, as the gateway runs them for a remote ses
     // The replica's bridge relays for a paired client, which may.
     const relayed = await handleSessionControlRelay('server.routines.check-test', '__server__', { body: { check: { run: RUN } } }, REMOTE_HTTP_ORIGIN)
     expect(relayed.ok).toBe(true)
+  })
+})
+
+/**
+ * A session on a task's own pod (src/core/pods/checks.ts). The pod sleeps and its clock with it, so a check it
+ * writes goes to the machine that does not; that is the one other host it may put a check on.
+ */
+describe('a session on a task\'s own pod', () => {
+  const POD = 'pod-larch'
+  const CHECKS = 'checks-box'
+  const POD_SID = 'c0ffee00-5555-6666-7777-888899990000'
+  const asPod = { [ORIGIN_HEADER]: hostOrigin(POD), 'x-walnut-caller-sid': POD_SID }
+  const copies: string[] = []
+  let podTask = ''
+  const create = (over: Record<string, unknown> = {}) => call('POST', '/api/v1/routines/trigger',
+    { run: `bash /home/walnut/tasks/${podTask}/triggers/x/check.sh`, every: '2m', prompt: 'look', description: 'Watches a thing', ...over }, asPod)
+
+  beforeAll(async () => {
+    podTask = (await addTask({ title: 'Pod task' })).task.id
+    await updateConfig({
+      hosts: { [POD]: { hostname: 'pod.invalid', pod: { backend: 'c1', task: podTask } }, [CHECKS]: { hostname: 'checks.invalid', pod: { backend: 'checks', controller: true } }, 'other-box': { hostname: 'other.invalid' } },
+      pods: { checks_host: CHECKS },
+    } as never)
+    await createSessionRecord(POD_SID, podTask, '', '/home/walnut/repo', { host: POD })
+    setPodChecksIoForTest({
+      run: async (host, script) => { copies.push(`${host}:${script === PACK_CHECKS ? 'pack' : 'other'}`); return script === PACK_CHECKS ? 'none=1\n' : '' },
+      relay: async () => ({}),
+      ensureDir: async (task) => `/home/walnut/tasks/${task}`,
+    })
+  })
+  afterAll(() => setPodChecksIoForTest(null))
+
+  it('tests and arms its check on the machine that does not sleep, in its task folder, as its own task', async () => {
+    const test = await call('POST', '/api/v1/routines/check-test', { check: { run: RUN } }, asPod)
+    expect(test.status, JSON.stringify(test.json)).toBe(200)
+    expect(test.json.podCheck).toEqual({ host: CHECKS, cwd: `/home/walnut/tasks/${podTask}`, pod: POD })
+    expect(sends.at(-1)).toEqual({ host: CHECKS, cmd: 'triggers.test' })
+    const made = await create()
+    expect(made.status, JSON.stringify(made.json)).toBe(201)
+    expect(made.json.job.check).toMatchObject({ host: CHECKS, cwd: `/home/walnut/tasks/${podTask}` })
+    expect(made.json.job.checkActsFor).toBe(podTask)
+    // A change of its command takes the script along, and stays allowed.
+    copies.length = 0
+    const changed = await call('PATCH', `/api/v1/routines/${made.json.job.id}`, { check: { ...made.json.job.check, run: 'bash /home/walnut/other.sh' } }, asPod)
+    expect(changed.status, JSON.stringify(changed.json)).toBe(200)
+    expect(copies).toContain(`${POD}:pack`)
+  })
+
+  it('may put it on its pod by name, and is told that it stops with it', async () => {
+    const made = await create({ host: POD })
+    expect(made.json.job.check.host).toBe(POD)
+    expect(made.json.podCheck).toEqual({ pod: POD, why: 'its host was named' })
+  })
+
+  /**
+   * The class: whoever arms a check that would land on a pod, by whatever path, it runs elsewhere or its answer
+   * says that it stops with the pod. A new way to make a trigger joins this table.
+   */
+  it('no path leaves a check on a pod unsaid: its replay from the pod, a lead that names only the task, a named pod', async () => {
+    const run = `bash /home/walnut/tasks/${podTask}/triggers/x/check.sh`
+    await updateTaskRaw(podTask, () => folderRecord('/home/walnut/repo', POD))
+    const base = { run, every: '2m', prompt: 'look', description: 'Watches a thing' }
+    const paths: Array<[string, Record<string, unknown>, Record<string, string>]> = [
+      ['a replay of one armed on the pod while the server was away', { ...base, id: '0abcdef-0123abcd', session: podTask, host: POD, cwd: '/home/walnut/repo' }, asPod],
+      ['a lead on this machine', { ...base, session: podTask }, {}],
+      ['a lead that names the pod', { ...base, session: podTask, host: POD }, {}],
+    ]
+    for (const [name, body, headers] of paths) {
+      const r = await call('POST', '/api/v1/routines/trigger', body, headers)
+      expect(r.status, `${name}: ${JSON.stringify(r.json)}`).toBe(201)
+      expect(r.json.podCheck, name).toBeTruthy()
+      if (body.host === POD && !body.id) expect(r.json.podCheck, name).toHaveProperty('why')
+      else expect(r.json.job.check, name).toMatchObject({ host: CHECKS, cwd: `/home/walnut/tasks/${podTask}` })
+    }
+  })
+
+  it('reaches no other host, and no session of another host reaches the checks machine', async () => {
+    for (const host of ['other-box', '__local__']) expect((await create({ host })).status).toBe(403)
+    const other = await call('POST', '/api/v1/routines/check-test', { check: { run: RUN, host: CHECKS } }, asRemoteSession)
+    expect(other.status).toBe(403)
   })
 })
 

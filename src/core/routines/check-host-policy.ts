@@ -13,6 +13,9 @@
  *     (`remote-http`)                           a coding session on this Mac,
  *                                               which can do all a check can
  *   a session on host X (`host:X`)              host X only
+ *   a session on a task's pod                   its pod, and the machine pods'
+ *                                               checks run on (pods/checks.ts),
+ *                                               which can do no more than a pod
  *   anything else                               no host
  *
  * Asked by every path that hands a daemon a command: the one-off test, a create,
@@ -65,7 +68,12 @@ export function checkHostRefusal(checkHost: string, origin: string): string | nu
 export async function assertCheckHostAllowed(checkHost: string, origin: string | undefined): Promise<void> {
   const from = checkCallerOrigin(origin);
   const refusal = checkHostRefusal(checkHost, from);
-  if (refusal && !(await fromHost(checkHost.trim() || LOCAL_HOST, from))) throw new SessionControlError(refusal, 403);
+  if (refusal && !(await fromHost(checkHost.trim() || LOCAL_HOST, from)) && !(await podChecksThere(checkHost.trim(), from))) throw new SessionControlError(refusal, 403);
+}
+
+/** A session on a task's pod, for the machine the pods' checks run on (pods/checks.ts). */
+async function podChecksThere(checkHost: string, from: string): Promise<boolean> {
+  return from.startsWith(HOST_PREFIX) && (await import('../pods/checks.js')).podMayCheckOn(checkHost, from.slice(HOST_PREFIX.length));
 }
 
 interface CheckCommand { run?: unknown; cwd?: unknown; host?: unknown }

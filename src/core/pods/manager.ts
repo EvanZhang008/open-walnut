@@ -19,6 +19,7 @@ import type { Task } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
 import { dropLeft, isFinalNetError, leftOf, NoClusterHelpsError, openInAny } from './another-cluster.js'
+import { checksHostOf } from './checks.js'
 import { ControllerAwayError, podsClient } from './client.js'
 import { keepBackends, noteBackendPods } from './kept-backends.js'
 import { patience, patienceSignal, type Patience } from './patience.js'
@@ -107,6 +108,7 @@ export async function savePodCopy(name: string): Promise<void> {
   const b = task && podBackend(await configNow(), task.pod!.backend)
   // One that may be newer than the pod is still to be put beside it.
   if (!task || !b || task.pod!.back || !await isDaemonLinked(name)) return
+  await (await import('./checks.js')).refreshPodChecks(name).catch((err: unknown) => log.session.warn('pods: the checks machine keeps the triggers folder it had', { pod: name, error: String(err) }))
   const { saveCopy } = await import('./bucket.js')
   try {
     const next = await saveCopy(b, name, task.pod!.bucket)
@@ -815,8 +817,8 @@ export async function sleepPodQuiet(name: string): Promise<void> {
   if (!b) return
   // Its last turn's copy, before the machine goes. One that fails still lets it sleep: its disk keeps all.
   await savePodCopy(name).catch((err: unknown) => log.session.warn('pods: no copy before its sleep', { pod: name, error: String(err) }))
-  // That took a while when there was much to send: a message may have come, and work begun.
-  const busy = task.pod!.bucket || (await taskOf(task.id))?.pod?.bucket ? await busyReason(name, (await polledStatus(b)).capabilities.includes('live-sleep')) : null
+  // That took a while: a message may have come, and work begun.
+  const busy = await busyReason(name, (await polledStatus(b)).capabilities.includes('live-sleep'))
   if (busy) { quiet.set(name, Date.now()); return }
   dozing.add(name)
   try {
@@ -1053,7 +1055,8 @@ export async function podsOverview(): Promise<PodsOverview> {
   for (const t of tasks) if (!seen.has(`${t.pod!.backend} ${t.pod!.name}`)) {
     pods.push({ name: t.pod!.name, backend: t.pod!.backend, state: t.pod!.state, at: t.pod!.at, message: t.pod!.message, task: { id: t.id, title: t.title, phase: t.phase, ...(t.project ? { project: t.project } : {}) } })
   }
-  return { on, backends, pods, month: monthTogether(config.pods, backends.map((b) => b.id)),
+  const checks = checksHostOf(config)
+  return { on, backends, pods, ...(checks ? { checks: { host: checks, connected: await isDaemonLinked(checks) } } : {}), month: monthTogether(config.pods, backends.map((b) => b.id)),
     ...(tests.pods.length ? { tests: { pods: tests.pods.length, in_use: tests.in_use, month_usd: tests.month_usd } } : {}) }
 }
 

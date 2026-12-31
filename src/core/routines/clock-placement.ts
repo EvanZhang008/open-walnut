@@ -39,6 +39,7 @@ import { clockSchedule, serverTimeZone } from '../cron/schedule.js';
 import { cloudModeSkipsJob, resolveEveryAnchorMs } from '../cron/jobs.js';
 import type { ClockReply } from '../cron/clock-handover.js';
 import type { CronJob } from '../cron/types.js';
+import { isPodRow } from '../pods/rows.js';
 import { pickDeliverySession, type DeliverySessionCandidate } from './session-target.js';
 import { deliverSpecOf, promptOf } from './trigger-push.js';
 import {
@@ -93,7 +94,7 @@ export function clockCandidate(job: CronJob): boolean {
 }
 
 export interface PlacementDeps {
-  /** The configured remote hosts (config.hosts keys); null when config.yaml could not be read. */
+  /** The configured remote hosts that may hold a clock (config.hosts keys, no pods); null when config.yaml could not be read. */
   hosts(): Promise<Set<string> | null>;
   getTask(taskId: string): Promise<{ id: string; phase?: string; transferred_to?: string } | null>;
   sessionsForTask(taskId: string): Promise<DeliverySessionCandidate[]>;
@@ -145,7 +146,8 @@ function realPlacementDeps(): PlacementDeps {
       const { getConfig, isFallbackConfig } = await import('../config-manager.js');
       const config = await getConfig({ view: true });
       if (isFallbackConfig(config)) return null;
-      return new Set(Object.keys(config.hosts ?? {}).filter((h) => h && h !== '__local__'));
+      // A pod sleeps, and its clock with it: its routines stay on this server's timer, and a fire wakes it.
+      return new Set(Object.entries(config.hosts ?? {}).filter(([h, row]) => h && h !== '__local__' && !isPodRow(row)).map(([h]) => h));
     },
     async ownRows() {
       return new Set(await (await import('../hosts/this-machine-row.js')).ownRowsNow());

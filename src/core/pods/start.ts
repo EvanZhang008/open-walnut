@@ -11,6 +11,7 @@ import { log } from '../../logging/index.js'
 import type { SessionEngine, Task } from '../types.js'
 import type { SessionStartParams } from '../sessions/task-start.js'
 import { podNameFor } from '../../pods/protocol.js'
+import { checksHostOf } from './checks.js'
 import { backendLabel, openingBackends, podBackend, podRepo, podsOn } from './config.js'
 import { leftOf } from './another-cluster.js'
 import { backendWithRoom, driveOpen, editTaskPod, type OpenAsk } from './manager.js'
@@ -164,6 +165,7 @@ export async function podPromptLines(task: Pick<Task, 'id' | 'pod'>, host: strin
   const repo: PodRepoConfig | undefined = (config.pods?.repos ?? []).find((r) => r.name === name)
   return `This machine is a pod of this task's own in a Kubernetes cluster: install anything (sudo needs no password); there is no Docker, no Mac, and no cloud or cluster credentials. `
     + `It sleeps when nothing has run for a while and wakes on the next message: your home stays; /tmp, running programs and what was installed outside your home (apt, /etc) do not. If the machine itself is lost, only this conversation, your repositories and your task directory are sure to come back. `
+    + (checksHostOf(config) ? `A trigger's check runs on another small machine, which does not sleep and has only your $WALNUT_TASK_DIR/triggers folder. ` : `A trigger's check runs here and stops while this machine sleeps: never wait on one alone, a wait_until wakes you. `)
     + placeWords(task.id, task.pod, !!repo?.setup)
     + `Other machines' files are reached with host_exec and host_copy. ${repo?.instructions?.trim() ?? ''}\n\n`
 }

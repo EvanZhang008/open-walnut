@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, vi } from 'vitest'
 import {
-  HOST_AWAY_TELL_MS, JOB_HOST_FIELDS, hostAwayNotice, hostAwayOf, jobHostOf, noticeHostAwayOnce,
+  HOST_AWAY_TELL_MS, JOB_HOST_FIELDS, POD_ASLEEP_GRACE_MS, STAYS_ON_TELL_MS, hostAwayNotice, hostAwayOf, jobHostOf, noticeHostAwayOnce,
   type HostAwayClock, type HostAwayDeps,
 } from '../../../src/core/routines/host-away.js'
 import type { CronJob } from '../../../src/core/cron/types.js'
@@ -225,6 +225,43 @@ describe('noticeHostAwayOnce', () => {
     const d = deps([trigger(), clockRoutine()], { now: AWAY })
     expect(await noticeHostAwayOnce(d)).toBe(2)
     expect(d.told.map((t) => t.jobId).sort()).toEqual(['rt-nightly', 'trg-beds-1'])
+  })
+})
+
+describe('a pod that sleeps, and a machine that stays on', () => {
+  it('a check in a pod that sleeps is told as soon as one was missed, once for the trigger and not once per sleep', async () => {
+    const j = trigger({ ownerTaskId: 't-keeper' })
+    const d = deps([j], { now: LAST + 2 * MIN + POD_ASLEEP_GRACE_MS - 1000, down: {} })
+    d.hostKinds = async () => () => 'asleep'
+    expect(await noticeHostAwayOnce(d)).toBe(0)
+    d.at.now += 2000
+    expect(await noticeHostAwayOnce(d)).toBe(1)
+    // The pod woke, checked and sleeps again.
+    d.hostKinds = async () => () => 'other'
+    j.state.lastCheck = { atMs: d.at.now + HOUR, outcome: 'quiet', durationMs: 1 }
+    d.at.now += 2 * HOUR
+    expect(await noticeHostAwayOnce(d)).toBe(0)
+    d.hostKinds = async () => () => 'asleep'
+    expect(await noticeHostAwayOnce(d)).toBe(0)
+    expect(d.told).toHaveLength(1)
+  })
+
+  it('says how the check goes on, to the task above and to its own', () => {
+    const away = hostAwayOf(trigger(), LAST + HOUR, { downSince: () => undefined, downIntervals: () => [], awakeBetween: () => 0 }, 'asleep')!
+    expect(away).toMatchObject({ asleep: true, silentSinceMs: LAST })
+    const text = hostAwayNotice(trigger(), away, { kind: 'lead', owner: { id: 't-keeper', title: 'Garden Upkeep', phase: 'WAITING', status: 'in_progress' } })
+    expect(text).toContain('task "Garden Upkeep" (t-keeper)')
+    expect(text).toContain('sleeps')
+    expect(text).toContain('have the task arm it again without a host')
+    expect(text).not.toContain('unreachable')
+  })
+
+  it('a machine that stays on is told after an hour, a laptop still after a day', async () => {
+    const d = deps([trigger({ ownerTaskId: 't-keeper' })], { now: DOWN + STAYS_ON_TELL_MS + MIN })
+    d.hostKinds = async () => () => 'other'
+    expect(await noticeHostAwayOnce(d)).toBe(0)
+    d.hostKinds = async () => () => 'stays-on'
+    expect(await noticeHostAwayOnce(d)).toBe(1)
   })
 })
 

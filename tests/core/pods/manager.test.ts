@@ -433,6 +433,15 @@ describe('sleeping', () => {
       expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
     } finally { vi.useRealTimers() }
   })
+  it('stays up for a message that came while its files were copied away before the sleep, with no bucket too', async () => {
+    // Asked at each of the two passes, and once more after the copy: by then a turn runs.
+    let asked = 0
+    Object.defineProperty(w, 'runs', { configurable: true, get: () => (++asked > 2 ? ['a turn'] : []) })
+    try { await twice() } finally { Object.defineProperty(w, 'runs', { configurable: true, writable: true, enumerable: true, value: [] }) }
+    expect(asked).toBe(3)
+    expect(cluster.pods.get('pod-t1')!.state).toBe('awake')
+    expect(w.rows.get('pod-t1')!.on).toBe(true)
+  })
   it('one its controller put to sleep reads as asleep here too, and stays so', async () => {
     cluster.pods.get('pod-t1')!.state = 'asleep'; await sweepPods()
     expect([podOf().state, w.rows.get('pod-t1')!.on, podOf().wants]).toEqual(['asleep', false, undefined])

@@ -18,6 +18,7 @@ import { triggerRunState } from '../core/cron/trigger-run-state.js'
 import { TIME_LIMIT_DEFAULT_S, TIME_LIMIT_MAX_S, testCallTimeoutMs } from '../core/cron/trigger-time-limit.js'
 import { buildTriggerUpdatePatch, type TriggerUpdateField } from '../core/routines/trigger-update-patch.js'
 import { sameCheckWarning } from '../core/routines/same-check.js'
+import type { PodCheckPlace } from '../core/pods/checks.js'
 import { OwnRefusalError, badInput } from './own-refusal.js'
 import {
   byActivity, compactRow, everyLabel, filterWords, fullRow, matchesFilter, pageLimit, MAX_LIMIT,
@@ -74,6 +75,16 @@ async function setTriggerEnabled(
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
+/** Where a check written in a task's own pod runs (core/pods/checks.ts), for its author. */
+function podCheckWords(p: PodCheckPlace | undefined): string {
+  if (!p) return ''
+  if ('host' in p) {
+    return ` It runs on ${p.host}, which does not sleep when your pod does. Only your triggers folder is there (copied now, after each turn and before a sleep), at the same path: `
+      + 'no checkout, nothing you installed, no file outside that folder. Let the script exit non-zero when something it needs is missing.'
+  }
+  return ` WARNING: it runs only in this pod (${p.why}), so nothing is checked while the pod sleeps. Never wait on it alone: park with a short wait_until, which does wake you.`
+}
+
 /**
  * trigger_create's answer for an agent: the trigger in a few facts, what happened to the task,
  * its time limit (the last test of the same script included), the outcome and next. 2026-11-21: a
@@ -118,7 +129,8 @@ defineOp({
     + 'Set wait_until yourself to when you expect the event, kept short (4 hours when left out): the clock running out is how you '
     + 'find out the trigger is wrong. While work remains, leave wait out and park later with task_update phase=WAITING; the main '
     + 'agent\'s task never parks. Arm one on your own whenever the work waits on something outside this session: do not ask the '
-    + 'user to watch it. Never for this session\'s own background command (run_in_background) or subagent: Claude Code wakes the '
+    + 'user to watch it. Written in a task\'s own pod, the check runs on a machine that does not sleep (when one is set up; the answer says) and has only your '
+    + '$WALNUT_TASK_DIR/triggers folder: keep all it needs in there. Never for this session\'s own background command (run_in_background) or subagent: Claude Code wakes the '
     + 'session when it ends. With the Walnut server away, your host arms it at once (the answer says queued).',
   input: {
     run: z.string().min(1).optional().describe('Shell command that decides whether to fire (e.g. "bash /home/me/.local/state/open-walnut/tasks/<task id>/triggers/pr-comments/check.sh": the script in your $WALNUT_TASK_DIR, by its absolute path). '
@@ -144,7 +156,7 @@ defineOp({
     session: z.string().optional().describe('"this" (default) = the calling session\'s task; or an explicit task id'),
     cwd: z.string().optional().describe('Working directory for the check (defaults to the calling session\'s cwd)'),
     host: z.string().optional().describe('Host that runs the check (defaults to the calling session\'s host). '
-      + 'A session on another host may arm checks only on its own host'),
+      + 'A session on another host may arm checks only on its own host. In a task\'s own pod leave it out: the pod sleeps, and a check that names the pod stops with it'),
     timeoutSeconds: z.number().int().positive().optional().describe('The check\'s time limit: the host kills it after this long '
       + '(default 30, max 300). Every call in the script needs a shorter timeout of its own, and its timeouts times its retries '
       + 'must fit inside this limit, or the check is killed before its retry runs'),
@@ -175,6 +187,7 @@ defineOp({
       wait?: { parked?: boolean; reason?: string; wait_until?: string | null; error?: string }
       timeLimit?: { seconds?: number; warning?: string }
       sameCheck?: Array<{ id: string; name: string }>
+      podCheck?: PodCheckPlace
     }
     const id = b.job?.id ?? ''
     const every = everyLabel(b.job?.schedule?.everyMs)
@@ -223,7 +236,7 @@ defineOp({
     // caller reading `.id` should not have to know the job sits under `.job`.
     return withOutcome(
       { ...(id ? { id } : {}), ...(b.job?.name ? { name: b.job.name } : {}), ...b },
-      `${armed}${parked}${timeWarning}${dataWarning}${sameWarning}`,
+      `${armed}${podCheckWords(b.podCheck)}${parked}${timeWarning}${dataWarning}${sameWarning}`,
       `${timeWarning ? `Fix the time limit first: trigger_test, then trigger_update '{"id":"${id}","timeoutSeconds":<seconds>}' (same id, nothing it saw is lost). ` : ''}${next} See its last check with trigger_list.`,
     )
   },
@@ -370,7 +383,7 @@ defineOp({
     + '`state` ("armed" = polling; "paused" = switched off by someone, with pausedAt; "stopped" = switched off by Walnut after '
     + '5 failed checks in a row), fires, `last` (the last check in a line: fired with an item count, quiet with a reason, or '
     + 'the error), `lastFire` (the last fire: its delivery and the session it went to), the next check, `timeLimit` (seconds a check may run), `lastRun` (how long the last one ran) '
-    + 'and `limitWarning` (over half its limit). To find one trigger, narrow it: `name` (a piece of its name, id or description, '
+    + 'and `limitWarning` (over half its limit). `notChecking` in place of the next check: its host is out of reach, or it is a pod that sleeps, so nothing is checked though the state says armed. To find one trigger, narrow it: `name` (a piece of its name, id or description, '
     + 'any case), `task` (what would wake that task), `state:"armed"`; e.g. {"name":"reflection","task":"<task id>"}. '
     + `At most \`limit\` rows (default 25, up to ${MAX_LIMIT}); \`count\` matched, \`more\` were left out. `
     + '`full:true` adds the script, the last check object, recent checks, recent fires and the prompt the session is told (default limit '
@@ -497,6 +510,7 @@ defineOp({
       result?: Record<string, unknown>; timeLimit?: { seconds?: number; line?: string; warning?: string }
       pending?: { testId: string; host?: string; limitSeconds?: number; runningForMs?: number }
       callsRefused?: Array<{ op?: string; message?: string }>
+      podCheck?: PodCheckPlace
     } | undefined
     // Run on this host while the server is away (a host's follower): its own words.
     const away = awayAnswer(body)
@@ -546,7 +560,7 @@ defineOp({
       : ''
     return withOutcome(
       framedTestRun({ ...(body ?? {}) }),
-      `${outcome}${time}${timeWarning}${refusedWarning}`,
+      `${outcome}${podCheckWords(body?.podCheck)}${time}${timeWarning}${refusedWarning}`,
       refused.length
         ? `Fix the refused call in the script (the op's name, and its arguments as the op takes them), test again, and let the script fail (non-zero exit) when a walnut call fails, so it never reads as "nothing yet".`
       : !result.parsed

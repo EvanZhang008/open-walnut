@@ -28,7 +28,8 @@ defineOp({
       ? `${k.label}: ${k.status.awake} of ${k.status.limits.maxAwake} pods awake, about $${k.status.month.usd} this month`
       : `${k.label}: ${k.error ?? 'not read'}`)
     const month = b.month ? [`All pods this month: about $${b.month.usd}; no new one opens from $${b.month.stop_usd}. This and the number awake are this Walnut's own settings, not the clusters' limits.`] : []
-    const lines = [...clusters, ...month, ...(b.pods ?? []).map(podLine)]
+    const checks = !b.on ? [] : [b.checks ? `Their trigger checks run on ${b.checks.host}${b.checks.connected ? '' : ', which is not connected now'}.` : 'No machine runs their trigger checks (pods.checks_host): a check stops while its pod sleeps.']
+    const lines = [...clusters, ...month, ...checks, ...(b.pods ?? []).map(podLine)]
     return withOutcome(b as Record<string, unknown>, !b.on ? 'Coding tasks run in no Kubernetes cluster: the experiment is off, or no cluster is set up.' : lines.join('\n') || 'No pod now.', // empty-state-ok: an op's answer
       'pod_wake {"name":"<pod>"} wakes one that sleeps; a message to its task wakes it too.')
   },

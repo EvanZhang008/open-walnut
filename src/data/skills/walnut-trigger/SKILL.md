@@ -362,6 +362,21 @@ let stdin = ''; process.stdin.on('data', (c) => stdin += c).on('end', () => {
 });
 ```
 
+## In a task's own pod
+
+A session on a pod of its own (a `pod-...` host) leaves `host` out. The pod sleeps when idle, so the check
+runs on another small machine that does not sleep, and `trigger_test` runs there too.
+
+- That machine has only your `$WALNUT_TASK_DIR/triggers` folder (5 MB at most), at the same path, copied when you
+  test, arm or change a check, after each of your turns and before the pod sleeps. Keep the script and every
+  file it reads in there. No checkout, no login, nothing you installed; `walnut` calls work as from your session.
+- Let the script exit non-zero when a file or tool it needs is missing, never print `fire: false`.
+- What the script writes stays on that machine: keep its cursor in `state`, not in a file.
+- Something only the pod has (a build's output, your checkout) does not change while the pod sleeps. To watch it
+  anyway, pass the pod as `host`: the check then stops while the pod sleeps, and the task above is told. Never
+  park on such a trigger alone: the task's `wait_until` is what wakes the pod.
+- `trigger_list` shows `notChecking` for a trigger whose pod sleeps or whose host is out of reach.
+
 ## Credentials
 
 Keep tokens out of `run`. The command line is stored with the routine (it syncs

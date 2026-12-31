@@ -1,0 +1,109 @@
+# The checks machine (docs/reference/kubernetes-pods.md, "Triggers of a pod that sleeps"): one small
+# Walnut host that never sleeps and runs the trigger checks tasks write in their pods. One serves
+# every cluster of pods. install-checks.sh fills in TASK_IMAGE and CHECKS_NAME.
+#
+# What runs here is written by the agents in task pods, so it may do no more than they can: the same
+# image and tools, no cluster token, no cloud identity, no way to another pod, a private network or
+# the machine's metadata address, and no sudo, since every task's checks share it. Never put it in the
+# controller's pod: the leader's token passes through that one.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: walnut-checks
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: checks
+  namespace: walnut-checks
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"]
+      ports:
+        - { port: 443, protocol: TCP }
+        - { port: 80, protocol: TCP }
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: checks-home
+  namespace: walnut-checks
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: walnut-home
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checks
+  namespace: walnut-checks
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: walnut-checks
+  template:
+    metadata:
+      labels:
+        app: walnut-checks
+      annotations:
+        karpenter.sh/do-not-disrupt: "true"
+    spec:
+      # The name it joins with, and so its host alias in Walnut (pods.checks_host).
+      hostname: CHECKS_NAME
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        karpenter.sh/nodepool: walnut
+      tolerations:
+        - key: walnut-host
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: host
+          image: TASK_IMAGE
+          env:
+            # A new home gets no checkout and no Claude Code: only checks run here.
+            - { name: WALNUT_POD_SEED, value: /nonexistent }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 2Gi }
+          # What the entrypoint needs to run cron and the host's programs as the user, and no more.
+          securityContext:
+            seccompProfile: { type: RuntimeDefault }
+            capabilities:
+              drop: ["ALL"]
+              add: ["AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID"]
+          readinessProbe:
+            exec: { command: ["test", "-s", "/home/walnut/.local/state/open-walnut/net/config.json"] }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: home, mountPath: /home/walnut }
+            - { name: join, mountPath: /etc/walnut-join, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            # Empty over the image's rule that lets a task be root in its own pod.
+            - { name: no-sudo, mountPath: /etc/sudoers.d, readOnly: true }
+      volumes:
+        - name: home
+          persistentVolumeClaim: { claimName: checks-home }
+        - name: join
+          secret: { secretName: walnut-join, optional: true }
+        - name: tmp
+          emptyDir: { sizeLimit: 5Gi }
+        - name: no-sudo
+          emptyDir: {}
