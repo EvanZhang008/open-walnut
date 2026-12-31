@@ -362,7 +362,12 @@ function ownerReadSoon(taskId: string): void {
   // page read two nodes' threads about every second for an hour).
   if (pageRests()) { runWhenVisible(`org-threads:owner:${taskId}`, () => ownerReadSoon(taskId)); return; }
   const node = nodeOf(taskId);
-  node.ownerAskOrder ||= ++eventOrder;
+  // The last change heard, not the first: a read between two of them shows the first alone, and the second would stay unread till a reload.
+  node.ownerAskOrder = ++eventOrder;
+  ownerReadTimer(taskId, node);
+}
+
+function ownerReadTimer(taskId: string, node: NodeThreads): void {
   if (node.ownerTimer) return;
   node.ownerTimer = setTimeout(() => {
     node.ownerTimer = undefined;
@@ -382,7 +387,8 @@ function ownerReadSoon(taskId: string): void {
 function armOwnerRead(taskId: string, node: NodeThreads): void {
   if (!node.ownerAskOrder) return;
   if (node.readStartOrder > node.ownerAskOrder) { node.ownerAskOrder = 0; return; }
-  ownerReadSoon(taskId);
+  if (pageRests()) { ownerReadSoon(taskId); return; }
+  ownerReadTimer(taskId, node);
 }
 
 /** When the read of a node drawn now left the page (page clock, '' none), and whether the last read failed, as one key (card-live-hold.ts); null: no such node. */

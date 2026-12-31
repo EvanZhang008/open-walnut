@@ -380,3 +380,28 @@ describe('the live card\'s queue list (org-threads:queued) is laid over the thre
     expect(picked()).toBe('tm-q1')
   })
 })
+
+describe('a second change heard while the first still waits for its read', () => {
+  const row = (held: boolean): OrgThread => ({
+    ...thread('The far bed'), tasks: [], state: held ? 'needs' : 'working', reportAsk: { id: 'ask-1', at: '2026-11-21T00:00:00.000Z' },
+    ...(held ? { heldAsk: { id: 'ask-1', ask: 'Which lamp?', was: 'working' } } : {}),
+  } as unknown as OrgThread)
+  const asks = () => !!surfaces[0]!.threads?.[0]?.heldAsk
+  const status = (state: string) => emit('task:updated', { task: { id: NODE, user_status: { state } } })
+
+  for (const between of [false, true]) it(`is read too, with ${between ? 'a read for another reason' : 'no read'} between the two: a question that waits comes back without a reload`, async () => {
+    let waits = true
+    api.auto = () => [row(waits)]
+    await mount(1); await tick(10_000)
+    expect(asks()).toBe(true)
+    // A short turn of the task: while it runs, its status asks nothing.
+    waits = false; await status('working')
+    if (between) { await emit('org-threads:changed', { taskId: NODE }); await tick(20); expect(asks(), 'read in the turn').toBe(false) }
+    waits = true; await status('needs')
+    await tick(10_000)
+    expect(asks(), 'after the turn').toBe(true)
+    const calls = api.calls
+    await tick(60_000)
+    expect(api.calls, 'and nothing reads on').toBe(calls)
+  })
+})
