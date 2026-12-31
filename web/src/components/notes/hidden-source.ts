@@ -56,7 +56,7 @@ function hiddenOf(tokens: Token[], source: string): Hidden {
       for (const m of t.content.matchAll(HTML)) { text(t.content.slice(at, m.index)); html(m[0], t); at = m.index! + m[0].length; }
       text(t.content.slice(at));
     } else if (t.type === 'inline') {
-      for (const c of t.children ?? []) { if (c.type === 'html_inline') { if (!CHECKBOX.test(c.content)) html(c.content, t); } else if (c.type === 'text' || c.type === 'code_inline') text(c.content); else if (c.type === 'image') { const w = 'image' + String(c.attrs?.find((a: [string, string]) => a[0] === 'src')?.[1] ?? ''); shown.push(w); add(out.words, w); } }
+      for (const c of t.children ?? []) { if (c.type === 'html_inline') { if (!CHECKBOX.test(c.content)) html(c.content, t); } else if (c.type === 'text' || c.type === 'code_inline') text(c.content); else if (c.type === 'image') { const w = 'image' + (c.attrGet('src') ?? ''); shown.push(w); add(out.words, w); } }
     } else if (t.type === 'fence' || t.type === 'code_block') text(t.content);
   }
   source.split(/\r\n|\r|\n/).forEach((line, i) => { if (!taken.has(i) && DEFINITION.test(line)) add(out.counts, line.replace(/^[ \t>]+/, '').trimEnd()); });
