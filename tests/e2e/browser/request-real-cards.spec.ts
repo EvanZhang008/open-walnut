@@ -20,6 +20,7 @@ import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { expectCardLines } from './card-lines'
 import { startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, seedLook, shot, stillWaits, type Look } from './thread-look-helpers'
+import { openEndField } from './thread-end-field'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -120,9 +121,9 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   // 5: he asks more in the second Request, and it is answered while he looks.
   const sid = await startNode(request, look!.lead)
   const roses = two.locator('[data-request="tm-0f7000000004"]').first()
-  await button(roses.locator('.org-thread-entry-meta'), 'Reply').click()
-  await page.keyboard.type('and the tulips')
-  await page.keyboard.press('Enter')
+  const field = await openEndField(roses)
+  await field.fill('and the tulips')
+  await field.press('Enter')
   await expect.poll(async () => (await stored(request, TWO)).messages.find((m) => m.text === 'and the tulips')?.sameAs, { timeout: 30_000 }).toBe('tm-0f7000000004')
   // Two Requests wait now, so its words name the one they answer: with no number they answer neither (src/core/org/unnamed-answer.ts).
   const no = (await stored(request, TWO)).messages.find((m) => m.text === 'and the tulips')!.req
