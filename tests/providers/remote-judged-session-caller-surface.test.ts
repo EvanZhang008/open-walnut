@@ -90,7 +90,6 @@ const RUNNER_ROUTED_AWAY: Record<string, string> = {
   'init: processPid': 'its SESSION_RESULT/ERROR case: routeHostJudgedEvent leaves those events to the host',
   'handleSend: processPid': 'SESSION_SEND: routeHostJudgedEvent forwards it to the host',
   'interruptNativeSession: interrupt': 'runs from SESSION_INTERRUPT and SESSION_SEND, which routeHostJudgedEvent forwards',
-  'armHeldSendRetry: stopEpoch': 'returns first on hasPipe, false on the proxy',
   'resolveResumeArgs: areaId': 'a resume on this server; a host-judged session resumes on its host',
 }
 

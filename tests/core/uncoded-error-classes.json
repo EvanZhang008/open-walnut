@@ -170,6 +170,7 @@
   "NetUpdateHeldError",
   "NetUpdateUnansweredError",
   "NoClusterHelpsError",
+  "NoGiver",
   "NoHostFile",
   "NoLeaderServerToRead",
   "NodeStoreError",
