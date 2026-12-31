@@ -1,6 +1,6 @@
 /**
  * The row a relayed Follow up's answer is delivered as (src/core/sessions/relayed-row.ts) takes the
- * relay's fate, and the phone's stop fence only in the session the phone sent to. Every delivery that
+ * relay's fate, the mark that its text was made from his words (his edit never replaces it), and the phone's stop fence only in the session the phone sent to. Every delivery that
  * carries such a row spreads these options (tests/core/org/thread-follow-up-paths-guard.test.ts).
  */
 import { describe, it, expect } from 'vitest'
@@ -12,12 +12,12 @@ describe('relayedRowOpts', () => {
   const r = { messageId: 'qm-mobile-orchard01', sessionId: 'sess-orchard', stopFence: 'stop-3' }
 
   it('a row into the session the phone sent to takes the fate and the phone\'s stop fence', () => {
-    expect(relayedRowOpts(r, 'sess-orchard')).toEqual({ relayTaken: true, stopFence: 'stop-3' })
-    expect(relayedRowOpts({ ...r, stopFence: null }, 'sess-orchard')).toEqual({ relayTaken: true, stopFence: null })
+    expect(relayedRowOpts(r, 'sess-orchard')).toEqual({ relayTaken: true, relayComposed: true, stopFence: 'stop-3' })
+    expect(relayedRowOpts({ ...r, stopFence: null }, 'sess-orchard')).toEqual({ relayTaken: true, relayComposed: true, stopFence: null })
   })
 
   it('a row into another session (the letter\'s origin) takes the fate, never that session\'s fence check', () => {
-    expect(relayedRowOpts(r, 'sess-greenhouse')).toEqual({ relayTaken: true })
+    expect(relayedRowOpts(r, 'sess-greenhouse')).toEqual({ relayTaken: true, relayComposed: true })
   })
 
   it('no relay: nothing', () => {
