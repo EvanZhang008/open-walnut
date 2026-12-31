@@ -71,6 +71,7 @@ const READERS: Record<string, { why: Why; note: string }> = {
   'utils/thread-mark-hit.ts': { why: 'on screen only', note: 'a hit test at the pointer' },
   'components/sessions/useHeldPassage.ts': { why: 'on screen only', note: 'the quote pill lets go once its words leave the scroller (rangeVisibleIn)' },
   'utils/truncation-peek-find.ts': { why: 'on screen only', note: 'the row a pointer is on' },
+  'components/org/news-seat.ts': { why: 'harmless while out', note: 'the place of the key "1 new" in the head of a thread card: a head out of the layout seats nothing, and its size is watched (thread-light-news.tsx useSeat), so it is read again as the row is back' },
   'hooks/useThreadMarks.ts': { why: 'harmless while out', note: 'the live answer bars: a row out is off the view, and its bars are drawn again on the next scroll, resize or derive' },
   'utils/thread-live-lines.ts': { why: 'harmless while out', note: 'textRectsOf, for useThreadMarks\'s live bars (above)' },
   'components/sessions/QuotePinSelectionBar.tsx': { why: "the reader's selection", note: 'the pin pill at the selection' },
