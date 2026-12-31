@@ -5,41 +5,42 @@
  * The rules are a host's own (replica/start-core.ts); this is what the companion answers them from: its
  * copies, its journal, and the process manager of the primary's sessions on this machine, which starts
  * and judges (`leader.start`, providers/leader-start-core.ts). Two callers: a session on this machine,
- * and the person. A session on another host asks as before, whatever it names.
+ * and the person. A session on another host asks as before, whatever it names, and so does a caller that
+ * is no session (a script, a terminal): neither starts anything here.
  *
  * What keeps a task to one session. Its start is a `session` record in the process manager's journal or
  * a `start-asked` in this one, never both, and the first written stands:
  *   - a start kept already is said again, and starts nothing here (keptForPrimary);
- *   - one that went to the process manager is kept only when it says that nothing was started; with no
+ *   - one that went to the process manager is kept only when that says that nothing was started; with no
  *     answer, or one that leaves it open, the caller hears that it may have started, and nothing is
- *     written (noteStartHere: no other caller keeps one meanwhile);
+ *     written (noteStartHere: no other caller keeps one meanwhile, and only that call takes its mark back);
+ *   - where it cannot be said whether the task runs here (the process manager not reached, its lead not
+ *     held yet), nothing is started or kept, and the caller asks again (own-started.ts taskStarted);
  *   - the same call asked again is the same session id, and another call finds the task's session.
  */
 import crypto from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { LEADER_START_CAPABILITY } from '../../providers/leader-core.js'
+import { isExternalCallerSid } from '../../providers/gateway-core.js'
 import { fromHost } from '../hosts/session-host-origin.js'
-import type { ExperimentalFeatureId } from '../experimental.js'
 import type { StartCaller } from '../sessions/delegated-mode.js'
 import { sessionExistsWords } from '../sessions/one-session-per-task.js'
 import type { SessionMode } from '../types.js'
 import type { ReplicaWriteResult } from '../../replica/dispatch.js'
-import { needsLeaderAnswer, type PortAnswer, type TaskRow, type WriteActor } from '../../replica/write-port.js'
+import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor } from '../../replica/write-port.js'
 import { TASK_START_CAP, awayStartCore, type StartCoreDeps, type StartWrite } from '../../replica/start-core.js'
 import { answersAsOwnServer } from './companion-own-server.js'
-import { clearStartHere, journalKeptStart, keptForPrimary, madeWhileAway, noteStartHere } from './start-kept.js'
-import { ownStarted } from './own-started.js'
+import {
+  MAY_HAVE_STARTED_CODE, START_NOT_KNOWN_CODE, journalKeptStart, keptForPrimary, madeWhileAway, mayHaveStartedWords, noteStartHere, startNotKnownWords,
+} from './start-kept.js'
+import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-started.js'
 import { log } from '../../logging/index.js'
 
-export const STARTS_SESSIONS_EXPERIMENT = 'companion_starts_sessions' satisfies ExperimentalFeatureId
-
-/** The link to this machine's process manager comes up seconds after the companion does: a start asked meanwhile waits for it. */
+/** The link to this machine's process manager, and the lead of it, come up seconds after the companion does: a start asked meanwhile waits for them. */
 const LINK_WAIT_MS = 8_000
-/** Said of a start with no clear answer: the caller neither starts it again nor makes another task. */
-export function mayHaveStartedWords(taskId: string): string {
-  return `Task ${taskId} did not confirm it started: this machine gave no clear answer. It may have started. Do not start it again: task_get shows it running once it is up.`
-}
+/** How the person and a session elsewhere read this machine. */
+const MACHINE = 'the cloud companion\'s machine'
 
 type StartReply = { ok: true; reply: Record<string, unknown> } | Extract<ReplicaWriteResult, { kind: 'refused' }> & { ok: false; nothingStarted: boolean }
 
@@ -47,30 +48,35 @@ type StartReply = { ok: true; reply: Record<string, unknown> } | Extract<Replica
 async function askStart(params: Record<string, unknown>, timeoutMs: number): Promise<StartReply> {
   const refused = (code: string, message: string, nothingStarted: boolean, detail?: unknown): StartReply => ({ ok: false, kind: 'refused', code, message, nothingStarted, ...(detail !== undefined ? { detail } : {}) })
   const taskId = String(params.taskId)
+  // It never reached the process manager, so nothing says whether the task runs already: not started, and not kept either.
+  const notAsked = (why: string): StartReply => refused(START_NOT_KNOWN_CODE, startNotKnownWords(taskId), true, { why })
   const [{ getBackupLeader }, { bridgeRequest, bridgeForHost, bridgeHasCapability, BridgeOfflineError }] = await Promise.all([import('./backup-leader.js'), import('../../web/ws/bridge-registry.js')])
   const leader = await getBackupLeader()
   const lead = leader?.leadFor(CLOUD_BOX_HOST_ALIAS)
-  if (!leader || !lead) return refused('needs_leader', 'the cloud companion does not lead its own machine right now', true, { why: 'not_leading' })
+  if (!leader || !lead) return notAsked('not_leading')
   if (bridgeForHost(CLOUD_BOX_HOST_ALIAS).connected && !bridgeHasCapability(CLOUD_BOX_HOST_ALIAS, LEADER_START_CAPABILITY)) {
-    return refused('needs_leader', 'the part of this machine that runs your Mac\'s sessions is an older Walnut that cannot start one for the companion', true, { why: 'daemon_needs_upgrade' })
+    return refused('needs_leader', `the part of ${MACHINE} that runs your Mac's sessions is an older Walnut that cannot start one for the companion`, true, { why: 'daemon_needs_upgrade' })
   }
   let r: Record<string, unknown>
   try {
     r = await bridgeRequest(CLOUD_BOX_HOST_ALIAS, 'leader.start', { walnutId: lead.walnutId, epoch: lead.epoch, ...params }, timeoutMs)
   } catch (err) {
     // No link: nothing was sent. Anything else went out, and its answer did not come.
-    if (err instanceof BridgeOfflineError) return refused('needs_leader', 'the part of this machine that runs your Mac\'s sessions did not answer', true, { why: 'not_linked' })
+    if (err instanceof BridgeOfflineError) return notAsked('not_linked')
     log.leader.warn('companion: a start on this machine got no answer; it may have started', { taskId, sid: params.sid, error: err instanceof Error ? err.message : String(err) })
-    return refused('start_unconfirmed', mayHaveStartedWords(taskId), false)
+    return refused(MAY_HAVE_STARTED_CODE, mayHaveStartedWords(taskId), false)
   }
   if (r.ok === true) return { ok: true, reply: r }
   const code = typeof r.errorKind === 'string' ? r.errorKind : 'internal'
   const words = typeof r.error === 'string' ? r.error : 'the start was refused'
-  if (code === 'stale_epoch' || code === 'not_leader') leader.lostHost(CLOUD_BOX_HOST_ALIAS, code)
+  if (code === 'stale_epoch' || code === 'not_leader') {
+    leader.lostHost(CLOUD_BOX_HOST_ALIAS, code)
+    return notAsked('not_leading')
+  }
   if (r.nothingStarted === true) return refused(code, words, true, r.detail)
   if (code === 'session_exists') return refused(code, words, false, { existing: r.existing })
   log.leader.warn('companion: a start on this machine broke off; it may have started', { taskId, sid: params.sid, code, error: words })
-  return refused('start_unconfirmed', mayHaveStartedWords(taskId), false)
+  return refused(MAY_HAVE_STARTED_CODE, mayHaveStartedWords(taskId), false)
 }
 
 /** Who asks, as the request was read: the person, or a session on this machine. */
@@ -85,14 +91,15 @@ function writeOf(asker: Asker): CompanionWrite {
       const taskId = String(params.taskId)
       const { actor: by, host: _host, ...start } = params
       const actor = by as WriteActor | undefined
-      if (await keptForPrimary(taskId) || !noteStartHere(taskId)) {
-        return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { nothingStarted: true } }
-      }
+      const unmark = await keptForPrimary(taskId) ? null : noteStartHere(taskId)
+      if (!unmark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
       // The person's device is known to this companion alone: its id would name nobody on the primary.
       const who = actor?.kind === 'session' ? { actor } : { person: true }
       const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
       if (r.ok) return { kind: 'applied', reply: r.reply }
-      if (r.nothingStarted) clearStartHere(taskId)
+      if (r.nothingStarted) unmark()
+      // This call started nothing, and an earlier one may have: that is what is so of the task.
+      if (r.nothingStarted && startMarked(taskId)) return { kind: 'refused', code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
       return { kind: 'refused', code: r.code, message: r.message, detail: { ...(r.detail as object | undefined), nothingStarted: r.nothingStarted } }
     },
     async submit(_op, args, _base, actor) {
@@ -117,21 +124,24 @@ const findTask = async (ref: string): Promise<TaskRow | null> => {
   return await getTask(ref).catch(() => null) as unknown as TaskRow | null
 }
 
-/** The task's sessions: the primary's (its copy) and the ones started here that it has not taken yet. */
-async function sessionsOfTask(taskId: string): Promise<Array<{ sid: string; host: string | null; startedAt: string }>> {
+/** The task's sessions: the primary's (its copy) and the ones started here that it has not taken yet. Null: whether one was started here is not known now. */
+async function sessionsOfTask(taskId: string): Promise<Array<{ sid: string; host: string | null; startedAt: string }> | null> {
   const { readCompanionTaskSessions } = await import('../replication/kinds/sessions.js')
   const [copied, started] = await Promise.all([readCompanionTaskSessions(taskId), startedNow()])
   const here = started ? started.rows.filter((r) => r.taskId === taskId) : ownStarted().seen(taskId)
+  if (!started && !here.length && !copied.length) return null
   const ids = new Set(copied.map((r) => r.claudeSessionId))
   return [...copied, ...here.filter((r) => !ids.has(r.claudeSessionId))].map((r) => ({ sid: r.claudeSessionId, host: r.host ?? null, startedAt: r.startedAt }))
 }
 
-/** What the process manager lists now, waiting out a link that is not up yet. */
+/** What the process manager lists now, waiting out a link or a lead that is not up yet. */
 async function startedNow(): Promise<Awaited<ReturnType<ReturnType<typeof ownStarted>['now']>>> {
-  const { bridgeForHost } = await import('../../web/ws/bridge-registry.js')
   const until = Date.now() + LINK_WAIT_MS
-  while (!bridgeForHost(CLOUD_BOX_HOST_ALIAS).connected && Date.now() < until) await new Promise((r) => setTimeout(r, 200))
-  return ownStarted().now()
+  for (;;) {
+    const list = await ownStarted().now()
+    if (list || Date.now() >= until) return list
+    await new Promise((r) => setTimeout(r, 200))
+  }
 }
 
 /** Words for a session of the task that is here already, by the delivery a message from this machine takes. */
@@ -187,6 +197,10 @@ const core = awayStartCore<CompanionWrite>({
   send, freshStart: companionFreshStart, sessionsOfTask,
   task: findTask,
   hostKey: CLOUD_BOX_HOST_ALIAS,
+  machine: MACHINE,
+  notKnown: (taskId) => refusalAnswer(START_NOT_KNOWN_CODE, startNotKnownWords(taskId)),
+  // The person pressed Start on a task that runs: its session is the answer. A session's start with no words is the core's.
+  startedAgain: async ({ sid, taskId, actor }) => (actor.kind === 'session' ? null : { answered: false, status: 409, body: await existsBody(taskId, sid) }),
   // Asked of its link at the start itself (askStart).
   capabilities: () => [TASK_START_CAP],
   // Read by the core only to count live sessions, which the process manager counts itself here.
@@ -195,7 +209,7 @@ const core = awayStartCore<CompanionWrite>({
   madeHere: madeWhileAway,
   keptAlready: keptForPrimary,
   sessionExists: (task) => sessionExistsWords(task).message,
-  keeps: (refused) => (refused.detail as { nothingStarted?: unknown } | undefined)?.nothingStarted === true,
+  keeps: (refused) => refused.code !== START_NOT_KNOWN_CODE && (refused.detail as { nothingStarted?: unknown } | undefined)?.nothingStarted === true,
   frame: async (text, actor, job) => (await import('../../replica/away-starts.js')).frameAsCaller(text, actor, findTask, job, callerRow),
   started: () => { void ownStarted().now() },
   log: (level, msg, data) => log.leader[level](msg.replace(/^replica: /, 'companion: '), data),
@@ -210,14 +224,8 @@ export async function startsOnOwnMachine(ref: string): Promise<TaskRow | null> {
   if (!(await answersAsOwnServer(CLOUD_BOX_HOST_ALIAS))) return null
   const task = await findTask(ref)
   if (!task || !(await madeWhileAway(task.id))) return null
-  if (await (await import('../replica-takeover.js')).leaderExperimentOn(STARTS_SESSIONS_EXPERIMENT)) return task
-  return (await sessionHere(task.id)) ? task : null
-}
-
-/** The session of a task made here that was started here, whoever asks and whatever the switch says now. */
-export async function sessionHere(taskId: string): Promise<string | null> {
-  const list = await ownStarted().now()
-  return (list ? list.rows.find((r) => r.taskId === taskId) : ownStarted().seen(taskId)[0])?.claudeSessionId ?? null
+  if (await startsSessionsHere()) return task
+  return (await taskStarted(task.id)).state === 'session' ? task : null
 }
 
 /** A start asked of this companion's API, as its request reads. */
@@ -228,13 +236,13 @@ export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Pr
   const [{ requestCaller }, { requestOrigin }] = await Promise.all([import('../sessions/request-caller.js'), import('../../web/middleware/request-origin.js')])
   const trust = requestCaller(req)
   const person = !trust.callerSid && !trust.callerUnproven && !trust.callerJob
-  // A session counts by the link its call came through, never by a name it gives.
-  const own = !!trust.callerSid && !trust.outside && await fromHost(CLOUD_BOX_HOST_ALIAS, requestOrigin(req))
+  // A session counts by the link its call came through, never by a name it gives; a script or a terminal is none.
+  const own = !!trust.callerSid && !trust.outside && !isExternalCallerSid(trust.callerSid) && await fromHost(CLOUD_BOX_HOST_ALIAS, requestOrigin(req))
   if (!person && !own) return null
   const task = await startsOnOwnMachine(ref)
   if (!task) return null
   const taskId = task.id
-  if (await keptOffThisMachine(taskId)) return needsLeaderAnswer('task_kept_local', 'This task is kept only on your Mac; starting it needs your Mac.') as Extract<PortAnswer, { answered: false }>
+  if (await keptOffThisMachine(taskId)) return toCaller(needsLeaderAnswer('task_kept_local', 'This task is kept only on your Mac; starting it needs your Mac.') as Said, task, person)
   const actor: WriteActor = own ? { kind: 'session', sid: trust.callerSid! } : { kind: 'device', deviceId: 'person' }
   const unproven = trust.callerUnproven === true
   const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
@@ -243,10 +251,31 @@ export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Pr
   const opId = typeof given === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(given) ? given : `start-${crypto.randomUUID()}`
   const answer = await core.start(writeOf({ opId, person, unproven, ...(own ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven })
   if (answer.answered) return null
-  const error = answer.body.error as { code?: unknown } | undefined
-  if (error?.code === 'session_exists' && !answer.body.existing_session_id) return { ...answer, body: await existsBody(taskId, (await sessionHere(taskId)) ?? undefined) }
-  return answer
+  return toCaller(answer, task, person)
 }
+
+type Said = Extract<PortAnswer, { answered: false }>
+
+/** The core's answer as its caller reads it: the session a task has already, a start as the app reads one, and what the person does next. */
+async function toCaller(answer: Said, task: TaskRow, person: boolean): Promise<Said> {
+  const { status, body } = answer
+  // The app decodes a start's answer with the task's title (the primary's start route gives it).
+  if (body.started === true) return { answered: false, status, body: { title: String(task.title ?? ''), ...body } }
+  const error = body.error as { code?: unknown; why?: unknown; message?: unknown } | undefined
+  if (error?.code === 'session_exists' && !body.existing_session_id) {
+    const at = await taskStarted(task.id)
+    return { answered: false, status, body: await existsBody(task.id, at.state === 'session' ? at.sid : undefined) }
+  }
+  if (!person) return answer
+  const say = (message: string): Said => ({ answered: false, status, body: { ...body, error: { ...error, message } } })
+  if (error?.code === START_NOT_KNOWN_CODE) return say(startNotKnownWords(task.id, true))
+  if (error?.code !== 'needs_leader') return answer
+  // Kept is said so; any other start of the person's that needs the primary is kept by nobody.
+  return say(`${sentence(String(error.message ?? ''))} ${error.why === 'kept_for_mac' ? 'Your Mac starts it when it is back.' : 'Nothing was started. Press Start again once your Mac is back.'}`)
+}
+
+/** Words that may be a refusal's inner clause, as a sentence of their own. */
+const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/[.\s]+$/, '')}.`
 
 async function keptOffThisMachine(taskId: string): Promise<boolean> {
   const { keptOffOwnMachine } = await import('./companion-own-server.js')

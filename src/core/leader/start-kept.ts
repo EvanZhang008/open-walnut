@@ -14,14 +14,56 @@
  *
  * And never beside a start this companion made on its own machine (start-here.ts): a task has its session
  * there or a kept start here, not both, so a start that went to that machine's process manager is noted
- * (noteStartHere) and none is kept until it says that nothing was started.
+ * (noteStartHere) and none is kept until it says that nothing was started. Whoever keeps one asks first
+ * whether the task runs there (startedAlready), and keeps none while that cannot be said.
  */
 
 import { askedStartArgs, askerHostLabel } from '../../lib/asked-start-args.js'
 import type { AppendResult } from '../../providers/offline-journal-core.js'
+import { markStart, startMarked, startsSessionsHere, taskStarted, type TaskStarted } from './own-started.js'
+import { sessionExistsWords } from '../sessions/one-session-per-task.js'
+
+/** What the companion does start (start-here.ts), for a caller whose start is none of it. */
+export const STARTS_ONLY = 'starts sessions on its own machine only, for a session there or when you press Start on a task yourself'
 
 /** Why a start kept here did not run now (the op says what happens instead: task-execution.ts keptOutcome). */
 export const START_KEPT_WHY = 'your Mac is away, and the cloud companion that leads meanwhile runs no sessions'
+/** The same where the companion does start sessions (start-here.ts), which this start is none of. */
+export const START_KEPT_WHY_NOT_ITS_OWN = `your Mac is away, and the cloud companion that leads meanwhile ${STARTS_ONLY}`
+
+/** Why a start of a session on another machine, or of nobody it knows, does not run now. */
+export async function startKeptWhy(): Promise<string> {
+  return await startsSessionsHere() ? START_KEPT_WHY_NOT_ITS_OWN : START_KEPT_WHY
+}
+
+export const MAY_HAVE_STARTED_CODE = 'start_unconfirmed'
+/** Said of a start with no clear answer: the caller neither starts it again nor makes another task. */
+export function mayHaveStartedWords(taskId: string): string {
+  return `Task ${taskId} did not confirm it started: the cloud companion's machine gave no clear answer. It may have started. Do not start it again: task_get shows it running once it is up.`
+}
+
+/** Whether the task runs on the companion's machine cannot be said now: nothing is started and nothing kept. */
+export const START_NOT_KNOWN_CODE = 'start_not_known'
+export function startNotKnownWords(taskId: string, person = false): string {
+  return `It cannot be said right now whether task ${taskId} runs on the cloud companion's machine already. Nothing was started or kept: ${person ? 'press Start' : 'ask'} again in a moment.`
+}
+
+/** Why no start of the task may be kept beside what may be on the companion's machine already. */
+export interface StartedAlready { status: number; code: string; message: string; sessionId?: string }
+
+export function startedAlreadyOf(task: { id: string; title: string }, at: TaskStarted): StartedAlready | null {
+  switch (at.state) {
+    case 'none': return null
+    case 'session': return { status: 409, code: 'session_exists', message: sessionExistsWords(task).message, sessionId: at.sid }
+    case 'may_have_started': return { status: 504, code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(task.id) }
+    case 'not_known': return { status: 503, code: START_NOT_KNOWN_CODE, message: startNotKnownWords(task.id) }
+  }
+}
+
+/** Asked before a start of a task made here is kept: null, and only then, it runs nowhere here. */
+export async function startedAlready(task: { id: string; title: string }): Promise<StartedAlready | null> {
+  return startedAlreadyOf(task, await taskStarted(task.id))
+}
 
 /**
  * The start route's answer for a start kept for the Mac: 202 with `kept_for_mac` (accepted, not
@@ -54,14 +96,17 @@ export interface KeptStartCaller {
 
 /**
  * Keep a session's start of a task made here for the Mac. Null when it is not kept (not a session's,
- * not a task made here, or a Mac that does not drain the kind): the caller answers as before.
+ * not a task made here, or a Mac that does not drain the kind): the caller answers as before. `already`:
+ * not kept either, the task runs on the companion's machine, or may.
  */
-export async function keepStartForMac(input: { ref: string; body: unknown } & KeptStartCaller): Promise<{ id: string; title: string } | null> {
+export async function keepStartForMac(input: { ref: string; body: unknown } & KeptStartCaller): Promise<{ id: string; title: string } | { already: StartedAlready } | null> {
   const sid = input.callerSid?.trim()
   if (!sid || sid === 'external') return null
   const { getTask } = await import('../task-manager.js')
   const task = await getTask(input.ref).catch(() => null)
   if (!task || !(await madeWhileAway(task.id))) return null
+  const already = await startedAlready(task)
+  if (already) return { already }
   return (await journalKeptStart(task.id, input.body, input)) ? { id: task.id, title: task.title } : null
 }
 
@@ -91,7 +136,7 @@ export async function journalKeptStart(taskId: string, body: unknown, caller: Ke
  */
 export async function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): Promise<AppendResult | null> {
   const [{ appendForMac }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
-  if (startedHere.has(input.taskId)) return null
+  if (startMarked(input.taskId)) return null
   if (input.taskId) keptHere.add(input.taskId)
   const r = appendForMac({
     kind: 'start-asked', taskId: input.taskId, args: input.args,
@@ -111,19 +156,9 @@ export async function journalStartAsked(input: { opId?: string; taskId: string; 
  */
 const keptHere = new Set<string>()
 
-/** Tasks whose start went to this machine's own process manager and may have started (start-here.ts). */
-const startedHere = new Set<string>()
-
-/** A start of the task goes to this machine's process manager now: false when one is kept already, and then it must not. */
-export function noteStartHere(taskId: string): boolean {
-  if (keptHere.has(taskId)) return false
-  startedHere.add(taskId)
-  return true
-}
-
-/** That start certainly started nothing: one may be kept for the Mac. */
-export function clearStartHere(taskId: string): void {
-  startedHere.delete(taskId)
+/** A start of the task goes to this machine's process manager now (own-started.ts markStart): null when one is kept already, and then it must not. */
+export function noteStartHere(taskId: string): (() => void) | null {
+  return keptHere.has(taskId) ? null : markStart(taskId)
 }
 
 /** Whether a start of the task is kept for the Mac now, by this process or in the journal, and not called off since. */

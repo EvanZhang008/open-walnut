@@ -12,8 +12,11 @@
  *     (`task-start-companion`), and no session of the task is known here, running, stopped or starting.
  *
  * What settles whether a task started here is its `session` record in this journal. So a refusal says
- * `nothingStarted` when it came before anything was written, and only then may the companion keep the
- * start for the primary: a task has a session record here or a kept start there, never both.
+ * `nothingStarted` when it came before anything was written for this very start, and only then may the
+ * companion keep it for the primary: a task has a session record here or a kept start there, never both.
+ * Whether the task has a session is looked at first of all that can refuse on this machine, so
+ * `nothingStarted` from it says that too; a caller refused before that (a lead it lost, not its machine)
+ * is told of its own call alone.
  *
  * One function, every helper inside it, types only imported.
  */
@@ -58,12 +61,14 @@ export function createLeaderStart(deps: LeaderStartDeps) {
     const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
     const taskId = typeof cmd.taskId === 'string' ? cmd.taskId : ''
     if (!sid || !taskId) return before('leader.start needs sid and taskId', { errorKind: 'bad_request' })
-    if (!(deps.leaderBook.drainsFor(home) ?? []).includes('task-start-companion')) {
-      return before('your Mac runs an older Walnut that cannot take over a session started here', { errorKind: 'needs_leader', detail: { why: 'mac_too_old' } })
-    }
     const key = `${home}\n${taskId}`
-    const other = underWay.get(key) ?? deps.offline.sessionsOfTask(home, taskId).find((s) => s !== sid)
+    const there = deps.offline.sessionsOfTask(home, taskId)
+    const other = underWay.get(key) ?? there.find((s) => s !== sid)
     if (other !== undefined && other !== sid) return no('this task has a session on this machine already', { errorKind: 'session_exists', existing: other })
+    // This very start, asked again, is not refused here: the starter answers it from its record.
+    if (!there.includes(sid) && !underWay.has(key) && !(deps.leaderBook.drainsFor(home) ?? []).includes('task-start-companion')) {
+      return before('your Mac runs an older Walnut that cannot take over a session started on the cloud companion\'s machine', { errorKind: 'needs_leader', detail: { why: 'mac_too_old' } })
+    }
     // The first ask of this start clears the mark; asked again meanwhile, it is that same start.
     const first = !underWay.has(key)
     if (first) underWay.set(key, sid)

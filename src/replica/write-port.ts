@@ -157,7 +157,7 @@ const STATUS_OF: Readonly<Record<string, number>> = {
   needs_leader: 503, queue_full: 503, journal_unwritable: 503, leader_unsure: 503, internal: 503,
   throttled: 429, not_found: 404, no_board: 404, bad_request: 400, bad_id: 400, message_too_long: 400,
   board_too_large: 413, board_version_conflict: 409, status_set_by_user: 409, not_running: 409, edit_not_found: 409,
-  op_id_reused: 409, session_exists: 409, start_unconfirmed: 504,
+  op_id_reused: 409, session_exists: 409, start_unconfirmed: 504, start_not_known: 503,
 }
 
 /** The built-in Focus tiers; a custom tier is checked by the Focus routes (away-writes.ts), which know the board's. */

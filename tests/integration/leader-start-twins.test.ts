@@ -12,7 +12,8 @@
  *   - nothing starts on another host, for a primary that cannot take it over, past the claim's limit,
  *     or for a companion that lost the lead; each says nothing was started;
  *   - a session whose record waits for its task is answered by the machine's own server (its real local calls,
- *     by its own view of the leader) while the primary is back, and every other session by the primary;
+ *     by its own view of the leader) while the primary is back, and every other session by the primary; where
+ *     that machine has none (the companion's own), its messages and memory are held and the rest says so;
  *   - the start is a `run: 'task'` record the primary drains, and leader.sessions lists it until then.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -227,6 +228,10 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
 
     const older = await rig({ drains: MAC_DRAINS.filter((k) => k !== 'task-start-companion') })
     expect(await older.start()).toMatchObject({ ...no, errorKind: 'needs_leader', detail: { why: 'mac_too_old' } })
+    // A task that runs here: that is the answer, never "nothing was started".
+    const runs = await older.start({ taskId: TASK_OLD })
+    expect(runs).toMatchObject({ ok: false, errorKind: 'session_exists', existing: SID_OLD })
+    expect(runs.nothingStarted).toBeUndefined()
 
     // The companion says "my own machine" to a host the primary knows as another.
     const other = await rig({ host: 'newdev' })
@@ -243,6 +248,60 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1)
     expect([a, b].find((x) => !x.ok)).toMatchObject({ errorKind: 'needs_leader', detail: { why: 'machine_full' }, nothingStarted: true })
   }, 60_000)
+
+  it('the primary is back and takes the start over, with no server of its own on this machine: that session\'s messages and memory are held behind it, the rest hears what is so', async () => {
+    const r = await rig()
+    const sid = randomUUID()
+    expect(await r.start({ sid })).toMatchObject({ ok: true })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+    const mac = await r.mac()
+    const beat = setInterval(() => { try { mac.send(JSON.stringify({ id: 0, cmd: 'ping' })) } catch { /* closed */ } }, T / 4)
+    const macAsked: string[] = []
+    mac.on('message', (data) => {
+      const m = JSON.parse(String(data))
+      if (m.ev !== 'gateway-request') return
+      macAsked.push(String(m.callerSid))
+      mac.send(JSON.stringify({ id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, result: { who: 'primary' } }))
+    })
+    try {
+      expect(await cmd(mac, { cmd: 'leader.claim', home: HOME, walnutId: WALNUT })).toMatchObject({ ok: true, holder: 'primary' })
+      expect((await startMockSession({ base, name: r.name, d: r.d, mac, sid: SID_OLD, home: HOME, task: TASK_OLD })).ok).toBe(true)
+      const drain = async () => (await cmd(mac, { cmd: 'offline.drain', home: HOME, kinds: [...MAC_DRAINS] })).records as Array<Record<string, any>>
+      const asks = (name: string, args: Record<string, unknown>) => gatewayCall(r.d, sid, name, args).then((c) => c.reply as Record<string, any>)
+      /** What its calls hear, whether the primary read the journal once already or not yet. */
+      const during = async (n: number) => {
+        const edit = await asks('task_update', { id: 'mtasknew-0002', description: 'Half counted' })
+        expect(edit, JSON.stringify(edit)).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
+        expect(edit.error.message).toBe('Your Mac is back and is still taking over what was done here while it was away, this session and its task included. Nothing of this call was done: ask again in a minute.')
+        for (const [op, args, does] of [
+          ['task_send', { to: 'mtaskfar-0009', text: `The long ones are counted ${n}` }, 'delivers this message'],
+          ['agent_memory_write', { file: 'ropes.md', content: `Forty ropes ${n}` }, 'makes this write'],
+        ] as const) {
+          const held = await asks(op, args)
+          expect(held, JSON.stringify(held)).toMatchObject({ ok: true, result: { held: true, op } })
+          expect(held.result.outcome).toContain(`your Mac is back and is still taking over what was done here. Once it has this session it ${does}, once`)
+        }
+      }
+      await during(1)
+      const first = await drain()
+      const run = first.find((x) => x.kind === 'session' && x.sid === sid)!
+      expect(first.filter((x) => x.held === true).map((x) => [x.op, x.callerSid, x.seq > run.seq])).toEqual([['task_send', sid, true], ['agent_memory_write', sid, true]])
+      expect(await cmd(mac, { cmd: 'offline.ack', home: HOME, seqs: [], waits: first.map((x) => x.seq), now: Date.now() })).toMatchObject({ ok: true })
+      await during(2)
+      // What it had held keeps no other session of the machine away from the primary.
+      expect((await gatewayCall(r.d, SID_OLD, 'task_update', { id: TASK_OLD, description: 'Painted' })).reply).toMatchObject({ ok: true, result: { who: 'primary' } })
+      expect(macAsked).toEqual([SID_OLD])
+
+      // Its task came: all of it is taken, in order, and its next call is the primary's.
+      const all = await drain()
+      expect(all.map((x) => x.op ?? x.kind)).toEqual(['session', 'task_send', 'agent_memory_write', 'task_send', 'agent_memory_write'])
+      expect(await cmd(mac, { cmd: 'offline.ack', home: HOME, seqs: all.map((x) => x.seq), now: Date.now() })).toMatchObject({ ok: true, remaining: 0 })
+      expect(await asks('task_update', { id: 'mtasknew-0002', description: 'All counted' })).toMatchObject({ ok: true, result: { who: 'primary' } })
+    } finally {
+      clearInterval(beat)
+      mac.close()
+    }
+  }, 120_000)
 
   it('the primary is back and leaves the start waiting for its task: that session is answered here, by this machine\'s own server, and another by the primary', async () => {
     const r = await rig()

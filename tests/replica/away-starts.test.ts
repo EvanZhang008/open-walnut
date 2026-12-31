@@ -299,6 +299,15 @@ describe('away starts', () => {
     expect(h.calls).toEqual([])
   })
 
+  it('a start that names this machine goes before the project\'s default machine', async () => {
+    const h = harness()
+    const r = await h.post('/v1/tasks/t2/start', { message: 'go', host: HOST, cwd: '/work/marina' })
+    expect(r).toMatchObject({ status: 200, body: { taskId: 't2', started: true } })
+    expect(h.calls).toEqual([{ cmd: 'follower.start', params: expect.objectContaining({ taskId: 't2', host: HOST, cwd: '/work/marina' }) }])
+    // The project's folder is on its own machine: with none named here, there is no folder to start in.
+    expect((await harness().post('/v1/tasks/t2/start', { message: 'go', host: HOST })).body.error).toMatchObject({ why: 'no_folder', message: expect.stringContaining('on this host') })
+  })
+
   it('a session\'s start that continues a session here hands its work on with the message, as the Mac\'s start route does', async () => {
     const h = harness(asSession('sess-caller'))
     await h.post('/v1/tasks/t3/start', { message: 'stake the tomatoes', thread: 'th-0a1b2c3d4e5f' }, 'op-st-1')

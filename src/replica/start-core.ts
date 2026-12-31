@@ -72,11 +72,20 @@ export interface StartCoreDeps<W extends StartWrite> {
   missing?(id: string): PortAnswer
   /** The Mac's name for this host. */
   hostKey: string | null
+  /** This machine in an answer, where its caller may be elsewhere (the person). Absent: `this host`. */
+  machine?: string
   capabilities(): readonly string[] | null
   /** A follower link request (`follower.sessions`). */
   request(cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>>
-  /** The task's sessions (the copy, and the ones this host started that the copy does not list yet). */
-  sessionsOfTask(taskId: string): Promise<TaskSession[]>
+  /**
+   * The task's sessions (the copy, and the ones this host started that the copy does not list yet).
+   * Null: whether it has one here cannot be said now. Nothing is started or kept then (`notKnown`).
+   */
+  sessionsOfTask(taskId: string): Promise<TaskSession[] | null>
+  /** The answer while the task's sessions are not known; with a sessionsOfTask that may say so. */
+  notKnown?(taskId: string): PortAnswer
+  /** The answer to a start with no words of a task with its session here (null: it needs the Mac, as absent). */
+  startedAgain?(at: { sid: string; taskId: string; actor: WriteActor }): Promise<PortAnswer | null>
   /** A project's registry row (default_host, default_cwd, its session defaults), or null. */
   projectMeta(project: string): Promise<Record<string, unknown> | null>
   /** Whether this host's journal holds the task's create still (its first start here is the Mac's to adopt). */
@@ -116,6 +125,7 @@ export function startSessionId(opId: string, taskId: string): string {
 }
 
 export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { start(w: W, ask: StartAsk): Promise<PortAnswer> } {
+  const machine = deps.machine ?? 'this host'
   /** Starts under way here: counted against the limit until the daemon lists them. */
   let starting = 0
   const here = (s: TaskSession) => !!deps.hostKey && str(s.host) === deps.hostKey
@@ -169,6 +179,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     if (!task) return deps.missing ? deps.missing(taskId) : refusalAnswer('not_found', `Task ${taskId} not found`)
     const message = str(b.message)
     const sessions = await deps.sessionsOfTask(taskId)
+    if (!sessions) return deps.notKnown?.(taskId) ?? refusalAnswer('internal', 'This task\'s sessions could not be read; nothing was started.')
     const own = sessions.filter(here)
     if (own.length) {
       // The task has its session here: a start with words continues it, as the Mac's does.
@@ -176,7 +187,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
       // This very start asked again (its answer lost, or this replica restarted): started once.
       const same = own.find((x) => x.sid === startSessionId(w.opId, taskId))
       if (same) return { answered: false, status: 200, body: { taskId, sessionId: same.sid, started: true, offline: true, duplicate: true } }
-      if (!message) return needsLeaderAnswer('session_resume_needs_mac', 'This task already has its session on this host; starting it again with no message needs your Mac.')
+      if (!message) return await deps.startedAgain?.({ sid: s.sid, taskId, actor }) ?? needsLeaderAnswer('session_resume_needs_mac', `This task already has its session on ${machine}; starting it again with no message needs your Mac.`)
       // A session's start hands its work on as the Mac's start route does (task-v1.ts handOffThread: the
       // thread it names and hands_on, or that it asks for work unless it said thread_handed):
       // journaled with the delivery, and the Mac hands the thread on when it drains it.
@@ -199,7 +210,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     if (extra.length) return mac(needsLeaderAnswer('start_needs_mac', `${extra.join(', ')} can only be used while your Mac answers; nothing was started.`, { fields: extra }))
     if (str(b.host) && str(b.host) !== deps.hostKey) return mac(needsLeaderAnswer('task_runs_elsewhere', 'Starting on another machine needs your Mac.'))
     const engine = str(b.engine)
-    if (engine && engine !== 'claude' && engine !== 'claude-code') return mac(needsLeaderAnswer('engine_needs_mac', 'Only a Claude Code session starts on this host while your Mac is away.'))
+    if (engine && engine !== 'claude' && engine !== 'claude-code') return mac(needsLeaderAnswer('engine_needs_mac', `Only a Claude Code session starts on ${machine} while your Mac is away.`))
     const project = str(task.project)
     // The Inbox ('' on an older row) has settings like any project.
     const meta = await deps.projectMeta(projectOrInbox(project))
@@ -208,7 +219,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
       return mac(needsLeaderAnswer('task_runs_elsewhere', 'This task\'s project runs its sessions on another machine; starting it needs your Mac.'))
     }
     const cwd = str(b.cwd) || str(defaultCwdOnHost(meta as { default_cwd?: string; default_host?: string } | null, deps.hostKey))
-    if (!cwd) return mac(needsLeaderAnswer('no_folder', 'This task\'s project names no folder on this host; starting it needs your Mac.'))
+    if (!cwd) return mac(needsLeaderAnswer('no_folder', `This task's project names no folder on ${machine}; starting it needs your Mac.`))
     if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return mac(needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot start a task\'s session yet; it updates on your Mac\'s next connect.'))
     // The brake: no more live sessions here, counting the starts under way, than this host's
     // memory allows. Counted and taken with no await between, so two starts never share a slot.
@@ -261,7 +272,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
       fresh = await deps.freshStart({ host, cwd, task, meta })
     } catch (err) {
       deps.log('warn', 'replica: a task start could not build its session context', { taskId, error: err instanceof Error ? err.message : String(err) })
-      return keepForMac(w, actor, taskId, at.ask, needsLeaderAnswer('context_needs_mac', 'This host could not build the task\'s session context; starting it needs your Mac.'))
+      return keepForMac(w, actor, taskId, at.ask, needsLeaderAnswer('context_needs_mac', `${machine.charAt(0).toUpperCase()}${machine.slice(1)} could not build the task's session context; starting it needs your Mac.`))
     }
     if (!fresh) return keepForMac(w, actor, taskId, at.ask, needsLeaderAnswer('engine_needs_mac', 'This task\'s project runs another engine; starting it needs your Mac.'))
     const first = message || str(task.description) || str(task.title)
