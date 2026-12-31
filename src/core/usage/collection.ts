@@ -331,7 +331,7 @@ async function collect(since: string | undefined, until: string) {
   });
   // Last, so nothing imports while old days move to the archive. A round that fails changes no number: it runs again next time.
   const archived = await archiveOldResponses(responseUsageStore()).catch((error) => {
-    log.usage.warn('usage archive round failed; it runs again at the next pass', { error: String(error) });
+    log.usage.warn('old usage was not moved to its archive; the next pass tries again', { error: String(error) });
     return null;
   });
   return { since, until, results, engines, outside, ...(archived ? { archived } : {}) };
