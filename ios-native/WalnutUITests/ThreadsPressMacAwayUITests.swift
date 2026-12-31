@@ -207,7 +207,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         shot("kept-4-opened-again-and-still-waiting")
         // What he chose is with the agent: a line of a folded group, which says that it is not saved yet.
         let group = element("org.threads.fold.working")
-        scrolls(to: group)
+        scrollList(app, group, band: { self.band }) { distanceIntoBand($0, self.band) }
         try bring(group, "the group his choice went to")
         if group.value as? String == "Hidden" { group.tap() }
         let line = card(D.counter).descendants(matching: .any).matching(identifier: "org.thread.row").firstMatch
@@ -231,15 +231,10 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         XCTAssertEqual(data.arrived.count, 2, "his words were sent twice: \(data.arrived)")
         XCTAssertTrue(data.arrived.contains("Bring the long screws"))
         shot("kept-6-with-the-mac-back")
-        scrolls(to: card(D.long), up: true)
+        scrollList(app, card(D.long), up: true, band: { self.band }) { distanceIntoBand($0, self.band) }
         try toCard(D.long)
         XCTAssertEqual(moment(D.long)?.kept, false)
         shot("kept-7-all-arrived")
-    }
-
-    /// The list draws what is near the screen: page by page until `el` is there.
-    private func scrolls(to el: XCUIElement, up: Bool = false) {
-        for _ in 0..<14 where !el.exists { if up { app.swipeDown() } else { app.swipeUp() } }
     }
 
     /// Card `id` says, at its foot, that what he did on it is not saved yet.
