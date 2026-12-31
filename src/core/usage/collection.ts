@@ -1,3 +1,4 @@
+import { TEMP_ON_DISK } from '../../lib/sqlite.js';
 import { randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { USAGE_ARCHIVE_FILE, USAGE_DB_FILE } from '../../constants.js';
@@ -118,6 +119,8 @@ function usageReader(current: ResponseUsageStore): UsageReader | undefined {
     if (reader) dropReader(reader.client);
     try {
       reader = { store: current, client: new PluginDatabaseClient(USAGE_DB_FILE, undefined, { existingOnly: true }), view };
+      // An overview of all time sorts every row of the store.
+      reader.client.exec(TEMP_ON_DISK).catch(() => {});
       if (view) reader.client.exec(view).catch(() => {});
     } catch (err) {
       if (!readerWarned) log.usage.warn('usage overview reads on the loop thread: no worker', { error: String(err) });

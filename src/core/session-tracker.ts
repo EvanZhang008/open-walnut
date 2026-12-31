@@ -1420,6 +1420,15 @@ export async function listRecentSessionRecords(limit: number, opts: { repeated?:
 }
 
 /**
+ * By the time index: else the plan takes the host's rows and sorts them, whole payloads and all
+ * (tests/core/sqlite-covering-reads.test.ts).
+ */
+export function recentOnHostQuery(host: string, sinceIso: string): { sql: string; args: string[] } {
+  const { where, args } = hostWhereArgs(host);
+  return { sql: `SELECT * FROM sessions INDEXED BY sessions_updated_at WHERE last_active_at >= ? AND ${where} ORDER BY last_active_at DESC`, args: [sinceIso, ...args] };
+}
+
+/**
  * The sessions on one host active since `sinceIso`, most recent first (`__local__` = this Mac's,
  * which carry no host). The ready-view refresher's reconnect pass reads it
  * (history-ready-refresh.ts); index-backed on last_active_at. Isolated rows.
@@ -1433,11 +1442,7 @@ export async function listRecentSessionsOnHost(host: string, sinceIso: string): 
   await ensureSessionInit();
   const db = getDb();
   if (!db) return [];
-  const { where, args } = hostWhereArgs(host);
-  const [rows] = await readOffThread(db, [{
-    sql: `SELECT * FROM sessions WHERE last_active_at >= ? AND ${where} ORDER BY last_active_at DESC`,
-    args: [sinceIso, ...args],
-  }]);
+  const [rows] = await readOffThread(db, [recentOnHostQuery(host, sinceIso)]);
   return (rows ?? []).map((r) => decodeSessionRow(r as Record<string, any>));
 }
 

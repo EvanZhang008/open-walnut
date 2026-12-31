@@ -29,6 +29,7 @@ import {
   listPendingSessionStops,
   listSessionsByLane,
   listTaskCompleteStops,
+  recentOnHostQuery,
 } from '../../src/core/session-tracker.js'
 import { closeNotesIndexDb, getNotesIndexDb, listNotes, listNoteSyncMeta, NOTES_LATE_INDEXES, NOTES_LIST_SQL, recentNotes, upsertNote } from '../../src/core/notes-index.js'
 import { createSearchIndex, docStampsOfKind, type SearchIndex } from '../../src/lib/hybrid-search/index.js'
@@ -133,6 +134,16 @@ describe('sessions: the reads by a payload field use its index', () => {
     db.prepare('INSERT INTO sessions (claude_session_id, payload) VALUES (?, ?)').run('s-bad', '{not json')
     db.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run('{"lane": 1', 's-bad')
     expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+  })
+})
+
+describe('sessions: one host\'s recent ones', () => {
+  // A sort of these rows takes their whole payloads along: 25 MB in a temporary file at every start (2026-12-31).
+  it('come in time order from the index, with no sort', () => {
+    const db = getDb()!
+    for (const host of ['box', '__local__']) {
+      expect(planOf(db, recentOnHostQuery(host, '2026-12-01').sql), host).toBe('SEARCH sessions USING INDEX sessions_updated_at (last_active_at>?)')
+    }
   })
 })
 

@@ -20,7 +20,7 @@
  */
 import type { Worker } from 'node:worker_threads'
 import { setAwakeTimeout, type AwakeTimer } from './awake-deadline.js'
-import { sqliteWorker, type Database } from './sqlite.js'
+import { sqliteWorker, TEMP_IN_MEMORY, type Database } from './sqlite.js'
 
 /** One read-only statement. */
 export interface ReadQuery {
@@ -48,6 +48,7 @@ try {
   // create: false: a file removed meanwhile is not made again, empty.
   db = new Database(workerData.file, { readonly: true, create: false })
   db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+  db.exec('${TEMP_IN_MEMORY}')
   for (const sql of workerData.prelude || []) db.exec(sql)
   db.exec('BEGIN')
   const tables = new Set(db.query(workerData.tablesSql).all().map((r) => r.name))
@@ -113,6 +114,7 @@ let db
 try {
   db = new Database(workerData.file, { readonly: true, create: false })
   db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+  db.exec('${TEMP_IN_MEMORY}')
   db.exec('BEGIN')
   const columns = workerData.columns
   const values = new Array(columns.length)
@@ -273,6 +275,7 @@ const { parentPort, workerData } = require('node:worker_threads')
 // create: false: a file removed meanwhile is not made again, empty. A failed open throws: the reader's 'error'.
 const db = new Database(workerData.file, { readonly: true, create: false })
 db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+db.exec('${TEMP_IN_MEMORY}')
 // The page cache every connection of sqlite.ts gets: at SQLite's 2 MB default a search's probes
 // read their pages again each time, and a full search was 5 to 10% slower than on the loop.
 db.exec('PRAGMA cache_size = -16000')

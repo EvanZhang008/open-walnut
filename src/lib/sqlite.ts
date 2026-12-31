@@ -589,6 +589,20 @@ class SqliteStatement implements Statement {
 const WORKER_SQLITE = "const { Database, constants: sqliteConstants } = require('bun:sqlite')"
 
 /**
+ * Every connection's sorts and temporary tables stay in memory. SQLite's default writes those past the
+ * page cache to a temporary file, and no count of ours names it: 2026-12-31 one read of the start wrote
+ * 25 MB there, at each of 46 starts a day. A read-only worker that opens a database itself runs this too
+ * (tests/lib/sqlite-temp-in-memory.test.ts); a VACUUM and the build of a late index stay on disk, for
+ * they would hold a whole database or a whole index in memory, and so do the usage page's sums (TEMP_ON_DISK).
+ */
+export const TEMP_IN_MEMORY = 'PRAGMA temp_store = MEMORY'
+/**
+ * For one connection whose sorts can be hundreds of MB. Run before it makes a temporary view or table:
+ * a change of the setting drops those.
+ */
+export const TEMP_ON_DISK = 'PRAGMA temp_store = FILE'
+
+/**
  * A worker thread whose source opens SQLite (`Database` and `sqliteConstants` of bun:sqlite, which this
  * puts before its source: no worker source requires bun:sqlite itself), started only once this process has
  * loaded its library (bunSqlite): on macOS that is Walnut's own build, which the worker then shares
@@ -922,6 +936,7 @@ class SqliteDatabase {
     this.busyTimeout = Math.max(0, Math.floor(timeout))
     try {
       this.db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(timeout))}`)
+      this.db.exec(TEMP_IN_MEMORY)
       if (!hasCompiledDefaults(this.db)) {
         this.db.exec('PRAGMA foreign_keys = ON')
         // cache_size reads the schema, so a file that is not a database (or a corrupt one) would

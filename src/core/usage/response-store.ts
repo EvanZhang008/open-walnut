@@ -1,4 +1,4 @@
-import Database, { type Database as DatabaseType } from '../../lib/sqlite.js';
+import Database, { TEMP_ON_DISK, type Database as DatabaseType } from '../../lib/sqlite.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -323,7 +323,7 @@ export class ResponseUsageStore {
     if (view.length && this.wholeReader && this.wholeView !== view[0]) { this.wholeReader.close(); this.wholeReader = undefined; }
     if (view.length && !this.wholeReader) {
       const db = new Database(this.dbPath, { readonly: true });
-      try { for (const sql of view) db.exec(sql); } catch (err) { db.close(); throw err; }
+      try { for (const sql of [TEMP_ON_DISK, ...view]) db.exec(sql); } catch (err) { db.close(); throw err; }
       this.wholeReader = db; this.wholeView = view[0];
     }
     const db = view.length ? this.wholeReader! : this.db;
