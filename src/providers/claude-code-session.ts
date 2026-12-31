@@ -17249,7 +17249,7 @@ export class SessionRunner {
     if (mayBeOnHost(msgs).length === 0) { forgetRelayedHandOut(ids); return 'not-asked' }
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
     const record = await getSessionByClaudeId(sessionId).catch(() => null)
-    const there = await takenOnHost(sessionId, record?.host, msgs)
+    const there = await takenOnHost(sessionId, record ? execHostOf(record) : undefined, msgs)
     if (there !== null) forgetRelayedHandOut(ids)
     if (there?.length === 0) return 'asked'
     const gone = new Set(there ?? [])
