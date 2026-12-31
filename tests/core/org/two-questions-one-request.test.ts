@@ -113,6 +113,43 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect([await ids(), await waits(id)]).toEqual([was, [S, D]])
   })
 
+  // Two questions that begin alike are two, however many words they share; one put in other words is that one by its id alone.
+  describe.each(['a thread_update', 'a card line'])('asked by %s with no id', (door) => {
+    const TREE = 'Which tree goes by the gate?', TREES = ['Apple', 'Pear'], TIN = 'Which tin of paint do I open?', TINS = ['The green tin', 'The white tin'], REWORDED = 'Shall the green tin be opened, or the white?'
+    const put = (id: string, ask: string, options: string[], min: number, more: Raw = {}) => (door === 'a thread_update' ? op(id, min, { ...asks(ask, options, `${options[0]} came first.`), ...more })
+      : ends(`${options[0]} came first.\n\n<walnut-card thread="${id}" needs="you" ask="${ask}" options="${options.join('; ')}"${more.decision ? ` decision="${more.decision}"` : ''} kind="user_own" why="It is his garden." latest="Garden"/>`, min + 5, min))
+    const heads = async (id: string) => { const m = await read(id); return [m.opener, ...m.messages].filter(Boolean) as Raw[] }
+    const press = async (id: string, askId: string, pick: string, min: number) => { clock(min); return store.fileThreadMessage(NODE, { text: pick, via: 'follow-up', at: ago(min), threadId: id, press: { ask: askId, pick, drewTo: ago(min + 1) } } as never) }
+    const picked = async (id: string) => (await heads(id)).flatMap((h) => h.replies ?? []).flatMap((r: Raw) => (r.acted?.pick ? [[r.ask, r.acted.pick.label]] : [])).sort()
+    const ids = async (id: string) => questionsOn(await read(id) as never).map((r) => r.askId!)
+
+    it('"Which tree" and "Which tin": both stay, each answered on its own', async () => {
+      const id = await opened('Garden', 95, TREE, TREES)
+      await put(id, TIN, TINS, 60)
+      expect(await waits(id)).toEqual([`${TIN} ${TINS.join('/')}`, `${TREE} ${TREES.join('/')}`])
+      const q = questionsOn(await read(id) as never), of = (ask: string) => q.find((r) => r.ask === ask)!.askId!
+      expect(of(TREE)).not.toBe(of(TIN))
+      await press(id, of(TIN), TINS[0]!, 50)
+      expect([await waits(id), await picked(id)]).toEqual([[`${TREE} ${TREES.join('/')}`], [[TIN, TINS[0]]]])
+      await press(id, of(TREE), TREES[1]!, 45)
+      expect([await waits(id), await picked(id)]).toEqual([[], [[TIN, TINS[0]], [TREE, TREES[1]]]])
+    })
+
+    it('one put in other words, then named by its id: one question in the newest words, and his press on either wording is his answer to it', async () => {
+      for (const drawn of ['the older', 'the newer'] as const) {
+        await fresh()
+        const id = await opened('Garden', 95, TIN, TINS), [older] = await ids(id)
+        await put(id, REWORDED, TINS, 60)
+        const newer = (await ids(id)).find((x) => x !== older)!
+        expect(await waits(id)).toHaveLength(2)
+        await put(id, REWORDED, TINS, 50, { decision: older })
+        expect([await waits(id), await ids(id)]).toEqual([[`${REWORDED} ${TINS.join('/')}`], [older]])
+        await press(id, drawn === 'the older' ? older! : newer, TINS[1]!, 45)
+        expect([await waits(id), await picked(id)], `pressed on ${drawn} wording`).toEqual([[], [[REWORDED, TINS[1]]]])
+      }
+    })
+  })
+
   // A question waits whatever state its card is in: his chat words on something else, or his Acknowledge of a reply, leave it with him.
   describe('a question that waits on a card not in needs', () => {
     const PATH = 'Gravel or bark for the path?', PATHS = ['Gravel', 'Bark'], P = `${PATH} ${PATHS.join('/')}`
