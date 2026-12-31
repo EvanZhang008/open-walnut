@@ -110,17 +110,33 @@ afterEach(() => {
 })
 
 describe('offline host: the read copy', () => {
-  it('a task list the companion answered shows what is written here and not there yet', async () => {
+  it('a read the companion answered shows the fields written here, and no other value of the slice', async () => {
     const h = harness()
     h.host.configure(slice())
-    const there = { count: 2, tasks: [{ id: 'mtaskaaa-0001', title: 'Parent work', phase: 'IN_PROGRESS' }, { id: 'mfarfarr-0009', title: 'A task of another host', phase: 'TODO' }] }
+    const ID = 'mtaskaaa-0001'
+    const list = { count: 2, tasks: [{ id: ID, title: 'Parent work', phase: 'IN_PROGRESS' }, { id: 'mfarfarr-0009', title: 'A task of another host', phase: 'TODO' }] }
+    const read = (name: string, args: Record<string, unknown>, answer: Record<string, unknown>) => h.host.withHeldHere(HOME, { name, args }, answer)
     // Nothing held here: the companion's answer as it is.
-    expect(h.host.withOwnTaskWrites(HOME, there)).toBe(there)
-    expect(await call(h, A, 'task_update', { id: 'mtaskaaa-0001', title: 'Parent work, renamed' })).toMatchObject({ ok: true })
-    expect(h.host.withOwnTaskWrites(HOME, there)).toEqual({
-      count: 2,
-      tasks: [{ id: 'mtaskaaa-0001', title: 'Parent work, renamed', phase: 'IN_PROGRESS', queued_offline: true }, { id: 'mfarfarr-0009', title: 'A task of another host', phase: 'TODO' }],
-    })
+    expect(read('task_list', {}, list)).toBe(list)
+    expect(read('org_get', {}, { nodes: [] })).toEqual({ nodes: [] })
+    expect(await call(h, A, 'task_update', { id: ID, title: 'Parent work, renamed', phase: 'WAITING' })).toMatchObject({ ok: true })
+    // The slice here says another phase, tier and pin than the companion, which took them after it: its values stay.
+    const there = { id: ID, title: 'Parent work', phase: 'IN_PROGRESS', pinned: true, focus_tier: 'focus', priority: 'immediate' }
+    expect(read('task_list', {}, { count: 1, tasks: [there] }).tasks).toEqual([{ ...there, title: 'Parent work, renamed', phase: 'WAITING', queued_offline: true }])
+    const one = read('task_get', { id: ID }, { id: ID, title: 'Parent work', phase: 'IN_PROGRESS', task: there, outcome: 'Task phase: IN_PROGRESS.' })
+    expect(one).toMatchObject({ title: 'Parent work, renamed', phase: 'WAITING', task: { ...there, title: 'Parent work, renamed', phase: 'WAITING' }, outcome: expect.stringMatching(/^Task phase: WAITING/) })
+    // Named fields are the whole answer: only they are laid over, and an unset one written here is no longer absent.
+    expect(read('task_get', { id: ID, fields: 'title,pinned' }, { id: ID, title: 'Parent work', pinned: true })).toEqual({ id: ID, title: 'Parent work, renamed', pinned: true, queued_offline: true })
+    expect(read('task_get', { id: ID, fields: ['phase', 'note'] }, { id: ID, absent: ['phase', 'note'] })).toEqual({ id: ID, phase: 'WAITING', absent: ['note'], queued_offline: true })
+    expect(read('task_get_bulk', { ids: [ID, 'mfarfarr-0009'] }, list).tasks).toEqual([{ id: ID, title: 'Parent work, renamed', phase: 'WAITING', queued_offline: true }, list.tasks[1]])
+    // Another task's answer is untouched.
+    const far = { task: list.tasks[1], outcome: 'x' }
+    expect(read('task_get', { id: 'mfarfarr-0009' }, far)).toBe(far)
+    // What the rows cannot be laid over says what is held here.
+    for (const [name, args] of [['org_get', {}], ['api', { method: 'GET', path: `/api/v1/tasks/${ID}` }]] as const) {
+      expect(read(name, args, { x: 1 })).toMatchObject({ x: 1, not_in_this_answer: expect.stringContaining(`task ${ID} (title, phase)`) })
+    }
+    expect(read('api', { method: 'PATCH', path: `/api/v1/tasks/${ID}` }, { x: 1 })).toEqual({ x: 1 })
   })
 
   it('looks up whose session it is without walking the copy again for each, and follows a new copy', () => {

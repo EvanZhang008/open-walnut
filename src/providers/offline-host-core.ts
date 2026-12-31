@@ -687,6 +687,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const LOCK_RETRY_MS = [100, 300, 900]
   const DRAIN_BATCH = 200
   const QUEUED_OPS = ['task_update', 'task_complete']
+  /** The reads the companion answers for its own machine that would show what is held here, by what they would show (withHeldHere). */
+  const HELD_NOT_SHOWN: Readonly<Record<string, ReadonlyArray<'tasks' | 'letter' | 'agent-memory'>>> = {
+    org_get: ['tasks'], api: ['tasks', 'letter', 'agent-memory'], human_inbox_list: ['letter'], agent_memory_read: ['agent-memory'],
+  }
   /**
    * The ops held while nothing can take them (holdWrite), by when the hold is asked (HoldWhen) and the
    * drains kind the Mac must take beside `held-op`; the Mac's twin list: offline-handover.ts HELD_OPS.
@@ -1655,9 +1659,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   // ── lookups over the copy ──
 
-  function tasksWithOverlay(home: string): OfflineSliceTask[] {
-    const slice = slices.get(home)
-    if (!slice) return []
+  /** The task writes this host's journal holds for the server: the fields written, by task, and the tasks made here. */
+  function heldTaskWrites(home: string): { overlay: Map<string, Record<string, unknown>>; created: OfflineSliceTask[] } {
     const overlay = new Map<string, Record<string, unknown>>()
     const created: OfflineSliceTask[] = []
     for (const r of recordsOf(home)) {
@@ -1692,6 +1695,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       }
       overlay.set(id, cur)
     }
+    return { overlay, created }
+  }
+
+  function tasksWithOverlay(home: string): OfflineSliceTask[] {
+    const slice = slices.get(home)
+    if (!slice) return []
+    const { overlay, created } = heldTaskWrites(home)
     const base = slice.tasks.concat(created.filter((c) => !slice.tasks.some((t) => t.id === c.id)))
     return base.map((t) => (overlay.has(t.id) ? { ...t, ...overlay.get(t.id), queued_offline: true } as OfflineSliceTask : created.indexOf(t) !== -1 ? { ...t, queued_offline: true } as OfflineSliceTask : t))
   }
@@ -1943,27 +1953,78 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
-   * A task list the companion answered for its own machine, with the task writes this process still
-   * holds for the server over its rows: the companion knows none of them. A row shows the value
-   * written here and says it is queued; a task made here is told beside the list.
+   * An answer of the companion for its own machine (it is this machine's Walnut server, and is asked
+   * first), with what this process still holds for the server: the companion knows none of it.
+   *   a task, a list of them   each row shows the fields written here, and only those: the rest of a row
+   *                            is the companion's, newer than the slice here; a task made here is told too
+   *   any other read of the    says what is held here and is not in it (HELD_NOT_SHOWN)
+   *   same data
    */
-  function withOwnTaskWrites(home: string, answer: Record<string, unknown>): Record<string, unknown> {
-    const rows = Array.isArray(answer.tasks) ? answer.tasks as Array<Record<string, unknown>> : null
-    const mine = rows ? tasksWithOverlay(home).filter((t) => (t as { queued_offline?: unknown }).queued_offline === true) as unknown as Array<Record<string, unknown>> : []
-    if (!rows || mine.length === 0) return answer
-    const byId = new Map(mine.map((t) => [t.id, t]))
-    const listed = new Set(rows.map((r) => r.id))
-    const made = new Set(recordsOf(home).filter((r) => r.kind === 'task-create').map((r) => (r as { taskId: string }).taskId))
-    const madeHere = mine.filter((t) => made.has(String(t.id)) && !listed.has(t.id)).map((t) => ({ id: t.id, title: t.title, phase: t.phase ?? 'TODO', project: t.project ?? null }))
-    return {
-      ...answer,
-      tasks: rows.map((r) => {
-        const t = byId.get(r.id)
-        if (!t) return r
-        return { ...r, ...Object.fromEntries(Object.keys(r).filter((k) => k in t && k !== 'user_status').map((k) => [k, t[k]])), queued_offline: true }
-      }),
-      ...(madeHere.length ? { made_on_this_machine: madeHere } : {}),
+  function withHeldHere(home: string, payload: Record<string, unknown>, answer: Record<string, unknown>): Record<string, unknown> {
+    const name = String(payload.name ?? '')
+    const args = (payload.args && typeof payload.args === 'object' ? payload.args : {}) as Record<string, unknown>
+    const said = HELD_NOT_SHOWN[name] && (name !== 'api' || String(args.method ?? '').toUpperCase() === 'GET') ? HELD_NOT_SHOWN[name] : null
+    if (said) return withHeldNote(home, answer, said)
+    if (name !== 'task_get' && name !== 'task_get_bulk' && name !== 'task_list') return answer
+    const { overlay, created } = heldTaskWrites(home)
+    if (overlay.size === 0 && created.length === 0) return answer
+    const asked = (Array.isArray(args.fields) ? args.fields : String(args.fields ?? '').split(',')).map((f) => String(f).trim()).filter(Boolean)
+    /** `every`: the row is the whole task, so a field it leaves out as unset is shown; else only what the row shows or the call named. */
+    const lay = (row: Record<string, unknown>, every = false): Record<string, unknown> => {
+      const held = overlay.get(String(row.id ?? ''))
+      if (!held) return row
+      const shown = Object.entries(held).filter(([k]) => every || k in row || asked.indexOf(k) !== -1)
+      return { ...row, ...Object.fromEntries(shown), queued_offline: true }
     }
+    const madeRow = (t: OfflineSliceTask) => ({ id: t.id, title: t.title, phase: t.phase ?? 'TODO', project: t.project ?? null, ...overlay.get(t.id), queued_offline: true })
+    if (name === 'task_get') {
+      const task = answer.task && typeof answer.task === 'object' ? answer.task as Record<string, unknown> : null
+      // With `fields` the answer is the row itself: its id and what was asked.
+      if (!task) {
+        const row = lay(answer)
+        const absent = Array.isArray(row.absent) ? row.absent.filter((f) => !(String(f) in row)) : null
+        if (row === answer || absent === null) return row
+        const { absent: _none, ...rest } = row
+        return absent.length ? { ...rest, absent } : rest
+      }
+      const held = overlay.get(String(task.id ?? ''))
+      if (!held) return answer
+      return {
+        ...lay(answer), task: lay(task, true),
+        ...(typeof held.phase === 'string' && typeof answer.outcome === 'string' ? { outcome: `Task phase: ${held.phase} (set on this machine, which keeps the change for the Walnut server).` } : {}),
+      }
+    }
+    const rows = Array.isArray(answer.tasks) ? answer.tasks as Array<Record<string, unknown>> : null
+    if (!rows) return answer
+    if (name === 'task_list') {
+      const listed = new Set(rows.map((r) => r.id))
+      const madeHere = created.filter((t) => !listed.has(t.id)).map(madeRow)
+      return { ...answer, tasks: rows.map((r) => lay(r)), ...(madeHere.length ? { made_on_this_machine: madeHere } : {}) }
+    }
+    // An id the companion does not know may be a task made here.
+    let found = 0
+    const tasks = rows.map((r) => {
+      const made = r.error !== undefined ? created.find((t) => t.id === r.id) : undefined
+      if (!made) return lay(r)
+      found++
+      return madeRow(made)
+    })
+    return { ...answer, tasks, ...(found && typeof answer.errors === 'number' ? { errors: answer.errors - found } : {}) }
+  }
+
+  /** `answer` with one line naming what is held here of `kinds` and is not in it; as it is when nothing is. */
+  function withHeldNote(home: string, answer: Record<string, unknown>, kinds: ReadonlyArray<'tasks' | 'letter' | 'agent-memory'>): Record<string, unknown> {
+    const parts: string[] = []
+    if (kinds.indexOf('tasks') !== -1) {
+      const { overlay, created } = heldTaskWrites(home)
+      const names = [...overlay].map(([id, f]) => `task ${id} (${Object.keys(f).join(', ')})`).concat(created.filter((t) => !overlay.has(t.id)).map((t) => `task ${t.id} (made here: "${t.title}")`))
+      if (names.length) parts.push(names.slice(0, 20).join('; ') + (names.length > 20 ? `; and ${names.length - 20} more tasks` : ''))
+    }
+    for (const [kind, words] of [['letter', 'to the user'], ['agent-memory', 'to MEMORY.md']] as const) {
+      const n = kinds.indexOf(kind) !== -1 ? recordsOf(home).filter((r) => r.kind === kind).length : 0
+      if (n) parts.push(`${n} ${kind === 'letter' ? n === 1 ? 'letter' : 'letters' : n === 1 ? 'addition' : 'additions'} ${words}`)
+    }
+    return parts.length ? { ...answer, not_in_this_answer: `Written on this machine and kept here for the Walnut server, so not in this answer: ${parts.join('; ')}. It is saved: do not write it again.` } : answer
   }
 
   /** `search` from this host's copy: its tasks (with the writes made here), its sessions, its memory copy. */
@@ -5768,7 +5829,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, withOwnTaskWrites, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, withHeldHere, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
     triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,

@@ -3256,6 +3256,13 @@ function forwardToBackup(
   // The companion of this Walnut, on its own link.
   const adapter = bridgeLinkFor(home)?.adapter ?? null
   if (!lead || !adapter) return false
+  // Its own machine's server answers a read without what is still held here: that is laid over it, or said.
+  if (lead.ownServer && capability === 'tools.call') {
+    const whole = respond
+    respond = (r) => whole(r.ok ? { ...r, result: offlineHost.withHeldHere(home, payload, r.result as Record<string, unknown>) } : r)
+    const left = gatewayCallerLeft.get(whole)
+    if (left) gatewayCallerLeft.set(respond, left)
+  }
   const relayId = ++gatewayRelayCounter
   // Counted awake (lib/awake-deadline.ts): a relay this machine slept through keeps its time after the wake.
   const waitMs = timeoutMs ?? gatewayHubTimeoutMs()
@@ -4276,8 +4283,11 @@ function cmdJobsHttp(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string
   )
 }
 
-/** What the companion's copy holds whole and this host's slice only in part (a list of its own sessions' tasks). */
-const WHOLE_AT_OWN_SERVER: readonly string[] = ['task_list']
+/**
+ * Reads of the task store: the companion holds it whole, with what this machine's sessions wrote there (a
+ * pin, a note); this host's slice is a part of it, as of the primary's last push.
+ */
+const WHOLE_AT_OWN_SERVER: readonly string[] = ['task_list', 'task_get', 'task_get_bulk']
 /** The companion is asked for read `op` before this host's slice answers it: a search, and what it holds whole when its claim said it is this machine's own Walnut server. */
 function askedElsewhereFirst(home: string, op: unknown): boolean {
   return op === 'search' || (leaderBook.backupLead(home)?.ownServer === true && WHOLE_AT_OWN_SERVER.includes(String(op)))
@@ -5179,17 +5189,21 @@ function sendGatewayRequest(
   // caller's write still goes to that server, which drains this host first.
   if (home && (!target || (offlineHost.pendingHandover(home) && (!external || readable))) && offlineHost.hasHome(home)) {
     // A search goes to the companion first while it leads: its copy holds every
-    // task, this host's only its own. Answered here when the companion cannot. So does a task list,
-    // where the companion is this machine's own Walnut server (askedElsewhereFirst).
+    // task, this host's only its own. Answered here when the companion cannot. So does a read of
+    // tasks, where the companion is this machine's own Walnut server (askedElsewhereFirst); what neither
+    // answers ends as the companion said, or waits for a server when nothing took it.
     if (!target && capability === 'tools.call' && askedElsewhereFirst(home, payload.name)) {
-      const here = () => {
+      const here = (said?: GatewayResponse) => {
         noteOwn()
-        void offlineHost.handle(home, callerSid, capability, payload).then((r) => respond(r as GatewayResponse))
+        void offlineHost.handle(home, callerSid, capability, payload).then((own) => {
+          const r = own as GatewayResponse
+          if (r.ok || r.error.code !== 'hub_unreachable') return respond(r)
+          const took = !!said && !said.ok && said.error.code !== 'hub_unreachable'
+          if (!took && waitHere()) return
+          respond(said ?? r)
+        })
       }
-      if (forwardToBackup(home, capability, callerSid, payload, (resp) => {
-        if (!resp.ok) return here()
-        respond(payload.name === 'task_list' ? { ...resp, result: offlineHost.withOwnTaskWrites(home, resp.result as Record<string, unknown>) } : resp)
-      })) return
+      if (forwardToBackup(home, capability, callerSid, payload, (resp) => (resp.ok ? respond(resp) : here(resp)))) return
       logMsg('info', 'gateway: answered offline', { capability, callerSid, op: payload.name, serverConnected: false })
       here()
       return

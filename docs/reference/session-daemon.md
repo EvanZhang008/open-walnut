@@ -484,16 +484,22 @@ sessions there are the host `__cloudbox__`, and one machine runs one server, so 
 answers them while the Mac is away. With the experiment on, the companion that leads takes from that
 host every op a host answers itself (the `host` rows of `src/replica/away-op-decisions.ts`, no list of
 its own), through its own routes, over its copies and its journal:
+- an op its gateway takes from every host (`takenFromEveryHost`: a task write, a message, an approval's ask, a
+  watch, a Brief) ends as for every host; the rule adds ops and changes none of these;
 - a read is answered only when the copies its route reads are held (`src/replica/companion-own-reads.ts`);
-  a route no row there names, or a copy not held, answers `needs_leader`, never an empty list;
-- a write goes where another host's would (`src/replica/route-table.ts`); one its route leaves to the Mac
-  took nothing (`hub_unreachable`), so the process manager holds it as before. What that process manager
-  keeps itself (its triggers, its Board writes, its letters, its MEMORY.md appends) the companion
-  never journals, so nothing is in two journals;
+  a route no row there names, or a copy not held, answers `needs_leader`, never an empty list. A session
+  read by its id, and all of a task's, need the sessions copy itself, archived rows included;
+- a write goes where another host's would (`src/replica/route-table.ts`, but for a row marked
+  `companionOwn`). One its route leaves to the Mac took nothing (`hub_unreachable`) only when that is
+  known, so the process manager holds it as before; one that may have gone out (a link that failed with
+  no word that nothing left, a second write, a call with no id) says "do NOT run it
+  again". What that process manager keeps itself (its triggers, its Board writes, its letters, its
+  MEMORY.md appends) the companion never journals, so nothing is in two journals;
 - a task kept off hosts is in no answer, and a call about it takes nothing;
-- its `leader.claim` says `ownServer`, and the process manager then asks it for a task list before its
-  slice, with the task writes held there laid over the answer. An older companion says nothing (the
-  slice answers) and an older process manager reads nothing of it.
+- its `leader.claim` says `ownServer`, and the process manager then asks it for tasks (`task_list`,
+  `task_get`, `task_get_bulk`) before its slice, with the fields its journal holds laid over the answer
+  (`offline-host-core.ts` withHeldHere); another read of the same data says what is held and not in it.
+  An older companion says nothing (the slice answers) and an older process manager reads nothing of it.
 Starting and stopping sessions still waits for the Mac. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
 

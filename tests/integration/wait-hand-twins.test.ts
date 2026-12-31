@@ -490,7 +490,7 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     await macAnswersWhatItHolds()
   }, 150_000)
 
-  it('a companion that says it is this machine\'s own Walnut server is asked for a task list first; one that does not is not', async () => {
+  it('a companion that says it is this machine\'s own Walnut server is asked for its tasks first; one that does not is not', async () => {
     const before = handed.length
     await macSleepsAndCompanionLeads({ ownServer: true })
     const whole = gatewayCall('task_list', {}, 30_000)
@@ -506,6 +506,30 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     await request('gateway-result', { relayId: handed[before + 1]!.relayId, error: 'not here', errorCode: 'hub_unreachable' })
     expect(await part.answer).toMatchObject({ ok: true, result: { offline: true, scope: 'this-host' } })
     part.close()
+
+    // One task too: what a session here wrote there (a pin) is in the companion's copy, never in the slice.
+    const relayed = async (name: string, args: Record<string, unknown>, answer: Record<string, unknown>) => {
+      const n = handed.length
+      const c = gatewayCall(name, args, 30_000)
+      await waitFor(() => handed.length === n + 1, 20_000, `${name} at the companion`)
+      expect(handed[n]!.payload.name).toBe(name)
+      await request('gateway-result', { relayId: handed[n]!.relayId, ...answer })
+      const said = await c.answer
+      c.close()
+      return said
+    }
+    expect(await relayed('task_get', { id: TASK_A }, { result: { task: { id: TASK_A, title: 'Ship the marina site', pinned: true } } })).toMatchObject({ ok: true, result: { task: { pinned: true } } })
+    expect(await relayed('task_get_bulk', { ids: [TASK_A] }, { result: { count: 1, tasks: [{ id: TASK_A, pinned: true }] } })).toMatchObject({ ok: true, result: { tasks: [{ pinned: true }] } })
+    // A write held here is in none of its answers: laid over a task's, said beside another's.
+    const wrote = gatewayCall('task_update', { id: TASK_A, title: 'Ship the marina site, soon' }, 30_000)
+    expect(await wrote.answer).toMatchObject({ ok: true })
+    wrote.close()
+    expect(await relayed('task_get', { id: TASK_A }, { result: { task: { id: TASK_A, title: 'Ship the marina site', pinned: true } } })).toMatchObject({ ok: true, result: { task: { title: 'Ship the marina site, soon', pinned: true, queued_offline: true } } })
+    expect(await relayed('org_get', {}, { result: { nodes: [] } })).toMatchObject({ ok: true, result: { not_in_this_answer: expect.stringContaining(TASK_A) } })
+    // The companion refuses one the slice has: answered here. One the slice lacks: the companion's own words.
+    expect(await relayed('task_get', { id: TASK_A }, { error: 'not now', errorCode: 'internal' })).toMatchObject({ ok: true, result: { offline: true } })
+    expect(await relayed('task_get', { id: 'mnowhere-0009' }, { error: 'No such task', errorCode: 'internal', api: { status: 404, code: 'not_found' } })).toMatchObject({ ok: false, error: { message: 'No such task' } })
+    const asked = handed.length
     await macWakes()
 
     // An older companion, or the switch off: the slice alone, and the companion is not asked.
@@ -513,7 +537,10 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     const old = gatewayCall('task_list', {}, 30_000)
     expect(await old.answer).toMatchObject({ ok: true, result: { offline: true, scope: 'this-host' } })
     old.close()
-    expect(handed).toHaveLength(before + 2)
+    const oldOne = gatewayCall('task_get', { id: TASK_A }, 30_000)
+    expect(await oldOne.answer).toMatchObject({ ok: true, result: { offline: true } })
+    oldOne.close()
+    expect(handed).toHaveLength(asked)
     await macWakes()
     await macAnswersWhatItHolds()
   }, 150_000)

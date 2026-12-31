@@ -48,7 +48,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, setProjectMetadata, updateTaskRaw } from '../../src/core/task-manager.js'
 import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
-import { gatewayTakes } from '../../src/core/leader/backup-gateway.js'
+import { gatewayTakes, takenFromEveryHost } from '../../src/core/leader/backup-gateway.js'
 import { OWN_MACHINE_EXPERIMENT } from '../../src/core/leader/companion-own-server.js'
 import { opsAnsweredHere } from '../../src/replica/away-op-decisions.js'
 import { emptyThreads, openThread } from '../../src/core/org/threads-model.js'
@@ -261,8 +261,10 @@ async function changedSince(before: string, expected: boolean): Promise<boolean>
 }
 
 /** How `r` misses what the case wants; null: it does not. */
-function miss(want: Want, r: LedReply, added: boolean): string | null {
+function miss(op: string, want: Want, r: LedReply, added: boolean): string | null {
   const said = JSON.stringify(r).slice(0, 420)
+  // An op taken from every host keeps the refusal every host gets: its route's own (tests/e2e/companion-own-machine-parity-e2e.test.ts).
+  if (takenFromEveryHost(op) && (want === NEEDS || (want === UNTAKEN && r.code !== 'hub_unreachable'))) return !r.ok && r.api?.code === 'needs_leader' && /Mac/.test(r.message ?? '') && !added ? null : said
   if (want === NEEDS) return !r.ok && r.code === 'needs_leader' && r.api?.code === 'needs_leader' && (r.detail as { final?: unknown } | undefined)?.final === true && /Mac/.test(r.message ?? '') && !added ? null : said
   if (want === UNTAKEN) return !r.ok && r.code === 'hub_unreachable' && !added ? null : said
   if (typeof want === 'object' && 'said' in want) return !r.ok && r.api?.code === want.said && want.words.test(r.message ?? '') && !added ? null : said
@@ -281,7 +283,7 @@ async function walk(state: 'copies' | 'bare'): Promise<string[]> {
     const before = records()
     const r = await ask(box, op, args, callId)
     const writes = typeof want === 'object' && 'wrote' in want
-    const bad = miss(want, r, await changedSince(before, writes && want.journal !== 'none'))
+    const bad = miss(op, want, r, await changedSince(before, writes && want.journal !== 'none'))
     if (bad) wrong.push(`${op}: ${bad}`)
     // A kept task is in no answer: neither its id, its words nor its session.
     const told = JSON.stringify(r)
