@@ -5243,10 +5243,12 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 /* The fold line and its hide, side by side; the row itself lets clicks through. */
 .nfc-more-asks-row { cursor: pointer; }
 .nfc-more-asks { white-space: normal; }
+/* Also a microphone's error and what voice mode says: words of any length stay in the line. */
 .composer-prompt-warning {
   padding: 2px 14px 4px;
   font-size: var(--font-size-sm);
   color: var(--warning);
+  overflow-wrap: anywhere;
 }
 
 .tool-run-live {
@@ -23247,10 +23249,12 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   margin-top: calc(var(--sp-header-h, 76px) + 6px);
 }
 
+/* The send error over the composer: the server's words, which may hold a path with no place to break. */
 .session-panel-input > .text-xs {
   background: var(--bg);
   border-radius: var(--radius-sm);
   margin-bottom: 4px;
+  overflow-wrap: anywhere;
 }
 
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) and (background: color-mix(in srgb, red 50%, transparent)) {

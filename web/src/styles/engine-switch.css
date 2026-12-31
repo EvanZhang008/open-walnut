@@ -14,7 +14,8 @@
   line-height: 1.4;
 }
 .engine-switch-line-error { border-color: var(--error); }
-.engine-switch-text { flex: 1 1 220px; min-width: 0; }
+/* A reason or an error is written by the server: a word of any length breaks, never under the keys. */
+.engine-switch-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .engine-switch-held {
   display: inline-block;
   max-width: 100%;
