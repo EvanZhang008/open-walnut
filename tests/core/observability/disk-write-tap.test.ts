@@ -52,10 +52,21 @@ describe('the write tap', () => {
     expect(diskRawNote()).toBe('fs=1MB')
   })
 
+  it('a descriptor closed another way never lends its name to the next file of its number', async () => {
+    fs.writeFileSync(at('read'), '')
+    const fd = fs.openSync(at('read'), 'r')
+    const w = fs.openSync(at('wrote'), 'w')
+    for (const f of [fd, w]) await new Promise<void>((done) => fs.close(f, () => done()))
+    const again = await new Promise<number>((done, fail) => fs.open(at('later'), 'w', (err, f) => err ? fail(err) : done(f)))
+    fs.writeSync(again, big); fs.closeSync(again)
+    expect(diskRawNote()).toBe('fs=0MB')
+  })
+
   it('leaves every call its answer and its error, and goes away whole', async () => {
     await expect(fsp.writeFile(path.join(dir, 'none', 'x'), 'x')).rejects.toMatchObject({ code: 'ENOENT' })
     expect(() => fs.writeFileSync(path.join(dir, 'none', 'x'), 'x')).toThrow(/ENOENT/)
     const h = await fsp.open(at('f'), 'w')
+    expect([fs.promises.writeFile.name, fs.writeFileSync.length]).toEqual([real.writeFile.name, real.writeFileSync.length])
     expect(await h.write('abc')).toMatchObject({ bytesWritten: 3 })
     await h.close()
     expect(fs.readFileSync(at('f'), 'utf8')).toBe('abc')

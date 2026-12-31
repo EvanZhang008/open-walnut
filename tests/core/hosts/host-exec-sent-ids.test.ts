@@ -73,4 +73,24 @@ describe('the sent ids on disk', () => {
     expect(await sentIdOf('hx-live-0002')).toBeDefined()
     expect(await sentIdOf('hx-churn-3')).toBeUndefined()
   })
+
+  it('sends noted at once while the file is too long write it again once, and each is on record', async () => {
+    fs.mkdirSync(path.dirname(file()), { recursive: true })
+    const day = 24 * 60 * 60_000
+    await noteSentId(row('hx-first-001', Date.now()))
+    // Rows that age out while the server runs: the next send finds the file too long.
+    const now = vi.spyOn(Date, 'now')
+    const t = 1_900_000_000_000
+    now.mockReturnValue(t)
+    for (let i = 0; i < 200; i++) await noteSentId(row(`hx-aging-${i}`, t))
+    now.mockReturnValue(t + day + 60_000)
+    const renames = vi.spyOn(fs.promises, 'rename')
+    try {
+      await Promise.all(Array.from({ length: 20 }, (_, i) => noteSentId(row(`hx-burst-${i}`, t + day + 60_000))))
+      expect(renames).toHaveBeenCalledTimes(1)
+      resetSentIdsForTest()
+      for (let i = 0; i < 20; i++) expect(await sentIdOf(`hx-burst-${i}`), `hx-burst-${i}`).toBeDefined()
+      expect(await sentIdOf('hx-aging-7')).toBeUndefined()
+    } finally { now.mockRestore(); renames.mockRestore() }
+  })
 })

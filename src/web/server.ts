@@ -98,7 +98,7 @@ import { CronService } from '../core/cron/index.js'
 import { serverMachineRecord } from '../core/cron/server-machine-record.js'
 import os from 'node:os'
 import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, KEPT_LOG_DIR, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
-import { startDiskWriteTap } from '../core/observability/disk-write-tap.js'
+import { startDiskWriteTap, stopDiskWriteTap } from '../core/observability/disk-write-tap.js'
 import { keptExitTrace } from '../lib/kept-log-dir.js'
 import { armKept, keptWork } from '../lib/kept-work.js'
 import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
@@ -9131,6 +9131,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // The duty clocks (reflection's pass) stop with the server, so a restart in one process starts them again.
   shutdownWork('org duties', () => import('../core/org/duties/registry.js').then((m) => m.stopOrgDuties()))
   // Unless the process ends, WAL checkpoints go back to SQLite's own, so a later server or test in this process starts from SQLite's defaults.
+  // A process that goes on (a server started inside a test) gets node's fs back as it was; one that ends keeps counting.
+  if (opts.endsProcess !== true) stopDiskWriteTap()
   shutdownWork('wal checkpointer', () => import('../core/sqlite-wal-checkpoint.js').then((m) => m.stopWalCheckpointer({ endsProcess: opts.endsProcess === true })))
   // Before the first await: every awaited step below runs through shutdownStep (shutdown-steps.ts),
   // named for the bail and bounded to fit inside the caller's bail when it has one; work it does not

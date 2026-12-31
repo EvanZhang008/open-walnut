@@ -15,7 +15,7 @@ import fsp, { type FileHandle } from 'node:fs/promises'
 export interface HeldAppender {
   /** `text` whole at the end of `file`, after every append asked before it. Throws as an append does (ENOENT: no such folder). */
   append(file: string, text: string): Promise<void>
-  /** `work` between two appends: a rewrite of the file, which no append may cross. */
+  /** `work` between two appends: a rewrite of the file, which no append may cross. It never calls this appender: that would wait for itself. */
   between<T>(work: () => Promise<T>): Promise<T>
   /** Lets the file go; the next append opens it again. */
   close(): Promise<void>

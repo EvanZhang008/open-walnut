@@ -64,20 +64,24 @@ async function load(): Promise<Map<string, SentId>> {
 /** One line per call to a host, tens of thousands a day: the file stays open, and a rewrite and the lines never cross. */
 const held = heldAppender({ mode: 0o600, noteWrite: noteDiskWrite })
 
-async function rewrite(rows: Map<string, SentId>): Promise<void> {
-  await held.between(() => rewriteNow(rows))
-}
-
-async function rewriteNow(rows: Map<string, SentId>): Promise<void> {
-  try {
-    const tmp = `${file()}.${process.pid}.tmp`
-    await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
-    const text = [...rows.values()].map((r) => JSON.stringify(r) + '\n').join('')
-    await fs.promises.writeFile(tmp, text, { mode: 0o600 })
-    noteDiskWrite(file(), Buffer.byteLength(text))
-    await fs.promises.rename(tmp, file())
-    fileLines = rows.size
-  } catch { /* the old file stands */ }
+/** The file as `rows` alone; true once it stands. False: another call's rewrite made it short meanwhile, or it could not be written. */
+async function rewrite(rows: Map<string, SentId>): Promise<boolean> {
+  return held.between(async () => {
+    if (!tooLong(rows)) return false
+    try {
+      const tmp = `${file()}.${process.pid}.tmp`
+      await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
+      const kept = [...rows.values()]
+      const text = kept.map((r) => JSON.stringify(r) + '\n').join('')
+      await fs.promises.writeFile(tmp, text, { mode: 0o600 })
+      noteDiskWrite(file(), Buffer.byteLength(text))
+      await fs.promises.rename(tmp, file())
+      fileLines = kept.length
+      return true
+    } catch {
+      return false // the old file stands
+    }
+  })
 }
 
 async function append(line: Record<string, unknown>): Promise<void> {
@@ -101,8 +105,7 @@ export async function noteSentId(run: SentId): Promise<void> {
   for (const [id, r] of rows) if (r.startedAt < cutoff) rows.delete(id)
   const row = { ...run, command: run.command.slice(0, 200) }
   rows.set(run.jobId, row)
-  if (tooLong(rows)) await rewrite(rows)
-  else await append(row)
+  if (!tooLong(rows) || !await rewrite(rows)) await append(row)
 }
 
 /**

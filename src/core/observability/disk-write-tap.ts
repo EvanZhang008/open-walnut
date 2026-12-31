@@ -8,27 +8,28 @@
  *
  * What it does not see, so what is still unnamed after it is one of these: a worker thread's writes, SQLite's
  * own (the checkpointer notes the main thread's databases), a copy the system makes (copyFile), Bun.write,
- * fs's callback calls, and a function a module took by name before the tap (`import { writeFile } from`).
+ * fs's callback calls, a stream made from a handle or never closed, and a function a module took by
+ * name before the tap (`import { writeFile } from`).
  * A string counts its length, not its bytes.
  *
  * It never changes a call: the real function runs first with what it was given, and the caller gets its answer or its error.
  */
 import fs from 'node:fs'
-import path from 'node:path'
 import { appendDiskCost, diskWriteKind, diskWritesTotals } from './disk-writes.js'
 import { registerMemoryHolder, registerSampleNote } from './memory-ledger.js'
 
 interface Tally { bytes: number; writes: number }
 /** By path since the last sample line: a temp file's writes follow its rename to the file they are for. */
 const byPath = new Map<string, Tally>()
-/** The most paths kept between two sample lines; the rest count under their folder's name. */
+/** The most paths kept between two sample lines; the rest count as one. */
 const MAX_PATHS = 5_000
+const MORE = '(more paths)'
 /** The helpers' totals at the last sample line. */
 let noted: ReadonlyMap<string, Tally> = new Map()
 
 function note(file: unknown, bytes: number): void {
   if (typeof file !== 'string' || !(bytes > 0)) return
-  const key = byPath.has(file) || byPath.size < MAX_PATHS ? file : path.join(path.dirname(file), '(more)')
+  const key = byPath.has(file) || byPath.size < MAX_PATHS ? file : MORE
   const t = byPath.get(key)
   if (t) { t.bytes += bytes; t.writes += 1 } else byPath.set(key, { bytes, writes: 1 })
 }
@@ -64,7 +65,7 @@ function tap(owner: object, name: string, after: (self: unknown, args: unknown[]
     tell(this, args, answer)
     return answer
   }
-  Object.assign(tapped, real)
+  Object.defineProperties(tapped, Object.getOwnPropertyDescriptors(real))
   try { o[name] = tapped } catch { return () => {} }
   return () => { if (o[name] === tapped) o[name] = real }
 }
@@ -104,7 +105,14 @@ export function startDiskWriteTap(): () => void {
     tap(fs, 'writeFileSync', (_s, a) => note(target(a[0]), sizeOf(a[1]))),
     tap(fs, 'appendFileSync', (_s, a) => note(target(a[0]), appendDiskCost(sizeOf(a[1])))),
     tap(fs, 'renameSync', (_s, a) => moved(target(a[0]), target(a[1]))),
-    tap(fs, 'openSync', (_s, a, fd) => { if (typeof fd === 'number' && typeof target(a[0]) === 'string') fds.set(fd, target(a[0]) as string) }),
+    // Only what is open for writing: a descriptor closed another way is then rarely one of these when its number comes again.
+    tap(fs, 'openSync', (_s, a, fd) => {
+      if (typeof fd !== 'number') return
+      fds.delete(fd)
+      const writes = typeof a[1] === 'string' ? /[wa+]/.test(a[1]) : typeof a[1] === 'number' && (a[1] & (fs.constants.O_WRONLY | fs.constants.O_RDWR)) !== 0
+      if (writes && typeof target(a[0]) === 'string') fds.set(fd, target(a[0]) as string)
+    }),
+    tap(fs, 'close', (_s, a) => { fds.delete(a[0] as number) }),
     tap(fs, 'closeSync', (_s, a) => { fds.delete(a[0] as number) }),
     tap(fs, 'writeSync', (_s, a, n) => note(fds.get(a[0] as number), Number(n) || 0)),
     tap(fs, 'createWriteStream', (_s, a, stream) => {
@@ -116,7 +124,8 @@ export function startDiskWriteTap(): () => void {
   return stopDiskWriteTap
 }
 
-function stopDiskWriteTap(): void {
+/** Takes the tap off; nothing when it is not on. */
+export function stopDiskWriteTap(): void {
   for (const u of undo ?? []) u()
   undo = null
   byPath.clear()
