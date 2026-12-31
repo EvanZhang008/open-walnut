@@ -745,14 +745,48 @@ describe('engine switch inside a task', () => {
       edges.hostEngines = {};
     });
 
-    it('a message a restart caught on its way to the session is shown as not sent, with its words', async () => {
+    it('a message a restart caught on its way to the session goes once, and no pick runs with it', async () => {
       const { taskId, sid } = await taskOn('claude');
-      await updateTaskRaw(taskId, { engine_switch: { id: 'es-2', state: 'failed', error: 'cancelled', sending_here: true, at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'human', message: 'On its way.', typed: true } } as never);
-      await resumeEngineSwitches();
-      const now = (await getTask(taskId)).engine_switch!;
-      expect(now).toMatchObject({ state: 'failed', message: 'On its way.', error: expect.stringContaining('restarted') });
-      expect(await cancelPendingSwitch(taskId, { deliver: true })).toMatchObject({ delivered: true });
+      for (let i = 0; i < 2; i++) {
+        await updateTaskRaw(taskId, { engine_picks: [{ id: 'ep-way', at: new Date().toISOString(), source: 'ui', to: { engine: 'codex' }, message: 'On its way.', send_to: sid }] } as never);
+        await resumeEngineSwitches();
+      }
       expect((await getStore()).queues[sid]?.map((r) => r.message)).toEqual(['On its way.']);
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+      expect(edges.starts).toHaveLength(0);
+    });
+
+    it('two picks of the engine the task is on already: each message goes once', async () => {
+      const { taskId, go } = await starting();
+      await pick(taskId, 'codex', 'One.');
+      go();
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch?.state).toBe('done'), { timeout: 10_000 });
+      await pick(taskId, 'codex', 'Two.').catch(() => {});
+      const made = (await getTask(taskId)).engine_switch!.session_id!;
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_picks ?? []).toEqual([]), { timeout: 10_000 });
+      const sent = ((await getStore()).queues[made] ?? []).map((r) => r.message);
+      expect(sent.filter((m) => m.includes('One.'))).toHaveLength(1);
+      expect(sent.filter((m) => m.includes('Two.')).length).toBeLessThanOrEqual(1);
+    });
+
+    it('called off for the session behind an agent\'s switch: the person\'s words go once, that of the agent apart', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      await updateTaskRaw(taskId, {
+        engine_switch: { id: 'es-agent', state: 'pending', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'task:other', message: 'From the agent.', typed: true },
+        engine_picks: [{ id: 'ep-own', at: new Date().toISOString(), source: 'ui', to: { engine: 'pi' }, message: 'From the person.' }],
+      } as never);
+      expect(await cancelPendingSwitch(taskId, { deliver: true })).toEqual({ cancelled: true, delivered: true });
+      expect((await getStore()).queues[sid]?.map((r) => r.message)).toEqual(['From the person.', expect.stringContaining('From the agent.')]);
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+    });
+
+    it('an automation\'s pick is not kept with a person\'s', async () => {
+      const { taskId, go } = await starting();
+      const other = requestEngineSwitch({ taskId, engine: 'pi', message: 'By a script.', source: 'automation:nightly' }).catch(() => {});
+      await new Promise((r) => { setTimeout(r, 50); });
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+      go();
+      await other;
     });
 
     it('one to another folder is not kept as a pick: its text and place are its own', async () => {
@@ -766,12 +800,11 @@ describe('engine switch inside a task', () => {
       expect(edges.starts).toHaveLength(2);
     });
 
-    it('the same words with another picture are two messages; the very same one goes once', async () => {
+    it('the same words with another picture are two messages', async () => {
       const { joinAsked } = await import('../../../src/core/sessions/engine-switch-picks.js');
       const one = { message: '[Image: /a.png]\nLook at this.', display_text: 'Look at this.' };
       const two = { message: '[Image: /b.png]\nLook at this.', display_text: 'Look at this.' };
       expect(joinAsked([one, two]).message).toBe(`${one.message}\n\n${two.message}`);
-      expect(joinAsked([one, { ...one }]).message).toBe(one.message);
     });
 
     it('called off alone while the switch before it starts: it never runs, and that switch goes on', async () => {

@@ -179,7 +179,7 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
 
   it('every write of a failed engine_switch is a listed one', () => {
     const allowed: Record<string, { count: number; why: string }> = {
-      'src/core/sessions/engine-switch.ts': { count: 4, why: 'fail() (it pauses first), a refused waiting pick, a pick a newer one replaced, a cancel' },
+      'src/core/sessions/engine-switch.ts': { count: 5, why: 'fail() (it pauses first), a refused waiting pick, a pick a newer one replaced, a cancel, words that could not be sent to the session instead (left for the boot while this server stops)' },
       'src/core/sessions/engine-switch-watch.ts': { count: 2, why: 'a pending wait that ran out; at boot, a cut start that may still run (two CLIs otherwise)' },
       'src/core/sessions/team-move.ts': { count: 3, why: 'the team\'s own record of a member (Task.team_move), read from the switches or of one refused before its switch was recorded; no engine_switch is written' },
     }

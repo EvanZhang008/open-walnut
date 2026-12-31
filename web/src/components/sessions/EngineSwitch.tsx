@@ -181,7 +181,7 @@ export function useEngineSwitchPick(opts: {
   }, [onSessionReplaced, replacedBy, sessionId, task?.id, onPurpose]);
 
   return {
-    enabled, pick, setPick, onProviderSwitch, providerLockReason, armed, sendOptions, server, waiting: task?.engine_picks ?? undefined, markSent, commit, refused, sending,
+    enabled, pick, setPick, onProviderSwitch, providerLockReason, armed, sendOptions, server, waiting: task?.engine_picks?.filter((p) => !p.send_to), markSent, commit, refused, sending,
     clear: useCallback(() => { pickRef.current = null; setPick(null); setRefused(null); }, []),
     /** The pick of a send that did not go out is picked again, unless another was made since. */
     putBack: useLeanCallback((was: EngineSwitchPick | null) => { if (!pickRef.current) setPick(was); }, []),

@@ -75,12 +75,13 @@ describe('a switch that ends without a new session is told to its asker', () => 
 
   it('every place that writes one down as failed', () => {
     expect(sites(/engine_switch: \{[^{}]*?(?:\{[^{}]*\}[^{}]*?)*?state: 'failed'/g)).toEqual({
-      // A newer pick took its place, a cancel (both tell), and fail(), whose error goes to whoever ran it.
-      'src/core/sessions/engine-switch.ts': 3,
+      // A newer pick took its place (told), and fail(), whose error goes to whoever ran it. A cancel (callOff, told)
+      // writes it through a spread, and a person's words that could not be sent (deliverClaimed) are theirs to read.
+      'src/core/sessions/engine-switch.ts': 2,
       // The wait ran out, and a cut start that may still run: both tell.
       'src/core/sessions/engine-switch-watch.ts': 2,
     });
-    expect([...code.get('src/core/sessions/engine-switch.ts')!.matchAll(/\btellSwitchAsker\(\[/g)]).toHaveLength(3);
+    expect([...code.get('src/core/sessions/engine-switch.ts')!.matchAll(/\btellSwitchAsker\(\[/g)]).toHaveLength(2);
     expect([...code.get('src/core/sessions/engine-switch-watch.ts')!.matchAll(/\btellSwitchAsker\(\[/g)]).toHaveLength(2);
   });
 });

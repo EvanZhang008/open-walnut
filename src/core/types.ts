@@ -4156,6 +4156,8 @@ export interface WaitingEnginePick {
   display_text?: string;
   dictation?: { ids: string[]; text?: string };
   file_words?: true;
+  /** It is no pick any more: its words are on their way to this session, under its id, once (a boot sends them again). */
+  send_to?: string;
 }
 
 /** Task.engine_switch: one switch of the task's engine, as the user (or an agent) asked for it. */
@@ -4186,8 +4188,6 @@ export interface EngineSwitchState {
   display_text?: string;
   /** The waiting picks (Task.engine_picks) whose words `message` holds: they leave that list as this state is written. */
   picks?: string[];
-  /** Called off, and its message on its way to the task's session instead: one a restart cut is shown as not sent. */
-  sending_here?: true;
   /** `message` is the asker's own words, not Walnut's handoff for a move: an end without a new session says they
    *  reached nobody (sessions/switch-asker.ts). Unset on a move an older Walnut recorded. */
   typed?: true;
