@@ -50,6 +50,9 @@ struct OrgBoxFieldStand: View {
     /// What VoiceOver calls the box, and its identifier; the mic's is this with ".mic".
     let label: String
     let id: String
+    var edge = MessageBoxEdge.filled
+    /// `words` are his own, left there unsent.
+    var typed = false
     let write: () -> Void
     let speak: () -> Void
     @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = 16
@@ -59,12 +62,12 @@ struct OrgBoxFieldStand: View {
             Text(words)
                 .font(.body)
                 .lineLimit(1)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(typed ? .primary : .secondary)
                 .padding(.leading, 12)
                 .padding(.trailing, voiceControlTarget)
                 .padding(.vertical, LetterReplyField.verticalInset)
                 .frame(maxWidth: .infinity, minHeight: MessageBox.lineHeight, alignment: .leading)
-                .background { MessageBox.shape.fill(MessageBox.ground) }
+                .background { MessageBoxGround(edge: edge) }
                 .contentShape(MessageBox.shape)
         }
         .buttonStyle(.plain)

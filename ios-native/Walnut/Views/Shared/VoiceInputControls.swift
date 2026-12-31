@@ -55,6 +55,31 @@ enum MessageBox {
     static var wideKeyShape: Capsule { Capsule() }
 }
 
+/// How a message box stands on what is under it.
+enum MessageBoxEdge {
+    /// The grey ground, no line.
+    case filled
+    /// The page's own ground in a thin line.
+    case outlined
+    /// A row of something that has its own line.
+    case bare
+}
+
+/// The ground of a message box (`MessageBox`), one for the box at rest and in use.
+struct MessageBoxGround: View {
+    var edge = MessageBoxEdge.filled
+
+    var body: some View {
+        switch edge {
+        case .filled: MessageBox.shape.fill(MessageBox.ground)
+        case .outlined:
+            Theme.Radius.shape(Theme.Radius.card).fill(Color(uiColor: .systemBackground))
+                .overlay { Theme.Radius.shape(Theme.Radius.card).strokeBorder(Theme.Chat.outline, lineWidth: 1) }
+        case .bare: Rectangle().fill(.clear).contentShape(Rectangle())
+        }
+    }
+}
+
 /// A key's glyph seat that grows with the text size, capped at the target size.
 struct VoiceGlyphSeat {
     let scaled: CGFloat

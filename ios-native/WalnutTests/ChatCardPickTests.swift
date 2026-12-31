@@ -7,7 +7,7 @@ import XCTest
 final class ChatCardPickTests: XCTestCase {
     private let task = "t-card-pick", tiles = "th-aa0000000001"
     private let at = "2026-12-29T09:00:00.000Z", later = "2026-12-29T09:05:00.000Z"
-    private let words = "The tiles come on Friday."
+    private let words = "Sample A has ten lines."
     /// What the server lists.
     private var list: [OrgThread] = []
     private var sent: [ChatCardAnswer] = []
@@ -21,9 +21,9 @@ final class ChatCardPickTests: XCTestCase {
     }
 
     private func thread(asks: Bool, ask: String = "Which colour do you want?", updated: String) throws -> OrgThread {
-        let state = asks ? #""state":"needs","one_card":true,"askId":"ask-1","ask":"\#(ask)","options":[{"id":"a","label":"Warm white"},{"id":"b","label":"Grey"}]"#
+        let state = asks ? #""state":"needs","one_card":true,"askId":"ask-1","ask":"\#(ask)","options":[{"id":"a","label":"Theme one"},{"id":"b","label":"Theme two"}]"#
             : #""state":"working""#
-        let json = #"{"id":"\#(tiles)","title":"Kitchen tiles",\#(state),"shown":true,"reply":"\#(words)","replyAt":"\#(at)","drawn_to":"\#(later)","#
+        let json = #"{"id":"\#(tiles)","title":"Sample file A",\#(state),"shown":true,"reply":"\#(words)","replyAt":"\#(at)","drawn_to":"\#(later)","#
             + #""messages":[{"id":"tm-aaaaaa","at":"2026-12-29T08:50:00.000Z","text":"When?","via":"chat","answer":{"text":"\#(words)","at":"\#(at)"}}],"#
             + #""createdAt":"2026-12-29T08:50:00.000Z","updatedAt":"\#(updated)"}"#
         return try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
@@ -66,7 +66,7 @@ final class ChatCardPickTests: XCTestCase {
         let m = try model(), row = try options(m).row
         await chooses(m, row)
         let one = try XCTUnwrap(sent.first)
-        XCTAssertEqual(one.pick, "Grey")
+        XCTAssertEqual(one.pick, "Theme two")
         XCTAssertEqual(one.cardAt, at, "to where his card goes, not to where its thread does")
         XCTAssertEqual(m.threads.cardDrew(one.thread, one.draftKey, picked: true, cardAt: one.cardAt), at)
         XCTAssertEqual(m.threads.cardDrew(one.thread, one.draftKey, picked: true), later, "the thread went on: the test would see it")
@@ -75,17 +75,17 @@ final class ChatCardPickTests: XCTestCase {
     func testAnOptionLeavesWordsHisCardDoesNotShow() async throws {
         let m = try model(), row = try options(m).row
         // Written for the question in the thread's own field, on the Threads page.
-        ComposerDrafts.shared.setDraft("Only for the kitchen", key: card)
+        ComposerDrafts.shared.setDraft("Only for the header", key: card)
         OrgThreadFollowUpDraft.setLock(OrgKeysBelow.decisionLock("Which colour do you want?"), card: card)
         await chooses(m, row)
-        XCTAssertEqual(sent.first?.text, "Grey")
+        XCTAssertEqual(sent.first?.text, "Theme two")
         XCTAssertNil(sent.first?.draftKey)
-        XCTAssertEqual(ComposerDrafts.shared.draft(card), "Only for the kitchen")
+        XCTAssertEqual(ComposerDrafts.shared.draft(card), "Only for the header")
     }
 
     func testTheBoxOfAWaitingDecisionAnswersIt() throws {
         let m = try model(), (row, answer) = try options(m)
-        let foot = TimelineCardFoot(card: "c", threadId: tiles, title: "Kitchen tiles", answer: answer.key, line: "9:00",
+        let foot = TimelineCardFoot(card: "c", threadId: tiles, title: "Sample file A", answer: answer.key, line: "9:00",
                                     draftKey: OrgThreadFollowUpDraft.boxKey(card: card, box: answer.key), cardKey: card, said: words, rowAt: at,
                                     asks: row.choice, key: .none, takesWords: true, stacked: false)
         let aim = m.aim(foot)
@@ -99,7 +99,7 @@ final class ChatCardPickTests: XCTestCase {
     func testAChoiceThatNeverLeftAsksAgain() async throws {
         let m = try model(.queued), row = try options(m).row
         await chooses(m, row)
-        XCTAssertEqual(m.picks[tiles]?.choice.word, OrgAckStay.choseWord("Grey"))
+        XCTAssertEqual(m.picks[tiles]?.choice.word, OrgAckStay.choseWord("Theme two"))
         XCTAssertEqual(m.notes[row.foldKey], ChatCardsModel.queued)
         HeldSessionSends.settled.send((messageId: "another", delivered: false))
         XCTAssertNotNil(m.picks[tiles])
@@ -122,9 +122,9 @@ final class ChatCardPickTests: XCTestCase {
         func record(_ id: String, _ text: String, _ key: String) -> HeldSessionSends.Record {
             .init(sessionId: "s", messageId: id, text: text, heldAt: Date(), origin: .thread(draftKey: key))
         }
-        let all = [record("m-1", "Grey", card), record("m-2", "Grey", card), record("m-3", "By noon?", card), record("m-4", "Grey", "another")]
+        let all = [record("m-1", "Theme two", card), record("m-2", "Theme two", card), record("m-3", "By noon?", card), record("m-4", "Theme two", "another")]
         XCTAssertEqual(ChatCardHeld.id(of: " Grey\n", from: card, in: all), "m-2")
-        XCTAssertNil(ChatCardHeld.id(of: "Warm white", from: card, in: all))
+        XCTAssertNil(ChatCardHeld.id(of: "Theme one", from: card, in: all))
     }
 
     // MARK: - A choice the server took, then had back
@@ -152,7 +152,7 @@ final class ChatCardPickTests: XCTestCase {
     func testTheSameIdWithOtherWordsIsAnotherQuestion() throws {
         let m = try model(), first = try options(m).row.choice
         var took = first
-        took.word = OrgAckStay.choseWord("Grey")
+        took.word = OrgAckStay.choseWord("Theme two")
         let again = ChatCardsModel.facts([tiles], in: [try thread(asks: true, ask: "Which grout do you want?", updated: later)], byReply: false, now: Date())
         let fact = try XCTUnwrap(again[tiles]), drawn = ChatCardsModel.picked(took, on: fact)
         XCTAssertNotEqual(fact.answers.compactMap(\.choice).first?.ask, first.ask)

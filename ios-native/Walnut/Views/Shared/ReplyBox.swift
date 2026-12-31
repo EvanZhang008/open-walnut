@@ -48,6 +48,7 @@ struct ReplyBox: View {
     /// One small line at rest (a thread card's box field, threads_box_input): its pictures key
     /// and Send show only while it has the focus or holds words or pictures; its mic always.
     var slim = false
+    var edge = MessageBoxEdge.filled
     /// Drawn but put away (its box greyed): no keys, no touch; the owner hides it from VoiceOver.
     var inert = false
     /// Why the last send was refused, in the owner's words (a "Not sent: ..." line); else
@@ -384,7 +385,7 @@ struct ReplyBox: View {
         // The one message box's corner (`MessageBox`), as every box he types in.
         .background {
             // Under the words, so a tap on the room a taller field keeps goes to it too.
-            MessageBox.shape.fill(MessageBox.ground).onTapGesture { focused = true }.allowsHitTesting(under != nil)
+            MessageBoxGround(edge: edge).onTapGesture { focused = true }.allowsHitTesting(under != nil)
         }
         .overlay { if under != nil, focused { MessageBox.shape.strokeBorder(Color(uiColor: .systemGray2), lineWidth: 1).allowsHitTesting(false) } }
     }
