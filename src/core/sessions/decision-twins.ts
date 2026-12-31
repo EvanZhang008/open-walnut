@@ -62,8 +62,11 @@ const failed = (what: string, taskId: string) => (err: unknown): void => log.tas
 let line: Promise<unknown> = Promise.resolve();
 /** His answers on the cards of `node` changed (threads-store.ts, after the write): carried to every other place that asks the same. Never throws. */
 export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnCard | null): Promise<void> {
+  // Read as the write is made, not when its turn in the line comes: a turn that ends in between changes what the card shows.
+  const ends = held?.over.length ? endsShown(node, held.over) : undefined;
+  ends?.catch(() => {});
   const run = async (): Promise<void> => {
-    if (held?.over.length) held = { ...held, over: await endsShown(node, held.over) };
+    if (held && ends) held = { ...held, over: await ends };
     await heldMoved(moved, held).catch(failed('what a task left him at its close was not read', node));
     if (held) await closedOnReport(node, held).catch(failed('the report was not told that its card was closed', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;

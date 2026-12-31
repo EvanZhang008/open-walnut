@@ -566,8 +566,8 @@ for (const width of [1568, 390]) {
 }
 
 for (const [width, height] of [[1568, 980], [390, 844]] as const) {
-  // Only the chat open: the card on its top says what else waits, in words beside a question, with a key beside a letter.
-  test(`the card on top of a chat, a question or a letter, says what else a close left him, ${width} wide`, async ({ page, request }) => {
+  // Only the chat open: the card on its top says what else waits, with one key.
+  test(`the card on top of a chat, a question or a letter, says how much else a close left him, ${width} wide`, async ({ page, request }) => {
     test.setTimeout(480_000)
     const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
     const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests']
@@ -594,13 +594,18 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
       const letter = await topOf(ltSid)
       await expect(letter.getByTestId('action-strip-key')).toHaveText('2 more wait on you', { timeout: 90_000 })
       await page.screenshot({ path: test.info().outputPath(`top-letter-${width}.png`) })
-      const question = await topOf(q.sid), left = question.getByTestId('action-left-too')
-      await expect(left).toHaveText('Also left for you when this task was closed: order the netting by Friday; oil the hinge', { timeout: 90_000 })
-      await expect(left).toBeInViewport()
+      // Beside a question they have no box yet: the same key, which opens the card whole with their words under its choices.
+      const question = await topOf(q.sid), key = question.getByTestId('top-thread-more-asked')
+      await expect(key).toHaveText('2 more wait on you', { timeout: 90_000 })
+      await expect(key).toBeInViewport()
       await page.screenshot({ path: test.info().outputPath(`top-question-${width}.png`) })
-      await question.getByRole('button', { name: picks[0]! }).first().click()
+      await key.click()
+      const card = page.locator('[data-testid="org-thread"]:not([data-copy])', { hasText: `Which bed for the fennel ${width}` }), left = card.getByTestId('action-left-too').locator('visible=true').first()
+      await expect(left).toHaveText('Also left for you when this task was closed: order the netting by Friday; oil the hinge', { timeout: 30_000 })
+      await page.screenshot({ path: test.info().outputPath(`whole-question-${width}.png`) })
+      await card.getByTestId('org-answer-option').filter({ hasText: picks[0]!, visible: true }).first().click()
       await expect.poll(async () => (await q.owed()).length, { timeout: 60_000 }).toBe(2)
-      await expect(left).toHaveCount(0, { timeout: 60_000 })
+      await expect(card.getByTestId('action-left-too').locator('visible=true')).toHaveCount(0, { timeout: 60_000 })
     } finally { await release(request) }
   })
 }

@@ -149,6 +149,8 @@
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision > :not(.org-thread-boxes),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision > .org-thread-boxes > :not(.is-decision),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices, .org-thread-decision-question, .org-thread-decision-words) { display: none; }
+/* What else a close left him is said once above a chat: by the bar's "N more wait on you" (TopThread.tsx), or where that bar is not drawn, here. */
+.top-thread:not(.thread-ask-card) .top-thread-list .is-left-too, .session-top[data-room] .thread-ask-card .is-left-too { display: none; }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words { overflow-y: auto; overscroll-behavior: contain; }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words .org-thread-summary { max-height: none; overflow: visible; }
 .session-top:is([data-room="lean"], [data-room="min"][data-question]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { max-height: 3lh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }

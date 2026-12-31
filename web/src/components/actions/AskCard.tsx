@@ -37,7 +37,7 @@ export function OneCardFrame({ testId, children, onClose, closeLabel, closeTestI
 
 /** What else a close left the user while the question over it waits (ActionItem.also): read here, with no box until that question is over. */
 export const LeftToo = ({ also }: { also: readonly string[] }) => (
-  <div className="ask-card-status" data-testid="action-left-too">{leftTooLine(also)}</div>
+  <div className="ask-card-status is-left-too" data-testid="action-left-too">{leftTooLine(also)}</div>
 );
 
 const CLOSE_LABEL = 'Hide this card: it stays the task\'s question';

@@ -43,7 +43,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
-import { asksHim, besideBox } from './kept-question';
+import { asksHim, besideBox, leftWith } from './kept-question';
 import { WaitsKey, waitsWords } from './WaitsKey';
 import { CardTextFolds, hisWords } from './thread-card-text';
 import { SessionCardStream } from './card-stream-provider';
@@ -224,7 +224,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
   const counts = <TopLeft left={n - i - 1} />;
   // The card here draws one decision: any other it keeps open (kept-question.ts besideBox) was said nowhere (2026-12-29: two cards
   // merged, the older question still his to answer). A press opens the card whole, at that question.
-  const beside = besideBox(t, true).length, more = beside + (undrawn ? 1 : 0);
+  // So does what a close left him beside its question: the card here has no room to say it.
+  const beside = besideBox(t, true).length, left = leftWith(t, task.user_status?.actions), more = beside + (undrawn ? 1 : 0) + left.length;
   // Beside the key to this card's own, which says what waits, it says only where the rest is: at a phone's width both stand whole.
   const first = (elsewhere[0] ?? 0) + 1, one = elsewhere.length === 1;
   const elsewhereWords = elsewhere.length === 0 ? null
@@ -237,7 +238,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
       onShow={() => { if (nextDecision !== undefined) step(nextDecision); }} />
   );
   const moreKey = (short: boolean) => more > 0 && (
-    <WaitsKey words={waitsWords(more, !!stripKey)} testId="top-thread-more-asked" className="is-asked-key" short={short} title="Another decision on this card waits on you: open it whole"
+    <WaitsKey words={waitsWords(more, !!stripKey)} testId="top-thread-more-asked" className="is-asked-key" short={short} title={left.length ? `${left.join('; ')}: open the card whole` : 'Another decision on this card waits on you: open it whole'}
       onShow={() => {
         const where = beside > 0 ? { beside: true as const } : {};
         setPopoverOpen(false);

@@ -41,7 +41,7 @@ import { DecisionChoices, type OnFollowUp } from './thread-card-answer';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
-import { asAsked, boxQuestionOf, keptQuestionOf } from './kept-question';
+import { asAsked, boxQuestionOf, keptQuestionOf, leftWith } from './kept-question';
 import { wholeQuestion, type HeldDecision } from './thread-decision-words';
 import { questionSaysTitle, sameWords } from './thread-tldr';
 import { ThreadLetterAnswer, useAnswersLetter } from './ThreadLetterAnswer';
@@ -122,9 +122,9 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   const askedAbove = sameWords(saidAbove, said.question);
   const trimmed = ({ description, question, ...rest }: DecisionParts): DecisionParts => ({ ...rest, ...(question && !askedAbove ? { question } : {}), ...(description && !repeatsTitle(description, said) ? { description } : {}) });
   // What else a close left him, beside the question of its report, which is this card's own by now and no held ask (ActionNeeded.tsx draws it for that one).
-  const left = kind && kind !== 'held' ? owner?.user_status?.actions?.find((i) => i.threadId === t.id && !i.snoozedUntil)?.also : undefined;
+  const left = kind && kind !== 'held' ? leftWith(t, owner?.user_status?.actions) : [];
   const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
-    const parts = drawn && { ...(left?.length ? { whileWaits: <LeftToo also={left} /> } : {}), ...trimmed(drawn) };
+    const parts = drawn && { ...(left.length ? { whileWaits: <LeftToo also={left} /> } : {}), ...trimmed(drawn) };
     return (
       <AnswerFieldsContext.Provider value={fields}>
       <CardFieldSlotContext.Provider value={slot}>

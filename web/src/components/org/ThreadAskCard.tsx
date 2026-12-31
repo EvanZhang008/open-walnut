@@ -59,7 +59,7 @@ import { useOpenThread } from './open-thread';
 import { heldThreadOf, threadShown, waitingThreads } from './thread-ask-model';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { COVER_LIST_PROPS } from './leave-motion-names';
-import { besideBox } from './kept-question';
+import { besideBox, leftWith } from './kept-question';
 import { KeysBelowPlace } from './keys-below';
 import { WaitsKey, waitsWords } from './WaitsKey';
 
@@ -164,14 +164,14 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   // Above a chat (its × folds the strip) it is the top's card: fitted in the same room by the same rule (SessionActionStrip useTopRoom).
   const above = !!onClose;
   // What it asks him besides, in the rows a low window leaves out: said by the bar that window draws.
-  const others = above ? besideBox(t, true).length : 0, barred = !!bar || others > 0;
+  const left = above ? leftWith(t, task.user_status?.actions) : [], others = above ? besideBox(t, true).length + left.length : 0, barred = !!bar || others > 0;
   const asking = `${t.id}|${words}`, whole = above && wholeAsk === asking;
   return (
     <div ref={rootRef} className={`thread-ask-card has-close${above ? ' top-thread' : ''}${barred ? ' has-strip-bar' : ''}`} data-testid="thread-ask-card" {...(above ? { 'data-form': 'card' } : {})} {...(whole ? { 'data-ask-whole': '' } : {})} {...data}>
       {close}
       {/* Drawn where the room holds its question to a few lines (top-thread.css): with Threads off there is no Threads view to read it whole in. */}
       {above && <DisclosureButton expanded={whole} className="thread-ask-card-whole" data-testid="thread-ask-whole" onClick={() => setWholeAsk(whole ? null : asking)}>{whole ? 'Show less' : 'Show all'}</DisclosureButton>}
-      {barred ? <div className="top-thread-bar is-strip-bar">{bar}{others > 0 && <WaitsKey words={waitsWords(others, !!bar)} testId="top-thread-more-asked" className="is-asked-key" title="Another decision on this card waits on you: open its thread whole" onShow={() => openThread(task.id, t.id, undefined, { beside: true })} />}</div> : null}
+      {barred ? <div className="top-thread-bar is-strip-bar">{bar}{others > 0 && <WaitsKey words={waitsWords(others, !!bar)} testId="top-thread-more-asked" className="is-asked-key" title={left.length ? `${left.join('; ')}: open its thread whole` : 'Another decision on this card waits on you: open its thread whole'} onShow={() => openThread(task.id, t.id, undefined, { beside: true })} />}</div> : null}
       {headLine}
       {/* The same folds as the card of a chat with Threads (a long answer opens in the block of its words), and its form: the list's own, a Request with
           its keys pinned under it, has no room there (2026-12-29: its choices and field were not drawn, or lay over the chat). */}

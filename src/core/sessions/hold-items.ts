@@ -103,7 +103,7 @@ export function heldAgain(report: TaskResultReport | undefined, was: (e: HeldIte
   const boxes = open.item_ids ?? (owed.items.length && !whole ? undefined : {});
   // The result is open again with it.
   const { settled: _whole, ...result } = report;
-  return { result_report: { ...(whole ? result : report), not_done: [...new Set([...(report.not_done ?? []), ...texts])], owed: { ...open, items, ask: heldAskOf(items),
+  return { result_report: { ...(whole ? result : report), not_done: [...new Set([...(report.not_done ?? []).filter((i) => !whole || !owed.items.includes(i)), ...texts])], owed: { ...open, items, ask: heldAskOf(items),
     ...(Object.keys(ids).length ? { ids } : {}), ...(Object.keys(places).length ? { places } : {}), ...(Object.keys(asked).length ? { asked } : {}), ...(Object.keys(forms).length ? { forms } : {}), ...(boxes ? { item_ids: { ...of(() => newItemBox()), ...boxes } } : {}), ...(left.length ? { ended: left } : {}) } } };
 }
 

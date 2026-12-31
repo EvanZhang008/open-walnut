@@ -6,6 +6,7 @@
  * (2026-12-26). Here is the thread as it asks that question, with its choices from the message, so it is drawn, and
  * answered, as any decision that waits. Pure.
  */
+import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
 import { leftBeside } from '../../../../src/core/org/undecided';
@@ -113,6 +114,10 @@ function asks(t: Asks): Asks {
 
 /** `t` with the decision it names itself, also of a `t` read as it asks a question it keeps (asAsked): every other question is read by that one. */
 const ownOf = (t: OrgThread): OrgThread => { const kept = keptQuestionOf(t); return kept ? { ...t, askId: kept.of } : t; };
+
+/** What else a close left him, beside the question of the task's report that `t` asks (ActionItem.also): no box of its own until that question is over. Pure. */
+export const leftWith = (t: Pick<OrgThread, 'id'>, actions: readonly ActionItem[] | undefined): readonly string[] =>
+  actions?.find((i) => i.threadId === t.id && !i.snoozedUntil)?.also ?? [];
 
 /**
  * Each question `t` keeps open beside the one its decision's box draws (`boxed`: the card draws that box), with the message it was
