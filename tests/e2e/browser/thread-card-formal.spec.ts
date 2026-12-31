@@ -65,10 +65,10 @@ const SUMMARY = 'Two nets fit the bed: a fine 2 cm mesh at 18 euros that also ke
 const OWN_DESCRIPTION = 'Netting for the strawberry bed on the south side before the fruit ripens.'
 /** Opened explicitly (thread_create: title, TLDR, description): its opener is its description's words, read (2026-12-18: no Description row). */
 const EXPLICIT = { title: `Sow the broad beans ${STAMP}`, latest: 'Broad beans go under the fleece this week', description: 'The broad beans go in under the fleece on the east bed this week, two rows thirty centimetres apart.' }
-/** 6. Its latest is word for word its newest answer's first sentence (ECHO), or the whole of it (ONLY). */
+/** 6. Its latest is character for character (title-said.ts sameWords) its newest answer's first sentence (ECHO), or the whole of it (ONLY). */
 const E = { echo: 'th-00000000f107', only: 'th-00000000f108' }
-const ECHO = { title: `Seal the cold frame ${STAMP}`, latest: 'The felt strip is on the frame', rest: 'It closes the front gap, so the lid sits tight.', summary: 'The frame is sealed on every side.' }
-const ONLY = { title: `Wash the seed trays ${STAMP}`, latest: 'The seed trays are washed', summary: 'All twelve seed trays are washed and stacked by the shed.' }
+const ECHO = { title: `Seal the cold frame ${STAMP}`, latest: 'The felt strip is on the frame.', rest: 'It closes the front gap, so the lid sits tight.', summary: 'The frame is sealed on every side.' }
+const ONLY = { title: `Wash the seed trays ${STAMP}`, latest: 'The seed trays are washed.', summary: 'All twelve seed trays are washed and stacked by the shed.' }
 const CLOSED = { title: `Mend the cold frame lid ${STAMP}`, latest: 'The lid hinge is mended', summary: 'The lid hinge is mended with a new brass pin. It closes flat again.' }
 const made: string[] = []
 const ids = { lead: '', below: '', task: '', taskBelow: '', sid: '' }
@@ -150,7 +150,7 @@ test.beforeAll(async ({ request }) => {
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   for (const [own, below, x, n] of [[ids.lead, ids.below, T, '1'], [ids.task, ids.taskBelow, T2, '2']] as const) {
     writeLeadThreads(walnutHome, own, [fyi(x.fyi, n), decide(x.decide, ASK, 20), closed(x.closed, n), mixed(x.mixed, n), explicit(x.explicit, n),
-      ...(n === '1' ? [echo(E.echo, ECHO, `${ECHO.latest}. ${ECHO.rest}`, n), echo(E.only, ONLY, `${ONLY.latest}.`, n)] : [])])
+      ...(n === '1' ? [echo(E.echo, ECHO, `${ECHO.latest} ${ECHO.rest}`, n), echo(E.only, ONLY, ONLY.latest, n)] : [])])
     writeLeadThreads(walnutHome, below, [decide(x.below, `Net the blueberries before the thrushes come ${STAMP}?`, 15)])
   }
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.task })
@@ -273,6 +273,8 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   // His press: the earlier ones above, the open ones where they were on screen, the same control turned, his focus on it.
   const hiddenCount = (await load.getByTestId('org-thread-count').innerText()).trim()
   const before = (await open.count()) ? (await open.first().boundingBox())!.y : null
+  // The first one open now, found again by its id: with the earlier ones loaded a card may draw them all as one list.
+  const firstOpen = before === null ? null : await open.first().getAttribute('data-entry')
   await load.click()
   const earlier = card.getByTestId('org-thread-earlier-boxes')
   await expect(earlier).toBeVisible()
@@ -300,7 +302,7 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   // view) the control he pressed (thread-card-boxes.tsx foldEarlier); one of the two never moves.
   // Well inside the view, clear of the list's bar: from under it the press itself scrolls the list first, and that is no move of the page.
   await load.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  const first = (await open.count()) ? open.first() : null
+  const first = firstOpen === null ? null : card.locator(`[data-testid="org-thread-entry"][data-entry="${firstOpen}"]`)
   const y = async (l: Locator | null) => (l ? (await l.boundingBox())!.y : 0)
   // Measured, not guessed: the button's scroller, and every scroll the page itself writes to it during the
   // fold (a keeper's or the card's own): with none, a change of its scrollTop is the browser's alone.
@@ -325,8 +327,6 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
     }
   })
   const boxBefore = await y(first)
-  const cardEnd = () => card.evaluate((el) => el.getBoundingClientRect().bottom)
-  const endBefore = await cardEnd()
   const loadBefore = await y(load)
   const sBefore = await scrollOf()
   await load.click()
@@ -337,7 +337,6 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
   await card.page().evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   const boxMoved = (await y(first)) - boxBefore
   const loadMoved = (await y(load)) - loadBefore
-  const endMoved = (await cardEnd()) - endBefore
   const sAfter = await scrollOf()
   const writes = await load.evaluate((el) => {
     let n = el.parentElement
@@ -349,24 +348,19 @@ async function formalOf(card: Locator, title: string, opts: { description?: stri
     delete (box as unknown as Record<string, unknown>).scrollBy
     return w
   })
-  const measured = `before ${JSON.stringify(sBefore)}, after ${JSON.stringify(sAfter)}, page writes ${JSON.stringify(writes)}; the open conversations ${boxMoved} px, the control ${loadMoved} px, the card's end ${endMoved} px`
+  const measured = `before ${JSON.stringify(sBefore)}, after ${JSON.stringify(sAfter)}, page writes ${JSON.stringify(writes)}; the open conversations ${boxMoved} px, the control ${loadMoved} px`
   console.log(`[loadfold] ${measured}`)
   if (Math.min(first ? Math.abs(boxMoved) : Infinity, Math.abs(loadMoved)) > 1) {
     // The one move allowed: the browser's clamp (measured 2026-12-21: 2408 to 2173, the new end, the button
     // down 235 px). The list got shorter than its scrollTop plus its height allows, so the scroller's top
     // came down to its new end and the button moved down by exactly that; no code can hold a place past
     // the list's end. A write of the page's then may only name that end (the card's own hold, its half a
-    // pixel of drift: measured scrollTop=2173.5), never move it elsewhere. The button stays in view.
+    // pixel of drift: measured scrollTop=2173.5) or where it stood, past that end, which the browser holds to it; never move it elsewhere.
+    // The button stays in view.
     const end = Math.max(0, sAfter.scrollHeight - sAfter.clientHeight)
-    // Where the control cannot be held (the list's new end is over its scrollTop), the page may keep all under the folded ones still instead:
-    // the card's end and the cards below it, to the pixel (2026-12-31: 276 px folded, the list up by 276, its end 24 px off).
-    if (sBefore.scrollTop > end + 1 && Math.abs(endMoved) <= 1) {
-      expect(sAfter.inView, `the button left the view: ${measured}`).toBe(true)
-      return
-    }
     for (const w of writes) {
       const m = /^scrollTop=(-?[\d.]+)$/.exec(w)
-      expect(m && Math.abs(Number(m[1]) - end) <= 1, `the page wrote a scroll other than to the list's end (${w}): ${measured}`).toBe(true)
+      expect(m && Number(m[1]) >= end - 1 && Number(m[1]) <= sBefore.scrollTop + 1, `the page wrote a scroll other than to the list's end (${w}): ${measured}`).toBe(true)
     }
     expect(Math.abs(sAfter.scrollTop - Math.min(sBefore.scrollTop, end)), `not the clamp: ${measured}`).toBeLessThanOrEqual(1)
     expect(Math.abs(loadMoved - (sBefore.scrollTop - sAfter.scrollTop)), `the button moved by more than the clamp: ${measured}`).toBeLessThanOrEqual(1)
@@ -427,7 +421,7 @@ test('the Threads page: every card a formal thread, title, TLDR, Description fol
   await expect(box(onlyCard, E.only)).toContainText(ONLY.latest)
   const onlyTldr = onlyCard.getByTestId('org-thread-tldr')
   const head = (await onlyTldr.count()) ? flat(await onlyTldr.innerText()) : ''
-  expect(head.replace(/\.$/, ''), 'the head reads the box\'s only words again').not.toBe(ONLY.latest)
+  expect(head.replace(/\.$/, ''), 'the head reads the box\'s only words again').not.toBe(ONLY.latest.replace(/\.$/, ''))
   await folded(onlyCard)
   await expect(onlyCard.getByTestId('org-thread-latest')).toHaveText(ONLY.latest)
   expect(errors).toEqual([])

@@ -497,8 +497,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const foldEarlier = (e: MouseEvent<HTMLButtonElement>) => {
     const open = groundRef.current?.querySelector<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier)') ?? null;
     // By status the open boxes and the earlier ones are one list (below): what is held is the first one that shows either way.
-    const first = whole ? (open?.children[earlierOpen ? runsIn(whole.all).findIndex((run) => run.some((x) => x.b === shown[0]?.b)) : 0] as HTMLElement | undefined) ?? null : open;
-    // No open box at all (every one behind it), or folding with them out of view: the control is held.
+    const first = whole ? (open?.children[earlierOpen ? runsIn(whole.all).findIndex((run) => run.some((x) => x.b === shown[0]?.b)) : 0] as HTMLElement | undefined) ?? null : open?.childElementCount ? open : null;
+    // No open box at all (every one behind it, their list drawn empty), or folding with them out of view: the control is held.
     const el = first && (!earlierOpen || inView(first)) ? first : e.currentTarget;
     keep.current = { el, at: placeInList(el) };
     setEarlierOpen(!earlierOpen);

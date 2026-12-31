@@ -292,6 +292,8 @@ describe('every surface draws the formal thread', () => {
     // Its press either way holds the open boxes where they were.
     expect(boxes).toContain('keep.current = { el, at: placeInList(el) };')
     expect(boxes).toMatch(/if \(k\?\.el\.isConnected\) keepAt\(k\.el, k\.at\);\n\s*\}, \[earlierOpen\]\);/)
+    // With every one of them behind Load earlier their list is drawn empty: the control he pressed is held, not that list.
+    expect(boxes).toContain(': open?.childElementCount ? open : null;')
     // keepAt scrolls the list by the drift, the keepers told first and the write marked.
     expect(read('web/src/hooks/scroll-jump.ts')).toMatch(/export function keepAt\([^\n]*\n[^}]*if \(!box \|\| Math\.abs\(drift\) < 0\.5\) return;\s*tellKeepers\(box\);\s*markProgrammaticScroll\(box\);\s*box\.scrollTop \+= drift;\s*\}/)
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
