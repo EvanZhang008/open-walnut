@@ -38,7 +38,7 @@ export interface ClosedUnread {
 }
 /** What the count looked at, step by step, so that a 0 shows where the cards went. Cards of tasks kept local are in none of it. */
 export interface CardsRead {
-  tasks: number; cards: number; closed: number;
+  nodes: number; cards: number; closed: number;
   /** Opened by Walnut for a question. */
   for_a_question: number;
   /** Of those, the closed ones by who closed them: `its_question` is the close this count is about. */
@@ -62,7 +62,7 @@ export interface ClosedUnreadCount {
   kept_local: { cards: number };
 }
 
-const nothingRead = (): CardsRead => ({ tasks: 0, cards: 0, closed: 0, for_a_question: 0, for_a_question_closed: { its_question: 0, user: 0, session: 0, rule: 0, moved_or_merged: 0 }, answered_after_the_user: 0, acts: {} });
+const nothingRead = (): CardsRead => ({ nodes: 0, cards: 0, closed: 0, for_a_question: 0, for_a_question_closed: { its_question: 0, user: 0, session: 0, rule: 0, moved_or_merged: 0 }, answered_after_the_user: 0, acts: {} });
 const none = (): ClosedUnread => ({ cards: 0, replies: 0, replies_with_later_word: 0, replies_without: 0, cards_whose_task_went_on: 0 });
 const DAY = 86_400_000;
 const OLDER_HOLDS = 'only the cards still kept: one closed as answered by the user, or written on by the user after the answer, is deleted after seven days';
@@ -91,7 +91,7 @@ export function closedUnreadOf(t: OrgThread, others: readonly OrgThread[], now: 
 }
 
 /** `t` counted into what was read. */
-function noteRead(to: CardsRead, t: OrgThread): void {
+function countedIn(to: CardsRead, t: OrgThread): void {
   to.cards += 1;
   const by = closedBy(t);
   if (by) to.closed += 1;
@@ -124,7 +124,7 @@ export async function countClosedUnread(now = Date.now()): Promise<ClosedUnreadC
     const { threads } = await readThreads(node);
     // A node whose task is gone says nothing of who may know of it.
     const kept = !byId.has(node) || keptWith(node, byId);
-    if (!kept) { out.read.tasks += 1; for (const t of threads) noteRead(out.read, t); }
+    if (!kept) { out.read.nodes += 1; for (const t of threads) countedIn(out.read, t); }
     for (const t of threads) {
       const one = closedUnreadOf(t, threads, now);
       if (!one) continue;
