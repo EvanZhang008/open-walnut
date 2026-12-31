@@ -11,6 +11,8 @@ const MIN = 60_000
 /** A Substrate that keeps actors in memory and records what it was asked. */
 function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; scaling?: boolean; paused?: (t: number) => void } = {}) {
   const actors = new Map<string, { state: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean }>()
+  /** What a resume says of a snapshot it cannot read, as often as `left`. */
+  let unread: { why: string; left: number } | undefined
   const workers = new Map<string, string>([['w1', 'WORKER_STATE_ACTIVE']])
   const calls: string[] = []
   const invites: string[] = []
@@ -22,7 +24,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
   const ate = async (args: string[], input?: string): Promise<string> => {
     const [verb, kind, name] = args as [string, string, string]
-    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker }, workerPod: `pod-of-${a.worker}` } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
+    if (kind === 'actors') return JSON.stringify({ actors: [...actors].map(([n, a]) => ({ metadata: { name: n, createTime: '2030-01-01T00:00:00Z' }, status: { state: a.state, snapshots: [{ uuid: a.stored ? OWN : 'template-1', generation: a.stored ? 2 : 1, owner: a.stored ? 'SNAPSHOT_OWNER_ACTOR' : 'SNAPSHOT_OWNER_TAG', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }, ...(a.uploading ? [{ owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] : [])], ...(a.worker ? { workerAssignment: { worker: { name: a.worker }, workerPod: `pod-of-${a.worker}` } } : {}), ...(a.crash ? { crash: { message: a.crash, crashTime: '2030-01-01T00:00:00Z' } } : {}) } })) })
     if (kind === 'workers') return JSON.stringify({ workers: [...workers].map(([n, state]) => ({ metadata: { name: n }, nodeName: n.replace('w', 'node-'), status: { state } })) })
     calls.push(`${verb} ${kind} ${name}${args.includes('--mode=sync') ? ' sync' : ''}`)
     if (hold) await new Promise<void>((r) => held.push(r))
@@ -33,6 +35,10 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     if (verb === 'delete') actors.delete(name)
     if (verb === 'resume') {
       if (a?.state === 'ACTOR_STATE_CRASHED') throw new Error('crashed: revert it first')
+      if (unread && unread.left-- > 0) {
+        actors.set(name, { state: 'ACTOR_STATE_CRASHED', stored: a?.stored, uploading: a?.uploading, crash: `resume failed: atelet Restore: ${unread.why}` })
+        throw new Error(`actor tasks/${name} crashed`)
+      }
       // With scaling each worker holds one, as the real ones do.
       const free = [...workers].find(([w, s]) => s === 'WORKER_STATE_ACTIVE' && !(opts.scaling && [...actors.values()].some((x) => x.worker === w)))?.[0]
       if (opts.scaling && !free) throw new Error('no worker has room for the actor')
@@ -58,9 +64,10 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const driver = start()
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
-  return { driver, start, pool, watchPause: (f: () => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v } }
+  return { driver, start, pool, watchPause: (f: () => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
 }
 const NAME = 'pod-abc-123'
+const OWN = '0a1b2c3d'
 const REQ = { taskId: 'abc-123', invite: 'invite-1' }
 
 describe('the Substrate backend', () => {
@@ -195,6 +202,80 @@ describe('the Substrate backend', () => {
     expect(await f.one()).toMatchObject({ state: 'failed', lost: true, message: expect.stringContaining('before its first save') })
     await expect(f.driver.recover(NAME)).rejects.toThrow('before its first save')
     expect(f.calls).toEqual([])
+  })
+
+  // The words of Substrate v1.1.0 (cmd/atelet: main.go, snapshot_transfer.go).
+  it.each([
+    ['all of it', `snapshot "${OWN}" has no usable local copy and no uploaded copy: open /x: no such file or directory`],
+    ['a file of it', `while downloading snapshot files: object-store plugin fetch of s3://b/snapshots/atespaces/tasks/actors/u/snapshots/${OWN} failed (NotFound)`],
+  ])('calls a pod lost when %s is gone from object storage, though Substrate wrote it down as stored', async (_what, why) => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    f.unreadable(why)
+    await f.driver.wake(NAME); await f.settle()
+    expect(await f.one()).toMatchObject({ state: 'failed', lost: true, message: expect.stringContaining('no longer in object storage') })
+    await expect(f.driver.recover(NAME)).rejects.toThrow('no longer in object storage')
+    expect(f.calls).toEqual([`resume actor ${NAME}`])
+    // A controller that starts later reads the same.
+    expect((await f.start().list())[0]).toMatchObject({ lost: true })
+    await f.driver.close(NAME)
+    expect(await f.driver.list()).toEqual([])
+  })
+
+  it.each(['PermissionDenied', 'Internal'])('never calls a pod lost when object storage only did not answer (%s)', async (code) => {
+    const why = `while fetching snapshot manifest: object-store plugin fetch of s3://b/snapshots/${OWN} failed (${code})`
+    const once = fake()
+    once.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true }); once.unreadable(why, 1)
+    await once.driver.wake(NAME); await once.settle()
+    expect(once.calls).toEqual([`resume actor ${NAME}`, `revert actor ${NAME}`, `resume actor ${NAME}`])
+    expect((await once.one())?.state).toBe('awake')
+    // For longer: failed with its reason, so the leader asks again at its next pass, and that wake starts from the snapshot.
+    const long = fake()
+    long.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true }); long.unreadable(why, 2)
+    await long.driver.wake(NAME); await long.settle()
+    const pod = await long.one()
+    expect(pod?.state).toBe('failed'); expect(pod?.lost).toBeUndefined()
+    await long.driver.wake(NAME); await long.settle()
+    expect((await long.one())?.state).toBe('awake')
+  })
+
+  it.each(['wake', 'recover'] as const)('never brings back an empty pod when the first snapshot of its own was never stored (%s)', async (how) => {
+    const f = fake()
+    f.actors.set(NAME, { state: how === 'wake' ? 'ACTOR_STATE_SUSPENDED' : 'ACTOR_STATE_CRASHED', uploading: true, crash: 'machine gone' })
+    f.unreadable('node holding the actor\'s latest snapshot no longer exists')
+    await f.driver[how](NAME)
+    for (let i = 0; i < 10; i++) await f.settle()
+    expect(f.calls.filter((c) => !c.startsWith('resume'))).toEqual([])
+    expect(await f.one()).toMatchObject({ state: 'failed', lost: true, message: expect.stringContaining('before its first save') })
+  })
+
+  it('leaves a wake nobody asked for as crashed when it fails, which the leader brings back by itself', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_RESUMING', stored: true })
+    f.unreadable('assigned worker is draining', 1)
+    await f.driver.tick(); await f.settle()
+    expect(await f.one()).toMatchObject({ state: 'crashed' })
+    await f.driver.recover(NAME); await f.settle()
+    expect((await f.one())?.state).toBe('awake')
+  })
+
+  it('forgets a wake that failed once the pod runs all the same, so a crash after it reads as one', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    f.failOn('resume')
+    await f.driver.wake(NAME); await f.settle()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1', stored: true })
+    expect((await f.one())?.state).toBe('awake')
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', crash: 'worker pod went away', stored: true })
+    expect(await f.one()).toMatchObject({ state: 'crashed', message: 'worker pod went away' })
+  })
+
+  it('does not call a pod lost for an older snapshot it can still go back to', async () => {
+    const f = fake()
+    f.actors.set(NAME, { state: 'ACTOR_STATE_CRASHED', stored: true, crash: 'resume failed: atelet Restore: snapshot "ffff" has no usable local copy and no uploaded copy: open /x: no such file or directory' })
+    expect(await f.one()).toMatchObject({ state: 'crashed' })
+    await f.driver.recover(NAME); await f.settle()
+    expect((await f.one())?.state).toBe('awake')
   })
 
   it('reports an open whose invite was not taken as failed, though the actor runs', async () => {

@@ -278,7 +278,10 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
 - a pod on a worker that is shutting down is moved to another before that worker ends;
 - `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself),
   after up to 5 minutes for one still uploading.
-  One lost before its first save is `failed`: its template's snapshot would bring back an empty pod;
+  One lost before its first save is `lost`: its template's snapshot would bring back an empty pod. So is
+  one whose snapshot is no longer in object storage, which Substrate finds out only when it reads it for a
+  wake; the leader then clears it away and makes the pod again from the copy outside the cluster. A
+  snapshot that only could not be read is tried again;
 - the number of workers follows the awake pods (`workers` in `config.json`): one each and `spare` more,
   none when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
   back (`nodes.yaml`). A pod that needs a machine first says so and waits up to 8 minutes for it.

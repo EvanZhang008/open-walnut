@@ -42,10 +42,11 @@ export type NoteKey = 'note' | 'saving'
 
 interface AteActor {
   metadata?: { name?: string; createTime?: string }
-  status?: { state?: string; snapshots?: Array<{ owner?: string; locality?: string; durableSnapshot?: { state?: string } }>; workerAssignment?: { worker?: { name?: string }; workerPod?: string }; crash?: { message?: string; crashTime?: string } }
+  status?: { state?: string; snapshots?: Array<{ uuid?: string; generation?: number; owner?: string; locality?: string; durableSnapshot?: { state?: string } }>; workerAssignment?: { worker?: { name?: string }; workerPod?: string }; crash?: { message?: string; crashTime?: string } }
 }
 interface AteWorker { metadata?: { name?: string }; nodeName?: string; status?: { state?: string } }
-interface Job { state: PodState; since: number; run: Promise<void>; message?: string }
+/** `asked`: someone waits for this wake, and hears when it fails. */
+interface Job { state: PodState; since: number; run: Promise<void>; message?: string; asked?: boolean }
 
 const STATES: Record<string, PodState> = {
   ACTOR_STATE_SUSPENDED: 'asleep',
@@ -68,12 +69,15 @@ const ROOM_WAIT_MS = 8 * 60_000
 /** What Substrate says when no worker can take the actor now: they are full, or a bigger one is on its way. */
 const NO_ROOM_RE = /no worker has room|larger than every eligible worker|no longer has room/
 const NEVER_SAVED = 'It was lost before its first save, so nothing of it was kept.'
+const SNAPSHOT_GONE = 'Its snapshot is no longer in object storage, so its cluster cannot bring it back.'
+/** What an actor's crash says when object storage has not got its snapshot, or a file of it. No other failed read says so. */
+const NOT_STORED_RE = /no usable local copy and no uploaded copy|object-store plugin fetch of \S+ failed \(NotFound\)/
 
 export class SubstrateDriver implements PodDriver {
   readonly backend = 'substrate'
   readonly capabilities: PodDriver['capabilities'] = ['recover', 'live-sleep']
   private readonly jobs = new Map<string, Job>()
-  private readonly failures = new Map<string, { message: string; opening: boolean }>()
+  private readonly failures = new Map<string, { message: string; opening: boolean; asked?: boolean }>()
   /** How many changes each actor had: a list read across one is an old one. */
   private readonly changes = new Map<string, number>()
   private readonly saveDue = new Map<string, number>()
@@ -93,15 +97,17 @@ export class SubstrateDriver implements PodDriver {
     for (const actor of await this.actors()) {
       const name = actor.metadata?.name ?? ''
       const job = this.jobs.get(name)
+      // A wake that failed only in its answer: what happens to the pod later is no part of it.
+      if (!job && actor.status?.state === 'ACTOR_STATE_RUNNING' && !this.failures.get(name)?.opening) this.failures.delete(name)
       const failure = this.failures.get(name)
       const crash = actor.status?.crash
       let state = job?.state ?? STATES[actor.status?.state ?? ''] ?? 'failed'
       let said = failure?.message ?? crash?.message
-      const lost = state === 'crashed' && !savedOnce(actor) && !this.uploading(actor)
+      const lost = state === 'crashed' ? this.nothingKept(actor) : undefined
       if (lost) {
         state = 'failed'
-        said = NEVER_SAVED
-      } else if (!job && failure && (failure.opening || (state !== 'awake' && state !== 'crashed'))) state = 'failed'
+        said = lost
+      } else if (!job && failure && (failure.opening || (state !== 'awake' && (state !== 'crashed' || failure.asked)))) state = 'failed'
       pods.push({
         name,
         taskId: name.slice('pod-'.length),
@@ -109,7 +115,7 @@ export class SubstrateDriver implements PodDriver {
         ...(job ? { since: new Date(job.since).toISOString() } : crash?.crashTime ? { since: crash.crashTime } : {}),
         ...(actor.metadata?.createTime ? { createdAt: actor.metadata.createTime } : {}),
         ...(job?.message ? { message: job.message } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {}),
-        ...(lost ? { lost } : { keptGb: this.o.snapshotGb }),
+        ...(lost ? { lost: true } : { keptGb: this.o.snapshotGb }),
       })
     }
     return pods
@@ -136,17 +142,32 @@ export class SubstrateDriver implements PodDriver {
   }
 
   async wake(name: string): Promise<void> {
-    this.start(name, 'waking', () => this.resume(name))
+    this.start(name, 'waking', async () => {
+      try { await this.resume(name) } catch (err) {
+        // One failed read of its snapshot crashes an actor, and a crashed one takes no resume.
+        const actor = (await this.actors()).find((a) => a.metadata?.name === name)
+        if (actor?.status?.state !== 'ACTOR_STATE_CRASHED' || this.nothingKept(actor)) throw err
+        this.o.log(`${name}: ${message(err)}; once more from its last snapshot`)
+        await this.bringBack(name)
+      }
+    }, true)
   }
 
   async recover(name: string): Promise<void> {
     const actor = (await this.actors()).find((a) => a.metadata?.name === name)
-    if (actor?.status?.state === 'ACTOR_STATE_CRASHED' && !savedOnce(actor) && !this.uploading(actor)) throw new Error(NEVER_SAVED)
-    this.start(name, 'waking', async () => {
-      const state = await this.uploaded(name)
-      if (state === 'ACTOR_STATE_CRASHED' || state === 'ACTOR_STATE_REVERTING') await this.revert(name)
-      else await this.resume(name)
-    })
+    const lost = actor?.status?.state === 'ACTOR_STATE_CRASHED' && this.nothingKept(actor)
+    if (lost) throw new Error(lost)
+    this.start(name, 'waking', () => this.bringBack(name), true)
+  }
+
+  private async bringBack(name: string): Promise<void> {
+    const actor = await this.uploaded(name)
+    const state = actor?.status?.state
+    // An upload that never ended may leave only the template's snapshot: a revert to that is an empty pod.
+    const lost = state === 'ACTOR_STATE_CRASHED' && this.nothingKept(actor!)
+    if (lost) throw new Error(lost)
+    if (state === 'ACTOR_STATE_CRASHED' || state === 'ACTOR_STATE_REVERTING') await this.revert(name)
+    else await this.resume(name)
   }
 
   async close(name: string): Promise<void> {
@@ -290,17 +311,17 @@ export class SubstrateDriver implements PodDriver {
     return this.loading
   }
 
-  private start(name: string, state: PodState, work: () => Promise<void>): void {
+  private start(name: string, state: PodState, work: () => Promise<void>, asked = false): void {
     const before = this.jobs.get(name)
     // The same action asked for twice is one action.
-    if (before && before.state === state && state !== 'awake') return
+    if (before && before.state === state && state !== 'awake') { before.asked ||= asked; return }
     this.changes.set(name, (this.changes.get(name) ?? 0) + 1)
-    const job: Job = { state, since: this.now(), run: Promise.resolve() }
+    const job: Job = { state, since: this.now(), run: Promise.resolve(), asked }
     job.run = (before?.run ?? Promise.resolve())
       .then(() => { this.failures.delete(name) })
       .then(work)
       .catch((err) => {
-        this.failures.set(name, { message: message(err), opening: state === 'opening' })
+        this.failures.set(name, { message: message(err), opening: state === 'opening', asked: job.asked })
         this.o.log(`${name}: ${state} failed: ${message(err)}`)
       })
       .finally(() => { if (this.jobs.get(name) === job) this.jobs.delete(name) })
@@ -329,11 +350,20 @@ export class SubstrateDriver implements PodDriver {
       && !(this.now() - crashed >= UPLOAD_WAIT_MS)
   }
 
-  /** The actor's state once no upload is under way: a revert would delete that snapshot, the newest there is. */
-  private async uploaded(name: string): Promise<string | undefined> {
+  /** Why a crashed actor has nothing to go back to; undefined: it has. */
+  private nothingKept(a: AteActor): string | undefined {
+    if (this.uploading(a)) return undefined
+    const stored = lastStored(a)
+    if (stored?.owner !== 'SNAPSHOT_OWNER_ACTOR') return NEVER_SAVED
+    const said = a.status?.crash?.message ?? ''
+    return stored.uuid && said.includes(stored.uuid) && NOT_STORED_RE.test(said) ? SNAPSHOT_GONE : undefined
+  }
+
+  /** The actor once no upload is under way: a revert would delete that snapshot, the newest there is. */
+  private async uploaded(name: string): Promise<AteActor | undefined> {
     for (;;) {
       const actor = (await this.actors()).find((a) => a.metadata?.name === name)
-      if (actor?.status?.state !== 'ACTOR_STATE_CRASHED' || !this.uploading(actor)) return actor?.status?.state
+      if (actor?.status?.state !== 'ACTOR_STATE_CRASHED' || !this.uploading(actor)) return actor
       await this.pause(5_000)
     }
   }
@@ -383,9 +413,10 @@ export class SubstrateDriver implements PodDriver {
   }
 }
 
-/** Has it a snapshot of its own in object storage? A new one starts from its template's. */
-function savedOnce(a: AteActor): boolean {
-  return (a.status?.snapshots ?? []).some((s) => s.owner === 'SNAPSHOT_OWNER_ACTOR' && s.durableSnapshot?.state === 'SNAPSHOT_STORAGE_STATE_COMPLETED')
+/** The snapshot a revert goes back to: the newest one Substrate wrote down as stored. A new actor's is its template's, not its own. */
+function lastStored(a: AteActor) {
+  return (a.status?.snapshots ?? []).filter((s) => s.durableSnapshot?.state === 'SNAPSHOT_STORAGE_STATE_COMPLETED')
+    .sort((x, y) => (y.generation ?? 0) - (x.generation ?? 0))[0]
 }
 
 function items<T>(json: string, key: string): T[] {
