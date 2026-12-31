@@ -307,7 +307,7 @@ export function onDeliveryEvent(event: BusEvent): Promise<unknown> | undefined {
       // A turn a person stopped had its messages: only one that failed by itself reads them again.
       const stopped = !!d.interrupted || !!d.compactionStopped || turnCutShort(d);
       const ok = stopped || (!d.isError && !d.processDied);
-      return recordTurnEnd({ at, sessionId: d.sessionId, ok, stopped, ...(d.rowIds ? { rows: d.rowIds } : {}), ...(d.taskId ? { taskId: d.taskId } : {}), ...(ok ? {} : { why: d.result }) });
+      return recordTurnEnd({ at, sessionId: d.sessionId, ok, stopped, ...(d.rowIds ? { rows: d.rowIds } : {}), ...(d.taskId ? { taskId: d.taskId } : {}), ...(ok ? {} : { why: d.isError || !d.processDied ? d.result : 'the process ended before the turn did' }) });
     }
     case EventNames.SESSION_ERROR: {
       const d = eventData<'session:error'>(event);

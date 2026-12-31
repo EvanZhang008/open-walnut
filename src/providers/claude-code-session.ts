@@ -102,6 +102,8 @@ async function readOnSlot(sessionId: string | null, span: number, deadlineAt?: n
   }
   return release
 }
+/** A process found gone this soon after its host was out of contact may have gone with its machine (restart-death.ts). */
+const LOST_HOST_WINDOW_MS = 10 * 60_000
 /** The events of a turn's end: the first reading of that end, never marked late (its hooks run as live). */
 const TURN_END_EVENTS: ReadonlySet<string> = new Set([EventNames.SESSION_RESULT, EventNames.SESSION_TURN_SETTLED, EventNames.SESSION_ERROR])
 /**
@@ -163,7 +165,7 @@ interface CancellationScope {
   confirmedCancelled?: boolean
 }
 import { interruptedByShutdown, isServerStopping } from '../core/server-stopping.js'
-import { offerStartDeath, setUnreadFirstLineProbe, startRecoveryOwns, withdrawStartDeath } from '../core/sessions/start-recovery.js'
+import { offerCutTurn, offerStartDeath, setUnreadFirstLineProbe, startRecoveryOwns, withdrawStartDeath } from '../core/sessions/start-recovery.js'
 import { classifySessionError } from '../core/session-error-kind.js'
 import { lineUuidFor, lineCarriedAs, noteTurnUserUuid, pickBatchUuid, rowsCarriedBy, turnUserUuid } from './batch-uuid.js'
 import {
@@ -2695,8 +2697,14 @@ export class ClaudeCodeSession {
    *  #870: "the hand-off reports the recorded stop reason instead of rewriting it to
    *  end_turn"). Pre-fix this lane hardcoded isError:false, so a turn whose own result
    *  was an error — withheld because a subagent was still live — completed as a SUCCESS:
-   *  the task went NEED_ACTION instead of surfacing the failure. */
-  private _completeTurnOnIdle(): void {
+   *  the task went NEED_ACTION instead of surfacing the failure.
+   *
+   *  `processEnded`: the CLI is gone and said nothing of an end. A withheld result still completes the
+   *  turn with its own outcome; with none the turn was cut, and its SESSION_RESULT says so (processDied).
+   *  2026-12-31: a machine lost mid-turn came back at an earlier snapshot, a message sent on the reconnect
+   *  was refused with exit code 0 (the end of an older turn there), and the half-said reply was taken for
+   *  a clean answer: `turn_ok`, and the task read Needs you. */
+  private _completeTurnOnIdle(processEnded = false): void {
     const sid = this.claudeSessionId
     if (!sid) return
     this._writeAwaitingTurn = null
@@ -2714,6 +2722,12 @@ export class ClaudeCodeSession {
     // re-invoke the CLI, so the session is still on the job.
     const detachedBgActive = this._detachedBgCount() > 0
     const wakeupPending = this._wakeupArmed()
+    // A person's stop, and a process with no turn open (spawned, nothing sent), cut nothing.
+    const cut = processEnded && !outcome && !interrupted && !(this._interruptPromise && this._stopByPerson) && this._processStatus === 'running'
+    if (cut) {
+      this._cutTurn = { gen: this._turnGen, readTo: this._readOffset }
+      this.offerCutTurn()
+    }
     this._activity = detachedBgActive ? 'Background command running'
       : wakeupPending ? 'Waiting for scheduled wakeup' : undefined
     // An automatic turn (a notification, a continuation) that ends with no result of its
@@ -2755,7 +2769,7 @@ export class ClaudeCodeSession {
     const deferredSpeed = this.finalizeTurnSpeed({
       durationMs: outcome?.duration,
       costUsd: deferredCostDelta,
-      interrupted: interrupted || outcome?.interrupted,
+      interrupted: interrupted || outcome?.interrupted || cut,
     })
     bus.emit(EventNames.SESSION_RESULT, {
       sessionId: sid, taskId: this.taskId,
@@ -2773,6 +2787,7 @@ export class ClaudeCodeSession {
       // The words its withheld result already said (announceOwnEnd 'withheld'): heard, not read again.
       ...(!isError && outcome?.saidText !== undefined && outcome.saidText === this.fullText ? { wordsSaid: true as const } : {}),
       isError,
+      ...(cut ? { processDied: true } : {}),
       ...this.safeguardStopFields(isError),
       ...((interrupted || outcome?.interrupted) && !isError ? { interrupted: true } : {}),
       ...(outcome?.totalCost !== undefined ? {
@@ -8331,6 +8346,7 @@ export class ClaudeCodeSession {
               log.session.warn('persistSessionRecord failed (PID died, no result)', { sessionId: this.claudeSessionId, error: err instanceof Error ? err.message : String(err) })
             })
           }
+          this.offerCutTurn()
           log.session.warn('session PID died but no result event', {
             taskId: this.taskId,
             host: this._host,
@@ -8374,6 +8390,22 @@ export class ClaudeCodeSession {
     }
   }
 
+  /** The last turn said to be cut (processDied), and how far its stream was read then. */
+  private _cutTurn: { gen: number; readTo: number } | undefined
+
+  /**
+   * The process ended in the middle of a turn. When its host was out of contact lately, the machine may have
+   * gone with it: restart recovery takes the turn on before its end is said (it asks the host what the
+   * stream holds, resumes a cut turn, hands back a finished one). A CLI that ends by itself on a host that
+   * was there all along is handed back as before.
+   */
+  private offerCutTurn(): void {
+    const sid = this.claudeSessionId
+    const now = Date.now()
+    if (!sid || this._expectedTeardown || linkDownIntervals(this._host ?? '__local__', now - LOST_HOST_WINDOW_MS, now, now).length === 0) return
+    offerCutTurn(sid, this._readOffset)
+  }
+
   private handleQuietProcessExit(): void {
     this.reclaimUntakenLines('exit', true)
     this._bgTasks.clear()
@@ -8383,7 +8415,7 @@ export class ClaudeCodeSession {
       this._failedLocalCommandThisTurn = false
       this._deferredOutcome = undefined
       this._processStatus = this.statusAfterProcessEnd(false)
-    } else if (!this.resultEmitted && !this._turnResultEmitted) this._completeTurnOnIdle()
+    } else if (!this.resultEmitted && !this._turnResultEmitted) this._completeTurnOnIdle(true)
     this.resultEmitted = true
     this.pid = null
     this._active = false
@@ -10757,6 +10789,15 @@ export class ClaudeCodeSession {
             }
           }
           break
+        }
+
+        // The end of a turn its process seemed to leave unfinished, read after the process was found gone
+        // (a refused write can overtake the stream): past what was read then, so it did finish.
+        if (this._turnResultEmitted && this._cutTurn?.gen === this._turnGen && (this._currentEventV ?? -1) > this._cutTurn.readTo) {
+          log.session.info('the end of a turn whose process was found gone came after all', { sessionId: this.claudeSessionId, taskId: this.taskId, v: this._currentEventV })
+          this._cutTurn = undefined
+          this._turnResultEmitted = false
+          this.resultEmitted = false
         }
 
         // Guard against duplicate/replayed result events (daemon resume can replay

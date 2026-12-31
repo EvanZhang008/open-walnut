@@ -234,6 +234,40 @@ function make(w: World, cfg: Partial<AutoRecoverConfig> = {}): SessionAutoRecove
   return sar
 }
 
+// ── A turn cut on a host that was out of contact (the runner's entry) ──
+
+describe('a turn its process left unfinished on a host that was out of contact', () => {
+  /** The row as the runner finds it at the exit: nothing of the death is written yet. */
+  const cut = (w: World, sid: string, over: Partial<SessionRecord>, snapshot: SessionSnapshot | null): void => {
+    const { before } = dead(w, sid, 'IN_PROGRESS', { snapshot, host: 'larch' })
+    w.records.set(sid, { ...before, status_reason: undefined, lastActiveAt: new Date(w.t - 60_000).toISOString(), ...over } as SessionRecord)
+  }
+
+  it('is resumed when the host is back at an earlier state, whose own last turn had finished', async () => {
+    const w = new World()
+    const sar = make(w)
+    cut(w, 'earlier', {}, snap({ v: 80, lastResult: { isError: false, endOffset: 70 } }))
+    cut(w, 'whole', {}, snap({ v: 120, turnActive: true, lastResult: null }))
+    cut(w, 'finished', {}, snap({ v: 120, lastResult: { isError: false, endOffset: 115 } }))
+    // Rewritten shorter by Walnut: the same turns, so its fold is this turn's.
+    cut(w, 'rewritten', {}, snap({ v: 80, lastResult: { isError: false, endOffset: 70 }, rewrittenFrom: 'epoch-before' }))
+    for (const sid of ['earlier', 'whole', 'finished', 'rewritten']) expect(sar.takeCutTurn(sid, 100), sid).toBe(true)
+    expect(sar.recovering('earlier')).toBe(true)
+    await w.advance(1000)
+    expect(Object.fromEntries(['earlier', 'whole', 'finished', 'rewritten'].map((s) => [s, w.loss(s)?.verdict])))
+      .toEqual({ earlier: 'resume', whole: 'resume', finished: 'settled', rewritten: 'settled' })
+    expect([...w.handBacks].sort()).toEqual(['task-finished', 'task-rewritten'])
+  })
+
+  it('is not taken on when a person stopped it, or its stop is on its way', () => {
+    const w = new World()
+    const sar = make(w)
+    cut(w, 'person', { personStop: { id: 'ps-1', at: new Date(w.t).toISOString(), by: 'person', how: 'turn' } } as Partial<SessionRecord>, snap())
+    cut(w, 'stopping', { stopRequest: { id: 'r1', requestedAt: 'x', state: 'pending' } } as Partial<SessionRecord>, snap())
+    expect([sar.takeCutTurn('person', 100), sar.takeCutTurn('stopping', 100), sar.takeCutTurn('unknown', 100)]).toEqual([false, false, false])
+  })
+})
+
 // ── Classification at boot ──
 
 describe('boot: only work that was in flight is resumed', () => {

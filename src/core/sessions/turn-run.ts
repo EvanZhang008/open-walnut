@@ -110,6 +110,8 @@ export interface TurnEndFacts {
   usageLimit?: import('./usage-limit-model.js').UsageLimitFacts | null
   /** A session:error of a process that ended before it read its first line (sessions/start-recovery.ts). */
   startRecovery?: boolean
+  /** A session:result that is no result: its process ended in the middle of the turn. */
+  processDied?: boolean
   /** The session's record, when the reader has it. */
   record?: SessionRecord | null
   /** A host-judged session's turn end: its host's own answer, stamped on the fact (turn-run-host.ts). */

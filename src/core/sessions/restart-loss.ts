@@ -63,6 +63,14 @@ export function factsFromSnapshot(snap: SessionSnapshot, lastActiveMs: number): 
 }
 
 /**
+ * The host's stream ends before what was already read of it: the machine is back at an earlier state (a
+ * snapshot, a copy), and the last turn it folds is an older one. A stream Walnut rewrote shorter is not that.
+ */
+export function foldsEarlierState(snap: Pick<SessionSnapshot, 'v' | 'rewrittenFrom'>, readTo: number | undefined): boolean {
+  return readTo !== undefined && !snap.rewrittenFrom && snap.v < readTo
+}
+
+/**
  * Facts from the record as it stood before the loss. The projection maps a
  * running turn, a live background command and an armed wakeup all to
  * 'running', so 'running' is "work in flight" without saying which. An 'error'

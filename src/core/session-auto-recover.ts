@@ -55,6 +55,7 @@ import { hostRecoveryOf, recoveryJudgedElsewhere, whenHostRecoveryKnown } from '
 import { judgedByHost, thisHostKey } from './sessions/session-row-owner.js'
 import type { SessionSnapshot } from '../providers/daemon-fold.js'
 import { isInfraSessionError } from './session-error-kind.js'
+import { restartWitness } from './sessions/restart-death.js'
 import { shutdownCheckMs, shutdownWitness } from './sessions/shutdown-death.js'
 import {
   AUTO_RECOVER_SOURCE,
@@ -70,6 +71,7 @@ import {
   classifyRestartLoss,
   factsFromRecord,
   factsFromSnapshot,
+  foldsEarlierState,
   lostWork,
   resumePriority,
 } from './sessions/restart-loss.js'
@@ -177,6 +179,9 @@ export class SessionAutoRecover {
     return false
   }
 
+  /** This session's death is being judged, or its resume is on its way. */
+  recovering(sid: string): boolean { return this.enabled && this.tracked(sid) }
+
   private attemptsSpent(record: Pick<SessionRecord, 'autoRecover'>): number {
     const st = record.autoRecover
     if (!st) return 0
@@ -256,7 +261,7 @@ export class SessionAutoRecover {
    * the caller then leaves the task's phase alone, and this module hands it
    * back itself if the verdict is not to resume.
    */
-  noteLoss(record: SessionRecord, cause: RestartLossCause, before?: SessionRecord, opts: { requireInfra?: boolean; fallbackInFlight?: boolean } = {}): boolean {
+  noteLoss(record: SessionRecord, cause: RestartLossCause, before?: SessionRecord, opts: { requireInfra?: boolean; fallbackInFlight?: boolean; readTo?: number } = {}): boolean {
     const verdict = this.wouldAttempt(record, opts)
     if (!verdict.ok) {
       if (verdict.reason === 'judged-elsewhere' && this.awaitHostVerdict(record, () => this.noteLoss(record, cause, before, opts))) return true
@@ -266,6 +271,7 @@ export class SessionAutoRecover {
     const b = before ?? record
     this.startClassify(record, cause, {
       status: b.process_status, lastActiveAt: b.lastActiveAt, permission: !!b.pendingPermission,
+      ...(opts.readTo !== undefined && opts.readTo > 0 ? { readTo: opts.readTo } : {}),
     }, !!opts.fallbackInFlight)
     return true
   }
@@ -340,6 +346,25 @@ export class SessionAutoRecover {
   takeStartDeath(sid: string): boolean {
     const rec = this.deps.getSessionSync(sid)
     return !!rec && this.noteStartDied(rec)
+  }
+
+  /**
+   * The runner's entry for a turn its process left unfinished on a host that was just out of contact
+   * (sessions/start-recovery.ts offerCutTurn): the reconnect is the witness (restart-death.ts). The runner
+   * may learn of the death from a refused write, before the reconnect pull reads the host, and the end it
+   * then writes leaves that pull nothing to take on.
+   */
+  takeCutTurn(sid: string, readTo: number): boolean {
+    if (this.tracked(sid)) return true
+    const rec = this.deps.getSessionSync(sid)
+    if (!rec || !restartWitness(rec, 'reconnect', null, this.deps.now())) return false
+    const taken = this.noteLoss(rec, onThisMachine(rec) ? 'server_restart' : 'host_restart', { ...rec, process_status: 'running' }, {
+      requireInfra: false, fallbackInFlight: true, readTo,
+    })
+    if (taken) log.session.info('restart recovery: took on a turn its process left unfinished on a host that was out of contact', {
+      sessionId: sid, taskId: rec.taskId ?? null, host: rec.host ?? null, readTo,
+    })
+    return taken
   }
 
   /**
@@ -614,13 +639,15 @@ export class SessionAutoRecover {
       log.session.info('restart recovery: process is alive, nothing to recover', { sessionId: sid, cliState: snap.cliState })
       return
     }
-    const facts = snap
+    // A machine back at an earlier state folds an earlier turn: that one's end says nothing of this one.
+    const earlier = !!snap && foldsEarlierState(snap, before.readTo)
+    const facts = snap && !earlier
       ? factsFromSnapshot(snap, beforeActive)
       : factsFromRecord({
         process_status: (fallbackInFlight ? 'running' : before.status) as SessionRecord['process_status'],
         pendingPermission: before.permission ? { requestId: 'before-loss', receivedAt: '' } : undefined,
       })
-    const turnError = snap && endedOnError(snap) ? await this.deps.cutTurnError(record, snap) : null
+    const turnError = snap && !earlier && endedOnError(snap) ? await this.deps.cutTurnError(record, snap) : null
     if (turnError) facts.turnError = turnError
     const task = await this.deps.getTask(taskId)
     // A start whose hand-back the error edge wrote before this took it on (the edge
@@ -1113,6 +1140,7 @@ export function startSessionAutoRecover(
     take: (sid) => sar.takeStartDeath(sid),
     withdraw: (sid) => sar.withdrawStartDied(sid),
     owns: (sid) => sar.ownsStartDeath(sid),
+    takeCut: (sid, readTo) => sar.takeCutTurn(sid, readTo),
   })
   bus.subscribe('session-auto-recover', sar.handleEvent, {
     global: true,
@@ -1144,7 +1172,9 @@ export const turnRetrier: TurnRetrier<'restart_recovery'> = {
   reason: 'restart_recovery',
   sources: [AUTO_RECOVER_SOURCE],
   // A process that ended before it read its first line: recovery sends that line again (sessions/start-recovery.ts).
-  takes: (end) => end.event === 'error' && end.startRecovery === true,
+  // A turn its process left unfinished, taken on as it ended (takeCutTurn): its end is no hand-back.
+  takes: (end) => (end.event === 'error' && end.startRecovery === true)
+    || (end.event === 'result' && end.processDied === true && !!instance?.recovering(end.sessionId)),
   wait: (rec, q) => {
     if (!q.failed || !instance) return null
     const loss = rec.restartLoss

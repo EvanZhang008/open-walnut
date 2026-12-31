@@ -22,6 +22,8 @@ export interface StartDeathHandler {
   withdraw(sessionId: string): void
   /** Recovery still owns this death (it will release or park the held rows itself). */
   owns(sessionId: string): boolean
+  /** Whether restart recovery takes on a turn its process left unfinished (offerCutTurn). */
+  takeCut(sessionId: string, readTo: number): boolean
 }
 
 let handler: StartDeathHandler | null = null
@@ -36,6 +38,20 @@ export function setStartDeathHandler(next: StartDeathHandler | null): void {
 export function offerStartDeath(sessionId: string): boolean {
   try {
     return handler?.take(sessionId) ?? false
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A process that ended in the middle of a turn, on a host that was out of contact just now: its machine
+ * may have gone with it. Offered before the turn's end is reported, so no reader of that end hands the task
+ * back first. `readTo`: how far the runner had read the stream (-1: not known); a stream shorter than that
+ * is an earlier state of the machine and says nothing of this turn. Never throws: false keeps the plain end.
+ */
+export function offerCutTurn(sessionId: string, readTo: number): boolean {
+  try {
+    return handler?.takeCut(sessionId, readTo) ?? false
   } catch {
     return false
   }

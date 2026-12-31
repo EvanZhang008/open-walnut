@@ -3495,7 +3495,11 @@ export interface SessionRestartLoss {
   /** The record as it stood before the loss was written (every later write
    *  moves lastActiveAt and the status), kept so a restart in the middle of
    *  classification still decides on the facts of the death. */
-  before?: { status?: string; lastActiveAt?: string; permission?: boolean };
+  before?: {
+    status?: string; lastActiveAt?: string; permission?: boolean;
+    /** How far the leader had read its stream (bytes): a stream that ends before it is of an earlier state. */
+    readTo?: number;
+  };
   /** ISO time the resume message went out (state 'sent'). */
   sentAt?: string;
   /** start_died: the held rows this recovery released (still its own until the session is back; a give-up parks those still queued). */
