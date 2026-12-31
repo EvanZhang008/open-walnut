@@ -224,7 +224,7 @@ describe('his sentences on the card he wrote them on', () => {
       expect(said()).toEqual([])
     })
     it('at his press on an older card: at once, the same once stored, and away when it was not sent', async () => {
-      const id = fresh(), key = pressKey(id, at(20)), where = { others: [15], rows: HIS.slice(0, 1) }
+      const id = fresh(), key = pressKey(id, 'msg-roses-1'), where = { others: [15], rows: HIS.slice(0, 1) }
       await draw(threadOf(id, state, []), where)
       expect(said()).toEqual([])
       await act(async () => { chatReplies.sending(key, HIS[0]!, at(9)) })
@@ -311,7 +311,7 @@ describe('his Reply on a card while the agent still works', () => {
     expect(await draw(id, [HIS], lines)).toEqual([HIS])
   })
   it('from his Enter to a reload: once on the card they stay, and right under it they are said once', async () => {
-    const id = fresh(), key = pressKey(id, T(5)), seen: string[][] = []
+    const id = fresh(), key = pressKey(id, 'msg_a1'), seen: string[][] = []
     await draw(id, [], start(id))
     await act(async () => { chatReplies.sending(key, HIS, T(10)) })
     seen.push(await draw(id, [], start(id), [bubble(id)]))
@@ -324,12 +324,12 @@ describe('his Reply on a card while the agent still works', () => {
     expect(seen).toEqual([[], [HIS], [HIS], [HIS], [HIS], [HIS]])
   })
   it('his Enter with card B still streaming under card A: on the card at once', async () => {
-    const id = fresh(), key = pressKey(id, T(5))
+    const id = fresh(), key = pressKey(id, 'msg_a1')
     await act(async () => { chatReplies.sending(key, HIS, T(10)) })
     expect(await draw(id, [], start(id), [streamed(OTHER), bubble(id)])).toEqual([HIS])
   })
   it('his Enter on a card still streaming, an older card saved above it: never on it, before his send is drawn and after', async () => {
-    const id = fresh(), key = pressKey(id, T(5)), seen: string[][] = []
+    const id = fresh(), key = pressKey(id, 'msg_a1'), seen: string[][] = []
     // Card Z saved, card A (his) streaming under it: its row is no saved one yet.
     const older = [...start(OTHER).slice(0, 3), asst('z1', 'u0', card(OTHER, 'The hose is mended.'), 2)]
     await act(async () => { chatReplies.sending(key, HIS, T(10)) })

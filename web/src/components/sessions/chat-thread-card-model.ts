@@ -342,7 +342,7 @@ export function lineBeforeReply(t: Pick<OrgThread, 'latest' | 'latest_at' | 'lat
   return !!latest?.trim() && !!t.latest && !!said && !sameWords(t.latest, latest) && Date.parse(said) < Date.parse(rowAt);
 }
 
-/** One card in the chat: its thread, its reply row, and how many cards of the thread stand above it in that row. */
+/** One card in the chat: its thread, its reply row (the row's message id; its time only where it has none), and how many cards of the thread stand above it in that row. */
 export const pressKey = (thread: string, row: string, nth = 0): string => `${thread}\n${row}${nth ? `\n${nth}` : ''}`;
 /** The row a card's seen mark names: the reply's, and for a later card of its thread there which one it is. */
 export const seenRowOf = (rowId: string | undefined, rowAt: string, nth: number): string => `${rowId || `at:${rowAt}`}${nth ? `#${nth + 1}` : ''}`;

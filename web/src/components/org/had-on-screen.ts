@@ -11,6 +11,7 @@
  *  - what draws a card holds the set: `useLongAnswers`, given on by `LongAnswersOf`, around its answers and its keys;
  *  - his reply and his pick read what stood before them in their Request (src/core/org/request-replied.ts), less `notHad`: words-begun.ts
  *    and box-reply-ref.ts put these in what the send says, so the page and the server leave the same ones unread;
+ *  - a click or a key in a chat marks its task read (SessionPanel.tsx), but not while a card of it stands unread under his view (`unseenBelow`);
  *  - `NewsKey` (thread-light-news.tsx) in the card's head says how many of them came since the card was drawn, and goes to them.
  *
  * One observer for the page, and an entry only for an answer that is his to read and was not in sight as it was drawn. What the page
@@ -46,13 +47,15 @@ const canTell = (): boolean => typeof document !== 'undefined' && typeof documen
 
 /** In a view that may open in the middle of an answer (the Card view, at a thread's question) its last lines are no sight of it: its beginning is. */
 const FROM_START = '[data-from-start]';
+/** Where the view of `box` ends for him: a chat runs on behind its glass message box, and what stands there he has not had (session-scroll-glass.css). */
+const viewEnd = (box: HTMLElement | null): number => Math.min((box?.getBoundingClientRect().bottom ?? window.innerHeight) - ((box && parseFloat(getComputedStyle(box).getPropertyValue?.('--sp-composer-h'))) || 0), window.innerHeight);
 
 /** A line of the words of `el` is in the view now, and not under a row of the list that is drawn over it. */
 export function onScreen(el: HTMLElement): boolean {
   if (document.visibilityState === 'hidden') return false;
   const said = [...el.querySelectorAll<HTMLElement>(WORDS)].find((x) => x.getBoundingClientRect().height > 0) ?? el;
   const r = said.getBoundingClientRect(), box = scrollBoxOf(el), view = box?.getBoundingClientRect();
-  const top = Math.max(r.top, view?.top ?? 0, 0), bottom = Math.min(r.bottom, view?.bottom ?? window.innerHeight, window.innerHeight);
+  const top = Math.max(r.top, view?.top ?? 0, 0), bottom = Math.min(r.bottom, viewEnd(box));
   if (r.width <= 0 || r.height <= 0 || bottom - top < Math.min(LINE, r.height)) return false;
   const x = Math.min(Math.max((r.left + r.right) / 2, 0), window.innerWidth - 1), half = Math.min(LINE, bottom - top) / 2;
   // Line by line from the middle out, for in a short view the pinned names and rows leave a strip anywhere; no more than LOOKS of them.
@@ -138,6 +141,19 @@ function watch(el: HTMLElement, w: Watch): () => void {
   watched.set(el, w);
   io.observe(el);
   return () => { if (watched.get(el) !== w) return; watched.delete(el); io?.unobserve(el); setNear(el, false); sighted.delete(el); };
+}
+
+/**
+ * An answer to read stands in `box`, drawn, under the end of its view, and has not been on his screen: a press higher up reads none of it, so what
+ * says a new one is there (the chat's "not read yet") stays. One above his place is older than what he reads, and says nothing here.
+ */
+export function unseenBelow(box: Element | null): boolean {
+  if (!box || !canTell()) return false;
+  for (const [el, w] of watched) {
+    if (!box.contains(el) || hasAll(w)) continue;
+    if (el.getBoundingClientRect().bottom > viewEnd(scrollBoxOf(el)) && !onScreen(el)) return true;
+  }
+  return false;
 }
 
 /**

@@ -913,7 +913,11 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   Request's in the decision's last row (`tests/web/light-every-message.cases.ts`, "grey or with a key"). "Acknowledge all before <day>"
   reads by the day, as it says. `tests/web/not-on-screen.test.ts`, `tests/web/reads-several-guard.test.ts` (each place that reads several),
   `tests/e2e/browser/thread-not-on-screen.spec.ts`, `tests/e2e/browser/thread-pick-greys-seen.spec.ts`. In the Card view a press while
-  words came on the card he is on goes by the record too (`newsUnseen`): it shows them, and counts once they have been on his screen
+  words came on the card he is on goes by the record too (`newsUnseen`): it shows them, and counts once they have been on his screen.
+  In the chat each act is of the one card he does it on: a card is known by its row's message id (`chat-thread-card-model.ts` `pressKey`),
+  for two rows can carry one time. A click or a key there marks the task read, but not while a reply's card stands under his view that has
+  not been on his screen (`unseenBelow`), so the message box goes on saying "New reply above, not read yet"; what stands behind the glass
+  of that box is not on his screen. `tests/e2e/browser/chat-card-below-unseen.spec.ts`
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
   thread's latest, "1 to decide", the thread's menu, whose "Description and tasks" shows them in place:
   `thread-light-item-details.tsx`); the foot only where the Request holds more than one answer, for

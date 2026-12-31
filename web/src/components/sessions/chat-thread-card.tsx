@@ -209,7 +209,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
     const s = t ? partStandingOf(t, shared, now, { ...row, of: piece.tag, below: belowSays.split(' ').filter(Boolean) }, { closed: piece.closed }, byReply) : null;
     return s && inTurn && !s.answer && !s.said ? { answer: null, foot: null } : s;
   }, [t, shared, now, row, inTurn, belowSays, piece.tag, piece.closed, byReply]);
-  const key = pressKey(piece.thread, rowAt, nth);
+  // By the row's own id, as its seen mark: two replies can carry one time, and his press on one was then a press on both.
+  const key = pressKey(piece.thread, rowId || rowAt, nth);
   // A light card asks nothing of him: never an Acknowledge, and greyed. Light from its own
   // end line on, on a thread the chat reads here (one of another task keeps the foot that says whose it is, `bare`: its part's own state, and no key).
   const bare = !!t && lightPartOf(piece, words, standing), light = bare && !!here;

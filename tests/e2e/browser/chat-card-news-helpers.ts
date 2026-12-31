@@ -16,7 +16,7 @@ export function chatsOf(stamp: string, made: string[]) {
   /** A session whose turns (`oneTurn`: whose one turn) wrote `news`, one answer each, on one thread, its chat drawn as cards. */
   const chatOf = async (page: Page, title: string, news: readonly string[], oneTurn = false) => {
     await page.setViewportSize({ width: 1440, height: 900 })
-    const { panel, pane, taskId } = await helperWithThreads(page, made, `${title} ${stamp}`)
+    const { panel, pane, taskId, sessionId } = await helperWithThreads(page, made, `${title} ${stamp}`)
     if (await pane.isVisible()) await panel.getByTestId('session-threads-chip').click()
     await pickCards(page, panel)
     const threads = async () => (await api<{ threads: Served[] }>('GET', `/api/v1/tasks/${taskId}/threads?rows=whole&limit=100`)).threads
@@ -37,11 +37,13 @@ export function chatsOf(stamp: string, made: string[]) {
     const unread = async () => { const t = await thread(); return t.messages.flatMap((m) => m.replies ?? []).filter((r) => t.status5.messages[r.id] === 'read').map((r) => r.text).sort() }
     /** One more reply of the session, `lines` with the thread's id for `{it}`, sent as one turn. */
     const tell = async (lines: readonly string[], n: number) => say(sayDirective(lines.map((l) => l.replaceAll('{it}', id)), await gate(n)), [])
+    /** One more reply, `lines` as above, in a turn he did not start: his chat stays where he reads. */
+    const comes = (lines: readonly string[]) => api('POST', `/api/v1/sessions/${sessionId}/messages`, { text: `snapshot-clean-turn:${lines.map((l) => l.replaceAll('{it}', id)).join('\n')}` })
     const close = () => api('PATCH', `/api/v1/tasks/${taskId}/threads/${id}`, { close: 'dropped' })
     /** His Undo of his last Acknowledge of the thread, as the Threads page sends it. */
     const takeBack = async () => { const { at, boxes } = (await thread()).ackUndo!.at(-1)!; await api('PATCH', `/api/v1/tasks/${taskId}/threads/${id}`, { unack: { at, boxes } }) }
     const card = (words: string) => panel.locator('.session-history').getByTestId('chat-thread-card').filter({ hasText: words }).last()
-    return { panel, card, thread, unread, tell, close, takeBack }
+    return { panel, card, thread, unread, tell, comes, close, takeBack }
   }
   return chatOf
 }

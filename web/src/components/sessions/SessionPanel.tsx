@@ -124,6 +124,7 @@ import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue
 import { FolderGoneBanner } from './FolderGoneBanner';
 import { SessionActionStrip } from '@/components/actions/SessionActionStrip';
 import { ChatUndelivered, noteThrown, useUndelivered } from '@/components/org/undelivered-answers';
+import { unseenBelow } from '@/components/org/had-on-screen';
 import { useCardOver } from '@/components/org/card-over-chat';
 import { SessionBrowserChip } from './SessionBrowserChip';
 import { useBrowserView } from './useBrowserView';
@@ -3633,6 +3634,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const markRead = () => {
     const taskId = sessionTask?.id;
     if (!unread || !taskId) return;
+    // A reply's card under his view, never on his screen: what he does higher up is no reading of it.
+    if (unseenBelow(panelRef.current?.querySelector('.session-history') ?? null)) return;
     if (taskStore?.has(taskId)) {
       void taskStore.update(taskId, { unread: false });
       return;

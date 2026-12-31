@@ -101,7 +101,6 @@ const { stayAnsweredInChat } = await import('../../web/src/components/org/answer
 const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
 const { ThreadDecisionOnly } = await import('../../web/src/components/org/ThreadDecisionOnly')
 const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-thread-card')
-const { chatPresses, pressKey } = await import('../../web/src/components/sessions/chat-thread-card-model')
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { DrawnCardsContext, drawnCardsStore } = await import('../../web/src/components/sessions/chat-card-fold')
@@ -633,6 +632,19 @@ for (const [look, set] of Object.entries(LOOKS)) {
     expect(await unread()).toEqual([QUINCE])
     await press(ackKey(inChat(QUINCE)))
     expect([each(), await unread()]).toEqual([['grey'], []])
-    chatPresses.set(pressKey(ID, at(10), 0), undefined)
+  })
+
+  it(`${look}, in the chat: his Acknowledge on one reply is of that card alone, though the one under it carries the same time`, async () => {
+    Object.assign(flags, set, { threads_chat_cards: true, threads_leave_at_once: true })
+    view = 'in the chat'
+    // Words of its own: what a card asked here is kept by its words for the page's life.
+    const FIG = `The fig stands in the ${look} tub.`, VINE = `The vine is tied to the ${look} wall.`
+    inView.add(FIG)
+    await put([ask(1, [reply(1, FIG, 20), reply(2, VINE, 20)])])
+    rows = [{ text: FIG, at: at(20), are: [1] }, { text: VINE, at: at(20), are: [2] }]
+    await draw()
+    expect(each()).toEqual(['key', 'key'])
+    await press(ackKey(inChat(FIG)))
+    expect([each(), await unread()]).toEqual([['grey', 'key'], [VINE]])
   })
 }
