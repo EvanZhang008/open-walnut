@@ -78,11 +78,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([(await stored()).userKind, (await served()).leavesHere]).toEqual([undefined, true])
   })
 
-  it('asked anew as another kind, the same words or others: card and message follow, both ways', async () => {
+  it('asked anew as another kind: card and message follow, both ways; another question asked beside it is of its own kind, and the first waits on with its mark', async () => {
     await ask('user_own'); await ask('spending')
     expect([(await served()).leavesHere, marks(await served())]).toEqual([true, { [Q]: true }])
     await ask('user_info', LID, ID, ['Pine', 'Oak'])
-    expect([(await served()).leavesHere, marks(await served())]).toEqual([undefined, { [LID]: undefined }])
+    expect([(await served()).leavesHere, marks(await served())]).toEqual([undefined, { [Q]: true, [LID]: undefined }])
   })
 
   it('answered, or closed: gone; asked again after it, the kind is the new one', async () => {

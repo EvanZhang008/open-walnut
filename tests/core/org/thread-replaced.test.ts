@@ -212,11 +212,11 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
   it('a card he watches steps aside open and keeps his watch, unless something else of his is on it too', () => {
     expect(heldWhy(leads(WATCHED), NOW)).toBe('watch')
     expect(namedVerdict(leads(WATCHED), TASK, NOW)).toEqual({ verdict: 'replace' })
-    const r = setAsideNamed(file(leads(WATCHED)), 'th-lead0001', 'x', WRITER, ago(0))
+    const r = setAsideNamed(file(leads(WATCHED)), 'th-lead0001', 'th-task0001', WRITER, ago(0))
     expect(r.out).toBe('aside')
     expect(r.file.threads[0]).toMatchObject({ state: 'answered', ...WATCHED })
     expect(r.file.threads[0]!.closed).toBeUndefined()
-    endedOn(r.file.threads[0]!, 'x')
+    endedOn(r.file.threads[0]!, 'th-task0001')
     const both = leads({ ...WATCHED, ...HELD.word })
     expect(namedVerdict(both, TASK, NOW)).toEqual({ verdict: 'refuse', why: 'word' })
     expect(setAsideNamed(file(both), 'th-lead0001', 'x', WRITER, ago(0))).toMatchObject({ out: 'held', why: 'word' })

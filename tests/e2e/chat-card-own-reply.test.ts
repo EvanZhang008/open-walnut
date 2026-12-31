@@ -88,25 +88,30 @@ describe('a chat card and the server say one thing of one message', () => {
     expect(c.grey).toMatchObject({ labelled: false })
   }, 90_000)
 
-  it('a question asked again in new words: the older card says so, and never that he acknowledged it', async () => {
-    await say('Which paint for the shed door?')
+  it.each([['said to be the same one', ' decision="same"', 'shed door'], ['with no word of which one it is', '', 'garden gate']])('a question asked again in new words, %s: the older card says so, or waits on, and never that he acknowledged it', async (_how, same, what) => {
+    await say(`Which paint for the ${what}?`)
     const taken = await cliTakes(), id = await cardOf(taken[0])
-    const ask = (q: string, words: string, options: string, of = '') => `${words}\n\n<walnut-card thread="${id}"${of} state="needs" ask="${q}" options="${options}" kind="user_own" why="The shed is the user's own" latest="${q}"/>`
-    const FIRST = ask('Which paint should the shed door get?', 'Which paint should the shed door get?', 'Moss green; Slate blue')
+    const ask = (q: string, words: string, options: string, of = '') => `${words}\n\n<walnut-card thread="${id}"${of} state="needs" ask="${q}" options="${options}" kind="user_own" why="The garden is the user's own" latest="${q}"/>`
+    const FIRST = ask(`Which paint should the ${what} get?`, `Which paint should the ${what} get?`, 'Moss green; Slate blue')
     await turn(taken, FIRST)
-    const first = await kept(id, 'Which paint should the shed door get')
+    const first = await kept(id, `Which paint should the ${what} get`)
     const before = await card(id, FIRST)
-    // Asked anew of the same Request, with other choices, by a turn he started with words about something else: nothing of his ends the older question.
-    await say('Water the beans at noon.')
-    const SECOND = ask('Slate blue is washable: does the door get it?', 'The slate blue paint can be washed, the moss green one cannot. Does the door get it?', 'Slate blue; Wait for a sample', ` request="#${(before.t.messages[0] as unknown as { req: number }).req}"`)
+    // Asked anew of the same Request, with other choices, by a turn he started with words about something else: nothing of his ends the older question, so it is over only where the line says it is that one.
+    await say(`Water the beans by the ${what} at noon.`)
+    const SECOND = ask(`Slate blue is washable: does the ${what} get it?`, `The slate blue paint can be washed, the moss green one cannot. Does the ${what} get it?`, 'Slate blue; Wait for a sample', ` request="#${(before.t.messages[0] as unknown as { req: number }).req}"${same}`)
     await turn(await cliTakes(), SECOND)
     await kept(id, 'can be washed')
     const c = await card(id, FIRST)
-    expect(c.t.status5.messages[first.id], 'over, as the server has it').toBe('acknowledged')
+    expect(before.standing.said?.status).toBe('decide')
     expect(c.standing.how, 'he acknowledged nothing').not.toBe('acknowledged')
     expect(c.entry.replies).toEqual([first.id])
-    expect(before.standing.said?.status).toBe('decide')
-    expect(c.grey?.word ?? ACK_WORD, 'its word').toMatch(/^(?:Asked again|Asked again in new words|Replaced by a newer question)$/)
+    if (same) {
+      expect(c.t.status5.messages[first.id], 'over, as the server has it').toBe('acknowledged')
+      expect(c.grey?.word ?? ACK_WORD, 'its word').toMatch(/^(?:Asked again|Asked again in new words|Replaced by a newer question)$/)
+    } else {
+      expect(c.t.status5.messages[first.id], 'nobody answered it: it waits beside the new one').toBe('decide')
+      expect(c.grey, 'the card is bright').toBeNull()
+    }
     expect((await card(id, SECOND)).standing.said?.status).toBe('decide')
   }, 120_000)
 })
