@@ -27,7 +27,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { pendingRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
-import { cardOf, cliTakes, errorTurnEnds, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, errorTurnEnds, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0b31'
 const DEPTH = 'Plant the tulip bulbs 15 cm deep, pointed end up; in the clay beds too, since clay keeps them cool.'
@@ -37,7 +37,7 @@ const bed = async (id: string) => of((await readThreads(flow.taskId)).threads, i
 const shape = async (id: string) => requestsOf(await bed(id)).map((r) => ({ no: r.no, status: r.status, replies: r.replies.map((x) => `${x.name} ${x.kind}`) }))
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Bulb planting helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Bulb planting helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true })
   await vi.waitFor(() => { expect(threadsOnNow()).toBe(true) }, { timeout: 5000 })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planting bulbs.'

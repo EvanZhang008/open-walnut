@@ -41,7 +41,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { WALNUT_HOME } from '../../src/constants.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cardOf, cliAnswers, cliTakes, flow, mergesThread, noticeTurnEnds, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliAnswers, cliTakes, flow, mergesThread, noticeTurnEnds, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2502'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000a2503'
@@ -51,7 +51,7 @@ const RESULT = 'The fence task is done: two metres of welded mesh, posts set in 
 let worker = ''
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Garden lead', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Garden lead', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, ON)
   await vi.waitFor(() => { }, { timeout: 5000 })
   worker = (await addTask({ title: 'Build the orchard fence', project: 'Garden' })).task.id

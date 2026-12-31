@@ -28,7 +28,7 @@ import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { recordTold } from '../helpers/session-told.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cliStarts, cliTakes, filedUnderNow, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cliStarts, cliTakes, filedUnderNow, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import { UNHEARD_ASK, yieldedQuestionText, yieldedText } from '../../src/core/org/reply-card-told.js'
 import { choiceOptions, withAfterPick } from '../helpers/choice-card.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
@@ -41,7 +41,7 @@ const SWITCHES = {
 let taskId = ''
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Rose bed helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Rose bed helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   taskId = flow.taskId
   await setTag(true, SWITCHES)
 }, 40_000)

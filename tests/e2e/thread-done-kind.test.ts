@@ -22,13 +22,13 @@ vi.mock('../../src/core/org/thread-settle-run.js', async (real) => ({
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { drawDoneGroup, groupThreads } from '../../src/core/org/thread-groups.js'
 import { runThreadRecheck } from '../../src/core/org/thread-recheck.js'
-import { cardOf, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000d0e01'
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true)
 }, 40_000)
 

@@ -27,7 +27,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { ASKED_MARK, linesThatAsked } from '../../src/core/sessions/status-thread-asked.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cardOf, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 /** What the cards here say under their question: the choices weighed, then what follows the pick. */
@@ -38,7 +38,7 @@ const KIND = 'kind="spending" why="the dearer choice costs twice the budget he s
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the basil.'
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Balcony basil helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Balcony basil helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
 }, 40_000)
 
 afterAll(stopFlow)

@@ -17,7 +17,7 @@ import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.j
 import { openThread } from '../../src/core/org/threads-model.js'
 import { answeredEmpty, readableOn } from '../../src/core/org/thread-answered-readable.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
-import { flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, cliTakes, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, cliTakes, turnEnds } from '../helpers/reply-card-flow.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { log } from '../../src/logging/index.js'
@@ -61,7 +61,7 @@ const asSession = (name: string, args: Record<string, unknown>) =>
 
 beforeAll(async () => {
   vi.spyOn(log.task, 'info')
-  await startFlow({ sid: SID, title: 'Allotment helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Allotment helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, SWITCHES)
   await vi.waitFor(() => { }, { timeout: 5000 })
 }, 60_000)

@@ -34,7 +34,7 @@ import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js
 import { defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { getTask } from '../../src/core/task-manager.js'
 import { cardOpenLine, cardTagLine, CARD_OPEN_FORM } from '../../src/lib/card-tag.js'
-import { cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamPieces, toolCall } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamPieces, toolCall } from '../helpers/reply-card-flow.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000c57e4'
@@ -55,7 +55,7 @@ async function shownHistory(): Promise<string> {
 }
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Garden bed helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Garden bed helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, { ...SWITCHES, threads_card_stream: true })
   await vi.waitFor(() => {; expect(cardStreamNow()).toBe(true) }, { timeout: 5000 })
 }, 40_000)

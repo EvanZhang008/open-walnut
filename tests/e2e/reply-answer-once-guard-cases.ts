@@ -31,7 +31,7 @@ import { CARD_ATTRIBUTES, CARD_STATES, SAID_STATE } from '../../src/lib/card-tag
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { turnEndRead } from '../../src/core/org/thread-answers.js'
-import { cardOf, cliTakes, flow, mergesThread, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, flow, mergesThread, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
 
@@ -366,7 +366,7 @@ export function sliceSuite(name: SliceName, extra?: () => void): void {
 
     beforeAll(async () => {
       const at = Object.keys(SLICES).indexOf(name)
-      await startFlow({ sid: `5e55104a-0000-4000-8000-00000${at}0f0e11`, title: 'Kitchen garden helper', project: 'Garden' })
+      await startFlow({ sid: `5e55104a-0000-4000-8000-00000${at}0f0e11`, title: 'Kitchen garden helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
       await setTag(true, run.flags)
       await vi.waitFor(() => { }, { timeout: 5000 })
       await say('How often should the compost heap be turned?')

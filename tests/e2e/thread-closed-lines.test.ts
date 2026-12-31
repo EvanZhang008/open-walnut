@@ -44,7 +44,7 @@ import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { log } from '../../src/logging/index.js'
 import type { OrgThread, ThreadClosed } from '../../src/core/org/threads-model.js'
-import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import '../../src/ops/index.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
@@ -169,7 +169,7 @@ const RIDES_ON_A_KIND = ['needs', 'until', 'thread', 'state', 'title', 'summary'
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
   vi.spyOn(log.task, 'info')
-  await startFlow({ sid: SID, title: 'Kitchen garden helper', project: 'Allotment' })
+  await startFlow({ sid: SID, title: 'Kitchen garden helper', project: 'Allotment', settleMs: SHORT_SETTLE_MS })
 }, 60_000)
 afterAll(async () => {
   _resetOrgEnabledForTesting()

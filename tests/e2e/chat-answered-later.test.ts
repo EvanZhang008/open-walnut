@@ -19,7 +19,7 @@ import { waitingOnCard } from '../../src/core/org/asked-answer.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
-import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const line = (id: string, latest: string, more = '') => `<walnut-card thread="${id}" state="done" latest="${latest}"${more}/>`
 const threads = async () => (await readThreads(flow.taskId)).threads
@@ -38,7 +38,7 @@ async function ends(rows: Awaited<ReturnType<typeof asks>>['rows'], reply: strin
 const said = 'OK, I am looking.'
 let shed = ''
 beforeAll(async () => {
-  await startFlow({ sid: '5e55104a-0000-4000-8000-00000000cf42', title: 'Garden lead', project: 'Garden' })
+  await startFlow({ sid: '5e55104a-0000-4000-8000-00000000cf42', title: 'Garden lead', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, LIVE_THREADS_FLAGS)
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
   const { rows } = await asks('Is the shed dry?')

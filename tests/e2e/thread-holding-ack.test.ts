@@ -36,7 +36,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model.js'
-import { cardOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000b0801'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000b0802'
@@ -85,7 +85,7 @@ const earlierOf = (t: OrgThread) => boxesOfCard(t, cardView(t, new Set(), { repl
 const tick = () => new Promise((r) => setTimeout(r, 20))
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Garden lead', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Garden lead', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, ON)
   await vi.waitFor(() => {; expect(holdingAckNow()).toBe(true) }, { timeout: 5000 })
   // The server records the moment it came on, and the page reads that one.

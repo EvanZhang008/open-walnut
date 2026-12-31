@@ -20,7 +20,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { ThreadMessage } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cliTakes, filedUnder, flow, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea22f'
 // QA's production set of the day: every experiment on, with the few it turned off.
@@ -72,7 +72,7 @@ const Q4 = 'And how deep do the poles go in?'
 
 describe('shape (c) in QA\'s order of writes', () => {
   beforeAll(async () => {
-    await startFlow({ sid: SID, title: 'Bean patch helper', project: 'Garden' })
+    await startFlow({ sid: SID, title: 'Bean patch helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
     await setTag(true, FLAGS)
     // The mock CLI's status lines (tests/providers/mock-claude-side-answer.mjs MOCK_STATUS_LINES), as QA's session answered.
     flow.statusAnswer = 'FOR_USER_STATE: done\nFOR_USER_NOW: The fixture turn finished.'

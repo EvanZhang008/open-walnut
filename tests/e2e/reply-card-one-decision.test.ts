@@ -34,7 +34,7 @@ import { getTask } from '../../src/core/task-manager.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
-import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { holdsDecisionId } from '../../src/core/org/ask-id-words.js'
 import { HELD_BY_THREAD } from '../../src/core/org/thread-holds.js'
 import { withAfterPick } from '../helpers/choice-card.js'
@@ -44,7 +44,7 @@ const SWITCHES = { threads_one_card: true }
 let taskId = ''
 
 beforeAll(async () => {
-  await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
+  await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   taskId = flow.taskId
 }, 40_000)
 

@@ -23,7 +23,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { ThreadMessage } from '../../src/core/org/threads-model.js'
-import { cardOf, cliTakes, flow, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, flow, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea21f'
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
@@ -74,7 +74,7 @@ describe('the owed-answer shapes QA found on the earlier-owed fill', () => {
   let other = ''
 
   beforeAll(async () => {
-    await startFlow({ sid: SID, title: 'Bean patch helper', project: 'Garden' })
+    await startFlow({ sid: SID, title: 'Bean patch helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
     await setTag(true, FLAGS)
     await vi.waitFor(() => { }, { timeout: 5000 })
   }, 60_000)

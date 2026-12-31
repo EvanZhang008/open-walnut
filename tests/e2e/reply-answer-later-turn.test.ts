@@ -24,7 +24,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { waitsForAnswer } from '../../src/core/org/thread-answer-facts.js'
 import { answerInReply } from '../../src/core/sessions/status-thread-line.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cardOf, cardsOf, cliTakes, flow, mergesThread, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cardsOf, cliTakes, flow, mergesThread, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000fa7e1'
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
@@ -80,7 +80,7 @@ async function allAnswered(id: string, asks: readonly string[], words: string): 
 
 describe('his messages answered in a later turn get that answer', () => {
   beforeAll(async () => {
-    await startFlow({ sid: SID, title: 'Bed planning helper', project: 'Garden' })
+    await startFlow({ sid: SID, title: 'Bed planning helper', project: 'Garden', settleMs: SHORT_SETTLE_MS })
     await setTag(true, FLAGS)
     await vi.waitFor(() => { }, { timeout: 5000 })
   }, 60_000)
