@@ -14,6 +14,8 @@
  *      later fit makes it, in the frame they change.
  *   4. a fit that is needed is run, and comes to what one more fit makes: another width, longer words, an option more or less, and
  *      his caret leaving a field whose question was replaced under it.
+ *   5. what is kept from a level is put back to the last digit, and a card of a chat with Threads off (its heights have fractions)
+ *      stands as tall as one fitted with nothing kept.
  * What the card looks like at each level is held by thread-compact-fit.spec.ts, top-card-half.spec.ts and top-thread-*.spec.ts.
  * Real: the fixture server, a mock CLI session, the threads routes. Condition waits only.
  */
@@ -22,8 +24,11 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { pinPageFlags } from './page-flags'
-import { nodeSays, removeTask, send } from './thread-reply-card-helpers'
+import { dailyPageFlags, pinPageFlags } from './page-flags'
+import { nodeSays, removeTask, send, sessionOf } from './thread-reply-card-helpers'
+import { PHONE } from './phone-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { bundleWebFixture } from './web-fixture-bundle'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -245,4 +250,106 @@ test('his field goes with its question: once his caret is elsewhere, the new que
   await fitsAfter(room, longer(-160, 0))
   await fitsAfter(room, longer(160, 0))
   await expect(room, 'as one more fit makes it').toHaveAttribute('data-room', 'snug')
+})
+
+test('what a level wrote is put back to the last digit', async ({ page }) => {
+  const heights = [116.3125, 338.015625, 204.296875, 1204.140625, 99.984375, 84]
+  await page.setContent(`<div class="session-top"><div class="top-thread-list"><div class="org-thread">${heights.map(() => '<div class="org-thread-summary"><div style="height: 2000px"></div></div>').join('')}</div></div></div>`)
+  await page.addScriptTag({ content: await bundleWebFixture({ contents: "import { writtenOn } from './src/components/actions/top-written'; (window as any).writtenOn = writtenOn", sourcefile: 'top-written-fixture.tsx' }) })
+  const got = await page.evaluate((heights) => {
+    const top = document.querySelector<HTMLElement>('.session-top')!, card = top.querySelector<HTMLElement>('.org-thread')!
+    const parts = [...top.querySelectorAll<HTMLElement>('.org-thread-summary')]
+    const { exact, read, write } = (window as unknown as { writtenOn: (top: HTMLElement) => { exact: boolean; read: () => unknown; write: (w: unknown, over: unknown) => void } }).writtenOn(top)
+    const stand = () => [...parts.map((p) => p.getBoundingClientRect().height), card.style.getPropertyValue('--one-end')]
+    const put = (px: (h: number) => string, end: string) => { parts.forEach((p, i) => { p.style.minHeight = p.style.maxHeight = px(heights[i]!) }); card.style.setProperty('--one-end', end) }
+    put((h) => `${h}px`, `${-heights[1]!}px`)
+    const drawn = stand(), first = read()
+    put((h) => `${h / 2}px`, '1px')
+    write(first, read())
+    return { exact, drawn, back: stand(), kept: (first as { css: string[][] }).css.filter((c) => c[1]).map((c) => c[1]), again: JSON.stringify(read()) === JSON.stringify(first) }
+  }, heights)
+  expect(got.exact, 'this browser says a length by its number').toBe(true)
+  expect(got.kept).toEqual(heights.map((h) => `${h}px`))
+  expect(got.drawn, 'drawn as written').toEqual([...heights, `${-heights[1]!}px`])
+  expect(got.back, 'put back').toEqual(got.drawn)
+  expect(got.again).toBe(true)
+})
+
+/** No level of a fit is taken from what an earlier one kept (SessionActionStrip `known`, a map by "level grow added ..."): each is put on the page, as before anything was kept. */
+const KEEP_NOTHING = () => {
+  const w = window as unknown as { __refused: number }
+  w.__refused = 0
+  const get = Map.prototype.get
+  Map.prototype.get = function (key: unknown) {
+    const found = get.call(this, key)
+    if (found === undefined || typeof key !== 'string' || !/^\d+ (true|false) -?[\d.]+ /.test(key)) return found
+    w.__refused++
+    return undefined
+  }
+}
+
+test.describe('a chat with Threads off, its report asking with a tick list', () => {
+  const ask = { task: '', sid: '' }
+  let release: RestoreServerFlags | undefined
+  test.beforeAll(async ({ request }) => {
+    test.setTimeout(300_000)
+    const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+    release = await holdServerFlags(request, walnutHome, { ask_threads: true, action_needed_everywhere: true, letters_as_threads: false, top_thread: true, task_threads: true })
+    ask.task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Front bed ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+    made.push(ask.task)
+    await send(request, 'patch', `/api/tasks/${ask.task}`, { threads_on: false })
+    await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `snapshot-clean-turn:${'The tide is out and the boats lie still. '.repeat(20)}`, taskId: ask.task })
+    ask.sid = await sessionOf(request, ask.task, 90_000)
+    const read = async () => (await (await request.get(`/api/tasks/${ask.task}`)).json()).task as { status_report?: { state?: string }; user_status?: { actions?: Array<{ kind: string; threadId?: string }> } }
+    await expect.poll(async () => (await read()).status_report?.state ?? '', { timeout: 90_000 }).not.toBe('')
+    await send(request, 'patch', `/api/tasks/${ask.task}`, { phase: 'NEED_ACTION' })
+    await send(request, 'put', `/api/v1/tasks/${ask.task}/report`, {
+      state: 'needs', ask: 'Which bulbs go in the front bed?', ask_more: 'Hornbeam keeps its leaves through winter and takes hard pruning; beech is slower and dearer; privet is the cheapest. '.repeat(4), ask_kind: 'multi',
+      ask_options: ['Snowdrops', 'Crocuses', 'Daffodils', 'Tulips', 'Alliums'].map((label, i) => ({ label, detail: `Bulb ${i + 1}, in the shed` })), user_kind: 'user_own', user_kind_why: 'It is a choice for the garden.',
+    })
+    await expect.poll(async () => ((await read()).user_status?.actions ?? []).some((a) => a.kind === 'ask' && !!a.threadId), { timeout: 60_000 }).toBe(true)
+  })
+  test.afterAll(async ({ request }) => { await release?.(request) })
+
+  for (const at of ['phone', 'one panel'] as const) {
+    test(`${at}: at rest after each change of the window and of the composer, every part is as tall as with nothing kept`, async ({ browser, baseURL }) => {
+      const walk = async (keep: boolean) => {
+        const phone = at === 'phone'
+        const context = await browser.newContext({ baseURL: baseURL!, serviceWorkers: 'block', ...(phone ? { viewport: PHONE.viewport, screen: PHONE.screen, deviceScaleFactor: PHONE.deviceScaleFactor, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent } : { viewport: { width: 1256, height: 775 } }) })
+        const page = await context.newPage()
+        if (!keep) await page.addInitScript(KEEP_NOTHING)
+        await isolateUiPrefs(page)
+        await pinPageFlags(page, { ...dailyPageFlags(ON), letters_as_threads: false })
+        if (!phone) await seedColumns(page, [ask.sid])
+        await loadHome(page)
+        const panel = page.locator(`.session-panel[data-session-id="${ask.sid}"]`).first(), room = panel.getByTestId('session-top')
+        if (phone) await expect(async () => { await page.evaluate((id) => window.dispatchEvent(new CustomEvent('main:open-session', { detail: { sessionId: id } })), ask.sid); await expect(room).toBeVisible({ timeout: 3_000 }) }).toPass({ timeout: 60_000 })
+        await expect(room).toContainText('Which bulbs go in the front bed?', { timeout: 60_000 })
+        const read = () => room.evaluate((el) => `${(el as HTMLElement).dataset.room}/${(el as HTMLElement).dataset.share} ${[el, ...el.querySelectorAll('*')].map((p) => p.getBoundingClientRect().height).join(' ')}`)
+        const rests: Record<string, string> = {}
+        const rest = async (name: string) => {
+          let last = ''
+          await expect.poll(async () => { const now = await read(), same = now === last; last = now; return same }, { intervals: [500, 500, 500] }).toBe(true)
+          rests[name] = last
+        }
+        const box = panel.locator('.session-panel-input textarea.chat-input-textarea').first()
+        await rest('opened')
+        for (const [width, height] of phone ? [[390, 844], [390, 520], [390, 844]] as const : [[1440, 900], [1728, 1000], [1440, 900]] as const) {
+          await page.setViewportSize({ width, height })
+          await rest(`${width}x${height}, step ${Object.keys(rests).length}`)
+        }
+        await box.fill('one\ntwo\nthree\nfour')
+        await rest('four lines in the composer')
+        await box.fill('')
+        await rest('the composer empty')
+        const refused = keep ? 0 : await page.evaluate(() => (window as unknown as { __refused: number }).__refused)
+        await context.close()
+        return { rests, refused }
+      }
+      const kept = await walk(true), none = await walk(false)
+      expect(none.refused, 'levels that would have been taken from what was kept').toBeGreaterThan(0)
+      console.log(`[top-fit-cost] ${at}: ${none.refused} levels put on again; ${Object.entries(kept.rests).map(([k, v]) => `${k} ${v.split(' ').slice(0, 2).join(' ')}`).join('; ')}`)
+      expect(kept.rests).toEqual(none.rests)
+    })
+  }
 })

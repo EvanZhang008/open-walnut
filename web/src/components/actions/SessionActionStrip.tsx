@@ -38,6 +38,7 @@ import { CHAT_IN_VIEW, ChatBeside } from '@/components/org/thread-chat-beside';
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 import { OPTIONS_BLOCK, fillTo, giveWay, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck } from './top-give-way';
 import { headerOf, topRooms } from './top-half';
+import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
 
@@ -245,40 +246,6 @@ function floorOf(w: HTMLElement, lines: number): number {
 const readsRoom = (top: HTMLElement): boolean => !!top.querySelector(':scope > .action-needed.is-strip, .thread-ask-card[data-ask-whole]')
   || [...top.querySelectorAll(WORDS)].some((w) => w.classList.contains('ask-card-detail'));
 
-/** What a level tried writes on the parts of the card (floorWords, floorBoxes, giveWay), and where its boxes are scrolled to. */
-interface Written { key: string; css: ReadonlyArray<readonly string[]>; counts: readonly boolean[]; scrolls: readonly number[]; end: string }
-const WRITTEN = ['min-height', 'max-height', '--ask-card-floor'] as const;
-/** Where the card's end leaves the rows held there (top-give-way.ts scrollAsOne): only a level that is one scroller reads it, and writes it first. */
-const ONE_END = '--one-end';
-
-/**
- * Reads and puts back what the levels write on the card. A level is measured on what the one before it left (a block's floor goes by
- * the floors inside it), so what it comes to is the same again only from the same start: the fit keeps each level's answer
- * under that start, and the page need not show it again.
- */
-function writtenOn(top: HTMLElement): { read: () => Written; write: (w: Written, over: Written) => void } {
-  const parts = [...top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${TOP_WORD_BLOCKS_SELECTOR}, ${OPTIONS_BLOCK}, .ask-card, .org-thread-boxes-ground, textarea), .top-thread-list > .org-thread`)];
-  const card = top.querySelector<HTMLElement>('.top-thread-list > .org-thread');
-  const read = (): Written => {
-    const css = parts.map((p) => WRITTEN.map((name) => p.style.getPropertyValue(name)));
-    const counts = parts.map((p) => p.dataset.counts !== undefined), scrolls = parts.map((p) => p.scrollTop);
-    return { key: JSON.stringify([css, counts, scrolls]), css, counts, scrolls, end: card?.style.getPropertyValue(ONE_END) ?? '' };
-  };
-  /** `w` over what the page has, `over`: nothing is read for it. */
-  const write = (w: Written, over: Written) => {
-    parts.forEach((p, i) => {
-      WRITTEN.forEach((name, k) => { const v = w.css[i]![k]!; if (v !== over.css[i]![k]) { if (v) p.style.setProperty(name, v); else p.style.removeProperty(name); } });
-      if (w.counts[i] !== over.counts[i]) { if (w.counts[i]) p.dataset.counts = ''; else delete p.dataset.counts; }
-    });
-    if (w.end !== over.end) card?.style.setProperty(ONE_END, w.end);
-    parts.forEach((p, i) => { if (w.scrolls[i] !== over.scrolls[i]) p.scrollTop = w.scrolls[i]!; });
-  };
-  return { read, write };
-}
-
-/** All a fit writes, as it stands: one that began with the same and ended with it comes to it again. */
-const writes = (top: HTMLElement): string => { const { key, end } = writtenOn(top).read(); return `${[...top.attributes].filter((a) => a.name !== 'style').map((a) => `${a.name}=${a.value}`).sort().join(' ')} ${[...top.style].map((n) => `${n}:${top.style.getPropertyValue(n)}`).sort().join(' ')} ${end} ${key}`; };
-
 /**
  * All a fit goes by, as it stands now: the room, the card as it is written, how much of its newest box shows where its boxes are
  * scrolled to, whether his focus is in it (cut options count what is below them only while it is not, top-give-way.ts), and the size of
@@ -412,7 +379,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       const first = readsWhole(el) ? 1 : 0;
       // The passes below come to the same levels again, and each one put on the page restyles the whole card and lays the
       // page out several times. One that starts from what it started from before is not put on the page: `stands` is what
-      // it would leave there, `shown` what the page has.
+      // it would leave there, `shown` what the page has. A browser that cannot say what was written to the last digit puts them all on.
       const inside = readsRoom(el), written = writtenOn(el);
       const known = new Map<string, { fits: boolean; rows: number; left: Written; extra: number; look: () => void }>();
       let stands: Written = { key: '', css: [], counts: [], scrolls: [], end: '' }, shown = stands, added = -1, look: (() => void) | null = null;
@@ -426,7 +393,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
           const most = level.last ? Math.floor(h * LAST_SHARE) : half;
           const room = Math.min(Math.floor(h / level.share), most);
           // Its rows count only where they have room to add.
-          const key = `${at} ${grow && most > room} ${added} ${stands.key}`, before = known.get(key);
+          const key = `${at} ${grow && most > room} ${added} ${stands.key}`, before = written.exact ? known.get(key) : undefined;
           // Only the first pass answers its rows.
           if (before && (grow || from !== first || rows0 >= 0 || before.rows >= 0)) {
             if (rows0 < 0) rows0 = before.rows;
