@@ -631,40 +631,40 @@ describe('termInText — word-boundary + stem-flex containment', () => {
 // title writes it as two. The index lane's half lives in
 // tests/lib/hybrid-search-compound.test.ts.
 describe('compound spellings on the ranking side', () => {
-  const TITLE = 'walnut trigger · cron - seed bed map sync';
+  const TITLE = 'walnut trigger · cron - bird bath map sync';
 
   it('a one-word term matches its two-word spelling, as adjacent words only', async () => {
     const { termInText } = await import('../../src/core/cjk.js');
-    expect(termInText(TITLE, 'seedbed')).toBe(true);
-    expect(termInText('the seed-bed rollout', 'seedbed')).toBe(true);
-    expect(termInText('seed packets beside the bed', 'seedbed')).toBe(false);
-    // Still a whole-word match: a longer word ending in "seed" is not "seed bed".
-    expect(termInText('linseed bed', 'seedbed')).toBe(false);
+    expect(termInText(TITLE, 'birdbath')).toBe(true);
+    expect(termInText('the bird-bath rollout', 'birdbath')).toBe(true);
+    expect(termInText('bird seed beside the bath', 'birdbath')).toBe(false);
+    // Still a whole-word match: a longer word ending in "bird" is not "bird bath".
+    expect(termInText('blackbird bath', 'birdbath')).toBe(false);
   });
 
   it('two adjacent terms both count when the text runs them together', async () => {
     const { countTermsInText, termsFoundInText } = await import('../../src/core/cjk.js');
-    expect(termsFoundInText('seedbed website rollout', ['seed', 'bed', 'rollout'])).toEqual([true, true, true]);
-    expect(countTermsInText('seedbed website', ['seed', 'bed'])).toBe(2);
+    expect(termsFoundInText('birdbath website rollout', ['bird', 'bath', 'rollout'])).toEqual([true, true, true]);
+    expect(countTermsInText('birdbath website', ['bird', 'bath'])).toBe(2);
     // Not adjacent in the query: no join credit.
-    expect(countTermsInText('seedbed website', ['seed', 'website', 'bed'])).toBe(1);
+    expect(countTermsInText('birdbath website', ['bird', 'website', 'bath'])).toBe(1);
   });
 
   it('the title lane fires when the query joins two title words', async () => {
     const { titleMatchScore } = await import('../../src/core/search.js');
-    const title = 'Paper Boats · CRON - Seed Bed Map sync';
-    expect(titleMatchScore(title, 'seedbed sync cron job')).toBeGreaterThan(0.6);
-    expect(titleMatchScore(title, 'seedbed sync')).toBeGreaterThan(0.6);
+    const title = 'Paper Boats · CRON - Bird Bath Map sync';
+    expect(titleMatchScore(title, 'birdbath sync cron job')).toBeGreaterThan(0.6);
+    expect(titleMatchScore(title, 'birdbath sync')).toBeGreaterThan(0.6);
   });
 
   it('the snippet shows the two-word spelling it matched, whole', async () => {
-    const note = `${'filler words about pallets and crates. '.repeat(8)}The Seed Bed Map sync runs nightly.`;
-    const snippet = extractSnippet(note, 'seedbed sync', 20);
-    expect(snippet).toContain('Seed Bed Map sync');
+    const note = `${'filler words about pallets and crates. '.repeat(8)}The Bird Bath Map sync runs nightly.`;
+    const snippet = extractSnippet(note, 'birdbath sync', 20);
+    expect(snippet).toContain('Bird Bath Map sync');
   });
 
   it('the fallback scorer credits the two-word spelling', () => {
-    expect(scoreMatch('Paper Boats · CRON - Seed Bed Map sync', 'seedbed sync', 1)).toBeGreaterThanOrEqual(2);
+    expect(scoreMatch('Paper Boats · CRON - Bird Bath Map sync', 'birdbath sync', 1)).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -736,7 +736,7 @@ describe('a task found by the title lane AND the index lane', () => {
   // title as its snippet. Without the index lane's coverage and snippet, every
   // transcript with all four words outranks the task, and the panel folds it
   // into "Related" for not showing the query.
-  const QUERY = 'seedbed sync cron job';
+  const QUERY = 'birdbath sync cron job';
   beforeEach(() => { vi.resetModules(); });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -749,7 +749,7 @@ describe('a task found by the title lane AND the index lane', () => {
     vi.doMock('../../src/core/task-manager.js', () => ({
       taskStoreSnapshot: vi.fn().mockResolvedValue([
         {
-          id: 'mtest101-0b01', title: 'Paper Boats · CRON - Seed Bed Map sync',
+          id: 'mtest101-0b01', title: 'Paper Boats · CRON - Bird Bath Map sync',
           phase: 'NEED_ACTION', status: 'todo', updated_at: '2026-09-27T00:00:00.000Z',
         },
         {
@@ -770,12 +770,12 @@ describe('a task found by the title lane AND the index lane', () => {
     mockLane((kinds) => kinds?.includes('task') ? [
       laneHit({
         kind: 'task', ref: 'mtest102-0b02', title: 'Old watering loop',
-        text: 'Old watering loop. The seedbed sync cron job is written on the shed door.',
+        text: 'Old watering loop. The birdbath sync cron job is written on the shed door.',
         score: 0.9, components: { coverage: 1, cosine: 0 },
       }),
       laneHit({
-        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Seed Bed Map sync',
-        text: 'Paper Boats · CRON - Seed Bed Map sync. A cron job redraws the garden plan.',
+        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Bird Bath Map sync',
+        text: 'Paper Boats · CRON - Bird Bath Map sync. A cron job redraws the garden plan.',
         score: 0.5, components: { coverage: 1, cosine: 0 },
       }),
     ] : []);
@@ -793,14 +793,14 @@ describe('a task found by the title lane AND the index lane', () => {
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [
       laneHit({
-        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Seed Bed Map sync',
-        text: 'Paper Boats · CRON - Seed Bed Map sync. A cron job redraws the garden plan.',
+        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Bird Bath Map sync',
+        text: 'Paper Boats · CRON - Bird Bath Map sync. A cron job redraws the garden plan.',
         score: 0.95, components: { coverage: 1, cosine: 0 },
       }),
     ] : []);
 
     const { search, titleMatchScore, TITLE_MATCH_BONUS } = await import('../../src/core/search.js');
-    const title = 'Paper Boats · CRON - Seed Bed Map sync';
+    const title = 'Paper Boats · CRON - Bird Bath Map sync';
     expect(titleMatchScore(title, QUERY)).toBeLessThan(0.95);
     const results = await search(QUERY, { types: ['task'] });
     const target = results.find((r) => r.taskId === 'mtest101-0b01');
@@ -813,20 +813,20 @@ describe('a task found by the title lane AND the index lane', () => {
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [
       laneHit({
-        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Seed Bed Map sync',
-        text: 'Paper Boats · CRON - Seed Bed Map sync.',
+        kind: 'task', ref: 'mtest101-0b01', title: 'Paper Boats · CRON - Bird Bath Map sync',
+        text: 'Paper Boats · CRON - Bird Bath Map sync.',
         score: 0.4 + 0.15, components: { coverage: 1, cosine: 0.8, cosineAdded: 0.15 },
       }),
     ] : []);
     const { search, titleMatchScore, TITLE_MATCH_BONUS } = await import('../../src/core/search.js');
-    const own = titleMatchScore('Paper Boats · CRON - Seed Bed Map sync', QUERY);
+    const own = titleMatchScore('Paper Boats · CRON - Bird Bath Map sync', QUERY);
     const target = (await search(QUERY, { types: ['task'] })).find((r) => r.taskId === 'mtest101-0b01');
     expect(target?.score).toBeCloseTo(own + 0.15 + TITLE_MATCH_BONUS, 5);
   });
 
-  const TITLED = 'Paper Boats · CRON - Seed Bed Map sync';
+  const TITLED = 'Paper Boats · CRON - Bird Bath Map sync';
   const note = (title: string, score: number, components: Record<string, number>) =>
-    laneHit({ kind: 'note', ref: '/notes/log.md', title, text: 'seed bed sync log', score, components });
+    laneHit({ kind: 'note', ref: '/notes/log.md', title, text: 'bird bath sync log', score, components });
   const task = (score: number, components: Record<string, number>) =>
     laneHit({ kind: 'task', ref: 'mtest101-0b01', title: TITLED, text: 'body', score, components });
   const order = async (q: string) => {
@@ -838,19 +838,19 @@ describe('a task found by the title lane AND the index lane', () => {
     mockBoard();
     // The title says 4 of its 7 words back: 0.89 on its own, under the note without TITLE_MATCH_BONUS.
     mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Log', 0.95, { coverage: 1, coverageAnywhere: 1 })]);
-    expect((await order('seed bed map sync'))[0]).toBe('mtest101-0b01');
+    expect((await order('bird bath map sync'))[0]).toBe('mtest101-0b01');
   });
 
   it('a note named by the query earns what a task does', async () => {
     mockBoard();
-    mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Seed Bed Map sync', 0.5, { coverage: 1, coverageAnywhere: 1 })]);
-    expect((await order('seed bed map sync'))[0]).toBe('/notes/log.md');
+    mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Bird Bath Map sync', 0.5, { coverage: 1, coverageAnywhere: 1 })]);
+    expect((await order('bird bath map sync'))[0]).toBe('/notes/log.md');
   });
 
   it('a title without the number the query names earns no bonus', async () => {
     mockBoard();
     mockLane((kinds) => kinds?.includes('task') ? [task(0.5, { coverage: 1, coverageAnywhere: 1 })] : [note('Log', 0.95, { coverage: 1, coverageAnywhere: 1 })]);
-    expect((await order('seed bed map sync 4'))[0]).toBe('/notes/log.md');
+    expect((await order('bird bath map sync 4'))[0]).toBe('/notes/log.md');
   });
 
   it('a task sorts with the full tier only when it holds every query word somewhere', async () => {
@@ -874,7 +874,7 @@ describe('a task found by the title lane AND the index lane', () => {
       searchV2Lane: vi.fn(async (_q: string, o: { scaleKinds?: string[] }) => { asked.push(o.scaleKinds); return []; }),
     }));
     const { search } = await import('../../src/core/search.js');
-    await search('seed bed sync');
+    await search('bird bath sync');
     const all = ['task', 'session', 'memory', 'note', 'skill'];
     expect(asked).toEqual([all, all, all]);
   });

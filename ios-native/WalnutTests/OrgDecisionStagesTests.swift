@@ -266,7 +266,7 @@ final class OrgDecisionStagesTests: XCTestCase {
     /// He answered it on another card: this one says so, what he chose and where, asks nothing and has no key to press.
     func testAQuestionAnsweredOnAnotherCardSaysSoHere() throws {
         for (name, card, before, after, pick, question, line) in [
-            ("2a", "other", "asked", "after-his-pick", "Wire", "Wire or wood for the fence?", #"Reason: You answered this on "Spring budget": Wire."#),
+            ("2a", "other", "asked", "after-his-pick", "Wire", "Wire or wood for the fence?", #"Reason: You answered this on "Spring layout": Wire."#),
             ("2c", "above", "asked", "after-his-answer-below", "Repair", "New pump or repair the old one?", #"Reason: You answered this on "The well" of "Water at the well": Repair."#),
         ] {
             let was = try row(name, card, before), now = try row(name, card, after)

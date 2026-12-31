@@ -89,7 +89,7 @@ const FLEET: Card[] = [
     system: { os: 'macOS 15.1', arch: 'arm64', cpus: 10, memBytes: 32 * GB, diskFreeBytes: 50 * GB, kind: 'laptop', probedAt: null },
     now: { cpus: 10, cpuUtil: 0.12, load: [3.1, 2.8, 2.5], memTotalBytes: 32 * GB, memAvailBytes: 20 * GB, uptimeSec: 2 * 86400, bootedAt: NOW - 2 * DAY, linked: true, gpuUtil: 0.18, disk: { totalBytes: 994 * GB, freeBytes: 50 * GB }, at: NOW, stale: false },
     history: { coverageFrom: NOW - 30 * DAY, bucketMinutes: 1440, buckets: days((i) => (i % 3 === 0 ? 0.7 : 0.95)), windows: [{ days: 7, minutes: 7 * 1440, up: 9374, linked: 9374, online: 0.93, linkedShare: 0.93, drops: 0, downs: 6 }], outages: [], boots: [], daemonStarts: 4, recent: recent({ cpu: 0.3, mem: 0.55, gpu: 0.2, disk: 0.95, sessions: 10 }) },
-    sessions: { running: 12 }, spend: { last30dUsd: 2000, from: '2020-01-01', basis: 'list-price' },
+    sessions: { running: 12 }, spend: { last30dUsd: 2700, from: '2020-01-01', basis: 'list-price' },
     daemon: { version: 'walnut-daemon-0123456789ab', startedAt: NOW - DAY, startup: 'on-demand', startsAfterReboot: false, runtime: 'binary', vitals: true },
     placement: { score: 3, busy: false, reasons: [], weight: 50, longRunning: { ok: false, reasons: ['It is a laptop: a job here stops while it sleeps.'] } },
     capabilities: { tags: ['macos', 'local', 'ios', 'browser', 'mcp:playwright'], alwaysOn: false, placement: 'local', os: 'macos', ios: { xcode: 'Xcode 26.1', runtimes: ['iOS 26.1', 'iOS 18.6'] },
@@ -103,7 +103,7 @@ const FLEET: Card[] = [
       { from: NOW - 3 * HOUR, to: NOW - 3 * HOUR + 20 * 60_000, minutes: 20, kind: 'unlinked' },
       { from: NOW - 9 * HOUR, to: NOW - 9 * HOUR + 40 * 60_000, minutes: 40, kind: 'down' },
     ], boots: [], daemonStarts: 15, recent: recent({ cpu: 0.35, mem: 0.3, disk: 0.44, sessions: 17, down: [12, 13, 14] }) },
-    sessions: { running: 19 }, spend: { last30dUsd: 1234, from: '2020-01-01', basis: 'list-price' },
+    sessions: { running: 19 }, spend: { last30dUsd: 1000, from: '2020-01-01', basis: 'list-price' },
     server: { enabled: true, program: 'replica', phase: 'running', phaseLabel: 'running', build: '0.6.20-abc1234', phone: 'connected', message: null },
     daemon: {
       version: 'walnut-daemon-0123456789ab', startedAt: NOW - DAY, startup: 'on-demand', startsAfterReboot: false, runtime: 'bun', vitals: true,
@@ -314,7 +314,7 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
 
   // Its numbers count the list's rows, each once: 3 of the 5 machines Walnut reaches are online
   // (the saved host switched off is none of them); "need a look" is the header's own count.
-  for (const [id, want] of [['online', '3/5'], ['sessions', '34'], ['spend', '$3,780'], ['problems', '4']] as const) await expect(fleetStat(page, id)).toHaveText(want)
+  for (const [id, want] of [['online', '3/5'], ['sessions', '34'], ['spend', '$3,900'], ['problems', '4']] as const) await expect(fleetStat(page, id)).toHaveText(want)
   await expect(page.getByTestId('host-fleet-stat-spend')).toHaveAttribute('title', 'At list price, not a bill')
   await expect(page.getByTestId('host-fleet-stat-problems')).toContainText('Hosts need a look')
   await expect(page.getByTestId('rh-needs-look')).toHaveText('4 need a look')
@@ -375,7 +375,7 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
     '.hf-card-name': 'Big dev box', 'host-fleet-roles': 'Always onWalnut runs here', 'host-fleet-system': /^Debian 12, x64, 32 CPUs, 128 GB/,
     '[data-gauge="cpu"] .hf-gauge-value': '25%', '[data-gauge="mem"] .hf-gauge-value': '25%', '[data-gauge="disk"] .hf-gauge-value': '44%',
     'host-fleet-disk-free': '2.2 TB free', 'host-fleet-gauge': 3, 'host-fleet-spark': 3, '[data-spark="sessions"] .hf-lane-value': /^max \d+$/,
-    '[data-testid="host-fleet-sessions"] .hf-big': '19', '[data-testid="host-fleet-spend"] .hf-big': '$1,234',
+    '[data-testid="host-fleet-sessions"] .hf-big': '19', '[data-testid="host-fleet-spend"] .hf-big': '$1,000',
     '[data-testid="host-fleet-caps"] .hf-chip': ['Docker', '3 MCP servers', 'gpu'],
     '[data-testid="host-fleet-timeline"] i[data-tone="bad"]': 1, '[data-testid="host-fleet-timeline"] i[data-tone="warn"]': 1,
     '.hf-problem-text': "Walnut won't restart on Big dev box after it reboots", 'hf-dash-fix': 'Set up',
@@ -481,7 +481,7 @@ test('a fleet of five, the list: a row per host, the header\'s one count, and De
     'host-fleet-system': /^Debian 12, x64, 32 CPUs, 128 GB/, 'host-system-line': 1, 'host-fleet-roles': 'Always onWalnut runs here', 'host-fleet-read-age': 'Read 12 min ago',
     '[data-gauge="cpu"] .hf-gauge-value': '25%', '[data-gauge="mem"] .hf-gauge-value': '25%', '[data-gauge="disk"] .hf-gauge-value': '44%',
     'host-fleet-disk-free': '2.2 TB free', 'host-fleet-gauge': 3, 'host-fleet-spark': 3, '[data-spark="sessions"] .hf-lane-value': /^max \d+$/,
-    '[data-testid="host-fleet-sessions"] .hf-big': '19', '[data-testid="host-fleet-spend"] .hf-big': '$1,234',
+    '[data-testid="host-fleet-sessions"] .hf-big': '19', '[data-testid="host-fleet-spend"] .hf-big': '$1,000',
     '[data-testid="host-fleet-caps"] .hf-chip': ['Docker', '3 MCP servers', 'gpu'], 'host-fleet-problems': 0, 'host-fleet-fit': 0,
     '[data-row="now"] dt': 'Up for', '[data-row="now"] dd': '13 d, load 6.16',
     '[data-row="server"]': 0, 'host-fleet-days': 0, 'host-fleet-fix': 0,

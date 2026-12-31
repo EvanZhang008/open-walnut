@@ -218,7 +218,7 @@ describe('what he answered', () => {
     const Q = 'Wire or wood for the fence?', WHY = 'Wire is 300 and up in a day. Wood is 900, takes a week and hides the road.'
     const n = await withSession('Plan the orchard')
     const first = await opens(n, 'Fence for the orchard', 'The deer come through the north side.')
-    const second = await opens(n, 'Spring budget', 'The fence is the one open sum in the budget.')
+    const second = await opens(n, 'Spring layout', 'The fence is the one open part in the layout.')
     await asks(n, first, Q, WHY, ['Wire', 'Wood'])
     await writes(n, first, { state: 'done', reply: 'The posts came today.' })
     await asks(n, second, Q, WHY, ['Wire', 'Wood'])
@@ -229,7 +229,7 @@ describe('what he answered', () => {
     await picks(n, second, 'Wire')
     await save('after-his-pick')
     for (const id of [first, second]) expect(waiting(await cardOf(n, id)), 'neither card asks more').toEqual([])
-    expect(over(await cardOf(n, first))).toEqual(['You answered this on "Spring budget": Wire.'])
+    expect(over(await cardOf(n, first))).toEqual(['You answered this on "Spring layout": Wire.'])
     expect(over(await cardOf(n, second)), 'the card he picked on says it by his pick').toEqual([])
   }, 60_000)
 
