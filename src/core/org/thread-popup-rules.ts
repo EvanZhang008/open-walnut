@@ -56,9 +56,9 @@ const cameBack = (prev: OrgThread | undefined): boolean => !!(prev?.mergedInto |
 
 /**
  * Each thread that entered needs gets a new decision id; one still in needs keeps its id while
- * its ask keeps its words (2026-11-09, one decision shows once), and gets a new one when another
- * question is asked: his press on the old one is never read as an answer to the new. `one`: the card whose id this write gave
- * already (threads-store.ts underItsId). Pure but for the random ids.
+ * its ask keeps its very words (one decision shows once), or where its writer names it (`decides`: decision="same"; `one`: the
+ * card whose id this write gave already, threads-store.ts underItsId), never for words that are only alike; else another
+ * question is asked and gets a new id: his press on the old one is never read as an answer to the new. Pure but for the random ids.
  */
 export function stampAskIds(before: ThreadsFile, after: ThreadsFile, decides?: Decides, one?: string): ThreadsFile {
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
