@@ -44,7 +44,7 @@ extension WalnutAPI {
         struct Answer: Decodable { let ok: Bool? }
         let _: Answer = try await send(
             "POST", "/sessions/\(escape(id))/voice/cut",
-            body: Body(heard: String(heard.suffix(Self.voiceCutMaxChars)), unheard: unheard.map { String($0.prefix(Self.voiceUnheardMaxChars)) }), timeout: 10
+            body: Body(heard: Self.end(of: heard, units: Self.voiceCutMaxChars), unheard: unheard.map { String($0.prefix(Self.voiceUnheardMaxChars)) }), timeout: 10
         )
     }
 
@@ -60,6 +60,14 @@ extension WalnutAPI {
             body: Body(text: String(text.prefix(Self.voiceCutMaxChars)), messageId: messageId, unsaid: unsaid), timeout: 25
         )
         return answer.words
+    }
+
+    /// The end of `text` in at most `units` UTF-16 units, as the server counts them: an emoji is one character and
+    /// several units, and a report over the size is refused whole.
+    static func end(of text: String, units: Int) -> String {
+        var end = text.suffix(units)
+        while end.utf16.count > units { end = end.dropFirst(end.utf16.count - units) }
+        return String(end)
     }
 
     /// The most of the heard words the server takes.

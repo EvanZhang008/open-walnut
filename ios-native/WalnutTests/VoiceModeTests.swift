@@ -113,9 +113,7 @@ final class VoiceModeTests: XCTestCase {
         let prepared = SpokenText.prepare("\u{6211}\u{628A}\u{6D4B}\u{8BD5}\u{8DD1}\u{5B8C}\u{4E86}\u{FF0C}\u{5168}\u{90E8}\u{901A}\u{8FC7}\u{3002}\u{4E0B}\u{4E00}\u{6B65}\u{8981}\u{5408}\u{5E76}\u{5417}\u{FF1F}\n\n---\n\n## Details\n- 42 tests\n- `npm test`")
         XCTAssertEqual(prepared?.language, "zh-CN")
         XCTAssertEqual(prepared?.truncated, true)
-        XCTAssertTrue(prepared!.text.hasPrefix("\u{6211}\u{628A}\u{6D4B}\u{8BD5}\u{8DD1}\u{5B8C}\u{4E86}\u{FF0C}\u{5168}\u{90E8}\u{901A}\u{8FC7}\u{3002}\u{4E0B}\u{4E00}\u{6B65}\u{8981}\u{5408}\u{5E76}\u{5417}\u{FF1F}"))
-        XCTAssertFalse(prepared!.text.contains("42 tests"))
-        XCTAssertTrue(prepared!.text.hasSuffix("\u{FF1F}" + SpokenText.restOnScreenChinese), "a Chinese answer says the rest is on screen in Chinese")
+        XCTAssertEqual(prepared?.text, "\u{6211}\u{628A}\u{6D4B}\u{8BD5}\u{8DD1}\u{5B8C}\u{4E86}\u{FF0C}\u{5168}\u{90E8}\u{901A}\u{8FC7}\u{3002}\u{4E0B}\u{4E00}\u{6B65}\u{8981}\u{5408}\u{5E76}\u{5417}\u{FF1F}", "and nothing of Walnut's own after it")
     }
 
     func testMarkdownCodeTablesAndPathsBecomePlainSentences() {
@@ -145,12 +143,11 @@ final class VoiceModeTests: XCTestCase {
         XCTAssertNil(SpokenText.prepare("```\nonly code\n```"))
     }
 
-    func testLongAnswersStopAtTheBudget() {
-        let sentence = "This sentence is here to make the answer long enough to need a cut. "
-        let prepared = SpokenText.prepare(String(repeating: sentence, count: 30))!
-        XCTAssertTrue(prepared.truncated)
-        XCTAssertLessThanOrEqual(SpokenText.estimatedSeconds(prepared.text), SpokenText.budgetSeconds + 3)
-        XCTAssertTrue(prepared.text.hasSuffix("The rest is on screen."))
+    func testALongAnswerIsReadWhole() {
+        let long = (1...200).map { "Sentence \($0) is here to make the answer long." }.joined(separator: " ")
+        let prepared = SpokenText.prepare(long)
+        XCTAssertEqual(prepared?.text, long)
+        XCTAssertEqual(prepared?.truncated, false)
     }
 
     func testMixedChineseAndEnglishUsesTheChineseVoice() {

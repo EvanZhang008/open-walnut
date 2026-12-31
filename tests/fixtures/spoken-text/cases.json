@@ -1,11 +1,10 @@
 {
-  "about": "Replies and what voice mode says of them. Every reader must agree: the server (src/core/tts/spoken-text.ts), the web's stream reader (web/src/voice/stream-reader.ts) and the phone's copy (ios-native/Walnut/Core/SpokenText.swift). spoken null: nothing can be said. read: what the server and the web say, where the phone still ends with a line of its own.",
+  "about": "Replies and what voice mode says of them. Every reader must agree: the server (src/core/tts/spoken-text.ts), the web's stream reader (web/src/voice/stream-reader.ts) and the phone's copy (ios-native/Walnut/Core/SpokenText.swift). spoken null: nothing can be said.",
   "cases": [
     {
       "name": "words, then a table below the rule",
       "raw": "The build passed. Two warnings remain.\n\n---\n\n| file | warning |\n|---|---|\n| app.ts | unused |",
-      "spoken": "The build passed. Two warnings remain. The rest is on screen.",
-      "read": "The build passed. Two warnings remain."
+      "spoken": "The build passed. Two warnings remain."
     },
     {
       "name": "a page above the rule",
@@ -50,8 +49,7 @@
     {
       "name": "the answer inside a paragraph tag, detail below the rule",
       "raw": "<p>Use port 3456.</p>\n\n---\n\nDetails here.",
-      "spoken": "Use port 3456. The rest is on screen.",
-      "read": "Use port 3456."
+      "spoken": "Use port 3456."
     },
     {
       "name": "the answer inside a list",
@@ -96,8 +94,7 @@
     {
       "name": "a second rule after the words",
       "raw": "| a |\n|---|\n\n---\n\nThe build passed.\n\n---\n\nDetail text.",
-      "spoken": "The build passed. The rest is on screen.",
-      "read": "The build passed."
+      "spoken": "The build passed."
     },
     {
       "name": "details holding prose",
@@ -107,8 +104,7 @@
     {
       "name": "only a widget: the line that says the rest is on screen",
       "raw": "<div>\n<span>42</span>\n</div>",
-      "spoken": "The rest is on screen.",
-      "read": "42."
+      "spoken": "42."
     },
     {
       "name": "a comment",
@@ -118,8 +114,7 @@
     {
       "name": "a rule right after a widget that a blank line ended",
       "raw": "The build passed.\n<div>\n<b>1</b>\n\n---\n\nDetail text.",
-      "spoken": "The build passed. The rest is on screen.",
-      "read": "The build passed."
+      "spoken": "The build passed."
     },
     {
       "name": "a tag named in backticks in the middle of a sentence",
@@ -139,20 +134,17 @@
     {
       "name": "a result line written as a widget and nothing else",
       "raw": "<div style=\"color:green\">The build passed.</div>",
-      "spoken": "The rest is on screen.",
-      "read": "The build passed."
+      "spoken": "The build passed."
     },
     {
       "name": "only a widget with Chinese words in it",
       "raw": "<div>\n<b>\u6d4b\u8bd5\u901a\u8fc7\u4e86</b>\n</div>",
-      "spoken": "\u8be6\u60c5\u5728\u5c4f\u5e55\u4e0a\u3002",
-      "read": "\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002"
+      "spoken": "\u6d4b\u8bd5\u901a\u8fc7\u4e86\u3002"
     },
     {
       "name": "details and nothing else",
       "raw": "<details><summary>Build passed, 2 warnings.</summary>\nLong text here.\n</details>",
-      "spoken": "The rest is on screen.",
-      "read": "Build passed, 2 warnings. Long text here."
+      "spoken": "Build passed, 2 warnings. Long text here."
     },
     {
       "name": "a less-than sign before a word, with no tag ever closing",
@@ -252,20 +244,17 @@
     {
       "name": "front matter, the answer, then detail below a rule",
       "raw": "---\ntitle: Plan\ntags: [a, b]\n---\n\nThe build passed.\n\n---\n\nDetail text.",
-      "spoken": "The build passed. The rest is on screen.",
-      "read": "The build passed."
+      "spoken": "The build passed."
     },
     {
       "name": "a divider at the top, not front matter",
       "raw": "---\nThe build passed.\n---\nDetail text.",
-      "spoken": "The build passed. The rest is on screen.",
-      "read": "The build passed."
+      "spoken": "The build passed."
     },
     {
       "name": "a divider under the answer, key lines below it",
       "raw": "The build passed.\n---\nstatus: green\n---\nMore detail.",
-      "spoken": "The build passed. The rest is on screen.",
-      "read": "The build passed."
+      "spoken": "The build passed."
     },
     {
       "name": "a key line under a top rule that never closes",
@@ -285,8 +274,7 @@
     {
       "name": "a rule line inside a tilde fence, a real rule after it",
       "raw": "Run this:\n~~~\na: 1\n---\nb: 2\n~~~\nThen deploy.\n\n---\n\nDetail text.",
-      "spoken": "Run this: Then deploy. The rest is on screen.",
-      "read": "Run this: Then deploy."
+      "spoken": "Run this: Then deploy."
     },
     {
       "name": "a rule line inside a fence that never closes",
@@ -306,8 +294,7 @@
     {
       "name": "a sentence that begins with a capitalised word and a colon, between two dividers",
       "raw": "---\nNote: the build passed.\n---\nDetail here.",
-      "spoken": "Note: the build passed. The rest is on screen.",
-      "read": "Note: the build passed."
+      "spoken": "Note: the build passed."
     },
     {
       "name": "an answer between two dividers and nothing else",
@@ -317,8 +304,7 @@
     {
       "name": "a summary of two lines between two dividers",
       "raw": "---\nSummary: the build passed.\nAll 42 tests are green.\n---\nDetail: the flaky test was retried.",
-      "spoken": "Summary: the build passed. All 42 tests are green. The rest is on screen.",
-      "read": "Summary: the build passed. All 42 tests are green."
+      "spoken": "Summary: the build passed. All 42 tests are green."
     },
     {
       "name": "a status line under a top divider that never closes, then a paragraph",
@@ -328,20 +314,17 @@
     {
       "name": "a key line, then a sentence, between two dividers",
       "raw": "---\nstatus: green\nThe build passed.\n---\nDetail text.",
-      "spoken": "status: green. The build passed. The rest is on screen.",
-      "read": "status: green. The build passed."
+      "spoken": "status: green. The build passed."
     },
     {
       "name": "a lower case sentence with a colon between two dividers",
       "raw": "---\nthe answer: yes, it passed.\n---\nDetail text.",
-      "spoken": "the answer: yes, it passed. The rest is on screen.",
-      "read": "the answer: yes, it passed."
+      "spoken": "the answer: yes, it passed."
     },
     {
       "name": "a Chinese conclusion between two dividers",
       "raw": "---\n\u7ed3\u8bba\uff1a\u6784\u5efa\u901a\u8fc7\n---\n\u7ec6\u8282\u3002",
-      "spoken": "\u7ed3\u8bba\uff1a\u6784\u5efa\u901a\u8fc7\u3002\u8be6\u60c5\u5728\u5c4f\u5e55\u4e0a\u3002",
-      "read": "\u7ed3\u8bba\uff1a\u6784\u5efa\u901a\u8fc7\u3002"
+      "spoken": "\u7ed3\u8bba\uff1a\u6784\u5efa\u901a\u8fc7\u3002"
     },
     {
       "name": "front matter of several keys, a list and a blank line",
@@ -351,8 +334,7 @@
     {
       "name": "front matter, then only a table: the front matter is read",
       "raw": "---\ntitle: Plan\n---\n| a | b |\n|---|---|\n| 1 | 2 |",
-      "spoken": "title: Plan. The rest is on screen.",
-      "read": "title: Plan."
+      "spoken": "title: Plan."
     },
     {
       "name": "a widget tag after words, its next line an indented attribute",
@@ -512,14 +494,12 @@
     {
       "name": "front matter, then only a widget: the front matter is read",
       "raw": "---\ntitle: Plan\n---\n<div>\n<b>42</b>\n</div>",
-      "spoken": "title: Plan. The rest is on screen.",
-      "read": "title: Plan."
+      "spoken": "title: Plan."
     },
     {
       "name": "front matter, then only code: the front matter is read",
       "raw": "---\ntitle: Plan\n---\n```sh\nls\n```",
-      "spoken": "title: Plan. The rest is on screen.",
-      "read": "title: Plan."
+      "spoken": "title: Plan."
     },
     {
       "name": "front matter, a table, a rule, then words: the words are read",

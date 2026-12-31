@@ -39,7 +39,7 @@ final class VoiceReadQueueTests: XCTestCase {
     func testNothingAfterTheRuleIsRead() {
         var q = VoiceReadQueue()
         XCTAssertEqual(texts(q.next("Short answer.\n---\nThe details. More.", final: false)),
-                       ["Short answer.", SpokenText.restOnScreen])
+                       ["Short answer."], "and nothing of Walnut's own after it")
         XCTAssertTrue(q.ended)
         XCTAssertEqual(texts(q.next("Short answer.\n---\nThe details. More. Even more.", final: true)), [])
     }
@@ -49,11 +49,14 @@ final class VoiceReadQueueTests: XCTestCase {
         XCTAssertEqual(texts(q.next("---\nHello there. ", final: false)), ["Hello there."])
     }
 
-    func testTheBudgetEndsWithTheRestOnScreen() {
+    /// 2026-12-31: a reading stopped at about 40 seconds. How long it is, is the session's to judge.
+    func testATextOfManyMinutesIsReadToItsLastWord() {
+        let lines = (1...300).map { "Line \($0) of the tale is here." }
         var q = VoiceReadQueue()
-        q.budget = 2
-        let text = "One two three. Four five six. Seven eight nine. Ten eleven twelve. "
-        XCTAssertEqual(texts(q.next(text, final: false)), ["One two three.", SpokenText.restOnScreen])
+        var said: [String] = []
+        for end in lines.indices { said += texts(q.next(lines[...end].joined(separator: " ") + " ", final: false)) }
+        said += texts(q.next(lines.joined(separator: " ") + "\n\n---\n\nThe source.", final: true))
+        XCTAssertEqual(said.joined(separator: " "), lines.joined(separator: " "))
         XCTAssertTrue(q.ended)
     }
 
@@ -128,15 +131,6 @@ final class VoiceReadQueueTests: XCTestCase {
         // Chinese that follows takes over: an English voice cannot read it.
         let zh = "\u{6211}\u{770B}\u{8FC7}\u{4E86}\u{3002}"
         XCTAssertEqual(q.next("Ok. " + zh + "\n", final: false).map(\.language), ["zh-CN"])
-    }
-
-    func testTheBudgetCapsTheFirstPieceToo() {
-        var q = VoiceReadQueue()
-        q.budget = 2
-        let pieces = texts(q.next("One two three four five six seven eight nine ten. ", final: false))
-        XCTAssertEqual(pieces.count, 2)
-        XCTAssertEqual(pieces.last, SpokenText.restOnScreen)
-        XCTAssertLessThanOrEqual(SpokenText.estimatedSeconds(pieces[0]), 2)
     }
 
     func testAFenceSplitAcrossUpdatesIsNeverRead() {
@@ -245,8 +239,7 @@ final class VoiceReadQueueTests: XCTestCase {
         var said: [String] = []
         for end in 1...text.count { said += texts(grown.next(String(text.prefix(end)), final: false)) }
         said += texts(grown.next(text, final: true))
-        XCTAssertEqual(said.filter { $0 != SpokenText.restOnScreen }.joined(separator: " "),
-                       SpokenText.prepare(text)?.text.replacingOccurrences(of: " " + SpokenText.restOnScreen, with: ""))
+        XCTAssertEqual(said.joined(separator: " "), SpokenText.prepare(text)?.text)
     }
 
     func testAStrayMarkDoesNotHoldAParagraph() {
@@ -318,7 +311,6 @@ final class VoiceReadQueueTests: XCTestCase {
                 .filter { $0.isLetter || $0.isNumber })
 
             var grown = VoiceReadQueue()
-            grown.budget = 100_000
             var got: [VoiceReadQueue.Piece] = []
             let chars = Array(text)
             var at = 0
@@ -335,7 +327,7 @@ final class VoiceReadQueueTests: XCTestCase {
             default: break
             }
             got += grown.next(rows, final: true)
-            let said = words(got.filter { $0.text != SpokenText.restOnScreen })
+            let said = words(got)
             XCTAssertEqual(said, expected, "seed \(seed): \(text.debugDescription)")
             XCTAssertFalse(got.contains { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }, "seed \(seed): an empty piece")
         }

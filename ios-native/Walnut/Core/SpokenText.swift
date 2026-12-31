@@ -5,15 +5,18 @@ import NaturalLanguage
 ///
 /// A session's reply is written to be READ: markdown, code, tables, file paths,
 /// sometimes raw HTML. Read aloud as-is, that is a minute of "asterisk asterisk"
-/// and "slash Users slash". The server asks a voice send for a short spoken answer
+/// and "slash Users slash". The server asks a voice send for a spoken answer
 /// first, with any detail below a line holding only `---` (voice-reply.ts on the
 /// server), so the first rule here is to read only what comes before that line.
 /// Everything after it stays on screen.
 ///
 /// A reply that ignores the shape still has to sound right: a turn the session
 /// started on its own (a worker reporting back) never carried the voice line. So
-/// the rest of this file turns any reply into plain sentences and stops at about
-/// `budgetSeconds` of speech, saying the rest is on screen.
+/// the rest of this file turns any reply into plain sentences.
+///
+/// All of them are read. How long an answer is for the ear is the session's to judge
+/// from what was asked: no length limit here, and no line of Walnut's own after it, for
+/// the person may not be able to look at a screen (as on the server and the web).
 ///
 /// Pure and synchronous: the speaker and the tests share it.
 enum SpokenText {
@@ -22,40 +25,25 @@ enum SpokenText {
         let text: String
         /// BCP-47 tag for the voice ("zh-CN", "en-US", ...).
         let language: String
-        /// Something was left out (the part after `---`, or the budget ran out).
+        /// Something stands below the `---` line, which is not said.
         let truncated: Bool
-        /// The line Walnut added at the end to say the rest is on screen, when it added one:
-        /// what the person heard of the answer never counts it.
-        var rest: String? = nil
     }
-
-    /// About how long one answer may take to say. Long enough for the two to four
-    /// sentences the server asks for; a full report is for the screen.
-    static let budgetSeconds: Double = 40
 
     /// nil when nothing speakable is left (a reply that was only code or a table). The same
     /// words as the server's `prepareSpokenText` (src/core/tts/spoken-text.ts): both run
     /// `tests/fixtures/spoken-text/cases.json`.
     static func prepare(_ raw: String) -> Prepared? {
         let (head, cutAtRule) = spokenPart(raw)
-        let plainText = plain(head)
-        guard !plainText.isEmpty else { return onScreenOnly(head) }
-        let language = language(of: plainText)
-        let (capped, cutByBudget) = cap(plainText, budget: budgetSeconds)
-        let truncated = cutAtRule || cutByBudget
-        guard truncated else { return Prepared(text: capped, language: language, truncated: false) }
-        let rest = restLine(for: language)
-        return Prepared(text: capped + (isChinese(language) ? "" : " ") + rest, language: language, truncated: true, rest: rest)
+        guard let text = words(of: head) else { return nil }
+        return Prepared(text: text, language: language(of: text), truncated: cutAtRule)
     }
 
-    /// A reply with nothing to say but a widget or a page that holds words: those are on
-    /// screen, and saying so beats silence. nil when it holds none (only a style block).
-    static func onScreenOnly(_ head: String) -> Prepared? {
-        let inside = plain(head, widgets: false)
-        guard !inside.isEmpty else { return nil }
-        let language = language(of: inside)
-        let rest = restLine(for: language)
-        return Prepared(text: rest, language: language, truncated: true, rest: rest)
+    /// The words of `head`. One with nothing to say but a widget or a page gives the words in
+    /// that: they are the answer. nil when it holds none (only a style block).
+    static func words(of head: String) -> String? {
+        let outside = plain(head)
+        let said = outside.isEmpty ? plain(head, widgets: false) : outside
+        return said.isEmpty ? nil : said
     }
 
     // MARK: - The spoken part
@@ -121,7 +109,7 @@ enum SpokenText {
 
     /// Plain sentences, one per source line, each ending in punctuation so the
     /// voice pauses between list items instead of running them together.
-    /// `widgets: false` keeps the words a widget holds (`onScreenOnly`).
+    /// `widgets: false` keeps the words a widget holds (`words(of:)`).
     static func plain(_ text: String, widgets: Bool = true) -> String {
         plainLines(text, widgets: widgets).joined(separator: " ")
     }
@@ -258,60 +246,7 @@ enum SpokenText {
         }
     }
 
-    /// Said after a cut (at the `---` rule, by the budget, or for a reply that is only a
-    /// widget), in the answer's own language, as the server says it.
-    static let restOnScreen = "The rest is on screen."
-    /// The same in Chinese: "the details are on screen."
-    static let restOnScreenChinese = "\u{8BE6}\u{60C5}\u{5728}\u{5C4F}\u{5E55}\u{4E0A}\u{3002}"
-
-    static func restLine(for language: String) -> String {
-        isChinese(language) ? restOnScreenChinese : restOnScreen
-    }
-
     static func isChinese(_ language: String) -> Bool { language.lowercased().hasPrefix("zh") }
-
-    // MARK: - Length
-
-    /// Seconds a voice takes, roughly: about 4 Chinese characters or 2.5 English
-    /// words a second at the default rate.
-    static func estimatedSeconds(_ text: String) -> Double {
-        var cjk = 0
-        var latinWords = 0
-        var inWord = false
-        for scalar in text.unicodeScalars {
-            if (0x4E00...0x9FFF).contains(scalar.value) || (0x3040...0x30FF).contains(scalar.value) {
-                cjk += 1
-                inWord = false
-            } else if CharacterSet.alphanumerics.contains(scalar) {
-                if !inWord { latinWords += 1 }
-                inWord = true
-            } else {
-                inWord = false
-            }
-        }
-        return Double(cjk) * 0.25 + Double(latinWords) * 0.4
-    }
-
-    /// Whole sentences while they fit; a first sentence that alone is too long is
-    /// cut at a word or character boundary.
-    static func cap(_ text: String, budget: Double) -> (String, Bool) {
-        guard estimatedSeconds(text) > budget else { return (text, false) }
-        var kept = ""
-        for sentence in sentences(text) {
-            let candidate = kept + sentence
-            if estimatedSeconds(candidate) > budget { break }
-            kept = candidate
-        }
-        if kept.trimmingCharacters(in: .whitespaces).isEmpty {
-            var cut = ""
-            for ch in text {
-                if estimatedSeconds(cut + String(ch)) > budget { break }
-                cut.append(ch)
-            }
-            kept = cut
-        }
-        return (kept.trimmingCharacters(in: .whitespaces), true)
-    }
 
     /// Split after each sentence end, keeping the terminator with its sentence.
     static func sentences(_ text: String) -> [String] {
@@ -327,6 +262,24 @@ enum SpokenText {
         }
         if !current.isEmpty { out.append(current) }
         return out
+    }
+
+    /// `text` in parts of a few sentences each, with where each begins (UTF-16): a long answer said as one
+    /// piece is synthesized whole before its length in sound is known, so where the voice is in it was a guess.
+    /// Cut only after a sentence that ends there ("3.5" stays whole); every character is in one part.
+    static func parts(of text: String, about size: Int = 200) -> [(text: String, start: Int)] {
+        var out: [(text: String, start: Int)] = []
+        var part = "", start = 0
+        for sentence in sentences(text) {
+            let ended = part.last.map(cjkSentenceEnds.contains) == true || sentence.first?.isWhitespace == true
+            if part.count + sentence.count > size, ended {
+                out.append((part, start))
+                start += part.utf16.count
+                part = ""
+            }
+            part += sentence
+        }
+        return part.isEmpty ? out : out + [(part, start)]
     }
 
     // MARK: - Helpers

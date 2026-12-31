@@ -211,8 +211,7 @@ extension VoiceModeController {
     /// Where the voice is in the turn: nothing of a reading that has not begun to sound was heard.
     func place(of reading: VoiceReading?, in turn: StreamTurn) -> Int {
         guard let reading, reading.id == turn.id else { return turn.readFrom }
-        let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
-        return turn.readFrom + VoiceReadQueue.letters([reading.heard(leavingOut: rest)]).count
+        return turn.readFrom + VoiceReadQueue.letters([reading.heard]).count
     }
 
     /// The part a tap stopped is over: the turn is read again from its end on.
@@ -318,7 +317,7 @@ extension VoiceModeController {
 
     private func noteUnderTake(_ pieces: [VoiceReadQueue.Piece]) {
         guard wroteUnderTake == nil else { return }
-        let words = pieces.filter { !$0.isRest }.map(\.text).joined(separator: " ")
+        let words = pieces.map(\.text).joined(separator: " ")
         if !words.isEmpty { wroteUnderTake = words }
     }
 
@@ -338,7 +337,6 @@ extension VoiceModeController {
                     self.streamTurn = self.waiting(now, from: self.speaker.reading)
                     return
                 }
-                if piece.isRest { self.restSaid = (id, piece.text) }
                 self.stoppedReading = nil
                 self.dropHeldCut()
                 self.streamTurn?.cutAt = nil
@@ -366,7 +364,14 @@ extension VoiceModeController {
             let after = latestRows[(anchor + 1)...]
             answers = after.prefix { !($0.role == "user" && $0.kind == nil) }.filter(Self.isAnswer)
         }
-        return answers.map { TimelineTurnMarker.strip($0.text, listHidden: hidden) }.joined(separator: "\n\n")
+        let rows = answers.map { TimelineTurnMarker.strip($0.text, listHidden: hidden) }.joined(separator: "\n\n")
+        // A row keeps a very long answer only up to a size (`clipProvisional`): shorter than what was shown and
+        // read, it would be taken for another text and read from its top.
+        if let turn = streamTurn, turn.read, rows.hasSuffix("\u{2026}") {
+            let shown = Self.joined(turn.earlier, TimelineTurnMarker.strip(turn.seen, listHidden: hidden))
+            if shown.utf16.count > rows.utf16.count { return shown }
+        }
+        return rows
     }
 
     /// The turn read as it was written (or cut) holds `row`: an answer row after the turn
@@ -456,8 +461,7 @@ extension VoiceModeController {
         // Read to its end and nothing more coming: nothing was cut.
         guard !reading.isDone || (ofTurn && writing) else { return ofTurn }
         // A turn cut before its first piece reached the voice: none of it was heard.
-        let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
-        let heard = writing && reading.id != turn?.id && !Self.isBeside(reading.id) ? "" : reading.heard(leavingOut: rest)
+        let heard = writing && reading.id != turn?.id && !Self.isBeside(reading.id) ? "" : reading.heard
         reportedCuts.insert(reading.id)
         if heard.isEmpty, Self.isBeside(reading.id) { besideUnsaid = besideSaid }
         AppLog.info("voice-mode", "reading cut short", [

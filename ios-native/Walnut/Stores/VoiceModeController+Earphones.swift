@@ -76,7 +76,7 @@ extension VoiceModeController {
         }
         let queue = turn.queue
         turn.readAgain(from: at)
-        // All of it was said, "The rest is on screen." too.
+        // All of it was said.
         if at == queue.spokenCount { turn.queue = queue }
         turn.stopped = false
         turn.cut = false

@@ -208,7 +208,7 @@ line can be said (only a table, a picture, a widget or code), the reader reads f
 instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Size:
 965 bytes, 1024 as a block (its cap is 1024), on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
 How long that part is, the session judges from what was asked: usually one to three sentences, every word of a text
-the person wants read out. The web says all of it, with no length limit (`web/src/voice/stream-reader.ts`).
+the person wants read out. The web and the phone say all of it, with no length limit (`web/src/voice/stream-reader.ts`).
 It also asks for the first words at once, before any tool call: they are what the person hears while the
 session works. The session writes that first sentence itself, not a small model, since only the session
 knows what it will do. Older blocks that told the session not to write it (`arg: 'acked'`)

@@ -108,8 +108,7 @@ extension VoiceModeController {
         guard !notAloud, unheard != nil || takeStandsBy && streamTurn?.heldForTake == true else { return }
         let turn = streamTurn
         let reading = speaker.reading.flatMap { leftForTake == nil && turn?.read == true && $0.id == turn?.id ? $0 : nil }
-        let rest = restSaid.flatMap { $0.id == reading?.id ? $0.line : nil }
-        tellNothingWasHeard(reading?.heard(leavingOut: rest) ?? "", unheard: unheard)
+        tellNothingWasHeard(reading?.heard ?? "", unheard: unheard)
     }
 
     // MARK: - Listening while it works

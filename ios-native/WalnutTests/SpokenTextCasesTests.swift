@@ -115,10 +115,10 @@ final class SpokenTextCasesTests: XCTestCase {
              "Here is the plan. Step one is done."),
             ("front matter, then words and detail below the rule",
              "---\ntitle: Plan\n---\nHere is the plan.\n\n---\n\nDetails.",
-             "Here is the plan. The rest is on screen."),
+             "Here is the plan."),
             ("a divider above a sentence is no front matter",
              "---\nAll done.\n---\nDetails.",
-             "All done. The rest is on screen."),
+             "All done."),
             ("a block tag named in a sentence above a list",
              "Wrap it in a <div\n- first item\n- second item\n- 3 -> 4 mapping\nDone.",
              "Wrap it in a <div. first item. second item. 3 -> 4 mapping. Done."),
@@ -148,10 +148,10 @@ final class SpokenTextCasesTests: XCTestCase {
              "Done<Card title=\"Secret words\">inside after."),
             ("a divider above capitalized lines is no front matter",
              "---\nSummary: all tests pass.\nNext: deploy.\n---\nDetails below.",
-             "Summary: all tests pass. Next: deploy. The rest is on screen."),
-            ("a Chinese answer with English in it says the rest in Chinese both ways",
+             "Summary: all tests pass. Next: deploy."),
+            ("a Chinese answer with English in it, detail below the rule",
              "OK " + zhOk + "\n\n---\n\nDetails.",
-             "OK " + zhOk + SpokenText.restOnScreenChinese),
+             "OK " + zhOk),
         ]
         for c in all {
             same(SpokenText.prepare(c.raw)?.text, c.spoken, "\(c.name), whole")
@@ -195,7 +195,6 @@ final class SpokenTextCasesTests: XCTestCase {
     /// `raw` read as it is written 20 characters at a time: what it looked at, and its length.
     private func streamedWork(_ raw: String, file: StaticString = #filePath, line: UInt = #line) -> (work: Int, length: Int) {
         var q = VoiceReadQueue()
-        q.budget = 100_000
         var said: [String] = []
         var text = ""
         for part in Self.chunks(raw, 20) {

@@ -11,7 +11,7 @@
  * The wording asks for the spoken answer FIRST and puts any detail under a `---`
  * line, because the phone reads aloud only what comes before that line
  * (ios-native SpokenText). Detail after it stays on screen. A reply that ignores
- * the shape still works: the phone then reads a trimmed opening of the message.
+ * the shape still works: the phone then reads the message as plain sentences.
  *
  * The web reads the answer as it streams, every message of the turn sentence by
  * sentence (web/src/voice/stream-reader.ts), and so does the phone, so the wording also asks for
@@ -28,7 +28,7 @@
  * answer. The person hears nothing below the `---` line.
  *
  * How long the spoken part is, is the session's to judge from what was asked: usually one to three sentences,
- * every word of a text they want read out. The web reads all of it, with no length limit of its own
+ * every word of a text they want read out. The web and the phone read all of it, with no length limit of their own
  * (web/src/voice/stream-reader.ts), so a text asked for in full is heard to its end.
  *
  * The one clause about handing work to another task is what makes "tell me when it

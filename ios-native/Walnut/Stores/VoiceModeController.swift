@@ -276,9 +276,6 @@ final class VoiceModeController {
     @ObservationIgnored var workQuietSeconds: TimeInterval = 2
     /// Readings whose cut was reported: a later tap reports nothing again.
     @ObservationIgnored var reportedCuts: Set<String> = []
-    /// The reading Walnut ended with its line that the rest is on screen, and that line:
-    /// what the person heard of it never counts the line.
-    @ObservationIgnored var restSaid: (id: String, line: String)?
 
     /// Answer rows present when voice mode was turned on: never read.
     @ObservationIgnored private var baseline: Set<String> = []
@@ -918,7 +915,6 @@ final class VoiceModeController {
                 await speaker.speak(rest, language: prepared.language, id: id)
             }
         } else {
-            restSaid = prepared.rest.map { (id, $0) }
             ReadAloudRows.shared.note(prepared.text, in: scope)
             await speaker.speak(prepared.text, language: prepared.language, id: id)
         }

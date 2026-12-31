@@ -590,11 +590,31 @@ final class VoiceDuplexTests: XCTestCase {
         XCTAssertEqual(w.toSay, " here.")
     }
 
-    func testHeardLeavesOutTheRestOnScreenAndHalfCharacters() {
-        let text = "Short answer.\n" + SpokenText.restOnScreen
-        let done = VoiceReading(id: "r", text: text, spoken: NSRange(location: (text as NSString).length, length: 0))
-        XCTAssertEqual(done.heard(leavingOut: SpokenText.restOnScreen), "Short answer.")
-        XCTAssertEqual(done.heard, text, "an answer that itself ends with the sentence keeps it when Walnut added none")
+    func testALongAnswerIsSaidInPartsThatKnowTheirPlace() {
+        let long = (1...80).map { "Sentence \($0) costs 3.5 of \u{1F44D}\u{1F3FD} them." }.joined(separator: " ")
+        let zh = String(repeating: "\u{6211}\u{770B}\u{8FC7}\u{4E86}\u{3002}", count: 200)
+        for text in [long, zh, "Short.", String(repeating: "a", count: 900)] {
+            let parts = SpokenText.parts(of: text)
+            XCTAssertEqual(parts.map(\.text).joined(), text, "every character once")
+            for part in parts {
+                XCTAssertEqual((text as NSString).substring(with: NSRange(location: part.start, length: part.text.utf16.count)), part.text)
+                XCTAssertFalse(part.text.hasSuffix("3."), "a number is never cut in two")
+            }
+        }
+        XCTAssertGreaterThan(SpokenText.parts(of: long).count, 5)
+        XCTAssertGreaterThan(SpokenText.parts(of: zh).count, 3)
+        XCTAssertEqual(SpokenText.parts(of: "Short. Answer.").count, 1)
+    }
+
+    func testTheReportOfWhatWasHeardFitsTheServersCount() {
+        let heard = String(repeating: "a", count: 3990) + String(repeating: "\u{1F44D}\u{1F3FD}", count: 20)
+        let sent = WalnutAPI.end(of: heard, units: 4000)
+        XCTAssertLessThanOrEqual(sent.utf16.count, 4000)
+        XCTAssertTrue(heard.hasSuffix(sent))
+        XCTAssertEqual(WalnutAPI.end(of: "Yes.", units: 4000), "Yes.")
+    }
+
+    func testHeardNeverEndsInHalfACharacter() {
         let emoji = "Yes \u{1F44D}\u{1F3FD} ok"
         let mid = VoiceReading(id: "r", text: emoji, spoken: NSRange(location: 5, length: 0))
         XCTAssertFalse(mid.heard.unicodeScalars.contains { $0.value == 0xFFFD })

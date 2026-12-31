@@ -12,20 +12,11 @@ struct VoiceReading: Equatable {
     var spoken: NSRange
 
     /// The words said so far, the one being said included.
-    var heard: String { heard(leavingOut: nil) }
-
-    /// `heard`, never `rest`: the line Walnut added at the end of the reading to say the rest
-    /// is on screen (when it added one), which is Walnut's, not the answer's. Only the
-    /// caller knows it added it: an answer may end with the same sentence itself.
-    func heard(leavingOut rest: String?) -> String {
+    var heard: String {
         let ns = text as NSString
         var end = min(ns.length, spoken.location + spoken.length)
         // Whole characters: never half of an emoji.
         if end > 0, end < ns.length { end = NSMaxRange(ns.rangeOfComposedCharacterSequence(at: end - 1)) }
-        if let rest, !rest.isEmpty {
-            let at = ns.range(of: rest, options: [.backwards, .anchored])
-            if at.location != NSNotFound, at.location < end { end = at.location }
-        }
         return ns.substring(to: end).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

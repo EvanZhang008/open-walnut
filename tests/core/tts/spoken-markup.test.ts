@@ -8,12 +8,12 @@ import { describe, expect, it } from 'vitest'
 import { blockEnd, frontMatterEnd, rawEnd, scanFrom, tagAt, withoutMarkup } from '../../../src/core/tts/spoken-markup'
 import { prepareSpokenText, spokenPart } from '../../../src/core/tts/spoken-text'
 
-interface Case { name: string; raw: string; spoken: string | null; read?: string }
+interface Case { name: string; raw: string; spoken: string | null }
 const CASES = (JSON.parse(readFileSync('tests/fixtures/spoken-text/cases.json', 'utf8')) as { cases: Case[] }).cases
 
 describe('spoken text: the shared cases, read whole on the server', () => {
   it.each(CASES.map((c) => [c.name, c] as const))('%s', (_name, c) => {
-    expect(prepareSpokenText(c.raw)?.text ?? null).toBe(c.read ?? c.spoken)
+    expect(prepareSpokenText(c.raw)?.text ?? null).toBe(c.spoken)
   })
 })
 

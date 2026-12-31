@@ -120,7 +120,7 @@ final class DuplexSpeaker: VoiceSpeaker {
         current.text += joiner + trimmed
         ownReading = current
         speakingID = id
-        pending.append((trimmed, language, start))
+        pending += SpokenText.parts(of: trimmed).map { ($0.text, language, start + $0.start) }
         AppLog.info("voice-mode", replacing ? "speaking over the open mic" : "speaking on over the open mic", [
             "id": id, "language": language, "chars": String(trimmed.count),
         ])
@@ -273,7 +273,8 @@ final class DuplexSpeaker: VoiceSpeaker {
         let text = current.text as NSString
         let rest = text.substring(from: min(place, text.length))
         guard rest.contains(where: \.isLetter), standIn != nil || !AudioSilence.isOn else { return }
-        pending = [(rest, SpokenText.language(of: rest), text.length - (rest as NSString).length)]
+        let language = SpokenText.language(of: rest), start = text.length - (rest as NSString).length
+        pending = SpokenText.parts(of: rest).map { ($0.text, language, start + $0.start) }
         player.play()
         synthesizeNext()
     }
