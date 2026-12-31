@@ -212,6 +212,30 @@ AWS (https), with `{bucket}` in its host or not; its keys then go in the control
 in it (for example 180 days after its last write), and keep older versions for a few days: only
 the newest is ever read, so a bad one can be put back by hand. A controller without `save` keeps no copy.
 
+### An earlier copy, taken back
+
+Each save replaces `talk.tgz` and `work.tgz` under `<prefix><pod>/`, and the bucket keeps what it replaced
+(7 days with `setup-aws.sh`: `NoncurrentDays`, ours to change). It needs an identity that may read the
+bucket's versions; a pod has none, so this is done on a machine that has.
+
+```
+aws s3api list-object-versions --bucket <bucket> --prefix pods/<pod>/ \
+  --query 'Versions[].[LastModified,Key,VersionId]' --output text | sort
+aws s3api get-object --bucket <bucket> --key pods/<pod>/work.tgz --version-id <id> work.tgz
+mkdir earlier && tar xzf work.tgz -C earlier
+```
+
+Take the newest version from before the moment it was lost. In `earlier/`, each `repos/<n>/` is one repository
+(`path` says which): `commits.bundle` its commits, `changes.patch` and `staged.patch` what was not committed,
+`new.tar` the files git did not track. `files.tar` has the task directory's other files. In a clone of that repository:
+
+```
+git bundle list-heads earlier/repos/1/commits.bundle
+git fetch earlier/repos/1/commits.bundle '+refs/heads/<branch>:refs/heads/kept'
+```
+
+`talk.tgz` holds the conversations the same way. Then bring what is needed to the pod with `host_copy`.
+
 
 `closing.ts` is the only code that deletes a pod. It goes on with the experiment turned off, since a pod
 that is there costs money. `pods.delete_after_days` (default 2) after its task
@@ -375,6 +399,10 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   machines of `nodes.yaml`: 8 seconds still for a save, 3 to 7 to fall asleep, 7 to wake where a machine is ready
   and about 2 minutes where one has to start. On a disk of 125 MB/s a save took 72 seconds;
 - a pod on a worker that is shutting down is moved to another before that worker ends;
+- a machine can die and stay listed (no power, or it answers nobody). Kubernetes then keeps its worker's pod
+  for the whole grace hour, and Substrate calls what ran there running. Once Kubernetes has told that pod to end
+  and it is not ready for 3 minutes, 5 to 7 minutes after the machine went silent, the controller takes it out of the pool
+  (its label `ate.dev/worker-pool`), and Substrate says within seconds that the pod was lost;
 - `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself),
   after up to 5 minutes for one still uploading.
   One lost before its first save is `lost`: its template's snapshot would bring back an empty pod. So is
@@ -398,8 +426,11 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
     its place. A message waits for that, 10 minutes at most.
 
   Its sessions are told what is gone, with the message that waited or else in front of their next one. A
-  pod asleep and whole always wakes from its snapshot. To take something back from an older snapshot: see
-  "An older snapshot, opened again" below;
+  pod asleep and whole always wakes from its snapshot. An older snapshot that
+  was set aside cannot be opened from Walnut: the pod made after it joined with a new identity, and Walnut no
+  longer knows the one in the snapshot (seen on a trial pod, 2026-12-31: it ran, and never linked). What only
+  it has are files outside the repositories and the task directory, and running programs. For an earlier
+  conversation or commit, see "An earlier copy, taken back" above;
 - the number of workers follows the awake pods (`workers` in `config.json`): one each and `spare` more,
   none when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
   back (`nodes.yaml`). A pod that needs a machine first says so and waits up to 8 minutes for it.

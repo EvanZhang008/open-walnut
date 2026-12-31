@@ -462,7 +462,7 @@ async function openNow(taskId: string): Promise<void> {
     if (!files && pod.bucket) {
       const { restoreCopy } = await import('./bucket.js')
       const missing = await overLinks(b, pod.name, setup, by, () => restoreCopy(b, pod.name, copy.cwd, pod.bucket!))
-      copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.snapshot && pod.back.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older; its cluster keeps that snapshot for a week` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
+      copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.snapshot && pod.back.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older and cannot be opened now; earlier conversations and code are in the older versions of its copy, kept for days (docs/reference/kubernetes-pods.md, "An earlier copy, taken back")` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
       back = { ...(pod.back ?? { at: pod.opened_at ?? pod.at }), to: 'copy', ready: { since: pod.bucket.changed_at ?? pod.bucket.at, text: `${copy.note} Programs that ran in it have ended, and files outside your repositories and task directory are gone. A turn cut short by the loss is not in it either: check what was done before you do it again.` } }
     }
     await overLinks(b, pod.name, setup, by, () => startSetup(pod.name, copy.cwd, ask.repo))

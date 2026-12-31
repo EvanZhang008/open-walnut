@@ -27,6 +27,9 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   let hold = false
   let fail: string | undefined
   let gone = 0
+  /** Workers on a machine without power, and whether Kubernetes has told each to end. */
+  const dead = new Map<string, boolean>()
+  let silentSince = '2029-12-31T23:00:00Z'
   let onPause: ((ms: number) => Promise<void>) | undefined
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
   const ate = async (args: string[], input?: string, stop?: AbortSignal): Promise<string> => {
@@ -39,6 +42,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     if (hold) await new Promise<void>((r) => held.push(r))
     if (fail === verb) throw new Error(`${verb} was refused`)
     if (verb === 'revert' && gone-- > 0) throw new Error('workflow failed at step CallAteletTerminate: while connecting to atelet on node "node-1": no atelet pod found on node: "node-1"')
+    if (['suspend', 'revert', 'delete'].includes(verb) && dead.has(actors.get(name)?.worker ?? '')) { actors.get(name)!.state = { suspend: 'ACTOR_STATE_SUSPENDING', delete: 'ACTOR_STATE_DELETING' }[verb] ?? actors.get(name)!.state; throw new Error('workflow failed at step CallAteletSuspend: while getting atelet conn for node "node-1": no atelet pod found on node: "node-1"') }
     if (kind === 'egress-policy') { expect(JSON.parse(input ?? '')).toMatchObject({ rules: [{ any: 1 }] }); return '' }
     if (kind === 'tag') { if (verb === 'create') tags.set(name, new Date(clock.t).toISOString()); else tags.delete(name); return '' }
     const a = actors.get(name)
@@ -69,8 +73,15 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   // The cluster's side: the number asked for, and what each worker pod costs to delete.
   const pool = { down: false, replicas: 0, scaled: [] as number[], costs: new Map<string, string>() }
   const kube = {
-    get: async (path: string) => (pool.down ? Promise.reject(new Error('no answer')) : path.endsWith('/scale') ? { spec: { replicas: pool.replicas } } : { items: [...workers.keys()].map((w) => ({ metadata: { name: `pod-of-${w}`, annotations: { 'controller.kubernetes.io/pod-deletion-cost': pool.costs.get(`pod-of-${w}`) } }, spec: { nodeName: w.replace('w', 'node-') } })) }),
-    patch: async (path: string, body: { spec?: { replicas: number }; metadata?: { annotations: Record<string, string> } }) => {
+    get: async (path: string) => (pool.down ? Promise.reject(new Error('no answer')) : path.endsWith('/scale') ? { spec: { replicas: pool.replicas } } : { items: [...workers.keys()].map((w) => ({ metadata: { name: `pod-of-${w}`, annotations: { 'controller.kubernetes.io/pod-deletion-cost': pool.costs.get(`pod-of-${w}`) }, ...(dead.get(w) ? { deletionTimestamp: '2030-01-01T01:00:00Z' } : {}) }, status: { conditions: [{ type: 'Ready', status: dead.has(w) ? 'False' : 'True', lastTransitionTime: silentSince }] }, spec: { nodeName: w.replace('w', 'node-') } })) }),
+    patch: async (path: string, body: { spec?: { replicas: number }; metadata?: { annotations: Record<string, string>; labels?: Record<string, null> } }) => {
+      if (body.metadata?.labels) {
+        expect(body.metadata.labels).toEqual({ 'ate.dev/worker-pool': null })
+        const w = path.split('/').pop()!.replace('pod-of-', '')
+        workers.delete(w)
+        for (const [n, a] of actors) if (a.worker === w) { if (a.state === 'ACTOR_STATE_DELETING') actors.delete(n); else Object.assign(a, { state: 'ACTOR_STATE_CRASHED', worker: undefined, crash: 'worker pod went away while hosting the actor' }) }
+        return
+      }
       if (body.spec) { pool.replicas = body.spec.replicas; pool.scaled.push(pool.replicas) } else pool.costs.set(path.split('/').pop()!, Object.values(body.metadata!.annotations)[0]!)
     },
   } as unknown as Kube
@@ -85,7 +96,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
   const stored = () => { for (const a of actors.values()) for (const x of a.snaps ?? []) x.durableSnapshot = { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }
-  return { driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, justGone: (n: number) => { gone = n }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
+  return { dead, silent: (since: number) => { silentSince = new Date(since).toISOString() }, driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, justGone: (n: number) => { gone = n }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
 }
 const NAME = 'pod-abc-123'
 const OWN = '0a1b2c3d'
@@ -186,6 +197,33 @@ describe('the Substrate backend', () => {
     await f.driver.tick(); await f.settle()
     await f.driver.sleep(NAME); await f.settle()
     expect(f.calls.filter((c) => c.startsWith('suspend'))).toEqual([`suspend actor ${NAME}`, `suspend actor ${NAME}`])
+  })
+
+  it('a pod on a machine that died is given up once Kubernetes has, not called awake for the hour its worker may take to end', async () => {
+    for (const from of ['ACTOR_STATE_RUNNING', 'ACTOR_STATE_SUSPENDING']) {
+      const f = fake({ scaling: true })
+      f.actors.set(NAME, { state: from, worker: 'w1', stored: true })
+      f.workers.set('w1', 'WORKER_STATE_DRAINING'); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+      f.dead.set('w1', false)
+      await f.driver.tick(); await f.settle()
+      expect((await f.one())?.state).not.toBe('crashed'); expect(f.workers.has('w1')).toBe(true)
+      f.dead.set('w1', true); f.silent(f.clock.t)
+      await f.driver.tick(); await f.settle()
+      expect((await f.one())?.state).not.toBe('crashed'); expect(f.workers.has('w1')).toBe(true)
+      f.clock.t += 3 * MIN
+      await f.driver.tick(); await f.settle()
+      expect((await f.one())?.state).toBe('crashed')
+      await f.driver.recover(NAME); await f.settle()
+      expect((await f.one())?.state).toBe('awake')
+    }
+  })
+
+  it('a worker that is only told to end keeps its pod: it is moved, never given up', async () => {
+    const f = fake({ scaling: true })
+    f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1', stored: true })
+    f.workers.set('w1', 'WORKER_STATE_DRAINING'); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+    await f.driver.tick(); await f.settle()
+    expect(await f.one()).toMatchObject({ state: 'awake' }); expect(f.workers.has('w1')).toBe(true)
   })
 
   it('says why a wake failed, and forgets it once one worked', async () => {

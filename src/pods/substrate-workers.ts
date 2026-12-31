@@ -18,9 +18,12 @@ export interface WorkersConfig {
 /** Who needs a worker: `count` of them, on these worker pods or machines where that is known. */
 export interface WorkerNeed { count: number; pods: Set<string>; nodes: Set<string> }
 
-interface WorkerPod { metadata?: { name?: string; annotations?: Record<string, string> }; spec?: { nodeName?: string } }
+interface WorkerPod { metadata?: { name?: string; annotations?: Record<string, string>; deletionTimestamp?: string }; spec?: { nodeName?: string }; status?: { conditions?: Array<{ type?: string; status?: string; lastTransitionTime?: string }> } }
 
+const POOL_LABEL = 'ate.dev/worker-pool'
 const DELETION_COST = 'controller.kubernetes.io/pod-deletion-cost'
+/** A worker that ends as it should is not ready either, for the seconds that takes. */
+const DEAD_AFTER_MS = 3 * 60_000
 
 export class Workers {
   private last: Promise<void> = Promise.resolve()
@@ -62,12 +65,29 @@ export class Workers {
 
   /** Kubernetes takes the cheapest pods first: the ones that hold a task cost more. */
   private async keepBusy(need: WorkerNeed): Promise<void> {
-    const pods = (await this.kube.get<{ items?: WorkerPod[] }>(`${this.podsPath}?labelSelector=${encodeURIComponent(`ate.dev/worker-pool=${this.c.pool}`)}`)).items ?? []
-    for (const pod of pods) {
+    for (const pod of await this.pods()) {
       const name = pod.metadata?.name ?? ''
       const cost = need.pods.has(name) || need.nodes.has(pod.spec?.nodeName ?? '') ? '100' : '0'
       if ((pod.metadata?.annotations?.[DELETION_COST] ?? '0') !== cost) await this.kube.patch(`${this.podsPath}/${name}`, { metadata: { annotations: { [DELETION_COST]: cost } } })
     }
+  }
+
+  /**
+   * Takes a worker out of the pool when its machine is dead: told to end, and not ready for minutes. Kubernetes keeps
+   * its pod for the whole grace hour, or for as long as the machine is listed, and until then Substrate calls
+   * what ran on it running. Out of the pool, Substrate says within seconds that it was lost.
+   */
+  async leaveDead(name: string): Promise<boolean> {
+    const pod = (await this.pods()).find((p) => p.metadata?.name === name)
+    const ready = pod?.status?.conditions?.find((c) => c.type === 'Ready')
+    if (!pod?.metadata?.deletionTimestamp || ready?.status !== 'False' || !(this.now() - Date.parse(ready.lastTransitionTime ?? '') >= DEAD_AFTER_MS)) return false
+    await this.kube.patch(`${this.podsPath}/${name}`, { metadata: { labels: { [POOL_LABEL]: null } } })
+    this.log(`workers: ${name} is on a dead machine (${pod.spec?.nodeName}), out of the pool`)
+    return true
+  }
+
+  private async pods(): Promise<WorkerPod[]> {
+    return (await this.kube.get<{ items?: WorkerPod[] }>(`${this.podsPath}?labelSelector=${encodeURIComponent(`${POOL_LABEL}=${this.c.pool}`)}`)).items ?? []
   }
 
   private async replicas(): Promise<number> {

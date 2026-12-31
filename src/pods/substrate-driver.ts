@@ -36,7 +36,7 @@ export interface SubstrateOptions {
   /** The first save of a new pod: until it, a lost worker takes everything. */
   firstSaveMs: number
   /** The number of workers follows the awake pods. Without it, there are as many as someone set. */
-  workers?: Pick<Workers, 'settle'>
+  workers?: Pick<Workers, 'settle' | 'leaveDead'>
   log(line: string): void
   now?(): number
   pause?(ms: number): Promise<void>
@@ -90,6 +90,8 @@ const NOT_STORED_RE = /no usable local copy and no uploaded copy|object-store pl
 /** A revert that ends what ran on a machine, and that has just gone: Substrate finds out within a minute or two. */
 const JUST_GONE_RE = /no atelet pod found on node|while connecting to atelet/
 const JUST_GONE_MS = 3 * 60_000
+/** Substrate's own program on that machine is gone too, not only slow to answer. */
+const NOTHING_THERE_RE = /no atelet pod found on node/
 /** The newest snapshot was only on a machine, and that is gone: nothing is still on its way. */
 const MACHINE_GONE_RE = /node holding the actor's .*(no longer exists|is unknown)|actor has no local snapshot/
 
@@ -518,7 +520,19 @@ export class SubstrateDriver implements PodDriver {
    * upload loses the actor.
    */
   private async suspend(name: string): Promise<void> {
-    await this.o.ate(['suspend', 'actor', name, '-a', this.o.atespace, '--mode=async'])
+    await this.onMachine(name, ['suspend', 'actor', name, '-a', this.o.atespace, '--mode=async'])
+  }
+
+  /** A change its machine takes part in. One that is dead for good is given up, or the pod would read as awake, or on its way, until Kubernetes forgets that machine. */
+  private async onMachine(name: string, args: string[]): Promise<void> {
+    try { await this.o.ate(args) } catch (err) {
+      if (NOTHING_THERE_RE.test(message(err))) await this.leaveDead(name).catch((e) => this.o.log(`${name}: its dead machine is still in the pool: ${message(e)}`))
+      throw err
+    }
+  }
+  private async leaveDead(name: string): Promise<void> {
+    const at = (await this.allActors()).find((a) => a.metadata?.name === name)?.status?.workerAssignment?.workerPod
+    if (at) await this.o.workers?.leaveDead(at)
   }
 
   private async noteBegun(name: string, at: number): Promise<void> {
@@ -658,7 +672,7 @@ export class SubstrateDriver implements PodDriver {
 
   private async toLastStored(name: string): Promise<void> {
     for (const until = this.now() + JUST_GONE_MS; ;) {
-      try { await this.o.ate(['revert', 'actor', name, '-a', this.o.atespace]); return } catch (err) {
+      try { await this.onMachine(name, ['revert', 'actor', name, '-a', this.o.atespace]); return } catch (err) {
         if (!JUST_GONE_RE.test(message(err)) || this.now() >= until) throw err
         await this.pause(5_000)
       }
@@ -672,7 +686,7 @@ export class SubstrateDriver implements PodDriver {
   }
 
   private async remove(name: string): Promise<void> {
-    await this.o.ate(['delete', 'actor', name, '-a', this.o.atespace])
+    await this.onMachine(name, ['delete', 'actor', name, '-a', this.o.atespace])
     this.saveDue.delete(name)
   }
 
