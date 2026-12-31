@@ -159,18 +159,25 @@ test('a vault note that ends in a list, a table or a code block opens on /notes 
     await page.waitForLoadState('networkidle')
     await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
     const editor = page.locator('.notes-editor-pane .notes-editor-content .tiptap')
+    const row = (name: string) => page.locator('.notes-tree-file:not(.notes-bookmark-row)', { hasText: name })
+    const originals = new Map<string, string>()
     for (const { what, tag, name, body, url } of notes) {
       const original = await read(url)
       expect(original, 'the seed reached the server').toContain(body)
-      await page.locator('.notes-tree-file:not(.notes-bookmark-row)', { hasText: name }).click()
+      originals.set(url, original)
+      await row(name).click()
       await expect(editor, `the note that ends in ${what} is open`).toContainText(`First line of ${what}.`, { timeout: 20_000 })
       await expect(editor.locator(tag).first()).toBeVisible()
       // The focus went in, so the first transaction of the editor is behind it: the empty line stands at the end.
       await expect(editor).toBeFocused()
       await expect(editor.locator('> :last-child')).toHaveJSProperty('tagName', 'P')
-      await page.waitForTimeout(IDLE_MS)
-      expect(await read(url), `the note that ends in ${what} keeps its bytes`).toBe(original)
     }
+    // Leaving a note sends what it holds unsaved at once. Each note was left for the next one, and the last
+    // is left here for the first: an open that had changed a note has sent its save by the time the page is quiet.
+    await row(notes[0]!.name).click()
+    await expect(editor, 'back on the first note').toContainText(`First line of ${notes[0]!.what}.`, { timeout: 20_000 })
+    await page.waitForLoadState('networkidle')
+    for (const { what, url } of notes) expect(await read(url), `the note that ends in ${what} keeps its bytes`).toBe(originals.get(url))
     expect(puts(), 'an untouched open sends no save').toBe(0)
     expect(errors).toEqual([])
   } finally {
