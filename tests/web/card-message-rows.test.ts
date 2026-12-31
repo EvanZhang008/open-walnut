@@ -303,6 +303,8 @@ describe('the model itself (pure)', async () => {
     expect(messageRowOf(box({ text: 'Five centimetres.' }), card)).toEqual({ who: 'ai', asks: 'read', drawn: true })
     expect(messageRowOf(box({ kind: 'opener', text: TITLE }), card)).toEqual({ who: 'ai', asks: null, drawn: false })
     expect(messageRowOf(box({ kind: 'opener', text: ` ${DESC} ` }), card)).toEqual({ who: 'ai', asks: null, drawn: false })
+    // Any other message that says those words is one of its own, read or not.
+    expect(messageRowOf(box({ kind: 'update', text: DESC, ack: null }), card)).toEqual({ who: 'ai', asks: null, drawn: true })
     expect(messageRowOf(box({ kind: 'opener', text: 'Find the mulch.' }), { ...card, hisOpener: true })).toEqual({ who: 'him', asks: null, drawn: true })
     expect(messageRowOf(box({ kind: 'waiting', messages: [{ id: 'tm-1' }] }), card)).toEqual({ who: 'him', asks: null, drawn: true })
     expect(messageRowOf(box({ live: true }), card)).toEqual({ who: 'ai', asks: 'read', drawn: true })

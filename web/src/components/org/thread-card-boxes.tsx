@@ -123,7 +123,7 @@ import { asksOf, isPast, besidePictures, placeDecided, replyKeyOf, type Decided,
 import { STAY_GREYED } from '@/utils/stay-live';
 import { ACK_WORD, REPLIED_WORD } from './stay-words';
 import { keepsTitle } from './thread-message-rows';
-import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
+import { ownDescriptionOf, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { rowMissingText } from '@/utils/chat-row-jump';
 import { keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
@@ -457,7 +457,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, unfolded, decisionAlone, reply = null, sent = NONE_SENT, foot }: CardBoxesProps) {
+function BoxesGround({ t, boxes, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, unfolded, decisionAlone, reply = null, sent = NONE_SENT, foot }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -467,8 +467,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const own = useState(false);
   const [earlierOpen, setEarlierOpen] = useContext(CardEarlierOpen) ?? own;
   // A formal thread (threads_conversation_status; the card above a chat keeps its one bounded room as
-  // before): the Description row the card decided above the conversations, folded, a read box saying its
-  // words out of Earlier (thread-description.ts withDescription), and Earlier at the conversations' top as the chat's Load earlier.
+  // before): the Description row the card decided above the conversations, folded, and Earlier at the conversations' top as the chat's Load earlier.
   const formal = useCardNames() && !compact;
   // threads_request_response: each question of his is one card, a Request with its Responses (RequestCard.tsx); not on the one box above a chat.
   const below = useKeysBelow();
@@ -479,7 +478,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const lighter = useLightCard(), joins = !decisionAlone;
   const askedAs = (b: Box): OrgThread => placeOf(b)?.decided?.row ?? t;
   const homeOn = (b: Box): string | undefined => (joins ? homeOf(heads, askedAs(b), b) : undefined);
-  const { description, boxes } = useMemo(() => (formal ? withDescription(given, described) : { description: null, boxes: given }), [formal, given, described]);
+  const description = formal ? described : null;
   // Loading earlier ones above, or folding them again, keeps what he reads where it was (WebKit has no
   // scroll anchoring, and the list's keeper holds whole cards, not a box inside one): the first open
   // box's top is read at his press, and the list's scroller moves by its drift, down as they open and

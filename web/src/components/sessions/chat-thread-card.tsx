@@ -191,7 +191,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   const headDesc = useMemo(() => { if (!names || !replyCard || !here) return null; const s = cardView(here, shared, { reply: true }).summary; return s.whole ? s : null; }, [names, replyCard, here, shared]);
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
   // Its thread's Description, decided once for its head and its row (thread-description-row.tsx).
-  const description = useChatCardDescription(here, words);
+  const description = useChatCardDescription(here);
   // Its turn still runs: a row that streams, or one a read in the middle of the turn (a reload, a reconnect)
   // brought saved, its part not filed yet (`filed`: only the turn's end writes it). The store may hold no box of it
   // before that end, so none found says nothing.

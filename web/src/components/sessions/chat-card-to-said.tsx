@@ -23,14 +23,16 @@ export const saidStart = (text: string): string => {
   const to = all.lastIndexOf(' ', SAID_LETTERS);
   return `${all.slice(0, to > 0 ? to : SAID_LETTERS).replace(/[,;:.\s]+$/, '')}\u2026`;
 };
-/** The last row of his in `history` that says `text`: one just sent is drawn before the chat's own record holds it. */
-const drawnRow = (history: Element, text: string): Element | undefined =>
-  [...history.querySelectorAll('.session-msg-user')].reverse().find((el) => !el.closest('.chat-thread-card') && flat(el.textContent).includes(flat(text)));
+/** What he wrote from the card: `id` its message in the thread, `key` its send (none until the server took it). */
+type Said = FiledWords & { id?: string; key?: string };
+/** Its row in `history` before the chat's own record holds it, by its send; one the server has not taken yet is his newest. */
+export const drawnRow = (history: Element, key: string | undefined): Element | undefined =>
+  [...history.querySelectorAll<HTMLElement>('[data-queue-id]')].reverse().find((el) => key === undefined || el.dataset.queueId === key);
 /** His words as the card draws them itself: the chat has no row of those another session got. */
-const onCard = (from: Element, text: string): Element | undefined =>
-  [...(from.closest('.chat-thread-card')?.querySelectorAll('.session-msg-user') ?? [])].reverse().find((el) => flat(el.textContent).includes(flat(text)));
+export const onCard = (from: Element, id: string | undefined): Element | undefined =>
+  [...(from.closest('.chat-thread-card')?.querySelectorAll<HTMLElement>('.session-msg-user[data-message-id]') ?? [])].find((el) => el.dataset.messageId === id);
 
-export function ToSaid({ m, sending }: { m: FiledWords; /** On its way: the chat's record has no row of it yet. */ sending: boolean }) {
+export function ToSaid({ m, sending }: { m: Said; /** On its way: the chat's record has no row of it yet. */ sending: boolean }) {
   const toast = useThreadToast();
   const go = (from: Element) => {
     const history = from.closest('.session-history');
@@ -41,8 +43,8 @@ export function ToSaid({ m, sending }: { m: FiledWords; /** On its way: the chat
       else if (row) { jumpTo(row, { block: jumpBlock(row) }); markChatRow(row); }
       return !!row;
     };
-    if (!history || (sending && show(drawnRow(history, m.text)))) return;
-    findChatRow(history, (rows) => chatIndexOf(rows, m), (why) => { if (!show(drawnRow(history, m.text) ?? onCard(from, m.text))) toast.show({ text: rowMissingText(why), toastReason: 'failure', ms: 4000 }); });
+    if (!history || (sending && show(drawnRow(history, m.key)))) return;
+    findChatRow(history, (rows) => chatIndexOf(rows, m), (why) => { if (!show((m.key ? drawnRow(history, m.key) : undefined) ?? onCard(from, m.id))) toast.show({ text: rowMissingText(why), toastReason: 'failure', ms: 4000 }); });
   };
   return (
     <button type="button" className="btn btn-link btn-sm btn-link-quiet chat-lighter-said" data-testid="chat-thread-card-to-said" title="Go to what you wrote" {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); go(e.currentTarget); }}>

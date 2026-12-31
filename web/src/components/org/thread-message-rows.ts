@@ -3,7 +3,7 @@
  * for every card instead of case-by-case fixes): who wrote what a box says ('ai': words for him; 'him': only
  * his messages, an opener he wrote too), and what it asks ('decide': its choices; 'read': AI words he has
  * not acted on, its Acknowledge; null: nothing). Its status word is conversation-status.ts boxStatusOf's.
- * A box with nothing of its own (no words but the title or Description, none of his, nothing handed on)
+ * A box with nothing of its own (no words but the title, or a first post that is the Description; none of his, nothing handed on)
  * is not drawn; the head's origin line says who opened it, the card's own Acknowledge reads it. An
  * answer he has not read is always drawn with its Acknowledge, whatever it repeats. Every boxed card
  * reads it (OrgThreads.tsx, PoppedThreadCard.tsx: the card's own Acknowledge too, saysToHim);
@@ -21,12 +21,9 @@ export interface MessageRow { who: RowWho; asks: RowAsks; drawn: boolean }
 
 type RowBox = Pick<CardBox, 'kind' | 'text' | 'ack' | 'live' | 'messages' | 'handedTo'>;
 
-/** The words a row says of its own: none when they are only the card's title, its Description (both as drawn, ids out) or ids. */
-export function ownWordsOf(text: string | null | undefined, card: CardWords): string {
-  const drawn = card.ids ?? flat;
-  const said = flat(drawn(bodyWithoutTitle(text ?? '', card.title)));
-  return said && said !== flat(drawn(card.description ?? '')) ? said : '';
-}
+/** The words a row says of its own: none when they are only the card's title or ids. */
+export const ownWordsOf = (text: string | null | undefined, card: CardWords): string =>
+  flat((card.ids ?? flat)(bodyWithoutTitle(text ?? '', card.title)));
 
 /** Words he has not read that are only the title (an answer, or a first post that kept its row: messageRowsOf): drawn whole, title included, never an Acknowledge over nothing. */
 export function keepsTitle(b: Pick<CardBox, 'kind' | 'text' | 'ack'>, title: string | null | undefined): boolean {
@@ -39,7 +36,9 @@ export function messageRowOf(b: RowBox, card: CardWords): MessageRow {
   // An answer he has not read is never hidden, whatever it repeats (review r2, M1): only an opener adds nothing,
   // and a key over no words at all is none.
   const unread = !!b.ack && b.kind !== 'opener' && !!b.text?.trim();
-  const words = !!b.live || unread || !!ownWordsOf(b.text, card);
+  // The write that opens a thread stores its description as its first post too: one text in two fields, drawn once.
+  const stored = b.kind === 'opener' && !!card.description && b.text?.trim() === card.description.trim();
+  const words = !!b.live || unread || (!stored && !!ownWordsOf(b.text, card));
   // His: an opener he wrote, or his messages with no words for him under them.
   const his = (b.kind === 'opener' && !!card.hisOpener) || (!words && b.messages.length > 0);
   return { who: his ? 'him' : 'ai', asks: !his && words && b.ack ? 'read' : null, drawn: words || b.messages.length > 0 || !!b.handedTo?.length };

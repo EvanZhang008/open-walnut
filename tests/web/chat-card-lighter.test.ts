@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.no
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { lighterGreyOf, lighterSaysOf } from '../../web/src/components/sessions/chat-card-lighter'
-import { saidStart } from '../../web/src/components/sessions/chat-card-to-said'
+import { drawnRow, onCard, saidStart } from '../../web/src/components/sessions/chat-card-to-said'
 import { requestOfCard, requestTitle } from '../../web/src/components/sessions/chat-card-request'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
@@ -61,6 +61,22 @@ describe('what the row at its foot says', () => {
   })
   it('its quiet line where there is nothing to act on', () => {
     expect(lighterSaysOf({ ...none, line: 'Updated' })).toEqual({ needs: false, says: 'Updated', did: false })
+  })
+})
+
+describe('the row his Reply stands in', () => {
+  const row = (data: object) => ({ dataset: data }) as unknown as HTMLElement
+  const drawn = [row({ messageId: 'tm-1' }), row({ messageId: 'tm-2' })], sent = [row({ queueId: 'qm-1' }), row({ queueId: 'qm-2' })]
+  const history = { querySelectorAll: () => sent } as unknown as Element
+  const key = { closest: () => ({ querySelectorAll: () => drawn }) } as unknown as Element
+  it('is found by its send and its id, never by its words: he may say the same twice', () => {
+    expect((drawnRow(history, 'qm-1') as HTMLElement).dataset.queueId).toBe('qm-1')
+    expect(drawnRow(history, 'qm-9')).toBeUndefined()
+    expect((onCard(key, 'tm-1') as HTMLElement).dataset.messageId).toBe('tm-1')
+    expect(onCard(key, 'tm-9')).toBeUndefined()
+  })
+  it('one the server has not taken yet has no send id: his newest', () => {
+    expect((drawnRow(history, undefined) as HTMLElement).dataset.queueId).toBe('qm-2')
   })
 })
 

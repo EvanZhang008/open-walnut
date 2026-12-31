@@ -153,7 +153,7 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
     </OpenReply>
   );
   // The last he wrote from here, on its way or taken; one that never got there is said with why (SentReplies).
-  const wrote = going ? { text: going.text, at: going.at, via: 'follow-up' as const } : last && !last.undelivered ? last.m : null;
+  const wrote = going ? { text: going.text, at: going.at, via: 'follow-up' as const, id: 'going', key: going.id } : last && !last.undelivered ? last.m : null;
   const saidKey = lighter && wrote ? <ToSaid m={wrote} sending={!!going} /> : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
   return { key, sent, standing: standingWords(drawn, going), open, said: saidKey, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
