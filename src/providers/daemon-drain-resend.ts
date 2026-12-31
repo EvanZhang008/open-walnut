@@ -1,9 +1,9 @@
 /**
  * A request to a daemon that is shutting down for a swap waits for the next daemon and is sent
- * again, so a person never sees the swap (2026-11-10: a 6.6 MB attachment failed at 0% with
- * "internal daemon error handling upload.part: Daemon is shutting down; retry after
- * reconnecting" and a Retry button, in the second the Mac's daemon was being replaced, and
- * triggers.configure, host.slice, fs.read and replica.sync were refused in the same second).
+ * again, so a person never sees the swap. Without this, a command that arrives while the daemon is
+ * being replaced fails with "internal daemon error handling upload.part: Daemon is shutting down;
+ * retry after reconnecting": an attachment stops at 0% with a Retry button, and
+ * triggers.configure, host.slice, fs.read and replica.sync are refused the same way.
  *
  * Two cases, told apart by what the daemon could have done:
  *  - Refused (`isDaemonDrainRefusal`): the daemon's command drain refuses before it runs a byte of
@@ -147,10 +147,10 @@ export const HELD_FOR_FIELDS: Readonly<Record<string, readonly string[]>> = {
 /**
  * A command sent again `spentMs` after its first try: what it may hold, less what the wait for the
  * next daemon took. The caller's own timeout runs from the first try, so a resend that asked the
- * daemon for its whole hold again waited there for nobody once the caller gave up: 2026-12-19
- * 04:29Z, three waits on one clouddev job were resent through a swap with their whole minute, the
- * server's reads of them ended before they did, and the same callers' next reads were refused
- * busy (that job's 4 waits held) until 04:30:26 (alarm host.busy{cap=host-side}).
+ * daemon for its whole hold again would wait there for nobody once the caller gave up. Such waits
+ * keep a job's wait slots (4 per job) after the server's reads of them have ended, so the same
+ * callers' next reads are refused busy until the holds run out (counted as
+ * host.busy{cap=host-side}).
  */
 export function paramsAfter<P extends Record<string, unknown>>(cmd: string, params: P, spentMs: number): P {
   // Every caller of resendThroughSwap sends its tries through this: tests/providers/daemon-drain-resend-guard.test.ts.

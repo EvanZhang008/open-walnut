@@ -2,8 +2,8 @@
  * Agent task search — orchestration: gates, cache, in-flight dedup, the
  * concurrency slot gate, and the engine seam.
  *
- * The engine is a claude -p CHILD (user decision 2026-08-28: run on Claude
- * Code so the work can ride the CLI's own credential/subscription), but a SLIM
+ * The engine is a claude -p CHILD (running on Claude Code lets the work ride
+ * the CLI's own credential/subscription), but a SLIM
  * one: replaced system prompt, Bash-only, --bare, neutral cwd (32.5k -> 3.6k
  * tokens vs the stock shell), sonnet, server-side seed search injected into the
  * prompt, and its stream translated into live progress events. The seam stays
@@ -85,7 +85,7 @@ export type AgentSearchEngine = (
   options: AgentSearchEngineOptions,
 ) => Promise<{ response: string; model?: string; costUsd?: number; sessionId?: string; cwd?: string }>;
 
-// Sonnet 5.5 (user call, 2026-10-09). On the golden set (2 runs, 51 cases,
+// Sonnet 5.5, for its speed and accuracy. On the golden set (2 runs, 51 cases,
 // scripts/search-agent-eval.mjs) it hit 83% at a 2.1s median, against Haiku
 // 5.5's 74% at 4.2s and Opus 5.5's 89% at 4.4s (p90 13s). The alias reaches
 // 5.5 through the user's own CLI mapping (slimChildSettingsArg).
@@ -212,8 +212,8 @@ async function claudeCliEngine(
   // Minimum-Claude pattern (micro-claude.ts): slim shell, Bash only for the
   // curl searches. warm rides the pre-booted child pool (~2.5s off when a
   // pooled child is ready). The tool budget lives in the PROMPT (hard
-  // two-batch wording) — a watchdog injection was tried and reverted as
-  // over-engineering (user call, 2026-08-30); timeoutMs stays the backstop.
+  // two-batch wording): a watchdog injection would add complexity for little
+  // gain, and timeoutMs is already the backstop.
   const run = await runMicroClaude({
     system: options.system,
     prompt,

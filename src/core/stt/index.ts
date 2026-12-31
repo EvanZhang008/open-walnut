@@ -338,11 +338,10 @@ export function stripVocabEcho(text: string, vocabPrompt: string): string {
 /**
  * True when the answer holds a run of three or more context terms in a row, in
  * the context's list form: the model read its context back instead of hearing
- * the audio. Qwen3-ASR does it on a 30 s piece of a take (2026-11-08, the user's
- * recordings: 17 of 542 whole takes, one 131 s take lost about 30 s of speech
- * to the 313-character list; heard without the context, none of 53 did). Unlike
- * a trailing echo, the speech it replaced is not in the answer at all, so it
- * cannot be stripped.
+ * the audio. Qwen3-ASR can do it on a 30 s piece of a take when the context is a
+ * long term list, and that piece of speech is then lost; heard without the
+ * context, the same audio does not produce the echo. Unlike a trailing echo, the
+ * speech it replaced is not in the answer at all, so it cannot be stripped.
  */
 export function contextEchoed(text: string, prompt: string): boolean {
   const terms = prompt.split(',').map((w) => w.trim()).filter(Boolean)

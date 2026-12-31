@@ -2,20 +2,18 @@
  * Context% denominator resolution + model-id shortening — pure, so the rules
  * are testable without a live CLI.
  *
- * WHY THIS EXISTS (incident inc-1787517631989-wpy5i3, 2026-08-23): the badge
- * percentage for a custom proxy model (GPT-5.6 Sol served through the local
- * Bedrock proxy) swung 70% → 25% → 10% inside one session, and disagreed with
- * the picker's own "Context — 99.4K / 400K (25%)" panel at the same moment.
- * Nothing about the numerator was wrong; the DENOMINATOR was being discovered
- * in three stages, each 2.5-5x apart, and rendered at every stage:
+ * WHY THIS EXISTS: the badge percentage for a custom proxy model must stay
+ * stable inside one session and agree with the picker's own context panel.
+ * The numerator is not the risk; the DENOMINATOR can be discovered in three
+ * stages, each 2-2.5x apart, and rendering every stage makes the badge swing:
  *
  *   1. spawn            → 200K string guess (a custom model carries no `[1m]`
  *                         marker, so the Anthropic-shaped guess applied)
  *   2. +1.5-5s          → get_context_usage.maxTokens = 400K
  *   3. +first turn-end  → result.modelUsage[model].contextWindow = 1M
  *
- * Anthropic models hid the bug: the user runs `[1m]` variants, so stage 1
- * already guessed 1M and stages 2-3 barely moved the number.
+ * Anthropic `[1m]` variants hide the problem: stage 1 already guesses 1M, so
+ * stages 2-3 barely move the number.
  *
  * THE DENOMINATOR IS THE MODEL'S ABSOLUTE MAX WINDOW. Not the auto-compact
  * window. The badge answers "how much of this model am I using", which is a
@@ -194,7 +192,7 @@ export function resolveContextWindow(inputs: ContextWindowInputs): ResolvedConte
   // The CLI's own reading wins, but it too is lifted to what the session holds: a CLI names the
   // window of the model id it was given, and Claude Code 2.1.284 names 200K for a plain
   // `claude-opus-5-5` (2.1.312 names 1M), so a session holding more runs a larger window than that
-  // number says (2026-11-08, read on the user's Mac). A session never reads over 100%.
+  // number says. A session never reads over 100%.
   const own = positive(inputs.cliModelWindow)
   if (own !== undefined) return lifted(resolved(own, 'cli-model-usage'))
 

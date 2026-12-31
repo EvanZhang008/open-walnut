@@ -1,12 +1,11 @@
 /**
  * A take's audio decoded as it arrives, so its stop decodes only the last bytes.
  *
- * 2026-11-30, measured on the user's own takes: the stop of a long take waited
- * for ffmpeg to decode the whole clip again (3.3 s for a 13.7 minute take, on
- * top of hearing its tail), and that wait grew with every minute recorded. One
- * ffmpeg per take reads the appended bytes from a pipe instead; what it has
- * written never changes as more arrives, and once the rest is sent and the pipe
- * closed it is byte for byte the whole file's decode (20 ms for the same take).
+ * Decoding the whole clip again at the stop would add a wait, on top of hearing
+ * the tail, that grows with every minute recorded. One ffmpeg per take reads the
+ * appended bytes from a pipe instead; what it has written never changes as more
+ * arrives, and once the rest is sent and the pipe closed it is byte for byte the
+ * whole file's decode, so the stop costs only the last bytes.
  *
  * Only formats ffmpeg reads from a growing pipe are streamed (a recorder's
  * WebM); any failure leaves the take to decode its file whole, as before.

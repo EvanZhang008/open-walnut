@@ -8,8 +8,8 @@
  * `<walnut-turn status="agent-ack"/>`, and the timeline then hides that whole
  * turn (turn-shape.ts). It is never a label on an answer: a turn a person
  * started, or a line with words before it, shows as the answer it is, the line
- * stripped (2026-10-25, the user: an answer to their question was folded as
- * "No action needed"). Sessions spawned before the rename still write
+ * stripped, because folding it would hide the answer to a person's question
+ * behind "No action needed". Sessions spawned before the rename still write
  * `<walnut-turn status="no-action"/>` (a resume replays the old prompt), so both
  * read the same. Never a guess from wording: no line, no hiding.
  *
@@ -35,15 +35,13 @@ export const NO_ACTION_TAG = '<walnut-turn status="agent-ack"/>';
  * How a session ends a turn while only its own work runs on (a background command, a subagent, its
  * own job's watch, a reply Walnut brings back to it) and the turn brought nothing new: the line
  * above alone, so the turn folds away in every chat, and no "still waiting" sentence.
- *   - 2026-11-18, the org reflection: 40 of 108 overnight ack turns came after work or words, one
- *     with an hour-limited fix undone; so the rule said words. "Do what waits on nothing now" stays
- *     in the ack rule (session-context.ts), and the status pass tells a session whose report claims
- *     work that nothing wakes (user-status.ts nothingWakesNow).
- *   - 2026-12-14, the org reflection: those words were 118 overnight lines of "the review subagent
- *     is still running", 20 in one lead's chat (the user, 12-13, in his words translated: "if you are
- *     still checking, do not say it: you are just work in progress"). The status report says what runs (FOR_USER_STATE: working, FOR_USER_NOW),
+ *   - An ack can hide work left undone, so "Do what waits on nothing now" stays in the ack rule
+ *     (session-context.ts), and the status pass tells a session whose report claims work that
+ *     nothing wakes (user-status.ts nothingWakesNow).
+ *   - A sentence that work is still running repeats what the work-in-progress state already shows
+ *     and fills the chat. The status report says what runs (FOR_USER_STATE: working, FOR_USER_NOW),
  *     an ack-only stop sends its lead no notice (subtask-notices.ts ackOnlyStop), and a turn that
- *     took a person's words is still sent back to answer him (ack-on-person.ts).
+ *     took a person's words is still sent back to answer them (ack-on-person.ts).
  * Words written mid-turn fold away with the turn: news goes in its LAST message, with no ack line.
  * Known gap: undone work beside a running subagent, acked, is now hidden too; only the ack rule's
  * "do what waits on nothing now" asks for it (nothingWakesNow sees a session its subagent wakes).

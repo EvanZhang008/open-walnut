@@ -2,8 +2,8 @@
  * What Walnut added to a person's message, apart from its notes in front
  * (history-walnut-riders.ts, which every client splits itself): the context
  * blocks Walnut put first (`[Conversation context]`, an agent profile, an ask's
- * quote: history-injected-banner.ts). Its message hints are not shown in any chat
- * (2026-11-01): they are for the model, and the session's "Raw input & output"
+ * quote: history-injected-banner.ts). Its message hints are not shown in any chat:
+ * they are for the model, and the session's "Raw input & output"
  * shows them. Pure; the web chat and the phone transcript read the same labels.
  */
 import { hiddenFromChat } from './hidden-from-chat.js';
@@ -31,10 +31,9 @@ const QUESTION_BANNER = /^Question Q\d{1,5}$/;
 
 export interface WalnutAddedItem {
   /**
-   * Only `context` is made now. `hint` items (a message hint, `name` its kind) were sent
-   * from 2026-10-29 to 2026-11-01 and are no longer: no chat draws a message hint
-   * (2026-11-01, the user: "just remove this, no idea why we need this"). Older clients
-   * still decode the kind.
+   * Only `context` is made. `hint` (a message hint, `name` its kind) is never sent:
+   * hints are for the model, so no chat draws them. The kind stays in the type because
+   * older clients still decode it.
    */
   kind: 'hint' | 'context';
   /** The context block's name (`Conversation context`). */
@@ -70,8 +69,8 @@ export function walnutAddedOf(text: string): WalnutAdded {
     textWithoutContext = text.slice(0, text.length - own.length) + body;
   }
   // The lines a Tree Mode or Ask here send put in front of the words (where it
-  // goes back to, the passage it is about): the bubble shows the words, and these
-  // one tap away (2026-11-16, the user: "this should be hidden, collapse by default").
+  // goes back to, the passage it is about): the bubble shows only the words, and these
+  // stay collapsed by default, one tap away, so they do not crowd the message.
   const framing = splitComposedFraming(body);
   if (framing && framing.words) {
     items.push({ kind: 'context', name: FRAMING_NAME, label: framingLabel(framing), text: framing.framing });

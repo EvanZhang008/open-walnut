@@ -5,11 +5,11 @@
  * `status: compacting` every 30 SECONDS for the whole compaction as a TRANSPORT
  * KEEP-ALIVE, not as an event (claude-code `services/compact/compact.ts`:
  * `setInterval(… setSDKStatus('compacting'), 30_000)`, added so a remote
- * WebSocket doesn't judge the session idle). A real auto-compaction of a
- * large-window session measurably runs 147-539s, so one compaction emits up to
- * ~18 of those lines. Rendering each as a row is the 2026-09-18 report: five
- * identical "Compacting context..." lines stacked above one result, collapsed
- * behind an opaque "6 system messages".
+ * WebSocket doesn't judge the session idle). An auto-compaction of a
+ * large-window session can run for several minutes, so one compaction emits many
+ * of those lines. Rendering each as a row would stack identical
+ * "Compacting context..." lines above one result, collapsed behind an opaque
+ * "N system messages".
  *
  * A replayed stream tail multiplies them again: daemon reattach replays
  * [fromOffset, end) of the stream file, and system lines carry no dedup key
@@ -54,10 +54,9 @@ function formatTokens(n: number): string {
 }
 
 /**
- * How much context the compaction moved, labelled. A bare "444K" reads like a
- * percentage — the other half of the same report ("is it actually showing
- * percentage or what"). Both ends make the row self-explanatory: 444K of context
- * became 45K.
+ * How much context the compaction moved, labelled. A bare "400K" can be misread
+ * as a percentage, so the unit is always shown. Both ends make the row
+ * self-explanatory: 400K of context became 40K.
  */
 function compactedSize(meta: CompactionMetadata | undefined): string | undefined {
   const pre = meta?.preTokens
@@ -88,8 +87,8 @@ export function compactedDetail(meta: CompactionMetadata | undefined): string | 
 // compactedDetail, carried on the history row's own `systemDetail`). There used
 // to be a third function folding them into one parenthesised string for
 // history, which is how the same compaction came to read two different ways in
-// the same timeline — "Context compacted (493K → 44K tokens) · auto" above
-// "Context compacted  493K → 44K tokens · auto". One wording, one code path.
+// the same timeline — "Context compacted (400K → 40K tokens) · auto" above
+// "Context compacted  400K → 40K tokens · auto". One wording, one code path.
 
 /** How many compaction line uuids one session remembers. A long-lived session
  *  compacts dozens of times; the set only has to outlive a replayed tail. */
@@ -215,9 +214,8 @@ export function placeSystemRow(
 /**
  * The note under a message written while its session compacts (experiment compaction_hold_note,
  * web SessionChatHistory.tsx): said at once, so a message the CLI holds through a compaction never
- * reads as sent and ignored. 2026-12-11: four of his lines waited 67 to 165 s behind a 161 s
- * auto-compaction with nothing under them, and he asked "isn't the reply immediate?". The CLI reads
- * a queued line only after the compaction, so the wait itself stays.
+ * reads as sent and ignored. The CLI reads a queued line only after the compaction, which can take
+ * minutes, so the wait itself stays and the note explains it.
  */
 export const COMPACTION_WAIT_NOTE = 'The session is compacting its context, which usually takes 1 to 3 minutes. It reads this message after that.'
 

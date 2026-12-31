@@ -21,8 +21,8 @@
  * Every other launch leaves children alone: a server started from a terminal
  * (`open-walnut web`) or by the Mac app already runs at priority 31 together
  * with everything it starts, and clamping there would only take CPU away from
- * the user's own agents (measured 2026-10-03: a clamped CLI got 6.7 s of CPU in
- * 15 s under load, against 14.6 s unclamped). Opt-in, never a default.
+ * the agents it runs (under load a clamped CLI gets less than half the CPU time
+ * of an unclamped one). Opt-in, never a default.
  *
  * `taskpolicy -c utility` sets the clamp and then execs the program (it spawns
  * with exec semantics), so the child's pid, its fds and a fork() IPC channel

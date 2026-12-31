@@ -4,10 +4,10 @@
  * or the JSONL reader of a replica (core/sessions/transcript-from-jsonl.ts, through cliAddedOf in
  * lib/walnut-added.ts), and both drop a CLI-injected line that carries this mark.
  *
- * Its first user: the turn-end reply-language rewrite (core/sessions/reply-language-stop.ts). Walnut
- * VP for the user, 2026-11-30: a reply with no word of his language goes back to be written again,
- * and he sees nothing of the note that sent it back (11-20 he had a visible correction removed).
- * Its trace is the server log, never his chat. Ratchet: tests/core/hidden-from-chat-readers.test.ts.
+ * Its first use: the turn-end reply-language rewrite (core/sessions/reply-language-stop.ts). A reply
+ * with no word of the user's language goes back to be written again, and the chat shows nothing of the
+ * note that sent it back, since a visible correction is only noise to the reader.
+ * Its trace is the server log, never the chat. Ratchet: tests/core/hidden-from-chat-readers.test.ts.
  */
 
 /** The mark a model-only note opens with. */
@@ -57,20 +57,18 @@ export function sentBackForThreads(content: unknown): boolean {
 
 /**
  * Words every note of the readback check's turn-end hold carried. That check (a program that scanned a reply for
- * claims) was removed on 2026-12-23; old transcripts hold its notes, so the readers below stay.
+ * claims) is retired; old transcripts hold its notes, so the readers below stay.
  * The reply before such a note told a cause, a number or a finished write with nothing read at its source. It
  * stays in the chat, and the session writes below it only what the read adds or corrects.
- * 2026-12-23, the user, "see so many times": his answer was drawn, then gone, then ten seconds of tool calls,
- * then nearly the same answer again. From 2026-12-14 the note took the reply out of every chat and had it
- * written again whole (381 times in the four and a half days before this change), so that he read no answer
- * twice; now he reads it once, and nothing he has read is ever taken back.
+ * A reply that is drawn, taken out and then written again whole makes the reader go through nearly the same
+ * answer twice, so a reply the user may have read is never taken back.
  */
 export const KEPT_AFTER_READBACK = "stays in the chat after Walnut's readback check"
 
 /**
- * The words of that note before 2026-12-23, which asked for the reply again, whole. A session started before keeps
+ * The older words of that note, which asked for the reply again, whole. A session started with them keeps
  * its hook until its CLI starts again, and old transcripts hold them. A reply so held is out of the chat only
- * when the note was written before READBACK_KEPT_SINCE (nobody's open chat changes under him); after it the
+ * when the note was written before READBACK_KEPT_SINCE (so no open chat changes under its reader); after it the
  * reply stays, as every other.
  */
 export const SENT_BACK_FOR_READBACK = "was held by Walnut's readback check"
@@ -135,8 +133,8 @@ export function sentBackReply(content: unknown, at: unknown): boolean {
 
 /**
  * Why a hidden note took the reply before it out of every chat, by the words each kind's note carries. A
- * chat that draws hidden parts names the kind on the sent-back reply's fold (2026-12-16, the user asked
- * "what is this" about a reply the readback check held, labelled "not in your language"). A new kind of
+ * chat that draws hidden parts names the kind on the sent-back reply's fold, since one label for all kinds
+ * would give a wrong reason for most of them. A new kind of
  * note that takes a reply back joins here (never for a reply the person has read: sessions/reply-sent-back.ts); tests/core/hidden-from-chat-kinds.test.ts fails
  * on a SENT_BACK_FOR_ export missing from this table, and the chat's words for each kind are a Record
  * over this type (web/src/components/sessions/hidden-line-words.ts).

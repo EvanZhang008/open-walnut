@@ -1,13 +1,13 @@
 /**
  * Is a task still in use, so another session must not close it?
  *
- * 2026-10-28: a lead found a task's session refusing messages (the user had it
- * open in a terminal), took the task for broken, moved its work to a new task and
- * completed the one the user was working in. A session completing another task
- * (sessions/complete-in-use.ts) is refused when any of these holds:
+ * A session that is open in a terminal refuses messages, so to another session its
+ * task can look broken although it is in use. Moving the work away and completing
+ * that task would close it under whoever works in it. A session completing another
+ * task (sessions/complete-in-use.ts) is refused when any of these holds:
  *   - a person sent it a message in the last week (console, phone, CLI, a letter);
  *   - its session was found open in another process in the last week (a
- *     terminal's `claude -r`, the user's most often);
+ *     terminal's `claude -r`, for example);
  *   - it leads work: open subtasks, an org role, or an armed trigger.
  * Never throws: a fact that cannot be read counts as absent.
  */

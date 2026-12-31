@@ -1,20 +1,17 @@
 /**
- * Which messages may start a turn (2026-11-15, the user on the weekly LLM cost letter: "first
- * check if it is right to wake up, second to check is there way to make this more efficient").
+ * Which messages may start a turn: a wake must be needed, and a needed wake must be cheap.
  *
- * A turn of a big session costs about $1 (a full re-read of a 220K to 310K context). The week of
- * 11-08 to 11-15, Walnut's own notices started 645 turns of the Walnut VP alone, 343 of them
- * status notices, 145 of those ending with only the agent-ack line. Every notice that asks
- * nothing was already meant to ride the next message (held-notices.ts, status-riding.ts, the
- * subtask notices' "stopped / blocked / waiting ride only a turn already running"), but each
- * path decided that on its own, and a notice written while a turn ran started a turn of its own
- * when that turn ended first.
+ * A turn of a big session is expensive (a full re-read of its context), and a turn started by a
+ * notice that asks nothing often ends with only the agent-ack line. Every such notice is meant to
+ * ride the next message (held-notices.ts, status-riding.ts, the subtask notices' "stopped /
+ * blocked / waiting ride only a turn already running"). If each path decided that on its own, a
+ * notice written while a turn runs would start a turn of its own when that turn ends first.
  *
  * One rule, where every message to a session is queued (session-message-queue.ts): a message that
  * is nothing but Walnut notices that ask nothing (NOTICE_RIDES) never goes to the CLI on its own,
  * not even into a running turn: a line that reaches the CLI as its turn ends starts a turn of its
- * own (2026-11-16: three such notices reached the Walnut VP 1 to 5 s after its last words, while
- * its Stop hooks ran, and each was an agent-ack turn). It is held (holdRidingNotice) and rides in
+ * own (a notice that arrives just after the last words, while the Stop hooks run, becomes an
+ * agent-ack turn). It is held (holdRidingNotice) and rides in
  * front of the session's next message (a person's words, a reply, a request, a trigger, a notice in
  * NOTICE_WAKES). Every notice
  * kind is classified here, each one that wakes with its reason; tests/core/sessions/
@@ -93,7 +90,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   trigger_undelivered: 'a fire of the session\'s own trigger keeps failing to reach its task (Walnut keeps trying): only its owner can see why the task takes no message',
   fire_budget_held: 'the session\'s own trigger is holding fires back on its daily budget: only its owner can raise the budget or slow the check',
   'threads-overdue': 'threads wait on this node\'s decision past their time',
-  'threads-held': 'threads_explicit_open: its open-thread list is 4 hours old, changed through someone else since and a message came after it (his design page: wake it to give the list)',
+  'threads-held': 'threads_explicit_open: its open-thread list is 4 hours old, changed through someone else since and a message came after it (wake it to give the list)',
   'left-work-brought': 'files the task had left on a host that was away have come, once a move: its session compares them with what it made since (transfer/fetch-left-work.ts)',
   'message-not-carried': 'a message to the task was lost in its move: its session tells the user to send it again (sessions/unread-lines.ts)',
   'snooze-ended': 'the time a thread was put aside until has come: its session goes on with it (org/thread-snooze-wake.ts)',
@@ -196,25 +193,23 @@ export function holdRidingNotice(sessionId: string, text: string, now = Date.now
 export function renderRidingNotices(parts: readonly string[], dropped: number): string {
   return [
     ...parts,
-    // Inside an envelope: a bare line here would read as the user's own words (2026-11-23 review).
+    // Inside an envelope: a bare line here would read as the user's own words.
     ...(dropped > 0 ? [buildWalnutNote(`${dropped} older notice${dropped === 1 ? '' : 's'} that asked nothing dropped: the newest say where things stand.`)] : []),
   ].join('\n\n');
 }
 
 /**
- * Cache-aware delivery (2026-11-16, the user: "如果这个东西是在 cache 在 warm 的时候，OK，你可以去
- * reply，但是如果这个东西已经是啊 cold 了。那我觉得我们是不是应该 buffer 一下？"). A message to a
+ * Cache-aware delivery: send while the cache is warm, buffer once it is cold. A message to a
  * session whose prompt cache is still warm goes at once: its turn reads the context at a tenth of the
  * price. One to a session gone cold (idle past its cache lifetime) pays the whole context again, so
  * a message that can wait is held (sessions/cold-hold.ts) and every held message goes in ONE wake:
  * with the next message that cannot wait, when the session wakes anyway, or when the oldest held one
  * reaches COLD_HOLD_MAX_MS.
  *
- * Only an FYI waits: news nobody waits on and no clock set (2026-11-18, the Walnut VP: "凡是按时间来的
- * 消息……都是「到点」本身，一律不压；只有没人等、不催时间的 FYI 才能压"). A message that came because a
- * time came is the moment itself, and nothing else is due to wake the session sooner, so a hold only
- * moves the same cold wake an hour later (11-18: a task's 20:00 daily timer fired at 04:02:48Z and
- * reached its session at 05:03:08Z; two re-checks of an ask to the user reached theirs 60 min late).
+ * Only an FYI waits: news nobody waits on and no clock set. A message that came because a
+ * time came is the moment itself and is never held: nothing else is due to wake the session sooner,
+ * so a hold only moves the same cold wake later, by up to the whole hold time (a daily timer or a
+ * re-check of an ask to the user would reach its session late).
  * Two gates, both by what sent the message, never by its words:
  *  - its send source is in COLD_HOLD_SOURCES: another task's note or Walnut's status notice. Every
  *    clock sends under its own source (wait-until, needs-recheck, thread-recheck,

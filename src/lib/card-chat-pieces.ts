@@ -1,5 +1,5 @@
 /**
- * A reply as the chat draws it with thread cards in the chat (experiment threads_chat_cards; 2026-12-11).
+ * A reply as the chat draws it with thread cards in the chat (experiment threads_chat_cards).
  * Only a thread's answer changes form, the rest of the conversation is drawn as without cards: the reply's
  * words outside every thread's part in place, and each thread's part as one card piece, the card tags
  * themselves never drawn.
@@ -12,15 +12,15 @@
  *
  * The chat draws what was written: a part is a card when its own end line reads as a card line read
  * ALONE (readCardTags of that one tag, as the live card reads: CARD_STREAM_READ) and the part has words.
- * The whole reply's read decides nothing here (2026-12-11, a real reply of 6 parts and 2 more lines drew
+ * The whole reply's read decides nothing here (a reply of many parts and a few more lines would draw
  * no card at all): its brakes on writes (CARD_MAX lines, lines that cannot stand together) are no drawing rules, so a
  * reply of nine parts draws nine pieces. The chat then draws ONE card per thread a reply's parts name, by
- * the reply's own merge lines (foldCardPieces; the lead, 2026-12-14: every extra card is one more "seen" mark for him). An opened
+ * the reply's own merge lines (foldCardPieces: every extra card is one more "seen" mark to clear). An opened
  * part may end with
  * its own thread's merge line (the usual answer to a message that belongs to an open thread): it is a
- * card, as it was while written; so are the words above a merge line with no opening (2026-12-12: replies
- * that joined a follow-up to its thread with a merge line alone, or with the target's state line after it,
- * drew no card, though the store files those words as that thread's answer). A line that only merges a
+ * card, as it was while written; so are the words above a merge line with no opening (a reply may
+ * join a follow-up to its thread with a merge line alone, or with the target's state line after it,
+ * and the store files those words as that thread's answer, so they need a card). A line that only merges a
  * thread or moves its state with no words of its own is no card (the chat keeps its thread line under the reply);
  * words are what the screen shows (shownWords: a tasks line or a turn marker above a merge line is none, as
  * the store reads it: core/org/reply-part.ts replyPartText. 2026-12-14, QA: a lead's reply put its tasks
@@ -281,10 +281,10 @@ function replyKeys(parts: readonly CardPiece[]): Map<CardPiece, string> {
 }
 
 /**
- * One card for all a reply says to one of a thread's Requests, and one for all its parts where a merge brings words in (the
- * lead, 2026-12-14: in one reply one thread draws ONE card; QA saw a merge into X beside X's answer draw a second card of
+ * One card for all a reply says to one of a thread's Requests, and one for all its parts where a merge brings words in (in
+ * one reply one thread draws ONE card: a merge into X beside X's answer must not draw a second card of
  * X). Answers that name different Requests, and a decision beside them, are replies of their own on the thread, so each is a card of its
- * own (2026-12-26: three answers in one card matched none of the three stored, and it said "Not on the card"). Parts fold by what the reply itself wrote (the owner, 2026-12-14),
+ * own (several answers in one card would match none of the stored ones, and it would say "Not on the card"). Parts fold by what the reply itself wrote,
  * never by where the threads stand now: two parts of the same thread, or a part whose thread the reply's own merge
  * lines (`merges`: replyMerges) take into another one's, as the turn's end joins a merge line's words into the line it
  * keeps for the target (core/org/turn-words.ts cardsWithWords). A later merge or split never folds an old reply
@@ -293,7 +293,7 @@ function replyKeys(parts: readonly CardPiece[]): Map<CardPiece, string> {
  * A later part joins the first card of its reply, and the words written between them go inside the card with it, in
  * the order written, so no word reads after the part it came before (a card of another thread between them stays
  * after the folded card). The card is closed once every part of it is. It stands on the thread its parts land on once a
- * part of that thread is among them, with that thread's kept line (review onecard r2 M1: a merge part written first kept
+ * part of that thread is among them, with that thread's kept line (otherwise a merge part written first kept
  * the card on the merged thread, whose box is not at the row when the store refused the merge), the other threads
  * `joined`; else on the first part's thread and line. What the turn's end files on no card reads as words in place
  * (turn-words.ts cardsWithWords `dropped`), and so does what no line of the target takes: the part of a merge line or a

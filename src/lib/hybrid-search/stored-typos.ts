@@ -58,10 +58,10 @@ const STORED_FIX_CACHE_MAX = 20_000;
 const STORED_FIX_TTL_MS = 3_600_000;
 /*
  * A verdict looked at again after its hour and found the same is not written while the index runs:
- * the row says the same, and only its time would move. 2026-12-19: every task he wrote in rewrote
- * all its words' rows each hour it was updated (74 rows, 124 KB of the index's WAL a task in a
- * made-up home of 3,000 tasks, each task's save a transaction of its own), with nothing a search
- * reads changed. The times they were confirmed at go to the table once, in one transaction, when the
+ * the row says the same, and only its time would move. Writing it would make every updated task
+ * rewrite all its words' rows each hour, each task's save a transaction of its own that grows the
+ * index's WAL, with nothing a search reads changed.
+ * The times they were confirmed at go to the table once, in one transaction, when the
  * index closes (saveConfirmedSpelling): a restart within their hour looks none of them up again, as
  * before. A process that ends without its close looks them up again after the restart, as before.
  */

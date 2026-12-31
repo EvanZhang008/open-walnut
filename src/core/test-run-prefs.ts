@@ -1,13 +1,13 @@
 /**
  * A test run's preference writes land in its own copy, never in the user's files.
  *
- * 2026-10-31: the user's synced ui-prefs said the task panel was hidden (with the chat and
- * every other panel), and every fresh browser opened on an empty Home. Tasks and projects a
- * test run makes were already test objects (test-run.ts), but a browser under automation on
- * the user's own Walnut still wrote the user's layout, favorites, project order and mail switch for real:
- * the web app sends `x-walnut-test-run` from such a window, and these routes ignored it.
+ * Preferences are synced, so a panel hidden by a test run would stay hidden in every fresh
+ * browser. Tasks and projects a test run makes are test objects (test-run.ts); layout,
+ * favorites, project order and the mail switch need the same isolation when a browser under
+ * automation runs on a live Walnut. The web app sends `x-walnut-test-run` from such a window,
+ * and the preference routes must honor it.
  *
- * Now each preference family a test run writes keeps the run's CHANGES in memory under the
+ * Each preference family a test run writes keeps the run's CHANGES in memory under the
  * run's label: what it set, added or removed, never a snapshot of the user's values. Its
  * reads are the user's live values with those changes on top, so the run reads its own
  * writes back while every other value stays the user's, and nothing reaches the user's

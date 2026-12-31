@@ -13,10 +13,9 @@
  *
  * TWO discovery scopes — do not collapse them:
  *   getPromptSearchDirs() — what the PERSONAL AI's prompt index is built from. Excludes
- *     ~/.claude/skills/ because those belong to the Claude Code CLI (the executor):
- *     deploy-cdk, close-session-with-commit, plan-with-context… Those project-work
- *     skills are dead weight in this injected index (measured: 60 of 71 'general'
- *     skills, most of a 10K-token index), and the Claude Code CLI already discovers
+ *     ~/.claude/skills/ because those belong to the Claude Code CLI (the executor).
+ *     Such project-work skills are dead weight in this injected index (a large store
+ *     can take up most of its tokens), and the Claude Code CLI already discovers
  *     them natively in its own process when it handles either work mode.
  *   getSearchDirs() — every source, used by the skills management UI (skill-store) and
  *     by skill_view name resolution, so a claude skill stays visible and readable.

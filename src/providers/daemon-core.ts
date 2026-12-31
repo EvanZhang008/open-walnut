@@ -2457,12 +2457,11 @@ export function durableCronCorrectionMessage(taskId: string | undefined): string
 /**
  * Enforcement point 3 (deterministic): strip a dead session's durable tasks.
  *
- * Points 1 and 2 both depend on the model cooperating, and point 2 provably
- * does not: verified live 2026-08-11, the CLI read the injected correction and
- * REFUSED it — correctly, by its own rule that an automated message carries no
- * user authorization ("你明确要求 durable 设为 true … 这条消息是自动发的,不算你
- * 的授权"). A policy the model can veto is not an invariant, so the guarantee
- * has to live somewhere the model cannot reach: the death funnel.
+ * Points 1 and 2 both depend on the model cooperating, and point 2 cannot
+ * count on it: the CLI may read the injected correction and REFUSE it,
+ * correctly, by its own rule that an automated message carries no user
+ * authorization. A policy the model can veto is not an invariant, so the
+ * guarantee has to live somewhere the model cannot reach: the death funnel.
  *
  * When a session dies, any task in {cwd}/.claude/scheduled_tasks.json that it
  * created is exactly the adoption hazard — the creator is gone, so the next
@@ -2704,8 +2703,7 @@ export function armsBridgeFastWindow(s: { uptimeMs: number; firstDrop: boolean; 
 // turn with `{"type":"result","is_error":true,"result":"API Error: ..."}`. The
 // session is otherwise healthy and fully resumable: the turn just never
 // finished. An unattended run (cron, background task, overnight work) then sits
-// dead until a human notices — which is what happened on 2026-08-13, where the
-// user hand-typed "continue" to restart a turn 12 times.
+// dead until a human notices and restarts each failed turn by hand.
 //
 // WHY THE DAEMON OWNS THIS (and not the Mac's session-auto-continue.ts):
 // the daemon runs ON the execution host and owns the CLI process, the FIFO, and
@@ -2809,7 +2807,7 @@ const TERMINAL_TURN_ERROR_PATTERNS: RegExp[] = [
 /**
  * The words of a credential or sign-in failure: terminal (a 12h hammer on a bad credential is an
  * abuse pattern), except when the text names a network failure under it and no rejection
- * (network-cause-core.ts, 2026-11-19: a DNS outage read as credentials only the user could fix).
+ * (network-cause-core.ts: a DNS outage can surface as a credential error, yet a retry can fix it).
  * A 401 or 403 is in the terminal list above and wins either way.
  */
 const AUTH_TURN_ERROR_PATTERNS: RegExp[] = [
@@ -2882,7 +2880,7 @@ export interface TurnRetryConfig {
 
 export const TURN_RETRY_DEFAULTS: Readonly<TurnRetryConfig> = {
   enabled: false,          // opt-in: the public build must not auto-spend tokens unasked
-  budgetMs: 12 * 3600_000, // 12h — the user's ask ("at least 12h")
+  budgetMs: 12 * 3600_000, // 12h: long enough to carry an unattended overnight run
   maxAttempts: 200,
   backoffBaseMs: 30_000,   // 30s
   backoffMaxMs: 600_000,   // 10min ceiling: a degradation window outlasts a long backoff

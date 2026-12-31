@@ -4,9 +4,9 @@
  * WHY THIS EXISTS: the draft column's background parse fills the launch pills
  * (project, folder, pin tier, priority, dates) WHILE the user types. That is the
  * one part of a launch nobody audits — a wrong guess only shows if they happen to
- * look before pressing Start. So "the auto-suggestion feels inaccurate" was
- * unfalsifiable in both directions. This records, per commit, what the parse
- * proposed against what the launch actually carried, which turns the feeling into
+ * look before pressing Start. Without a record, the accuracy of the suggestions
+ * can be neither confirmed nor refuted. This records, per commit, what the parse
+ * proposed against what the launch actually carried, which makes accuracy
  * a per-field number (`summarizeSuggestAccuracy`).
  *
  * What is recorded: field names, the suggested value, the chosen value, and the

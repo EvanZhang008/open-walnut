@@ -19,13 +19,13 @@
  * after they stopped talking instead of after the whole turn. Messages between tool calls stay one
  * short sentence or none, since each is read aloud.
  *
- * The first sentence is the session's own (2026-12-28, the user: only the session knows what it
- * will do). For six days a small model wrote it instead, faster and often wrong; the session was then
- * told not to write one (`acked`).
+ * The first sentence is the session's own, because only the session knows what it will do. A small
+ * model writing it instead is faster but often wrong; older builds work that way and tell the
+ * session not to write one (`acked`).
  *
- * The answer itself is what is asked for, not a report that one exists (2026-12-21, the user,
- * by voice: with voice mode on, his question must be answered in what is read aloud; a reply
- * had said the answer was in a page). The person hears nothing below the `---` line.
+ * The answer itself is what is asked for, not a report that one exists: with voice mode on, a
+ * question must be answered in what is read aloud, so a reply that only points to a page is no
+ * answer. The person hears nothing below the `---` line.
  *
  * The one clause about handing work to another task is what makes "tell me when it
  * is done" work for the Walnut agent: a reply request is what wakes it when the
@@ -56,7 +56,7 @@ export function voiceReplyBlock(): string {
   return renderHintBlock('voice-reply', VOICE_REPLY_TEXT);
 }
 
-/** What came between HEARD and REST until 2026-12-28, and the argument its block carried: a companion or a host on an older build still sends these. */
+/** What older builds put between HEARD and REST, and the argument the block carries: a companion or a host on an older build still sends these. */
 const FIRST_WORDS_BEFORE: [string, string?][] = [
   ['When the answer needs tools or other work, first write one short sentence in the language they spoke, '
     + 'before any tool call, saying you heard them and what you will do. '],

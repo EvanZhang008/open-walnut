@@ -19,11 +19,10 @@
 // feature. The standalone helper below remains for installs with no Walnut.app
 // (src/core/protected-reader.ts picks the route).
 //
-// An earlier version of this comment argued the opposite: that FDA should go to
-// this tiny program rather than to the app that runs agent sessions. The user
-// decided otherwise, deliberately: sessions already run as Walnut, so Walnut is
-// the one program the user is choosing to trust, and a second, differently named
-// grant for the same machine only reads as Walnut asking twice.
+// Granting FDA only to this tiny program, and not to the app that runs agent
+// sessions, would look narrower but gains little: sessions already run as Walnut,
+// so Walnut is the one program that has to be trusted either way, and a second,
+// differently named grant on the same machine only reads as Walnut asking twice.
 //
 // FDA is unlike every other permission Walnut uses. There is no API to request it
 // and no dialog: a process either has it or gets a bare "Operation not permitted".

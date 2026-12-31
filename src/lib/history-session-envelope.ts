@@ -593,7 +593,7 @@ function parseWalnutTag(text: string, at: number): ParseAt | 'broken' {
   // `title` is its one-line summary and the whole body is what the model read.
   const appState = kind === 'app-state';
   // Walnut's own notices and checks are the program, not a person or a task: people read them as
-  // "System" (2026-10-30, the user: "just call it system?"). The wire keeps from="Walnut".
+  // "System", so the sender is not mistaken for either. The wire keeps from="Walnut".
   const handle = notify ? attrs.about : trigger ? systemSender(attrs.from) : attrs.from;
   const sessionId = notify ? attrs['about-session'] : attrs['from-session'];
   const taskId = notify || appState ? attrs['about-task'] : attrs['from-task'];
@@ -648,8 +648,8 @@ function parseWalnutTag(text: string, at: number): ParseAt | 'broken' {
 /**
  * The tags Claude Code wraps a peer's message in. It renamed its tag between releases and
  * Agent-team mail has a third, so the family is listed here and every parser and guard reads it
- * (2026-11-02: a message in `<agent-message from=…>` read as the user's own words because only
- * the first tag was known). The CLI's JSONL also marks such a line `origin.kind: "peer"`;
+ * (a tag missing from the list, such as `<agent-message from=…>`, would make a peer's message
+ * read as typed by a person). The CLI's JSONL also marks such a line `origin.kind: "peer"`;
  * `nonHumanLine` below is the second net for a tag nobody listed yet.
  */
 export const NATIVE_PEER_TAGS = ['cross-session-message', 'agent-message', 'teammate-message'] as const;
@@ -900,8 +900,8 @@ export function schedulerFire(line: LineSender): boolean {
  * Whether the line's turn began with something other than a person typing: a scheduler fire, or a
  * `turnOrigin` that is not a person's (and whatever a later release adds). A fired line repeats
  * the prompt word for word and carries no `origin`, so only these two fields tell it from the time
- * the person typed it (2026-12-20: one /loop the user typed once read as 20 messages of his, 19 of
- * them hourly fires).
+ * a person typed it. Without them, every fire of a /loop prompt typed once would read as another
+ * typed message.
  */
 export function unattendedTurn(line: LineSender): boolean {
   if (schedulerFire(line)) return true;

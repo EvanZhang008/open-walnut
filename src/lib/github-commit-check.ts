@@ -1,16 +1,16 @@
 /**
  * A GitHub commit link in words for the user that opens nothing: the commit is not in that
  * repository on GitHub. The note that tells the writer to take it out (beside missing-links.ts's):
- * the user wants no commit links at all (2026-11-20: no one reads a commit).
+ * text for the user carries no commit links, since a commit page is not useful reading there.
  *
- * Why (2026-11-20, the Walnut VP): a task gave it https://github.com/<owner>/<repo>/commit/<hash>
- * where <hash> was the commit on the maintainer's own main, which reaches GitHub as a copy under
- * another hash; the VP wrote the dead link into the user's thread. The link check only asked
- * whether a link was there, not whether it opened.
+ * Why: a link https://github.com/<owner>/<repo>/commit/<hash> can look right and still be dead.
+ * When a branch reaches GitHub as a copy, its commits get other hashes there, so a <hash> taken
+ * from the local branch opens nothing. A check that only asks whether a link is present does not
+ * catch this; this one asks whether it opens.
  *
  * How it asks: the way the user's click would, one HEAD request for the commit's page on github.com
- * (GitHub's REST API refuses unauthenticated calls from a busy shared address: 2026-11-20, clouddev
- * got 403 "rate limit exceeded" on its first call). 200 is there; 404 is missing only when the
+ * (GitHub's REST API refuses unauthenticated calls from a busy shared address with 403 "rate limit
+ * exceeded", even on a host's first call). 200 is there; 404 is missing only when the
  * repository's own page opens, since a private repository answers 404 too. Answers are kept in a
  * small file in the temp dir: a commit GitHub has stays known for good (a pushed commit does not
  * leave), one it lacks for 10 minutes (it may be pushed any minute). At most 5 commits a text,
@@ -108,5 +108,5 @@ export function deadCommitLinksNote(dead: readonly DeadCommitLink[], what: strin
   if (!dead.length) return null
   const list = dead.map((d) => d.url).join(', ')
   return `Walnut note: ${what} links ${list}, a commit GitHub does not have in that repository, so the link opens nothing. `
-    + `The user wants no commit links (2026-11-20): take it out. ${fix}`
+    + `The user wants no commit links: take it out. ${fix}`
 }

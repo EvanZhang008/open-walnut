@@ -6016,8 +6016,8 @@ function heldPhaseBlocks(current: TaskPhase, next: TaskPhase, source: string): b
  * Complete a task by partial ID match. Returns the completed task.
  * Throws if no match or ambiguous match.
  *
- * Open subtasks never block it (2026-10-04, user call: a leader whose worker
- * is a recurring daily job could not be closed at all). The subtasks keep
+ * Open subtasks never block it: a parent with a recurring subtask, which never
+ * finishes, could otherwise not be closed at all. The subtasks keep
  * running and keep their parent link; a COMPLETE parent simply hears nothing
  * more from them (sessions/subtask-notices.ts, session-send-core.ts), and
  * reopening it brings that back.
@@ -6052,7 +6052,7 @@ export async function completeTask(
     const t = matches[0];
     const oldPhase = t.phase;
     applyPhase(t, 'COMPLETE', { person: opts?.byPerson === true && !opts.actorSid });
-    // No auto-unpin on completion (removed 2026-08-26, user request): a pin is
+    // No auto-unpin on completion: a pin is
     // a manual placement, so the done card stays in its tier until the user
     // unpins it. Same rule in toggleComplete and setPhaseBulk.
     t.updated_at = new Date().toISOString();
@@ -6157,7 +6157,7 @@ export interface BatchPhaseResult {
  * user picked 10 rows and one bad id must not void the other 9. Open subtasks do
  * not block a parent (see completeTask).
  *
- * Completing does NOT unpin (2026-08-26, user request): pinned done cards stay
+ * Completing does NOT unpin (a pin is a manual placement): pinned done cards stay
  * in their tier until the user unpins them.
  * External-sync push + session auto-complete run OUTSIDE the lock, per task, the
  * same way completeTask does (autoPushIfConfigured re-enters the lock).
@@ -9721,13 +9721,13 @@ export async function togglePin(taskId: string): Promise<{ pinned: boolean; pinn
  * every OTHER pinned task keeps its relative position and is renumbered after
  * them, so the whole set always ends up with unique, gap-free pin_orders.
  *
- * That renumbering is the fix for "the order keeps changing on its own". The old
- * version only touched the ids it was handed, and callers legitimately hand it a
- * SUBSET: the panel builds its order from the rendered tiers, which exclude the
- * members of a hidden group. Those excluded rows kept their old pin_order, which
- * now collided with the freshly assigned 0..n-1 — and once two tasks share a
- * pin_order the sort is decided by their physical order in the store file, so the
- * list reshuffled on its own after unrelated writes.
+ * That renumbering keeps the pinned order stable across unrelated writes. Touching
+ * only the listed ids is not enough, because callers legitimately pass a SUBSET:
+ * the panel builds its order from the rendered tiers, which exclude the members of
+ * a hidden group. Excluded rows would keep their old pin_order and collide with
+ * the freshly assigned 0..n-1. Once two tasks share a pin_order, the sort is
+ * decided by their physical order in the store file, so any unrelated write could
+ * reshuffle the list.
  *
  * Returns the FULL tier snapshot (not just pinned_tasks). A reorder never
  * touches focus_tier, but the client's applyFocusData() treats any missing
@@ -9769,8 +9769,8 @@ export async function reorderPins(orderedIds: string[]): Promise<TierResult> {
  */
 export async function getPinnedTasks(): Promise<Task[]> {
   const store = await readStoreView();
-  // Completed pins are INCLUDED (2026-08-26, user request): completion no
-  // longer unpins, and the done card stays in its tier until the user unpins.
+  // Completed pins are INCLUDED: completion does not unpin, and the done card
+  // stays in its tier until the user unpins.
   return store.tasks
     .filter((t) => t.pinned)
     .sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0))

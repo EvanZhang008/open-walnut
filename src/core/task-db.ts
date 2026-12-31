@@ -1069,9 +1069,9 @@ function runOneTimeMigrations(handle: DatabaseType): void {
   }
 
   if (current < 8) {
-    // v7 → v8: WAIT removed — "blocked/parked" is just TODO (user call
-    // 2026-08-18: a separate parked phase confused humans and agents alike;
-    // deliberate parking lives on the 'wait' PIN TIER, a different axis).
+    // v7 → v8: WAIT removed. "blocked/parked" is just TODO, because a separate
+    // parked phase is ambiguous for both humans and agents. Deliberate parking
+    // lives on the 'wait' PIN TIER, a different axis.
     migrateWaitToTodo(handle);
   }
 

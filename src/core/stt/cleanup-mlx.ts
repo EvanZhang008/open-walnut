@@ -66,9 +66,9 @@ SYSTEM = (
     "禁止改写用词、禁止增删信息、禁止换句式、禁止翻译、禁止回答问题。标点可微调。只输出清理后的文字,不要任何解释。"
 )
 FEWSHOT = [
-    ("呃,我们我们那个 deployment 呃现在怎么样了?", "我们那个 deployment 现在怎么样了?"),
-    ("把这个 button 往左边挪一挪一点点,嗯就是稍微有一点 margin 的感觉。", "把这个 button 往左边挪一点点,就是稍微有一点 margin 的感觉。"),
-    ("我们不是有一个那个呃 pick up computer computer user 什么的那个吗?", "我们不是有一个那个 pick up computer user 什么的那个吗?"),
+    ("呃,我们我们那个 oven timer 呃现在怎么样了?", "我们那个 oven timer 现在怎么样了?"),
+    ("把这个 shelf label 往左边挪一挪一点点,嗯就是稍微有一点 margin 的感觉。", "把这个 shelf label 往左边挪一点点,就是稍微有一点 margin 的感觉。"),
+    ("我们不是有一个那个呃 garden seed seed list 什么的那个吗?", "我们不是有一个那个 garden seed list 什么的那个吗?"),
 ]
 
 class Handler(BaseHTTPRequestHandler):

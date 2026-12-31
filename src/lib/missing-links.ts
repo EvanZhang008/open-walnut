@@ -143,7 +143,7 @@ export function missingLinksNote(missing: readonly MissingLink[], what: string, 
   const more = missing.length > 8 ? ` and ${missing.length - 8} more` : ''
   const kinds = [...new Set(missing.map((m) => m.kind))].map((k) => WHAT_URL[k])
   return `Walnut note: ${what} names ${refs.join(', ')}${more} for the user with no link to open it. `
-    + 'The user asked (2026-11-20) that every thread, letter and question to them carry everything they need, '
+    + 'Every thread, letter and question to the user must carry everything they need, '
     + 'with each thing it names as a full URL they can click, never an id to look up. '
     + `Add ${kinds.join('; ')}, as a full https:// URL in the same text. ${fix}`
 }

@@ -1,21 +1,20 @@
 /**
  * The card line: a session that keeps Threads says where a thread stands in its reply itself
- * (2026-11-25, the user, translated: "it can do two things at once:
- * in what it returns, it adds this tag. Then it is both its reply to me and its reply to the
- * thread"). The reply ends with one line of its own per thread,
+ * so one text serves both as the reply to the user and as the update of the
+ * thread. The reply ends with one line of its own per thread,
  *
  *   <walnut-card thread="th-1a2b3c4d5e6f" state="answered"/>
  *
  * and Walnut writes the thread's card from it (core/org/reply-card.ts) in place of asking the status
- * question about that thread. He never sees the line: every reader of a reply's text drops it
+ * question about that thread. The user never sees the line: every reader of a reply's text drops it
  * (stripCardTags, called by internal-lines.ts stripInternalLines, so the history every client reads,
  * the web chat while it streams, the thread cards, a push and the phone's twin all leave it out;
  * tests/lib/card-tag-readers-guard.test.ts).
  *
  * The line is one only as a line of its own outside a code fence: a quote of it in a sentence or a
  * code block stays text, as the tasks line does (core/org/message-about.ts). A tag may run over
- * several lines (a summary holding a draft, attributes on lines of their own; 2026-12-01: one such
- * tag was read as no line at all and dropped unsaid): cardSpans says which lines one tag holds, the
+ * several lines (a summary holding a draft, attributes on lines of their own), and
+ * such a tag must not be dropped unsaid: cardSpans says which lines one tag holds, the
  * one rule every reader goes through, and a start that never closes is a line that cannot be read.
  * A tag counts as one line: it is read only with at most CARD_TAIL_LINES other lines after it (the
  * tasks line, the agent-ack line); one further up is hidden all the same and named as misplaced.
@@ -44,9 +43,8 @@
  *   words    his own words, quoted. On a thread whose decision waits, with any state: they answer it (org/answer-said.ts),
  *            decision="<its id>" naming which where several wait. Else with state="done" he asked to close the thread (or said it is done
  *            or no longer wanted) and it closes now; with merge he asked to combine the two. The store
- *            reads them against what he wrote, as thread_update's user_words (2026-11-29, the user, on a
- *            turn that called thread_update to close one thread and wrote a line for another: why two
- *            ways when the line can update). A line carries them, so no call is needed for either.
+ *            reads them against what he wrote, as thread_update's user_words. A line
+ *            carries them, so one way of updating covers both and no call is needed for either.
  *   apart    why this thread his message opened is another subject than the open ones
  *            (org/thread-for-now.ts): it stays its own, and no duplicate check flags it with them
  *   under    the open thread this one is a separate question of (threads_layers): it hangs under that
@@ -75,8 +73,8 @@
  * each line under its own part; lines with nothing between them share the part above the first of them.
  * The store's own field names are the same attributes (CARD_ALIASES: its refusals name them).
  *
- * The opening line (threads_card_stream; 2026-12-04, the user: one tag at the start defines which
- * thread the text is in, so the thread page can stream it): `<walnut-card open="th-..."/>`, a card
+ * The opening line (threads_card_stream): one tag at the start defines which thread the text
+ * is in, so the thread page can stream it. It is `<walnut-card open="th-..."/>`, a card
  * tag whose only attribute is `open`, on a line of its own before a thread's words. It is spelled as
  * a card tag on purpose: every reader that hides card lines (an older web bundle, the phone, the
  * daemon's awk) matches the tag name exactly, so it hides this one with no change, where a tag of

@@ -2053,12 +2053,11 @@ export class AcpSession {
 
   /**
    * A loaded thread keeps the model it was made with: OpenCode stores it per
-   * session, so a lane made before the user changed their default model ran on
-   * the old one after every restart (2026-10-30: ollama/qwen3:8b after the user
-   * moved to qwen3-coder:30b). Unless someone picked a model for this session
+   * session, so a lane made before a change of the default model would run on
+   * the old one after every restart. Unless a model was picked for this session
    * (acpConfig.model), a cold load moves it to the engine's current default:
    * the model a new session gets, read from a catalog probe at most a minute old
-   * (the cache keeps one for 10 minutes, which may predate the user's change).
+   * (the cache keeps one for 10 minutes, which may predate a changed default).
    * The probe is bounded so a slow engine never holds the send; a miss leaves
    * the model as it was.
    */
@@ -2350,7 +2349,7 @@ export class AcpSession {
     this._controlEpoch++
     // Except the short status question an engine takes at every turn end (statusQuestion):
     // it is let finish, for a few seconds at most, because the abort kills the worker and
-    // the user's own message would pay a cold start (2026-11-02, pi).
+    // the queued user message would then pay a cold start.
     const asking = this._selfReport
     if (asking && engineCaps(this.engineId).statusQuestion) {
       let wait: ReturnType<typeof setTimeout> | undefined

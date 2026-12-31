@@ -1,9 +1,9 @@
 /**
  * Inbox Triage's standing routing rules: "messages about X go to task Y", kept across runs.
  *
- * Every triage run is a new task and a new session that completes (2026-11-05: "Triage · 21:38 ·
- * 2 items"), so a routing the user asked for in one run's chat was gone by the next. The rules live
- * here instead, in one file the runs never own: every batch reads them (batch.ts puts them, and the
+ * Every triage run is a new task and a new session that completes, so a routing set only in one
+ * run's chat does not reach the next run. The rules live here instead, in one file the runs never
+ * own: every batch reads them (batch.ts puts them, and the
  * items they match, in the run's first message), and `triage_route` hands an item to a rule's task
  * with the rule named on the message, so the receiving task (and the run's own record) says which
  * rule routed it.
@@ -12,8 +12,8 @@
  * `triage_rule_delete`), checked where the route is served (routes/triage-rules-v1.ts). A rule is
  * matched by plain case-insensitive substrings, no model call: `from` against the sender (a Slack
  * message's author and conversation), `subject` against its text; a rule with both needs both.
- * Mail no longer reaches a batch (the mail router owns it since 2026-11-14); the `'mail'` source
- * below stays only so rules and routed-item notes written before that still read.
+ * Mail does not reach a batch (the mail router owns it); the `'mail'` source below stays only so
+ * older rules and routed-item notes that carry it still read.
  *
  * File: `<WALNUT_HOME>/triage/routing-rules.json`, one writer at a time (withFileLock). Only a missing file reads as no rules; anything else that is not a valid table throws (readRulesFile).
  * Paths come from the caller, because the batch action is its own bundle (actions/inbox-triage-batch.ts).

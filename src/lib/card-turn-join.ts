@@ -1,20 +1,20 @@
 /**
- * One turn, one thread, its words from several messages (2026-12-06, real
- * use: 24 of 976 turns with lines, a Stop hook that is not Walnut's sent the turn on and a second
- * message added a few sentences under the same thread's line; the card kept only those and the
- * answer was on no card). The card is what the conversation shows for that thread in that turn:
+ * One turn, one thread, its words from several messages. A Stop hook that is not Walnut's can send
+ * the turn on, and a second message then adds a few sentences under the same thread's line; a card
+ * that kept only those would leave the answer on no card. The card is what the conversation shows
+ * for that thread in that turn:
  *  - a later message's words for a thread are ADDED below the earlier ones, in the order written,
- *    whatever the state of either line. Words the agent wrote for him go only when the agent says so (a
- *    line with replaces; 2026-12-23, the user: "any deletion should be a conscious decision made by the AI").
- *    Before, words of a working, waiting or pending line went, unseen, once later words came: an answer
- *    given in an update line was lost to the few words the readback check asked for after it;
+ *    whatever the state of either line. Words the agent wrote for the user go only when the agent says
+ *    so explicitly (a line with replaces), never as a side effect of later words. This holds for a
+ *    working, waiting or pending line too: otherwise an answer given in an update line is lost, unseen,
+ *    to the few words the readback check asks for after it;
  *  - a piece that says an earlier one again takes its place, the others kept in order, so nothing reads
  *    twice and nothing is lost: each sentence and line of the earlier one is, whole, one of its own
- *    (rewrites). Anything else is an addition, and both stay (review 1206 r1, M2: a long head both
- *    messages shared outweighed the one line that was the answer; r2, M3: a short answer read as like
- *    a parallel addition);
- *  - a later line with no words changes no words (review r5, F2); across turns nothing joins;
- *  - over the card's cap (`max`), the newest words stay whole and the oldest lose their end (F3).
+ *    (rewrites). Anything else is an addition, and both stay (by a measure of likeness, a long head both
+ *    messages share would outweigh the one line that is the answer, and a short answer would read as
+ *    like a parallel addition);
+ *  - a later line with no words changes no words; across turns nothing joins;
+ *  - over the card's cap (`max`), the newest words stay whole and the oldest lose their end.
  * The one rule for every reader of a turn's words for a card: the turn-end write (turnWordsOf, via
  * core/org/turn-words.ts, and reply-card-earlier.ts, over lines named as the threads
  * are now: reply-card-decision.ts turnLinesNow), the per-question split after a merge
@@ -47,8 +47,8 @@ export function unitsRepeated(earlier: string, later: string): { units: number; 
 }
 
 /**
- * `later` repeats `earlier`: every unit of it is, whole, a unit of `later` (review 1206 r2, M3: any
- * measure of likeness dropped an answer, a short one against a parallel addition, "No" inside "Note").
+ * `later` repeats `earlier`: every unit of it is, whole, a unit of `later` (any measure of
+ * likeness can drop an answer: a short one against a parallel addition, "No" inside "Note").
  * No share, no substring: unit equals unit. So a reply said again with one sentence changed, a
  * sentence split in two, or a long line partly repeated is an addition: said twice, nothing lost. Pure.
  */

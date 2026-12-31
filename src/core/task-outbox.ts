@@ -187,11 +187,10 @@ function pinStateDiffers(
  * `updated_at` alone. So does the WAITING clock (task-wait-until) and a plugin
  * sync pull. Those are exactly the transitions a phone watches a task for
  * (IN_PROGRESS ⇄ NEED_ACTION on every turn), and the `updated_at` LWW gate
- * dropped every one of them: 2026-10-03, a task whose session the user had just
- * messaged from the phone stayed NEED_ACTION on the replica for a quarter of an
- * hour while the primary said IN_PROGRESS and the session itself said running,
- * so the board row read "handed back" over a conversation whose header read
- * "Running".
+ * alone drops every one of them: the replica keeps NEED_ACTION while the primary
+ * says IN_PROGRESS and the session itself is running, so the board row reads
+ * "handed back" over a conversation whose header reads "Running". Comparing the
+ * phase state directly lets these transitions through.
  */
 function phaseStateDiffers(
   projected: { phase: string; unread?: boolean },

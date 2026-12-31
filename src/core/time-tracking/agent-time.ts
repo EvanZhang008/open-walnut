@@ -7,10 +7,10 @@
  * path and the ACP/SDK path. A global subscriber with an interest set never
  * wakes on streaming events.
  *
- * WHAT THE NUMBER MEANS (asked in earnest after a task showed 8h57m of agent time
- * on a day its human touched it for two minutes): `duration_ms` is the WALL TIME
- * OF ONE TURN as the CLI measured it — prompt to result, including tool runs and
- * any stretch the turn sat blocked (a permission prompt, a slow build). It is not
+ * WHAT THE NUMBER MEANS (agent time can far exceed the human time on the same
+ * task): `duration_ms` is the WALL TIME OF ONE TURN as the CLI measured it, from
+ * prompt to result, including tool runs and any stretch the turn sat blocked
+ * (a permission prompt, a slow build). It is not
  * "model thinking time", and it is not the human's time. Turns within one session
  * are sequential, so one session can never bank more than the clock; several
  * sessions on the SAME task run in parallel and legitimately sum past it, which
@@ -141,7 +141,7 @@ async function bank(ev: ResultLike, ms: number, endedAtMs: number = Date.now()):
     const rec: TimeRecord = {
       // The DAY key stays the arrival day, unlike `ts`: it is the bucket the
       // rollup already publishes, and moving a midnight-straddling turn to the
-      // previous day would silently restate totals the user has seen. The
+      // previous day would silently restate totals already published. The
       // timeline clips such a turn to the day it is filed under.
       date: localDateKey(now),
       ts: startedAt.toISOString(),

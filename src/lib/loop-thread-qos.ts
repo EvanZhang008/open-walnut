@@ -3,12 +3,12 @@
  * that answers every request is not queued behind the Mac's default-band work.
  *
  * The production server runs as a launchd job with ProcessType Interactive:
- * base priority 31, the default band (scripts/dev-prod.sh). On a busy Mac (load
- * 19 to 28 on 14 cores, 2026-11-19) that band is full of the user's own work at
- * 31, and the loop thread waited for a CPU in the middle of its calls: a session
- * row INSERT that needs 1.5 ms of CPU took 300 to 650 ms (41 of them in 11 h,
- * 12.2 s, with 2488 involuntary context switches, no voluntary ones, and no
- * other process holding the database: src/core/blocking-calls.ts measured it).
+ * base priority 31, the default band (scripts/dev-prod.sh). On a Mac with more
+ * runnable threads than cores, that band is full of other work at 31, and the
+ * loop thread waits for a CPU in the middle of its calls: a session row INSERT
+ * that needs a millisecond or two of CPU can take hundreds. The sign of it is
+ * involuntary context switches with no voluntary ones, and no other process
+ * holding the database (src/core/blocking-calls.ts measures it).
  * User-initiated (base priority 37) is the band macOS gives work a person is
  * waiting on, which a request to the server is.
  *

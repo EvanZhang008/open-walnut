@@ -72,9 +72,9 @@ export function timeAgo(value: TimeInput, opts?: TimeAgoOptions): string {
 }
 
 /*
- * One way to write a point in time on every screen (standard.md, "Words", rule 6; the UI audit
- * of 2026-11-27 counted at least eight on the user's data: "Nov 20, 2026", "Fri, Nov 20, 2026,
- * 09:40 PM", "11/17/2026, 6:05:45 AM", "built 2026-11-27" ...). Every screen writes a time
+ * One way to write a point in time on every screen (standard.md, "Words", rule 6), because
+ * screens that format their own drift apart: "Jan 5, 2026", "Mon, Jan 5, 2026, 09:40 PM",
+ * "1/5/2026, 9:40:00 PM", "built 2026-01-05". Every screen writes a time
  * through these, in the person's own zone and a 12-hour clock, never with seconds:
  *
  *   timeAgo       a row's age:            "6d ago"  (long: "6 days ago", inside a sentence)
@@ -92,9 +92,9 @@ const DAY_MS = 86_400_000;
 
 /**
  * The words are put together here, never by the engine's date formatting (toLocaleTimeString and the
- * rest): that builds a new formatter on each call, 0.1 ms or more. 2026-12-11, his data: 2 minutes of
- * the Org page spent 6.9 s in it; 2026-12-22: opening a 60 card Board, 28 ms, each time new to the
- * page. Local getters follow the machine's zone by themselves. tests/web/time-words-written-once.test.ts.
+ * rest): that builds a new formatter on each call, 0.1 ms or more, which adds up on a page that
+ * writes many times or renders often (the Org page, a large Board).
+ * Local getters follow the machine's zone by themselves. tests/web/time-words-written-once.test.ts.
  */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

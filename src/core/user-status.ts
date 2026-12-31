@@ -200,7 +200,7 @@ export interface StatusReport {
   /** needs: which of the user's own kinds the ask is, and why (org/user-kind.ts). */
   ask_own?: { kind: string; why: string };
   /**
-   * The report named an ask but no kind of the user's own (2026-11-02): the ask is no ask of the
+   * The report named an ask but no kind of the user's own: the ask is no ask of the
    * user, so it reads as a report to its lead (waiting_kind lead, its words in waiting_on), and a
    * task with no lead above it reads as finished, to read and close.
    */
@@ -488,12 +488,12 @@ export interface UserStatusInput {
 export const HANDED_BACK_ASK = 'Its turn ended and handed the task back to you: read it and reply.';
 
 /**
- * Nothing is asked of the user, only something to read. Needs you holds real asks only: until
- * 2026-11-02 two finished triage runs, a finished task and a Q&A answer sat there on
- * Walnut's own sentences. `result`: its own report says it finished and no lead
+ * Nothing is asked of the user, only something to read. Needs you holds real asks only, so a
+ * finished run, a finished task or a Q&A answer never sits there on Walnut's own
+ * sentences. `result`: its own report says it finished and no lead
  * checks it. `answer`: its turn answered the user's message. `turn`: its turn ended with no report
  * asking anything (its last words, sessions/last-words.ts, once read). Each reads To read with these
- * words in `waitingOn` (2026-11-02, the user: under Waiting they looked like they waited on him),
+ * words in `waitingOn` (under Waiting it would look like the task waits on the user),
  * while its phase keeps it on the user's list; a routine run's `result` (and a triage run's `turn`)
  * closes itself (routines/run-close.ts).
  */
@@ -765,11 +765,11 @@ const RESTART_WORDS: Record<string, string> = {
 };
 
 /**
- * A failure Walnut could not undo by itself (2026-11-09, the CEO for the user: "retrying what an
- * agent broke was never his decision"): the node above the task retries it (its lead, else its
- * project's VP, else Main) and the task waits on that node, so it never reads Needs you for him.
- * Only a failure the user alone can fix (credentials, a sign-in, a permission, spending) is his,
- * named by its kind, and so is one with no node above it. `text` is the error, for its kind.
+ * A failure Walnut could not undo by itself. Retrying an agent's failure needs no decision from
+ * the user: the node above the task retries it (its lead, else its project's VP, else Main) and
+ * the task waits on that node, so it never reads Needs you.
+ * Only a failure the user alone can fix (credentials, a sign-in, a permission, spending) is the
+ * user's, named by its kind, and so is one with no node above it. `text` is the error, for its kind.
  */
 function failureOf(input: UserStatusInput, w: ReturnType<typeof words>, ask: string, what: string, machine = false, text?: string | null): UserStatus {
   const by = machine ? { stoppedBy: 'machine' as const } : {};
@@ -991,8 +991,8 @@ function ownWork(input: UserStatusInput, report: StatusReport | null, w: ReturnT
   if (input.isMain || input.isLead) return null;
   const snooze = startDateMs(clean(input.snoozedUntil));
   if (Number.isFinite(snooze) && snooze > nowMs) return null;
-  // Its own work runs on after its turn (2026-11-03, the user's lead: a background subagent ran 84
-  // minutes, the task read as stopped, and its lead nudged it): the process carries it and wakes the
+  // Its own work runs on after its turn (a long background subagent must not make the task read as
+  // stopped, or its lead would nudge it for nothing): the process carries it and wakes the
   // session when it ends. Unless its current report asks the user or names a wait on someone else
   // (a /loop that re-checks a review is watching, not working).
   const outliving = input.outliving ?? [];
@@ -1418,15 +1418,15 @@ function stampChecked(out: UserStatus, input: UserStatusInput, nowMs: number): v
   const turnMove = reportIsCurrent(input) && input.report?.own_move?.moved !== input.phaseChangedAt ? input.phaseChangedAt : null;
   const at = Math.max(...[input.report?.at, turnMove].map((v) => Date.parse(v ?? '')).filter(Number.isFinite));
   if (!Number.isFinite(at)) return;
-  // A trigger the session armed to watch this very ask (watches:"ask") checks it each run
-  // (2026-11-04, Main's reflection: such asks read NOT VERIFIED for up to five days while their
-  // trigger kept checking them, because only the session's own word counted).
+  // A trigger the session armed to watch this very ask (watches:"ask") checks it each run, so
+  // its run counts as a check: with only the session's own word, an ask would read NOT VERIFIED
+  // while its trigger keeps checking it.
   const watched = Date.parse(input.askCheckedAt ?? '');
   const last = Number.isFinite(watched) && watched > at ? watched : at;
   out.checkedAt = new Date(last).toISOString();
   out.checkedBy = last === at ? 'session' : 'check';
-  // Any other trigger of the task watches the task, not necessarily this ask (2026-10-28: a
-  // reminder to call someone carried a mail trigger): shown beside it, never a check of its own.
+  // Any other trigger of the task watches the task, not necessarily this ask (an ask to pick a
+  // shed color can sit beside a file trigger): shown beside it, never a check of its own.
   const ran = Date.parse(input.checkRanAt ?? '');
   if (Number.isFinite(ran)) out.watchedAt = new Date(ran).toISOString();
   if (nowMs - last > UNVERIFIED_AFTER_MS) out.unverified = true;
@@ -1435,7 +1435,7 @@ function stampChecked(out: UserStatus, input: UserStatusInput, nowMs: number): v
 /**
  * What will wake a task whose turn is over: an armed trigger of its own (a fire resumes a stopped
  * session), else, with `schedules`, a scheduled routine that runs in its session, else the end of a
- * snooze it set on a thread. Null when nothing will. 2026-10-29: a task parked on two armed triggers read "stuck, nothing will wake
+ * snooze it set on a thread. Null when nothing will. Without this, a task parked on armed triggers would read "stuck, nothing will wake
  * it" in the seconds between its turn's end and the phase write, and was pushed to Main so.
  */
 function wakeSource(input: UserStatusInput, w: ReturnType<typeof words>, nowMs: number, schedules: boolean): UserStatus | null {
@@ -1558,17 +1558,17 @@ function asOrgNode(s: UserStatus): UserStatus {
 
 /**
  * The task's open ask of the user, or null: read before every branch that can say Waiting, in every
- * phase (2026-11-19: a task parked on its watches read Waiting while it needed the user's yes). A task
+ * phase (a task parked on its watches can still need the user's yes, and must say so). A task
  * that needs a person's answer never reads Waiting; that is only for one held up by something external
  * alone. A watch, a trigger, a wait clock, its own work or a park only say what else wakes it.
  *
- * In order: its report's ask, a wait its report names that is the user's (2026-10-30: "other: the
- * meeting notes"), its unanswered decision letter, an unanswered Board choice about it (the task's own
- * words come first, 2026-10-31: a letter or a choice is a place he answers, never what overrides it).
+ * In order: its report's ask, a wait its report names that is the user's (such as "other: the
+ * seed list"), its unanswered decision letter, an unanswered Board choice about it (the task's own
+ * words come first: a letter or a choice is a place to answer, never what overrides them).
  *
- * The latest report's ask stands after the phase moved (askStands): that day a trigger's wake took the
- * task off NEED_ACTION, the CLI settled the line without a turn, no report came, and the ask read as
- * an old turn's while the task showed "A watch". Only a newer report, the person's own message since,
+ * The latest report's ask stands after the phase moved (askStands): a trigger's wake can take the
+ * task off NEED_ACTION and the CLI settle the line without a turn, so no report comes, and the ask
+ * would read as an old turn's while the task shows "A watch". Only a newer report, the person's own message since,
  * or an answer for them (user-status-sync.ts) replaces it.
  */
 function openAskOf(input: UserStatusInput, anyReport: StatusReport | null, w: ReturnType<typeof words>): UserStatus | null {
@@ -1632,14 +1632,14 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   if (input.pendingPermissionTool) {
     return strip({ state: 'needs', source: 'prompt', ask: `Answer the ${input.pendingPermissionTool} prompt in its session.`, ...w, stale: undefined });
   }
-  // Working is a turn running right now, whatever its phase says (2026-10-31), or its own work going
-  // on without one (ownWork, 2026-11-02), read below once nothing asks the user.
+  // Working is a turn running right now, whatever its phase says, or its own work going
+  // on without one (ownWork), read below once nothing asks the user.
   if (running) return strip({ state: 'working', ...w });
   // Its session waits for the person's choice about its workspace (a failed setup, a file to allow).
   if (!none(input.workspaceHold)) return strip({ state: 'needs', source: 'error', ask: clean(input.workspaceHold!), ...w });
-  // A close its session tried left something for the user (2026-11-02: a task closed with the user's
-  // own resubmit step still in its Progress read Done). Its own later ask, when it has one, speaks,
-  // but only while it is before him on this very task (reportAskElsewhere).
+  // A close its session tried left something for the user: a task with a step of the user's still
+  // open in its Progress must not read Done. Its own later ask, when it has one, speaks,
+  // but only while it is before the user on this very task (reportAskElsewhere).
   if (input.owedHold && !input.isMain && !input.isLead && !none(input.owedHold.ask)) {
     const fromReport = report?.state === 'needs' && !none(report.ask) && !input.reportAskElsewhere;
     const heldAsk = fromReport ? clean(report!.ask) : clean(input.owedHold.ask);
@@ -1741,8 +1741,8 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
     if (report?.kindless_ask && !hasAbove(input)) return resultOf(input, w);
     // Its own report says done (doneStatus): a task with a leader waits on its lead to check it, never
     // parked for it (report-phase.ts). One with none is the user's to read and close, and a wait on
-    // the user is Needs you, never Waiting (2026-11-01 org review, by the user's rule of 2026-10-30:
-    // "You, to read the result and close it" sat parked for three days).
+    // the user is Needs you, never Waiting: parked under Waiting, a result to read and close
+    // would go unseen.
     if (report?.state === 'done') return doneStatus(input, w);
     // It said its own work goes on (a build it started, a test run) and something wakes it: Working.
     if (own) return own;
@@ -1879,10 +1879,9 @@ export function fallbackUserState(phase: string | undefined, status?: string): U
 export const AGENT_STATUS_KEYS = ['state', 'ask', 'source', 'threads', 'kind', 'waitingOn', 'toRead', 'category', 'carriesOn', 'now', 'at', 'checkedAt', 'unverified', 'until', 'snoozed', 'sameAsk', 'answeredFor'] as const;
 
 /**
- * The live status an agent reads beside a task in every list, bulk and single read (2026-11-02,
- * the user through Main: Main told the user two things waited on him that he had answered in the
- * task chats, because it read the task's `summary`, days old and about an earlier ask). The stored
- * user_status cut to what says whether it asks the user anything now, and since when: a completed
+ * The live status an agent reads beside a task in every list, bulk and single read. The task's
+ * `summary` can be old and about an earlier ask, so an agent that relies on it would report an
+ * ask the user has already answered in the task chat. This is the stored user_status cut to what says whether it asks the user anything now, and since when: a completed
  * task is Done; one not derived yet reads its phase as an older Walnut meant it. Pure.
  */
 export function agentStatusView(task: { phase?: unknown; status?: unknown; user_status?: unknown }): Partial<UserStatus> & { state: UserState } {

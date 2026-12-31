@@ -14,12 +14,12 @@
  *    `(Back to the earlier question thread="6" about “title”)`; the `thread="6"`
  *    is the question's id, the same one its `question` hint names in
  *    `<walnut-ask thread="6" name="…">` (src/core/sessions/ask-thread.ts), so the
- *    line and the tag the answer must sit in agree. Sends from before 2026-11-16
- *    carry the line without the id;
+ *    line and the tag the answer must sit in agree. Older sends carry the line
+ *    without the id;
  *  - a file question's ``About `<path>:<line>`:`` line;
  *  - the quoted passage (`> ...` lines).
- * 2026-11-16, the user: "why in tree mode it shows back to xx ... this should be
- * hidden (collapse by default, can open to see)".
+ * These lines are context for the model, not the person's words, so a reader keeps
+ * them collapsed by default and lets the user open them.
  *
  * Pure (its one import is import-free too): the server, the web and the tests read
  * the same rules.

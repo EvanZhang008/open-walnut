@@ -108,7 +108,7 @@ defineOp({
     user_words: z.string().min(1).max(4000).optional().describe(
       'With answers_ask: the user\'s own words you act on, quoted exactly. Needed on an ask of a kind only the user approves, whatever the Approvals switch says (an outward send, a sign-up, meeting or reply in his name, spending, credentials, permissions, a cloud delete, an irreversible step), '
       + 'where Walnut checks them in its record: they must quote a message he wrote after the ask appeared, in the task\'s chat, your own chat, or a thread linked to the task; '
-      + 'however short, typos included ("cahneg" counts); else 409 user_words says what to do next; '
+      + 'however short, typos included ("waetr the beds" counts); else 409 user_words says what to do next; '
       + `and after 409 user_spoke_since: ${USER_WORDS_BACK} His messages in that task newer than the words you quote must be quoted too (409 user_spoke_since names them).`),
     force: z.boolean().optional().describe('Send to (or answer) a task that is COMPLETE, which reopens it. Needs `reason`'),
     reason: z.string().min(1).max(500).optional().describe('With force: what changed and why the complete task must act again. Shown to that task and the user'),
@@ -257,9 +257,9 @@ defineOp({
 const TRANSCRIPT_LIMIT_MAX = 200;
 
 /**
- * Where the page before a cut conversation starts. 2026-11-03: a lead asked to find what the user had
- * said the night before read only the newest 193 rows, with no way back, though the route pages
- * (`before`); the session itself had compacted the same night away.
+ * Where the page before a cut conversation starts. The answer must carry this cursor: a reader looking
+ * for older words otherwise sees only the newest rows, with no way back, though the route pages
+ * (`before`), and a session that has compacted no longer holds those words itself.
  */
 export function olderPage(taskId: unknown, history: Record<string, unknown>): { older?: { before: string; before_id?: string; how: string } } {
   const r0 = (history.messages as Array<Record<string, unknown>> | undefined)?.find((r) => typeof r.timestamp === 'string');

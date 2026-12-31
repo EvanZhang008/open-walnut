@@ -827,8 +827,8 @@ defineOp({
       // What its execution keeps of the failure: its code, status, a lost answer (startFailureKind says whose it is).
       const failed = (state: 'not_started' | 'unconfirmed', f: StartFailure) => ({ state, error, ...f })
       // No host that can run it has room (core/sessions/host-admission.ts): a definite "no", said
-      // as an error so the caller acts on it now (2026-11-06, the user: a start that did not start
-      // is an error, never a start left waiting).
+      // as an error so the caller acts on it now: a start that did not happen must never read as
+      // one that is still waiting.
       if (error.includes('(hosts_full)')) {
         const execution = failed('not_started', startFailureOf(err, 'hosts_full'))
         return withOutcome(
@@ -928,8 +928,8 @@ const BACKGROUND_AT_DESCRIPTION = 'ISO time to put the task in the Background gr
   + 'An open task there shows in that group only, whatever its status (never under Needs you or Working): for long-running work '
   + 'such as a CR review or a recurring job. Set it only when the user asked; ends a watch. Changes nothing else (phase, board tier, pin)'
 
-// A task's own line, set from outside its turn (src/core/sessions/report-set.ts; 2026-10-31, the user:
-// "each task shoud be giving the what is waiting next other like vp can chaneg it but each task mange it self").
+// A task's own line, set from outside its turn (src/core/sessions/report-set.ts). Each task manages its own
+// line and says what it waits on next; another agent, such as a lead, may also change it.
 const REPORT_CHANGE = z.object({
   state: z.enum(['needs', 'working', 'waiting']).describe('needs = the user must decide or do something (ask required); waiting = on whom or what (waiting_on required); working = it carries on'),
   ask: z.string().max(300).optional().describe('With needs: the one concrete thing the user must decide or do'),

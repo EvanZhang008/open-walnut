@@ -3,12 +3,12 @@
  * reply-language check (core/sessions/reply-language-stop.ts) sends a reply mostly in another
  * language back to be written again, but the reply streamed while it was written: every live view
  * that cannot take back what it showed (the phone's streams, the quick box, the old chat relay, a
- * voice conversation that says it aloud) showed or said it first. 2026-12-02, Walnut's lead agent for the user: on
- * every channel he reads or hears, he gets nothing of a held reply.
+ * voice conversation that says it aloud) would show or say it first. The rule: no channel, read or
+ * heard, lets out any part of a held reply.
  *
- * So these views hold the words of a reply until they surely read in his language (liveReplyVerdict:
+ * So these views hold the words of a reply until they surely read in the user's language (liveReplyVerdict:
  * a Chinese reply waits for its first sentence), and let them go:
- *   - as soon as the reply reads in his language;
+ *   - as soon as the reply reads in the user's language;
  *   - when the reply turned out to be no final reply (a tool call follows it, said as soon as the
  *     model begins to write the call, `session:tool-starting`: the check judges only the words a
  *     turn ends on), or another message follows a reply that was not judged

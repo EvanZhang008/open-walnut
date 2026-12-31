@@ -1,15 +1,16 @@
 /**
  * The send gate: a session's words the user reads (lib/user-text-ops.ts) that are not in the language
- * his Reply language setting names are not sent; the op answers with a refusal saying so, and the
+ * the Reply language setting names are not sent; the op answers with a refusal saying so, and the
  * session writes them again (lib/reply-language.ts judges). Only a session agent's own tool call (the
  * executor's `forAgent`: its MCP tool or `walnut tools call`, on its machine or through a host's
  * gateway), never a person's, a plugin's or a program's (`walnut approve`, a check script, wn-cli's
  * loops, a replayed write), whose words are fixed text (tests/ops/reply-language-agent-callers.test.ts);
  * only while the setting names a language
  * and the `reply_language_gate` experiment is on, which the server says (GET /me/reply-language).
- * A send that went out is never noted and nothing visible corrects a chat reply: the user removed those
- * on 2026-11-20 (tests/core/hints/no-reply-language-reminder.test.ts). A chat reply with no word in his
- * language goes back at the turn end with a note no chat draws (core/sessions/reply-language-stop.ts).
+ * A send that went out is never noted and nothing visible corrects a chat reply, since such reminders
+ * only add noise to the chat (tests/core/hints/no-reply-language-reminder.test.ts). A chat reply with no
+ * word in the set language goes back at the turn end with a note no chat draws
+ * (core/sessions/reply-language-stop.ts).
  *
  * WALNUT_REPLY_LANGUAGE_GATE=0 in the caller's env turns it off. Fails open: a server that is away, too old for the route, or slow lets the send go.
  */

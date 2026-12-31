@@ -590,7 +590,7 @@ for:
 ```bash
 walnut tools call task_create '{"title":"Fix the flaky auth test","message":"Reproduce the flake, then fix it."}'   # beside your task
 walnut tools call task_create '{"title":"Update the release notes","project":"marina","user_words":"put the release notes task in marina"}'  # the user named another project
-walnut tools call task_create '{"title":"Ask legal about the OSS notice","record_only":true}'
+walnut tools call task_create '{"title":"Repaint the garden shed","record_only":true}'
 walnut tools call task_start  '{"id":"t_7d41c0a9","message":"Reproduce the flake, then fix it."}'
 walnut tools call task_send   '{"to":"t_7d41c0a9","title":"Fixture moved to tests/setup/tmp.ts","text":"The fixture moved to tests/setup/tmp.ts"}'
 walnut tools call task_history '{"id":"t_7d41c0a9"}'

@@ -1,9 +1,9 @@
 /**
  * Bulk task read with field projection — one call for a triage pass.
  *
- * Why it exists: reviewing a board meant one task_get per row, each answering the
- * FULL task (note included, multiple KB), so a 30-row pass cost 30 round trips and
- * most of the payload was Work Log prose nobody asked for. This reads many tasks
+ * Why it exists: reviewing a board with task_get takes one call per row, each answering
+ * the FULL task (note included, multiple KB), so round trips grow with the rows and
+ * most of the payload is Work Log prose the caller does not need. This reads many tasks
  * at once and returns only the named fields, including the derived `progress`
  * board (the note's Progress bullets, without the Work Log).
  *
@@ -34,15 +34,15 @@ export const BULK_GET_FIELDS = [
   // (web/src/stores/entity-label-store.ts lookup).
   'org_role',
   // Whether its session runs, idles, waits on a prompt or failed: task_get's `execution`, for many
-  // tasks in one call (2026-12-16: a team runner read five sessions with five task_get calls). The
+  // tasks in one call, so a caller watching several sessions needs no task_get per task. The
   // route fills it (it reads the sessions); a projection over bare tasks leaves it out.
   'execution',
 ] as const;
 export type BulkGetField = (typeof BULK_GET_FIELDS)[number];
 
 /**
- * Group aliases a caller may pass instead of listing columns. `dates` is the one
- * the triage callers asked for (start/due/created/updated/completed).
+ * Group aliases a caller may pass instead of listing columns. `dates` covers the
+ * triage dates (start/due/created/updated/completed).
  */
 export const BULK_GET_FIELD_GROUPS: Readonly<Record<string, readonly BulkGetField[]>> = {
   dates: ['start_date', 'due_date', 'created_at', 'updated_at', 'completed_at'],
@@ -93,8 +93,8 @@ export function resolveBulkGetFields(requested: readonly string[] | undefined): 
     // `id` rides on every row anyway. Asking for it is natural ("id,title,project"),
     // so it is accepted and skipped instead of failing the whole batch.
     if (name === '' || name === 'id') continue;
-    // Retired 2026-09-01. Named explicitly instead of falling into the generic
-    // "unknown field" error because it was a valid field for a long time: the
+    // Retired field. Named explicitly instead of falling into the generic
+    // "unknown field" error because older callers may still send it: the
     // caller needs to be told what replaced it, not just that it is gone.
     if (name === 'status') {
       throw new BulkGetError(
@@ -121,8 +121,8 @@ export function resolveBulkGetFields(requested: readonly string[] | undefined): 
  * Project ONE task onto the requested fields. Absent values are omitted, not null.
  *
  * Every row carries the task's live status (agentStatusView), named or not, and a summary carries
- * when it was written (`summary_at`): a summary is the note's history and may describe an ask the
- * user answered days ago (2026-11-02: Main read two answered asks to the user from summaries).
+ * when it was written (`summary_at`): a summary is the note's history and may describe an ask that
+ * is already answered, so a reader needs both to avoid presenting a settled ask as open.
  * Naming `user_status` gives the whole stored status instead.
  */
 export function projectTaskFields(task: Task, fields: readonly BulkGetField[]): BulkGetItem {

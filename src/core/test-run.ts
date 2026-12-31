@@ -1,11 +1,11 @@
 /**
  * Test runs on the user's own Walnut stay off the user's board.
  *
- * 2026-10-27: an acceptance run for the Org chart's "+ New VP / + New project" made 9 tasks
- * and 6 projects on the live server; they sat on the user's board and Org page while it ran,
- * and its cleanup left 3 session records with no task. The rule to test on `dev:ephemeral`
- * lived only in prompts. Now a request that says it is a test run (header `x-walnut-test-run`)
- * makes test objects on a real install:
+ * Tasks and projects made by an acceptance run on a live server would show on the user's board
+ * and Org page while it runs, and an incomplete cleanup can leave session records with no task.
+ * A rule in prompts to test on `dev:ephemeral` cannot enforce this, so the server does: a
+ * request that says it is a test run (header `x-walnut-test-run`) makes test objects on a real
+ * install:
  *
  * - a task it creates is kept off every general surface the way a plugin's own task is
  *   (`plugin_only` = TEST_RUN_OWNER: board, task lists, Org and its counts, search, the
@@ -26,10 +26,10 @@
  * (web/middleware/test-run.ts, web/ws/handler.ts, and on the companion a host's relayed call,
  * leader/backup-gateway.ts), so a new route needs no guard of its own. A host keeps nothing of a
  * `production:` one either while the leader is away: its journal has no label, so the write goes to the
- * companion that leads, or is refused (daemon-standalone.ts, replica/dispatch.ts, replica/ws-writes.ts). Why
- * (2026-12-27): two batches of test calls reached the user's Walnut in a day, 1,324 clips to his
- * speech engine and 49 thread_create calls of a practice session (lib/practice-run.ts), each
- * from a script whose author never meant it to go there.
+ * companion that leads, or is refused (daemon-standalone.ts, replica/dispatch.ts, replica/ws-writes.ts). Why:
+ * a script can reach a real install without its author meaning it to, and its calls would then
+ * load shared engines (speech) or create real objects (thread_create from a practice run,
+ * lib/practice-run.ts).
  *
  * Throwaway servers (an ephemeral child, the test runner, a data home in a temp or task dir)
  * ignore the marker: everything there is a test object already, and their own tests must
@@ -197,7 +197,7 @@ export function unmarkForTestViewer<T extends { plugin_only?: string }>(task: T)
 
 /**
  * The tasks a phone's list shows: never a plugin's own task, a test task only to a test run's
- * own request, unmarked (2026-11-09: the phone app under automation marks its requests, and must
+ * own request, unmarked (the phone app under automation marks its requests, and must
  * find the test task it is driving, as a test window does).
  */
 export function phoneListedTasks<T extends { plugin_only?: string }>(

@@ -251,9 +251,9 @@ export function projectTask(t: Task): ProjectedTask {
     ...(t.self_router && !t.org_role ? { self_router: { links: [...(t.self_router.links ?? [])], ...(t.self_router.name ? { name: t.self_router.name } : {}) } } : {}),
     ...(t.org_role === 'lead' && t.org_leads?.length ? { org_leads: [...t.org_leads] } : {}),
     ...(t.walnut_agent ? { walnut_agent: true as const } : {}),
-    // Main's and a lead's too (2026-12-01): under threads_modes he can turn a leader's Threads off or
-    // to Threads only (core/org/keeps-threads.ts), and the phone reads its mode off this row. Never a
-    // router's: its threads_on is never his switch.
+    // Main's and a lead's too: under threads_modes a leader's Threads can be turned off or set to
+    // Threads only (core/org/keeps-threads.ts), and the phone reads its mode off this row. Never a
+    // router's: its threads_on is not a user-facing switch.
     ...(typeof t.threads_on === 'boolean' && threadsSwitchable(t) ? { threads_on: t.threads_on } : {}),
     ...(t.threads_only === true && threadsSwitchable(t) ? { threads_only: true as const } : {}),
     ...((t.director === 'yes' || t.director === 'no') && !t.org_role ? { director: t.director } : {}),

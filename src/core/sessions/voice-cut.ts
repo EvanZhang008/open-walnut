@@ -1,8 +1,7 @@
 /**
  * Where a spoken answer was cut (voice mode on the web and the phone). The person can stop the
- * reading of a session's answer by talking over it or by a tap; until 2026-12-20 the session never
- * learned that, so its next answer assumed they had heard all of it (the user: the AI should know
- * where he interrupted).
+ * reading of a session's answer by talking over it or by a tap. The session has to be told where the
+ * reading stopped: without that, its next answer assumes they heard all of it.
  *
  * The client says what was read aloud before the cut (POST /api/v1/sessions/:id/voice/cut), this
  * store keeps the newest cut of each session, and the `voice-interrupted` hint (hints/hint-registry.ts)
@@ -112,8 +111,8 @@ export function settleVoiceCut(sessionId: string, id: string): void {
  * so it can neither end the quotation nor close or forge a Walnut block.
  */
 export function voiceCutText(cut: Pick<VoiceCut, 'heard' | 'unheard'>): string {
-  // The words themselves, not "your last spoken answer": on 2026-12-29 a session had said something else since, took
-  // that for it, and their question was never answered aloud.
+  // The words themselves, not "your last spoken answer": a session that has said something else since would take
+  // that for it, and the user's question would never be answered aloud.
   if (cut.unheard) {
     const upTo = cut.heard ? `heard your spoken words only up to: "${cut.heard}", and ` : ''
     return `the user ${upTo}did not hear these words of yours: "${cut.unheard}". If they answer a question the user still has, say them again, briefly.`

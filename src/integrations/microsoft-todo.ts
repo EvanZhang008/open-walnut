@@ -566,10 +566,10 @@ export async function getAccessToken(): Promise<string> {
  * landed, and the sync loop's retry schedule already owns re-pushing those.
  *
  * Why this exists: a full pull is one request per list plus one per extra page
- * (~80 sequential calls on a 76-list account), so a per-request failure rate that
- * is negligible for one call fails a third of full pulls (2026-09-18: seven "full
- * sync failed" cards in a week, each a different `$skip` page timing out once,
- * every one followed by a clean pull minutes later).
+ * (all sequential), so on an account with many lists a per-request failure rate
+ * that is negligible for one call adds up to frequent full pull failures. A single
+ * `$skip` page timing out once would otherwise fail the whole pull, even though
+ * the same request normally succeeds when repeated.
  */
 const GRAPH_RETRY_STATUSES = new Set([429, 502, 503, 504]);
 const GRAPH_RETRY_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND']);
@@ -815,8 +815,8 @@ async function locateRemoteTask(
     return null;
   }
   const candidates = lists.filter((l) => l.id !== skipListId);
-  // Probe the list the id NAMES first. The account here has 26 lists, so a blind
-  // scan is up to 26 sequential round trips; the item id embeds its own parent
+  // Probe the list the id NAMES first. A blind scan costs up
+  // to one sequential round trip per list; the item id embeds its own parent
   // segment, which turns the normal case into one call. Ordering only — every
   // list is still tried, so an id whose segment we cannot read loses nothing.
   candidates.sort((a, b) => {

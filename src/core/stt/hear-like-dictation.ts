@@ -4,10 +4,10 @@
  * quiet spots (take-settle.ts), each heard alone, then the rest; a shorter one
  * is heard whole, as dictation hears it.
  *
- * 2026-12-01, on the user's own takes: Voice Accuracy heard a 137 s take of his
- * in one pass and the engine looped ("we, we, we, ..."), 85 word errors in 191,
- * where dictation, hearing the same take in pieces, made 24. A comparison that
- * hears long takes another way than dictation scores an engine he does not get.
+ * Voice Accuracy must hear a long take this way too: heard in one pass, an engine
+ * can loop on a repeated word and make far more word errors than it makes on the
+ * same take in pieces. A comparison that hears long takes another way than
+ * dictation scores an engine the user does not get.
  *
  * The clip is replayed as it grew: a cut is made only once 25 s are unsettled,
  * over what had arrived by then (take-ahead.ts settles as each part arrives), so

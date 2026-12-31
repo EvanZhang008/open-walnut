@@ -1,8 +1,8 @@
 /**
  * The heartbeat of every clock that tells someone something later: a sweep for missed runs, the
  * health monitor's minute, the re-check of an ask. One that hangs, dies or throws every time goes
- * quiet, and quiet reads as "nothing to tell" (2026-12-22: the health monitor sat 23 minutes inside
- * one tick, and no alarm said so).
+ * quiet, and quiet reads as "nothing to tell": a health monitor stuck inside one tick raises no alarm
+ * about itself.
  *
  * A loop joins with one line where it starts and one around its pass:
  *
@@ -13,8 +13,8 @@
  * A pass that catches its own errors says each one with `loopFailed(id, err)`.
  *
  * A clock that something else may also run, and that sets its timer anew after each run, beats inside
- * the run (`beat.pass` in its check), never in the timer: 2026-12-23 the user's presence ran the SSH
- * sign-in check every minute, the timer it kept moving never rang, and a check that worked read as stopped.
+ * the run (`beat.pass` in its check), never in the timer: when other triggers run the check more often
+ * than its period, the timer they keep moving never rings, and a check that works reads as stopped.
  *
  * `loopFaults` says which are down. Walnut Health reads it every minute (the `watch.loop_down`
  * alarm, one per loop); the health monitor's own is read by the watch pass (sources.ts), so each of

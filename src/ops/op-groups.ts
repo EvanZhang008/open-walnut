@@ -1,9 +1,8 @@
 /**
  * op-groups.ts: every Walnut op belongs to exactly one group, and a role lists some groups.
  *
- * Why (2026-11-21, the user: "way too many tools in mcp, is there a way to organize them"): a
- * session listed about 240 Walnut tools in one flat list, almost half of them admin, setup or
- * plugin surface it never touches (127 of 276 ops had no call in 7 days). The groups give the
+ * Why: without groups a session lists every Walnut tool in one flat list, and much of that is
+ * admin, setup or plugin surface it never touches. The groups give the
  * catalog a shape (`walnut tools list`, `tool_help`), and under the experiment
  * `mcp_tools_by_role` a Claude Code session lists only the groups its role uses.
  *
@@ -166,13 +165,11 @@ const WORKER_GROUPS = ['tasks', 'lookup', 'memory', 'notes', 'hosts', 'triggers'
 /**
  * What each role lists: whole groups, plus single ops every session's own instructions name
  * (the charter names thread_list). Every role lists the inbox: a task that sends a letter also
- * reads, marks and answers it (5 days of real sessions, 2026-11-26: of 13,581 Walnut MCP calls by
- * tasks, 45 were to tools this table did not list for them, 17 of those human_inbox_ ones; Main and
- * the VPs made 2,096 calls, none to a tool they do not list).
+ * reads, marks and answers it, so it needs the human_inbox_ tools in its list.
  *
- * Plugin ops (`allPlugins`): a plugin is one the user installed and turned on for himself, and
- * Main, the VPs and his asks are where his requests about it land ("check my mail", "what is on my
- * calendar"), so the org lists every plugin's tools. Nothing in a prompt names them (a plugin's
+ * Plugin ops (`allPlugins`): a plugin is one the user installed and turned on, and Main, the VPs
+ * and the Asks are where requests about it land ("check my mail", "what is on my calendar"), so
+ * the org lists every plugin's tools. Nothing in a prompt names them (a plugin's
  * tools are named by the user's words), so there is no narrower signal there. A worker lists a
  * plugin's tools only when its task comes from that plugin (Task.source, the plugin that syncs its
  * project: ToolListing.plugins); any other plugin op it reaches through the CLI.

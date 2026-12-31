@@ -1,26 +1,24 @@
 /**
- * What the user said in a task, read back to its session after a compaction: his own words, whole.
+ * What the user said in a task, read back to its session after a compaction: the user's own words, whole.
  * Pure (user-asks.ts reads the record, open-items.ts and hints/hint-send.ts deliver it).
  *
- * 2026-12-23: he pasted a design of about 2,050 characters into a worker's chat. Fifty minutes later the
- * session compacted. Its summary said "content as in section 1" where the paste belonged, and Walnut's
- * readback quoted the paste's first 160 characters and "...": the two sentences the summary had dropped
- * stood at characters 361 and 1,111. The session then proposed what those sentences ruled out, twice, and
- * the design had to be explained again. A cut that does not say what it left
- * out reads as the whole message, so nothing sent the session to the original.
+ * A compaction summary can replace a long pasted message with a mere reference to it. If the readback then
+ * quotes only the start of the message and "...", a constraint stated further in is lost from both, and the
+ * session can propose what the message ruled out. A cut that does not say what it left
+ * out reads as the whole message, so nothing sends the session to the original.
  *
  * So:
- *   - his words have compaction hooks of their own (WORDS_HOOK_PARTS, compact-open-items-hook.ts), beside
+ *   - the user's words have compaction hooks of their own (WORDS_HOOK_PARTS, compact-open-items-hook.ts), beside
  *     the main one, as the changed instructions do: Claude Code's limit holds per hook;
  *   - a message is given whole, line breaks and picture paths kept. One too long for the room keeps its
  *     start and its end and says between them how many characters are missing and the call that reads it
- *     whole (cutWords). Nothing here, and no other text a session reads about his messages, shortens his
- *     words without that note (tests/core/sessions/user-words-never-cut-silently.test.ts);
+ *     whole (cutWords). Nothing here, and no other text a session reads about the user's messages, shortens
+ *     them without that note (tests/core/sessions/user-words-never-cut-silently.test.ts);
  *   - what the hooks did not deliver is still due: the next message carries it (the `user-words` hint), for
  *     a session spawned before these hooks, a server that was away, and an engine with no such hook;
  *   - only a conversation whose record lists what it was given back (words-told.ts) gets a line at all: with no
  *     list, or with a message not in it, that message is whole, whatever its record says, the over ones included
- *     (since 2026-12-31; before, one that was over came as a line in a conversation that never had it);
+ *     (a line alone would point at a message that conversation never had);
  *   - an older message comes as a line, one for all of one request, when its matter is over (he closed its thread
  *     or acknowledged its result, or the task is complete with it: settled-asks.ts), or when it is answered and
  *     nothing is due on it, or when a task that was sent his words works on it now, once it was given whole while that

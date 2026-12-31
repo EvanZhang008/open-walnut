@@ -28,12 +28,11 @@ export type TaskPhase =
  * explicit empty value (wait until something happens) wins. Shared with the
  * web through the `@open-walnut/core` alias so the optimistic row shows the
  * same clock the server stores.
- * One day, not three (2026-10-05, the user): nobody knows yet whether a new
- * trigger works, and the clock is what finds out when it does not. Four hours,
- * not a day (2026-10-30, the user: "please don't ... put a smaller time"): a
- * pipeline, a deploy or a review mostly lands within hours, a park that was
- * wrong is back on the user's list the same half day, and it matches the 4-hour
- * re-check of an ask (sessions/needs-recheck.ts).
+ * The default is short because a new trigger is unproven, and the clock is what
+ * finds out when it does not work. Four hours, not a day or more: a pipeline, a
+ * deploy or a review mostly lands within hours, a park that was wrong is back on
+ * the user's list the same half day, and it matches the 4-hour re-check of an
+ * ask (sessions/needs-recheck.ts).
  */
 export const DEFAULT_WAIT_HOURS: number = 4;
 export const DEFAULT_WAIT_MS = DEFAULT_WAIT_HOURS * 3_600_000;
@@ -226,8 +225,8 @@ export function migrateFocusTier<T extends string | undefined | null>(tier: T): 
 
 /**
  * Built-in tier ids no surface offers or draws any more, though every reader, writer and the
- * wire still accept and store them (2026-11-11, the user: "just have 2 focus, satellite, remove
- * park", "make it backward compatible"): Parked (`wait`), plus every name RETIRED_PIN_TIERS
+ * wire still accept and store them for backward compatibility. The board offers only Focus and
+ * Satellite; retired from display are Parked (`wait`), plus every name RETIRED_PIN_TIERS
  * folds into it. Older clients, the phone app, plugins and agents may keep writing `wait`, so
  * PIN_TIER_POLICY, RETIRED_PIN_TIERS and migrateFocusTier keep it; only what is RECOMMENDED
  * (the quick-task prompt and classifier) and what a board DRAWS read the two exports below.
@@ -2524,8 +2523,8 @@ export interface Config {
      *  this only decides whether the UI draws it. */
     show_priority?: boolean;
     /** Show what Walnut added to a message (its notes in front, its hints, the context
-     *  it prepended) in the chat at all times. Default: true (2026-10-31, the user: what
-     *  Walnut adds should be visible); false hides them behind each message's footer
+     *  it prepended) in the chat at all times. Default: true, so
+     *  what Walnut adds is visible; false hides them behind each message's footer
      *  "Walnut added" control, which shows them for that message. */
     show_walnut_additions?: boolean;
     /** The session chat shows, folded under each reply, the lines Walnut hid from it (its status
@@ -2535,11 +2534,11 @@ export interface Config {
     /** With hidden parts shown in session chats (experiment chat_hidden_parts): also the engine's
      *  own lines (a turn's duration, hook summaries, request copies, background task notices),
      *  not only what Walnut hides. Settings > Experimental, under that experiment. Default: true
-     *  (2026-12-05, the user: a choice of everything or only Walnut's, everything by default). */
+     *  (everything is shown); false shows only what Walnut hides. */
     hidden_parts_engine?: boolean;
     /** With the engine's own lines shown there: also the ones the model does not see (request
      *  copies, a turn's duration, hook summaries), drawn duller. Settings > Experimental, under
-     *  that switch. Default: true (2026-12-21, the user asked for a switch that hides them). */
+     *  that switch. Default: true; false hides them. */
     hidden_parts_unseen?: boolean;
     /** Completing a task from its session column (or with the keyboard) goes on to the next
      *  task that needs the person: its column opens and takes the caret. Default: true. */
@@ -3747,9 +3746,9 @@ export interface SessionPinnedQuote {
 }
 
 /**
- * A passage the human quoted or commented on from the transcript's selection pill
- * (2026-11-01, the user: the comment stays marked on the words it was left on, and
- * the composer lists the pending ones above it, never as text). Anchored like a
+ * A passage the human quoted or commented on from the transcript's selection pill.
+ * The comment stays marked on the words it was left on, and the composer lists the
+ * pending ones above it, never as text. Anchored like a
  * quote pin; `sentAt` is set once the message carrying it was accepted, after
  * which it stays as a mark on the passage.
  */

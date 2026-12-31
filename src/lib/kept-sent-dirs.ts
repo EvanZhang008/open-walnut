@@ -8,9 +8,9 @@
  * the dir it was started with, and a picture is found in a message by a pattern that takes no
  * spaces or non-ASCII letters, which a home dir may have. The BYTES live here, in
  * `${XDG_STATE_HOME:-$HOME/.local/state}/open-walnut/<kind>`, and the dir a message names is a link
- * to it that every server start makes again (core/kept-sent-files.ts). 2026-12-17: a reboot emptied
- * /tmp and every picture sent before it was gone, though the messages that carry them are kept
- * (2026-11-23, the user: messages, and what they carry, are never lost). A paste is the same class.
+ * to it that every server start makes again (core/kept-sent-files.ts). The reason: a reboot can empty
+ * /tmp, which would lose every picture sent before it while the messages that carry them are kept.
+ * Messages, and what they carry, must never be lost. A paste is the same class.
  *
  * The caches under the picture dir (`remote/`, `mobile/`, `drawings/`) can be fetched or drawn again;
  * only the files directly in a dir are the person's. Nothing ages the kept dirs.

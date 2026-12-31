@@ -41,7 +41,7 @@ const REPORT_OTHERS = {
 
 export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   // not_done alone: a reply's not-done items show as Partial on the Board and in the Brief he reads.
-  // The message itself goes to another agent, and no language is asked of it (the owner, 2026-12-23).
+  // The message itself goes to another agent, not to the user, so the language gate does not judge it.
   task_send: {
     fields: ['not_done'], what: 'Your reply (task_send)',
     others: { title: FOR_AGENT, text: FOR_AGENT, result: FOR_AGENT, user_words: HIS_WORDS, reason: FOR_WALNUT },
@@ -50,7 +50,7 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   task_complete: { fields: ['result', 'not_done'], what: 'Your result (task_complete)', others: { user_words: HIS_WORDS, reason: FOR_WALNUT } },
   // The working note is the sessions' own, but its open "You:" Progress lines ("[WAIT] You: ...")
   // go onto his Needs you when the task closes (owed-to-user.ts userProgressItems): only those are judged.
-  // 2026-11-30: "[WAIT] You: restart the Mac to free about 7 GB of swap" reached him in English that way.
+  // Unjudged, such a line ("[WAIT] You: water the beds") would reach him in another language than his setting.
   task_note_write: { fields: ['content'], what: 'Your task note, a Progress line for the user (task_note_write)', userLines: 'user-progress' },
   thread_update: {
     // tldr and description (threads_explicit_open): the card's second line and its folded description, his to read.
@@ -133,7 +133,7 @@ export const USER_TEXT_EXEMPT: Readonly<Record<string, string>> = {
   thread_move: 'hands a thread to another node; its why goes to that node',
   thread_parent: 'a parent\'s name of a few words over threads he already has, a title with no link or claim in it',
   thread_benchmark: 'reads the Threads benchmark\'s rows or counts one node: a node id and numbers, no prose',
-  // 2026-12-21: 43 of the gate's 346 refusals in a week were this note, which no screen of his shows
+  // Gating this note would only cause needless refusals: no screen of the user's shows it
   // (tests/lib/user-text-ops.test.ts keeps it so: a web or phone reader of settled.note fails there).
   task_not_done_settle: 'how a task\'s not-done items were taken up or dropped: the tasks above read it (task_get), no screen of the user\'s shows it',
   task_ask_answer_withdraw: 'names the answer taken back and why, for the task that asked',

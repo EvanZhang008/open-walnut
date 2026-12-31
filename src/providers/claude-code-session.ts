@@ -2247,9 +2247,9 @@ export class ClaudeCodeSession {
 
   /** Fire time (epoch ms) of the latest confirmed ScheduleWakeup — the harness
    *  will re-invoke the CLI then, so while this is in the future the session is
-   *  deliberately mid-job even though the turn ended (user decision 2026-09-01,
-   *  inc-1788284320937: a self-managed 15-min watch loop showed Idle + a red
-   *  handed-back row between ticks). Never cleared: the fire opens a normal
+   *  deliberately mid-job even though the turn ended (otherwise a self-managed
+   *  watch loop would show Idle + a red handed-back row between ticks).
+   *  Never cleared: the fire opens a normal
    *  turn, a re-schedule overwrites, and an un-renewed past value reads as
    *  disarmed — time is the clearing mechanism (mirrors daemon-fold.wakeupAt). */
   private _wakeupAt = 0
@@ -10700,9 +10700,9 @@ export class ClaudeCodeSession {
             if (this._detachedBgCount() > 0 || this._wakeupArmed()) {
               // OTHER detached commands still working — or a ScheduleWakeup is
               // armed (the model re-armed its timer during this followup). The
-              // session stays 'running' (user decisions 2026-08-28 /
-              // 2026-09-01); the LAST closer (final drain, or a fired turn
-              // that does not re-arm) takes the branch below.
+              // session stays 'running' because work is still pending and an
+              // idle status would be wrong; the LAST closer (final drain, or a
+              // fired turn that does not re-arm) takes the branch below.
               log.session.info('followup result — detached background work or armed wakeup still pending', {
                 sessionId: this.claudeSessionId, taskId: this.taskId,
                 detachedBgTasks: this._detachedBgCount(),
@@ -11030,8 +11030,8 @@ export class ClaudeCodeSession {
             this._activity = 'Background command running'
           } else if (this._wakeupArmed()) {
             // Armed ScheduleWakeup: the model ended this turn only to be
-            // re-invoked by the timer — still on the job (user decision
-            // 2026-09-01, inc-1788284320937). The fired turn's own lifecycle
+            // re-invoked by the timer, so the session still has work pending
+            // and must not show as idle. The fired turn's own lifecycle
             // (or time-based expiry via the snapshot lane) settles it later.
             this._processStatus = 'running'
             this._activity = 'Waiting for scheduled wakeup'

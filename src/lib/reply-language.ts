@@ -14,7 +14,7 @@
  * add noise without changing what was sent.
  *
  * Code, commands, paths, URLs, identifiers, acronyms and quoted words are taken out first: they stay
- * as they are in any language by the user's own rule, and a quote keeps the words it quotes.
+ * as they are in any language, and a quote keeps the words it quotes.
  */
 
 /** The script a language is written in. */
@@ -60,8 +60,8 @@ export const ENGLISH_REPLY_RE = /\b(?:reply|replies|talk|answer|respond|speak)\w
 
 /**
  * The script the send gate holds a session's words to, or null (no gate): the rule's first named
- * language, unless that is not English and the rule also asks for replies in English ("Chinese to
- * me, English to reviewers"): two languages for replies is a rule only a reader can apply.
+ * language, unless that is not English and the rule also asks for replies in English. A rule that
+ * names two languages for replies depends on who is addressed, which a script check cannot tell.
  */
 export function gateScript(rule: string | null | undefined): Script | null {
   if (!rule?.trim()) return null
@@ -83,7 +83,7 @@ function proseOf(text: string): string {
     .replace(/<(svg|style|script|pre|code|textarea|blockquote|q)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<[^>\n]+>/g, ' ')
     .replace(/&[a-z]+;|&#\d+;/gi, ' ')
-    // Indented code, quoted lines (his own words, a log), list lines that only name tasks.
+    // Indented code, quoted lines (someone's words, a log), list lines that only name tasks.
     .replace(/^(?: {4}|\t).*$/gm, ' ')
     .replace(/^\s*>.*$/gm, ' ')
     .replace(/^\s*(?:[-*+]|\d+\.)\s+.*(?:\]\([^)]*\)|\btask:|\btasks\/).*$/gm, ' ')
@@ -123,7 +123,7 @@ const scriptWords: Record<Script, RegExp> = {
 /**
  * The share of a text's prose in `script`, by words. A Chinese character is about a word, so
  * counting Latin words (not letters) beside it keeps a Chinese reply that names many English terms
- * ("PR description and commit message are fixed") on the Chinese side. Acronyms (PR, CR, API) are
+ * ("seed list and oven timer are ready") on the Chinese side. Acronyms (PR, CR, API) are
  * terms, not prose, and are left out.
  */
 export function measureScript(text: string, script: Script): ScriptMeasure {
