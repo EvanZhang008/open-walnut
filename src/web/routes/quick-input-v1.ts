@@ -534,7 +534,7 @@ async function sendToTaskSession(task: Task, record: SessionRecord | null, text:
       import('../../core/hints/hint-send.js'),
       import('../../core/session-message-queue.js'),
     ])
-    const hinted = await prepareHintedSend(sessionId, record, cliText, { sentBy: source === 'ui' ? 'person' : 'agent', ...(clock ? { clock } : {}) })
+    const hinted = await prepareHintedSend(sessionId, record, cliText, { sentBy: source === 'ui' ? 'person' : 'agent', ...(line ? { userUuid: line.userUuid } : {}), ...(clock ? { clock } : {}) })
     clock?.mark('hints')
     const msg = await sendMessageToSession(sessionId, text, {
       source,

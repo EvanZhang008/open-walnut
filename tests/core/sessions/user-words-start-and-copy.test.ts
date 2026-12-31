@@ -12,6 +12,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-user-word
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask, _resetForTesting } from '../../../src/core/task-manager.js'
 import { carryUserWords, dropRewoundWords, fileLaunchWords, keptByRewind, rowOfHis, prepareUserAskCapture, readUserAsks, wordsRecordFor } from '../../../src/core/sessions/user-asks.js'
+import { lineUuidFor } from '../../../src/providers/batch-uuid.js'
 import { wordsAtOnce } from '../../../src/core/sessions/user-words-readback.js'
 
 let n = 0
@@ -98,10 +99,24 @@ describe('words that pass no chat send', () => {
     expect(keptByRewind([mk(0, 'before', 'q-0'), mk(1, 'first do this', 'q-1'), mk(2, 'then that', 'q-2'), mk(20, 'later', 'q-3')], row).map((x) => x.text)).toEqual(['before'])
   })
 
-  it('a row that names none of his messages is placed by its time alone: what he wrote before it stays; one with neither drops nothing', () => {
+  // A restart forgets which row a line was sent as (echo-claims.ts): only the line's own id is left of it.
+  it('after a restart the row is found by its line: the uuid the send gave it, or the one its queue row names', () => {
+    const at = (i: number) => new Date(1_000_000 + i * 60_000).toISOString()
+    const mk = (i: number, text: string, more: object) => ({ id: `ua-000${i}`, at: at(i), text, via: 'chat' as const, state: 'open' as const, ...more })
+    const asks = [mk(0, 'plant the beds', { key: 'qm-0' }), mk(1, 'take the old shed down', { key: 'qm-1', line: 'line-1' }), mk(2, 'no, keep it', { key: 'qm-2' }), mk(3, 'and paint it', { key: 'qm-3' })]
+    const kept = (id: string) => keptByRewind(asks, { ids: [id], timestamp: at(9) }).map((a) => a.text)
+    expect(kept('line-1')).toEqual(['plant the beds'])
+    expect(kept(lineUuidFor([{ id: 'qm-2' }]))).toEqual(['plant the beds', 'take the old shed down'])
+    // Two that waited and went out together are one line.
+    expect(kept(lineUuidFor([{ id: 'qm-2' }, { id: 'qm-3' }]))).toEqual(['plant the beds', 'take the old shed down'])
+  })
+
+  it('a row that names none of his messages is placed by its time: what he took back goes, what he wrote before it stays; one with neither drops nothing', () => {
     const asks = [0, 1, 2].map((i) => ({ id: `ua-000${i}`, at: new Date(i * 60_000).toISOString(), text: 'go on', via: 'chat' as const, state: 'closed' as const }))
-    expect(keptByRewind(asks, { ids: ['another'], timestamp: new Date(60_000).toISOString() })).toHaveLength(1)
-    expect(keptByRewind(asks, { timestamp: new Date(61_000).toISOString() })).toHaveLength(2)
+    // Filed before lines were kept: the newest one before the row is the row's own.
+    expect(keptByRewind(asks, { ids: ['another'], timestamp: new Date(60_500).toISOString() })).toHaveLength(1)
+    // One that names its line is another message than this row's.
+    expect(keptByRewind(asks.map((a) => ({ ...a, line: `line-${a.id}` })), { ids: ['another'], timestamp: new Date(60_500).toISOString() })).toHaveLength(2)
     expect(keptByRewind(asks, {})).toHaveLength(3)
   })
 })

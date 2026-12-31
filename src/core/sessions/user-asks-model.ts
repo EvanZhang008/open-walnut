@@ -49,6 +49,8 @@ export interface UserAsk {
   sid?: string;
   /** The send's own id, so a retry of it is filed once. */
   key?: string;
+  /** The line of the transcript it went out as, where the send knew it: the engine's own id of it (batch-uuid.ts). */
+  line?: string;
   /** The card it was sent from (its thread, with the question a press answers or the box he typed in; or its letter): the same words on another card are another answer. */
   card?: string;
   state: 'open' | 'closed';
@@ -140,6 +142,7 @@ export interface AddAskInput {
   about?: string;
   sid?: string;
   key?: string;
+  line?: string;
   card?: string;
 }
 
@@ -159,6 +162,7 @@ export function addAsk(file: UserAsksFile, input: AddAskInput): { file: UserAsks
     ...(input.about ? { about: input.about.slice(0, 200) } : {}),
     ...(input.sid ? { sid: input.sid } : {}),
     ...(input.key ? { key: input.key } : {}),
+    ...(input.line ? { line: input.line } : {}),
     ...(input.card ? { card: input.card } : {}),
   };
   // An answer to the session's own question is no request, so the rework count leaves it out.

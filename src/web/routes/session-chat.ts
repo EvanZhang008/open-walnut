@@ -445,6 +445,7 @@ export function registerSessionChatRpc(): void {
       ...(namedThread ? { threadId: namedThread } : {}),
       ...(namedBox ? { threadBox: namedBox } : {}), ...(namedPress ? { threadPress: namedPress } : {}), ...(holdBox ? { holdBox } : {}),
       ...(ownId ? { threadKey: ownId } : {}),
+      ...(userUuid ? { userUuid } : {}),
       // His late words are filed as said when he said them: what came since is still his to read.
       ...(late ? { threadAt: late } : {}),
       // A Retry that falls through to a fresh enqueue: its words were filed when first sent.

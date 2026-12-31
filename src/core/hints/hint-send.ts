@@ -40,6 +40,7 @@ import type { OrgRulesState } from '../org/org-rules-hint.js';
 import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/thread-capture.js';
 import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { ReportAsk } from '../sessions/report-asks-now.js';
+import { lineUuidFor } from '../../providers/batch-uuid.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
 import { pendingVoiceCut, settleVoiceCut, type VoiceCut } from '../sessions/voice-cut.js';
 import { voiceStateFor, type VoiceState } from '../sessions/voice-state.js';
@@ -423,6 +424,7 @@ async function captureUserAsk(record: HintRecord | null | undefined, task: Task 
     return await prepareUserAskCapture({
       task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person',
       ...(opts.threadKey ? { key: opts.threadKey } : {}),
+      ...(opts.userUuid ? { line: opts.userUuid } : {}),
       ...(opts.threadId ? { thread: { id: opts.threadId, ask: opts.threadPress?.ask, box: opts.threadBox?.re } } : {}),
       ...(record.claudeSessionId ? { sid: record.claudeSessionId } : {}),
       ...(opts.now ? { now: opts.now() } : {}),
@@ -596,6 +598,8 @@ export interface HintSendOptions {
   threads?: boolean;
   /** The send's own id when it has one before it is queued (the phone's qm- id): a retry of it is filed once. */
   threadKey?: string;
+  /** The uuid the send gave its own line of the transcript (session:send userUuid). */
+  userUuid?: string;
   now?: () => number;
   /** A preview that must tell a failure from no hints (previewNextSendHints): a failure throws. */
   throwOnFailure?: boolean;
@@ -722,7 +726,8 @@ async function hintedSendInScope(
     // (org/reply-queued.ts; review 2026-12-05, S1). A send that has its own id already (the phone's
     // qm- id, the companion's relay) keeps it.
     const rowId = usersWords && !opts.threadKey ? generateId() : undefined;
-    if (rowId) opts = { ...opts, threadKey: rowId };
+    // Its line's id is that row's too, unless the send named its own (batch-uuid.ts).
+    if (rowId) opts = { ...opts, threadKey: rowId, userUuid: opts.userUuid ?? lineUuidFor([{ id: rowId }]) };
     // The user's words to an Org node become one of its Threads, whether or not its hint is on.
     const reportAsks = usersWords ? await reportAsksOf(record, task, opts) : [];
     const thread = usersWords ? await captureThread(record, task, words, reportAsks, opts) : null;

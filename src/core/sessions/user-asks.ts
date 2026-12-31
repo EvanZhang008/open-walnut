@@ -26,6 +26,7 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { promptRollback } from './prompt-blocks.js';
 import { threadWordsFor } from './user-asks-threads.js';
 import { lastStated } from './hook-statement.js';
+import { lineUuidFor } from '../../providers/batch-uuid.js';
 import { readBackHeld } from './words-told.js';
 import { USER_WORDS_HINT } from '../hints/hint-origin.js';
 import type { WordsRule } from './user-words-readback.js';
@@ -115,6 +116,8 @@ export async function prepareUserAskCapture(input: {
   inChat: boolean;
   sid?: string;
   key?: string;
+  /** The transcript line it goes out as (UserAsk.line). */
+  line?: string;
   now?: number;
   /** The card he sent it from, when he did (UserAsk.card). */
   thread?: { id?: string; ask?: string; box?: string };
@@ -135,6 +138,7 @@ export async function prepareUserAskCapture(input: {
           ...(words.about ? { about: words.about } : {}),
           ...(input.sid ? { sid: input.sid } : {}),
           ...(input.key ? { key: input.key } : {}),
+          ...(input.line ? { line: input.line } : {}),
           ...(input.thread?.id ? { card: [input.thread.id, input.thread.ask, input.thread.box].filter(Boolean).join(' ') } : words.letter ? { card: words.letter } : {}),
         }).file);
         // His words are in the task's search document: refresh it (no-op without the index).
@@ -188,16 +192,35 @@ export function rowOfHis(messages: ReadonlyArray<LineRow>, target: LineRow): Row
 }
 
 /**
- * His messages a rewind to `row` leaves in the conversation: those sent before the row's own message, found
- * by the id it was sent under (UserAsk.key), else those sent before the row was written. The message of a row
- * that names no id then stays with them: words kept once too often, never words lost. Pure.
+ * His messages a rewind to `row` leaves in the conversation: those sent before the row's own message. It is
+ * found by its line's id (UserAsk.line) or the id it was sent under (UserAsk.key, which names its line too:
+ * batch-uuid.ts lineUuidFor, for one message or several that went out as one line). A row none of them names
+ * leaves those sent before it was written; the newest of these is the row's own message where it was filed
+ * before lines were kept, and he took that one back. Pure.
  */
 export function keptByRewind(asks: readonly UserAsk[], row: RowOfHis): UserAsk[] {
   const sorted = [...asks].sort((x, y) => x.at.localeCompare(y.at));
-  const byId = sorted.findIndex((a) => !!a.key && !!row.ids?.includes(a.key));
-  if (byId >= 0) return sorted.slice(0, byId);
+  const ids = new Set(row.ids);
+  const own = sorted.findIndex((a, i) => (!!a.line && ids.has(a.line)) || (!!a.key && (ids.has(a.key) || startsLine(sorted, i, ids))));
+  if (own >= 0) return sorted.slice(0, own);
   const t = Date.parse(row.timestamp ?? '');
-  return Number.isFinite(t) ? sorted.filter((a) => Date.parse(a.at) < t) : sorted;
+  if (!Number.isFinite(t)) return sorted;
+  const before = sorted.filter((a) => Date.parse(a.at) < t);
+  return before.length && !before.at(-1)!.line ? before.slice(0, -1) : before;
+}
+
+/** Messages of his one line may hold, as the queue joins them. */
+const LINE_MAX = 10;
+
+/** Whether the messages from `i` on went out as one of the lines `ids`. */
+function startsLine(asks: readonly UserAsk[], i: number, ids: ReadonlySet<string>): boolean {
+  const rows: { id: string }[] = [];
+  for (const a of asks.slice(i, i + LINE_MAX)) {
+    if (!a.key) return false;
+    rows.push({ id: a.key });
+    if (ids.has(lineUuidFor(rows))) return true;
+  }
+  return false;
 }
 
 /** Session `sessionId` went back in place: what he took back there is no longer read to it, nor owed. A message to another session, or one that names none, stays. Never throws. */
