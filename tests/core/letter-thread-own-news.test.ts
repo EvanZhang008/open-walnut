@@ -23,6 +23,7 @@ const THREAD_WRITERS: Record<string, string> = {
   'src/core/plugins/plugin-letters.ts': 'a plugin replying in its own letter',
   'src/core/human-inbox/away-thread.ts': 'an away update with no letter of its own, folded as the turn itself',
   'src/core/hosts/ssh-cert-expiry-alert.ts': 'the certificate it warned about has expired: that letter\'s own news',
+  'src/core/private-tasks/ask-to-send.ts': 'which of the tasks this very letter lists its press did not send, and why',
 };
 
 /** Store functions that push a turn, each about the letter it is called with. */
