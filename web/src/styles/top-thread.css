@@ -175,8 +175,8 @@
 /* They scroll in a box of their own, with no row pinned over its end: the room a list keeps under what the keyboard reaches
    (thread-card-boxes.css, 136 px) scrolled a low block past the option the Tab key had just reached. */
 .session-top .top-thread-list .org-answer-options.org-answer-options :is(.btn, a[href], [tabindex], input) { scroll-margin-block: 4px; }
-/* Weaker than the levels that hide them (min, box, above). */
-.session-top .ask-card-answer .org-answer-options { display: flex; flex-direction: column; }
+/* Weaker than the levels that hide them (min, box, above). A line of their own, the strip's card too: sized by their words they stood beside the field. */
+.session-top .ask-card-answer .org-answer-options { display: flex; flex-direction: column; flex: 1 1 100%; min-width: 0; }
 /* Above a chat the field and its Acknowledge share a line in a narrow column too: a line more there is a choice less in sight. */
 .session-top .top-thread-list .ask-card-answer .org-answer-words { flex-basis: 160px; }
 .session-top .top-thread-list .org-answer-options > :is(.btn, .light-option, .org-answer-check) { flex: none; }
