@@ -210,6 +210,12 @@ describe('a pod\'s copy', () => {
       const back = g(b, path.join(b, T, 'side'), 'log', '--format=%H')
       expect(back).toContain(top); expect(back).toContain(base)
     })
+    it('a checkout comes back with the branches it had, no more and no fewer', () => {
+      const side = path.join(a, T, 'side'); clone(a, ra, side); g(a, side, 'checkout', '-qb', 'work'); g(a, side, 'branch', '-D', 'main'); add(a, side, 'top'); g(a, side, 'branch', 'at-origin', 'HEAD~1')
+      const were = g(a, side, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads')
+      expect(over()).toEqual({ back: '2' })
+      expect(g(b, path.join(b, T, 'side'), 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads')).toBe(were)
+    })
     it('a clone of one branch alone sends what is past that branch, not its history', () => {
       g(a, ra, 'push', '-q', 'origin', 'HEAD:develop'); const side = path.join(a, T, 'side')
       g(a, root, 'clone', '-q', '--single-branch', '-b', 'develop', URL_, side); const under = g(a, side, 'rev-parse', 'HEAD'); const top = add(a, side, 'top')

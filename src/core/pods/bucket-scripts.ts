@@ -97,6 +97,8 @@ while IFS= read -r g; do
   [ "$was" = "$URL" ] || printf '%s\\n' "$was" > "$o/origin"
   if git -C "$r" rev-parse -q --verify HEAD > "$o/head" 2>/dev/null; then
     git -C "$r" symbolic-ref -q --short HEAD > "$o/branch" 2>/dev/null || rm -f "$o/branch"
+    # A bundle names no branch whose commits a clone brings.
+    git -C "$r" for-each-ref --format='%(objectname) %(refname)' refs/heads > "$o/heads" 2>/dev/null || true
     set -- $HELD
     if [ -n "$(git -C "$r" rev-list -n 1 HEAD --branches --not "$@" 2>/dev/null)" ]; then
       { git -C "$r" rev-parse HEAD --branches; for c in "$@"; do echo "^$c"; done; } > "$D/revs"
@@ -187,8 +189,9 @@ no() { lost="$lost\${lost:+; }$1 of $p"; }
 for s in "$D/w/repos"/*/; do
   s=\${s%/}; [ -f "$s/path" ] || continue
   p=$(cat "$s/path"); r="$H/$p"; url=$(cat "$s/url" 2>/dev/null || true); was=$(cat "$s/origin" 2>/dev/null || true); m=$(cat "$s/remote" 2>/dev/null || echo origin)
+  made=''
   if [ ! -e "$r/.git" ]; then
-    mkdir -p "$(dirname "$r")"
+    made=1; mkdir -p "$(dirname "$r")"
     { [ -n "$url" ] && git clone -q -o "$m" --reference-if-able "$H/repos/$(basename "$url" .git)" --dissociate "$url" "$r" 2>/dev/null; } || git init -q "$r"
     was=\${was:-$url}
     [ -z "$was" ] || git -C "$r" remote set-url "$m" "$was" 2>/dev/null || git -C "$r" remote add "$m" "$was" 2>/dev/null || true
@@ -207,6 +210,13 @@ for s in "$D/w/repos"/*/; do
       git -C "$r" update-ref -d "$ref"
     done
     git -C "$r" update-ref -d refs/walnut-saved/HEAD 2>/dev/null || true
+    if [ -s "$s/heads" ]; then
+      while read -r id ref; do git -C "$r" show-ref -q --verify "$ref" || git -C "$r" update-ref "$ref" "$id" 2>/dev/null || no "the branch \${ref#refs/heads/}"; done < "$s/heads"
+      # The clone's own main branch, when there was none here: it would be sent in every copy from now on.
+      [ -z "$made" ] || git -C "$r" for-each-ref --format='%(refname)' refs/heads | while read -r ref; do
+        grep -q " $ref\$" "$s/heads" || [ "$ref" = "$(git -C "$r" symbolic-ref -q HEAD)" ] || git -C "$r" update-ref -d "$ref"
+      done
+    fi
   fi
   if [ -f "$s/stashes" ]; then
     tac "$s/stashes" > "$D/stashes"
