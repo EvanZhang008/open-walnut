@@ -224,6 +224,21 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     for (let i = 0; i < 6 && !(await thing(page).getByText(PLANTS).count()); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 4) }
     await expect(thing(page)).toContainText(PLANTS)
     await still(page, '6-thread', w)
+    // What says that more stands below is whole wherever the card stands: nothing of the card lies on it.
+    const body = at(page, 'one-card-body'), end = await body.evaluate((el) => el.scrollHeight - el.clientHeight)
+    let shown = 0
+    for (let top = 0; top <= end; top += 24) {
+      await body.evaluate((el, y) => { el.scrollTop = y }, top)
+      await framesDrawn(page, 3)
+      const under = await page.evaluate(() => {
+        const key = document.querySelector('[data-testid="one-card-below"]'), b = key?.getBoundingClientRect()
+        return !key || !b ? null : [b.top + 3, b.bottom - 3].flatMap((y) => [b.left + 12, b.right - 12].map((x) => document.elementFromPoint(x, y))).filter((el) => !key.contains(el)).map((el) => el?.className ?? '')
+      })
+      if (under) { shown++; expect(under, `at ${top}`).toEqual([]) }
+    }
+    if (end > 0) expect(shown).toBeGreaterThan(0)
+    await still(page, '6-thread-more', w)
+    await body.evaluate((el) => { el.scrollTop = 0 })
     const was = await thing(page).getAttribute('data-thing'), acks = thing(page).getByRole('button', { name: 'Acknowledge', exact: true })
     // One of three answers read: the foot says that, with its own Undo, and he stays where he is.
     const three = await acks.count()
@@ -582,6 +597,9 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     for (let i = 0; i < 6; i++) await page.keyboard.press('Enter', { delay: 90 })
     await expect(page.locator('html[data-was-lit]'), 'the next one shows its choices').toHaveCount(1)
     expect(errors).toEqual([])
+    await options(page).first().evaluate((el) => el.closest('.org-answer-options')!.setAttribute('data-lit', ''))
+    await still(page, 'u-lit', w)
+    await options(page).first().evaluate((el) => el.closest('.org-answer-options')!.removeAttribute('data-lit'))
     await expect(at(page, 'one-card-did')).toContainText('The key bench \u00b7 Acknowledged')
     await expect(thing(page).locator('[data-cap="enter"]')).toHaveCount(1)
     // An answer the row read on the next card is taken back first.

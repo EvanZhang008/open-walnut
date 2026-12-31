@@ -9,7 +9,8 @@
 .one-card-way { margin-inline-start: auto; }
 /* The size container stands round the scroller, never on it: WebKit loses the place of one that is both. */
 .one-card-frame { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; container: one-card / size; }
-.one-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; }
+/* What stands over its foot (More below) lies on all it holds, whatever layer a card gives its own parts. */
+.one-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; isolation: isolate; }
 .one-card-list { margin: 0; }
 /* Closed or answered elsewhere: as he saw it, out of use. */
 .one-card-list[inert] { opacity: 0.5; }
@@ -118,4 +119,4 @@
 }
 .one-card .thread-light .light-options ~ .org-answer-words.org-answer-words::before, .one-card .thread-light .light-options ~ * .org-answer-words.org-answer-words::before { content: '0'; }
 /* A question that came at an Enter, as the next Enter of the row lands on it. */
-.one-card [data-lit] > :is(.btn, .light-option), .one-card .btn[data-lit] { box-shadow: inset 0 0 0 2px var(--accent) !important; }
+.one-card [data-lit]:not(.org-answer-options), .one-card .org-answer-options[data-lit] > * { outline: 2px solid var(--accent); outline-offset: 1px; }

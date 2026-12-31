@@ -548,9 +548,11 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       const drawn = [...body.querySelectorAll<HTMLButtonElement>('.org-answer-options button')].filter((b) => b.getClientRects().length > 0);
       setOff(backTo?.id === at && drawn.length > 0 && !drawn.some(pressable));
       const far = !!row && row.getBoundingClientRect().top > end - 32;
-      // Clear of what stays at the foot: the choices, or the key of an answer that goes on.
-      const middle = (body.getBoundingClientRect().left + body.getBoundingClientRect().right) / 2, onKey = far && [...body.querySelectorAll('button')].some((b) => { const k = b.getBoundingClientRect(); return k.height > 0 && k.bottom > end - 48 && k.top < end && k.left < middle + 72 && k.right > middle - 72; });
-      setBelowAt(hid ? Math.round(end - part) + 8 : far && !keyed && !onKey ? 10 : 56);
+      // Clear of what stays at the foot (the choices, or the key of an answer that goes on), and of any key or field that stands where it would.
+      const middle = (body.getBoundingClientRect().left + body.getBoundingClientRect().right) / 2;
+      const keyBoxes = [...body.querySelectorAll('button, textarea, .reply-composer')].map((el) => el.getBoundingClientRect()).filter((b) => b.height > 0 && b.left < middle + 72 && b.right > middle - 72);
+      const free = (up: number) => !keyBoxes.some((b) => b.bottom > end - up - 34 && b.top < end - up);
+      setBelowAt(hid ? Math.round(end - part) + 8 : keyed ? 56 : [10, 56, 100].find(free) ?? 10);
       setBelow(far ? 'Choices' : (row ? hid : under) ? 'More' : null);
     };
     read();
@@ -619,7 +621,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
 const NOTHING = () => {};
 /** Where the focus stays as the view comes in sight: words he may be writing, and what lies over the page. */
 const NOT_LEFT = 'iframe, textarea, input, select, [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]';
-/** A question that has just come is shown as one: its choices light up for a moment. */
+/** A question that has just come is shown as one: a line stands around each of its choices for a moment. */
 const lightUp = (el: Element): void => { el.setAttribute('data-lit', ''); setTimeout(() => el.removeAttribute('data-lit'), 600); };
 /** `view` is the one Card view in sight. */
 const onlyView = (view: Element | null): boolean => { const shown = [...document.querySelectorAll('.one-card')].filter((v) => v.getClientRects().length > 0); return shown.length === 1 && shown[0] === view; };
