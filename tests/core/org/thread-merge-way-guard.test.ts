@@ -197,7 +197,7 @@ describe('the merge refusals, read from the source', () => {
  * source by file and the function it is in, is listed with the place it writes; every place has its
  * shape among the pairs here, and the e2e (tests/e2e/thread-merge-deadlock.test.ts) runs each case for
  * every place. A new place, or a new writer of one, fails here until it has its merge cases
- * (2026-12-15: the place on his request had none, and every merge of it was refused).
+ * (a place with no merge case can have every merge of it refused without a test noticing).
  */
 const PLACE_WRITERS: Record<string, AskPlace> = {
   'src/core/org/thread-report-ask.ts placeAsk': 'his_request',

@@ -1,8 +1,8 @@
 /**
- * When a message of his stops waiting with no answer of its own under it (thread-status5.ts coveredIn;
- * 2026-12-24: 57 messages he had handled still said WIP on two lists of his): he acted on the newest
- * words under it, or a full answer elsewhere on the thread covers it. Each case is a shape read on his
- * threads. An answer he has not read asks him in the box it is kept in, never in the one it covers too, and no case moves
+ * When a user's message stops waiting with no answer of its own under it (thread-status5.ts coveredIn),
+ * so a handled message does not keep saying WIP on the lists: the user acted on the newest words under
+ * it, or a full answer elsewhere on the thread covers it. Each case is one shape a thread can take.
+ * An unread answer asks the user in the box it is kept in, never in the one it covers too, and no case moves
  * the status of any message of the node, so what is unread stays unread. Invented garden data.
  */
 import { boxWords } from '../../helpers/box-words.js'
@@ -70,7 +70,7 @@ describe('a full answer elsewhere on the thread covers it', () => {
     const asked = (acted?: [ReplyAct, number]) => [his('a', 1, 0, [reply('working', 1)]), his('b', 2, 2), his('c', 3, 4, [reply('answer', 10, acted)])]
     expect(boxes(asked(read))).toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'acknowledged' })
     expect(boxes(asked()), 'not read yet: said once, where it is kept').toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'read' })
-    // 2026-12-25: beside a question of its own, six messages it had gone on from read as open for days.
+    // A node's open question must not keep earlier messages open once a full answer covers them.
     expect(boxes(asked(read), 'needs'), 'it asks him: his turn').toEqual({ a: 'acknowledged', b: 'acknowledged', c: 'acknowledged' })
     expect(boxes([his('a', 1, 0, [reply('working', 1)])], 'needs'), 'nothing answered it').toEqual({ a: 'unanswered' })
     expect(boxes(asked(read), 'working'), 'still at work').toMatchObject({ a: 'unanswered', b: 'unanswered' })

@@ -1,10 +1,10 @@
 /**
- * Where the queue row of his reply on its way is (src/core/org/thread-reply-rows.ts), every branch of
+ * Where the queue row of a reply on its way is (src/core/org/thread-reply-rows.ts), every branch of
  * the rule, and how the rows of a reply are taken back before it is sent again.
  *
- * 2026-11-29: one click on a card was queued for a session another host runs; the row waited on that
- * host for the end of a long turn, and the sweep read it as lost three times (after two restarts and
- * once the claim was 10 minutes old), so the task got his words four times.
+ * A reply queued for a session another host runs can wait on that host until a long turn ends. The
+ * sweep must not read such a row as lost, neither after a restart nor once the claim is old, or the
+ * task gets the same reply more than once.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockConstants } from '../../helpers/mock-constants.js';
@@ -291,8 +291,8 @@ describe('placeUnplaced', () => {
     expect(host.asked).toEqual([]);
   });
 
-  // 2026-12-02: his own Delete of the row in the queue is his removal: never sent again behind his back.
-  it('a row he deleted himself: taken back, never sent again; a row Walnut removed is sent again', async () => {
+  // A Delete of the queue row by a human is a deliberate removal, so the reply is never sent again.
+  it('a row deleted by a human: taken back, never sent again; a row Walnut removed is sent again', async () => {
     const removedBy = (why: string) => new Map([['qm-1', { id: 'qm-1', state: 'removed' as const, sessionId: 'sid-1', steps: [{ at: new Date().toISOString(), step: 'removed' as const, id: 'qm-1', sessionId: 'sid-1', why }] }] as const]);
     expect(await placeUnplaced(reply({ queued: 'qm-1' }), removedBy('discarded by human from the console'), false, async () => 'sid-1')).toEqual({ place: 'taken-back' });
     expect(queue.deleted).toEqual([]);
@@ -300,8 +300,8 @@ describe('placeUnplaced', () => {
     expect(await placeUnplaced(reply({ queued: 'qm-1' }), removedBy('discarded by task:t-other from the api'), false, async () => 'sid-1')).toEqual({ place: 'left-unsent', ready: true });
   });
 
-  // Review 2026-12-02: a host row he deleted has two removed steps, the leader's (his) and the host's own, in either order.
-  it('a host row he deleted: taken back whichever removed step was written last', async () => {
+  // A host row deleted by a human has two removed steps, the leader's (naming the human) and the host's own, in either order.
+  it('a host row deleted by a human: taken back whichever removed step was written last', async () => {
     const step = (why?: string, at = new Date().toISOString()) => ({ at, step: 'removed' as const, id: 'qm-1', sessionId: 'sid-1', ...(why ? { why } : {}) });
     const his = 'discarded by human from the api';
     for (const steps of [[step(his), step()], [step(), step(his)]]) {

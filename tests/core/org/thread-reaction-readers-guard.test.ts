@@ -1,20 +1,20 @@
 /**
- * Guard, the class (threads_reply_is_card, phase 2b): "he reacted" means two things on one thread,
- * and each reader of his messages there picks one on purpose (2026-12-03: with several follow-ups,
+ * Guard, the class (threads_reply_is_card, phase 2b): "the user reacted" means two things on one
+ * thread, and each reader of user messages there picks one on purpose (with several follow-ups,
  * the answer to each one has to be read, and reading the latest does not cover the others):
  *
- *   - he read what came before it (thread-view.ts readsWhatCameBefore): a receipt for the answers,
- *     the first post and the summary before his message. A follow-up filed as reading nothing
+ *   - read what came before it (thread-view.ts readsWhatCameBefore): a receipt for the answers,
+ *     the first post and the summary before the user message. A follow-up filed as reading nothing
  *     (`readsNothing`, threads-model.ts readsNothingNow) is none.
- *   - he wrote again on it (thread-view.ts readsAsReaction): his word there, a follow-up too, as
- *     after his Acknowledge (a line's words since it are news again, it is no longer quiet).
+ *   - wrote again on it (thread-view.ts readsAsReaction): any user message there, a follow-up too, as
+ *     after an Acknowledge (a line's words since it are news again, it is no longer quiet).
  *
  * Read from the source: every use of either predicate under src/ and web/src/ (a call, or the
  * predicate passed by name: `.some(readsAsReaction)`), and of threadReactionAt (the newest receipt,
  * built on readsWhatCameBefore), is listed here by file and the function it is in, with its meaning;
  * a new use fails until it is placed on one side, and a use listed here that is gone fails too. The
- * node-wide readers (any thread of the node: lastUserAt, reactedSince) are listed the same way
- * (review round 2, S3): a receipt reader skips a message filed as reading nothing.
+ * node-wide readers (any thread of the node: lastUserAt, reactedSince) are listed the same way:
+ * a receipt reader skips a message filed as reading nothing.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -156,15 +156,15 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
       })
     }
     expect([...new Set(raw)].sort()).toEqual(Object.keys(RAW_MARK).sort())
-    // An act on one box (readsOneBox: typed in one, or his choice on the decision): no receipt whatever the switch (thread-box-lost-guard.test.ts, one-box-acts-guard.test.ts).
+    // An act on one box (readsOneBox: typed in one, or a choice made on the decision): no receipt whatever the switch (thread-box-lost-guard.test.ts, one-box-acts-guard.test.ts).
     expect(code('src/core/org/reads-nothing.ts')).toMatch(/return readsOneBox\(m\) \|\| \(m\.readsNothing === true && inForce\(\)\);/)
     // The server asks whether Threads are on; the page hands in its own flags.
     expect(code('src/core/org/reads-nothing.ts')).toMatch(/let inForce: \(\) => boolean = threadsOnNow;/)
   })
 
   /**
-   * Two questions, one place (reads-nothing.ts, 2026-12-04): on its own thread a Follow up he typed on
-   * that thread's card is his receipt, for as far as the card had drawn (readTo); on the node's other
+   * Two questions, one place (reads-nothing.ts): on its own thread a Follow up typed on that
+   * thread's card is a receipt, for as far as the card had drawn (readTo); on the node's other
    * threads the mark holds (readsNothing). Every call of each, found from the source, is listed here
    * with its side, so a new reader that asks the raw switch-gated mark on one thread fails.
    */

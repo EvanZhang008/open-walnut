@@ -1,5 +1,5 @@
 /**
- * Pure leader (src/core/org/pure-leader.ts, 2026-12-10): a switch that limits a task to planning,
+ * Pure leader (src/core/org/pure-leader.ts): a switch that limits a task to planning,
  * deciding and delegating, with detailed work handed to subagents or subtasks. Covers which tasks the
  * switch holds for, the block their prompt carries, that a running session hears it turned on and
  * gone, and the hand-on hint's words.
@@ -16,7 +16,7 @@ import { hintTargetOf } from '../../../src/core/hints/hint-send.js'
 import { effectiveHints, hintApplies } from '../../../src/core/hints/hint-registry.js'
 import { PROMPT_BLOCKS, charLength } from '../../../src/core/sessions/prompt-blocks.js'
 
-const LEADER = { id: 'pl-1', title: 'Fleet cost review', project: 'Orchard', pure_leader: true } as const
+const LEADER = { id: 'pl-1', title: 'Shelf label review', project: 'Orchard', pure_leader: true } as const
 const HEAD = "Pure leader, the user's setting for your task ("
 
 afterEach(() => _resetPureLeaderForTesting())
@@ -62,12 +62,12 @@ describe('Auto, On and Off', () => {
     expect(isPureLeader(auto)).toBe(false)
   })
 
-  it('a reviewer subtask never counts: a coding task with a review open is no leader (2026-12-14)', () => {
+  it('a reviewer subtask never counts: a coding task with a review open is no leader', () => {
     setPureLeaderSwitch(true)
     const auto = { ...LEADER, pure_leader: undefined }
-    const review = (phase: string, title = 'Review: send hold of a card taller than the chat box') => ({ parent_task_id: 'pl-1', phase, title, role: 'reviewer' as const })
-    // The task that showed it: twelve finished reviews, a repro, and one review open.
-    _setOpenParentsForTesting([...Array.from({ length: 12 }, () => review('COMPLETE')), { parent_task_id: 'pl-1', phase: 'COMPLETE', title: 'Reproduce late growth' }, review('IN_PROGRESS')])
+    const review = (phase: string, title = 'Review: sort order of the seed list') => ({ parent_task_id: 'pl-1', phase, title, role: 'reviewer' as const })
+    // Many finished reviews, one finished worker, and one review open.
+    _setOpenParentsForTesting([...Array.from({ length: 12 }, () => review('COMPLETE')), { parent_task_id: 'pl-1', phase: 'COMPLETE', title: 'Repaint the shed' }, review('IN_PROGRESS')])
     expect(isPureLeader(auto)).toBe(false)
     expect(defaultInstructions(auto as never)).not.toContain(HEAD)
     // A big change's four reviewers at once, whatever their titles say.
@@ -130,17 +130,17 @@ describe('the prompt block', () => {
     expect(prompt).toContain(HEAD)
     // After every rule it lifts in part (the work rules), so "the rules above" names them.
     expect(prompt.indexOf(HEAD)).toBeGreaterThan(prompt.indexOf('Route the work by deliverable'))
-    // The worker's rules it once lifted from far away are not in its prompt at all (2026-12-22).
+    // The worker's rules that do not hold for a leader are not in its prompt at all.
     expect(prompt).not.toContain('Split work with your own tools')
     expect(prompt).not.toContain('asking the user before splitting')
     expect(prompt).toContain('host_exec and the browser are')
-    // 2026-12-22, the user: the ban said neither why nor what to do; now the reason and the order (role-texts-guard.test.ts).
+    // A bare ban gives neither a reason nor an alternative, so the block states both (role-texts-guard.test.ts).
     expect(prompt).not.toContain('run no command of your own')
     expect(prompt).toContain('Your tools are subtasks and subagents.')
-    // 2026-12-12: its workers conclude; a doubt goes back or to a fresh agent.
+    // Its workers conclude; a doubt goes back or to a fresh agent.
     expect(prompt).toContain('do it and draw its conclusions')
     expect(prompt).toContain('start a fresh agent on it')
-    // 2026-12-15: larger work that writes code or opens a CR gets its own subtask, and a question about
+    // Larger work that writes code or opens a CR gets its own subtask, and a question about
     // that work is passed on to the same subtask, not to a new subagent.
     expect(prompt).toContain('Work that lasts, writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s')
     expect(prompt).toContain('a question he asks about it (its CR, its change, its finding), goes to that subtask with his exact words (task_send)')

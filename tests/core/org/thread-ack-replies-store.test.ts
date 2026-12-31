@@ -232,7 +232,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await acts()).toEqual([['A1', null], ['A2', null], ['A3', 'ack']])
   })
 
-  // 2026-12-25, a review: the session wrote its last words longer while his page showed them as they were; his press read what he never saw.
+  // A session can write its last words longer while an open page still shows the shorter text; an Acknowledge must not mark as read words the page never showed.
   describe('words written longer under the same name since his card drew them', () => {
     const GREW = 'The wire is up on all posts. One tree is dead: tell me if it goes.'
     async function drawnThenGrown() {

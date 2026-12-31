@@ -1,10 +1,9 @@
 /**
  * Work handed on with no thread named (src/core/org/thread-handoff.ts awaitingThreads, handOffLine;
- * thread-handoff-run.ts sayAwaiting). A node that hands work to a task while a message of his waits for
- * its answer may be handing that message's work on (2026-11-23, real use: a card said his words had gone
- * to a team and he asked where the link was; in five days 22 of 58 such sends named no thread). It is told
- * the threads and decides; until 2026-12-28 the thread listed the task by itself, and a card filled with
- * tasks that did other work.
+ * thread-handoff-run.ts sayAwaiting). A node that hands work to a task while a message of the user waits
+ * for its answer may be handing that message's work on. A send that names no thread leaves the card with
+ * no link to the task that has the work, so the node is told the threads and decides. The thread never
+ * lists the task by itself: that would fill a card with tasks that do other work.
  * Pure: which threads wait, and the lines the op's outcome says. The routes are in
  * tests/e2e/thread-handoff-unnamed.test.ts.
  */
@@ -66,7 +65,7 @@ describe('the threads a node is answering now', () => {
     expect(ids(odd.threads)).toEqual([])
   })
 
-  it('never his answer to a letter: its answer is read on the letter\'s own thread (review 2026-11-28)', () => {
+  it('never his answer to a letter: its answer is read on the letter\'s own thread', () => {
     const a = ask(emptyThreads(NODE), 'Yes, book the press for Saturday.', 5)
     const letter = { ...a.file, threads: a.file.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, via: 'letter' as const, letter: 'lt-0000aaaa' })) })) }
     expect(ids(letter.threads)).toEqual([])
@@ -111,7 +110,7 @@ describe('what the op\'s outcome says', () => {
     expect(line.length).toBeLessThan(420)
   })
 
-  // 2026-12-22: a hand-off never moves the thread; the node names it to the task that got the work, which writes that thread.
+  // A hand-off never moves the thread; the node names it to the task that got the work, which writes that thread.
   it('work that went to an Org node: the thread is never listed there nor moved; the sender names it in its next message', () => {
     const line = handOffLine({ moved: [], linked: [], unnamed: { task: 'node-orchard', node: true, threads: [{ id: 'th-aaaa1111', title: 'Apple pruning' }] } })
     expect(line).toContain('name it in your next message to that node ("thread":"th-aaaa1111")')
@@ -133,7 +132,7 @@ describe('a card that already names as many tasks as it holds', () => {
     return { id: a.thread.id, tasks, file: patched(a.file, a.thread.id, { tasks }) }
   }
 
-  // 2026-12-28, real use: a card with 12 tasks of other work left out the thirteenth, the one doing the work, and nobody was told.
+  // A full card must not silently leave out the newest task, since that is the one doing the work.
   it('the task an agent just gave the work goes on, and the oldest gives way', () => {
     const { id, tasks, file } = full()
     expect(updateThread(file, id, { add_tasks: ['task-new'] }, `task:${NODE}`, at(0)).thread.tasks).toEqual([...tasks.slice(1), 'task-new'])

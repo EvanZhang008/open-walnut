@@ -1,7 +1,7 @@
 /**
  * Where a thread lives (src/core/org/thread-follow.ts, threads-model.ts moveThreadOut/In): the node a
  * task works for, the pure rule that moves only a retired lead's threads (a thread is global and
- * stays where it lives, 2026-12-22), and the two steps a move writes. The routes and the real server
+ * stays where it lives), and the two steps a move writes. The routes and the real server
  * are in tests/e2e/thread-follow.test.ts.
  */
 import { describe, it, expect } from 'vitest'
@@ -19,7 +19,7 @@ const walnut: FollowTask = { id: 'lead-walnut', title: 'Walnut VP', org_role: 'l
 const task = (id: string, extra: Partial<FollowTask>): FollowTask => ({ id, title: `Task ${id}`, phase: 'IN_PROGRESS', ...extra }) as FollowTask
 
 function threadListing(tasks: string[], id = 'th-aaaaaaaaaaaa'): OrgThread {
-  let f = fileMessage(emptyThreads(marina.id), { text: 'what can we learn from this bot?', via: 'chat', at: at(1), newThreadId: id })
+  let f = fileMessage(emptyThreads(marina.id), { text: 'what can we learn from this paper boat?', via: 'chat', at: at(1), newThreadId: id })
   f = { ...f, file: updateThread(f.file, id, { tasks, state: 'working' }, `task:${marina.id}`, at(2)).file }
   return f.file.threads[0]
 }
@@ -40,7 +40,7 @@ describe('the node a task works for', () => {
     expect(ownerNodeOf(walnut, p)?.id).toBe(walnut.id)
   })
 
-  // 2026-11-23: a thread moved to a subtask with its own Threads landed on the VP and could not come back.
+  // A subtask with its own Threads is a valid target: landing on the VP instead would leave no way to move the thread back.
   it('thread_move lands on a task that keeps its own Threads, else on the node of its team', () => {
     const kept = task('k1', { parent_task_id: 'w1', threads_on: true })
     const q = orgPlaces([main, marina, walnut, task('w1', { parent_task_id: walnut.id, threads_on: true }), kept, task('k2', { parent_task_id: 'k1' })])
@@ -52,7 +52,7 @@ describe('the node a task works for', () => {
 })
 
 describe('which threads move (planThreadFollows): only a retired lead\'s, to its successor', () => {
-  // Where a thread sits does not depend on its work (decided 2026-12-22): a hand-off or a change of team leaves it in place.
+  // Where a thread sits does not depend on its work: a hand-off or a change of team leaves it in place.
   it('a thread stays whatever its work does: a task moved to another lead\'s project, adopted, handed to another lead and finished, or another lead listed itself', () => {
     expect(plan([threadListing(['t1'])], [task('t1', { project: 'Walnut' })])).toEqual([])
     expect(plan([threadListing(['t1'])], [task('t1', { project: 'Marina', parent_task_id: 'w1' }), task('w1', { parent_task_id: walnut.id })])).toEqual([])
@@ -124,13 +124,13 @@ describe('which threads move (planThreadFollows): only a retired lead\'s, to its
 
 describe('the move itself (moveThreadOut / moveThreadIn)', () => {
   const base = () => {
-    let f = fileMessage(emptyThreads(marina.id), { text: 'learn from this bot', via: 'chat', at: at(1), newThreadId: 'th-aaaaaaaaaaaa', messageId: 'tm-aaaaaaaaaaaa' }).file
+    let f = fileMessage(emptyThreads(marina.id), { text: 'learn from this paper boat', via: 'chat', at: at(1), newThreadId: 'th-aaaaaaaaaaaa', messageId: 'tm-aaaaaaaaaaaa' }).file
     f = setAnswers(f, new Map([['tm-aaaaaaaaaaaa', { text: 'Handed to research.', at: at(2) }]])).file
-    f = updateThread(f, 'th-aaaaaaaaaaaa', { title: 'Bot lessons', ask: 'Which lesson from the support bot do we adopt first: its retries or its handoff note?', reply: 'The support bot retries a failed send three times and leaves a handoff note; we do neither today.', state: 'needs', options: [{ label: 'Retries', detail: 'I add the three retries to our send first', recommended: true }, { label: 'Handoff note', detail: 'I add the handoff note to our replies first' }], user_kind: 'user_own', user_kind_why: 'he asked to decide which lesson to adopt', tasks: ['t1'], watch: true }, `task:${marina.id}`, at(3)).file
+    f = updateThread(f, 'th-aaaaaaaaaaaa', { title: 'Boat lessons', ask: 'Which fold from the paper boat do we adopt first: its wide keel or its tall sail?', reply: 'The paper boat floats three laps on a wide keel and carries a tall sail; our boat has neither today.', state: 'needs', options: [{ label: 'Wide keel', detail: 'I fold the wide keel into our boat first', recommended: true }, { label: 'Tall sail', detail: 'I add the tall sail to our boat first' }], user_kind: 'user_own', user_kind_why: 'which fold to adopt first is a choice for the user', tasks: ['t1'], watch: true }, `task:${marina.id}`, at(3)).file
     return f
   }
 
-  it('keeps his messages, the answers, state, watch and tasks; the source closes pointing at it', () => {
+  it('keeps the messages, the answers, state, watch and tasks; the source closes pointing at it', () => {
     const src = base()
     const out = moveThreadOut(src, 'th-aaaaaaaaaaaa', { task: walnut.id, title: 'Walnut VP' }, 'agent', at(4), 'its work is in Walnut VP\'s team')
     const gone = out.file.threads[0]
@@ -141,8 +141,8 @@ describe('the move itself (moveThreadOut / moveThreadIn)', () => {
     expect(gone.watched).toBeUndefined()
     const dest = moveThreadIn(emptyThreads(walnut.id), out.thread, { task: marina.id, title: 'Marina VP' }, 'agent', at(4), 'its work is in Walnut VP\'s team')
     const t = dest.file.threads[0]
-    expect(t).toMatchObject({ id: 'th-aaaaaaaaaaaa', title: 'Bot lessons', state: 'needs', tasks: ['t1'], watched: expect.objectContaining({ by: `task:${marina.id}` }) })
-    expect(t.messages[0]).toMatchObject({ id: 'tm-aaaaaaaaaaaa', text: 'learn from this bot', answer: { text: 'Handed to research.' } })
+    expect(t).toMatchObject({ id: 'th-aaaaaaaaaaaa', title: 'Boat lessons', state: 'needs', tasks: ['t1'], watched: expect.objectContaining({ by: `task:${marina.id}` }) })
+    expect(t.messages[0]).toMatchObject({ id: 'tm-aaaaaaaaaaaa', text: 'learn from this paper boat', answer: { text: 'Handed to research.' } })
     expect(t.movedFrom).toMatchObject({ task: marina.id, title: 'Marina VP' })
     expect(t.closed).toBeUndefined()
     // A needs thread that moved in is no new entry: the phone does not buzz again for it.
@@ -162,24 +162,24 @@ describe('the move itself (moveThreadOut / moveThreadIn)', () => {
     let dest = moveThreadIn(emptyThreads(walnut.id), out.thread, { task: marina.id, title: 'Marina VP' }, 'agent', at(4)).file
     dest = fileMessage(dest, { text: 'target follow-up', via: 'follow-up', threadId: 'th-aaaaaaaaaaaa', at: at(6), messageId: 'tm-cccccccccccc' }).file
     dest = updateThread(dest, 'th-aaaaaaaaaaaa', { reply: 'Walnut VP is on it.' }, `task:${walnut.id}`, at(7)).file
-    // A crash left the source open; he wrote there too, and the next pass moves it again.
+    // A crash can leave the source open with a new message in it; the next pass moves it again.
     const src = fileMessage(base(), { text: 'source follow-up', via: 'follow-up', threadId: 'th-aaaaaaaaaaaa', at: at(5), messageId: 'tm-bbbbbbbbbbbb' }).file
     const again = moveThreadIn(dest, src.threads[0], { task: marina.id, title: 'Marina VP' }, 'agent', at(8))
     expect(again.prior?.reply).toBe('Walnut VP is on it.')
     const t = again.file.threads.find((x) => x.id === 'th-aaaaaaaaaaaa')!
     expect(again.file.threads).toHaveLength(1)
-    expect(t.messages.map((m) => m.text)).toEqual(['learn from this bot', 'source follow-up', 'target follow-up'])
+    expect(t.messages.map((m) => m.text)).toEqual(['learn from this paper boat', 'source follow-up', 'target follow-up'])
     expect(t.reply).toBe('Walnut VP is on it.')
   })
 
-  it('a retried move onto a copy he closed there keeps his close and what was written there', () => {
+  it('a retried move onto a copy the user closed there keeps the close and what was written there', () => {
     const out = moveThreadOut(base(), 'th-aaaaaaaaaaaa', { task: walnut.id, title: 'Walnut VP' }, 'agent', at(4))
     let dest = moveThreadIn(emptyThreads(walnut.id), out.thread, { task: marina.id, title: 'Marina VP' }, 'agent', at(4)).file
     dest = fileMessage(dest, { text: 'target message before ack', via: 'follow-up', threadId: 'th-aaaaaaaaaaaa', at: at(5), messageId: 'tm-cccccccccccc' }).file
     dest = updateThread(dest, 'th-aaaaaaaaaaaa', { close: 'acked' }, 'human', at(6)).file
     const t = moveThreadIn(dest, base().threads[0], { task: marina.id, title: 'Marina VP' }, 'agent', at(7)).file.threads[0]
     expect(t.closed?.how).toBe('acked')
-    expect(t.messages.map((m) => m.text)).toEqual(['learn from this bot', 'target message before ack'])
+    expect(t.messages.map((m) => m.text)).toEqual(['learn from this paper boat', 'target message before ack'])
   })
 
   it('moving in again (a retried move, or a move back) replaces the copy there: one thread, never two', () => {
@@ -194,14 +194,14 @@ describe('the move itself (moveThreadOut / moveThreadIn)', () => {
     expect(back.threads[0].movedTo).toBeUndefined()
   })
 
-  it('his words written into the source while the copy was on its way join the copy; what the copy got meanwhile stays', () => {
+  it('messages written into the source while the copy was on its way join the copy; what the copy got meanwhile stays', () => {
     const out = moveThreadOut(base(), 'th-aaaaaaaaaaaa', { task: walnut.id, title: 'Walnut VP' }, 'agent', at(4))
     let dest = moveThreadIn(emptyThreads(walnut.id), out.thread, { task: marina.id, title: 'Marina VP' }, 'agent', at(4)).file
     dest = fileMessage(dest, { text: 'target follow-up', via: 'follow-up', threadId: 'th-aaaaaaaaaaaa', at: at(6), messageId: 'tm-cccccccccccc' }).file
     dest = updateThread(dest, 'th-aaaaaaaaaaaa', { reply: 'Walnut VP is on it.' }, `task:${walnut.id}`, at(7)).file
     const left = fileMessage(base(), { text: 'source follow-up', via: 'follow-up', threadId: 'th-aaaaaaaaaaaa', at: at(5), messageId: 'tm-bbbbbbbbbbbb' }).file.threads[0]
     const merged = addMovedMessages(dest, left, at(8)).threads[0]
-    expect(merged.messages.map((m) => m.text)).toEqual(['learn from this bot', 'source follow-up', 'target follow-up'])
+    expect(merged.messages.map((m) => m.text)).toEqual(['learn from this paper boat', 'source follow-up', 'target follow-up'])
     expect(merged.reply).toBe('Walnut VP is on it.')
     expect(merged.messages[0].answer?.text).toBe('Handed to research.')
   })
@@ -214,8 +214,8 @@ describe('the move itself (moveThreadOut / moveThreadIn)', () => {
   })
 
   it('the op outcome of a hand-off says the thread lists the task: it never moved', () => {
-    expect(handOffLine({ moved: [], linked: [{ id: 'th-aaaaaaaaaaaa', title: 'Bot lessons' }] }))
-      .toBe('Thread th-aaaaaaaaaaaa "Bot lessons" lists this task now and is answered there. Say on its card here who has it (its hidden lines draw the card): he opens the answer from it.')
+    expect(handOffLine({ moved: [], linked: [{ id: 'th-aaaaaaaaaaaa', title: 'Boat lessons' }] }))
+      .toBe('Thread th-aaaaaaaaaaaa "Boat lessons" lists this task now and is answered there. Say on its card here who has it (its hidden lines draw the card): he opens the answer from it.')
     expect(handOffLine(null)).toBe('')
   })
 })

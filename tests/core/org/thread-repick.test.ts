@@ -145,12 +145,12 @@ describe('what counts as his pick, and as the node having written', () => {
   it('his newest one that went, with words of his under it too', () => {
     expect(pickOf(ask(), { messages: [his('Patch it', 25), his('Leave it\n\nit is dry anyway', 20)] })?.label).toBe('Leave it')
     expect(pickOf(ask(), { messages: [his('Patch it', 25), his('Leave it', 20, { delivery: { withdrawn: true } })] })?.label).toBe('Patch it')
-    // The option on a line of its own, typed with a condition under it: the next line may be anything, and stands with the pick (2026-12-27: kept as words, he was asked again).
+    // The option on a line of its own, with a condition typed under it: the next line may be anything, and stands with the pick. Read as plain words, it would leave the decision open and asked again.
     expect(pickOf(ask(), { messages: [his('Leave it\nonly this winter', 20)] })?.label).toBe('Leave it')
     expect(pickOf(ask(), { messages: [his('Leave it, only this winter', 20)] })).toBeUndefined()
     expect(pickOf(ask(), { messages: [his('what about the gutter?', 20)] })).toBeUndefined()
   })
-  // 2026-12-27: Yes to one on another card, No to the next here within a minute: the first one's choices went live again here, for a second, opposite answer.
+  // Answers to two decisions can come close together: one read as a pick on the other would reopen the first one's choices for a second, opposite answer.
   it('his answer to another decision is no pick on this one, however near it came and whatever it says', () => {
     const yes = ask({ options: ['Yes', 'No'], acted: { how: 'choice', at: ago(20), pick: { label: 'Yes' }, there: { thread: 'th-00000e1c0002' } } })
     for (const more of [{ answers: { ask_id: 'b' } }, { onQuestion: { askId: 'b', named: true, pick: 'No' } }, { onQuestion: { askId: 'b' } }, { took: { askId: 'b' } }, { repick: { was: 'Yes', options: ['Yes', 'No'], askId: 'b' } }]) {
@@ -179,9 +179,9 @@ describe('what counts as his pick, and as the node having written', () => {
     expect(over([his('Patch it', 20), changed('Replace the sheet', 15)])).toEqual(['tm-0000e1c20'])
     expect(over([his('Patch it', 20), changed('Replace the sheet', 15), changed('Patch it', 12)])).toEqual(['tm-0000e1c20', 'tm-0000e1c15'])
     expect(over([his('Patch it\n\nBefore it rains', 20), changed('Replace the sheet', 15)])).toEqual([])
-    // Nor does a picture he sent with one go (2026-12-27).
+    // A pick sent with a picture stays too: hiding it would hide the picture.
     expect(over([his('Patch it', 20, { images: ['/tmp/garden/roof.png'] }), changed('Replace the sheet', 15), changed('Patch it', 12)])).toEqual(['tm-0000e1c15'])
-    // On a question kept open his first pick names the reply it was put in, no id of its own (2026-12-27).
+    // On a question kept open the first pick names only the reply it was put in, with no decision id, so it is matched by that reply.
     const kept = (text: string, min: number, name: string, more: object = {}) => his(text, min, { answers: undefined, took: undefined, onQuestion: undefined, re: M1, reReplies: [name], ...more })
     expect(over([kept('Patch it', 20, 'A1'), changed('Replace the sheet', 15, { re: M1, reReplies: ['A1'] })])).toEqual(['tm-0000e1c20'])
     expect(over([kept('Patch it', 20, 'A2'), changed('Replace the sheet', 15, { re: M1, reReplies: ['A1'] })])).toEqual([])

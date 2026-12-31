@@ -1,9 +1,9 @@
 /**
- * Guard: a thread says one status, and its group is that status's (2026-12-23, the user's list: a card
- * in Waiting read WIP, one in Needs you read "Needs you"). Every thread shape of thread-shapes.ts,
+ * Guard: a thread says one status, and its group is that status's, so a card never shows a status that
+ * contradicts the group it is listed in (WIP on a card in Waiting). Every thread shape of thread-shapes.ts,
  * with its task at work, idle, or not known, and every place an Acknowledge leaves it in, is put through
- * the status function and the group function. A thread his view lists for words he has not read is his by
- * the old read marks (threadGroupWhy `stands`), so it is asked only for the word it stands on.
+ * the status function and the group function. A thread the user's view lists for unread words is in Needs
+ * you by the old read marks (threadGroupWhy `stands`), so it is asked only for the word it stands on.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { listedForHim } from '../../../src/core/org/thread-view.js'
@@ -31,7 +31,7 @@ describe('one status, one group', () => {
     ...acks.map((extra) => ({ name: `acked ${JSON.stringify(extra)}`, t: { id: 'th-acked0000001', title: 'Beans', messages: [], createdAt: ago(9e6), updatedAt: ago(1e6), opener: { from: 'node', at: ago(9e6), text: 'The beans are in.', by: 'agent' }, known: { through: 'opener', at: ago(5e5), by: 'human' }, ...extra } as unknown as OrgThread })),
   ].flatMap((r) => [r, { name: `${r.name} with a task`, t: { ...r.t, tasks: ['task-garden'] } as OrgThread }])
 
-  it('holds for every shape he has nothing unread on', () => {
+  it('holds for every shape with nothing unread', () => {
     expect(rows.length).toBeGreaterThan(100)
     const wrong: string[] = []
     for (const { name, t } of rows) for (const working of WORK) {
@@ -44,7 +44,7 @@ describe('one status, one group', () => {
     expect([...new Set(wrong)]).toEqual([])
   })
 
-  it('with the switch on, holds for every shape, unread ones too, listed or not, and lists what needs him', () => {
+  it('with the switch on, holds for every shape, unread ones too, listed or not, and lists what needs the user', () => {
     setStatusReads(() => true)
     try {
       const all = [...rows, ...threadShapes().filter((x) => x.listed).map((x) => ({ name: x.name, t: x.t }))]
@@ -61,7 +61,7 @@ describe('one status, one group', () => {
     } finally { setStatusReads(() => false) }
   })
 
-  it('gives a Board card no state from a result he acknowledged, as the server groups it', () => {
+  it('gives a Board card no state from an acknowledged result, as the server groups it', () => {
     drawDoneGroup(false)
     const over = rows.find((r) => r.name === `acked ${JSON.stringify({ state: 'pending', ackedAt: ago(5e5), reactedAt: ago(5e5), ackedResult: true })} with a task`)!.t
     for (const working of WORK) {

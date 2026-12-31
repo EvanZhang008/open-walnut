@@ -1,7 +1,7 @@
 /**
- * Every thread's label is whole, a description of what he asked and why and a
- * TL;DR that fits his card (src/core/org/thread-label-check.ts). Nothing is refused for it (the user,
- * 2026-12-21): a write that leaves a gap is written and its answer says what to fix; the open-thread list
+ * Every thread's label is whole: a description of what was asked and why, and a
+ * TL;DR that fits the card (src/core/org/thread-label-check.ts). Nothing is refused for a gap, so no
+ * update is lost: a write that leaves one is written and its answer says what to fix; the open-thread list
  * marks at most LABEL_MARKS_MAX rows with one mark and asks for each in one line, within
  * LABEL_ASK_MAX_BYTES whatever the count, and says nothing once each is whole; a card line on a thread
  * with no description is written and told so once. Made-up garden data; CJK only as escapes.
@@ -60,7 +60,7 @@ describe('a label\'s gaps: no description, a TL;DR that was cut', () => {
     expect(labelNote(`th-${'f'.repeat(32)}`, { title: 'Slug fence', description: 'Slug fence', latest: CUT })!.length).toBeLessThanOrEqual(400)
   })
 
-  it('a chat open is refused only for a missing title (2026-12-21)', () => {
+  it('a chat open is refused only for a missing title', () => {
     expect(chatOpenRefusal({ title: 'Compost', tldr: 'Turn it weekly.' })).toBeNull()
     expect(chatOpenRefusal({ title: 'Compost', tldr: 'Turn it weekly.', description: 'Compost' })).toBeNull()
     expect(chatOpenRefusal({ title: 'Compost', tldr: ' ' })).toBeNull()
@@ -68,7 +68,7 @@ describe('a label\'s gaps: no description, a TL;DR that was cut', () => {
   })
 })
 
-describe('review r1 of 12-21: what Walnut did decides, never a guess from the words', () => {
+describe('what Walnut did decides, never a guess from the words', () => {
   it('a TL;DR is cut when Walnut cut it at write; one a writer ended with three dots is no cut', () => {
     const cur = thread(1)
     const cutNow = { ...cur }

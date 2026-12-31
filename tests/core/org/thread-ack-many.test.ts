@@ -1,7 +1,7 @@
 /**
- * One press on a card with more unread answers than an Acknowledge used to take (50): "Acknowledge all" of a card with 66
- * was refused whole, and one that named its messages read 50 of the replies and dropped the rest without a word
- * (2026-12-26). It is one write, so the card greys once and its one Undo brings every answer back. Invented garden data.
+ * One press on a card with more than 50 unread answers: "Acknowledge all" must neither be refused whole nor read only
+ * some of the replies and drop the rest without a word, whether it names answers or replies.
+ * It is one write, so the card greys once and its one Undo brings every answer back. Invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -40,7 +40,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
   })
 
-  /** A card with MANY questions of his, each answered and none read. */
+  /** A card with MANY questions, each answered and none read. */
   async function manyAnswered(many = MANY) {
     const first = await store.fileThreadMessage(NODE, { text: 'Is bed 1 dug?', via: 'chat', at: ago(300) })
     const ids = [first.message.id]
@@ -57,7 +57,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     : how === 'by its replies' ? { ack_replies: parseAckReplies(requestsOf(t).flatMap((r) => r.replies.map((x) => ({ req: r.no, name: x.name }))))! }
       : { ack_answers: parseAckAnswers(requestsOf(t).flatMap((r) => r.replies.map((x) => ({ id: x.id, at: x.at }))))! })
 
-  // 2026-12-26: each name built the card anew, before the write and again under its lock, so 200 names held the server 2.5 s.
+  // The card is not built anew per name, before the write or under its lock: that cost grows with the names and holds the server.
   it.each(['by its answers', 'by its replies', 'by the ids of its replies'])('a press builds the card as often for forty names as for ten, named %s, and so does its Undo', async (how) => {
     const works = async (many: number) => {
       const id = await manyAnswered(many), named = pressOf(await read(id), how)
@@ -88,8 +88,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await unread(id)).toBe(MANY)
   })
 
-  // 2026-12-27: the box's replies were read, and the answer kept on his message with no reply of its own was left unread, named by nobody.
-  it('a press on his message as of a later time reads the answer kept there with no reply of its own too, once, and its Undo brings it back', async () => {
+  // An answer kept on a message with no reply of its own is named by no reply, so reading only the box's replies would leave it unread.
+  it('a press on a message as of a later time reads the answer kept there with no reply of its own too, once, and its Undo brings it back', async () => {
     const id = await manyAnswered(1), t = await read(id), m = t.messages[0]!
     const row = (n: number) => ({ id: `rp-0000000000a${n}`, n, name: `A${n}`, kind: 'answer', text: `Row ${n} is dug.`, at: ago(150), filedAt: ago(150), from: 'summary', placed: true })
     await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [{ ...t, messages: [{ ...m, replies: [row(1), row(2)] }] }] as never }, out: null }))
@@ -103,10 +103,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await asksHim()).toEqual(all)
   })
 
-  // 2026-12-26 review: the store cut a press at so many replies and said nothing of the rest.
+  // The store caps how many replies one press reads, so it must report the ones it left out.
   it('a box that holds more replies than one press reads: the rest is named back unread, the card stays, and the next press reads it', async () => {
     const over = 3, id = await manyAnswered(1), t = await read(id), m = t.messages[0]!
-    // The answer kept on his message is the first of those replies: words no reply holds would be filed as one more, unread (thread-unrecorded-write.ts).
+    // The answer kept on the message is the first of those replies: words no reply holds would be filed as one more, unread (thread-unrecorded-write.ts).
     const said = ago(150)
     const full = { ...t, messages: [{ ...m, answer: { ...m.answer!, text: 'Row 1 is dug.', at: said }, replies: Array.from({ length: ACK_REPLIES_MAX + over }, (_, i) => ({ id: `rp-${String(i).padStart(12, '0')}`, n: i + 1, name: `A${i + 1}`, kind: 'answer', text: `Row ${i + 1} is dug.`, at: said, filedAt: said, from: i ? 'summary' : 'answer', placed: true })) }] }
     await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [full] as never }, out: null }))
@@ -140,7 +140,7 @@ it('one name sent many times in a press counts once', () => {
 describe('a press of several names reads what those presses one by one read', () => {
   const T = (min: number) => new Date(Date.UTC(2026, 11, 10, 12, min)).toISOString()
   const q = (n: number, said: Partial<NonNullable<ViewMessage['answer']>> | null, more: Partial<ViewMessage> = {}): ViewMessage => ({ id: `tm-b0000${n}`, at: T(n), text: `Is bed ${n} dug?`, ...(said ? { answer: { at: T(10 + n), text: `Bed ${n} is dug.`, ...said } } : {}), ...more }) as ViewMessage
-  // All asked before the first answer, so no message of his reads one; two of them share an answer.
+  // All asked before the first answer, so no later question reads one; two of them share an answer.
   const seven = [q(1, {}), q(2, { at: T(13), text: 'Both are dug.' }), q(3, { at: T(13), text: 'Both are dug.' }), q(4, { interim: true, text: 'On it.' } as never), q(5, null), q(6, {}), q(7, {}, { readAt: T(20) })]
   const threads: Array<[string, Partial<ViewThread>]> = [
     ['with no known mark', { messages: seven }],

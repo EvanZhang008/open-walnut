@@ -1,7 +1,7 @@
 /**
  * The node's answer to each of the user's thread messages, read from its own chat
- * (src/core/org/thread-answers.ts answersFromRows). The rows have the shape of a busy lead's chat
- * on 2026-11-01: Walnut notices between his messages, acknowledgement-only replies, a notice
+ * (src/core/org/thread-answers.ts answersFromRows). The rows cover the shapes a busy lead's
+ * chat can take: Walnut notices between the user's messages, acknowledgement-only replies, a notice
  * delivered into a running turn after a tool call, a message batched behind a notice, two
  * messages answered by one reply, a reply still being written.
  */
@@ -35,20 +35,20 @@ describe('the answer to each message', () => {
     notice(20), says(20.2, ACK),
     person(24, 'what is the small model?'),
     notice(24.3), says(25, 'It is the fast model in the local config.'),
-    person(26, 'who asked you to do this?'),
-    person(26.2, 'do not do this, why?'),
-    notice(26.5), thinks(27), tool(27), says(27.5, 'Let me check who started it.'), tool(27.6),
+    person(26, 'which bed was watered first?'),
+    person(26.2, 'and which one came second?'),
+    notice(26.5), thinks(27), tool(27), says(27.5, 'Let me check the watering list.'), tool(27.6),
     // A notice delivered into the running turn after a tool call: the turn goes on.
     notice(27.7), tool(27.8),
-    says(28, 'Nobody asked. I stopped all of it.\n\n<walnut-about tasks="task-1"/>'),
+    says(28, 'The north bed, then the south bed. I noted both of them.\n\n<walnut-about tasks="task-1"/>'),
     notice(28.5), says(28.6, ACK),
   ]
 
   it('the last words of the turn that first spoke after it; two messages before a reply share it', () => {
-    const msgs = [m('tm-1', 24, 'what is the small model?'), m('tm-2', 26, 'who asked you to do this?'), m('tm-3', 26.2, 'do not do this, why?')]
+    const msgs = [m('tm-1', 24, 'what is the small model?'), m('tm-2', 26, 'which bed was watered first?'), m('tm-3', 26.2, 'and which one came second?')]
     const got = answersFromRows(msgs, rows, { wholeUntil: END })
     expect(got.get('tm-1')).toEqual({ text: 'It is the fast model in the local config.', at: at(25) })
-    expect(got.get('tm-2')?.text).toMatch(/^Nobody asked/)
+    expect(got.get('tm-2')?.text).toMatch(/^The north bed, then the south bed/)
     expect(got.get('tm-3')).toEqual(got.get('tm-2'))
     expect(got.get('tm-2')?.about).toEqual(['task-1'])
   })
@@ -64,17 +64,17 @@ describe('the answer to each message', () => {
   })
 
   it('a reply still being written is not kept: no finish time, a run past it, or a run ending on a tool call', () => {
-    const msgs = [m('tm-2', 26, 'who asked you to do this?')]
+    const msgs = [m('tm-2', 26, 'which bed was watered first?')]
     // The turn is still going (nothing after its last words yet): its words so far are not the answer.
     expect(answersFromRows(msgs, rows.slice(0, 15), { wholeUntil: null }).size).toBe(0)
     // A turn ended at 27.9, and its rows after that are the next turn's, still talking.
     expect(answersFromRows(msgs, rows.slice(0, 15), { wholeUntil: at(27, 54) }).size).toBe(0)
     // Read before the last words reached the transcript: it ends on a tool call.
     expect(answersFromRows(msgs, rows.slice(0, 13), { wholeUntil: END }).size).toBe(0)
-    expect(answersFromRows(msgs, rows, { wholeUntil: END }).get('tm-2')?.text).toMatch(/^Nobody asked/)
+    expect(answersFromRows(msgs, rows, { wholeUntil: END }).get('tm-2')?.text).toMatch(/^The north bed, then the south bed/)
     // A run a later message of his closed is whole whatever the finish time.
     const closed = [...rows.slice(0, 15), person(29, 'next'), says(30, 'Next answer.')]
-    expect(answersFromRows(msgs, closed, { wholeUntil: null }).get('tm-2')?.text).toMatch(/^Nobody asked/)
+    expect(answersFromRows(msgs, closed, { wholeUntil: null }).get('tm-2')?.text).toMatch(/^The north bed, then the south bed/)
   })
 
   it('an answered message holds its row: the second "yes" is not given the first one\'s answer', () => {
@@ -85,17 +85,17 @@ describe('the answer to each message', () => {
     expect(got.get('tm-d')?.text).toBe('Second yes noted.')
   })
 
-  it('his words batched behind a Walnut notice in one row still match', () => {
-    const batched = [{ ...notice(1), sentBy: 'person', text: `${notice(1).text}\n\nuse the command line instead` }, says(2, 'Switched to it.')]
-    expect(answersFromRows([m('tm-1', 1, 'use the command line instead')], batched, { wholeUntil: END }).get('tm-1')?.text).toBe('Switched to it.')
+  it('a message batched behind a Walnut notice in one row still match', () => {
+    const batched = [{ ...notice(1), sentBy: 'person', text: `${notice(1).text}\n\nuse the blue shelf labels instead` }, says(2, 'Switched to it.')]
+    expect(answersFromRows([m('tm-1', 1, 'use the blue shelf labels instead')], batched, { wholeUntil: END }).get('tm-1')?.text).toBe('Switched to it.')
   })
 
-  it('exactly his words: "this" is not "this has subagents", and "yes" twice is two rows', () => {
-    const r = [person(1, 'this has subagents but shows one speed'), says(2, 'Speed per model, handed on.'), person(3, 'this'), says(4, 'Forwarded the screenshot.'),
+  it('only the exact words match: "this" is not "this shelf has labels", and "yes" twice is two rows', () => {
+    const r = [person(1, 'this shelf has labels but shows one color'), says(2, 'Color per label, handed on.'), person(3, 'this'), says(4, 'Forwarded the screenshot.'),
       person(5, 'yes'), says(6, 'First yes noted.'), person(7, 'yes'), says(8, 'Second yes noted.')]
-    const got = answersFromRows([m('tm-a', 3, 'this'), m('tm-b', 1, 'this has subagents but shows one speed'), m('tm-c', 5, 'yes'), m('tm-d', 7, 'yes')], r, { wholeUntil: END })
+    const got = answersFromRows([m('tm-a', 3, 'this'), m('tm-b', 1, 'this shelf has labels but shows one color'), m('tm-c', 5, 'yes'), m('tm-d', 7, 'yes')], r, { wholeUntil: END })
     expect(got.get('tm-a')?.text).toBe('Forwarded the screenshot.')
-    expect(got.get('tm-b')?.text).toBe('Speed per model, handed on.')
+    expect(got.get('tm-b')?.text).toBe('Color per label, handed on.')
     expect(got.get('tm-c')?.text).toBe('First yes noted.')
     expect(got.get('tm-d')?.text).toBe('Second yes noted.')
   })

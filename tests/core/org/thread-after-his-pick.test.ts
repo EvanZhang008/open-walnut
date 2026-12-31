@@ -1,7 +1,7 @@
 /**
- * Where a thread stands after he picked an option (2026-12-24): what he has not read or decided is Needs you; else the
- * agent's latest word since his pick says it, and with none it is WIP, for what he picked is still to be done. His
- * Acknowledge changes the message he pressed alone. Through the store, then the page's own functions. Invented garden data.
+ * Where a thread stands after an option is picked: anything still unread or undecided makes it Needs you; else the
+ * agent's latest word since the pick decides, and with none it is WIP, because the picked option is still to be done.
+ * Acknowledge changes only the message it is pressed on. Through the store, then the page's own functions. Garden data.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -36,11 +36,11 @@ afterAll(async () => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
-/** A question of his the agent answered with a decision, `news` told before it, and his pick on the card. */
+/** A question the agent answers with a decision, `news` told before it, and the pick on the card. */
 async function picked(news?: string): Promise<void> {
   NODE = `node-pick-${++n}`
   _resetThreadsBackendForTesting(false)
-  // As the user's config has them: the store reads some of the switches there, at each write.
+  // Set in the config too: the store reads some of the switches there, at each write.
   await updateConfig({ experimental: Object.fromEntries(['threads_requests', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_reply_said', 'threads_request_response', 'threads_conversation_status'].map((x) => [x, true])) } as never)
   const q = await store.fileThreadMessage(NODE, { text: 'Where do the beans go?', via: 'chat', at: new Date(Date.now() - 60_000).toISOString() })
   id = q.thread.id
@@ -82,7 +82,7 @@ describe('after he picked an option', () => {
   it('a done he still has to read since: Needs you, and Done once he acknowledged it', async () => {
     await says('state="done"', { state: 'answered', reply: RESULT })
     expect(await page()).toMatchObject({ group: 'Needs you', head: 'Needs you', listed: true })
-    // The last thing on it for him: the thread closes with it.
+    // The last unread message on the thread: acknowledging it closes the thread.
     await press(RESULT)
     expect(await page()).toMatchObject({ head: 'Done', listed: false })
   })

@@ -90,8 +90,8 @@ describe('a Follow up from one box', () => {
     expect(one(foreign.file, id).state).toBe('answered')
     const needs = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'needs' as const } : t)) }
     const decided = fileMessage(needs, { text: 'How deep, then?', via: 'follow-up', at: at(5), threadId: id, re: q1, reAt: at(1) })
-    // 2026-12-07: a card waiting on his decision takes box input. His words from a box are his question
-    // about that box, never the decision's answer: the box is kept and read, the decision stays (its state).
+    // A card waiting on a decision takes box input. Text typed in a box is a question about that box,
+    // never the decision's answer: the box is kept and read, the decision stays (its state).
     expect(decided.message.re).toBe(q1)
     expect(decided.message).toMatchObject({ inBox: true, notLive: true, readsNothing: true })
     expect(one(decided.file, id).state).toBe('needs')

@@ -1,6 +1,6 @@
 /**
- * A card a status line composed before 2026-12-26 (its words above the result he has not read, the
- * result kept as `wordsOver`) is read by its result, never by the line's progress words
+ * A card composed by a status line (its words above an unread result, the result kept as
+ * `wordsOver`) is read by its result, never by the line's progress words
  * (src/core/org/thread-words-over.ts heldResult, thread-one-matter.ts cardSummaryOf), whatever the
  * switch says: a merge carrying it (thread-merge-carry.ts) either way round. A node's thread_update
  * over it writes its own words alone. Invented garden data.
@@ -20,7 +20,7 @@ const NEWER = 'The rail planter is up; basil and thyme are in it.'
 
 afterEach(() => setLineWordsCurrent(false))
 
-/** His question answered on a card he has not read; `composed`: then a waiting line's words went above the result. */
+/** A question answered on an unread card; `composed`: a waiting line's words then go above the result. */
 function card(composed: boolean, text = 'what grows on the balcony?', minute = 0): { f: ThreadsFile; id: string } {
   let f = fileMessage(emptyThreads(NODE), { text, via: 'chat', at: at(minute) }).file
   const id = f.threads[f.threads.length - 1].id
@@ -68,7 +68,7 @@ describe('a merge that carries a composed card', () => {
     expect([t.reply, t.replyAt, t.wordsOver]).toEqual([was.reply, was.replyAt, was.wordsOver])
   })
 
-  it('the switch turned off after the card was composed: the merge carries its result, never its line\'s words (review r1)', () => {
+  it('the switch turned off after the card was composed: the merge carries its result, never its line\'s words', () => {
     const { f, plain, composed } = pair()
     const t = mergeThreads(f, composed, plain, 'agent', at(20), { carry: true }).thread
     expect(t.reply).toBe(RESULT)

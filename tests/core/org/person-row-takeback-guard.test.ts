@@ -1,35 +1,34 @@
 /**
- * Words a person typed are dropped by nothing but his own removal of that message. Two members of
+ * Words a person typed are dropped by nothing but that person's removal of the message. Two members of
  * that class, each enumerated from the source.
  *
  * 1. A queued row leaves its queue unsent, or has its words rewritten, only for a reason that keeps a
  *    person's words: someone discarded that row, its words went (or go) by another line, it carries
  *    no person's words, or the rewrite keeps them. Reading never consumes it.
  *
- *    2026-11-30: a reply the user sent on a card was held for the owner's running turn. The
- *    owner's thread_list of ONE other thread marked it read and took its row back
- *    (org-threads-v1.ts GET /tasks/:id/threads, then thread-reply.ts repliesReadByOwner): the session
- *    never saw it, a status line rewrote that thread's summary as if it had answered him, and the task
- *    admitted the miss 9.5 hours later. A read now only marks the reply seen (repliesSeenByOwner) and
- *    its row still goes as his own message. 2026-12-02: DELETE /sessions/:id/queue/:mid removed his
- *    row for any caller; now every door a caller drives asks the one check (person-row-guard.ts keptFor).
+ *    A reply on a thread can be held in the queue while its owner's turn runs. If a list read
+ *    (org-threads-v1.ts GET /tasks/:id/threads) took that row back, the session would never see the
+ *    reply, yet the thread could look answered. So a read only marks the reply seen
+ *    (thread-reply.ts repliesSeenByOwner) and its row still goes as the person's own message.
+ *    DELETE /sessions/:id/queue/:mid must not remove a person's row for any other caller, so every
+ *    door a caller drives asks the one check (person-row-guard.ts keptFor).
  *
  *    Each call site in src/ of a primitive that takes a queued row out unsent, or rewrites its words,
  *    is enumerated by its file and enclosing function, and must be listed here with one of:
  *     - `door`: a caller's Delete or Edit (the console, the phone, an agent's api call, the companion's
- *       relay): it goes through a door primitive (discardQueued, editQueued) that asks keptFor, so his
- *       row is removed or changed only when the caller is he, and any other caller hears why it stays;
+ *       relay): it goes through a door primitive (discardQueued, editQueued) that asks keptFor, so a
+ *       person's row is removed or changed only by that person, and any other caller hears why it stays;
  *     - `discard`: a Stop or Discard the person pressed on that very row, carried out by Walnut;
  *     - `went-another-way`: its words went, or go, by another line (a newer row of the same reply, the
  *       first line of a new conversation, the leader delivering a hand-over itself, a resend, the node
  *       a thread moved to);
  *     - `walnut-own`: the row carries no person's words (a notice, a handover, a resume, a compaction);
- *     - `keeps-words`: a rewrite that keeps every word of his (a note added in front, a stale notice of
+ *     - `keeps-words`: a rewrite that keeps every word of the person (a note added in front, a stale notice of
  *       Walnut's taken off);
  *     - `primitive`: a take-back helper itself; its callers are listed.
  *    A new caller fails here until it is listed; a read (a GET route) is never a reason.
  *
- * 2. A reply of his on a thread, not yet in its owner's session, is never dropped by what happens to
+ * 2. A person's reply on a thread, not yet in its owner's session, is never dropped by what happens to
  *    the thread: a close, a sweep, the closed cap, a merge, a move. Each way a reply's delivery is set
  *    `dropped`, and each way a thread leaves a node's storage, is named below with the check it asks.
  */

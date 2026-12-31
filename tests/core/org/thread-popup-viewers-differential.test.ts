@@ -3,9 +3,9 @@
  * keepersOfEachViewer, kept per task list in poppedIndex), are the ones keepersBelow finds for that
  * viewer alone; and a listed row of a read-only thread is one object while what it is made of holds.
  *
- * 2026-12-14, his data: every Threads read walked all 196 holders of the board (viewersOf,
- * orgNodesAbove, pickLead: 16,000 project keys) to find the ones below the node read, 7 to 9 ms a
- * read; and each listed row was a new object every read, so nothing kept per thread held for it.
+ * Without the kept walk, every Threads read walks all holders of the board (viewersOf,
+ * orgNodesAbove, pickLead, with a project key made at each step) to find the ones below the node
+ * read; and if each listed row is a new object every read, nothing kept per thread holds for it.
  *
  * What's real: thread-popup.ts, thread-follow.ts, keeps-threads.ts. Nothing is mocked; the boards
  * are seeded random org trees of made-up garden work.

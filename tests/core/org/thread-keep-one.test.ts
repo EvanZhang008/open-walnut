@@ -1,7 +1,7 @@
 /**
- * One reply left to read on a thread, on his own word (src/core/org/thread-keep-one.ts): every other
- * reply is read on both records (the read marks and each reply's own act), told apart from his own
- * press, nothing deleted; a thread that waits on his decision is not touched. Invented garden data.
+ * One reply left to read on a thread, on the user's request (src/core/org/thread-keep-one.ts): every
+ * other reply is read on both records (the read marks and each reply's own act), told apart from a
+ * press by the user, nothing deleted; a thread that waits on a decision is not touched. Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view'
@@ -17,7 +17,7 @@ import { coversRefusal, keepOneIn, parseKeepOne } from '../../../src/core/org/th
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
 const AT = '2026-12-14T12:00:00.000Z'
 const day = (d: number, m = 0) => `2026-12-${String(d).padStart(2, '0')}T09:${String(m).padStart(2, '0')}:00.000Z`
-const WORD = { at: '2026-12-14T11:58:00.000Z', text: 'clean it up, so each thread only has one message' }
+const WORD = { at: day(13), text: 'sample request: one reply per paper boat' }
 const NODE = 'task-allotment'
 const T = 'th-0000000e0001'
 const M1 = 'tm-0000000e0011', M2 = 'tm-0000000e0012', M3 = 'tm-0000000e0013'
@@ -89,7 +89,7 @@ describe('withCovered', () => {
     expect(unseen(f.threads[0]!)).toContain('opener')
     expect(unseen(cover(f, day(2)))).toEqual(['description'])
   })
-  it('leaves one he put aside until later, his decisions, what came after, and a closed thread', () => {
+  it('leaves a reply put aside until later, open decisions, what came after, and a closed thread', () => {
     const aside = edit(over(), (r, m) => (m.id === M1 ? { ...r, snoozed: { until: day(20), at: day(6) } } as ThreadReply : r))
     expect(unread(cover(aside))).toEqual(['Not yet, two more weeks.', ALL])
     expect(unread(cover(over(), day(3, 5)))).toEqual(['The whole story: turned, and ready on Friday.', ALL])
@@ -99,7 +99,7 @@ describe('withCovered', () => {
 })
 
 describe('keepOneIn', () => {
-  it('leaves the newest reply unread and reads the rest on both records, on his word, changing nothing else', () => {
+  it(`leaves the newest reply unread and reads the rest on both records, on the user's request, changing nothing else`, () => {
     const f = filed(three())
     expect(unseen(f.threads[0]!)).toHaveLength(3)
     const out = keepOneIn(f, [{ thread: T }], AT, NOW, WORD)
@@ -108,7 +108,7 @@ describe('keepOneIn', () => {
     const t = out.file.threads[0]!
     expect(unseen(t)).toEqual([M3])
     expect(unread(t)).toEqual(['The whole story: turned, and ready on Friday.'])
-    // Told apart from his own press, with the message it rests on; and kept whole by the reader.
+    // Told apart from a press by the user, with the message it rests on; and kept whole by the reader.
     const acted = replies(t).filter((r) => r.acted)
     expect(acted).toHaveLength(2)
     for (const r of acted) expect(r.acted).toEqual({ at: AT, how: 'ack', word: WORD })
@@ -158,7 +158,7 @@ describe('keepOneIn', () => {
     expect(unread(out.file.threads[0]!)).toEqual([words])
   })
 
-  it('never touches a thread that waits on his decision, a closed one, or one with one reply left', () => {
+  it('never touches a thread that waits on a decision, a closed one, or one with one reply left', () => {
     const waits = filed(three({ state: 'needs', ask: 'Spread it now or in spring?', reply: 'Spread it now?', replyAt: day(6), needsAt: day(6), options: [{ id: 'o1', label: 'Now' }, { id: 'o2', label: 'Spring' }] } as unknown as Partial<OrgThread>))
     const closed = filed(three({ closed: { how: 'acked', at: AT, by: 'human' } } as Partial<OrgThread>))
     const once = keepOneIn(filed(three()), [{ thread: T }], AT, NOW, WORD).file
@@ -172,7 +172,7 @@ describe('keepOneIn', () => {
     expect(keepOneIn(once, [{ thread: 'th-0000000e00ff' }], AT, NOW, WORD).skipped).toEqual([{ thread: 'th-0000000e00ff', why: 'no_thread' }])
   })
 
-  it('never reads a result said after his message; an "on it" line since goes with the rest', () => {
+  it('never reads a result said after the request; an "on it" line since goes with the rest', () => {
     const early = { at: day(3, 30), text: WORD.text }
     // Asked on day 3, the third answer came on day 4: keeping an older box would read it unseen.
     const f = filed(three())
@@ -185,7 +185,7 @@ describe('keepOneIn', () => {
     expect(unread(out.file.threads[0]!)).toEqual(['The whole story: turned, and ready on Friday.'])
   })
 
-  it('reads a result said after his message only when the later reply kept covers it, and again on a thread it cleared before', () => {
+  it('reads a result said after the request only when the later reply kept covers it, and again on a thread it cleared before', () => {
     const early = { at: day(3, 1), text: WORD.text }
     const once = keepOneIn(filed(three()), [{ thread: T, covers: day(4, 5) }], AT, NOW, early)
     expect(once.kept).toMatchObject([{ kept: M3 }])
@@ -193,7 +193,7 @@ describe('keepOneIn', () => {
     const again = { ...once.file, threads: once.file.threads.map((t) => ({ ...t, messages: [...t.messages, ask('tm-0000000e0014', day(7), 'And now?', { text: 'All of it again, with the bean bed.', at: day(7, 5) })] })) }
     const f = withRequests(once.file, again as ThreadsFile, { node: NODE, marks: { req: 50, thread: 50 }, at: AT }).file
     expect(keepOneIn(f, [{ thread: T }], AT, NOW, early).skipped).toEqual([{ thread: T, why: 'newer' }])
-    // Named by the reply he had in mind: when another came since, it covers nothing.
+    // Named by the reply the request is about: when another came since, it covers nothing.
     expect(keepOneIn(f, [{ thread: T, covers: day(4, 5) }], AT, NOW, early).skipped).toEqual([{ thread: T, why: 'newer' }])
     const out = keepOneIn(f, [{ thread: T, covers: day(7, 5) }], AT, NOW, early)
     expect(out.kept).toMatchObject([{ kept: 'tm-0000000e0014' }])
@@ -216,7 +216,7 @@ describe('keepOneIn', () => {
     expect(unread(out.file.threads[0]!)).toHaveLength(1)
   })
 
-  it('leaves a thread with a reply he snoozed', () => {
+  it('leaves a thread with a snoozed reply', () => {
     const f = filed(three())
     ;(f.threads[0]!.messages[0] as Msg & { replies: ThreadReply[] }).replies[0]!.snoozed = { until: '2026-12-20T09:00:00.000Z', at: AT, by: 'human' } as never
     expect(keepOneIn(f, [{ thread: T }], AT, NOW, WORD).skipped).toEqual([{ thread: T, why: 'snoozed' }])
@@ -230,7 +230,7 @@ describe('keepOneIn', () => {
     expect(back.file.threads).toEqual(f.threads)
   })
 
-  it('his own press says it is his', () => {
+  it('a press by the user is recorded without a request message', () => {
     const out = keepOneIn(filed(three()), [{ thread: T }], AT, NOW)
     expect(replies(out.file.threads[0]!).filter((r) => r.acted).map((r) => r.acted)).toEqual([{ at: AT, how: 'ack' }, { at: AT, how: 'ack' }])
   })

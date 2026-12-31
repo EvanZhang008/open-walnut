@@ -1,14 +1,14 @@
 /**
- * One decision shows once (2026-11-24, the threads inspection, item 9: on Main a request of his the node
- * had put in needs, and a card of the node's own asking the same task's pick, both showed). A card named in
- * `supersedes` asks him nothing any more: its question ends, marked with the card that asks it now, and not a
- * word on it is written over. It closes when nothing on it is his, and stays open with what is
- * (2026-12-25: it closed over a numbered answer he had never read). src/core/org/thread-supersede.ts
+ * One decision shows once: a request the node put in needs and a card of the node's own that asks the same
+ * task's pick must not both show on Main. A card named in `supersedes` asks the user nothing any more: its
+ * question ends, marked with the card that asks it now, and not a word on it is written over. It closes when
+ * nothing on it still waits for the user, and otherwise stays open with what does, so that an unread
+ * numbered answer is never closed over. src/core/org/thread-supersede.ts
  * ownNeedsThreads, closeReplaced, setAsideNamed; src/core/org/thread-ended.ts askedNowOn.
  *
- * And a card named as replaced that is no ask of the writer's own (2026-11-25: a task's card named
- * its lead's card, the id was dropped without a word, and both asked him): namedVerdict classifies
- * every state and every place, so a named card either steps aside, asks nothing already, or the
+ * A card named as replaced may be no ask of the writer's own, such as a task's card that names its
+ * lead's card. Dropping that id silently would leave both cards asking, so namedVerdict classifies
+ * every state and every place: a named card either steps aside, asks nothing already, or the
  * write is refused by name; never a fourth outcome.
  */
 import { describe, expect, it } from 'vitest'

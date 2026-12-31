@@ -3,13 +3,13 @@
  * thread-answer-replaced.ts answerReplacedInRequests) give what a fresh reading gives, read after
  * read, whatever changes between reads.
  *
- * 2026-12-14, Main's Threads read on his data: 253 of 257 exchangesOf asks a read worked the thread
- * out again (unreadReplies handed it a new object each time) and 860 asks a read judged the same
- * corrected answers again, about 40 ms of a 120 ms read, on threads that had not changed; and the
- * summary's host (thread-view.ts cardHost, the route's `reply_of`) was worked out for every thread
- * on every read, 5 ms more.
+ * A read of threads that have not changed must not work them out again. One read asks for the same
+ * thread's exchanges and judges the same corrected answers many times, so without a kept reading
+ * (or with unreadReplies handing exchangesOf a new object each time) that repeated work is a large
+ * part of the read. The same holds for the summary's host (thread-view.ts cardHost, the route's
+ * `reply_of`), which every read asks of every thread.
  *
- *   1. A seeded random run: threads replaced by new objects (a message, an answer or holding words, his read, his
+ *   1. A seeded random run: threads replaced by new objects (a message, an answer or holding words, a read mark, an
  *      Acknowledge, a close, a join waiting on its check), every switch handed in to the files these
  *      readings read flipped, the clock moved; every read compared with the same read worked out fresh.
  *   2. Each input the kept reading depends on: a change of it works the reading out again; a change
@@ -168,7 +168,7 @@ describe('readings kept per thread object', () => {
   })
 
   it('the summary\'s host follows the card across a join\'s check: kept before, worked out again after', () => {
-    // His first message, answered; then one joined in recently (its check pending), answered by the words the summary holds.
+    // A first message, answered; then one joined in recently (its check pending), answered by the words the summary holds.
     const t = {
       id: 'th-host-join', title: 'Barrel order', state: 'answered', createdAt: at(0), updatedAt: at(20),
       reply: 'Six oak barrels are ordered.', replyAt: at(20), by: 'task:node-a',

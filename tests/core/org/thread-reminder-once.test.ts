@@ -1,8 +1,8 @@
 /**
- * The threads' reminder names a thread once until he writes on it again (src/core/org/thread-reminded.ts), replayed as it went
- * wrong on 2026-12-26: he wrote four messages in one matter, each got "working on it", the result came under the last one, and
- * the agent, obeying each reminder, was reminded again by what it had just written: four rewrites in 50 minutes. Through the
- * real pass, the real store and the switches of daily use; only the send into the session is stood in. Invented garden data.
+ * The threads' reminder names a thread once until the user writes on it again (src/core/org/thread-reminded.ts). What the agent
+ * writes in obeying a reminder must not cause another one, or it rewrites the same answer in a loop. This includes a thread of
+ * several messages that each hold only "working on it", with the result under the last one. Runs through the real pass, the
+ * real store and the live threads switches; only the send into the session is stood in. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -41,7 +41,7 @@ const his = async (min: number, text: string) => {
   T = made.thread.id
 }
 const agent = async (min: number, patch: Any) => { clock(min); await patchThread(id, T, patch, `task:${id}` as Any, { sid: SID, host: '__local__' } as Any) }
-/** The agent's reply under his `n`th message, as its chat line files it; `held`: a line that says the work goes on, or (`to`) that a task has it. */
+/** The agent's reply under the user's `n`th message, as its chat line files it; `held`: a line that says the work goes on, or (`to`) that a task has it. */
 const under = async (min: number, n: number, text: string, held = false, to?: string) => {
   clock(min)
   await setThreadAnswers(id, new Map([[(await thread()).messages[n].id, { text, at: new Date().toISOString(), sid: SID, host: '__local__', part: true, ...(held ? { interim: true } : {}), ...(to ? { interim: true, handedTo: [to] } : {}) }]]) as Any)
@@ -58,7 +58,7 @@ const passes = async (from: number, to: number, obey: (note: string, min: number
   }
   return went
 }
-/** What an agent does that takes each reminder at its word: asked how unread replies are shown it combines them; told a message has no answer, it answers again, under two of his messages. */
+/** What an agent does that takes each reminder at its word: asked how unread replies are shown it combines them; told a message has no answer, it answers again, under two of the user's messages. */
 const obeys = async (note: string, min: number, nth: number) => {
   if (note.includes('thread_compact')) await compactThread(id, T, { by: `task:${id}` as Any, text: null })
   if (!/only your holding words|has no reply on this thread/.test(note)) return
@@ -170,7 +170,7 @@ describe('one reminder for one stretch', () => {
     await his(8, 'And where do the leeks go?')
     expect(await passes(10, 120, async () => {})).toEqual([40])
     expect(notes[0]).toContain('has no reply on this thread')
-    // Told of the first by the wip line, then he writes again: that one is told of too.
+    // Told of the first by the wip line, then the user writes again: that one is told of too.
     await his(125, 'And the leeks?'); await under(126, 2, 'On it.', true)
     const later = await passes(130, 200, async () => {})
     expect(later).toHaveLength(1)

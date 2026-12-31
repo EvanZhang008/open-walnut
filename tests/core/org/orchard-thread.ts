@@ -1,14 +1,14 @@
 /**
- * The 2026-12-13 thread (answered-since.ts): answered, a thread_update summary hours after his last
- * of ten messages, two hand-off rows settled before the summary and one never settled, handed to a
- * long-lived teammate. Shared by the replay (tests/core/org/answered-since-handed-live.test.ts) and
+ * An invented thread for the answered-since.ts rule: answered, with a thread_update summary written
+ * after the last message, some hand-off rows settled before the summary and one never settled, handed
+ * to a long-lived teammate. Shared by the replay (tests/core/org/answered-since-handed-live.test.ts) and
  * the live-state ratchet (tests/core/org/answered-since-guard.test.ts). Built with the real writer
  * (updateThread, the thread_update path). Invented garden data.
  */
 import { emptyThreads, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { StampedTask } from '../../../src/core/org/thread-at-work.js'
 
-/** Day 0 is the day of his questions; day 1 the day the reminders came. */
+/** Day 0 holds the questions; day 1 is the day after, when a reminder could fire. */
 export const at = (d: number, h: number, m = 0) => new Date(Date.UTC(2026, 3, 6 + d, h, m)).toISOString()
 export const NODE = 'task:node-1' as const
 export const ID = 'th-orchard'
@@ -23,7 +23,7 @@ export type Ans = NonNullable<Msg['answer']>
 export const ask = (id: string, when: string, text: string, answer?: Ans): Msg => ({ id, at: when, text, via: 'chat', ...(answer ? { answer } : {}) }) as Msg
 const handed = (when: string, extra: Partial<Ans> = {}): Ans => ({ text: 'Handed to the orchard task.', at: when, part: true, interim: true, handedTo: [SUB], ...extra }) as Ans
 
-/** Ten messages of his on day 0 (the newest at 17:00); three hand-off rows, two settled before the summary. */
+/** Example messages, all on day 0 and before the summary; three hand-off rows, two settled before the summary. */
 function messages(): Msg[] {
   return [
     ask('tm-1', at(0, 8, 0), 'where do the pear trees go?'),
@@ -39,13 +39,13 @@ function messages(): Msg[] {
   ]
 }
 
-/** The threads file as measured: the node's thread_update summary at 21:00. */
+/** The example threads file: the node's thread_update summary is written at SUMMARY_AT. */
 export function orchardFile(): ThreadsFile {
   const t = { id: ID, title: 'Orchard plan', state: 'working', createdAt: at(0, 8), updatedAt: at(0, 17), by: NODE, messages: messages() } as OrgThread
   return updateThread({ ...emptyThreads('node-1'), threads: [t] }, ID, { state: 'answered', reply: SUMMARY }, NODE, SUMMARY_AT).file
 }
 export const orchardOf = (f: ThreadsFile): OrgThread => f.threads.find((t) => t.id === ID)!
-/** The thread as measured. */
+/** The example thread, taken from that file. */
 export const orchardThread = (): OrgThread => orchardOf(orchardFile())
 
 /** The teammate as the task list holds it: its status state and when it was last written. */

@@ -1,7 +1,7 @@
 /**
- * What reads the node's words for him, by record (2026-12-29): a reply he types on a card reads what that card had drawn when he
- * sent it, however short his time or long the words; words he types in the chat read nothing until the agent names them or he
- * presses. An answer nobody looked at is never marked read. A new writer of the read
+ * What marks a node's words read, by record: a reply typed on a card reads what that card had drawn when the reply was
+ * sent, however short the time or long the words; words typed in the chat read nothing until the agent names them or the
+ * reader acknowledges, so that an answer nobody looked at is never marked read. A new writer of the read
  * mark fails here until it says how it decides. Invented garden data.
  */
 import fs from 'node:fs';
@@ -194,9 +194,9 @@ describe('the marks', () => {
     // store and the web's drawing share: his act needs no time (as his Acknowledge of the card), and a
     // known mark from before read times is copied to the answers it covered, as preserveReaction does.
     // Holding words he acknowledged are read as of their own time, never the click's, so a result
-    // filed after the click with the turn's earlier end is unread again (unread-reply review r1, M1).
+    // filed after the click with the turn's earlier end is unread again.
     // "Their own time" is when he could first see them (thread-view.ts seenFrom: a late end's words
-    // are filed after the time they carry; review round 1 of the late-turn-end fix, S4).
+    // are filed after the time they carry).
     // ackAsMarks: his Acknowledge of a whole card as marks on the answers it covered, as they move to another card.
     const ack = fs.readFileSync('src/core/org/thread-answer-ack.ts', 'utf8');
     expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: markAt', 'readAt: t.known!.at ?? seenFrom(m.answer)', 'readAt: read']);

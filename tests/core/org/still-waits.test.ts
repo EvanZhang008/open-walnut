@@ -1,14 +1,13 @@
 /**
- * "Still waiting" says one checked fact (2026-12-08, the user, paraphrased, of one card: a box said
- * "Still working" though the work had come back, and a line at the card's top said his answer was still
- * awaited though the node had answered in that thread minutes before). The fact (still-waits.ts
- * stillWaits): his message, or the holding words under it, still waits only while no result of the
- * node's answered past it (one filed under that message or a later one of his, or the node's own
- * summary result), a hand-off by its own settle. Computed once by the server on the whole thread and
+ * "Still waiting" says one checked fact, so that no box says "Still working" once the work has come
+ * back, and no line at the card's top says an answer is still awaited once the node has answered in
+ * that thread. The fact (still-waits.ts stillWaits): the user's message, or the holding words under it,
+ * still waits only while no result of the node's answered past it (one filed under that message or a
+ * later one of the user's, or the node's own summary result), a hand-off by its own settle. Computed once by the server on the whole thread and
  * sent as `result_since` (withResultSince); the box foot (boxFootOf), the holding row and the card's top
  * line (overdueLine through toldOverdue) read that mark. The record (threadOverdue: what lists a card,
- * so its group; the node's reminder and its own read, thread_get's `interim`, review r1 M1) is
- * unchanged. The shape of the reported card, in invented garden words, and the opposite of each rule.
+ * so its group; the node's reminder and its own read, thread_get's `interim`) is
+ * separate from that mark. Covers a card with a returned result, in garden words, and the opposite of each rule.
  * Which readers ask which reading is guarded from the source: still-waits-readers-guard.test.ts.
  */
 import { boxWords } from '../../helpers/box-words.js'

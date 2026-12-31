@@ -1,6 +1,6 @@
 /**
- * Threads nest without limit, and no write makes a cycle (his design, 2026-12-22; before it, one
- * level: tests of 2026-12-02, when C under A and A under B, then B merged into C, wrote A->C and C->A).
+ * Threads nest without limit, and no write makes a cycle. The case to guard: C under A and A under B,
+ * then B merged into C, must not write both A->C and C->A.
  *
  * The class: every place in src/ that writes a thread's `branchOf`. Each is found from the source
  * (WRITERS lists them; a new one fails here until it is listed and driven below), and each writer is
@@ -337,13 +337,13 @@ describe('what is read of one thread is its own line of the tree', () => {
 })
 
 /**
- * His no is final (rule 10): every writer that moves a thread off its parent by his hand, or off a parent
- * an older Walnut placed by anyone's, records it on the thread. A parent that reads as Walnut's is written
+ * A user's removal of a parent is final: every writer that moves a thread off its parent by the user's
+ * hand, or off a parent an older Walnut placed by anyone's, records it on the thread. A parent that reads as Walnut's is written
  * only with Walnut's key (WALNUT_PLACES): every writer of branchOf ends in withBranch or is listed in
  * WRITERS above, withBranch refuses such a parent without the key however it is spelled, and the key's
- * holders are listed here. None of them places a thread on a reading of Walnut's own (2026-12-28).
+ * holders are listed here. None of them places a thread on a reading of Walnut's own.
  */
-describe('his no is final, and only an undo puts a parent of Walnut\'s back', () => {
+describe('a removed parent stays removed, and only an undo puts a parent of Walnut\'s back', () => {
   /** Who holds Walnut's key, and why. A new holder fails here until it is listed. */
   const KEY_HOLDERS: Record<string, string> = {
     'src/core/org/thread-layers.ts': 'the key itself, and withBranch and nameParent, which ask for it',

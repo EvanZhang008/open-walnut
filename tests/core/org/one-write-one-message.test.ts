@@ -1,6 +1,6 @@
 /**
- * One block of a write is one message, whatever it answers and whichever door files it first (2026-12-28: a decision over two of his
- * messages stood under the newer one, and its own words again as an answer under the older). The decision keeps its id and its
+ * One block of a write is one message, whatever it answers and whichever door files it first: a decision over two messages must not
+ * stand under the newer one with its words repeated as an answer under the older. The decision keeps its id and its
  * choices, stands under one of the messages it answers and names the others, and its words are kept in one reply. Two blocks stay two.
  * Pure over every order of the two writes, then through the real store, on files and on the database. Made-up garden data.
  */
@@ -22,13 +22,13 @@ import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js
 type Any = any
 const T0 = Date.parse('2026-12-20T08:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const WORDS = 'The red ones are in the basket. They need a bed of forty centimetres, and the near bed is full of roots.', OTHER = 'The frost is over, so the bulbs can go in today.', HOLD = 'I measure how deep the roots of the hedge go.'
-const SID = 'sess-garden', ROW = 'msg-9', ASK = 'Clear it on Friday?', ASK_ID = 'ask-000000000001'
+const SID = 'sess-garden', ROW = 'msg-9', ASK = 'Clear the near bed?', ASK_ID = 'ask-000000000001'
 const saying = (t: Any, words: string): Any[] => [t.opener, ...t.messages].filter(Boolean).flatMap((m: Any) => validReplies(m.replies).filter((r) => r.text === words).map((r) => ({ ...r, under: m.req })))
 
 describe('the two writes of one block, in every order', () => {
   const NODE = 'node-garden-once', T = 'th-00000000ce01', A = 'tm-0000000000a1', B = 'tm-0000000000b1'
   const slot = (text: string, when: string, more = {}) => ({ text, at: when, part: true as const, sid: SID, ...more })
-  /** Two messages of his on one card, the second said to ask the first again; `first`: what the first has by then. */
+  /** Two user messages on one card, the second marked as asking the first again; `first`: what the first has by then. */
   const start = (first: 'nothing' | 'holding words' | 'an answer'): Any => {
     const held = slot(HOLD, at(10), { interim: true })
     return { id: T, title: 'Bulbs', titled: true, state: 'working', createdAt: at(0), updatedAt: at(10), reply: HOLD, replyAt: at(10), reply_sid: SID, messages: [
@@ -109,9 +109,9 @@ describe.each([['files', false], ['the database', true]] as const)('through the 
   afterEach(() => { vi.useRealTimers() })
 
   // A card's line writes by the message it stands in (`row`), a thread_update by its call, a moment before the message that ends the turn.
-  it.each([['a card line', { row: ROW }], ['a thread_update', { call: 'toolu_garden_9' }]] as const)('%s asks, and the turn\'s end answers what he wrote with the same block: one message', async (door, mark) => {
+  it.each([['a card line', { row: ROW }], ['a thread_update', { call: 'toolu_garden_9' }]] as const)('%s asks, and the turn\'s end answers the user messages with the same block: one message', async (door, mark) => {
     vi.setSystemTime(T0 + 60 * 60_000)
-    await writtenByTurn({ sid: SID, at: at(60), op: door === 'a card line' ? undefined : 'thread_update', ...mark } as Any, () => patchThread(id, T, { state: 'needs', ask: ASK, reply: WORDS, user_kind: 'spending', user_kind_why: 'It is his money', options: [{ label: 'Yes' }, { label: 'No' }] } as Any, `task:${id}` as Any, { sid: SID, host: '__local__' } as Any))
+    await writtenByTurn({ sid: SID, at: at(60), op: door === 'a card line' ? undefined : 'thread_update', ...mark } as Any, () => patchThread(id, T, { state: 'needs', ask: ASK, reply: WORDS, user_kind: 'spending', user_kind_why: 'It buys a spade', options: [{ label: 'Yes' }, { label: 'No' }] } as Any, `task:${id}` as Any, { sid: SID, host: '__local__' } as Any))
     const askId = (await thread()).askId
     vi.setSystemTime(T0 + 60 * 60_000 + 2_000)
     const under = his.slice(1), slot = { text: WORDS, at: new Date().toISOString(), sid: SID, part: true, msgId: ROW }
@@ -122,10 +122,10 @@ describe.each([['files', false], ['the database', true]] as const)('through the 
   })
 
   // An end that knows no turn has the two writes of a thread_update under two names, so nothing says they are one: left out here.
-  // He often answers at once, while the turn that asked still runs (2026-12-29: the end of that turn gave him the same words again as an answer).
-  it.each(['Yes', 'Friday is too late, do it today'].flatMap((says) => [[1], [2], [1, 2]].flatMap((of) => (['a card line', 'a thread_update'] as const).flatMap((door) => (door === 'a card line' ? [true, false] : [true]).map((knows) => [says, of, door, knows] as const)))))('he answers "%s" before the end of the turn, which answers his messages %j, asked by %s, its turn known %s: one message, his answer on it, and none of his waits', async (his2, of, door, knows) => {
+  // A decision can be answered while the turn that asked still runs: the end of that turn must not file the same words again as an answer.
+  it.each(['Yes', 'Only the half beside the watering can'].flatMap((says) => [[1], [2], [1, 2]].flatMap((of) => (['a card line', 'a thread_update'] as const).flatMap((door) => (door === 'a card line' ? [true, false] : [true]).map((knows) => [says, of, door, knows] as const)))))('the user answers "%s" before the end of the turn, which answers messages %j, asked by %s, its turn known %s: one message, the user answer on it, and no message left waiting', async (his2, of, door, knows) => {
     vi.setSystemTime(T0 + 60 * 60_000)
-    await writtenByTurn({ sid: SID, at: at(60), ...(door === 'a card line' ? { row: ROW } : { op: 'thread_update', call: 'toolu_garden_9' }) } as Any, () => patchThread(id, T, { state: 'needs', ask: ASK, reply: WORDS, user_kind: 'spending', user_kind_why: 'It is his money', options: [{ label: 'Yes' }, { label: 'No' }] } as Any, `task:${id}` as Any, { sid: SID, host: '__local__' } as Any))
+    await writtenByTurn({ sid: SID, at: at(60), ...(door === 'a card line' ? { row: ROW } : { op: 'thread_update', call: 'toolu_garden_9' }) } as Any, () => patchThread(id, T, { state: 'needs', ask: ASK, reply: WORDS, user_kind: 'spending', user_kind_why: 'It buys a spade', options: [{ label: 'Yes' }, { label: 'No' }] } as Any, `task:${id}` as Any, { sid: SID, host: '__local__' } as Any))
     const askId = (await thread()).askId
     vi.setSystemTime(T0 + 60 * 60_000 + 10_000)
     await fileThreadMessage(id, { text: his2, via: 'follow-up', threadId: T, at: new Date().toISOString(), sid: SID, ...(his2 === 'Yes' ? { chose: { ask_id: askId, label: 'Yes' }, answers: { ask_id: askId } } : { answers: { ask_id: askId } }) } as Any)

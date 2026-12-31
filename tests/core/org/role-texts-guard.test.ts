@@ -79,8 +79,8 @@ const NO_TASK_THERE = [
 ]
 /**
  * The sentences that send a subagent to look with no word, there or in the sentence before, that the task owning the
- * work is asked first. 2026-12-21, the user asked how a feature was built; its task was open, and the lead started a
- * new helper to read the code.
+ * work is asked first. An open task already knows how its work was built, so a new helper that reads the code again
+ * repeats that work and can miss the reasons behind it.
  */
 function skipsOwner(text: string): string[] {
   const list = sentences(text)

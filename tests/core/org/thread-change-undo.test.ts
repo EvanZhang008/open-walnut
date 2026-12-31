@@ -1,7 +1,7 @@
 /**
  * What an agent or Walnut did to a thread, and the Undo of each (src/core/org/thread-undoable.ts,
- * thread-change-undo.ts, thread-branch-before.ts; 2026-12-24, the user, paraphrased: merging and moving
- * is done by the AI only, and can be undone):
+ * thread-change-undo.ts, thread-branch-before.ts). Only the AI merges and moves threads,
+ * so each such change must be one the user can undo:
  *
  *   - a split, a message moved straight into another thread, a merge, a move here and a parent are each
  *     named on the row with who did it, newest first; a split or a move older than a week is not;
@@ -64,7 +64,7 @@ describe('a split', () => {
     expect(ids(the(unsplit(later, s.thread.id, 'human', at(70)).file, FENCE))).toEqual([F1, F2, 'tm-0000000a0109'])
   })
 
-  it('a thread it left is refused in words for him when that one is closed since', () => {
+  it('a thread it left is refused in plain words when that one is closed since', () => {
     const s = split()
     const closed = { ...s.file, threads: s.file.threads.map((t) => (t.id === FENCE ? { ...t, closed: { how: 'acked', at: at(65), by: 'human' } } as OrgThread : t)) }
     expect(() => unsplit(closed, s.thread.id, 'human', at(70))).toThrow('"Fence along the north side" is closed now. Reopen it first, then press Undo.')
@@ -143,15 +143,15 @@ describe('a merge', () => {
   })
 })
 
-describe('a thread that is back and still waits on him', () => {
-  it('is no new entry into needs, so his phone does not buzz: he was asked before it went', () => {
+describe('a thread that is back and still waits on the user', () => {
+  it('is no new entry into needs, so no phone notification is sent: the question was asked before it went', () => {
     const asks = (f: ThreadsFile, id: string): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'needs', ask: 'Which seeds?', by: 'agent' } as OrgThread : t)) })
     const one = asks(asks(garden(), SEEDS), SOIL)
     const merged = mergeThreads(one, SEEDS, SOIL, LEAD, at(60), { sameDecision: true }).file
     const back = unmergeThread(merged, SOIL, SEEDS, LEAD, at(70))!.file
     expect(the(back, SEEDS).state).toBe('needs')
     expect(enteredNeeds(merged, back)).toEqual([])
-    // A thread that asks him now for the first time still does.
+    // A thread that asks the user now for the first time still does.
     expect(enteredNeeds(garden(), asks(garden(), FENCE)).map((t) => t.id)).toEqual([FENCE])
   })
 })
@@ -205,7 +205,7 @@ describe('the records are kept', () => {
   })
 })
 
-describe('what the node is told of his Undo', () => {
+describe('what the node is told of an Undo', () => {
   it('names the change with its ids, and not to do it again', () => {
     expect(undoneLine(SOIL, { kind: 'merge', at: at(60), by: LEAD, thread: SEEDS, title: 'Seed order' })).toBe(`The user undid your merge of ${SEEDS} into ${SOIL}: they are two threads again. Leave it so unless the user asks for it again.`)
   })

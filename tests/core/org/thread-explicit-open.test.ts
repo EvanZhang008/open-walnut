@@ -137,11 +137,11 @@ describe('the open-thread list', () => {
   it('each line carries its one line', () => {
     const s = heldStateOf('task-1', threads, [], Date.parse(at(10)))
     expect(threadsHeldText(s)).toContain('- th-aaaa01 "Compost": Turn it weekly.')
-    // One with no line yet: the list says so, and its head asks the node to write it (his #213: maintained like a task).
+    // One with no line yet: the list says so, and its head asks the node to write it, since a thread is maintained like a task.
     expect(threadsHeldText(s)).toContain('- th-bbbb01 "Mulch": (no TL;DR yet)')
     expect(threadsHeldText(s)).toContain('1 of yours has no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":')
   })
-  it('his chat held while the turn runs is no row and no news; a thread the node made of his chat is no news to it', () => {
+  it('a user chat held while the turn runs is no row and no news; a thread the node made of that chat is no news to it', () => {
     const adopted = { ...provisional('th-cccc01', 4), chatOnly: undefined, forNow: undefined, title: 'Kitchen scraps', latest: 'Eggshells are fine.', chatOpenedBy: 'task:task-1' } as OrgThread
     const told = heldStateOf('task-1', threads, [], Date.parse(at(10)), false, (t) => !!t.chatOnly)
     const toldKey = heldIdentity(told, undefined, undefined)!
@@ -228,8 +228,8 @@ describe('a chat open on a node with open threads lists them first', () => {
     // A short list is whole lines only.
     expect(chatChoiceLines(many.slice(0, 3)).every((l) => !l.startsWith('and '))).toBe(true)
   })
-  // Review 2026-12-20 B7: a card waiting on his decision takes no chat of his by `into`, and the list says so.
-  it('a card waiting on his decision is marked as no place for into', () => {
+  // A card waiting on a decision takes no chat by `into`, since the chat would bury the open question; the list says so.
+  it('a card waiting on a decision is marked as no place for into', () => {
     const [line] = chatChoiceLines([open(9, { state: 'needs', title: 'Pick a mulch', ask: 'Which mulch?', options: choiceOptions('Straw', 'Bark') } as Partial<OrgThread>)])
     expect(line).toBe('th-000009 [Needs you] (his decision waits: not for into) "Pick a mulch": Bed 9 is dug.')
   })

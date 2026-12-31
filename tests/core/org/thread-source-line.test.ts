@@ -1,8 +1,8 @@
 /**
  * The source line naming a thread's own replies (src/core/org/thread-compact-run.ts THREAD_SOURCE_LINE), which a
- * node may still write in its combined words (thread_compact): Walnut takes it off the words he reads
+ * node may still write in its combined words (thread_compact): Walnut takes it off the words shown on the card
  * (src/core/org/thread-compact-run.ts withoutThreadSourceLine), since the replies it names stay in the
- * card's fold. 2026-12-17: such a line stayed on his card. Invented data.
+ * card's fold and the line would only repeat that. Invented data.
  */
 import { describe, expect, it } from 'vitest'
 import { withoutThreadSourceLine } from '../../../src/core/org/thread-compact-run.js'

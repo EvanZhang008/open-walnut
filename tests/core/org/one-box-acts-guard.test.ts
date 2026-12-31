@@ -1,21 +1,21 @@
 /**
- * Guard, the class "every act of his on one box reads that box only" (the user's standing rule: each
- * box is read by his own Acknowledge of it; acknowledging one never acknowledges the others). The acts
+ * Guard, the class "every act of the user on one box reads that box only": each box is read by its own
+ * Acknowledge, and acknowledging one never acknowledges the others, so no unread box is lost. The acts
  * are enumerated from the source, never copied here:
  *
- *   - every mark a message of his carries when it is his act on one box (reads-nothing.ts
- *     ONE_BOX_MARKS: `re` and `inBox`, a Follow up typed in a box; `chose`, his choice or typed answer
+ *   - every mark a user message carries when it is an act on one box (reads-nothing.ts
+ *     ONE_BOX_MARKS: `re` and `inBox`, a Follow up typed in a box; `chose`, a choice or typed answer
  *     on the decision, threads_choice_reads_box);
  *   - every `ack_*` field the threads PATCH route reads (src/web/routes/org-threads-v1.ts): an
  *     Acknowledge naming one box, or a field that only qualifies one.
  *
  * And every door into fileMessage (by the source file calling it) and every `via` a filed message
  * carries: each files `chose` with a walk, or says why it files none. A door's input that answers the
- * decision another way (his words in the decision's own box of the new Threads screen, `re` naming its
+ * decision another way (text typed in the decision's own box of the new Threads screen, `re` naming its
  * reply) is listed with its walk and why it files no `chose`.
  *
  * Each has a walk through the store on a temp home: a card holding three unread boxes (the node's
- * opening post, an answer to his question, the node's update), his act on one, and every other box is
+ * opening post, an answer to a user question, the node's update), a user act on one, and every other box is
  * still unread on the server, after a reload too. A new mark or a new ack field fails here until its
  * walk is written (or, for a qualifier, until it says why it is none). Invented garden data.
  */

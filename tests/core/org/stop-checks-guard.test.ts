@@ -2,22 +2,20 @@
  * Guard: with threads_reply_tag on, no check of the Stop hook sends a turn back for something a
  * card line can say (GET /api/v1/me/open?hook=stop, src/web/routes/api-v1.ts).
  *
- * 2026-11-25, a live session: his message on a new subject made the summaries check send the turn
- * back ("the user wrote to you after these answers ... thread_update merge_into / close: acked /
- * known: all"), and the session then wrote him a closing chat message, "I've left those three
- * threads as they are ... so I haven't marked any of them as read". Thread bookkeeping in his chat
- * is what the card line is there to remove: whatever a session writes after a hook is a message to
- * him, so a hook may only ask for card lines, which Walnut hides.
+ * Whatever a session writes after a hook is shown to the user as a chat message. A check that sends
+ * the turn back for a thread write (thread_update with merge_into, close: acked or known: all) makes
+ * the session report on its thread bookkeeping in the chat, which is what the card line is there to
+ * remove. So a hook may only ask for card lines, which Walnut hides.
  *
  * The checks are read from the route's own source, so one added there fails here until it is
  * classified:
- *   answers  it asks for an answer someone waits for (a request, an Ask here question, his own
- *            message): its texts name no thread write at all;
+ *   answers  it asks for an answer someone waits for (a request, an Ask here question, the
+ *            user's own message): its texts name no thread write at all;
  *   off      about threads, and never run for a session that writes card lines;
  *   lines    about threads: every text is in one table, names the line to write and no
  *            thread_update, and the reason ends by asking for the lines and no other words. Two
- *            things go back and no third (2026-12-23): a line that cannot be read, and a message of
- *            his that no line takes; the check writes nothing.
+ *            things go back and no third: a line that cannot be read, and a message of the user
+ *            that no line takes; the check writes nothing.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -33,7 +31,7 @@ const CHECKS: Record<string, { file: string; kind: Kind }> = {
   owedAtStop: { file: 'src/core/sessions/user-asks.ts', kind: 'answers' },
   cardLinesAtStop: { file: 'src/core/org/reply-card-stop.ts', kind: 'lines' },
   replyLanguageAtStop: { file: 'src/core/sessions/reply-language-stop.ts', kind: 'answers' },
-  // His own words the turn took, answered with the agent-ack line alone (2026-12-03).
+  // The user's own words the turn took, answered with the agent-ack line alone.
   ackOnPersonAtStop: { file: 'src/core/sessions/ack-on-person.ts', kind: 'answers' },
 }
 

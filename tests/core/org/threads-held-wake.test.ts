@@ -1,8 +1,8 @@
 /**
  * The open-thread list is due every 10 messages or HELD_WAKE_MS after the last
- * one, counted from that list, never from the last word (2026-12-18, his design page); a node that sends
+ * one, counted from that list, never from the last word; a node that sends
  * nothing in that time is woken once with a note that carries it (src/core/org/threads-held-wake.ts).
- * Each row says how many replies on it he has not read. Made-up garden data.
+ * Each row says how many replies on it the user has not read. Made-up garden data.
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -31,7 +31,7 @@ describe('the open-thread list four hours on', () => {
     expect(heldWakeDue(hints(HELD_WAKE_MS), NODE, NOW, new Map([[NODE, NOW - 60_000]]))).toBe(false)
     expect(heldWakeDue(hints(HELD_WAKE_MS - 60_000), NODE, NOW, new Map())).toBe(false)
     expect(heldWakeDue({ hintState: { sends: 0, told: {} } }, NODE, NOW, new Map())).toBe(false)
-    // No message after the list: it holds that list already, never woken (2026-12-19: 193 wakes of 108 mostly idle nodes in six hours).
+    // No message after the list: it holds that list already, so it is never woken; waking idle nodes would only repeat what they know.
     const quiet = hints(HELD_WAKE_MS * 100); quiet.hintState.sends = 11
     expect(heldWakeDue(quiet, NODE, NOW, new Map())).toBe(false)
   })
@@ -46,7 +46,7 @@ describe('the open-thread list four hours on', () => {
     expect(m).toContain('4 hours since you were last told your open threads')
     expect(m).toContain('thread_update')
   })
-  it('each row says how many replies on it he has not read', () => {
+  it('each row says how many replies on it the user has not read', () => {
     setReadsNothingRead(() => true)
     const reply = (id: string, min: number) => ({ id, text: `how are the seedlings at ${min}?`, via: 'chat', readsNothing: true, at: ago(min * 60_000), answer: { text: `${min} sprouted.`, at: ago(min * 60_000 - 30_000), part: true } })
     const withUnread = thread(3, { state: 'answered', messages: [reply('tm-0a1d00000001', 9), reply('tm-0a1d00000002', 5)] as never })

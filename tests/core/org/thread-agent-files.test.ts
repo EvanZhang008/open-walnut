@@ -1,11 +1,10 @@
 /**
- * Only the chat agent files his messages; Walnut only proposes (once the experiment threads_agent_files,
- * everyone's since 2026-12-19; src/core/org/thread-agent-files.ts; 2026-12-16, the user saw the agent
- * file a message of his right and a Walnut step of its own put it on another thread). Each place Walnut
- * itself once moved his words:
- *   - the timing join (threads-model.ts fileMessage): a remark a minute after his last message;
- *   - the reaction join: "ok, thanks" with one, and with two, answers he has not reacted to (in his sight, by
- *     the node-wide receipt).
+ * Only the chat agent files the user's messages; Walnut only proposes (src/core/org/thread-agent-files.ts),
+ * because a second filing step in Walnut could override a correct placement by the agent. The joins that
+ * must respect this:
+ *   - the timing join (threads-model.ts fileMessage): a remark a minute after the previous message;
+ *   - the reaction join: "ok, thanks" with one, and with two, answers that have no reaction yet (visible to
+ *     the user, by the node-wide receipt).
  * The source guard for the class: tests/core/org/thread-followup-joins-doors-guard.test.ts. Garden data.
  */
 import { describe, expect, it } from 'vitest'
@@ -14,7 +13,7 @@ import { hasHisMessage, reactionHomeClear } from '../../../src/core/org/thread-a
 
 const TASK = 'garden-agent-files'
 const NODE = `task:${TASK}` as const
-const T0 = Date.parse('2026-12-16T09:00:00.000Z')
+const T0 = Date.parse('2030-01-01T09:00:00.000Z')
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
 const chat = (f: ThreadsFile, text: string, sec: number) => fileMessage(f, { text, via: 'chat', at: at(sec), joinRecent: SAME_CONVERSATION_MS })
 const find = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
@@ -115,7 +114,7 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
   })
 
   it('only cards in his sight count: a working card\'s fresh summary, a snoozed or a closed answer never hold the join back', () => {
-    // Review 2026-12-16, F2: a busy node's status line rewrites a working card's summary every turn.
+    // A busy node's status line rewrites a working card's summary every turn, so it must not count as an answer.
     const { f: base, compost, basil } = twoCards(true, false)
     const working = updateThread(base, basil, { state: 'working', reply: 'Checking how much light the sill gets.' }, NODE, at(13 * 60)).file
     expect(find(working, basil).replyAt).toBe(at(13 * 60))

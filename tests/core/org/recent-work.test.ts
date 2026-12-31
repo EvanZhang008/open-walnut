@@ -23,11 +23,11 @@ describe('recentWorkLines', () => {
   it('keeps the window, newest first, its own newest words', () => {
     const lines = recentWorkLines([
       thread({ title: 'Old', wrote: { text: 'old ask', h: 60 }, said: { text: 'old answer', h: 59 } }),
-      thread({ title: 'Mid', wrote: { text: 'ask', h: 10 }, said: { text: '**Done**: the land is live.', h: 9 } }),
-      thread({ title: 'New', wrote: { text: 'ask', h: 2 }, said: { text: 'Handed to the iOS team.', h: 1 } }),
+      thread({ title: 'Mid', wrote: { text: 'ask', h: 10 }, said: { text: '**Done**: the seed list is live.', h: 9 } }),
+      thread({ title: 'New', wrote: { text: 'ask', h: 2 }, said: { text: 'Handed to the shelf label thread.', h: 1 } }),
     ], NOW)
     expect(lines.map((l) => l.title)).toEqual(['New', 'Mid'])
-    expect(lines[1]!.said).toBe('Done: the land is live.')
+    expect(lines[1]!.said).toBe('Done: the seed list is live.')
   })
 
   it('a summary newer than the last answer is what it said', () => {
@@ -44,14 +44,14 @@ describe('recentWorkLines', () => {
   })
 
   it('a thread the node opened itself counts its opening post as what it said', () => {
-    const t = thread({ opener: { text: 'The nightly build broke: I opened this to track it.', at: iso(1), from: 'node', by: 'agent' } })
+    const t = thread({ opener: { text: 'The oven timer stopped: I opened this to track it.', at: iso(1), from: 'node', by: 'agent' } })
     const [line] = recentWorkLines([t], NOW)
-    expect(line).toMatchObject({ said: 'The nightly build broke: I opened this to track it.' })
+    expect(line).toMatchObject({ said: 'The oven timer stopped: I opened this to track it.' })
     // A person's opener is not the node's words.
     expect(recentWorkLines([thread({ opener: { text: 'x', at: iso(1), from: 'node', by: 'human' } })], NOW)).toEqual([])
   })
 
-  it('a closed thread reads Done, as on his page; at most ten lines', () => {
+  it('a closed thread reads Done, as on the user\'s page; at most ten lines', () => {
     const many = Array.from({ length: 14 }, (_, i) => thread({ wrote: { text: 'q', h: i + 1 }, said: { text: `a${i}`, h: i + 0.5 } }))
     many[0] = { ...many[0]!, closed: { how: 'acknowledged', at: iso(0), by: 'human' } } as OrgThread
     const lines = recentWorkLines(many, NOW)
@@ -61,8 +61,8 @@ describe('recentWorkLines', () => {
 })
 
 describe('recentWorkText', () => {
-  // 2026-12-24: he asked why a thread was "answered" when he had read nothing of it: its status is his page's words.
-  it('names each thread\'s status in the words his page shows, never the node\'s own state', () => {
+  // "answered" is the node's own state and says nothing about whether the user has read the answer, so the status uses the page's words.
+  it('names each thread\'s status in the words the user\'s page shows, never the node\'s own state', () => {
     const answer = (acted: boolean) => [{ id: `tm-00000000000${acted ? 1 : 2}`, text: 'When do I prune the larch?', at: iso(3), via: 'chat', req: 1, round: 'A',
       replies: [{ id: `rp-00000000000${acted ? 1 : 2}`, name: 'A1', kind: 'answer', from: 'summary', text: 'In late winter.', at: iso(2), filedAt: iso(2), ...(acted ? { acted: { how: 'ack', at: iso(1) } } : {}) }] }] as unknown as OrgThread['messages']
     const said = { reply: 'In late winter.', replyAt: iso(2) }

@@ -1,12 +1,12 @@
 /**
- * Guard: no thread is refused at its creation, or as a merge target, for sharing words with another
- * (2026-11-29: on the user's real threads the copy rule refused 20 and 9 wrongly, and the title rule
- * refused 17 with 2 wrong while missing most real repeats). thread_create's answer lists the node's
- * other open threads instead (threads-held.ts).
+ * Guard: no thread is refused at its creation, or as a merge target, for sharing words with another.
+ * Shared words are a poor sign of a repeat: a copy rule or a title rule built on them refuses distinct
+ * threads and still misses most repeats. thread_create's answer lists the node's other open threads
+ * instead (threads-held.ts).
  *
  * Read from the source: every literal 'same_subject' in quotes under src/ (comments left out), by the
  * function or type it is in, so a refusal built another way (a code in a variable, a helper, a
- * route's own answer) is caught too. None is left (2026-12-26).
+ * route's own answer) is caught too. None is allowed.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

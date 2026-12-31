@@ -39,7 +39,7 @@ describe('team note plan', () => {
     expect(planTeamNote(first.next, asks, [], NOW).needs.map((i) => i.taskId)).toEqual(['u'])
   })
 
-  // 2026-12-26: a question to the user kept past its turn's report hid every one of these from the lead.
+  // A question to the user can outlive its turn's report, so it must not hide any of these work states from the lead.
   it('what the task asks the user and where its work stands are told each on its own, once', () => {
     const asks = (work?: NonNullable<TeamNewsTask['user_status']>['work']) => t('a', { parent_task_id: 'lead-1', phase: 'NEED_ACTION', phase_changed_at: at(work ? 20 : 10), user_status: { state: 'needs', source: 'session', ask: 'Peat or bark?', now: 'The beds are dug.', at: at(20), ...(work ? { work } : {}) } })
     const ctx = { leadId: 'lead-1' }, ids = (p: ReturnType<typeof planTeamNote>) => [p.needs, p.waits, p.machine, p.moved].map((l) => l.map((i) => i.taskId))

@@ -9,9 +9,9 @@ import { appendReferenceCards, REFERENCE_CARDS_CLOSE, REFERENCE_CARDS_OPEN } fro
 
 describe('the user\'s own words in a message', () => {
   it('chat words, with the pictures he attached taken from the header', () => {
-    const msg = '[Images attached — use the Read tool to view them]\n- /tmp/open-walnut/images/1-a.jpg\n- /tmp/open-walnut/images/2-b.png\n\nit should be clear which is built in'
+    const msg = '[Images attached — use the Read tool to view them]\n- /tmp/open-walnut/images/1-a.jpg\n- /tmp/open-walnut/images/2-b.png\n\nthe seed list should be sorted by month'
     expect(userWordsOf(msg, { inChat: true })).toEqual({
-      text: 'it should be clear which is built in', images: ['/tmp/open-walnut/images/1-a.jpg', '/tmp/open-walnut/images/2-b.png'], via: 'chat',
+      text: 'the seed list should be sorted by month', images: ['/tmp/open-walnut/images/1-a.jpg', '/tmp/open-walnut/images/2-b.png'], via: 'chat',
     })
   })
 
@@ -26,12 +26,12 @@ describe('the user\'s own words in a message', () => {
   })
 
   it('Unicode words stay as he wrote them', () => {
-    expect(userWordsOf('微信的 org 非常乱', { inChat: true })?.text).toBe('微信的 org 非常乱')
+    expect(userWordsOf('花园的 bed 需要浇水', { inChat: true })?.text).toBe('花园的 bed 需要浇水')
   })
 
   it('a letter answer with a note: the note, about the letter, with the letter\'s id (its answer is read there)', () => {
-    const msg = buildLetterDeliveryText({ id: 'lt-1', subject: 'Website: pick one of ten' }, { choice: 'Pick', text: 'combine 1 and 10' })
-    expect(userWordsOf(msg, { inChat: false })).toEqual({ text: 'combine 1 and 10', images: [], via: 'letter', about: 'Website: pick one of ten', letter: 'lt-1' })
+    const msg = buildLetterDeliveryText({ id: 'lt-1', subject: 'Shelf labels: pick one of ten' }, { choice: 'Pick', text: 'combine 2 and 7' })
+    expect(userWordsOf(msg, { inChat: false })).toEqual({ text: 'combine 2 and 7', images: [], via: 'letter', about: 'Shelf labels: pick one of ten', letter: 'lt-1' })
   })
 
   it('a multi-line note keeps every line', () => {
@@ -52,8 +52,8 @@ describe('the user\'s own words in a message', () => {
 
 describe('what the node is told', () => {
   const base: ThreadHintState = {
-    threadId: 'th-aaaaaaaaaaaa', title: 'Org page threads', created: true, followUp: false, duplicate: false,
-    open: [{ id: 'th-bbbbbbbbbbbb', title: 'Hints: built in or yours', state: 'working' }], closed: [],
+    threadId: 'th-aaaaaaaaaaaa', title: 'Seed list order', created: true, followUp: false, duplicate: false,
+    open: [{ id: 'th-bbbbbbbbbbbb', title: 'Returns box: wood or card', state: 'working' }], closed: [],
   }
 
   /** The line that ends the reply, for a thread that has its title. */
@@ -61,7 +61,7 @@ describe('what the node is told', () => {
 
   it('a new thread: its id, the open ones, how to merge into one of them, and to give it a title', () => {
     const text = threadHintText(base)
-    expect(text).toBe('filed as new thread th-aaaaaaaaaaaa. Open: th-bbbbbbbbbbbb "Hints: built in or yours". '
+    expect(text).toBe('filed as new thread th-aaaaaaaaaaaa. Open: th-bbbbbbbbbbbb "Returns box: wood or card". '
       + 'End your reply with: <walnut-card thread="th-aaaaaaaaaaaa" state="done" title="..."/> (reply state: wip, snoozed, done; title: a short one of your own). '
       + 'Same subject as an open one: thread_update {"id":"th-aaaaaaaaaaaa","merge_into":"th-..."} instead.')
     // No open threads: only the line is asked.
@@ -70,7 +70,7 @@ describe('what the node is told', () => {
 
   it('a follow-up: filed under the thread, no merge asked', () => {
     const text = threadHintText({ ...base, created: false, followUp: true })
-    expect(text).toBe(`a follow-up in thread th-aaaaaaaaaaaa "Org page threads", filed there.${LINE}`)
+    expect(text).toBe(`a follow-up in thread th-aaaaaaaaaaaa "Seed list order", filed there.${LINE}`)
     expect(text).not.toContain('merge_into')
   })
 
@@ -85,7 +85,7 @@ describe('what the node is told', () => {
 
   it('a repeat is named as one, with its line alone to do', () => {
     const text = threadHintText({ ...base, duplicate: true, created: false })
-    expect(text).toBe(`already filed under thread th-aaaaaaaaaaaa "Org page threads".${LINE}`)
+    expect(text).toBe(`already filed under thread th-aaaaaaaaaaaa "Seed list order".${LINE}`)
   })
 
   it('is one or two lines: the rules for keeping threads are in the prompt, not the hint', () => {

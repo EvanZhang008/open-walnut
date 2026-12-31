@@ -1,9 +1,9 @@
 /**
  * Guard, the class (threads_reply_is_card, phase 2): every place that files an answer under a message
- * of his goes through the one rule that keeps a reply's part (threads-model.ts setAnswers: a part
+ * of the user goes through the one rule that keeps a reply's part (threads-model.ts setAnswers: a part
  * takes the place of a whole reply filed first, nothing that is not a part takes the place of a
- * part). The user's complaint: a whole reply that spoke for two threads sat under a message of each,
- * labelled "one reply to this and another thread", with words about the other thread's matter.
+ * part). Without the rule, a whole reply that speaks for two threads sits under a message of each,
+ * labelled "one reply to this and another thread", and shows words about the other thread's matter.
  *
  * Read from the source: who calls setAnswers and the store's setThreadAnswers, every place in the
  * model that makes a message's answer, every message elsewhere given a new answer, and the rule.

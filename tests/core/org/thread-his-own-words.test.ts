@@ -1,7 +1,7 @@
 /**
- * Words of the user's own that stand only as a card's text are never lost (2026-12-28): the agent's next words on the card take their place
- * there, and on a card from before replies were kept no message said them. The write that takes them off files them as his first, and the step
- * `old_texts` gives such a card its message now. Never one of the agent's, never his to read, no status moved. Made-up garden data.
+ * A user's words that stand only as a card's text must never be lost: the agent's next words on the card replace that text, and a card
+ * written before replies were kept has no message that holds them. The write that replaces them first files them as a message of the user, and
+ * the step `old_texts` gives such a card its message. It is never filed as the agent's, never unread, and moves no status. Made-up garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -90,7 +90,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     ['a write that clears the card', [{ reply: '' }]], ['a question with the text cleared', [{ ...ASK, reply: '' }]], ['other words', [{ reply: NEXT, state: 'answered' }]],
     ['a state alone, then other words', [{ state: 'working' }, { reply: NEXT }]],
   ])('%s: a note of the agent under his words is a message of its own, once, also when he has read it', async (_what, patches) => {
-    // Read: by his Acknowledge of that text alone, or of the card by an older version, which left only its `known` mark: every answer up to that message of his, read by him at that time.
+    // Read: by an Acknowledge of that text alone, or of the card by an older version, which left only its `known` mark: every answer up to that user message counts as read at that time.
     const reads: Array<[Raw, boolean]> = [[{}, true], [{ entriesRead: { description: at(50) } }, false], [{ known: { through: 'tm-000000000001', by: 'human', at: at(55) } }, false]]
     for (const [mark, unread] of reads) {
       await put(card({ ...noted, ...mark }))
@@ -147,7 +147,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([after.thread, after.unanswered]).toEqual([before.thread, before.unanswered])
     expect(after.messages).toMatchObject(before.messages)
     expect(Object.values(after.messages).filter((w) => w === 'read')).toEqual(Object.values(before.messages).filter((w) => w === 'read'))
-    // Its next words are the agent's; his stay, once.
+    // The card's next words are the agent's; the user's words stay, once.
     if (!is.closed) { await patchThread(N, ID, { reply: NEXT }, BY); expect(said(await stored()).filter((r) => r.text === HIS)).toHaveLength(1); return }
     const o = { step: 'old_texts' as const, written: wrote.at }, back = await takeOneShapeBack('all', { ...o, dryRun: true })
     await takeOneShapeBack('all', { ...o, dryRun: false, dryRunAt: (back as Raw).at })

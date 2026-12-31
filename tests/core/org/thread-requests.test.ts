@@ -219,7 +219,7 @@ describe('acts: the one way a reply is read', () => {
     expect(reqs[0]!.replies[0]!.acted?.how).toBe('reply')
   })
 
-  // 2026-12-24, the user's card: an update beside the answer he was on said Acknowledged with no press of his on it.
+  // An update beside an acknowledged answer must not say Acknowledged unless that update itself was pressed.
   describe('an Acknowledge of one box leaves every other box he has not read unread', () => {
     const T = 'th-ffffff000009', Q = 'tm-g00091'
     const ANSWER = 'By the wall, where the frost comes last.', UPDATE = 'The bed by the wall is dug, and holds twelve bulbs.'

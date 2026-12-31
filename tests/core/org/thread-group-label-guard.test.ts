@@ -1,6 +1,6 @@
 /**
- * What needs him is ONE group on screen, Needs you (src/core/org/thread-groups.ts headOf; 2026-12-23,
- * the user: no second group for what he only has to read, and a card must not jump between two).
+ * What needs the reader is ONE group on screen, Needs you (src/core/org/thread-groups.ts headOf). A
+ * second group for results that only have to be read would make a card jump between the two.
  *
  * Fails when:
  *  - a text a person or an agent reads (a string, a template or JSX text, comments aside; the
@@ -17,14 +17,14 @@ import { loadSources } from '../../helpers/source-files'
 import { THREAD_GROUPS, drawnGroups, groupLabel, headOf, threadGroupOf, type GroupedThread } from '../../../src/core/org/thread-groups.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
-/** Lowercase "to review" is the verb (a code review, "something to review"); only the capital spelled the group. */
+/** Lowercase "to review" is the verb ("something to review"); only the capital spelled the group. */
 const spelled = (code: string): boolean => /\bFor your information\b/i.test(code) || /\bTo review\b/.test(code)
 
 type Row = GroupedThread & { id: string; updatedAt: string }
 const at = (min: number) => `2026-12-01T10:${String(min).padStart(2, '0')}:00.000Z`
-const row = (id: string, state: string, min: number): Row => ({ id, state, createdAt: '2026-12-01T08:00:00.000Z', updatedAt: at(min), reply: 'The net is up.', replyAt: at(min), messages: [] }) as unknown as Row
+const row = (id: string, state: string, min: number): Row => ({ id, state, createdAt: '2026-12-01T08:00:00.000Z', updatedAt: at(min), reply: 'The seed list is ready.', replyAt: at(min), messages: [] }) as unknown as Row
 
-describe('what needs him is one group', () => {
+describe('what needs the reader is one group', () => {
   it('no text in src/ or web/src/ spells the old words of the results group', async () => {
     const set = await loadSources(ROOT, ['src', 'web/src'])
     const hits: string[] = []

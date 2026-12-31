@@ -1,8 +1,7 @@
 /**
- * His message goes to the thread he is on (2026-11-10: a sent message was not matched to its
- * thread). A Follow up on a thread that was closed opens it again, whoever closed
- * it and however long ago (2026-12-19: a thread is one request of his); a chat message right after
- * his last one is no longer joined to that thread by its timing (the session decides where it goes:
+ * A message goes to the thread it is sent on. A Follow up on a thread that was closed opens it
+ * again, whoever closed it and however long ago, because a thread is one request; a chat message
+ * right after the last one is not joined to that thread by its timing (the session decides where it goes:
  * src/core/org/thread-explicit-open.ts); the Follow up box on every surface names the thread it goes to.
  */
 import { describe, it, expect } from 'vitest'
@@ -13,7 +12,7 @@ import {
 } from '../../../src/core/org/threads-model.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 
-const T0 = Date.UTC(2026, 10, 10, 18, 0)
+const T0 = Date.UTC(2026, 10, 2, 12, 0)
 const at = (ms: number) => new Date(T0 + ms).toISOString()
 const MIN = 60_000
 
@@ -23,10 +22,10 @@ function one(text: string, ms = 0): { f: ThreadsFile; id: string } {
 }
 
 describe('a Follow up on a thread that was closed', () => {
-  it('opens that thread again with his words, a moment after his acknowledge', () => {
-    const { f, id } = one('remove the dictation button on the Mac')
+  it('opens that thread again with the new message, a moment after it was acknowledged', () => {
+    const { f, id } = one('repaint the door of the shed')
     const acked = updateThread(f, id, { close: 'acked' }, 'human', at(10 * MIN)).file
-    const r = fileMessage(acked, { text: 'that was fast, why not before?', via: 'follow-up', threadId: id, at: at(10 * MIN + 22_000) })
+    const r = fileMessage(acked, { text: 'paint the window frame too', via: 'follow-up', threadId: id, at: at(10 * MIN + 22_000) })
     expect(r.created).toBe(false)
     expect(r.joined).toBe('reopened')
     expect(r.thread.id).toBe(id)
@@ -36,9 +35,9 @@ describe('a Follow up on a thread that was closed', () => {
   })
 
   it('a thread closed long ago, or closed by the node, opens again too: no new thread follows it', () => {
-    const { f, id } = one('fix the labels')
+    const { f, id } = one('print the shelf labels')
     const acked = updateThread(f, id, { close: 'acked' }, 'human', at(MIN)).file
-    const late = fileMessage(acked, { text: 'wrong again', via: 'follow-up', threadId: id, at: at(MIN + 3 * 24 * 60 * MIN) })
+    const late = fileMessage(acked, { text: 'add the returns box', via: 'follow-up', threadId: id, at: at(MIN + 3 * 24 * 60 * MIN) })
     expect(late.created).toBe(false)
     expect(late.joined).toBe('reopened')
     expect(late.thread.follows).toBeUndefined()
@@ -50,17 +49,17 @@ describe('a Follow up on a thread that was closed', () => {
   })
 })
 
-describe('a chat message right after his last one', () => {
-  it('is never joined to his last thread by its timing', () => {
-    const { f, id } = one('Fable 5.2 everywhere')
+describe('a chat message right after the last one', () => {
+  it('is never joined to the last thread by its timing', () => {
+    const { f, id } = one('order the rye flour')
     const r = fileMessage(f, { text: 'look at the north beds', via: 'chat', joinRecent: SAME_CONVERSATION_MS, at: at(40_000) })
     expect(r.created).toBe(true)
     expect(r.thread.id).not.toBe(id)
   })
 
   it('the node is told where a reopened follow-up went', () => {
-    const base: ThreadHintState = { threadId: 'th-aaaaaa', title: 'Dictation button', created: false, followUp: false, duplicate: false, open: [], closed: [] }
-    expect(threadHintText({ ...base, followUp: true, joined: 'reopened' })).toMatch(/follow-up in thread th-aaaaaa "Dictation button", which was closed: filed there.*open again/)
+    const base: ThreadHintState = { threadId: 'th-aaaaaa', title: 'Shed door', created: false, followUp: false, duplicate: false, open: [], closed: [] }
+    expect(threadHintText({ ...base, followUp: true, joined: 'reopened' })).toMatch(/follow-up in thread th-aaaaaa "Shed door", which was closed: filed there.*open again/)
   })
 })
 
@@ -79,7 +78,7 @@ describe('every Follow up box names its thread', () => {
   it.each(Object.entries(SURFACES))('%s', (file, re) => { expect(read(file)).toMatch(re) })
 
   it('the web box is given the card\'s own thread', () => {
-    // His words go through the card's one way out of his sight (useLeaveCard.ts), to the card's own thread.
+    // The text goes through the one path by which a card leaves the view (useLeaveCard.ts), to the card's own thread.
     expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<FollowUp threadId=\{t\.id\} title=\{t\.title\} owner=\{owner\} cardOwner=\{t\.owner\} failure=\{leave\.failure\} onSend=\{\(text, images\) => leave\.words\('follow-up', text, \(\) => onFollowUp\(t\.id, text, images\)\)\}/)
   })
 

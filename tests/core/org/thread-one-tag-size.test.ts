@@ -23,15 +23,15 @@ const FORMS = Object.entries(THREADS_RULE_FORMS)
 const keepers = () => keeperPrompts().filter((k) => k.keeps)
 
 /**
- * Measured 2026-12-25 as built (every switch-gated sentence out, the card-read sentences in), plus 20.
- * 2026-12-11 (context holds only what is needed): cut to what a session needs on
- * every turn; each sentence that left is said where the session meets it.
+ * Measured as built (every switch-gated sentence out, the card-read sentences in), plus 20.
+ * Context holds only what is needed: the block has what a session needs on every turn; any other
+ * sentence is said where the session meets it.
  */
-// 2026-12-27: + 25 for the one sentence that says his chat words answer a decision (76 bytes, 52 taken out beside it): only the session can tell an answer from a question back.
+// Includes the one sentence that says chat words answer a decision: only the session can tell an answer from a question back.
 const CAPS: Record<string, number> = { task: 2_995, 'task, Threads only': 3_325, org: 2_900, 'org, Brief off': 2_883 }
 /** The two gated sentences: what a reply is to an earlier request, and what his newest message asks. */
 const SAID_MAX = 221
-// 2026-12-25: + 161 for request=, title= and about= in place of asks= (the user wants each Request titled by the agent, and titled again as it changes).
+// Covers request=, title= and about=: the agent titles each Request, and titles it again as it changes, so the title stays accurate.
 const REQUEST_MAX = 591
 /** With message_reactions: an emoji on his message in place of words that only say "received". */
 const REACT_MAX = 274
@@ -49,16 +49,16 @@ describe('the Threads rules stay short', () => {
     for (const [name, text] of FORMS) {
       for (const words of [
         AGENT_OPENS_TAG_RULE, SAY_ONCE, LINE_FACTS,
-        // 2026-12-24: one matter, one card: the other card's void ask is taken back without words, handed work is its task's.
+        // One matter, one card: the other card's void ask is taken back without words, handed work is its task's.
         'on one card: thread_update only makes 3 or more unread replies one (covers) or ends asks his words void elsewhere (outdated=why, close_why, new ask; not a done line); handed tasks write it.',
         `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line (hidden; they draw its card); every line carries latest`,
         '<walnut-card thread="th-..." state="done" latest="..."/>', 'Use only a thread id Walnut gave you.', 'proof\'s path or URL',
         'Never tell him what you did to a thread', 'Write each line bare.', 'state="done" words="<his words, exactly>"',
       ]) expect(text, `${name}: ${words}`).toContain(words)
       expect(text, name).toMatch(/no state: needs="you" ask="<question>" options="Larch; Oak" \(1 to 5, your pick first\) kind="<user_kind>" why="<why that kind>"/)
-      // 2026-12-24: a thread's own state read back to him as its status ("answered") told him it was over. Said once, with its why.
+      // A thread's own state given as its status ("answered") can read as if the matter is over. Said once, with its why.
       expect(text.split('its status only in his page\'s words: they count what he read').length, name).toBe(2)
-      // 2026-11-30 replay: a rule worded "show a line only in backticks" made sessions wrap their real lines in them.
+      // A rule worded "show a line only in backticks" can make sessions wrap their real lines in them.
       for (const not of ['backticks', 'no longer apply', 'summary=']) expect(text, `${name}: ${not}`).not.toContain(not)
     }
     expect(THREADS_RULE_FORMS.task).toContain('Hand his ask on with its thread (thread on task_create, task_send, task_start)')
@@ -67,7 +67,7 @@ describe('the Threads rules stay short', () => {
   })
 
   /**
-   * 2026-12-11: what left the block, still said where the session meets it. One place per update and the proof
+   * What the block leaves out is said where the session meets it. One place per update and the proof
    * never only in a letter ride the letter op; what needs him while he is away is the user-away hint's own words;
    * when to open a thread is thread_create's own description.
    */
@@ -85,7 +85,7 @@ describe('the Threads rules stay short', () => {
 
   it('says a thing once, and that a decision is read alone', () => {
     for (const [name, text] of FORMS) {
-      // Only this sentence says a thing once (2026-12-23), so it stays.
+      // Only this sentence says a thing once, so it stays.
       expect(text, name).toContain('Say a thing once, in a reply')
       expect(text, name).toContain('Answers, decisions read alone (what each thing named is, the proof')
       // Named in the prompt, never judged after: a second model used to read each card for these two.

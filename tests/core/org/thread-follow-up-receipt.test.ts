@@ -1,21 +1,20 @@
 /**
- * A Follow up typed on a thread's card is his receipt for the answers that card showed when he sent
- * it (experiment threads_reply_is_card; src/core/org/reads-nothing.ts readTo;
- * 2026-12-04: he replied under an answer, and the card came back with that answer still to
- * acknowledge, because his reply had been filed as reading nothing). A message typed in the chat that
- * Walnut filed into the thread keeps the 2026-12-03 rule: it reads nothing. Every order:
- *   - answer, Follow up, answer (the incident): the first is read, the second is not. Filing the Follow up
+ * A Follow up typed on a thread's card is the user's receipt for the answers that card showed when it
+ * was sent (experiment threads_reply_is_card; src/core/org/reads-nothing.ts readTo). Filed as reading
+ * nothing, it would bring the card back with an already answered reply still to acknowledge. A message
+ * typed in the chat that Walnut filed into the thread reads nothing. Every order:
+ *   - answer, Follow up, answer: the first is read, the second is not. Filing the Follow up
  *     marks the first answer, and every reader goes by that mark: a stored message reads nothing later;
  *   - three questions typed before any answer came, then three answers: three to acknowledge;
- *   - an answer that was there when his Follow up came: read, a second or an hour before it, unless his
- *     card says it had not drawn it yet (drewTo);
- *   - a reply an agent sent in his place, or a Follow up a merge brought from another card: no receipt;
+ *   - an answer that was there when the Follow up came: read, however short the time before it, unless
+ *     the card says it had not drawn it yet (drewTo);
+ *   - a reply an agent sent in the user's place, or a Follow up a merge brought from another card: no receipt;
  *   - an answer of the thread folded behind Earlier (a reply shared with another thread): read too;
  *   - the node's other threads: the Follow up is no receipt there (lastReactionAt);
- *   - an answer the leader attached after his Follow up (its row time earlier: a late attach, a host
+ *   - an answer the leader attached after the Follow up (its row time earlier: a late attach, a host
  *     clock behind): unread, the leader's stamp decides (ThreadAnswer.filedAt);
  *   - a Follow up not sent live (a drained or after-the-fact filing, a send held on the way): no
- *     receipt, his card may have shown an older thread (ThreadMessage.notLive);
+ *     receipt, the card may have shown an older thread (ThreadMessage.notLive);
  *   - the switch off: as before the mark.
  * And what a read says of why a card is where it is (thread-group-why.ts). Invented bakery data.
  */
@@ -31,11 +30,11 @@ const T0 = Date.UTC(2026, 11, 4, 9, 0)
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
 const NODE = 'lead-bakery'
 
-/** Words for him, well over the bare holding cut (thread-answer-facts.ts BARE_HOLD_MAX). */
+/** Words for the user, well over the bare holding cut (thread-answer-facts.ts BARE_HOLD_MAX). */
 const LONG = 'The rye starter doubled overnight and smells right; the oven reached temperature in forty minutes, so the first batch can go in at six. '.repeat(3)
 const A2 = 'The second oven is free after eight; the seeded loaves can go in then, and the rolls after them.'.repeat(2)
 
-/** His question, its answer, then his Follow up and its answer, as stored: with the read mark filing the Follow up writes, or without (`marked` false). */
+/** A question, its answer, then a Follow up and its answer, as stored: with the read mark filing the Follow up writes, or without (`marked` false). */
 function storedIncident(over: { via?: string; delivery?: { state: string; at: string; by?: string }; mergedFrom?: string; interim?: false; filedAt?: string; notLive?: true; marked?: false } = {}): OrgThread {
   const held = over.interim === false ? {} : { interim: true }
   const marked = over.marked !== false && !over.via
@@ -52,7 +51,7 @@ function storedIncident(over: { via?: string; delivery?: { state: string; at: st
   }
   return normalizeThreads(JSON.parse(JSON.stringify(raw)), NODE).threads[0]!
 }
-/** The same card with his Follow up filed now, through the writer that marks what it read. */
+/** The same card with the Follow up filed now, through the writer that marks what it read. */
 function typedIncident(over: { filedAt?: string; answeredAt?: string; drewTo?: string; delivery?: { state: 'delivered'; at: string; by?: string } } = {}): OrgThread {
   const stored = storedIncident({ marked: false, ...(over.filedAt ? { filedAt: over.filedAt } : {}) })
   const first = stored.messages[0]!
@@ -68,7 +67,7 @@ const entryKeys = (t: OrgThread) => cardView(t, new Set(), { reply: true }).entr
 const unreadIds = (t: OrgThread, now = T0 + 3_600_000) => unreadReplies(t, {}, now).flatMap((x) => x.messages.map((m) => m.id))
 
 describe('a Follow up typed on the card reads what the card showed', () => {
-  it('the incident, stored: the answer marked read stays read, the answer to his Follow up is not, and no mark means unread', () => {
+  it('answer, Follow up, answer, as stored: the answer marked read stays read, the answer to the Follow up is not, and no mark means unread', () => {
     const t = storedIncident()
     expect(t.messages[1]!.readsNothing).toBe(true)
     expect(knownOf(t)).toEqual([true, false])
@@ -86,7 +85,7 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     expect(unreadIds(t)).toEqual(['tm-0000000b0011', 'tm-0000000b0012'])
   })
 
-  it('the incident as filed now: the Follow up keeps the mark for other threads and writes its receipt on its card', () => {
+  it('answer, Follow up, answer, as filed now: the Follow up keeps the mark for other threads and writes its receipt on its card', () => {
     let f: ThreadsFile = fileMessage(emptyThreads(NODE), { text: 'Is the starter ready for the morning bake?', via: 'chat', at: at(0) }).file
     const id = f.threads[0]!.id
     const q1 = f.threads[0]!.messages[0]!.id
@@ -199,7 +198,7 @@ describe('which clock decides, and a Follow up not sent live (unsure is unseen)'
 })
 
 describe('why a card is in its group, in words', () => {
-  it('the incident\'s card: in Done for him, one answer not acknowledged, its work Working', () => {
+  it('a card with one read and one unread answer: in Done, one answer not acknowledged, its work Working', () => {
     const t = storedIncident()
     const now = T0 + 3_600_000
     const g = threadGroupWhy(t, true, now)
@@ -230,7 +229,7 @@ describe('why a card is in its group, in words', () => {
     expect(capUnread([])).toEqual({})
     expect(capUnread(ids.slice(0, UNREAD_IDS_MAX))).toEqual({ unread: ids.slice(0, UNREAD_IDS_MAX) })
     expect(capUnread(ids)).toEqual({ unread: ids.slice(-UNREAD_IDS_MAX), unreadTotal: 8 })
-    // Short words: each list row carries one (S3, review 2026-12-05).
+    // Short words: each list row carries one.
     for (const w of [...Object.values(WHY_WORDS.groups), ...Object.values(WHY_WORDS.reasons)]) expect(w.length).toBeLessThanOrEqual(32)
   })
 })

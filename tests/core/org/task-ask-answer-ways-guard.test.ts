@@ -1,21 +1,21 @@
 /**
- * The class guard of his answer to a task's own question settling the needs card that certainly asks
- * it (src/core/org/one-decision-answered.ts answersStanding; 2026-12-15, a replay: he answered the
- * question in the box at the top of the chat and the node's needs card for it kept asking).
+ * The class guard of a person's answer to a task's own question settling the needs card that certainly
+ * asks it (src/core/org/one-decision-answered.ts answersStanding): a question answered in the box at
+ * the top of the chat must not stay open on the node's needs card for it.
  *
- *  - Every way he answers a task's question is his send into its session, and each is read from the
+ *  - Every way a person answers a task's question is a send into its session, and each is read from the
  *    source: every call of prepareHintedSend or prepareQueuedHintedSend under src/ is listed here by
  *    file, with the way it is and how it reaches the settle. A way whose words are filed on the task's
  *    Threads (hint-send.ts captureThread, or the reply route) names its case in the e2e
  *    tests/e2e/task-ask-node-card-one-decision.test.ts, or the listed way whose door it shares. A new
  *    way, or a new call in a listed file, fails until it is listed with its settle case.
- *  - The door they share is held from the source: a person's send files his words through
+ *  - The door they share is held from the source: a person's send files its words through
  *    captureThread; fileThreadMessage reads the task's standing question before the write and hands it
  *    to fileAfterHisMessage, which hands it to settleSameDecision.
- *  - The rule itself, pure: his own message at or after the report asked settles a needs card that
+ *  - The rule itself, pure: a person's own message at or after the report asked settles a needs card that
  *    certainly asks the question's decision id; never a card whose id was given by likeness of words,
  *    one asking under an id of its own, a letter's or a Board choice's card, nor the question's place;
- *    never a message from before the ask, nor one not his.
+ *    never a message from before the ask, nor one a person did not write.
  *
  * A Board choice and a decision letter are answered at their own doors (the Board's choice route, the
  * letter's answer): their cards are item cards, which the settle leaves to those doors.
@@ -34,8 +34,8 @@ const E2E = 'tests/e2e/task-ask-node-card-one-decision.test.ts'
 
 /**
  * Every file under src/ that calls prepareHintedSend or prepareQueuedHintedSend, with its number of
- * calls, the way he answers through it, and how it reaches the settle:
- *  - files: his words are filed on the task's Threads (captureThread, or the reply route): `e2e` names
+ * calls, the way a person answers through it, and how it reaches the settle:
+ *  - files: the person's words are filed on the task's Threads (captureThread, or the reply route): `e2e` names
  *    its case, or `door` the listed file whose case holds the same door;
  *  - no_task: never a task's chat (a side thread: threads false, nothing filed).
  */
@@ -109,7 +109,7 @@ describe('every way he answers a task\'s question is listed with its settle case
   })
 
   it('the door they share hands the task\'s standing question to the settle', () => {
-    // A person's send files his words on the task's Threads.
+    // A person's send files its words on the task's Threads.
     const send = bodyOf(read('src/core/hints/hint-send.ts'), 'async function hintedSendInScope(')
     expect(send).toMatch(/const thread = usersWords \? await captureThread\(/)
     // The filing reads the question before its write and hands it to the settle.

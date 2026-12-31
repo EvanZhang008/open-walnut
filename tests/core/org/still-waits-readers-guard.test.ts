@@ -1,8 +1,8 @@
 /**
- * Guard, the class "a line says a message still waits, by a reading of its own" (2026-12-08, the user,
- * paraphrased: a box said "Still working" though the work had come back, and a line at the card's top
- * said an answer was awaited though the node had answered minutes before). Read from the source, in
- * every file of src and web/src that reads the answer facts:
+ * Guard, the class "a line says a message still waits, by a reading of its own": a box must not say
+ * "Still working" once the work is back, nor the card's top line say an answer is awaited once the node
+ * has answered, so every such line asks one shared fact. Read from the source, in every file of src and
+ * web/src that reads the answer facts:
  *
  *  1. What he is TOLD asks the one fact: computed once on the server over the whole thread (stillWaits,
  *     sent as `result_since`: still-waits.ts withResultSince), read everywhere else by that mark
@@ -15,8 +15,8 @@
  *     must not move with the fact).
  *  4. The words are written once (thread-card-words.ts): no other file of the card's source holds
  *     "Still working", "Still waiting" or "No answer yet" in a literal or a JSX text, but the listed ones
- *     that say another thing; and every file that imports them is one that asks the fact (review r1,
- *     m4: a new file choosing between them by another fact fails).
+ *     that say another thing; and every file that imports them is one that asks the fact
+ *     (a new file choosing between them by another fact fails).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -93,7 +93,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-question.ts': 'a writer: the state a card takes when another joins it (mergedState)',
   'src/core/org/thread-settle.ts': 'the rule that closes a card by itself: a group move the fact must not make',
   'src/core/org/threads-model.ts': 'the store\'s own writes (a holding part filled by a result, a state move)',
-  'src/ops/org-answer-shapes.ts': 'the node\'s own read (thread_get `interim`): the record, as its reminder is, so the two name the same held question (review r1, M1)',
+  'src/ops/org-answer-shapes.ts': 'the node\'s own read (thread_get `interim`): the record, as its reminder is, so the two name the same held question',
   'src/core/org/thread-view.ts': 'what is read (holdReplaced marks exchanges known), which boxes a card draws (cardView), and the schedule that lists a card (threadOverdue, overdueShown)',
   'src/core/sessions/settled-asks.ts': 'whether a message of his may come back from a compaction as a line: only with an answer of its own on record, whatever the node wrote since',
   'src/core/sessions/status-thread-line.ts': 'a writer: whether a status line may mark the card answered',

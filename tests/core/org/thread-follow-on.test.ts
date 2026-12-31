@@ -1,61 +1,52 @@
 /**
- * His words in a node's chat keep the thread they follow (2026-11-20, the user, on a task's card
- * that still read as an unread answer while he kept talking about its subject in the chat: he had
- * been following up on that thread all along, so it had no need to stay on show; a thread he
- * acknowledged stays closed).
+ * How a chat message in a node relates to the threads before it. Timing does not show which subject
+ * a message is about, so a join by timing could take an unrelated card out of view.
  *
- * The real case, in invented words: he asked in thread A (answered at once), the task's turn-end
- * status question opened thread B for its own bookkeeping (working, out of his sight), and his
- * next message two minutes later about A's subject went to a new thread C, so A's card stayed up.
- *  1. A node's thread he cannot see does not break the conversation: his next words join A. Since
- *     2026-11-23 a join by timing alone moves nothing on an answered A until the node's status answer
- *     checked it (words on another subject had taken a card out of view); once checked as A's
- *     subject, his words read as his reaction and the stale card leaves.
- *  2. A thread the node opened that he can see (needs, answered) still starts a new conversation.
- *  3. A thread waiting on his decision (needs) is the node's turn again when he follows up within
- *     the window: no thread stays on "needs you" after his reply. An answered or pending one keeps its
- *     state until the node checked the join (1), then leaves his view too.
- *  4. A thread he acknowledged himself is never reopened by a node.
- * Since 2026-12-19 no join by timing is made (points 1 and 3): his chat words open their own thread
- * until the agent files them, and the threads they follow keep their state.
+ * The setup: thread A holds an answered question, the task's turn-end status question may open
+ * thread B for its own bookkeeping, and a chat message follows within the join window.
+ *  1. The message joins no thread by its timing, whether or not B is visible to the user: it opens
+ *     its own thread until the agent files it.
+ *  2. A thread the node opened that the user can see (needs, answered) also starts a new conversation.
+ *  3. The threads before the message (needs, answered, pending) keep their state.
+ *  4. A thread the user acknowledged is never reopened by a node; the user's own Follow up reopens it.
  */
 import { describe, expect, it } from 'vitest'
 import {
   emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, type OrgThread, type ThreadState, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 
-const T0 = Date.UTC(2026, 10, 20, 7, 59, 12)
+const T0 = Date.UTC(2026, 0, 5, 9, 0, 0)
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 
-/** His first question, answered 31 s later: thread A, answered, the answer still news on his card. */
+/** A first question with its answer: thread A, by default answered, the answer still unread on its card. */
 function asked(state: ThreadState = 'answered'): { f: ThreadsFile; a: OrgThread } {
   let f = emptyThreads('task-1')
-  const r = fileMessage(f, { text: 'What does a scheduled job start, a whole new run each time?', via: 'chat', at: at(0), joinRecent: 180_000 })
-  f = setAnswers(r.file, new Map([[r.message.id, { text: 'Yes: each time it fires it starts a new run.', at: at(31) }]])).file
-  f = updateThread(f, r.thread.id, { title: 'What a scheduled job starts', reply: 'Each time it fires it starts a new run.', state, ...(state === 'needs' ? { user_kind: 'user_own', user_kind_why: 'His own design call.', options: [{ label: 'Keep one run' }, { label: 'A run each time' }] } : {}) }, 'task:task-1', at(32)).file
+  const r = fileMessage(f, { text: 'What does the oven timer start, a whole new count each time?', via: 'chat', at: at(0), joinRecent: 180_000 })
+  f = setAnswers(r.file, new Map([[r.message.id, { text: 'Yes: each time it rings it starts a new count.', at: at(30) }]])).file
+  f = updateThread(f, r.thread.id, { title: 'What the oven timer starts', reply: 'Each time it rings it starts a new count.', state, ...(state === 'needs' ? { user_kind: 'user_own', user_kind_why: 'A design choice for the user.', options: [{ label: 'Keep one count' }, { label: 'A count each time' }] } : {}) }, 'task:task-1', at(32)).file
   return { f, a: f.threads.find((t) => t.id === r.thread.id)! }
 }
 
 /** The status question opens a thread for the task's own bookkeeping (status-threads.ts planThreadWrites opens). */
 function nodeOpens(f: ThreadsFile, state: ThreadState, s: number): ThreadsFile {
   const t: OrgThread = {
-    id: 'th-b00000000001', title: 'Scheduler change in progress', titled: true, state, messages: [],
-    opener: { text: 'About 100 lines, being written.', at: at(s), from: 'node', by: 'task:task-1' },
+    id: 'th-b00000000001', title: 'Oven timer change in progress', titled: true, state, messages: [],
+    opener: { text: 'The new timer steps are being written.', at: at(s), from: 'node', by: 'task:task-1' },
     createdAt: at(s), updatedAt: at(s), by: 'task:task-1',
   }
   return { ...f, threads: [...f.threads, t] }
 }
 
 const follow = (f: ThreadsFile, s: number) =>
-  fileMessage(f, { text: 'Could the function itself fire on a schedule, without a separate run?', via: 'chat', at: at(s), joinRecent: 180_000 })
+  fileMessage(f, { text: 'Could the oven itself ring at a set time, without a separate count?', via: 'chat', at: at(s), joinRecent: 180_000 })
 
-describe('his follow-up in the chat and the thread it follows', () => {
-  // The timing join is retired (2026-12-19): which thread his chat words belong to is the agent's word
-  // (its reply's card lines, thread_update), never their timing (points 1 and 3 above, as they read now).
-  it('a bookkeeping thread the node opened (out of his sight): his words join nothing by their timing, A keeps its card', () => {
+describe('a follow-up in the chat and the thread it follows', () => {
+  // The agent decides which thread a chat message belongs to (its reply's card lines, thread_update),
+  // never the message's timing (points 1 and 3 above).
+  it('a bookkeeping thread the node opened (hidden from the user): a chat message joins nothing by its timing, A keeps its card', () => {
     for (const hidden of ['working', 'pending'] as const) {
       const { f, a } = asked()
-      const r = follow(nodeOpens(f, hidden, 47), 144)
+      const r = follow(nodeOpens(f, hidden, 60), 120)
       expect(r.created, hidden).toBe(true)
       expect(r.thread.id).not.toBe(a.id)
       expect(r.joined).toBeUndefined()
@@ -63,27 +54,27 @@ describe('his follow-up in the chat and the thread it follows', () => {
     }
   })
 
-  it('a thread the node opened that he can see still starts a new conversation', () => {
+  it('a thread the node opened that the user can see still starts a new conversation', () => {
     for (const seen of ['needs', 'answered'] as const) {
       const { f, a } = asked()
-      const r = follow(nodeOpens(f, seen, 47), 144)
+      const r = follow(nodeOpens(f, seen, 60), 120)
       expect(r.created, seen).toBe(true)
       expect(r.thread.id).not.toBe(a.id)
     }
   })
 
-  it('a thread waiting on his decision, answered or pending: his chat words right after move none of them by their timing', () => {
+  it('a thread waiting on a decision, answered or pending: a chat message right after moves none of them by its timing', () => {
     for (const state of ['needs', 'answered', 'pending'] as const) {
       const { f, a } = asked(state)
-      const r = follow(nodeOpens(f, 'working', 47), 144)
+      const r = follow(nodeOpens(f, 'working', 60), 120)
       expect(r.thread.id, state).not.toBe(a.id)
       expect(r.file.threads.find((t) => t.id === a.id)!.state, state).toBe(state)
     }
   })
 })
 
-describe('a thread he acknowledged stays closed', () => {
-  it('a node may not reopen it; his own Follow up still does', () => {
+describe('a thread the user acknowledged stays closed', () => {
+  it('a node may not reopen it; the user\'s own Follow up still does', () => {
     const { f, a } = asked()
     const acked = updateThread(f, a.id, { close: 'acked' }, 'human', at(60)).file
     expect(() => updateThread(acked, a.id, { reopen: true, reply: 'More on this.' }, 'task:task-1', at(120)))

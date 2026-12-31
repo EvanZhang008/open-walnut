@@ -1,8 +1,8 @@
 /**
- * A card line's seen="yes" on words he typed in the chat (src/core/org/thread-goes-on.ts; 2026-12-24, the user: he had
- * replied, and the answer he replied to was still his to acknowledge). His chat message alone reads nothing
- * (2026-12-03); the agent's word makes it a receipt for the last answer before it, on both records (the read
- * mark and the reply's own act), in both stores, and for nothing else. Invented garden data.
+ * A card line's seen="yes" on words the user typed in the chat (src/core/org/thread-goes-on.ts): an answer the user
+ * has already replied to must not still wait for an acknowledgement. A chat message alone marks nothing as read;
+ * the agent's word makes it a receipt for the last answer before it, on both records (the read mark and the
+ * reply's own act), in both stores, and for nothing else. Invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'

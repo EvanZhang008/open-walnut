@@ -1,7 +1,7 @@
 /**
- * His words typed in the box of a question are that question's (src/core/org/thread-requests-write.ts joinsAfter, askedIn),
- * whatever stands before them in time (2026-12-26: his Reply in Request 1, answered, went under Request 2, asked later
- * and not answered yet, after a reload). They get a number of their own, so the state of both questions stays right, and
+ * Words typed in the box of a question are that question's (src/core/org/thread-requests-write.ts joinsAfter, askedIn),
+ * whatever stands before them in time: a Reply in an answered Request 1 must not go under Request 2, asked later and
+ * not answered yet, after a reload. They get a number of their own, so the state of both questions stays right, and
  * are read under the question of the box. Only a line typed in no box goes by time. Both backends, a temp home, invented garden data.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -176,12 +176,12 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await states(id))[second!.req!]).toBe(before[second!.req!])
   })
 
-  // 2026-12-26: his answer to a decision in his own words, and what he typed on under it, were each a "Message" of no Request after a reload.
+  // A free-text answer to a decision, and the lines typed under it, belong to the decision's Request after a reload, never each a "Message" of no Request.
   describe('what he sends from the Reply of a decision', () => {
     afterEach(() => setAnswerBeforeAsk(false))
     const ask = (id: string, askId: string) => store.writeThreadsFor(NODE, (cur) => ({ out: null, file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'needs', ask: 'Net the pears this week?', askId, needsAt: ago(20), reply: 'The net is in the shed.', replyAt: ago(20), options: [{ id: 'o1', label: 'Net them' }, { id: 'o2', label: 'Leave them' }] } as unknown as typeof t : t)) } }))
     it.each([['the last thing asked', false], ['asked before Request 2, which waits', true]] as const)('is in the Request the decision stands in, %s: the answer, and the lines after it', async (_what, later) => {
-      // His words end it, as on a Walnut in daily use: kept open, the next line in its box would answer it.
+      // A free-text answer ends the decision: kept open, the next line in its box would answer it.
       setAnswerBeforeAsk(true)
       const first = await store.fileThreadMessage(NODE, { text: ONE, via: 'chat', at: ago(60) }), id = first.thread.id, one = first.message.id
       await store.setThreadAnswers(NODE, new Map([[one, { text: 'The pears are pruned.', at: ago(50) }]]))

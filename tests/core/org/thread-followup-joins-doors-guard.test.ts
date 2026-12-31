@@ -1,8 +1,8 @@
 /**
- * Guard: only the node's own word joins his message's thread into another (src/core/org/thread-followup-joins.ts).
- * 2026-12-15: two of Walnut's own reads (the turn end's judge reading BRANCH, the file read of a new
- * thread) also made the join (2026-12-16: and the judge's SAME merged on its own; it proposes now); one merged his question into an unrelated open thread before the node's
- * line placed it apart, and nothing took it back. Fails when a new path calls the join outside the
+ * Guard: only the node's own word joins a user message's thread into another (src/core/org/thread-followup-joins.ts).
+ * Walnut's own reads (the turn end's judge reading BRANCH or SAME, the file read of a new thread) never
+ * make the join, the judge only proposes: such a read can merge a question into an unrelated open thread
+ * before the node's line places it apart, and nothing takes it back. Fails when a new path calls the join outside the
  * session's two doors (joinLines: a card line's under=; branchOfJoin: thread_update branch_of), names a
  * door other than the session's, or passes a writer that is not the node's own task.
  */
@@ -183,12 +183,12 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   })
 })
 
-// Only the chat agent files his messages, Walnut only proposes (src/core/org/thread-agent-files.ts; once the
-// experiment threads_agent_files, everyone's since 2026-12-19; 2026-12-16, the user saw the agent file his
-// message right and a Walnut step of its own put it on another thread). Read from the source, every place
-// where Walnut itself puts a message of his into an existing thread, places a thread of his under a parent,
-// or makes a remembered join, each listed with its gate (hasHisMessage, the module's readers) or the reason
-// it never moves his words on Walnut's own read. A new one fails here until it is listed.
+// Only the chat agent files user messages, Walnut only proposes (src/core/org/thread-agent-files.ts; formerly
+// the experiment threads_agent_files, now always on): a separate Walnut step could move a message the agent
+// filed correctly onto another thread. Read from the source, every place where Walnut itself puts a user
+// message into an existing thread, places a user's thread under a parent, or makes a remembered join, each
+// listed with its gate (hasHisMessage, the module's readers) or the reason it never moves a user message on
+// Walnut's own read. A new one fails here until it is listed.
 describe('only the agent files his messages', () => {
   const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   /** The text of `export function <name>` in `text`, to the next top-level declaration. */

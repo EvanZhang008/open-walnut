@@ -54,9 +54,9 @@ describe('the join in the reply that answers it', () => {
     // His own words asking to combine them, him, and a node's own post move as before.
     expect(joinRefusal(his, ladder, 'task:node-garden', true)).toBeNull()
     expect(joinRefusal(his, ladder, 'human', false)).toBeNull()
-    // A thread the node opened that holds a reply of his is his words too (review 2026-11-30).
+    // A thread the node opened that holds a reply of his counts as the user's words too.
     expect(joinRefusal({ ...his, opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toMatch(/waits on his decision/)
     expect(joinRefusal({ ...his, messages: [], opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toBeNull()
-    // A node filing his free words onto it goes through (the user, 12-21: freedom first): thread_file has no refusal.
+    // A node filing the user's free words onto it goes through: thread_file has no refusal, so filing is never blocked.
   })
 })

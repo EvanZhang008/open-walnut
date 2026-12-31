@@ -2,9 +2,8 @@
  * Guard: every door that tells a node, or decides by itself, what happens to a thread sharing a
  * matter with an open one knows the third word (experiment threads_layers, src/core/org/thread-under.ts:
  * merge = the same question again, under = another question of that matter, apart = another matter).
- * 2026-12-02, a day of real use: the doors knew only merge or apart, so 30 threads that were another
- * question of an open card's matter became second cards or were merged away; 14 of 15 node merges by
- * thread_update followed a thread check notice (since removed) that said only "Merge".
+ * A door that knows only merge or apart turns another question of an open card's matter into a second
+ * card or merges it away, and a node tends to follow a notice that names only "Merge".
  *
  * Read from the source, two kinds:
  *   performers  every call under src/ of the merge itself (the model's mergeThreads, the store's
@@ -182,7 +181,7 @@ describe('every door for a thread that shares a matter with an open one knows th
   })
 
   it('every door that knows the layers names the ways in the one-matter rule\'s words, never "the same question again"', () => {
-    // 2026-12-02 review: "the same question again" for the join put "how a part works" under the thread, against his rule.
+    // Naming the join "the same question again" makes a question about how a part works a branch under the thread, which the one-matter rule does not allow.
     const OLD = /same question (?:again|twice)|asks? one (?:of your open threads )?again|another question of (?:one's|its|that|a thread's|[$]\{[^}]+\}'s) matter/i
     for (const [k, why] of [...Object.entries(PERFORMERS), ...Object.entries(WORDS)]) {
       if (why !== KNOWS) continue

@@ -77,8 +77,8 @@ it('nor does the one answer as the card summary read the other item\'s updates w
 })
 
 /**
- * 2026-12-25: he pressed Reply on an update that stood beside an answer, both unread. The answer was marked in its place and
- * the update stayed unread. His words read the reply they reply to, and no other.
+ * When an update stands beside an answer, both unread, a reply to the update must be filed on the update and mark it read.
+ * Marking only the answer in its place would leave the update unread after it was replied to.
  */
 describe.each([['the JSON files', false], ['the Threads database', true]] as const)('a reply to one of several, on %s', (_name, onDb) => {
   beforeEach(async () => {

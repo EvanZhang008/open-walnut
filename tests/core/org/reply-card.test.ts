@@ -116,7 +116,7 @@ describe('a card line is the status question\'s line, written in the reply', () 
     expect(after.get(seeds.id)).toMatchObject({ title: 'Spring seed order', titled: true, state: 'working', reply: 'Comparing two suppliers.' })
   })
 
-  it('a new title for a thread that has one is written (2026-12-21); a reaction he never wrote is left out', () => {
+  it('a new title for a thread that already has one is written; a seen mark with no reaction behind it is left out', () => {
     const f = twoThreads()
     const [fence, seeds] = f.threads
     const tagged = viaReply(f, [
@@ -187,7 +187,7 @@ describe('what a line may not write', () => {
   })
 })
 
-// 2026-11-30, his standing ask: one turn writes a thread through one path; a card line beside a
+// One turn writes a thread through one path, so its state has one source: a card line beside a
 // thread_update of the same turn must not change the thread twice.
 describe('the op wins inside one turn', () => {
   const SID = 'orchard-lead-session'

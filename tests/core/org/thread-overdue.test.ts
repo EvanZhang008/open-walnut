@@ -269,7 +269,7 @@ describe('the note is an interruption of a wait, never what the wait waited for'
 describe('4. every card leads with a summary line', () => {
   // Until 2026-11-08 a card with only the node's answer and the Conversation toggle had no summary
   // line, so it had to be opened to learn what it held.
-  const answer = 'Good: the version that never opens the app.\n\n- a big **Send** button on the lock screen;\n- press the action button again.\n\nAbout <walnut-about ids="t1"/>'
+  const answer = 'Good: the seed list that fits on one page.\n\n- a big **Send** button on the lock screen;\n- press the action button again.\n\nAbout <walnut-about ids="t1"/>'
   const shapes: Record<string, T> = {
     'node summary': thread({ state: 'answered', reply: 'Ships in the next build.', replyAt: iso(MIN), messages: [msg('tm-1', 0, { atMs: 20_000, text: 'ok' })] }),
     'answer, no summary': thread({ state: 'working', by: 'task:vp', messages: [msg('tm-1', 0, { atMs: 20_000, text: answer })] }),
@@ -294,13 +294,13 @@ describe('4. every card leads with a summary line', () => {
 
   it('the stand-in is the first sentence of the latest answer, plain; the answer stays whole below it', () => {
     const c = cardView(shapes['answer, no summary'])
-    expect(c.summary).toMatchObject({ text: 'Good: the version that never opens the app.', by: 'walnut', from: 'answer' })
+    expect(c.summary).toMatchObject({ text: 'Good: the seed list that fits on one page.', by: 'walnut', from: 'answer' })
     // The line names the exchange it was cut from: its writer is the line's writer (a path in it opens there).
-    expect(c.summary.exchange?.answer?.text).toContain('Good: the version that never opens the app.')
+    expect(c.summary.exchange?.answer?.text).toContain('Good: the seed list that fits on one page.')
     expect(c.unread).toHaveLength(1)
-    expect(plainLine('- a big **Send** button;\n- press again')).toBe('a big Send button; press again')
+    expect(plainLine('- a new **Seed** list;\n- water again')).toBe('a new Seed list; water again')
     // A test of CJK text data: "\u597d\u3002" is a two-character sentence ending in an ideographic full stop.
-    expect(plainLine('\u597d\uff0c\u5c31\u505a\u4e0d\u6253\u5f00 app \u7684\u7248\u672c\u3002\u677e\u624b\u53d1\u4e0d\u4e86\u3002')).toBe('\u597d\uff0c\u5c31\u505a\u4e0d\u6253\u5f00 app \u7684\u7248\u672c\u3002')
+    expect(plainLine('\u597d\uff0c\u5c31\u505a\u4e00\u9875\u7eb8 list \u7684\u7248\u672c\u3002\u79cd\u5b50\u653e\u4e0d\u4e0b\u3002')).toBe('\u597d\uff0c\u5c31\u505a\u4e00\u9875\u7eb8 list \u7684\u7248\u672c\u3002')
     expect(Array.from(plainLine('x'.repeat(1000))).length).toBe(STAND_IN_MAX)
     // Left too long, the thread still shows for the answer the stand-in carries.
     expect(shownToHim(shapes['answer, no summary'], new Set(), T0 + 20_000 + REPLY_DUE_MS + OVERDUE_SHOW_MS)).toBe(true)
