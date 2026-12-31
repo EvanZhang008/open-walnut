@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { RESTORE_TALK, RESTORE_WORK, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from '../../../src/core/pods/bucket-scripts.js'
+import { RESTORE_BESIDE, RESTORE_TALK, RESTORE_WORK, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from '../../../src/core/pods/bucket-scripts.js'
 import { linesOf } from '../../../src/core/pods/scripts.js'
 
 let root: string
@@ -82,6 +82,9 @@ describe('a pod\'s copy', () => {
     const home2 = path.join(root, 'home2'); const repo2 = path.join(home2, '.local/state/open-walnut/tasks/t1/demo')
     execFileSync('git', ['clone', '-q', remote, repo2], { env: env(home2) })
     git(home2, repo2, 'checkout', '-qb', 'walnut/t1')
+    // Beside: as it is, in a folder named in full or under the home.
+    for (const to of [`${home2}/beside/talk`, 'beside-home/talk']) sh(home2, RESTORE_BESIDE, [`file://${store}/talk.tgz`, to])
+    for (const d of ['beside', 'beside-home']) expect(fs.readdirSync(path.join(home2, d, 'talk'), { recursive: true }).length).toBeGreaterThan(0)
     sh(home2, RESTORE_TALK, [`file://${store}/talk.tgz`])
     expect(linesOf(sh(home2, RESTORE_WORK, [`file://${store}/work.tgz`, repo2]))).toEqual({ back: '3' })
     // Another checkout it had made, on no branch, and one with no commit yet.

@@ -50,8 +50,9 @@ vi.mock('../../../src/core/pods/bucket.js', () => ({ keepsCopies: async () => fa
 vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async () => 0 }))
 vi.mock('../../../src/core/pods/start.js', () => { class SourceAwayError extends Error {} return { SourceAwayError, askAgain: async () => { if (w.askAways-- > 0) throw new SourceAwayError('devbox did not answer'); return ASK } } })
 vi.mock('../../../src/core/event-bus.js', () => ({ EventNames: { SESSION_SEND: 'send' }, bus: { emit: (_e: string, d: { sessionId: string }) => { w.sent.push(d.sessionId) } } }))
-vi.mock('../../../src/core/session-tracker.js', () => ({ listSessionsWhere: async (k: (s: unknown) => boolean) => [{ host: 'pod-t1', claudeSessionId: 's1', process_status: 'stopped' }].filter(k) }))
-vi.mock('../../../src/core/session-message-queue.js', () => ({ getAllSessionsWithPending: async () => w.pending, enqueueMessage: async () => ({}) }))
+vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({ restartSession: async () => undefined }))
+vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => undefined, updateSessionRecord: async () => undefined, listSessionsWhere: async (k: (s: unknown) => boolean) => [{ host: 'pod-t1', claudeSessionId: 's1', process_status: 'stopped' }].filter(k) }))
+vi.mock('../../../src/core/session-message-queue.js', () => ({ getAllSessionsWithPending: async () => w.pending, enqueueMessage: async () => ({}), placeAsFirstQueued: async () => {}, getQueue: async () => [] }))
 vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async () => null }))
 
 const { driveOpen, driveWake, sweepPods, wakeForHost } = await import('../../../src/core/pods/manager.js')

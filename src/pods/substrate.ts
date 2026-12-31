@@ -15,6 +15,8 @@ export interface SubstrateConfig {
   snapshotGb: number
   /** Minutes between saves of an awake pod: what it can lose when its worker dies. */
   saveEveryMinutes: number
+  /** Days the older snapshot of a pod made again from its copy stays (default 7). */
+  keepOldDays?: number
   /** Where the estimate is kept: the controller's own Kubernetes namespace. */
   noteNamespace: string
   /** Left out, the workers stay as many as someone set. */
@@ -27,6 +29,7 @@ export function substrateDriver(c: Partial<SubstrateConfig>, kube: Kube, log: (l
   const { atespace, template, noteNamespace } = c
   if (!atespace || !template || !noteNamespace || !Array.isArray(c.egressRules)) throw new Error('substrate needs atespace, template, egressRules and noteNamespace')
   if (!(Number(c.snapshotGb) > 0) || !(Number(c.saveEveryMinutes) > 0)) throw new Error('snapshotGb and saveEveryMinutes must be numbers above 0')
+  if (c.keepOldDays !== undefined && !(Number(c.keepOldDays) > 0)) throw new Error('keepOldDays must be a number above 0')
   const w = c.workers
   if (w && (!w.namespace || !w.pool || !(Number(w.spare) >= 0) || !(Number(w.downAfterMinutes) >= 0))) throw new Error('workers needs namespace, pool, spare and downAfterMinutes')
   const dir = c.identityDir ?? '/var/run/ate'
@@ -49,7 +52,7 @@ export function substrateDriver(c: Partial<SubstrateConfig>, kube: Kube, log: (l
       save: async (key, text) => { await kube.patch(`${path}/${NOTE}`, { data: { [key]: text } }) },
     },
     ...(w ? { workers: new Workers(w, kube, log) } : {}),
-    atespace, template, egressRules: c.egressRules, snapshotGb: Number(c.snapshotGb), firstSaveMs: Math.min(10, Number(c.saveEveryMinutes)) * 60_000, saveEveryMs: Number(c.saveEveryMinutes) * 60_000, log,
+    atespace, template, egressRules: c.egressRules, snapshotGb: Number(c.snapshotGb), firstSaveMs: Math.min(10, Number(c.saveEveryMinutes)) * 60_000, saveEveryMs: Number(c.saveEveryMinutes) * 60_000, ...(c.keepOldDays === undefined ? {} : { keepOldMs: Number(c.keepOldDays) * 24 * 60 * 60_000 }), log,
   })
   driver.watch()
   return driver

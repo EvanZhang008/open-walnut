@@ -81,8 +81,9 @@ export {
   migrateSessionQueue, rollbackSessionQueueMigration, type SessionQueueMigration,
 } from './session-queue-park.js';
 import { holdForPersonStop } from './session-queue-park.js';
+import { keepDelivered } from './pods/sessions-back.js';
 // The lines that went out (session-queue-lines.ts): rows the CLI took, rows put back unconfirmed.
-export { removeTaken, requeueUnanswered, revertIfQueued, settledLineUuid, unmarkUnwritten } from './session-queue-lines.js';
+export { placeAsFirstQueued, removeTaken, requeueUnanswered, revertIfQueued, settledLineUuid, unmarkUnwritten } from './session-queue-lines.js';
 
 // ── Public API ──
 
@@ -1140,14 +1141,16 @@ export async function removeProcessed(sessionId: string, ids?: string[]): Promis
     if (s.queues[sessionId].length === 0) {
       delete s.queues[sessionId];
     }
-    return removed.map((m) => m.message);
+    return removed;
   });
   if (!found) return;
+  keepDelivered(sessionId, found);
   log.session.debug('message queue drained', { sessionId, scoped: !!ids });
   // A delivered line led by the instruction notice: the session has now been told its lines.
-  if (found.some(carriesNotice)) {
+  const messages = found.map((m) => m.message);
+  if (messages.some(carriesNotice)) {
     const { noteInstructionNoticeDelivered } = await import('./sessions/instruction-notice.js');
-    await noteInstructionNoticeDelivered(sessionId, found);
+    await noteInstructionNoticeDelivered(sessionId, messages);
   }
 }
 

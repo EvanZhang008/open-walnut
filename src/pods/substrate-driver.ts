@@ -31,6 +31,8 @@ export interface SubstrateOptions {
   /** What a snapshot takes, for the estimate: Substrate does not say. */
   snapshotGb: number
   saveEveryMs: number
+  /** How long a snapshot set aside stays. */
+  keepOldMs?: number
   /** The first save of a new pod: until it, a lost worker takes everything. */
   firstSaveMs: number
   /** The number of workers follows the awake pods. Without it, there are as many as someone set. */
@@ -65,8 +67,8 @@ const STATES: Record<string, PodState> = {
 const HAS_WORKER = new Set(['ACTOR_STATE_RUNNING', 'ACTOR_STATE_RESUMING', 'ACTOR_STATE_SUSPENDING', 'ACTOR_STATE_REVERTING'])
 
 const UPLOAD_WAIT_MS = 5 * 60_000
-/** A snapshot set aside stays this long. Walnut's own number. */
-const KEEP_OLD_MS = 7 * 24 * 60 * 60_000
+/** Days a snapshot set aside stays, where the config says nothing. Walnut's own number. */
+export const KEEP_OLD_DAYS = 7
 const OLD_TAG_RE = /^old-[0-9a-z]+-pod-/
 const WARM_UP = 'warm-up'
 /** Its API is away, or still busy with the last change of the same actor. */
@@ -536,9 +538,9 @@ export class SubstrateDriver implements PodDriver {
   private async dropOld(): Promise<void> {
     for (const t of items<{ metadata?: { name?: string; createTime?: string } }>(await this.o.ate(['get', 'tags', '-a', this.o.atespace, '-o', 'json']), 'tags')) {
       const name = t.metadata?.name ?? ''
-      if (!OLD_TAG_RE.test(name) || !(this.now() - Date.parse(t.metadata?.createTime ?? '') > KEEP_OLD_MS)) continue
+      if (!OLD_TAG_RE.test(name) || !(this.now() - Date.parse(t.metadata?.createTime ?? '') > (this.o.keepOldMs ?? KEEP_OLD_DAYS * 24 * 60 * 60_000))) continue
       await this.o.ate(['delete', 'tag', name, '-a', this.o.atespace])
-      this.o.log(`${name}: deleted, a week after it was set aside`)
+      this.o.log(`${name}: deleted, set aside ${t.metadata?.createTime}`)
     }
   }
 

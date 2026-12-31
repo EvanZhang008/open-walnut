@@ -15,7 +15,6 @@ import { clause, errClause } from '../../utils/format.js'
 import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
 import { semaphore } from '../../utils/semaphore.js'
 import { PodsError, podNameFor, type PodsStatus, type PodView } from '../../pods/protocol.js'
-import { buildWalnutMessage } from '../peers/walnut-message-tag.js'
 import type { Task } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
@@ -53,6 +52,8 @@ const INVITE_AT_ONCE = 4
 const INVITE_RETRY_MS = 5_000
 /** A message waits this long for the copy to be put beside an older snapshot. */
 const BESIDE_MS = 10 * 60_000
+/** The sessions of a pod wait this long for one that cannot be brought back. */
+const BRING_BACK_MS = 30 * 60_000
 const POLL_MS = 3_000
 /** Pods looked at together in the minute's pass: each is a few seconds of asking what runs there. */
 const SWEEP_AT_ONCE = 12
@@ -444,17 +445,19 @@ async function openNow(taskId: string): Promise<void> {
   if (claude.status === 'rejected') throw claude.reason
   if (made.status === 'rejected') throw made.reason
   const copy = made.value
+  let back: TaskPod['back']
   if (pod.again) {
     const { restoreSaved } = await import('./saved.js')
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
     const kept = patienceSignal(setup, 'what was kept took too long to put back')
-    const files = await overLinks(b, pod.name, setup, by, () => restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, { signal: kept.signal }))).finally(() => kept.clear())
+    // Kept here when an earlier pod of it was closed, and it worked on since: the copy outside is the newer one.
+    const files = savedIsNewest(pod) ? await overLinks(b, pod.name, setup, by, () => restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, { signal: kept.signal }))).finally(() => kept.clear()) : (kept.clear(), 0)
     // Nothing kept here (its disk was lost, not deleted): the copy outside the cluster.
     if (!files && pod.bucket) {
       const { restoreCopy } = await import('./bucket.js')
       const missing = await overLinks(b, pod.name, setup, by, () => restoreCopy(b, pod.name, copy.cwd, pod.bucket!))
-      copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older; its cluster keeps that snapshot for a week` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
-      await tellSessions(pod.name, pod.back?.at ?? pod.opened_at ?? pod.at, `${copy.note} Programs that ran in it have ended, and files outside your repositories and task directory are gone. A turn cut short by the loss is not in it either: check what was done before you do it again.`)
+      copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.snapshot && pod.back.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older; its cluster keeps that snapshot for a week` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
+      back = { ...(pod.back ?? { at: pod.opened_at ?? pod.at }), to: 'copy', ready: { since: pod.bucket.changed_at ?? pod.bucket.at, text: `${copy.note} Programs that ran in it have ended, and files outside your repositories and task directory are gone. A turn cut short by the loss is not in it either: check what was done before you do it again.` } }
     }
     await overLinks(b, pod.name, setup, by, () => startSetup(pod.name, copy.cwd, ask.repo))
     log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, fromBucket: !files && !!pod.bucket })
@@ -465,8 +468,13 @@ async function openNow(taskId: string): Promise<void> {
     ? await overLinks(b, pod.name, setup, by, () => bringFiles({ pod: pod.name, taskId, from: ask.pathsHost ?? (ask.from!.host || '__local__'), paths: ask.paths!, signal: bring.signal })).finally(() => bring.clear())
     : (bring.clear(), { brought: [], missing: [] })
   if (notBrought.length) copy.note = `${copy.note ? `${copy.note} ` : ''}These files the task names could not be copied here: ${notBrought.join(', ')}.`
+  // Last: nothing may start in it before all of the above is there. One that was not brought back is the next pass's.
+  if (back) {
+    await say(taskId, { back })
+    await toldBack(b, taskId).then(() => { back = undefined }, (err: unknown) => log.session.warn('pods: a pod made again is up, and a session of it is still to be brought back', { taskId, pod: pod.name, error: String(err) }))
+  }
   await say(taskId, {
-    state: 'awake', message: undefined, wants: undefined, again: undefined, back: undefined, invites: undefined, ready_at: now(), cwd: copy.cwd,
+    state: 'awake', message: undefined, wants: undefined, again: undefined, back, invites: undefined, ready_at: now(), cwd: copy.cwd,
     ...(brought.length ? { brought } : {}), ...(copy.note ? { note: copy.note } : {}),
   })
   asks.delete(taskId)
@@ -610,22 +618,40 @@ async function goBackTo(b: PodBackendConfig, taskId: string, view: PodView): Pro
   const copy = newer === 'copy' && capabilities.includes('set-aside')
     && ((await configNow()).pods?.repos ?? []).some((r) => r.name === pod.cwd?.split('/').pop())
     && (await backendWithRoom(b.id)).backend?.id === b.id
-  await say(taskId, { back: { at: now(), to: copy ? 'copy' : 'snapshot', ...(view.savedAt ? { snapshot: view.savedAt } : {}), ...(newer !== 'snapshot' && !copy ? { beside: true } : {}) } })
+  const working = await (await import('./sessions-back.js')).sessionsAtWork(pod.name)
+  await say(taskId, { back: { at: now(), to: copy ? 'copy' : 'snapshot', ...(working.length ? { working } : {}), ...(view.savedAt ? { snapshot: view.savedAt } : {}), ...(newer !== 'snapshot' && !copy ? { beside: true } : {}) } })
   return copy ? 'copy' : 'snapshot'
 }
 
-/** Back at its snapshot: its copy goes beside it when that may be newer, and its sessions are told what is gone. */
+/** Up again after a loss: its copy goes beside its snapshot when that may be newer, and its sessions are told what is gone. */
 async function toldBack(b: PodBackendConfig, taskId: string): Promise<void> {
   const pod = (await taskOf(taskId))?.pod
-  const back = pod?.back
-  if (!pod || !back) return
+  if (!pod?.back) return
+  const ready = pod.back.ready ?? await besideSnapshot(b, taskId, pod, pod.back)
+  try {
+    await (await import('./sessions-back.js')).bringSessionsBack(pod.name, { ...ready, at: pod.back.at, working: pod.back.working ?? [] })
+  } catch (err) {
+    const back = (await taskOf(taskId))?.pod?.back
+    const failing = back?.failing ?? now()
+    if (back && !back.failing) await say(taskId, { back: { ...back, failing } })
+    // Every session of the pod waits for this one: not for ever, and never without a word.
+    if (Date.now() - Date.parse(failing) < BRING_BACK_MS) throw err
+    log.session.error('pods: a session is not brought back after its machine was lost; the others go on', { taskId, pod: pod.name, error: String(err) })
+    await say(taskId, { note: `This pod's machine was lost at ${pod.back.at}, and a session of it could not be brought back (${errClause(err)}): what was sent to it just before may be missing.` })
+  }
+  await say(taskId, { back: undefined })
+}
+
+/** The copy beside the snapshot it went back to, when that may be newer; what its sessions are to be told. */
+async function besideSnapshot(b: PodBackendConfig, taskId: string, pod: TaskPod, back: NonNullable<TaskPod['back']>): Promise<NonNullable<typeof back.ready>> {
   let text = `This machine was lost, and you are back at its last snapshot${back.snapshot ? `, begun ${back.snapshot}` : ''}. What you did after that is not here, while what you sent or pushed then did go out: check before you do it again.`
   // Meant for the copy, and up on its snapshot all the same: as one that could not be told.
   if ((back.beside || back.to === 'copy') && pod.bucket) {
-    const folder = `walnut-copy-${back.at.replace(/[^0-9]/g, '').slice(0, 14)}`
+    // In the task's directory: there the next copy holds it too, should this pod be lost as well.
+    const folder = `${pod.cwd ? `${pod.cwd.replace(/\/[^/]*$/, '')}/` : ''}walnut-copy-${back.at.replace(/[^0-9]/g, '').slice(0, 14)}`
     try {
       await (await import('./bucket.js')).putBeside(b, pod.name, folder, pod.bucket)
-      text += ` A copy of your conversations and unlanded work, made ${pod.bucket.at}, may be newer. It is in ~/${folder}: \`talk\` has the conversations, \`work\` has each repository's commits (a bundle), stashes and patches. Compare it with what is here before you go on.`
+      text += ` A copy of your conversations and unlanded work, made ${pod.bucket.at}, may be newer. It is in ${pod.cwd ? '' : '~/'}${folder}: \`talk\` has the conversations, \`work\` has each repository's commits (a bundle), stashes and patches. Compare it with what is here before you go on.`
     } catch (err) {
       // The next pass tries again; its message waits for it, but not for ever.
       const since = back.since ?? now()
@@ -635,8 +661,9 @@ async function toldBack(b: PodBackendConfig, taskId: string): Promise<void> {
       text += ` A copy made ${pod.bucket.at} may be newer, and it could not be brought here: ${errClause(err)}.`
     }
   }
-  await tellSessions(pod.name, back.at, text)
-  await say(taskId, { back: undefined })
+  const ready = { text, ...(back.snapshot ? { since: back.snapshot } : {}) }
+  await say(taskId, { back: { ...back, ready }, note: `This pod's machine was lost at ${back.at}: it is back at its snapshot${back.snapshot ? ` of ${back.snapshot}` : ''}.` })
+  return ready
 }
 
 async function wakeNow(taskId: string): Promise<void> {
@@ -667,25 +694,6 @@ async function wakeNow(taskId: string): Promise<void> {
   quiet.set(pod.name, Date.now())
   log.session.info('pods: awake', { taskId, pod: pod.name })
   await sendPending(pod.name)
-}
-
-/**
- * What its sessions knew of this pod is no longer all true. Told with the message that waits for it, or else in
- * front of the next one; `at` is the loss, told of once.
- */
-async function tellSessions(name: string, at: string, text: string): Promise<void> {
-  const { listSessionsWhere } = await import('../session-tracker.js')
-  const { holdNotice } = await import('../sessions/held-notices.js')
-  const { enqueueMessage, getAllSessionsWithPending } = await import('../session-message-queue.js')
-  const pending = new Set(await getAllSessionsWithPending())
-  const body = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'pod-back', note: 'about this machine: not a request' }, body: text })
-  for (const s of await listSessionsWhere((r) => r.host === name && !r.archived)) {
-    const sid = s.claudeSessionId
-    const told = pending.has(sid) ? enqueueMessage(sid, body, { id: `qm-pod-back-${sid}-${Date.parse(at)}`, onceById: true, sentBy: 'agent', source: 'pod-back' })
-      : holdNotice(sid, `pod-back:${name}`, body)
-    // The pod is usable without it.
-    await told.catch((err: unknown) => log.session.warn('pods: a session was not told that its pod was lost', { sessionId: sid, pod: name, error: String(err) }))
-  }
 }
 
 /** The messages that waited for the pod go now. The link's own redelivery may have come before it was ready. */
@@ -859,15 +867,22 @@ async function dropLeftRows(hosts: Record<string, { pod?: { task?: string } } | 
   }
 }
 
+/** What was kept here as a pod was closed is what it had last: it was not opened again and copied since. */
+const savedIsNewest = (pod: TaskPod) => !!pod.saved && !(Date.parse(pod.bucket?.at ?? '') > Date.parse(pod.saved.at))
+
 /** Gone from its cluster with its disk. A message that waits opens it again at once, from the copy outside the cluster when there is one. */
 async function lostPod(taskId: string, name: string): Promise<void> {
   const pod = (await taskOf(taskId))?.pod
   const copy = pod?.bucket
   // Deleted by this Walnut, whose answer from the cluster never came (closing.ts).
-  const kept = pod?.saved
-  await say(taskId, { state: 'closed', wants: undefined, message: kept ? 'Its pod is gone from the cluster. Its conversations and files are kept here.' : copy && pod?.back?.to === 'copy' ? `Its pod was lost, and its copy of ${copy.at} is newer than its last snapshot. A message makes it again from that copy.` : copy ? `Its pod was lost with its disk. A message makes it again from the copy of ${copy.at}.` : 'Its pod is gone from the cluster, and its disk with it.' })
+  const kept = pod && savedIsNewest(pod) ? pod.saved : undefined
+  // A session at work as it was lost goes on without being asked: nobody else knows that it stopped.
+  const { endedWithPod, sessionsAtWork } = await import('./sessions-back.js')
+  const working = pod?.back?.working ?? await sessionsAtWork(name)
+  await endedWithPod(taskId, working, copy || kept ? undefined : 'Its pod was lost while it worked, and nothing of it was kept.')
+  await say(taskId, { state: 'closed', wants: undefined, ...(working.length && copy && !kept && !pod?.back ? { back: { at: now(), to: 'copy' as const, working } } : {}), message: kept ? 'Its pod is gone from the cluster. Its conversations and files are kept here.' : copy && pod?.back?.to === 'copy' ? `Its pod was lost, and its copy of ${copy.at} is newer than its last snapshot. A message makes it again from that copy.` : copy ? `Its pod was lost with its disk. A message makes it again from the copy of ${copy.at}.` : 'Its pod is gone from the cluster, and its disk with it.' })
   await removePodHost(name).catch((err: unknown) => log.session.warn('pods: the host of a lost pod could not be removed; the next pass tries again', { pod: name, error: String(err) }))
-  if ((copy || kept) && await hasPending(name)) await wakeForHost(name, 'a message waits, and its pod was lost')
+  if ((copy || kept) && ((working.length && !kept) || await hasPending(name))) await wakeForHost(name, working.length ? 'its session was at work as its pod was lost' : 'a message waits, and its pod was lost')
 }
 
 /** Its cluster still lists it and says it is lost. With a copy outside, the remains go and a message makes it again; without one it says so, and nothing is deleted. */
@@ -875,7 +890,11 @@ async function lostForGood(b: PodBackendConfig, taskId: string, pod: TaskPod, me
   if (pod.bucket) {
     await (await import('./closing.js')).dropLostPod(b, pod.name)
     await lostPod(taskId, pod.name)
-  } else if (pod.state !== 'failed') await say(taskId, { state: 'failed', wants: undefined, message: message ?? 'Its pod was lost, and nothing of it was kept.' })
+  } else if (pod.state !== 'failed') {
+    const { endedWithPod, sessionsAtWork } = await import('./sessions-back.js')
+    await endedWithPod(taskId, await sessionsAtWork(pod.name), 'Its pod was lost while it worked, and nothing of it was kept.')
+    await say(taskId, { state: 'failed', wants: undefined, message: message ?? 'Its pod was lost, and nothing of it was kept.' })
+  }
 }
 
 /** An awake pod whose last turn is in no copy (the save failed, or this Walnut was restarted): made now, at most every 10 minutes. */

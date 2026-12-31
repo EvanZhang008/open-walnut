@@ -56,7 +56,15 @@ export interface TaskPod {
    * does the same, and gone once its sessions were told. `snapshot`: when that was begun. `beside`: the copy may
    * be newer, or could not be used, so it is unpacked beside the work, and no new copy is made until it is.
    */
-  back?: { at: string; to: 'copy' | 'snapshot'; snapshot?: string; beside?: true; /** When it first could not be put there. */ since?: string }
+  back?: { at: string; to: 'copy' | 'snapshot'; snapshot?: string; beside?: true;
+    /** When it first could not be put there. */
+    since?: string;
+    /** The sessions at work as it was lost: they carry on (sessions-back.ts). */
+    working?: string[];
+    /** The pod is up, and this is what its sessions are to be told; still here: one of them was not. */
+    ready?: { text: string; since?: string };
+    /** When one of them could first not be brought back. */
+    failing?: string }
   /** What was copied to this machine before it went. */
   saved?: { at: string; sessions: number; files: number; bytes: number }
 }

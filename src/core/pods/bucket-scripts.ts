@@ -153,9 +153,10 @@ export const RESTORE_TALK = `${GET}
 tar -C "$H" --skip-old-files -xzf "$D/part.tgz"
 `
 
-/** $1 the address of a part, $2 the folder under the home it is unpacked in, as it is. */
+/** $1 the address of a part, $2 the folder it is unpacked in, as it is: a full path, or one in the home. */
 export const RESTORE_BESIDE = `${GET}
-mkdir -p "$H/$2" && tar -C "$H/$2" -xzf "$D/part.tgz"
+case "$2" in /*) to=$2 ;; *) to="$H/$2" ;; esac
+mkdir -p "$to" && tar -C "$to" -xzf "$D/part.tgz"
 `
 
 /**

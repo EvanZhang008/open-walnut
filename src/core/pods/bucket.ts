@@ -100,7 +100,7 @@ export async function restoreCopy(b: PodBackendConfig, pod: string, cwd: string,
   return [out.lost, copy.failed].filter(Boolean).join('; ') || null
 }
 
-/** The copy as it is, in `folder` of the pod's home, for its sessions to compare with what is there. */
+/** The copy as it is, in `folder` (a full path, or one in the pod's home), for its sessions to compare with what is there. */
 export async function putBeside(b: PodBackendConfig, pod: string, folder: string, copy: Copy): Promise<void> {
   for (const part of SAVE_PARTS) if (copy[part]) await run(pod, RESTORE_BESIDE, [(await podsClient(b).saveUrl(pod, { op: 'get', part })).url, `${folder}/${part}`], MOVE_MS)
 }

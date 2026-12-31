@@ -357,15 +357,17 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   `bucket.ts`), both by the controller's clock, and writes what it chose on the task (`pod.back`) before it
   does anything, so a restart goes on with the same choice:
   - the copy is whole and surely newer: the older snapshot is set aside (a tag `old-<time>-<pod>`, deleted
-    after a week: `KEEP_OLD_MS`; the driver finishes one that was cut short), and the pod is made again
+    after `keepOldDays`; the driver finishes one that was cut short), and the pod is made again
     from the copy;
   - the snapshot is surely newer: the pod goes back to it;
   - it cannot be told, or the pod could not be made again (its repository or its cluster opens none, the
     snapshot could not be set aside): the pod goes back to its snapshot, and the copy is unpacked beside it in
-    `~/walnut-copy-<time>` before a newer copy can take its place. A message waits for that, 10 minutes at most.
+    `walnut-copy-<time>` in the task's directory (so later copies hold it too), before a newer copy can take
+    its place. A message waits for that, 10 minutes at most.
 
   Its sessions are told what is gone, with the message that waited or else in front of their next one. A
-  pod asleep and whole always wakes from its snapshot;
+  pod asleep and whole always wakes from its snapshot. To take something back from an older snapshot: see
+  "An older snapshot, opened again" below;
 - the number of workers follows the awake pods (`workers` in `config.json`): one each and `spare` more,
   none when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
   back (`nodes.yaml`). A pod that needs a machine first says so and waits up to 8 minutes for it.
@@ -394,6 +396,33 @@ from this estimate) in `config.json`, set by running `install-controller.sh` aga
 `MAX_WORKER_CPUS`, set by running `install-nodes.sh` again. They only stop a runaway. The one limit from outside is the AWS account's
 quota of on-demand CPUs, which AWS raises on request. A task gets 4 CPUs and 12 GB (`deploy.sh`,
 `template.yaml`), enough for this repository's whole type check.
+
+### A machine lost in the middle of a turn
+
+The state a pod goes back to can be older than a message its session took since: the message has left the
+queue on the leader, and the pod knows nothing of it. This holds for a snapshot, and for a pod made again
+from its copy on any backend. So (`src/core/pods/sessions-back.ts`):
+
+- each message a pod's session took is kept on the leader for a day (`local/pods/sent/`, at most 200 a
+  session). A command such as `/compact` is not;
+- once the pod is back, its Walnut server is asked for each one from after that state, and those it has not
+  got are queued again under their own line id. Claude Code runs an id once;
+- a session that was at work goes on without being asked. It is told first that how far it got is not
+  certain, and to check what must not be done twice;
+- its old CLI is started again on the conversation (`--resume`), and what the leader had read of its stream
+  is forgotten, since that stream is shorter now;
+- with nothing kept anywhere, the session reads as failed and its task goes back to its owner.
+
+Not covered: a session its own host runs (the experiment `host_runs_sessions`), whose queue is in the pod.
+
+How a pod comes back after its machine is lost has four more numbers, all Walnut's own:
+
+| What | Now | Where to change it |
+|---|---|---|
+| An older snapshot set aside stays | 7 days | `keepOldDays` in the controller's `config.json`, then `install-controller.sh` again |
+| A snapshot on its way to object storage keeps its pod `sleeping`, and an upload is waited for | 5 minutes | `UPLOAD_WAIT_MS` in `src/pods/substrate-driver.ts` |
+| A message waits for the copy to be put beside an older snapshot | 10 minutes | `BESIDE_MS` in `src/core/pods/manager.ts` |
+| The sessions of a pod wait for one that cannot be brought back | 30 minutes | `BRING_BACK_MS` in the same file |
 
 Setting it up needs the aws CLI, eksctl, kubectl, helm, go, git, docker, bun, jq and envsubst. All in
 `infra/kubernetes/substrate/`: `cluster.yaml` (eksctl), `setup-aws.sh` (a

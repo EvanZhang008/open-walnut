@@ -17,6 +17,7 @@ import { compareEnqueueOrder, getStore, mutateStore, type QueuedMessage, type Qu
 import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { noteQueueExit } from './session-queue-exits.js';
 import { parkRow } from './queue-held-spans.js';
+import { keepDelivered } from './pods/sessions-back.js';
 
 /**
  * Remove rows the CLI itself reported taking (or a Stop cancelling), whatever
@@ -96,6 +97,7 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
     const carried = switchContextIn(m.message);
     if (carried) await keepSwitchContext(sessionId, carried);
   }
+  if (ran) keepDelivered(sessionId, found);
   log.session.debug('taken messages removed from queue', { sessionId, count: found.length });
   // A cancelled fire was never read: a trigger's prompt only it carried is said whole again.
   if (!ran) for (const m of found) if (isTriggerFireMessageId(m.id)) await (await import('./routines/trigger-fire-text.js')).forgetFireRow(sessionId, m.id);
@@ -109,6 +111,24 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
     await noteInstructionNoticeDelivered(sessionId, messages);
   }
   return found;
+}
+
+/** These waiting rows take the place they had when they were first queued: before what was written since. */
+export async function placeAsFirstQueued(sessionId: string, rows: ReadonlyArray<Pick<QueuedMessage, 'id' | 'enqueuedAt' | 'seq'>>): Promise<void> {
+  const at = new Map(rows.map((r) => [r.id, r]));
+  await mutateStore((s) => {
+    const queue = s.queues[sessionId];
+    if (!queue?.some((m) => at.has(m.id))) return false;
+    for (const m of queue) {
+      const r = at.get(m.id);
+      if (!r) continue;
+      m.enqueuedAt = r.enqueuedAt;
+      if (r.seq === undefined) delete m.seq;
+      else m.seq = r.seq;
+    }
+    queue.sort(compareEnqueueOrder);
+    return true;
+  });
 }
 
 /** Sessions with durable cancellation evidence; no history scan or delivery. */
