@@ -27,7 +27,7 @@ export interface AgentSandboxConfig {
 interface Meta { name: string; creationTimestamp?: string; deletionTimestamp?: string; labels?: Record<string, string>; annotations?: Record<string, string> }
 interface Condition { type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }
 interface Container { name?: string; image?: string; [k: string]: unknown }
-interface Sandbox { metadata: Meta; spec?: { operatingMode?: string; podTemplate?: { spec?: { containers?: Container[] } } }; status?: { conditions?: Condition[] } }
+interface Sandbox { metadata: Meta; spec?: { operatingMode?: string; podTemplate?: { spec?: PodSpec } }; status?: { conditions?: Condition[] } }
 interface ContainerState { waiting?: { reason?: string; message?: string }; terminated?: { reason?: string } }
 interface Pod { metadata: Meta & { uid?: string; ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ name?: string; ready?: boolean; state?: ContainerState }> } }
 interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { phase?: string; capacity?: { storage?: string } } }
@@ -99,6 +99,26 @@ function quietContainer(containers: Container[]): Container | null {
       periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3, successThreshold: 1,
     },
     volumeMounts: [{ name: 'tmp', mountPath: '/tmp', readOnly: true }],
+  }
+}
+
+type Volume = { name: string }
+type Mount = { name?: string; mountPath?: string }
+interface PodSpec { containers?: Container[]; volumes?: Volume[] }
+const SHM = '/dev/shm'
+const mounts = (c: Container | undefined): Mount[] => (c?.volumeMounts ?? []) as Mount[]
+/**
+ * The install's /dev/shm for a pod opened before the install had one (a container's own is 64 MB, which
+ * a browser page fills in a second): what a pod lacks of it, or null. A pod's own is left as it is.
+ */
+function sharedMemory(pod: PodSpec, install: PodSpec): { containers: Container[]; volumes: Volume[] } | null {
+  const mount = mounts(install.containers?.[0]).find((m) => m.mountPath === SHM)
+  const volume = mount && install.volumes?.find((v) => v.name === mount.name)
+  const [host, ...rest] = pod.containers ?? []
+  if (!mount || !volume || !host || mounts(host).some((m) => m.mountPath === SHM)) return null
+  return {
+    containers: [{ ...host, volumeMounts: [...mounts(host), mount] }, ...rest],
+    volumes: [...(pod.volumes ?? []).filter((v) => v.name !== volume.name), volume],
   }
 }
 
@@ -217,18 +237,22 @@ export class AgentSandboxDriver implements PodDriver {
   }
 
   /** The file is in a /tmp that both containers mount and that goes with the pod. */
-  private canSay(volumes: Array<{ name: string }> | undefined): boolean { return !!volumes?.some((v) => v.name === 'tmp') }
+  private canSay(volumes: Volume[] | undefined): boolean { return !!volumes?.some((v) => v.name === 'tmp') }
 
   private mode(name: string, operatingMode: 'Running' | 'Suspended', woken: string | null, spec: object = {}): Promise<unknown> {
     return this.kube.patch(`${API}${this.ns}/sandboxes/${name}`, { metadata: { annotations: { [WOKEN]: woken } }, spec: { operatingMode, ...spec } })
   }
   async sleep(name: string): Promise<void> { await this.mode(name, 'Suspended', null) }
   async wake(name: string): Promise<void> {
-    // One opened before pods could say that they are idle gets its second container with the new pod.
-    const pod = (await this.kube.get<Sandbox>(`${API}${this.ns}/sandboxes/${name}`)).spec?.podTemplate?.spec as { containers?: Container[]; volumes?: Array<{ name: string }> } | undefined
-    const quiet = this.canSay(pod?.volumes) && quietContainer(pod?.containers ?? [])
+    // One opened before pods could say that they are idle, or before the install gave them shared memory,
+    // gets both with the new pod.
+    const pod = ((await this.kube.get<Sandbox>(`${API}${this.ns}/sandboxes/${name}`)).spec?.podTemplate?.spec ?? {}) as PodSpec
+    const install = ((this.cfg.spec.podTemplate as { spec?: PodSpec } | undefined)?.spec ?? {})
+    const quiet = this.canSay(pod.volumes) && quietContainer(pod.containers ?? [])
+    const shm = sharedMemory(pod, install)
     // A merge patch takes a list whole; everything else of the template stays as it is.
-    await this.mode(name, 'Running', new Date().toISOString(), quiet ? { podTemplate: { spec: { containers: [...pod!.containers!, quiet] } } } : {})
+    const containers = [...(shm?.containers ?? pod.containers ?? []), ...(quiet ? [quiet] : [])]
+    await this.mode(name, 'Running', new Date().toISOString(), quiet || shm ? { podTemplate: { spec: { containers, ...(shm ? { volumes: shm.volumes } : {}) } } } : {})
   }
 
   async close(name: string): Promise<void> {

@@ -36,11 +36,15 @@
             "volumeMounts": [
               { "name": "home", "mountPath": "/home/walnut" },
               { "name": "join", "mountPath": "/etc/walnut-join", "readOnly": true },
-              { "name": "tmp", "mountPath": "/tmp" }
+              { "name": "tmp", "mountPath": "/tmp" },
+              { "name": "shm", "mountPath": "/dev/shm" }
             ]
           }
         ],
-        "volumes": [{ "name": "tmp", "emptyDir": { "sizeLimit": "20Gi" } }]
+        "volumes": [
+          { "name": "tmp", "emptyDir": { "sizeLimit": "20Gi" } },
+          { "name": "shm", "emptyDir": { "medium": "Memory", "sizeLimit": "2Gi" } }
+        ]
       }
     }
   }

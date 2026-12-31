@@ -99,6 +99,18 @@ minute inside the pod, such as a model proxy, starts with it (`entrypoint.sh`), 
 While a pod wakes, its cluster is read about every second (`WAKE_POLL_MS` in `status.ts`), so Walnut links to
 it as soon as it is up; it is not dialled before, since a dial to a machine that is down hangs for half a minute.
 
+### Shared memory
+
+A container's own `/dev/shm` is 64 MB, and Chromium keeps the pictures of a page there: started without
+`--disable-dev-shm-usage` (Playwright passes it by default), one page with four busy panes fills it within a
+second and crashes. Playwright's WebKit keeps its own in anonymous memory and never uses `/dev/shm`.
+
+- **agent-sandbox**: 2 GB of memory (`shm` in `config.json`'s `spec`). What is in it counts in the pod's
+  memory limit, and is gone after a sleep, like `/tmp`. A pod opened before this gets it at its next wake.
+- **Agent Substrate**: a `durableDir` in the template, the one plain volume Substrate has for this. It takes no
+  size, so it has no limit of its own; what is in it is in the snapshot. A pod opened before this keeps its 64 MB, since
+  an actor given another template starts without its files.
+
 ### Asleep without the leader
 
 The leader's computer may be asleep or off. Then the controller does this part by itself, by the same

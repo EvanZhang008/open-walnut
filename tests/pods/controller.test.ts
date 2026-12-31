@@ -2,6 +2,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import { parse } from 'yaml'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AgentSandboxDriver, diskGone, stateOf } from '../../src/pods/agent-sandbox.js'
 import { PodController } from '../../src/pods/controller.js'
@@ -342,6 +343,37 @@ describe('agent-sandbox', () => {
     expect(new Set(levels).size).toBeGreaterThan(190)
     // The one mode whose disk is mounted with the level.
     expect(made[0].spec.volumeClaimTemplates.map((t) => t.spec.accessModes)).toEqual([['ReadWriteOncePod']])
+  })
+
+  describe('shared memory', () => {
+    const read = (p: string) => fs.readFileSync(new URL(`../../infra/kubernetes/${p}`, import.meta.url), 'utf8')
+    const { spec } = JSON.parse(read('pods/config.json'))
+    const shm = { name: 'shm', emptyDir: { medium: 'Memory', sizeLimit: '2Gi' } }
+    it('every kind of pod has a /dev/shm of its own, not the 64 MB a browser page fills', () => {
+      const pod = spec.podTemplate.spec
+      expect(pod.containers[0].volumeMounts).toContainEqual({ name: 'shm', mountPath: '/dev/shm' })
+      expect(pod.volumes).toContainEqual(shm)
+      const actor = parse(read('substrate/template.yaml').replace(/\$\{\w+\}/g, '1')) // deploy.sh fills these in
+      expect(actor.containers[0].volumeMounts).toContainEqual({ name: 'shm', mountPath: '/dev/shm' })
+      expect(actor.volumes).toContainEqual({ name: 'shm', durableDir: {} })
+    })
+    it('a pod opened before gets it at its next wake, once, with everything else as it was', async () => {
+      const old = structuredClone(spec.podTemplate)
+      old.spec.containers[0].volumeMounts.pop(); old.spec.containers[0].image = 'r/task:old'
+      old.spec.volumes = [old.spec.volumes[0], { name: 'join', secret: { secretName: 'join-pod-a' } }]
+      let now = { spec: { podTemplate: old } }
+      const sent: Array<{ spec: { podTemplate?: { spec: Record<string, unknown> } } }> = []
+      const kube = { get: async () => now, patch: async (_p: string, b: never) => { sent.push(b) } } as unknown as Kube
+      const drv = new AgentSandboxDriver(kube, { namespace: 'tasks', spec })
+      await drv.wake('pod-a')
+      const got = sent[0].spec.podTemplate!.spec as { containers: Array<Record<string, unknown>>; volumes: unknown[] }
+      expect(got.containers[0]).toEqual({ ...old.spec.containers[0], volumeMounts: [...old.spec.containers[0].volumeMounts, { name: 'shm', mountPath: '/dev/shm' }] })
+      expect(got.containers.map((c) => c.name)).toEqual(['host', 'walnut-quiet'])
+      expect(got.volumes).toEqual([...old.spec.volumes, shm])
+      now = { spec: { podTemplate: { ...old, spec: { ...old.spec, ...got } } } }
+      await drv.wake('pod-a')
+      expect(sent[1].spec).toEqual({ operatingMode: 'Running' })
+    })
   })
 
   it('a pod\'s name is a name everywhere it is used, for every shape of task id', () => {

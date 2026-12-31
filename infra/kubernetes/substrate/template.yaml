@@ -11,6 +11,13 @@ containers:
   # six. Docker gives them to every container; Substrate gives them only where they are named.
   securityContext:
     capabilities: {add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETGID, SETUID]}
+  volumeMounts:
+  - {name: shm, mountPath: /dev/shm}
+# In place of Substrate's own /dev/shm of 64 MB, which a browser page fills in a second. Substrate
+# takes no size for it: the machine's disk is the limit. A snapshot keeps what is in it.
+volumes:
+- name: shm
+  durableDir: {}
 resources:
   limits: {cpuMillicores: 4000, memoryBytes: ${ACTOR_MEMORY_BYTES}}
 snapshotConfig: {preferredFidelity: SNAPSHOT_FIDELITY_MEMORY}
