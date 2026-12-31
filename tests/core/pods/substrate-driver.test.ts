@@ -487,6 +487,18 @@ describe('the number of workers', () => {
     expect(brought).toEqual(['old-2', 'old-3'])
   })
 
+  it('goes on with the other images when Substrate keeps picking a machine that has the first', async () => {
+    const brought: string[] = []
+    const f = fake({ ...long, pulls: (n) => { if (n === 'warm-up') brought.push(f.actors.get(n)!.template!); return undefined } })
+    awake(f, 1); f.pool.replicas = 3
+    // Of the free ones the fake always takes w2, so w3 stays cold.
+    f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.workers.set('w3', 'WORKER_STATE_ACTIVE')
+    f.actors.set('pod-a', { state: 'ACTOR_STATE_SUSPENDED', template: 'old-2', stored: true })
+    await f.driver.tick(); await seconds(5)
+    expect(brought).toContain('old-2')
+    expect(brought.length).toBeLessThanOrEqual(12)
+  })
+
   it('goes on with the other images when one template cannot be used', async () => {
     const f = fake(long)
     awake(f, 1); f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.pool.replicas = 2
@@ -515,7 +527,7 @@ describe('the number of workers', () => {
     expect(cut).toBe(stopped)
     expect((await f.one())?.state).toBe('awake')
     expect(f.actors.get(NAME)).toMatchObject({ state: 'ACTOR_STATE_RUNNING', worker: 'w2' })
-    expect(f.clock.t - asked).toBeLessThan(15_000)
+    expect(f.clock.t - asked).toBeLessThanOrEqual(stopped ? 2_000 : 6_000)
     expect(made(f)).toBe(1)
   })
 
@@ -639,6 +651,19 @@ describe('the number of workers', () => {
     expect(f.calls).not.toContain('resume actor pod-b')
   })
 
+  it.each(['reads', 'cannot read'])('asks no more than every two seconds when a machine looks free and Substrate says no (it %s the lists)', async (how) => {
+    let away = false
+    const f = fake({ ...long, reading: async () => { if (away) throw new Error('no answer') }, onItsWay: (n) => (n === NAME ? Promise.reject(new Error('the actor is larger than every eligible worker')) : undefined) })
+    f.watchPause((ms) => seconds(ms / 1000))
+    awake(f, 1); f.workers.set('w2', 'WORKER_STATE_ACTIVE')
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true })
+    away = how === 'cannot read'
+    await f.driver.wake(NAME); await seconds(20)
+    const asked = f.calls.filter((c) => c === `resume actor ${NAME}`).length
+    expect(asked).toBeGreaterThan(5)
+    expect(asked).toBeLessThanOrEqual(12)
+  })
+
   it('goes on looking for room, and leaves the throwaway actor, while the lists cannot be read', async () => {
     let away = false
     let cut = false
@@ -653,7 +678,8 @@ describe('the number of workers', () => {
     expect(cut).toBe(false)
     f.workers.set('w3', 'WORKER_STATE_ACTIVE'); await seconds(3)
     away = false
-    expect((await f.driver.list()).find((p) => p.name === NAME)?.state).toBe('awake')
+    // They take turns then: one of the two has the machine.
+    expect([NAME, 'pod-too'].filter((n) => f.actors.get(n)?.worker === 'w3')).toHaveLength(1)
   })
 
   it('takes away a throwaway actor an earlier controller left', async () => {

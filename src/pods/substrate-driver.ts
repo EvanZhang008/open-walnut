@@ -93,7 +93,7 @@ export class SubstrateDriver implements PodDriver {
   private readonly beingSaved = new Set<string>()
   /** The images each worker's machine has, by the templates that name them. */
   private readonly images = new Map<string, Set<string>>()
-  private warming = false
+  private warming: Promise<void> | undefined
   /** The throwaway actor at work now: whose image it brings, and how to end it. */
   private warmUp: { template: string; stop: AbortController } | undefined
   /** Who waits for a worker, first come first. */
@@ -244,8 +244,7 @@ export class SubstrateDriver implements PodDriver {
     for (const actor of actors) this.finish(actor.metadata?.name ?? '', actor.status?.state)
     await this.settleWorkers()
     if (this.o.workers && !this.warming) {
-      this.warming = true
-      void this.warmAll().catch((err) => this.o.log(`warm-up: ${message(err)}`)).finally(() => { this.warming = false })
+      this.warming = this.warmAll().catch((err) => this.o.log(`warm-up: ${message(err)}`)).finally(() => { this.warming = undefined })
     }
     const awake = actors.filter((a) => a.status?.state === 'ACTOR_STATE_RUNNING')
     if (awake.length === 0) return
@@ -284,18 +283,18 @@ export class SubstrateDriver implements PodDriver {
    */
   private async warmAll(): Promise<void> {
     if ((await this.allActors()).some((a) => a.metadata?.name === WARM_UP)) await this.remove(WARM_UP)
-    const pass = { refused: new Set<string>(), misses: 0 }
+    const pass = { done: new Set<string>(), misses: 0 }
     while (await this.warmNext(pass)) { /* the next image */ }
   }
 
   /** One image to one machine; false: nothing is left to do now. */
-  private async warmNext(pass: { refused: Set<string>; misses: number }): Promise<boolean> {
+  private async warmNext(pass: { done: Set<string>; misses: number }): Promise<boolean> {
     const [all, workers] = [await this.allActors(), await this.workers()]
     this.noteImages(all, workers)
     // With no pod at work there is no spare to ready: a free worker is leaving, or a new template waits for it.
     if (this.waiting.length || this.seating.size || !all.some((a) => POD_NAME_RE.test(a.metadata?.name ?? '') && HAS_WORKER.has(a.status?.state ?? ''))) return false
     const free = this.free(all, workers)
-    const template = this.templatesInUse(all).find((t) => !pass.refused.has(t) && free.some((w) => !this.images.get(w)?.has(t)))
+    const template = this.templatesInUse(all).find((t) => !pass.done.has(t) && free.some((w) => !this.images.get(w)?.has(t)))
     if (!template) return false
     const { stop } = this.warmUp = { template, stop: new AbortController() }
     let made = false
@@ -305,15 +304,16 @@ export class SubstrateDriver implements PodDriver {
       await this.savesPickedUp()
       await this.o.ate(['resume', 'actor', WARM_UP, '-a', this.o.atespace], undefined, stop.signal)
       const at = workerOf((await this.allActors()).find((a) => a.metadata?.name === WARM_UP))
-      // Substrate may pick a machine that has it already.
-      if (!at || this.images.get(at)?.has(template)) return ++pass.misses < WARM_MISSES
+      // Substrate may pick a machine that has it already, again and again: the other images have their turn.
+      if (at && !this.images.get(at)?.has(template)) pass.misses = 0
+      else if (++pass.misses >= WARM_MISSES) { pass.done.add(template); pass.misses = 0 }
       this.noteImage(at, template)
       return true
     } catch (err) {
       // A pod took the worker first, or needs it now.
       if (stop.signal.aborted || NO_ROOM_RE.test(message(err))) return false
       this.o.log(`warm-up of ${template}: ${message(err)}`)
-      pass.refused.add(template)
+      pass.done.add(template)
       return true
     } finally {
       this.warmUp = undefined
@@ -467,10 +467,13 @@ export class SubstrateDriver implements PodDriver {
     let full = this.waiting.length && !saved ? new Error('no worker has room for the actor') : await this.place(name, saved)
     // Somebody has its worker after all: any other will do.
     if (saved && full) { this.held.delete(name); await this.settleWorkers() }
-    for (; full; full = await this.place(name, saved)) {
+    for (let told = false; full; full = await this.place(name, saved)) {
       if (!this.o.workers || this.now() >= until) throw full
       const job = this.jobs.get(name)
       if (job) job.message = 'A machine is starting for it.'
+      // Refused though a machine looked free: not at once again.
+      if (told) await this.pause(ROOM_LOOK_MS)
+      told = true
       await this.room(name, until, saved)
     }
     const job = this.jobs.get(name)
@@ -512,8 +515,7 @@ export class SubstrateDriver implements PodDriver {
    * machine that has its snapshot, and must not keep the others from the free ones.
    */
   private async seat(): Promise<void> {
-    while (this.waiting.length) {
-      await this.pause(ROOM_LOOK_MS)
+    for (;;) {
       await this.savesPickedUp()
       let room = 1
       let wanted: Set<string | undefined> | undefined
@@ -528,8 +530,12 @@ export class SubstrateDriver implements PodDriver {
       const next = this.waiting.filter((w) => now >= w.until || room-- > 0)
       this.waiting = this.waiting.filter((w) => !next.includes(w))
       for (const w of next) { this.seating.add(w.name); w.go() }
+      // With nobody left it ends in this same turn: who comes next begins the looking again.
+      if (!this.waiting.length) return
       // The throwaway actor gives way, unless it is bringing the very image that is waited for.
-      if (this.waiting.length && this.warmUp && wanted && !wanted.has(this.warmUp.template)) this.warmUp.stop.abort()
+      const giveWay = this.warmUp && wanted && !wanted.has(this.warmUp.template) && !this.warmUp.stop.signal.aborted
+      if (giveWay) this.warmUp!.stop.abort()
+      await Promise.race([this.pause(ROOM_LOOK_MS), ...(giveWay && this.warming ? [this.warming] : [])])
     }
   }
 
