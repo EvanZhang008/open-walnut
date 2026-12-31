@@ -11,10 +11,13 @@
  * What keeps the answers true:
  *   - a read is answered only where the copies its route reads are held here
  *     (replica/companion-own-reads.ts), else it needs the primary: never an empty list for "not known";
- *   - a write its route refuses for want of the primary took nothing (needsPrimaryOf), so the
- *     machine's process manager holds it, or waits, as it does with nobody to take it. What that
- *     process manager keeps itself (its triggers, its Board writes, its letters) it answers before
- *     anything reaches here, and no route here journals one: a write is in one journal only;
+ *   - a write is told as "nothing taken" only where that is known (needsPrimaryOf, wroteNothing): the
+ *     machine's process manager then holds it, or runs it again. One that may have gone out is told so
+ *     and never run again. What that process manager keeps itself (its triggers, its Board writes, its
+ *     letters) it answers before anything reaches here, and no route here journals one: a write is in
+ *     one journal only;
+ *   - an op the gateway takes from every host (backup-gateway.ts takenFromEveryHost) is answered as for any
+ *     host: this rule adds ops and changes none, but for the next line;
  *   - a task kept off this machine stays so (keptOffOwnMachine, withoutKept): the companion holds
  *     every task for the phone, a session here is told none of a kept one.
  *
@@ -45,16 +48,57 @@ export function isOwnServerOp(name: string): boolean {
   return (ops ??= new Set(opsAnsweredHere())).has(name)
 }
 
-/** How a route of a replica says the primary must do it, nothing done here. */
-const NEEDS_PRIMARY_CODES: readonly string[] = ['needs_leader', 'bridge_offline', 'not_supported_cloud', 'leader_only']
+/** How a route of a replica says the primary must do it: each is answered before the route does anything. */
+const NEEDS_PRIMARY_CODES: readonly string[] = ['needs_leader', 'not_supported_cloud', 'leader_only']
+/**
+ * A link that failed. Its routes say it both for a call never sent and for one sent whose answer never
+ * came (web/routes/cloud-session-send.ts), so of a write it means "nothing taken" only beside the
+ * route's own word that nothing left (`notSent`, web/routes/v1-control-relay.ts).
+ */
+const LINK_FAILED_CODE = 'bridge_offline'
 
-/** The words of an op's refusal that means "the primary's", nothing taken here; null: any other outcome. */
-export function needsPrimaryOf(r: { ok: boolean; code?: string; message?: string; lost?: boolean }): string | null {
-  if (r.ok || r.lost === true || !r.code || !NEEDS_PRIMARY_CODES.includes(r.code)) return null
+/** The route's own words of a refusal, without the executor's opening. */
+const routeWords = (message: string | undefined): string => (message ?? '').replace(/^Walnut API error \([^)]*\): /, '')
+
+/**
+ * The words of an op's refusal that means "the primary's"; null: any other outcome. A read (`reads`) did
+ * nothing whatever refused it; a write is the primary's only by a code said before anything was done.
+ */
+export function needsPrimaryOf(r: { ok: boolean; code?: string; message?: string; lost?: boolean; notSent?: boolean }, reads = false): string | null {
+  if (r.ok || r.lost === true || !r.code) return null
+  // A failed link's words name the link, which says nothing to the caller.
+  if (r.code === LINK_FAILED_CODE) return reads || r.notSent === true ? NEEDS_LEADER_MESSAGE : null
+  if (!NEEDS_PRIMARY_CODES.includes(r.code)) return null
   if (r.code === 'needs_leader' && r.message) return r.message
-  // A failed relay's words name a link, which says nothing to the caller; a route's own say what is the primary's.
-  const why = r.code === 'bridge_offline' ? '' : (r.message ?? '').replace(/^Walnut API error \([^)]*\): /, '')
+  const why = routeWords(r.message)
   return why ? `${NEEDS_LEADER_MESSAGE} (${why})` : NEEDS_LEADER_MESSAGE
+}
+
+/**
+ * Whether a refused write call wrote nothing at all, as far as this process knows: its call is held
+ * under its id, the refusal is of its first write, and none of its writes is applied or still running
+ * in the ledger (a write that landed, then a read of the same call refused, is no "nothing"). A call
+ * with no id is not known.
+ */
+export async function wroteNothing(callId: string | undefined): Promise<boolean> {
+  if (!callId) return false
+  const [{ opCallOf }, { writesOfCall }, { WALNUT_HOME }] = await Promise.all([
+    import('../../ops/op-calls.js'), import('../offline-merge/ledger.js'), import('../../constants.js'),
+  ])
+  const call = opCallOf(callId)
+  if (!call?.sentWrites || call.runId || call.sentWrites.length > 1) return false
+  return !writesOfCall(WALNUT_HOME, callId).some((w) => w.state === 'running' || w.entry?.outcome !== 'refused')
+}
+
+/** Said of a write that may have gone out, as this box's own answer (`internal`): no process manager holds or resends that. */
+export function mayHaveRunWords(name: string, message: string | undefined): string {
+  const why = routeWords(message)
+  return `The cloud companion could not confirm ${name}: it may have run, in part or whole. Do NOT run it again; read first what it changed.${why ? ` (${why})` : ''}`
+}
+
+/** A write whose refusal leaves open whether it went out. */
+export function linkFailed(r: { ok: boolean; code?: string }): boolean {
+  return !r.ok && r.code === LINK_FAILED_CODE
 }
 
 /** The tasks kept off this machine, and their sessions (replication/host-private.ts). */
@@ -62,15 +106,17 @@ export interface KeptOff { tasks: Set<string>; sessions: Set<string> }
 
 /**
  * What is kept off this machine now. Whether a kept task lives here is read from the companion's
- * copy of the primary's sessions, never its own session store, which holds only its own.
+ * copy of the primary's sessions, every row of it (an archived one and one stopped long ago are still
+ * the task's), never its own session store, which holds only its own. Before that copy came, from the
+ * sessions a list can show: no session is read by its id then (companion-own-reads.ts 'session-rows').
  */
 export async function keptOffOwnMachine(sessions: () => Promise<ReadonlyArray<{ id: string; host: string; task_id?: string }>>): Promise<KeptOff> {
   const [tm, { hostPrivacyOf, keptFromHosts, privacyForTarget }] = await Promise.all([import('../task-manager.js'), import('../replication/host-private.js')])
   const rows = (await tm.taskStoreForReplica()).tasks
   if (!rows.some((t) => keptFromHosts(t))) return { tasks: new Set(), sessions: new Set() }
-  const [{ copyKindHeld }, { readCompanionSessions }] = await Promise.all([import('../replication/kinds/gate.js'), import('../replication/kinds/sessions.js')])
+  const [{ copyKindHeld }, { readCompanionSessionPlaces }] = await Promise.all([import('../replication/kinds/gate.js'), import('../replication/kinds/sessions.js')])
   const at = await copyKindHeld('sessions')
-    ? await readCompanionSessions()
+    ? await readCompanionSessionPlaces()
     : (await sessions()).map((s) => ({ claudeSessionId: s.id, taskId: s.task_id ?? '', host: s.host }))
   const p = await privacyForTarget(hostPrivacyOf(rows, at as Parameters<typeof hostPrivacyOf>[1]), { id: CLOUD_BOX_HOST_ALIAS })
   return { tasks: new Set(p.tasks), sessions: new Set(p.sessions) }

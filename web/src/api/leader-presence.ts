@@ -275,6 +275,8 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   host_copy_needs_mac: 'Copies between hosts run through your Mac, which keeps your grants.',
   secrets_need_mac: 'Your secrets are kept on your Mac.',
   needs_mac: 'Only your Mac can do this.',
+  // A call of a session on the companion's own machine (core/leader/backup-gateway.ts readNeedsPrimary).
+  own_machine: 'The cloud companion holds no copy of this; your Mac answers it.',
   // A session's reads (away-session-reads.ts).
   session_on_mac: 'This session runs through your Mac; its conversation is there.',
   session_files_need_mac: 'Reading this session\'s files needs your Mac for now.',

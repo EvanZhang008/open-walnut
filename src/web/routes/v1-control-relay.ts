@@ -31,6 +31,14 @@ export function sendV1Error(res: Response, status: number, code: string, message
 }
 
 /**
+ * Beside a `bridge_offline`: `notSent: true` when the request provably never left, so nothing ran on
+ * the other machine (ops/executor.ts OpOutcome.notSent). Absent: it may have run there.
+ */
+function notSentField(notSent: boolean | undefined): Record<string, unknown> | undefined {
+  return notSent === true ? { notSent: true } : undefined
+}
+
+/**
  * Whether a call about this session is the primary's to answer: only on a box that runs none of
  * the user's sessions (the companion), and there not for one it runs itself (cloud exec, or its own
  * chat lane). The primary has no record and no process of such a session and answers 404, and the
@@ -252,7 +260,7 @@ export async function tryControlRelay(
   // The lower layer's words ("bridge request timed out: session.control → __local__") are
   // not a sentence a person reads: the hop is named in plain words (cloud-send-words.ts).
   const message = sent.offline ? bridgeOfflineMessage(sent.lastLossAt, sent.waitedMs) : relayErrorSentence(errorText(sent.error))
-  return { ok: false, notSent: sent.offline, answer: (res) => sendV1Error(res, 503, 'bridge_offline', message) }
+  return { ok: false, notSent: sent.offline, answer: (res) => sendV1Error(res, 503, 'bridge_offline', message, notSentField(sent.offline)) }
 }
 
 /**
@@ -357,7 +365,7 @@ export function sendRelayFailure(res: Response, failure: RelayFailure): void {
     return
   }
   if (failure.kind === 'bridge_offline') {
-    sendV1Error(res, 503, 'bridge_offline', failure.message)
+    sendV1Error(res, 503, 'bridge_offline', failure.message, notSentField(failure.notSent))
     return
   }
   sendV1Error(res, failure.status, failure.code, failure.message)

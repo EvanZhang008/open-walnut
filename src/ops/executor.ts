@@ -142,7 +142,9 @@ export type OpOutcome =
        * The host the call needs is being updated and is back within seconds, and the same call may go
        * again as it is (core/hosts/host-exec-target.ts): a host's gateway and restart-ride.ts do.
        */
-      hostUpdating?: true }
+      hostUpdating?: true
+      /** The route relays to another machine and said the request never left (`notSent`, v1-control-relay.ts): nothing ran there. */
+      notSent?: true }
 
 /** A resultError's code and whose it is (WalnutOp.resultErrorKind, read from the result), for real use. */
 export function resultErrorFields(op: WalnutOp, result: unknown): { code?: string; fault?: true; away?: true } {
@@ -252,7 +254,7 @@ const localOnly = (message: string) => ownRefusal(LOCAL_ONLY_CODE, message, { st
 /** An error a handler op's self-call throws, carrying whether its answer was lost. */
 class SelfCallError extends Error {
   /** `unreachable`: no server answered this call (a refused connection), though an earlier one of the same run did. */
-  constructor(message: string, readonly lost: boolean, readonly status?: number, readonly code?: string, readonly retryAfterMs?: number, readonly unreachable?: boolean, readonly hostUpdating?: boolean) { super(message) }
+  constructor(message: string, readonly lost: boolean, readonly status?: number, readonly code?: string, readonly retryAfterMs?: number, readonly unreachable?: boolean, readonly hostUpdating?: boolean, readonly notSent?: boolean) { super(message) }
 }
 
 /**
@@ -440,13 +442,13 @@ async function rawRequest(
     // Two shapes name the wait too: the error's `retryAfter` (seconds), and `retryAfterMs` beside it (sendV1Error's extra).
     const wait = typeof e === 'object' ? (e as { retryAfter?: unknown }).retryAfter : undefined
     // A repeat of a message already sent names none: sent again later, it would arrive twice.
-    const extra = body as { retryAfterMs?: unknown; repeat?: unknown; duplicate?: unknown; hostUpdating?: unknown } | undefined
+    const extra = body as { retryAfterMs?: unknown; repeat?: unknown; duplicate?: unknown; hostUpdating?: unknown; notSent?: unknown } | undefined
     const beside = extra?.repeat === true || extra?.duplicate === true ? undefined : extra?.retryAfterMs
     const waitMs = typeof wait === 'number' ? wait * 1000 : beside
     const retryAfterMs = typeof waitMs === 'number' && Number.isFinite(waitMs) && waitMs > 0 ? Math.min(waitMs, 3_600_000) : undefined
     return {
       ok: false, status: res.status, ...(apiCode ? { code: apiCode } : {}), ...(retryAfterMs ? { retryAfterMs } : {}),
-      ...(extra?.hostUpdating === true ? { hostUpdating: true as const } : {}),
+      ...(extra?.hostUpdating === true ? { hostUpdating: true as const } : {}), ...(extra?.notSent === true ? { notSent: true as const } : {}),
       message: `${API_ERROR_OPENING}${code}): ${msg}${res.status === 507 ? DISK_FULL_HINT : ''}`,
     }
   }
@@ -883,7 +885,7 @@ async function withEarlierWrites(outcome: Extract<OpOutcome, { ok: false }>, bas
     ...(outcome.away ? { away: true as const } : {}),
     ...(outcome.signIn ? { signIn: outcome.signIn } : {}),
     ...(outcome.retryAfterMs !== undefined ? { retryAfterMs: outcome.retryAfterMs } : {}),
-    ...(outcome.hostUpdating ? { hostUpdating: true as const } : {}),
+    ...(outcome.hostUpdating ? { hostUpdating: true as const } : {}), ...(outcome.notSent ? { notSent: true as const } : {}),
   }
 }
 
@@ -920,7 +922,7 @@ async function runOp(
         const refused = selfCallRefusal(op.name, method, path, prov.origin)
         if (refused) { const r = localOnly(refused); throw new SelfCallError(r.message, false, r.status, r.code) }
         const r = await rawRequest(base, method, path, body, selfCallMs(), prov)
-        if (!r.ok) throw new SelfCallError(r.message, r.lost === true, r.status, r.code, r.retryAfterMs, r.unreachable === true, r.hostUpdating === true)
+        if (!r.ok) throw new SelfCallError(r.message, r.lost === true, r.status, r.code, r.retryAfterMs, r.unreachable === true, r.hostUpdating === true, r.notSent === true)
         return r.result
       }
       // A handler that runs another op in-process (a plugin's walnut.ops.call)
@@ -954,7 +956,7 @@ async function runOp(
         ok: false, message: err instanceof Error ? err.message : String(err), ...(lost ? { lost: true as const } : {}),
         ...(unreachable ? { unreachable: true as const } : {}),
         ...(status !== undefined ? { status } : {}), ...(code !== undefined ? { code } : {}), ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-        ...(err instanceof SelfCallError && err.hostUpdating ? { hostUpdating: true as const } : {}),
+        ...(err instanceof SelfCallError && err.hostUpdating ? { hostUpdating: true as const } : {}), ...(err instanceof SelfCallError && err.notSent ? { notSent: true as const } : {}),
       }
     }
   }

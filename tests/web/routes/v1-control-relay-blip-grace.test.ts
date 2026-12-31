@@ -418,6 +418,7 @@ describe('relayControlAction (the HTTP driver) across a bridge blip', () => {
           message: 'Your primary box (Mac) has been unreachable for 5 seconds. '
             + 'It may be asleep (open the lid) or offline. Waited 5s for it to reconnect.',
         },
+        notSent: true,
       },
     })
   })
@@ -438,6 +439,7 @@ describe('relayControlAction (the HTTP driver) across a bridge blip', () => {
           code: 'bridge_offline',
           message: 'No live bridge to the primary box. Your primary box (Mac) is asleep or offline.',
         },
+        notSent: true,
       },
     })
   })

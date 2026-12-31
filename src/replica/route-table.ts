@@ -59,6 +59,13 @@ export interface RouteRow {
    * Everyone else, a phone or a browser, keeps `away` and its answers.
    */
   localAway?: AwayRule
+  /**
+   * On the cloud companion this route does another thing than on a host: a new session would be the
+   * companion's own, a paired device is the companion's own record, taken away at once where a host
+   * keeps the change for the primary. A session on the companion's machine needs the primary for it
+   * (companion-own-reads.ts ownMachineWriteTaken).
+   */
+  companionOwn?: true
 }
 
 export interface RouteDecision {
@@ -76,8 +83,8 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   // WP12: a new Ask Walnut while the Mac is away runs as a session on this host
   // (replica/ask-launch.ts: its task journaled, the daemon starts it from the Mac's
   // template). A folder session, a retry and pictures still need the Mac (its answers).
-  { method: 'POST', pattern: '/api/sessions/quick-start', away: 'queue:ask', why: 'ask_needs_mac' },
-  { method: 'POST', pattern: '/api/v1/sessions', away: 'queue:ask', why: 'ask_needs_mac' },
+  { method: 'POST', pattern: '/api/sessions/quick-start', away: 'queue:ask', why: 'ask_needs_mac', companionOwn: true },
+  { method: 'POST', pattern: '/api/v1/sessions', away: 'queue:ask', why: 'ask_needs_mac', companionOwn: true },
   // The phone app's calls (iOS, the frozen /api/v1): every one has its row.
   { method: 'GET', pattern: '/api/v1/status', away: 'read' },
   { method: 'GET', pattern: '/api/v1/instance', away: 'read' },
@@ -243,7 +250,7 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   { method: 'PUT', pattern: '/api/v1/tasks/:id/board/projects/:project', away: 'host-write' },
   { method: 'POST', pattern: '/api/sessions/:id/permission', away: 'host-write' },
   { method: 'POST', pattern: '/api/v1/sessions/:id/permission', away: 'host-write' },
-  { method: 'DELETE', pattern: '/api/devices/:name', away: 'host-write' },
+  { method: 'DELETE', pattern: '/api/devices/:name', away: 'host-write', companionOwn: true },
   // This host's own `walnut` calls while the Mac is away (host-local-calls, away-starts.ts): a
   // task's start and a message to a task. A phone or a browser hears needs_leader, as before.
   { method: 'POST', pattern: '/api/v1/tasks/:id/start', away: 'needs-leader', localAway: 'host-write' },
