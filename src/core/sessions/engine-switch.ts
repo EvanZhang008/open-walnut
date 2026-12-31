@@ -332,10 +332,9 @@ export async function requestEngineSwitch(req: EngineSwitchRequest, left?: strin
     throw new EngineSwitchError(err instanceof Error ? err.message : String(err), 404, 'task_not_found');
   });
   const task = await readTask();
-  if (req.callerSid) {
-    await capSwitchMode(req, task);
-    return switchFrom(req, task);
-  }
+  // A caller its host could not prove too, before its pick is kept (it names no session).
+  await capSwitchMode(req, task);
+  if (req.callerSid) return switchFrom(req, task);
   // A person's picks for one task run one at a time, read to start, and only the newest of those
   // waiting runs (review round 6: two picks queued behind a third both passed the in-flight check,
   // and the newer one was answered with the older one's switch). Each follows the one before it,
@@ -712,18 +711,15 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       }, { source: 'engine-switch', emitEvent: true });
       if (!written) throw new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress');
     }
-    void runEngineSwitch(task.id, state, { now }).catch(async (err: unknown) => {
-      await failUnrun(task.id, state, err);
-      return tellSwitchFailed(task.id, state, err);
-    });
+    void runEngineSwitch(task.id, state, { now }).catch((err: unknown) => tellSwitchFailed(task.id, state, err));
     return { state: 'switching', taskId: task.id, switchId, fromSessionId: old.claudeSessionId, engine, host };
   }
   return runEngineSwitch(task.id, state, { now });
 }
 
-/** A run that broke before its first write leaves the switch it was asked as waiting: it failed, and says so. */
+/** A person's switch whose run broke before its first write still reads as waiting, and nothing would run it: it failed, and says so. */
 async function failUnrun(taskId: string, state: EngineSwitchState, err: unknown): Promise<void> {
-  if (isRecordedFailure(err) || (err instanceof EngineSwitchError && err.code === 'switch_cancelled')) return;
+  if (state.by !== 'human' || isRecordedFailure(err) || (err instanceof EngineSwitchError && err.code === 'switch_cancelled')) return;
   const { getTask } = await import('../task-manager.js');
   const now = (await getTask(taskId).catch(() => null))?.engine_switch;
   if (now?.id === state.id && now.state === 'pending' && !isSwitching(taskId)) await fail(taskId, state, err);
@@ -865,6 +861,7 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
     // What came up to this very moment: a run cancelled at its start releases nothing itself, and one that
     // failed released before its last words. A run this server's stop paused keeps them for the next boot.
     if ((err as { code?: unknown } | null)?.code !== 'server_restarting') await releaseLeft(taskId, state.from_session_id);
+    await failUnrun(taskId, state, err);
     throw err;
   }).finally(() => {
     // A pick a restart left waiting behind this run is next.

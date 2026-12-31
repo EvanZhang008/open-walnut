@@ -164,6 +164,8 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
       'if (setting) throw await fail(task.id, state, setting.words, setting.as);',
       // switchFrom: the same pick, refused because part of the conversation would be lost (nothing done yet).
       'if (refusal) throw await fail(task.id, state, refusal.words, refusal.as);',
+      // failUnrun: a person's switch whose run broke before its claim (nothing done yet).
+      "if (now?.id === state.id && now.state === 'pending' && !isSwitching(taskId)) await fail(taskId, state, err);",
       // execute: the session it started from is gone, before the claim (nothing done yet).
       "throw await fail(taskId, state, new EngineSwitchError('The session this switch started from is gone or already replaced', 409, 'switch_stale'));",
       // execute: a setting refuses the start, right after the claim (nothing done yet).

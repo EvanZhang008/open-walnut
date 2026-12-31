@@ -45,6 +45,8 @@ describe('a switch that ends without a new session is told to its asker', () => 
       'src/core/transfer/in-task.ts': 1,
       // The start waits for it, and its refusal is the start's.
       'src/core/sessions/task-start.ts': 1,
+      // A person's pick a restart left waiting (runWaitingPicks): no asker waits, and what comes of it is on the task.
+      'src/core/sessions/engine-switch.ts': 1,
       // Walnut's own moves: no asker, each follows its move and tries again.
       'src/core/sessions/mac-resume-hold.ts': 1,
       'src/core/org/agents-follow.ts': 1,

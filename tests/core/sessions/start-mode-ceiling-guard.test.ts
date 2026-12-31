@@ -39,7 +39,7 @@ const NOT_A_SESSIONS_START: Record<string, { count: number; why: string }> = {
   'src/core/org/org-autostart.ts': { count: 1, why: 'Walnut starts Main or a VP by itself; no session asks for it' },
   'src/core/routines/run-start-deps.ts': { count: 2, why: 'a routine or watcher run names no mode; the engine settings decide it' },
   'src/core/sessions/mobile-launch.ts': { count: 1, why: 'the companion relay: the primary sees no calling session across the bridge' },
-  'src/core/sessions/engine-switch.ts': { count: 1, why: 'runs a switch whose mode requestEngineSwitch already capped (capSwitchMode)' },
+  'src/core/sessions/engine-switch.ts': { count: 2, why: 'runs a switch whose mode requestEngineSwitch already capped (capSwitchMode); a person\'s own pick that waited over a restart' },
   'src/core/sessions/session-controls.ts': { count: 1, why: 'the companion relay of a fork: no calling session crosses the bridge; a fork keeps its source\'s mode' },
   'src/core/health-monitor/fix-task.ts': { count: 2, why: 'Walnut\'s own repair task, named no mode' },
   'src/core/router/wake.ts': { count: 1, why: 'the router runtime wakes its own task, named no mode' },
