@@ -22,7 +22,7 @@ const MAY: Record<string, [number, string]> = {
 describe('the clusters pods are looked after in', () => {
   it('are read through podsConfig', () => {
     const reads = Object.fromEntries(fs.readdirSync(DIR).filter((f) => f.endsWith('.ts')).flatMap((f) => {
-      const n = (fs.readFileSync(path.join(DIR, f), 'utf8').match(/\bgetConfig\(\)/g) ?? []).length
+      const n = (fs.readFileSync(path.join(DIR, f), 'utf8').match(/\bgetConfig\((?:\{ view: true \})?\)/g) ?? []).length
       return n ? [[f, n]] : []
     }))
     expect(reads, 'a new getConfig() under src/core/pods: use podsConfig() from kept-backends.ts, or say here why not').toEqual(Object.fromEntries(Object.entries(MAY).map(([f, [n]]) => [f, n])))
