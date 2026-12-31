@@ -15,7 +15,8 @@
  * Pure.
  */
 import type { ActionItem, ActionKind } from '../action-needed.js';
-import { holdsDecisionId } from './ask-id-words.js';
+import { holdsDecisionId, sameDecisionId } from './ask-id-words.js';
+import { standingQuestions } from './kept-served.js';
 
 /** What a thread carries that can hold an item; the stored thread and the web's both have it. */
 export interface HoldingThread {
@@ -32,11 +33,14 @@ export interface HoldingThread {
   choice?: { board: string; id: string; done?: boolean; off?: boolean };
 }
 
-type Held = Pick<ActionItem, 'id' | 'board'>;
+type Held = Pick<ActionItem, 'id' | 'board' | 'decision'>;
+
+/** `t` left needs and still keeps the question `id` open, as its card draws it (kept-served.ts). */
+const keepsOpen = (t: HoldingThread, id: string): boolean => !t.closed && t.state !== 'needs' && standingQuestions(t).some(({ r }) => sameDecisionId(r.askId, id));
 
 export const HELD_BY_THREAD: Record<ActionKind, ((it: Held, t: HoldingThread) => boolean) | null> = {
   letter: (it, t) => (t.opener?.from === 'letter' && t.opener.ref === it.id) || (!!t.letter && !t.letter.done && !t.letter.off && t.letter.id === it.id),
-  ask: (it, t) => t.heldAsk?.id === it.id || (holdsDecisionId(t, it.id) && t.state === 'needs' && !t.closed),
+  ask: (it, t) => [it.id, it.decision].some((id) => !!id && (t.heldAsk?.id === id || (holdsDecisionId(t, id) && t.state === 'needs' && !t.closed) || keepsOpen(t, id))),
   choice: (it, t) => !!t.choice && !t.choice.done && !t.choice.off && t.choice.id === it.id && (!it.board || t.choice.board === it.board),
   question: null,
   permission: null,
@@ -44,7 +48,7 @@ export const HELD_BY_THREAD: Record<ActionKind, ((it: Held, t: HoldingThread) =>
 };
 
 /** The first of `listed` that holds the item, or undefined. */
-export function holderOf<T extends HoldingThread>(it: Pick<ActionItem, 'kind' | 'id' | 'board'>, listed: readonly T[]): T | undefined {
+export function holderOf<T extends HoldingThread>(it: Pick<ActionItem, 'kind' | 'id' | 'board' | 'decision'>, listed: readonly T[]): T | undefined {
   const held = HELD_BY_THREAD[it.kind];
   return held ? listed.find((t) => held(it, t)) : undefined;
 }

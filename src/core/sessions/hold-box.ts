@@ -21,7 +21,7 @@
  */
 import { log } from '../../logging/index.js';
 import { askedElsewhere, endHeldItems, heldAgain, heldItems, heldWords, isItemBox, itemOfBox } from './hold-items.js';
-import { answerLetterInBox, letterAsksAgain, letterOfItem } from './hold-places.js';
+import { answerLetterInBox, letterOfItem } from './hold-places.js';
 import { inputSpeaksTo } from './person-input-stamp.js';
 import { asksByName } from './person-inputs.js';
 import type { HeldCardEnd } from '../org/held-on-card.js';
@@ -145,16 +145,16 @@ export async function holdBoxTakenBack(taskId: string | undefined, rows: readonl
  * companion sends them another way, so no task is told he changed his mind. Never throws. */
 export async function heldTakenBack(taskId: string, was: (e: HeldItemEnd) => boolean, byHim = true): Promise<void> {
   const { updateTask, updateTaskRaw } = await import('../task-manager.js');
-  let filed: Array<{ task: string; row: string }> = [], letters: Array<{ letter: string; row: string }> = [];
+  let filed: Array<{ task: string; row: string }> = [], letters: string[] = [];
   const { task } = await updateTaskRaw(taskId, (cur) => {
     const its = (cur.result_report?.owed?.ended ?? []).filter(was);
     filed = its.flatMap((e) => (e.asked && e.row ? [{ task: e.asked.task, row: e.row }] : []));
-    letters = its.flatMap((e) => (e.place && 'letter' in e.place && e.row ? [{ letter: e.place.letter, row: e.row }] : []));
+    letters = its.flatMap((e) => (e.place && 'letter' in e.place && e.row ? [e.row] : []));
     const next = heldAgain(cur.result_report, (e) => its.includes(e));
     return next.result_report ? next : null;
   }, { emitEvent: true, source: 'status-report' }).catch((err: unknown) => { failed('a thing a close left him was not put back', { taskId })(err); return { task: undefined }; });
   // Closed meanwhile on the answer he took back: what it left him is open again, and a closed task shows him nothing.
   if (byHim && task?.phase === 'COMPLETE' && openOwed(task.result_report)) await updateTask(taskId, { phase: 'NEED_ACTION' }, { source: 'api', ifPhase: 'COMPLETE' }).catch(failed('a task closed on an answer he took back was not opened again', { taskId }));
-  for (const l of letters) await letterAsksAgain(l.letter, l.row).catch(failed('his words were not taken back from the letter a close left him', { taskId, letterId: l.letter, messageId: l.row }));
+  if (letters.length) await (await import('./item-taken-back.js')).lettersTakenBack(letters, byHim);
   for (const f of filed) await (await import('../org/thread-reply.js')).takeBackReply(f.task, f.row, byHim).catch(failed('his words were not taken back from the card that asks it', { taskId, messageId: f.row }));
 }

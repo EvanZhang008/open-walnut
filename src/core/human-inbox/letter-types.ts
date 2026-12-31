@@ -166,6 +166,8 @@ export interface ThreadEntryDelivery {
   /** Machine-readable why, for 'deferred' | 'skipped' | 'failed'. Bounded. */
   reason?: string;
   sessionId?: string;
+  /** The queue row it went as (`queued`, `deferred`): he takes his answer back by that row (sessions/item-taken-back.ts). None from an older Walnut. */
+  row?: string;
   /** When the attempt finished, epoch ms (for `pending`, when the turn was recorded). */
   at: number;
   /**

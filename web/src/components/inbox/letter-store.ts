@@ -202,6 +202,8 @@ function mergeLetterPatch(l: LetterEnvelope, patch: Partial<LetterEnvelope>): Le
     ? (flipped ? Date.now() : l.readAt)
     : (l.readAt !== undefined && patch.readAt < l.readAt ? l.readAt : patch.readAt);
   const next: LetterEnvelope = { ...l, ...patch };
+  // A whole letter read again, not one field of it: an end it no longer has is gone, as when he took his answer back.
+  if (patch.createdAt !== undefined) for (const end of ['answered', 'settled'] as const) if (patch[end] === undefined) delete next[end];
   const mergeItems = (old: LetterEnvelope['items'], incoming: LetterEnvelope['items']) => incoming?.map(item => {
     const prior = old?.find(o => o.id === item.id);
     const merged = { ...item, receipts: mergeReceipts(prior?.receipts ?? [], item.receipts ?? []) };

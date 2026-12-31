@@ -1524,7 +1524,7 @@ function markLeft(s: UserStatus, input: UserStatusInput): UserStatus {
 function nameReportQuestion(s: UserStatus, task: Task): UserStatus {
   const r = task.status_report, since = decisionSinceOf(r), left = leftQuestion(task);
   if (!s.actions?.some((i) => i.kind === 'ask' && asksByName(r, i.id))) return s;
-  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && asksByName(r, i.id) ? { ...i, ...(since ? { since } : {}), ...(left && !i.hold ? { hold: i.id } : {}) } : i)) };
+  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && asksByName(r, i.id) ? { ...i, ...(r?.ask_id && r.ask_id !== i.id ? { decision: r.ask_id } : {}), ...(since ? { since } : {}), ...(left && !i.hold ? { hold: i.id } : {}) } : i)) };
 }
 
 function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: number, input: UserStatusInput): UserStatus {

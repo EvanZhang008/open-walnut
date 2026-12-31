@@ -17,6 +17,9 @@
 
 import { isDecisionAck } from '../org/decision-ack.js';
 
+/** The delivery reason of a turn of his that he took back before the task read it (sessions/item-taken-back.ts): it answers nothing. */
+export const TAKEN_BACK = 'taken_back';
+
 export interface DecisionLetterShape {
   type: string;
   answered?: unknown;

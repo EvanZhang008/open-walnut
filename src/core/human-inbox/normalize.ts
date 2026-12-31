@@ -160,6 +160,7 @@ function normalizeDelivery(raw: unknown): { delivery?: ThreadEntryDelivery } {
       at: typeof d.at === 'number' ? d.at : 0,
       ...(typeof d.reason === 'string' ? { reason: d.reason } : {}),
       ...(typeof d.sessionId === 'string' ? { sessionId: d.sessionId } : {}),
+      ...(typeof d.row === 'string' ? { row: d.row } : {}),
     },
   };
 }

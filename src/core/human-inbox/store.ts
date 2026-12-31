@@ -45,7 +45,7 @@ import { duplicateLetterMessage, duplicateReplyMessage, findDuplicateLetter, fin
 import { cleanPictureNames } from '../answer-pictures.js';
 import type { AwayThreadMark, InboxItemReceipt } from './types.js';
 import { letterOriginOf } from './letter-origin.js';
-import { awaitsUserDecision } from './open-decision.js';
+import { awaitsUserDecision, TAKEN_BACK } from './open-decision.js';
 import { INFO_NOT_INBOX_MESSAGE, passesInfoRule } from './info-letter-rule.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
 import { letterJoinedBy, noteJoinedOp } from './letter-fold.js';
@@ -1966,6 +1966,7 @@ export async function recordTurnDelivery(
     at: delivery.at,
     ...(reason !== undefined ? { reason } : {}),
     ...(delivery.sessionId !== undefined ? { sessionId: delivery.sessionId } : {}),
+    ...(delivery.row !== undefined ? { row: delivery.row } : {}),
   };
   return withWriteLock(() => withStore((store) => {
     const entry = find(store, id).thread[turn];
@@ -1973,6 +1974,28 @@ export async function recordTurnDelivery(
     entry.delivery = stored;
     return { ...stored };
   }));
+}
+
+/** His own turn that went to the session as one of `rows`, and counts as his answer still. */
+const wentAs = (t: ThreadEntry, rows: readonly string[]): boolean => t.from === 'human' && !t.by && t.delivery?.status !== 'failed'
+  && ((!!t.delivery?.row && rows.includes(t.delivery.row)) || (!!t.clientId && rows.includes(t.clientId)));
+
+/**
+ * He took back what went as `rows` before the task read it: each letter turn they carried is one that never went, and an option
+ * picked in it is no answer any more, so the letter asks him again (open-decision.ts). The letters that changed, as they are now.
+ */
+export async function takeBackLetterTurns(rows: readonly string[]): Promise<LetterRecord[]> {
+  const its = (l: LetterRecord): boolean => l.thread.some((t) => wentAs(t, rows));
+  if (!rows.length || !(await readStore()).letters.some(its)) return [];
+  const at = Date.now();
+  return withWriteLock(() => withStore((store) => store.letters.filter(its).map((letter) => {
+    for (const t of letter.thread) {
+      if (!wentAs(t, rows)) continue;
+      t.delivery = { status: 'failed', at, reason: TAKEN_BACK, ...(t.delivery?.sessionId ? { sessionId: t.delivery.sessionId } : {}), ...(t.delivery?.row ? { row: t.delivery.row } : {}) };
+      if (letter.answered && !letter.answered.by && letter.answered.at === t.at) delete letter.answered;
+    }
+    return { ...letter };
+  })));
 }
 
 /** Paths, for tests and for anything that needs to point at the store on disk. */

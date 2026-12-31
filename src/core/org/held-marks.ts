@@ -5,7 +5,7 @@
  */
 export type HeldKind = 'letter' | 'choice';
 /** What every held item carries on its thread. */
-export interface HeldMark { done?: true; off?: true; moot?: true }
+export interface HeldMark { done?: true; off?: true; moot?: true; /** When it asked him again because he took his answer back (held-thread-model.ts askedAgain). */ again?: string }
 export interface Marks { letter?: HeldMark; choice?: HeldMark }
 /** What the first post of a Board choice's thread says it is of (choice-thread-model.ts openChoiceThread). */
 export const BOARD_CHOICE_REF = 'a choice on its Board';

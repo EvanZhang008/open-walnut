@@ -253,6 +253,17 @@ describe('Action needed items above the top thread', () => {
     expect(actionsNotThreads(other, topThreads([...holding, ended], NOW)).map((i) => i.id)).toEqual(['ask-other', 'ch-2'])
   })
 
+  it('a question its card keeps open while the task is at work is that card\'s, by its own id or by the decision its item names', () => {
+    seq = 220
+    const asks = (more: object = {}) => ({ id: 'tm-q', at: at(50), text: 'Which bed for the sage?', via: 'chat', replies: [{ id: 'r-1', name: 'Sage', at: at(51), kind: 'ask', text: 'Which bed?', ask: 'Which bed?', askId: 'ask-sage01', keptOpen: true, ...more }] })
+    const kept = (more?: object, extra: Partial<OrgThread> = {}) => thread('working', 70, { messages: [asks(more)], ...extra } as unknown as Partial<OrgThread>)
+    const own = item('ask', 'ASK-sage01'), owed = { ...item('ask', 'hold-1'), decision: 'ask-sage01' }
+    expect(actionsNotThreads([own, owed], [kept()])).toEqual([])
+    // Another question, one he answered, or a card that is closed: the strip has it.
+    expect(actionsNotThreads([{ ...owed, decision: 'ask-other1' }], [kept()])).toHaveLength(1)
+    expect(actionsNotThreads([owed], [kept({ acted: { at: at(60), how: 'choice' } })])).toHaveLength(1)
+    expect(actionsNotThreads([owed], [kept({}, { closed: { at: at(65), by: 'human', how: 'done' } } as Partial<OrgThread>)])).toHaveLength(1)
+  })
   it('a decision on a thread behind the arrows is named on the bar, never redrawn in the strip', () => {
     seq = 250
     const ask = item('ask', 'ask-second')

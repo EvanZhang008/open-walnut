@@ -23,6 +23,8 @@ export interface ThreadChoice {
   done?: true;
   /** It ended with nobody needing to answer it: Walnut's own line on that is no news (held-marks.ts endedMoot). */
   moot?: true;
+  /** When it asked again because the user took the answer back (held-thread-model.ts askedAgain). */
+  again?: string;
 }
 
 // letter-thread-model.ts
@@ -41,6 +43,8 @@ export interface ThreadLetter {
   done?: true;
   /** It ended with nobody needing to answer it: Walnut's own line on that is no news (held-marks.ts endedMoot). */
   moot?: true;
+  /** When it asked again because the user took the answer back (held-thread-model.ts askedAgain). */
+  again?: string;
 }
 
 // thread-ack-undo.ts

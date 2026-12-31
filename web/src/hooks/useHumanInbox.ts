@@ -65,6 +65,10 @@ export function useLetterEvents(onLetter: (letterId: string | null) => void): vo
     const r = data as { letterId?: string } | undefined;
     cb.current(r?.letterId ?? null);
   });
+  // An answer he took back: the letter waits again, and a page that read it as answered drew no choices (sessions/item-taken-back.ts).
+  useEvent('human-inbox:state', (data) => {
+    cb.current((data as { letterId?: string } | undefined)?.letterId ?? null);
+  });
   useEvent('human-inbox:item', data => {
     const r = data as { letterId?: string; itemId?: string; receipt?: import('@/api/human-inbox-items').InboxItemReceipt };
     if (r.letterId && r.itemId && r.receipt) mergeItemReceipts(itemKey(r.letterId, r.itemId), [r.receipt]);

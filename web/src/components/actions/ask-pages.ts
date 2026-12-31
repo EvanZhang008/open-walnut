@@ -95,6 +95,25 @@ function keep(taskId: string, next: Kept): void {
   for (const l of [...heard]) l();
 }
 
+/**
+ * Keep a task's record true to its status, `all` its asks now: a mark whose ask was dropped learns it is gone (so the same id asked
+ * again is new), and a mark that no longer holds is dropped for good. Told by the block that draws the asks and by every status the
+ * page hears (hooks/useTasks.ts): a task that asks nothing has no block, and an answer he took back before the task read it brought
+ * his question back as answered until a reload (2026-12-31).
+ */
+export function noteAsksNow(taskId: string, all: readonly ActionItem[]): void {
+  const cur = kept.get(taskId);
+  if (!cur) return;
+  const open = new Set(all.map((i) => i.id));
+  const live = liveMarks(all, cur.answered);
+  let changed = Object.keys(live).length !== Object.keys(cur.answered).length;
+  const next: Record<string, AnsweredAsk> = {};
+  for (const [id, a] of Object.entries(live)) {
+    if (!open.has(id) && !a.gone) { next[id] = { ...a, gone: true }; changed = true; } else next[id] = a;
+  }
+  if (changed) keep(taskId, { ...cur, answered: next });
+}
+
 /** What is marked answered for a task now (its block reads it; tests too). */
 export const answeredMarksOf = (taskId: string): Readonly<Record<string, AnsweredAsk>> => (kept.get(taskId) ?? NONE).answered;
 
@@ -143,21 +162,8 @@ export function useAskPages(taskId: string, all: readonly ActionItem[], accepts:
   const marks = liveMarks(all, stored.answered);
   const now: Kept = { ...stored, answered: marks };
   const pages = pagesOf(items, marks, accepts);
-  // Keep the record true to the status: a mark whose ask was dropped learns it is gone (so the
-  // same id asked again is new), and a mark that no longer holds is dropped for good.
   const ids = all.map((i) => `${i.id}\t${i.summary}\t${i.since ?? ''}\t${i.hold ?? ''}`).join('\n');
-  useEffect(() => {
-    const cur = kept.get(taskId);
-    if (!cur) return;
-    const open = new Set(all.map((i) => i.id));
-    const live = liveMarks(all, cur.answered);
-    let changed = Object.keys(live).length !== Object.keys(cur.answered).length;
-    const next: Record<string, AnsweredAsk> = {};
-    for (const [id, a] of Object.entries(live)) {
-      if (!open.has(id) && !a.gone) { next[id] = { ...a, gone: true }; changed = true; } else next[id] = a;
-    }
-    if (changed) keep(taskId, { ...cur, answered: next });
-  }, [taskId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => noteAsksNow(taskId, all), [taskId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = pageIndex(pages.map((p) => p.id), now.at);
   const write = (next: Kept) => keep(taskId, next);
   // Stable, and each call reads the latest render's pages and place (useLeanCallback).

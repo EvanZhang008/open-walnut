@@ -31,7 +31,7 @@ import { holdsLetter, letterThreadId, liveLetter, openLetterThread, settleLetter
 import { heldAside } from '../org/held-thread-model.js';
 import { DECISION_ACK_OUTCOME, isDecisionAck } from '../org/decision-ack.js';
 import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, startHeldThreads, writeHeldThread } from '../org/held-threads.js';
-import { awaitsUserDecision, userAnsweredInThread } from './open-decision.js';
+import { awaitsUserDecision, TAKEN_BACK, userAnsweredInThread } from './open-decision.js';
 import { LETTER_TYPE_ROUTES, filesUpdatesAsThreads } from './letter-to-thread.js';
 import { isSeenSignInCard, syncSignInCard } from './sign-in-card.js';
 import { decisionCardLabel } from './walnut-letters/decision-card-words.js';
@@ -145,7 +145,9 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
   const on = flag.now();
   // A thread that holds it, closed or not (one written before the ledger was): never a second one after it is deleted.
   if (waits && holder) await noteHolder(holder.thread);
-  if (waits && on && (!holder || aside)) {
+  // He took back the answer that ended it: it asks him again, wherever it stands.
+  const back = !!holder && !!holder.thread.letter?.done && l.thread.some((t) => t.delivery?.reason === TAKEN_BACK);
+  if (waits && on && (!holder || aside || back)) {
     const asker = await letterThreadTask(l, tasks);
     if (!asker) return null;
     // It had a thread here that was deleted a week after it closed (held-threads.ts): never a second one.
@@ -166,7 +168,7 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
       by: `task:${taskId}` as const, at,
     };
     const node = holder?.node ?? taskId;
-    const changed = await writeHeldThread(node, id, (cur) => openLetterThread(cur, input));
+    const changed = await writeHeldThread(node, id, (cur) => openLetterThread(cur, input, back), back);
     if (changed) {
       await noteHeld(id, 'letter', l.id, 'open');
       log.notif.info('letter threads: a decision letter waits on its thread', { letterId: l.id, taskId: node, threadId: id, how: changed });

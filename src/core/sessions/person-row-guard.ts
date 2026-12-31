@@ -16,6 +16,7 @@
  * its own and Walnut's rows as before, and only his words wait for him. Walnut's own ways a row
  * leaves unsent are listed with their reasons in tests/core/org/person-row-takeback-guard.test.ts.
  */
+import { EventNames } from '../event-bus.js';
 import type { ExitNote } from '../session-queue-exits.js';
 
 /** Who asks, as changedBy (web/routes/changed-by.ts) words it ('human', 'task:<id>', 'agent ...'), and the door it came by. */
@@ -79,4 +80,11 @@ export function removalExit(caller: RowCaller): ExitNote {
 /** A ledger step's `why` that says the person himself discarded the row (removalExit). */
 export function discardedByPerson(why: string | undefined): boolean {
   return typeof why === 'string' && why.startsWith('discarded by human ');
+}
+
+/** The rows a queue event says he took back before the session read them: a Stop that hands them back, or his own Delete. Pure. */
+export function rowsHeTookBack(event: { name: string; data?: unknown }): string[] {
+  const d = (event.data ?? {}) as { messageIds?: string[]; exits?: Record<string, { why?: string }> };
+  if (event.name !== EventNames.SESSION_QUEUED_CANCELLED && event.name !== EventNames.SESSION_QUEUE_LEFT) return [];
+  return (d.messageIds ?? []).filter((id) => event.name === EventNames.SESSION_QUEUED_CANCELLED || discardedByPerson(d.exits?.[id]?.why));
 }

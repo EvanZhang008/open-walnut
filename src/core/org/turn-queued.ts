@@ -24,7 +24,7 @@
  * QUEUED_READ_MS, a queue that could not be read) lists nothing, and the web keeps its older rule.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
-import { discardedByPerson } from '../sessions/person-row-guard.js';
+import { rowsHeTookBack } from '../sessions/person-row-guard.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
 /** A threads read waits at most this long for the queues; past it the field is left out. */
@@ -182,12 +182,12 @@ export function startTurnQueued(): { stop: () => void } {
         if (taskId && watched.has(taskId) && !marksOnly(event.data)) soon(taskId);
         return;
       }
-      const d = (event.data ?? {}) as { sessionId?: string; taskId?: string; messageIds?: string[]; exits?: Record<string, { step?: string; why?: string } | undefined> };
+      const d = (event.data ?? {}) as { sessionId?: string; taskId?: string; messageIds?: string[] };
       if (!d.sessionId) return;
       // He took the row back (a Stop's hand-back, his own Delete), as thread-reply.ts reads it; a row that
       // left any other way (its words carried into another line, a notice retired) may be what the turn answers.
-      if (event.name === EventNames.SESSION_QUEUED_CANCELLED) noteWithdrawn(d.sessionId, d.messageIds ?? []);
-      if (event.name === EventNames.SESSION_QUEUE_LEFT) noteWithdrawn(d.sessionId, (d.messageIds ?? []).filter((id) => d.exits?.[id]?.step === 'removed' && discardedByPerson(d.exits[id]?.why)));
+      const his = rowsHeTookBack(event);
+      if (his.length) noteWithdrawn(d.sessionId, his);
       void (async () => {
         const taskId = d.taskId ?? (await import('../session-db.js')).sessionTaskAndEngineInStore(d.sessionId!)?.taskId;
         if (taskId) soon(taskId);

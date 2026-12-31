@@ -949,6 +949,7 @@ let threadFollowHandle: { stop: () => void } | null = null
 let threadRepliesHandle: { stop: () => void } | null = null
 let turnQueuedHandle: { stop: () => void } | null = null
 let letterThreadsHandle: { stop: () => void } | null = null
+let itemsTakenBackHandle: { stop: () => void } | null = null
 let choiceThreadsHandle: { stop: () => void } | null = null
 let projectionSelfHealHandle: { stop: () => void } | null = null
 /** Cloud box only: 60s drain of cache/task-queue/ (see core/task-queue.ts). */
@@ -3204,6 +3205,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (role() === 'leader') void import('../core/org/thread-reply.js').then((m) => { threadRepliesHandle?.stop(); threadRepliesHandle = m.startThreadReplies() }).catch(() => {})
     // A decision letter waits on a thread of the task that sent it (src/core/human-inbox/letter-threads.ts).
     if (role() === 'leader') void import('../core/human-inbox/letter-threads.js').then((m) => { letterThreadsHandle?.stop(); letterThreadsHandle = m.startLetterThreads() }).catch(() => {})
+    // His answer to a letter or a Board choice, taken back before the task read it: it asks again (src/core/sessions/item-taken-back.ts).
+    if (role() === 'leader') void import('../core/sessions/item-taken-back.js').then((m) => { itemsTakenBackHandle?.stop(); itemsTakenBackHandle = m.startItemsTakenBack() }).catch(() => {})
     // brief_off: a Board choice waits on a thread of the leader that keeps the Board (src/core/boards/choice-threads.ts).
     if (role() === 'leader') void import('../core/boards/choice-threads.js').then((m) => { choiceThreadsHandle?.stop(); choiceThreadsHandle = m.startChoiceThreads() }).catch(() => {})
     // Whether the user is in Main's or a lead's chat (src/core/org/user-away.ts), and the reports he asked for.
@@ -9572,6 +9575,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     turnQueuedHandle.stop()
     turnQueuedHandle = null
   }
+  itemsTakenBackHandle?.stop()
+  itemsTakenBackHandle = null
   if (letterThreadsHandle) {
     letterThreadsHandle.stop()
     letterThreadsHandle = null

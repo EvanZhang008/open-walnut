@@ -51,7 +51,7 @@ export function normalizeThreadChoice(v: unknown): ThreadChoice | undefined {
     ...(isStr(x.recommended) && options.some((o) => o.value === x.recommended) ? { recommended: x.recommended } : {}),
     ...(x.off === true ? { off: true as const } : {}),
     ...(x.done === true ? { done: true as const } : {}),
-    ...(x.moot === true ? { moot: true as const } : {}),
+    ...(x.moot === true ? { moot: true as const } : {}), ...(isStr(x.again) && x.again ? { again: x.again } : {}),
   };
 }
 
@@ -72,7 +72,7 @@ export interface ChoiceThreadInput {
  * when the experiment went off holds it again; any other (open, closed by him or its node, ended,
  * a pointer to where it moved) is left as it is. Never two.
  */
-export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput): { file: ThreadsFile; thread: OrgThread; changed: 'opened' | 'reopened' | null } {
+export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput, takenBack = false): { file: ThreadsFile; thread: OrgThread; changed: 'opened' | 'reopened' | null } {
   const c = input.choice;
   const id = choiceThreadId(c.board, c.id);
   return openHeldThread(file, 'choice', id, () => {
@@ -85,7 +85,7 @@ export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput): {
       createdAt: input.at, updatedAt: input.at, by: input.by,
       choice: normalizeThreadChoice({ board: c.board, id: c.id, task: c.task, options: c.options, recommended: c.recommended })!,
     };
-  }, input.at, input.by);
+  }, input.at, input.by, takenBack);
 }
 
 /** How the choice ended, as its thread says it (held-thread-model.ts HeldOutcome). */

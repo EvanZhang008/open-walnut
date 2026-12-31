@@ -45,11 +45,15 @@ export function heldAside(t: Holding, kind: HeldKind): boolean {
 /**
  * The item's thread on `file`: `fresh()` opened in needs when the file has none with its id; one
  * set aside holds it again; any other (open, closed by him or its node, ended, a pointer to where
- * it moved) is left as it is. Never two.
+ * it moved) is left as it is, unless he took back the answer that ended it (`takenBack`). Never two.
  */
-export function openHeldThread(file: ThreadsFile, kind: HeldKind, id: string, fresh: () => OrgThread, at: string, by: ThreadWriter): { file: ThreadsFile; thread: OrgThread; changed: 'opened' | 'reopened' | null } {
+export function openHeldThread(file: ThreadsFile, kind: HeldKind, id: string, fresh: () => OrgThread, at: string, by: ThreadWriter, takenBack = false): { file: ThreadsFile; thread: OrgThread; changed: 'opened' | 'reopened' | null } {
   const cur = file.threads.find((t) => t.id === id);
   if (cur) {
+    if (takenBack && markOf(cur, kind)?.done && !markOf(cur, kind)?.moot) {
+      const next = askedAgain(cur, kind, fresh(), at);
+      return { file: { ...file, threads: file.threads.map((t) => (t.id === id ? next : t)) }, thread: next, changed: 'reopened' };
+    }
     if (!heldAside(cur, kind)) return { file, thread: cur, changed: null };
     const { closed: _c, ...rest } = cur;
     const { off: _o, ...mark } = markOf(cur, kind)!;
@@ -58,6 +62,29 @@ export function openHeldThread(file: ThreadsFile, kind: HeldKind, id: string, fr
   }
   const thread = fresh();
   return { file: { ...file, threads: [...file.threads, thread] }, thread, changed: 'opened' };
+}
+
+/**
+ * `t`, whose item his answer ended, once he took that answer back before the task read it: it asks him for the item as `asked`, the
+ * thread as it was opened, does, under the id the question had, so it is the same decision and no new one. What the end wrote on it
+ * (the summary, the close) goes. Asking something of its own by now, it goes on with that, and its item waits beside it. Pure.
+ */
+function askedAgain(t: OrgThread, kind: HeldKind, asked: OrgThread, at: string): OrgThread {
+  const { done: _d, ...mark } = markOf(t, kind)!, q = itemQuestion(t, kind);
+  // What Walnut filed as how it ended ("You answered: ...") was never so.
+  const ending = (r: ThreadReply): boolean => t.state === 'answered' && t.by === 'human' && r.from === 'summary' && r.by === 'human' && r.text === t.reply;
+  const stood = <T extends { replies?: ThreadReply[] }>(h: T): T => (h.replies?.some((r) => r === q || ending(r))
+    ? { ...h, replies: h.replies.filter((r) => !ending(r)).map((r) => { if (r !== q) return r; const { acted: _a, ...rest } = r; return rest; }) } : h);
+  const waits = { ...t, ...(t.opener ? { opener: stood(t.opener) } : {}), messages: t.messages.map(stood), [kind]: { ...mark, again: at }, updatedAt: at } as OrgThread;
+  const line = asked.latest ? { latest: asked.latest, latest_at: asked.latest_at } : {};
+  if (t.movedTo || (t.state === 'needs' && !t.closed)) return t.latest || t.movedTo ? waits : { ...waits, ...line };
+  const { closed: _c, reactedAt: _r, replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, latestSaid: _s, latestCut: _u, latest: _l, latest_at: _t, last: _last, reply: _y, replyAt: _yAt, reply_by: _yBy, ...rest } = waits;
+  // His words left the card's own summary as it was; an end wrote its own over it, so it says the question's words again.
+  const says: Pick<OrgThread, 'reply' | 'replyAt' | 'reply_by'> = t.state === 'working' && t.reply ? t : asked.reply || !q?.text ? asked : { reply: q.text, replyAt: q.at, reply_by: asked.by };
+  return {
+    ...rest, state: 'needs', ask: asked.ask, ...(q?.askId ? { askId: q.askId } : {}),
+    ...(says.reply ? { reply: says.reply, replyAt: says.replyAt, reply_by: says.reply_by } : {}), ...line, by: asked.by,
+  } as OrgThread;
 }
 
 type BoardAsks = Pick<ItemEnd, 'asks' | 'offers'>;

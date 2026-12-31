@@ -133,13 +133,15 @@ export async function forgetHeld(match: (e: { id: string; kind: HeldKind; key: s
  */
 export async function writeHeldThread<C extends 'opened' | 'reopened' | 'settled'>(
   node: string, threadId: string, step: (cur: ThreadsFile) => { file: ThreadsFile; changed: C | null } | null,
+  /** The step puts a question back as it was (an answer he took back), so it runs last, where no wrapper reads it as one asked anew (WriteOpts.last). */
+  back = false,
 ): Promise<C | null> {
   const { writeThreadsFor } = await import('./threads-store.js');
   return writeThreadsFor(node, (cur) => {
     const r = step(cur);
     if (!r?.changed) return { file: cur, out: null };
-    return { file: r.file, out: r.changed, changed: { kind: r.changed === 'opened' ? 'opened' as const : 'updated' as const, threadId } };
-  });
+    return { file: back ? cur : r.file, out: r.changed, changed: { kind: r.changed === 'opened' ? 'opened' as const : 'updated' as const, threadId } };
+  }, back ? { last: (_read, made) => step(made)?.file ?? made } : {});
 }
 
 /**

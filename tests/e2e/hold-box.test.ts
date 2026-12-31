@@ -32,6 +32,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { withdrawMobileMessage } from '../../src/core/sessions/mobile-relay-ledger.js'
 import { noteResultReport } from '../../src/core/sessions/session-send-core.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { holderOf } from '../../src/core/org/thread-holds.js'
 import { askAgainIfCardLeft } from '../../src/core/org/ask-taken.js'
 import { inputSpeaksTo } from '../../src/core/sessions/person-input-stamp.js'
 import { placeOldItems } from '../../src/core/sessions/hold-places.js'
@@ -546,6 +547,30 @@ describe('what he answered in its box is not put to him again at the next close'
     expect([await owes(w), await onHim(w)]).toEqual([[`[WAIT] You: ${NETTING}`], [`${LEFT}${NETTING}`]])
     await inBox(w, NETTING, 'It came today.')
     expect(await owes(w)).toEqual([])
+  })
+  it.each([['before he answers', false], ['and he takes back his answer', true]])('a line of his in the chat over the question of its card, %s: the hold asks it on, the card holds it, and only the other thing is counted beside it', async (_when, back) => {
+    const D: Decision = { ask: `Which bed for the ${back ? 'bilberries' : 'whinberry'}?`, picks: ['The north bed', 'The south bed'] }
+    const w = await node('Whinberry')
+    await refused(w, D, true)
+    await allPasses(w)
+    await send(w, 'The gate squeaks again, by the way.')
+    await works(w)
+    await allPasses(w)
+    const asking = async () => (await cardsOf(w)).filter((t) => t.state === 'needs' && !t.closed)
+    if (back) {
+      const row = await says(w, (await asking())[0]!.id, D.picks[0]!)
+      await allPasses(w)
+      expect(await asking()).toEqual([])
+      expect(await owes(w), 'his answer is off the hold at once').not.toContain(D.ask)
+      expect((await items(w)).map((a) => a.summary)).toEqual([`${LEFT}${NETTING}`])
+      went(await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${row}`))
+      await vi.waitFor(async () => expect(await owes(w)).toContain(D.ask), SOON)
+      await allPasses(w)
+    }
+    const cards = await asking(), all = await items(w)
+    const seen = JSON.stringify({ all, cards })
+    expect(cards.map((t) => t.ask), seen).toEqual([D.ask])
+    expect(all.filter((a) => !holderOf(a, cards)).map((a) => a.summary), seen).toEqual([`${LEFT}${NETTING}`])
   })
   it('two things he answered one after the other: the first, taken back, is his again and holds the close', async () => {
     const { w, row } = await ordered('Mulberry', 'oil the hinge')

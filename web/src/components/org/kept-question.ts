@@ -9,6 +9,7 @@
 import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
+import { HELD_BY_THREAD, type HoldingThread } from '../../../../src/core/org/thread-holds';
 import { leftBeside } from '../../../../src/core/org/undecided';
 import { itemAsked } from '../../../../src/core/org/thread-picked';
 import { choicesOf } from '../../../../src/core/org/thread-ask-choices';
@@ -59,6 +60,8 @@ const inBoxOf = (t: OrgThread, m: OrgThreadMessage, id: string): boolean => {
  */
 export function answerTakenBack(was: OrgThread, now: OrgThread): boolean {
   if (!asksHim(now) || now.closed) return false;
+  // The answer to a letter or a Board choice is no message of the thread: its mark says since when it asks him again.
+  if (now.letter?.again !== was.letter?.again || now.choice?.again !== was.choice?.again) return true;
   const id = asAsked(now).askId, last = (now.messages ?? []).filter((x) => x.took || (!!id && (x.onQuestion?.askId === id || inBoxOf(now, x, id)))).at(-1);
   return !!last?.delivery?.withdrawn && !(was.messages ?? []).some((x) => x.id === last.id);
 }
@@ -116,8 +119,8 @@ function asks(t: Asks): Asks {
 const ownOf = (t: OrgThread): OrgThread => { const kept = keptQuestionOf(t); return kept ? { ...t, askId: kept.of } : t; };
 
 /** What else a close left him, beside the question of the task's report that `t` asks (ActionItem.also): no box of its own until that question is over. Pure. */
-export const leftWith = (t: Pick<OrgThread, 'id'>, actions: readonly ActionItem[] | undefined): readonly string[] =>
-  actions?.find((i) => i.threadId === t.id && !i.snoozedUntil)?.also ?? [];
+export const leftWith = (t: HoldingThread, actions: readonly ActionItem[] | undefined): readonly string[] =>
+  actions?.find((i) => !i.snoozedUntil && (i.threadId === t.id || !!HELD_BY_THREAD[i.kind]?.(i, t)))?.also ?? [];
 
 /**
  * Each question `t` keeps open beside the one its decision's box draws (`boxed`: the card draws that box), with the message it was

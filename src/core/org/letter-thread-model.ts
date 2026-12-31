@@ -40,7 +40,7 @@ export function normalizeThreadLetter(v: unknown): ThreadLetter | undefined {
     .filter((o): o is ThreadLetter['options'][number] => !!o && typeof o === 'object' && isStr(o.id) && isStr(o.label))
     .slice(0, OPTIONS_MAX)
     .map((o) => ({ id: o.id, label: o.label, ...(isStr(o.description) && o.description ? { description: o.description } : {}), ...(o.recommended === true ? { recommended: true as const } : {}) }));
-  return { id: x.id, task: x.task, options, ...(x.off === true ? { off: true as const } : {}), ...(x.done === true ? { done: true as const } : {}), ...(x.moot === true ? { moot: true as const } : {}) };
+  return { id: x.id, task: x.task, options, ...(x.off === true ? { off: true as const } : {}), ...(x.done === true ? { done: true as const } : {}), ...(x.moot === true ? { moot: true as const } : {}), ...(isStr(x.again) && x.again ? { again: x.again } : {}) };
 }
 
 /** A letter the thread still stands for: not ended, not set aside by the experiment going off. */
@@ -68,7 +68,7 @@ export interface LetterThreadInput {
  * still in needs: as it is); any other (open, closed by him or by its node, ended, a pointer to
  * where it moved) is left as it is. Never two.
  */
-export function openLetterThread(file: ThreadsFile, input: LetterThreadInput): { file: ThreadsFile; thread: OrgThread; changed: 'opened' | 'reopened' | null } {
+export function openLetterThread(file: ThreadsFile, input: LetterThreadInput, takenBack = false): { file: ThreadsFile; thread: OrgThread; changed: 'opened' | 'reopened' | null } {
   const id = letterThreadId(input.letter.id);
   return openHeldThread(file, 'letter', id, () => {
     const l = input.letter;
@@ -84,7 +84,7 @@ export function openLetterThread(file: ThreadsFile, input: LetterThreadInput): {
       createdAt: sent, updatedAt: input.at, by: input.by,
       letter: { id: l.id, task: l.task, options: l.options.slice(0, OPTIONS_MAX) },
     };
-  }, input.at, input.by);
+  }, input.at, input.by, takenBack);
 }
 
 /** How the letter ended, as its thread says it (held-thread-model.ts HeldOutcome): his answer, an

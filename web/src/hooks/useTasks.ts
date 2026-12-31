@@ -24,6 +24,7 @@ import { markFirstScreen } from '@/utils/after-first-screen';
 import { isPluginOnlyTask } from '@open-walnut/org-tree';
 import type { UserStatus } from '@open-walnut/user-status';
 import { PREDICTION_MS, overPrediction, predictedForPhase, predictedForStart, statusKey, type PredictOptions, type StatusPrediction } from './status-prediction';
+import { noteAsksNow } from '@/components/actions/ask-pages';
 import { forThisWindow } from '@/api/test-run';
 import { randomId } from '@/utils/random-id';
 import { typingBeganAt, typingNow } from '@/utils/typing-now';
@@ -1233,6 +1234,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     const { task: raw, fields } = data as { task?: Task; fields?: string[] };
     const task = raw && drawn(forThisWindow(raw));
     if (!task) { log.info('tasks', 'ws task:updated bulk → refetch (debounced)'); scrollLog('drag-trace-ws-updated-bulk-refetch'); scheduleBulkRefetch(); return; }
+    // What he answered here is gone from it, or asked again: known also while no block draws the task's asks.
+    if (task.user_status) noteAsksNow(task.id, task.user_status.actions ?? []);
     // Kept to a plugin's own view (now or since this write): out of the store.
     if (isPluginOnlyTask(task)) { dropPluginOnly(task.id); return; }
     if (consumeEcho(`move:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-move', { id: task.id.slice(0,12) }); takeServerOwned(task, fields); return; }

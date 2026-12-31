@@ -11,6 +11,7 @@ import { buildChoicePrompt, deliverBoardText, type BoardDelivery } from './board
 import { boardWriterStamp, type BoardCaller } from './board-team.js'
 import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js'
 import { briefOffNow } from '../org/brief-off.js'
+import { takenBackMeanwhile } from '../sessions/item-taken-back.js'
 import type { BoxRef } from '../org/box-ref.js'
 
 /** How long an answer waits for its choice's thread to settle (brief_off). */
@@ -51,9 +52,11 @@ export async function answerBoardChoice(
   else {
     const board = await getBoard(boardTaskId)
     const text = await picturesHeader(result.choice.images) + await buildChoicePrompt(board?.html ?? '', choiceId, result.choice, await wordsThread(boardTaskId, choiceId, result.choice), opts.said)
+    let row: string | undefined
     delivery = await deliverBoardText(boardTaskId, text, { choice: choiceId, option: result.choice.option },
-      caller.kind === 'human' ? (opts.relayed ? { relayed: opts.relayed } : undefined) : { callerSid: caller.sessionId })
-    result.choice = await markChoiceDelivery(boardTaskId, choiceId, result.choice, delivery.state !== 'stored')
+      caller.kind === 'human' ? { ...(opts.relayed ? { relayed: opts.relayed } : {}), onRow: (id) => { row = id }, words: [opts.said ?? result.choice.label ?? result.choice.option, result.choice.text].filter((w) => w?.trim()).join('\n') } : { callerSid: caller.sessionId })
+    result.choice = await markChoiceDelivery(boardTaskId, choiceId, result.choice, delivery.state !== 'stored', row)
+    if (row && 'sessionId' in delivery) await takenBackMeanwhile(row, delivery.sessionId)
   }
   // brief_off: the choice's thread settles before the answer returns, so the card a click came from reads it at once.
   if (briefOffNow()) {

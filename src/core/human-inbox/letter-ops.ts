@@ -16,6 +16,7 @@
 
 import { createHash } from 'node:crypto';
 import { frameForSource } from '../sessions/send-frame.js';
+import { takenBackMeanwhile } from '../sessions/item-taken-back.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { log } from '../../logging/index.js';
 import { bus } from '../event-bus.js';
@@ -494,6 +495,8 @@ export async function deliverLetterToOrigin(
     const { picturesHeader } = await import('../answer-pictures.js');
     const { oneCardOn } = await import('../org/one-card.js');
     const text = buildLetterDeliveryText(letter, { ...human, wordsLine: await oneCardOn() }, await picturesHeader(human.images));
+    // What he picked and typed, with nothing of Walnut's around it: what the waiting row shows, and what a Stop hands back to his box.
+    const words = [human.choice, human.text].filter((w) => w?.trim()).join('\n');
     if (record.pendingPermission) {
       // The raw enqueue below skips sendMessageToSession, so the area check runs here on the
       // record as it is now (router/delivery-scope.ts). A refusal lands in the catch: failed.
@@ -502,9 +505,10 @@ export async function deliverLetterToOrigin(
       const { assertAreaDelivery } = await import('../router/delivery-scope.js');
       assertAreaDelivery(fresh, sid, human.by ? 'peer' : 'human-inbox', rowId);
       const { enqueueMessage } = await import('../session-message-queue.js');
+      const { asSentOf } = await import('../sessions/as-sent.js');
       // No deadline: a raw enqueue starts its store at once, and a store under way is answered by
       // its own outcome, never "timed out" (lib/send-deadline.ts); the store bounds itself.
-      const parked = await enqueueMessage(sid, frameForSource(text, human.by ? 'peer' : 'human-inbox'), { ...(rowId ? { id: rowId } : {}), ...relayedRowOpts(options.relayed, sid), sentBy: human.by ? 'agent' : 'person' });
+      const parked = await enqueueMessage(sid, frameForSource(text, human.by ? 'peer' : 'human-inbox'), { ...(rowId ? { id: rowId } : {}), ...relayedRowOpts(options.relayed, sid), sentBy: human.by ? 'agent' : 'person', ...(human.by ? {} : { asSent: asSentOf(words, text) }) });
       // The raw enqueue passes no send: a person's answer ends their Stop here (sessions/person-stop.ts).
       if (!human.by) await (await import('../sessions/person-stop.js')).personStopHolds(sid, 'human-inbox');
       log.notif.info('human-inbox: answer queued without dispatch — origin awaits a permission prompt', {
@@ -528,6 +532,7 @@ export async function deliverLetterToOrigin(
       source: human.by ? 'peer' : 'human-inbox',
       // The answer its letter waits on: never held for a cold session's next wake (sessions/cold-hold.ts).
       wakeReason: 'an answer to the session\'s letter to the user',
+      ...(human.by ? {} : { words }),
       ...(options.sentAt !== undefined ? { sentAt: options.sentAt } : {}),
       ...(rowId ? { messageId: rowId } : {}),
       ...relayedRowOpts(options.relayed, sid),
@@ -974,7 +979,9 @@ async function deliverAndRecord(
         at: Date.now(),
         ...(delivery.reason !== undefined ? { reason: delivery.reason } : {}),
         ...(delivery.sessionId !== undefined ? { sessionId: delivery.sessionId } : {}),
+        ...(delivery.messageId !== undefined ? { row: delivery.messageId } : {}),
       });
+      if (delivery.messageId) await takenBackMeanwhile(delivery.messageId);
       // The response carries the same turn the next read returns.
       if (written) entry.delivery = written;
       else {

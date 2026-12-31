@@ -345,9 +345,11 @@ test('what a refused close left him: read beside the open question with no box o
   await expect.poll(actionsOf, { timeout: 60_000 }).toMatchObject([{ kind: 'ask', summary: 'Left for you when this task was closed: oil the hinge' }])
 })
 
+/** The choices a card asks him with now: those of one he just answered stay a while, greyed. */
+const ASKED_OPTIONS = '[data-testid="org-answer-option"]:not([data-ack-stay-box] *, [data-ack-stay] *)'
 type HeldAsk = { summary: string; also?: string[]; hold?: string }
 /** A task whose report asked him `ask` with those choices, and whose close was refused over it and two steps of its note. */
-async function refusedOver(request: APIRequestContext, title: string, ask: string, picks: string[], more = 'The seed is on the bench, and both beds are dug.', parent?: string) {
+async function refusedOver(request: APIRequestContext, title: string, ask: string, picks: string[], more = 'The seed is on the bench, and both beds are dug.', parent?: string, others = true) {
   const task = await createTask(request, title, parent)
   const sid = await startSession(request, task, `${title} ready`)
   const from = { 'x-walnut-caller-sid': sid }
@@ -359,11 +361,13 @@ async function refusedOver(request: APIRequestContext, title: string, ask: strin
   const asks = async () => ((await statusOf(request, task)).actions ?? []) as unknown as HeldAsk[]
   await report(ask, picks, more)
   await expect.poll(asks, { timeout: 60_000 }).toMatchObject([{ summary: ask }])
-  const noted = await request.put(`/api/tasks/${task}/note`, { data: { content: '## Progress\n- [WAIT] You: order the netting by Friday\n- [WAIT] You: oil the hinge\n' } })
-  expect(noted.ok(), await noted.text()).toBe(true)
+  if (others) {
+    const noted = await request.put(`/api/tasks/${task}/note`, { data: { content: '## Progress\n- [WAIT] You: order the netting by Friday\n- [WAIT] You: oil the hinge\n' } })
+    expect(noted.ok(), await noted.text()).toBe(true)
+  }
   const closed = await request.post(`/api/v1/tasks/${task}/complete`, { headers: from, data: {} })
   expect(closed.status(), await closed.text()).toBe(409)
-  await expect.poll(asks, { timeout: 60_000 }).toMatchObject([{ summary: ask, also: ['order the netting by Friday', 'oil the hinge'] }])
+  await expect.poll(asks, { timeout: 60_000 }).toMatchObject([{ summary: ask, ...(others ? { also: ['order the netting by Friday', 'oil the hinge'] } : {}) }])
   const owed = async () => ((await (await request.get(`/api/tasks/${task}`)).json()).task?.result_report?.owed?.items ?? []) as string[]
   return { task, sid, report, asks, owed }
 }
@@ -606,6 +610,95 @@ for (const [width, height] of [[1568, 980], [390, 844]] as const) {
       await card.getByTestId('org-answer-option').filter({ hasText: picks[0]!, visible: true }).first().click()
       await expect.poll(async () => (await q.owed()).length, { timeout: 60_000 }).toBe(2)
       await expect(card.getByTestId('action-left-too').locator('visible=true')).toHaveCount(0, { timeout: 60_000 })
+    } finally { await release(request) }
+  })
+}
+
+for (const [width, height] of [[1568, 980], [390, 844]] as const) {
+  test(`he takes an answer back before the task read it, the page open, ${width} wide: the letter asks again where it stood, with no reload`, async ({ page, request }) => {
+    test.setTimeout(480_000)
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests', 'letters_as_threads']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      // At work on something else, so his answer waits in its queue.
+      const works = async (sid: string) => { const r = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: 'slow:900000 Rake the path first.' } }); expect(r.status(), await r.text()).toBe(202) }
+      const at = async (name: string, on: boolean) => {
+        const task = await createTask(request, `${name} ${width} ${STAMP}`), sid = await startSession(request, task, `${name} ready ${width} ${STAMP}`), headers = { 'x-walnut-caller-sid': sid }
+        await expect.poll(async () => (await (await request.get(`/api/tasks/${task}`)).json()).task?.phase, { timeout: 90_000 }).toBe('NEED_ACTION')
+        expect((await request.patch(`/api/tasks/${task}`, { data: { threads_on: on } })).ok()).toBe(true)
+        return { task, sid, headers }
+      }
+      const shown = async (sid: string): Promise<Locator> => {
+        await page.setViewportSize({ width: 1568, height: 980 })
+        await seedColumns(page, [sid])
+        await loadHome(page)
+        await page.setViewportSize({ width, height })
+        return panelOf(page, sid)
+      }
+      const stops = async (panel: Locator) => { await panel.getByRole('textbox', { name: 'Send a message to this session' }).fill(''); await panel.locator('.chat-stop-btn-icon').first().click() }
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+
+      // Its task keeps threads, so the letter waits on a card, or does not, and the letter itself waits above the chat.
+      for (const [how, on] of [['press', true], ['words', true], ['press', false], ['words', false]] as const) {
+        const name = `${how}${on ? '' : ', no threads'}`, w = await at(`Barley by ${name}`, on), subject = `Sign the barley order by ${name} ${width} ${STAMP}?`
+        const sent = await request.post('/api/v1/human-inbox', { headers: w.headers, data: { subject, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both were tested and cost the same; the work waits on this.', actions: [{ id: 'a', label: 'Sign it' }, { id: 'b', label: 'Not yet' }] } })
+        expect(sent.status(), await sent.text()).toBe(201)
+        const pane = await shown(w.sid), card = pane.getByTestId('session-top'), options = card.locator(ASKED_OPTIONS).locator('visible=true')
+        await expect(options).toHaveText(['Sign it', 'Not yet'], { timeout: 90_000 })
+        await works(w.sid)
+        const input = pane.getByRole('textbox', { name: 'Send a message to this session' })
+        if (how === 'press') await options.filter({ hasText: 'Sign it' }).click()
+        else { const field = card.locator('textarea').locator('visible=true').first(); await field.fill('Sign half of it'); await field.press('Enter') }
+        await expect(options).toHaveCount(0, { timeout: 60_000 })
+        await page.screenshot({ path: test.info().outputPath(`letter-${how}-${on ? 'on' : 'off'}-answered-${width}.png`) })
+        await stops(pane)
+        // At once, not when the minute of the answer he gave is over.
+        await expect(options).toHaveText(['Sign it', 'Not yet'], { timeout: 20_000 })
+        await expect(options.first()).toBeEnabled()
+        // His words are in his input again, and nothing Walnut wrote around them.
+        await expect(input).toHaveValue(how === 'press' ? 'Sign it' : 'Sign half of it')
+        await page.screenshot({ path: test.info().outputPath(`letter-${how}-${on ? 'on' : 'off'}-back-${width}.png`) })
+        expect((await request.post(`/api/v1/tasks/${w.task}/complete`, { headers: w.headers, data: {} })).status(), 'the letter still waits on him').toBe(409)
+      }
+    } finally { await release(request) }
+  })
+}
+
+for (const alone of [true, false]) {
+  test(`he writes in the chat, answers on the card and takes that answer back, ${alone ? 'the one thing left' : 'two other things left beside it'}: the card asks again, and the top counts it once`, async ({ page, request }) => {
+    test.setTimeout(480_000)
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      const bed = `Which bed for the sage ${alone} ${STAMP}?`, t = await refusedOver(request, `Sage ${alone} ${STAMP}`, bed, ['The north bed', 'The south bed'], undefined, undefined, !alone)
+      expect((await request.patch(`/api/tasks/${t.task}`, { data: { threads_on: true } })).ok()).toBe(true)
+      const says = async (text: string) => { const r = await request.post(`/api/v1/sessions/${t.sid}/messages`, { data: { text } }); expect(r.status(), await r.text()).toBe(202) }
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      await seedColumns(page, [t.sid])
+      await loadHome(page)
+      const panel = panelOf(page, t.sid), top = panel.getByTestId('session-top'), options = top.locator(ASKED_OPTIONS).locator('visible=true')
+      await expect(options).toHaveText(['The north bed', 'The south bed'], { timeout: 90_000 })
+      await says('The gate squeaks again, by the way.')
+      await expect(panel.getByText('I processed your message: The gate squeaks again').first()).toBeVisible({ timeout: 90_000 })
+      await expect.poll(async () => (await (await request.get(`/api/tasks/${t.task}`)).json()).task?.phase, { timeout: 90_000 }).toBe('NEED_ACTION')
+      await says('slow:900000 Rake the path first.')
+      await expect(options).toHaveCount(2)
+      await options.first().click()
+      await expect(options).toHaveCount(0, { timeout: 60_000 })
+      await panel.locator('.chat-stop-btn-icon').first().click()
+      await expect(options).toHaveText(['The north bed', 'The south bed'], { timeout: 60_000 })
+      await expect.poll(t.owed, { timeout: 60_000 }).toHaveLength(alone ? 1 : 3)
+      const said = panel.getByText(/\d+ more waits? on you/).locator('visible=true')
+      await page.screenshot({ path: test.info().outputPath(`count-${alone}.png`) })
+      const counted = () => expect.poll(() => said.allInnerTexts(), { timeout: 60_000 }).toEqual(alone ? [] : ['2 more wait on you'])
+      await counted()
+      await loadHome(page)
+      await expect(options).toHaveText(['The north bed', 'The south bed'], { timeout: 90_000 })
+      await counted()
     } finally { await release(request) }
   })
 }

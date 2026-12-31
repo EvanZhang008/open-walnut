@@ -77,6 +77,8 @@ export interface ActionItem {
   hold?: string;
   /** The question of the task's report: when it began to be asked without a break (StatusReport.ask_since). Later than it was: asked anew, in the same words too. */
   since?: string;
+  /** The question of the task's report: its decision id, while `id` is made of its words (no card holds its place yet), so the card that asks it is known as the same one. */
+  decision?: string;
   /** A close left it for him (the letter or the Board choice it is included): what the task asks beside its own question (wholeAskOf). */
   left?: true;
   /** What else a close left for him while this question waits: read here, answered once the question is over (withLeftToo). Its `detail` ends with them too. */

@@ -79,6 +79,18 @@ describe('a choice he took back before anything read it', () => {
   it('on a list that holds no press the stay simply ends', () => {
     expect(settle(chose(), BACK, false).stays.size).toBe(0)
   })
+  it.each(['letter', 'choice'] as const)('to the %s the card holds, which no message of the thread says: live again once its mark says it asks him again', (kind) => {
+    const held = (row: OrgThread, mark: object): OrgThread => ({ ...row, messages: [answered], [kind]: { id: 'it-1', task: 'orchard', board: 'orchard', options: [], ...mark } }) as OrgThread
+    const went = settle(chose(NO_STAYS, false, held(ASKS, {})), held({ ...WENT, state: 'answered' } as OrgThread, { done: true }))
+    expect(cardGreyed(went, ID)).toBe(true)
+    // A read from before the server filed his answer is none.
+    expect(cardGreyed(settle(chose(NO_STAYS, false, held(ASKS, {})), held({ ...ASKS }, {})), ID)).toBe(true)
+    const back = settle(went, held(BACK, { again: iso(2) }))
+    expect(cardGreyed(back, ID)).toBe(false)
+    expect(placeOnly(back.stays.get(ID)!)).toBe(true)
+    // Answered again, it greys as any answer does, the mark of the last take-back on the card or not.
+    expect(cardGreyed(settle(chose(NO_STAYS, false, held(BACK, { again: iso(2) })), held({ ...BACK }, { again: iso(2) })), ID)).toBe(true)
+  })
   it('a decision asked anew with nothing withdrawn is no take-back', () => {
     const again = { ...BACK, messages: [answered, pick(PICK, 1, false)] } as unknown as OrgThread
     expect(placeOnly(settle(chose(), again).stays.get(ID)!), 'news, as before').toBe(false)

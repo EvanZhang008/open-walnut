@@ -178,7 +178,7 @@ export async function deliverBoardText(
   taskId: string,
   text: string,
   ctx: Record<string, unknown>,
-  opts: { callerSid?: string; source?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs } = {},
+  opts: { callerSid?: string; source?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs; /** Hears the queue row it went as. */ onRow?: (row: string) => void; /** What the user picked and typed, of `text` (QueuedMessage.asSent). */ words?: string } = {},
 ): Promise<BoardDelivery> {
   if (opts.callerSid !== undefined) {
     const { getTask } = await import('../task-manager.js');
@@ -194,8 +194,9 @@ export async function deliverBoardText(
     const result = await performSessionSend({
       to: taskId, text, callerSid: opts.callerSid, expectReply: false,
       wakeReason: 'a Board item its lead acts on', ...(opts.source ? { source: opts.source } : {}),
-      ...(opts.relayed ? { messageId: opts.relayed.messageId, relayed: opts.relayed } : {}),
+      ...(opts.relayed ? { messageId: opts.relayed.messageId, relayed: opts.relayed } : {}), ...(opts.words ? { words: opts.words } : {}),
     });
+    if (result.messageId) opts.onRow?.(result.messageId);
     return { state: result.delivery, sessionId: result.targetSessionId };
   } catch (err) {
     // A SendError is a known state (e.g. the task was never started); anything else is a fault.

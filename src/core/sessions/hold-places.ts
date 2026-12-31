@@ -3,7 +3,7 @@
  * with its own options, so the hold does not ask it a second time while that place shows it to him (user-status-sync.ts
  * heldForHim, by quietLetters here), and the item is over with the letter or the choice, however that ended: nothing is left
  * there for him to answer. Where the hold itself asks a letter, in a box of its own, his words there are his reply to that letter:
- * it is answered with the item, and asks him again once he takes them back (letterOfItem, answerLetterInBox, letterAsksAgain).
+ * it is answered with the item, and asks him again once he takes them back (letterOfItem, answerLetterInBox, sessions/item-taken-back.ts).
  */
 import { log } from '../../logging/index.js';
 import { wordsSettle } from '../human-inbox/open-decision.js';
@@ -124,14 +124,4 @@ export async function letterOfItem(owed: TaskOwed | undefined, item: string | un
 export async function answerLetterInBox(letter: string, sent: { id: string; sessionId: string; text: string; images?: string[] }): Promise<void> {
   const { humanReplyAndDeliver } = await import('../human-inbox/letter-ops.js');
   await humanReplyAndDeliver(letter, { text: sent.text, clientId: sent.id, ...(sent.images?.length ? { images: sent.images } : {}), whileWaiting: true, delivered: { status: 'queued', sessionId: sent.sessionId, messageId: sent.id } });
-}
-
-/** He took back the words that went as `row`: the letter keeps them as a reply that never went, and asks him again. */
-export async function letterAsksAgain(letter: string, row: string): Promise<void> {
-  const { getLetter, recordTurnDelivery } = await import('../human-inbox/store.js');
-  const l = await getLetter(letter, { deferBodies: true }), turn = l?.thread.findIndex((t) => t.from === 'human' && t.clientId === row) ?? -1;
-  if (!l || turn < 0) return;
-  await recordTurnDelivery(letter, turn, { at: l.thread[turn]!.at }, { status: 'failed', at: Date.now(), reason: 'taken_back' });
-  const { bus } = await import('../event-bus.js');
-  bus.emit('human-inbox:state', { letterId: letter, field: 'read', value: !!l.read }, [], { source: 'human-inbox' });
 }

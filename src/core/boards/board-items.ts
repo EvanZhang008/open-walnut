@@ -409,6 +409,7 @@ export async function setBoardChoice(
       out = { choice: kept, changed: false, spec };
       return { ...current, choices: tookOver ? { ...current.choices, [id]: kept } : current.choices, reminders };
     }
+    if (human && prev) { const { was: _older, ...was } = prev; choice.was = was; }
     const choices = makeRoom(current.choices, id, specs, BOARD_MAX_CHOICES, 'answered choices');
     out = { choice, changed: true, spec };
     return { ...current, choices: { ...choices, [id]: choice }, reminders };
@@ -436,28 +437,48 @@ export async function endChoiceQuietly(taskId: string, id: string, why: string):
 }
 
 /**
+ * He took back what went as `rows` before the task read it: each choice of the Board of `taskId` one of them answered has the answer
+ * before it again, or none, and then waits on him. The answers taken off, by choice.
+ */
+export async function takeBackChoices(taskId: string, rows: readonly string[]): Promise<Array<{ id: string; at: string }>> {
+  const its = (b: BoardFile | null): Array<[string, BoardChoice]> => Object.entries(b?.choices ?? {}).filter(([, c]) => !!c.row && rows.includes(c.row));
+  if (!its(await getBoard(taskId).catch(() => null)).length) return [];
+  let back: Array<[string, BoardChoice]> = [];
+  const next = await updateBoard(taskId, (raw) => {
+    const board = requireBoard(raw);
+    back = its(board);
+    const choices = Object.fromEntries(Object.entries(board.choices).flatMap(([id, c]) => (back.some(([b]) => b === id) ? (c.was ? [[id, c.was]] : []) : [[id, c]])));
+    return back.length ? { ...board, choices } : board;
+  });
+  for (const [id] of back) emitChanged({ taskId, kind: 'choice', choice: id, version: next.version });
+  return back.map(([id, c]) => ({ id, at: c.text_at ?? c.at }));
+}
+
+/**
  * Record whether the delivery of `answer` went out (`delivered`), so a repeat of
  * an undelivered answer is delivered again (BoardChoice.undelivered). Touches the
  * file only when the marker changes, and only while the stored answer is still
  * `answer` (a newer one has its own delivery). Answers `answer` with the marker
- * as it now stands. Best effort: never throws.
+ * as it now stands. Best effort: never throws. `row`: the queue row his answer went as, kept with it.
  */
 export async function markChoiceDelivery(
-  taskId: string, id: string, answer: BoardChoice, delivered: boolean,
+  taskId: string, id: string, answer: BoardChoice, delivered: boolean, row?: string,
 ): Promise<BoardChoice> {
-  const { undelivered: _given, ...plain } = answer;
+  const { undelivered: _given, row: _before, ...bare } = answer;
+  const plain: BoardChoice = row ? { ...bare, row } : bare;
   const marked: BoardChoice = delivered ? plain : { ...plain, undelivered: true };
   const same = (c: BoardChoice | undefined) => !!c && c.option === answer.option && c.at === answer.at
     && (c.text ?? '') === (answer.text ?? '') && (c.text_at ?? '') === (answer.text_at ?? '');
   const current = own((await getBoard(taskId).catch(() => null))?.choices ?? {}, id);
   if (!same(current)) return answer;
-  if (!!current!.undelivered === !delivered) return marked;
+  if (!!current!.undelivered === !delivered && current!.row === row) return marked;
   try {
     await updateBoard(taskId, (raw) => {
       const board = requireBoard(raw);
       const choice = own(board.choices, id);
       if (!same(choice)) return board;
-      const { undelivered: _was, ...rest } = choice!;
+      const { undelivered: _was, row: _older, ...kept } = choice!;
+      const rest: BoardChoice = row ? { ...kept, row } : kept;
       return { ...board, choices: { ...board.choices, [id]: delivered ? rest : { ...rest, undelivered: true } } };
     });
     return marked;

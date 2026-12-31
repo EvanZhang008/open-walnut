@@ -19,6 +19,7 @@ import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInli
 import type { CardLeave } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecidedPick } from './card-field-slot';
+import { useAnswerSent } from './useAnswerSent';
 import { useDecided } from './useDecided';
 import { openLetterFor } from './org-answer-shape';
 import type { OrgAlertView } from './org-channels-model';
@@ -62,7 +63,7 @@ export function useAnswersLetter(t: OrgThread): boolean {
 
 /** `leave`: the card's one path out of his sight (useLeaveCard.ts): his answer takes it away at once. */
 export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLeave }) {
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useAnswerSent(t.letter?.again);
   const held = useChoiceHeld(t.id);
   const greyed = useCardGreyed(t.id);
   // One he answered stays on the card as he answered it, whatever came since (thread-decided.ts): its options with it.

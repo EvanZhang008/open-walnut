@@ -47,12 +47,12 @@ export interface ChoiceSyncResult { opened: number; settled: number }
 
 /**
  * Make the Board of `owner`'s choice threads match it (see the header). `tasks`: the task list
- * when the caller read it already. Never throws.
+ * when the caller read it already. `takenBack`: the choices whose answer he took back before the task read it. Never throws.
  */
-export async function syncBoardChoiceThreads(owner: string, tasks?: readonly Task[]): Promise<ChoiceSyncResult> {
+export async function syncBoardChoiceThreads(owner: string, tasks?: readonly Task[], takenBack?: ReadonlySet<string>): Promise<ChoiceSyncResult> {
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return NONE();
-  return oneAtATime(`board:${owner}`, () => syncNow(owner, tasks)).catch((err: unknown) => {
+  return oneAtATime(`board:${owner}`, () => syncNow(owner, tasks, takenBack)).catch((err: unknown) => {
     log.task.warn('choice threads: a Board\'s choice threads not synced', { taskId: owner, error: err instanceof Error ? err.message : String(err) });
     return NONE();
   });
@@ -74,7 +74,7 @@ async function readBoardNow(owner: string): Promise<BoardFile | null | undefined
   }
 }
 
-async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSyncResult> {
+async function syncNow(owner: string, given?: readonly Task[], takenBack?: ReadonlySet<string>): Promise<ChoiceSyncResult> {
   const out = NONE();
   const on = await briefOffOn();
   const store = await import('../org/threads-store.js');
@@ -127,7 +127,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
       if (outcome.kind === 'off') await noteHeld(threadId, 'choice', `${owner}/${id}`, 'off');
       continue;
     }
-    if (holder && !heldAside(holder.thread, 'choice')) continue;
+    if (holder && !heldAside(holder.thread, 'choice') && !takenBack?.has(id)) continue;
     // It had a thread here that was deleted a week after it closed (held-threads.ts): never a second one.
     if (!holder && (await heldSeen(threadId)) === 'open') continue;
     const ref = spec.task?.trim();
@@ -142,7 +142,7 @@ async function syncNow(owner: string, given?: readonly Task[]): Promise<ChoiceSy
     const node = holder?.node ?? owner;
     // Known before the write, so the status pass hears the thread's change event as a choice's.
     seenThread(owner, threadId);
-    const changed = await writeHeldThread(node, threadId, (cur) => openChoiceThread(cur, input));
+    const changed = await writeHeldThread(node, threadId, (cur) => openChoiceThread(cur, input, takenBack?.has(id)), takenBack?.has(id));
     if (!changed) continue;
     out.opened++;
     await noteHeld(threadId, 'choice', `${owner}/${id}`, 'open');
@@ -195,6 +195,16 @@ export async function noteChoiceWordsSent(board: string, id: string, answer: Boa
   } catch (err) {
     log.task.warn('choice threads: the session his words went to is not noted', { taskId: board, choice: id, error: err instanceof Error ? err.message : String(err) });
   }
+}
+
+/** He took back the answer `back` of a Board's choices before the task read it (board-items.ts takeBackChoices): his words on their threads say so, and each thread asks him again. */
+export async function choicesAskAgain(board: string, back: ReadonlyArray<{ id: string; at: string }>): Promise<void> {
+  const { noteWordsTakenBack, threadHolder } = await import('../org/threads-store.js');
+  for (const { id, at } of back) {
+    const holder = await threadHolder(board, choiceThreadId(board, id)).catch(() => null);
+    if (holder) await noteWordsTakenBack(holder.node, choiceWordsKey(board, id, at).slice(0, 80));
+  }
+  await syncBoardChoiceThreads(board, undefined, new Set(back.map((c) => c.id)));
 }
 
 /** The thread of this node's that holds the live choice, where his words on it are filed; undefined for none. */

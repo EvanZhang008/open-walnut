@@ -99,6 +99,16 @@ describe('one fetch, many surfaces', () => {
     off();
   });
 
+  it('an answer the letter no longer has goes with the re-read, and one field changed here takes nothing off', async () => {
+    serve([letter({ id: 'lt-1', type: 'action_required', answered: { actionId: 'a', label: 'Sign it', at: 2_000 } }), LIVE[1]!]);
+    await loadLetters();
+    patchLetter('lt-1', { read: false });
+    expect(getLetterSnapshot().letters[0]!.answered?.actionId).toBe('a');
+    serve([letter({ id: 'lt-1', type: 'action_required' }), LIVE[1]!]);
+    await loadLetters();
+    expect(getLetterSnapshot().letters[0]).not.toHaveProperty('answered');
+  });
+
   it('a load failure is reported without wiping what is on screen', async () => {
     await loadLetters();
     listLetters.mockRejectedValueOnce(new Error('offline'));

@@ -26,7 +26,7 @@ import { threadsPopUpNow } from './thread-popup-rules.js';
 import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
-import { discardedByPerson } from '../sessions/person-row-guard.js';
+import { rowsHeTookBack } from '../sessions/person-row-guard.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
@@ -709,10 +709,9 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
       if (event.name === EventNames.SESSION_QUEUED_CANCELLED || event.name === EventNames.SESSION_QUEUE_LEFT) {
         // He took his reply back from the queue (a Stop, or his own Delete of that row: person-row-guard.ts):
         // it stays in the thread, and is not sent again. Any other way a row left is not his (the sweep places it).
-        const exits = (event.data as { exits?: Record<string, { step?: string; why?: string }> } | undefined)?.exits;
+        const exits = (event.data as { exits?: Record<string, { step?: string; why?: string }> } | undefined)?.exits, his = rowsHeTookBack(event);
         for (const id of d.messageIds ?? []) {
-          const byPerson = event.name === EventNames.SESSION_QUEUED_CANCELLED || discardedByPerson(exits?.[id]?.why);
-          if (!byPerson) {
+          if (!his.includes(id)) {
             // A row written into a running turn that the CLI read (or that rode another line) has reached the
             // model; one that left unsent is the sweep's to place again.
             const step = exits?.[id]?.step;

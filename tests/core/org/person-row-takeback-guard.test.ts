@@ -221,7 +221,10 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     expect(reply.match(/markChatWithdrawn\(/g)).toHaveLength(2)
     // markWithdrawn runs only on his own take-back: a Stop, or his own Delete of that row.
     const listener = reply.slice(reply.indexOf('bus.subscribe(\'org-thread-replies\''))
-    expect(listener).toMatch(/const byPerson = event\.name === EventNames\.SESSION_QUEUED_CANCELLED \|\| discardedByPerson\(exits\?\.\[id\]\?\.why\);\n\s+if \(!byPerson\) \{[^}]*\{[^}]*\}[^}]*continue;\n\s+\}\n\s+writtenRows\.delete\(id\);[\s\S]{0,200}void markWithdrawn/)
+    expect(listener).toMatch(/his = rowsHeTookBack\(event\);/)
+    // The one reading of that, by every reader of a row he took back (his threads, his letters, a turn's marks).
+    expect(bodyOf(read('src/core/sessions/person-row-guard.ts'), 'export function rowsHeTookBack(')).toMatch(/event\.name === EventNames\.SESSION_QUEUED_CANCELLED \|\| discardedByPerson\(d\.exits\?\.\[id\]\?\.why\)/)
+    expect(listener).toMatch(/if \(!his\.includes\(id\)\) \{[^}]*\{[^}]*\}[^}]*continue;\n\s+\}\n\s+writtenRows\.delete\(id\);[\s\S]{0,200}void markWithdrawn/)
     expect(reply.match(/markWithdrawn\(/g)).toHaveLength(3) // its definition, the listener, the sweep's taken-back
   })
 

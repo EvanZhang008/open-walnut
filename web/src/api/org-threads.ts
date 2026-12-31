@@ -202,9 +202,9 @@ export interface OrgThread {
   /** The decision it asks: a reply names it. */
   ask_id?: string;
   /** The decision letter it holds (experiment letters_as_threads, core/org/letter-thread-model.ts): its card answers the letter. */
-  letter?: { id: string; task: string; options: Array<{ id: string; label: string; description?: string; recommended?: true }>; off?: true; done?: true };
+  letter?: { id: string; task: string; options: Array<{ id: string; label: string; description?: string; recommended?: true }>; off?: true; done?: true; again?: string };
   /** The Board choice it holds (experiment brief_off, core/org/choice-thread-model.ts): its card answers the choice. */
-  choice?: { board: string; id: string; task?: string; options: Array<{ value: string; label: string }>; recommended?: string; off?: true; done?: true };
+  choice?: { board: string; id: string; task?: string; options: Array<{ value: string; label: string }>; recommended?: string; off?: true; done?: true; again?: string };
   /** He acknowledged it, so it went to Acknowledged instead of closing (experiment ack_means_known, core/org/thread-known.ts). */
   ackedAt?: string;
   /** News for him opened it again after an agent or Walnut closed it: when, and the close it had (core/org/news-opens-card.ts). */

@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ActionItem } from '@open-walnut/user-status';
-import { answeredMarksOf, anyOpen, liveMarks, markAskAnswered, pageIndex, pagesOf, type AnsweredAsk } from '../../web/src/components/actions/ask-pages';
+import { answeredMarksOf, anyOpen, liveMarks, markAskAnswered, noteAsksNow, pageIndex, pagesOf, type AnsweredAsk } from '../../web/src/components/actions/ask-pages';
 
 const WEB = join(__dirname, '../../web/src/components/actions');
 const read = (f: string) => readFileSync(join(WEB, f), 'utf8');
@@ -118,6 +118,17 @@ describe('an ask answered on its thread card is answered in the task\'s block to
     markAskAnswered('task-bean3', ask, [ask], 'Next week');
     first();
     expect(answeredMarksOf('task-bean3')['ask-seed01']?.said).toBe('Next week');
+  });
+
+  it('dropped by a status no block drew, then asked again in the same words (he took his answer back): it is open', () => {
+    markAskAnswered('task-bean4', ask, [ask], 'This week');
+    noteAsksNow('task-bean4', [ask]);
+    expect(open('task-bean4', [ask]), 'his words are on their way').toBe(false);
+    noteAsksNow('task-bean4', []);
+    noteAsksNow('task-bean4', [ask]);
+    expect(open('task-bean4', [ask])).toBe(true);
+    // Every status the page hears says so, whether or not a block draws the task.
+    expect(readFileSync(join(WEB, '../../hooks/useTasks.ts'), 'utf8')).toMatch(/if \(task\.user_status\) noteAsksNow\(task\.id, task\.user_status\.actions \?\? \[\]\);/);
   });
 
   it('the thread card answers a held ask through that mark', () => {

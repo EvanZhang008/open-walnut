@@ -572,7 +572,7 @@ export interface SessionQueuedCancelledEvent {
   sessionId: string;
   /** Queue ids (`qm-…`) of the dropped messages, oldest first. */
   messageIds: string[];
-  /** Their text as queued, one entry per id (send wrappers included). */
+  /** Their text for the composer, one entry per id: as queued (send wrappers included), of his answer to a letter only what he typed ('': a press). */
   messages: string[];
   /** Each as the person sent it (QueuedMessage.asSent), null for a row that kept none: what goes back to his box. Absent when none did. */
   asSent?: Array<string | null>;

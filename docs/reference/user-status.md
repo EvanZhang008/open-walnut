@@ -87,6 +87,12 @@ afterwards whether a card was his to decide, or how it reads.
   the item's box are filed on that card by that id (`hold-box.ts`, through `org/thread-reply.ts` `replyOnThread`), his answer
   there ends the item, and words he takes back are back at both. A task that had read them is told once that they no longer
   stand (`answer-taken-back.ts` for the card's own task, `card-answered.ts` for one that follows the card).
+- **An answer he takes back before the task read it is no answer anywhere** (his Delete of the queued row, a Stop; one reading of the
+  queue's facts, `rowsHeTookBack` in `person-row-guard.ts`). A decision letter and a Board choice keep the queue row his answer went as,
+  and by that row it comes off them (`src/core/sessions/item-taken-back.ts`): the letter or the choice waits on him again, its card asks
+  under the same decision id with its options, a close is refused as before, and a task closed on that answer is open again. A second pick
+  taken back leaves the one before it. The composer gets back only the words he typed. A new kind of thing a card holds says there how its
+  answer comes off, or the type check refuses it.
 - **A letter or a Board choice is asked at its own place while that shows it** (`user-status-sync.ts` `heldForHim`, the one
   reader): the hold keeps which one an item is (`owed.places`), asks a letter itself once nothing lists it any more
   (`src/core/sessions/hold-places.ts` `quietLetters`), and drops the item when that is over. A choice it keeps is not
