@@ -2,7 +2,9 @@
  * What an answer that names none of the user's Requests stands for. An agent often answers with a thread_update alone,
  * which names no message of the user's. While one Request waits, that answer is its answer, wherever it waits in the thread,
  * or the card says "No reply yet" for ever and can never close. While several wait nobody can tell which it answers: it
- * stands for none of them, and the write tells the agent which wait and how to name one (whichText). A decision the agent asks
+ * stands for none of them, and the write tells the agent which wait and how to name one (whichText). A choice the user pressed
+ * that the agent has said nothing after waits too (pickSaidNothing): the first words after it may be about that choice
+ * alone, and a question waiting beside it must not take them for its answer. A decision the agent asks
  * for is an answer like any other: the Request it answers then waits for the user, and says Needs you.
  *
  * The same is told of words that did go under one of them while another still waits: a plain line answers the newest question
