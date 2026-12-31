@@ -254,9 +254,8 @@ export function useVoiceConversation(
   const stopOffRef = useRef(new StopWordOff());
   /** The microphone the stop word is asked for beside (the experiment on, a mic the browser cancels); null when it is not. */
   const stopMicRef = useRef<VoiceMic | null>(null);
-  /** That mic's listener, and the answer whose first sound it was last told of (echo-subtract.ts answerBegins). */
+  /** That mic's listener: it is told where the speaker starts to sound after standing still (echo-delay.ts ANSWER_WAIT). */
   const stopListenerRef = useRef<{ answerBegins(at: number): void } | null>(null);
-  const toldAnswerRef = useRef(-1);
   const [engine, setEngine] = useState<TtsEngineId | null>(null);
   const [engineNote, setEngineNote] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -1227,12 +1226,9 @@ export function useVoiceConversation(
         if (genRef.current !== gen) return;
         setEngine(next);
         setEngineNote(`Using this device's voice: ${why}`);
-      }, status?.byLanguage ?? {}, (inSeconds) => {
-        // An answer's first sound (not a later piece of it): the stop word's listener looks for the echo's delay anew on it.
-        if (genRef.current === gen && toldAnswerRef.current !== answerSeqRef.current) {
-          toldAnswerRef.current = answerSeqRef.current;
-          stopListenerRef.current?.answerBegins(ctx.currentTime + inSeconds);
-        }
+      }, status?.byLanguage ?? {}, (inSeconds, begins) => {
+        // The speaker starts to sound after standing still (not a later piece of the same run): the stop word's listener looks for the echo's delay anew there.
+        if (genRef.current === gen && begins) stopListenerRef.current?.answerBegins(ctx.currentTime + inSeconds);
         // The first sound of the answer: how long the round took, step by step (read these lines to tune it).
         const round = roundRef.current;
         if (genRef.current !== gen || !round || round.marks.answerMs === undefined) return;

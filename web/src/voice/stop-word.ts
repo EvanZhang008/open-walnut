@@ -261,6 +261,7 @@ export class ClipCutter {
   /** The power of the mic and of what was left, summed while the answer sounded and was being taken out. */
   private micPower = 0;
   private leftPower = 0;
+  private held: Float32Array | null = null;
 
   /** `rate`: the audio context's, 16 kHz or more. */
   constructor(rate: number) {
@@ -317,16 +318,19 @@ export class ClipCutter {
     const echo = this.echo.subarray(0, n);
     this.subtractor.process(this.played.subarray(0, n), this.mic.subarray(0, n), left, echo);
     // Until the room is learned what is left is the answer itself: nothing to look for in it.
-    if (!this.subtractor.ready) { this.finder.reset(this.subtractor.leftNowShare); return null; }
+    const checking = this.subtractor.checking;
+    if (!this.subtractor.ready && !checking) { this.finder.reset(this.subtractor.leftNowShare); this.held = null; return null; }
     // Counted where the answer reaches the mic (something of it was taken out), not where it is played: the two are a delay apart.
-    if (rms(echo, 0, n) > PLAYED_MIN_RMS) {
+    if (!checking && rms(echo, 0, n) > PLAYED_MIN_RMS) {
       for (let i = 0; i < n; i++) {
         this.micPower += this.mic[i]! * this.mic[i]!;
         this.leftPower += left[i]! * left[i]!;
       }
     }
-    const clip = this.finder.feed(left, echo);
-    if (!clip) return null;
+    // While a kept filter's delay is checked on a new sound (answerBegins) a clip waits: handed on when the delay is found as it was, dropped with the filter when not.
+    const clip = this.finder.feed(left, echo) ?? this.held;
+    this.held = checking ? clip : null;
+    if (!clip || checking) return null;
     // The clip's sound once more, with the filter as it was before it: the one that goes on learning took part of a word for the answer (echo-before.ts).
     const { ago, lead, tail } = this.finder.lastClip;
     return this.subtractor.clipAgain(clip, ago, lead, tail) ?? clip;

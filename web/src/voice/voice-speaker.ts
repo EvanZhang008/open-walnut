@@ -248,6 +248,8 @@ export class VoiceSpeaker {
   private readonly level: DuckGain | null;
   private readonly cue: WaitingCue;
   private deviceSpeaking = false;
+  /** Nothing of the page's own audio has sounded since the queue last began to be read (`pump`): the next piece that does begins a sound. */
+  private stoodStill = true;
   /** See SpeakerOptions.speed. */
   private speed: number;
   /** A language another server voice reads (`zh: 'qwen'`, the local voice), while it works. */
@@ -287,8 +289,12 @@ export class VoiceSpeaker {
   engine: TtsEngineId,
   private readonly onEngineChange?: (engine: TtsEngineId, why: string) => void,
   byLanguage: Record<string, TtsEngineId> = {},
-  /** A piece's sound starts, `inSeconds` from now (a streamed piece is scheduled a moment ahead). */
-  private readonly onSound?: (inSeconds: number) => void,
+  /**
+   * A piece's sound starts, `inSeconds` from now (a streamed piece is scheduled a moment ahead). `begins`: it is the
+   * first the page plays since the speaker last stood still (a new answer, one going on after a gap or a hold), and
+   * not one of the device's own voice, which the page does not play.
+   */
+  private readonly onSound?: (inSeconds: number, begins: boolean) => void,
   private readonly opts: SpeakerOptions = {},
 ) {
   this.engine = engine;
@@ -522,6 +528,7 @@ export class VoiceSpeaker {
   }
 
   private async pump(run: number, drain: NonNullable<VoiceSpeaker['drain']>, signal: AbortSignal): Promise<void> {
+    this.stoodStill = true;
     for (let i = 0; run === this.run; i++) {
       const item = this.queue.shift();
       if (!item) break;
@@ -841,10 +848,11 @@ export class VoiceSpeaker {
     log.info('voice', 'the held answer goes on', { ...(sessionId ? { sessionId } : {}), from: on.from, at: on.at, of: on.of, soundMs });
   }
 
-  /** A piece's sound starts, `inSeconds` from now. */
-  private sounds(inSeconds: number): void {
+  /** A piece's sound starts, `inSeconds` from now; `played`: through the page's own audio, not by the device's voice. */
+  private sounds(inSeconds: number, played = true): void {
     this.wentOnSounds(inSeconds);
-    this.onSound?.(inSeconds);
+    this.onSound?.(inSeconds, played && this.stoodStill);
+    if (played) this.stoodStill = false;
   }
 
   /** Every sound and every fetch of this run ends; what is queued, held or was said is left to the caller. */
@@ -999,7 +1007,7 @@ export class VoiceSpeaker {
       utterance.onstart = () => {
         if (run !== this.run) return;
         if (this.playing?.text === text) { this.playing.startedAt = this.ctx.currentTime; this.playing.until = null; }
-        this.sounds(0);
+        this.sounds(0, false);
       };
       this.deviceSpeaking = true;
       speechSynthesis.speak(utterance);

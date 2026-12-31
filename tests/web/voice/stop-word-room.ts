@@ -199,3 +199,54 @@ export function addSound(r: () => number, mic: Float32Array, atS: number, ms: nu
   return sound;
 }
 
+/** The waiting cue as the page plays it where the browser cancels its sound (waiting-cue.ts ONE_NOTE), `seconds` long from `at`, ended as the page ends it (a short fade). */
+export function cueNote(played: Float32Array, at: number, seconds: number, level = 0.02): void {
+  for (let i = 0; i < seconds * RATE; i++) {
+    const t = i / RATE;
+    played[at + i] = level * (t < 0.3 ? t / 0.3 : Math.exp(-(t - 0.3) / 0.5)) * Math.sin(2 * Math.PI * 329.63 * t) * Math.min(1, (seconds - t) / 0.03);
+  }
+}
+
+/**
+ * A first answer as the page plays it: the cue 2 s into the stream for `cueS`, nothing for `gapS`, the page's mark (where its
+ * audio source starts), `headS` of the speech file's own silence, the answer's sound (`headS` under 0: the mark came that long
+ * after the sound began). `mark` and `sound` are samples.
+ */
+export function answerAfterMark(seed: number, delayMs: number, { cueS = 1.1, gapS = 0.5, headS = 0.3, cueLevel = 0.02 } = {}) {
+  const r = rng(seed);
+  const mark = Math.round(2 * RATE + (cueS + gapS) * RATE);
+  const sound = Math.round(mark + headS * RATE);
+  const played = new Float32Array(sound + 4 * RATE);
+  played.set(speechLike(r, 4, 0.1), sound);
+  cueNote(played, 2 * RATE, cueS, cueLevel);
+  return { r, played, mic: throughRoom(r, played, delayMs), mark, sound };
+}
+
+/** Where the two answers of `twoMarkedAnswers` sound (samples). */
+export const FIRST_SOUND = 2 * RATE;
+export const SECOND_SOUND = 8.5 * RATE;
+/**
+ * Two answers (3.5 s and 4.5 s) whose sound begins at FIRST_SOUND and SECOND_SOUND, the first heard at `delayMs`, the second (and
+ * the cue that ended half a second before its mark, which is `headS` before its sound) at `thenMs`: in the same room when the
+ * delay is the same, else each in its own (the path was set up anew). `ringing`: the room rings on ([rt60 s, dB under the direct sound]).
+ */
+export function twoMarkedAnswers(seed: number, delayMs: number, thenMs: number, headS: number, ringing: readonly [number, number] | null = null) {
+  const r = rng(seed);
+  const one = new Float32Array(SECOND_SOUND + 4.5 * RATE);
+  const two = new Float32Array(one.length);
+  one.set(speechLike(r, 3.5, 0.1), FIRST_SOUND);
+  two.set(speechLike(r, 4.5, 0.1), SECOND_SOUND);
+  const mark = Math.round(SECOND_SOUND - headS * RATE);
+  cueNote(two, mark - 1.6 * RATE, 1.1);
+  const played = one.map((x, i) => x + two[i]!);
+  const room = (sound: Float32Array, ms: number) => (ringing ? throughRingingRoom(r, sound, ms, ringing[0], ringing[1]) : throughRoom(r, sound, ms));
+  if (thenMs === delayMs) return { r, played, mic: room(played, delayMs), mark };
+  const mic = room(one, delayMs);
+  const later = room(two, thenMs);
+  for (let i = 0; i < mic.length; i++) mic[i] = mic[i]! + later[i]!;
+  return { r, played, mic, mark };
+}
+
+/** How much of the mic is left between two samples (a share of its level). */
+export const leftShare = (left: Float32Array, mic: Float32Array, from: number, to: number) => rms(left, from, to) / rms(mic, from, to);
+

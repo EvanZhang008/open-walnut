@@ -111,6 +111,35 @@ const LAG_MIN_OVER_REST = 6;
 const LAG_NEAR = 160;
 /** The longest delay the looks through the short delays alone can name (the last LAG_NEAR of them are not taken, see `lookForDelay`). */
 export const LAG_EARLY_MOST = LAG_EARLY - LAG_NEAR;
+/**
+ * Where the speaker starts to sound after not sounding (an answer; one going on after a gap or a hold), the page says
+ * so (EchoSubtractor.answerBegins). The subtraction cannot tell it: the waiting cue sounds right before over the same
+ * speaker, and the two are one sound to the looks.
+ *
+ * The page's mark is where its audio source starts, and a speech file begins with silence: 0.18 s to the first sample
+ * over LAG_MIN_RMS (the median of the 79 files of a kept set, 0.2 s at most; 2026-12-31). So the sound begins at the
+ * first played sample over LAG_MIN_RMS after the mark, waited for this long, and nothing is looked for between the
+ * two. From that sample the looks through the short delays judge that sound alone (`from`). Counted from the mark,
+ * with 0.3 s of silence they judged no sound at all on a later answer, and the cue alone on a first one.
+ * A mark no sound follows in that time (the piece was cut before it sounded) is void: the next sound is one after a
+ * silence, as with no mark.
+ *  - The first sound of all: nothing known was learned from an answer, and none of it is kept from the mark on (the
+ *    delay and the filter there, that the mic does not hear the speaker, a place seen once): the cue is one note
+ *    ("What the waiting cue taught", above).
+ *  - A later one: the delay in use (one the short delays hold, LAG_EARLY_MOST) is checked by looks through the short
+ *    delays, every sixteenth of a second, on as much of the sound as has had time to reach the mic. Found where it
+ *    is in use, all stays, and a clip cut meanwhile is handed on then (ClipCutter): it was right all along. Found
+ *    twice elsewhere, the filter starts afresh there. Neither within ANSWER_CHECK of sound (someone talks over it):
+ *    the looks decide as within an answer, and if much of the answer is left then (READY_LEFT), the filter learns
+ *    the room afresh where it is, from the sound kept.
+ *    Between two answers the path's delay moves: in 8 of the 10 later answers of 7 kept takes of the real page
+ *    (2026-12-29), in 6 of them to a place inside the filter's span (8 to 27 ms later), which the looks within an
+ *    answer leave alone (a room's second path): the filter learned its taps over again at its steady step, and the
+ *    answer's own first words were cut as clips.
+ * (Till 2026-12-30 a stretch four times as loud as all before it was taken for the answer: true of the first only.)
+ */
+export const ANSWER_WAIT = SUBTRACT_RATE / 2;
+export const ANSWER_CHECK = SUBTRACT_RATE;
 /** Samples the filter starts before the delay found, so a delay found a little late is still inside it. */
 export const LAG_GUARD = 32;
 

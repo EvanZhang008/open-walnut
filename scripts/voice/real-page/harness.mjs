@@ -33,7 +33,7 @@
 // --collect: a text with no file in tts-cache/ is answered with half a second of silence and its
 // text is written to tts-cache/texts.json (to make the real files from). Without it such a text ends the run.
 import { connect } from './cdp.mjs'
-import { RECORD_TAKES, cueWrong, heardRuns, recordable, spoiledWhy, summary } from './heard-runs.mjs'
+import { RECORD_TAKES, answerEnd, cueWrong, heardRuns, recordable, spoiledWhy, summary } from './heard-runs.mjs'
 import { delayJump, loopEvents } from './loop-jump.mjs'
 import { cueScript, duckScript, micScript, mockWsScript, sendScript } from './page-scripts.mjs'
 import { guardBroken, pageTools } from './page-tools.mjs'
@@ -370,11 +370,14 @@ const SCENARIOS = [
   // A lone "Stop." is transcribed as "Stop." (`stt`), another lone word as itself (ROOM_WORDS), a sentence as an ordinary one.
   // (`r-...6`, `r-...12`: the same 6 and 12 s into the answer, when the stop word's listener has had the answer for
   // longer; `r-...-2nd`: 3 s into a second answer, which the listener meets with the room already learned;
-  // `r-...1-2nd`, `r-...1-3rd`: 1 s into the second and the third answer of a conversation, each after the waiting cue.)
-  ...[...ROOM_STEMS, ...ROOM_WORD_STEMS].flatMap((stem) => [['', 3000], ['1', 1000], ['2', 2000], ['6', 6000], ['12', 12000], ['-2nd', 3000, 2], ['1-2nd', 1000, 2], ['1-3rd', 1000, 3]].map(([tail, atMs, round]) => ({ id: `r-${stem}${tail}`, ...(round ? { second: true, round } : {}), leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs,
+  // `r-...1-2nd`, `r-...1-3rd`: 1 s into the second and the third answer of a conversation, each after the waiting cue;
+  // `r-...1-each`: 1 s into the first, the second and the third answer of one conversation, the next question asked after each.)
+  ...[...ROOM_STEMS, ...ROOM_WORD_STEMS].flatMap((stem) => [['', 3000], ['1', 1000], ['2', 2000], ['6', 6000], ['12', 12000], ['-2nd', 3000, 2], ['1-2nd', 1000, 2], ['1-3rd', 1000, 3], ['1-each', 1000, 3, true]].map(([tail, atMs, round, each]) => ({ id: `r-${stem}${tail}`, ...(round ? { second: true, round } : {}), ...(each ? { each } : {}), leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs,
     ...(stem.split('-')[1] === 'sentence' ? {} : { stt: ROOM_WORDS[stem.split('-')[1]] ?? { text: 'Stop.', draft: 'Stop' } }) }))),
   // Nobody talks over a second answer (used with --collect to learn its texts).
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
+  // Nobody talks over three answers in a row: a stop or a hold in any of them is the take's.
+  { id: 'a-3rd', leak: 1, voice: 'none', what: 'answer', second: true, round: 3 },
 ]
 
 const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
@@ -506,13 +509,15 @@ async function takeOne(mic, set, sc, rep) {
   const page = run.page
   const clock = audioClock(page)
   const filmed = args.video ? await film(page, takeCount === 1 ? args.video : args.video.replace(/(\.mp4)?$/, () => `-${sc.id}-${set}-${rep}.mp4`)) : null
-  const { ev, until, phase: phaseNow, reach, leave, phases, event: injectEvent } = pageTools(page)
+  const { ev, until, phase: phaseNow, reach, phases, event: injectEvent } = pageTools(page)
   const sendsNow = async () => (await ev('window.__voiceSends?.length ?? 0')) ?? 0
   const logsReady = () => Promise.allSettled(run.pending)
   const voices = []
   const say = (level, phrase, named) => { const v = voice(level, phrase, named); voices.push(v); return v }
 
   let answerSince = Number.MAX_SAFE_INTEGER
+  /** The holds of the answers read before the measured one (`since`: when that one began; before it has, all of them). */
+  const holdsBefore = (since) => run.logs.filter((l) => l.t < since && l.text.startsWith('[voice] speaking ->') && l.data?.event === 'barge-in').length
   let answerAt = null
   let voiceRec = null
   const result = { mic, set, scenario: sc.id, answer: ANSWER_ID, rep, cue: CUE, leak: MUTED ? 0 : sc.leak, muted: MUTED, answerGain: ANSWER_GAIN, portA: PORT_A, bed: BED, file: sc.file ?? null, voice: sc.voice, phrase: sc.phrase ?? 'flow', what: sc.what, airBusyMs, at: new Date().toISOString(), load: loadAt, cpus: os.cpus().length, onsetMs: ONSET_MS }
@@ -645,12 +650,40 @@ async function takeOne(mic, set, sc, rep) {
     const round = sc.round ?? (sc.second ? 2 : 1)
     const answerOf = (n) => (n % 2 === 0 ? `And one more thing. ${ANSWER}` : ANSWER)
     result.round = round
+    /**
+     * How an earlier answer of the take ended, by the page's own lines since `from`: the event it left `speaking` for good by (a
+     * hold leaves it too, and reads on), or `stop-in-hold` (a stop word read while a sound held it lets it go with no such line). Null: not within `ms`.
+     */
+    const endedBy = async (from, ms) => {
+      for (const until = Date.now() + ms; ; await sleep(250)) {
+        await logsReady()
+        const lines = run.logs.filter((l) => l.t >= from && l.text.startsWith('[voice] speaking ->'))
+        const end = lines.find((l) => l.data?.event !== 'barge-in')
+        const stop = run.logs.find((l) => l.t >= from && /a stop word was heard/.test(l.text))
+        const let_go = !end && !!stop && lines.some((l) => l.t <= stop.t) && !run.logs.some((l) => l.t > stop.t && /^\[voice\] (transcribing|listening) -> speaking/.test(l.text))
+        if (end || let_go) return { event: end?.data?.event ?? 'stop-in-hold', holds: lines.filter((l) => l.data?.event === 'barge-in').length, stopAt: stop?.t ?? null }
+        if (Date.now() > until || run.fatal) return null
+      }
+    }
+    result.answers = []
     for (let n = 1; n < round; n++) {
-      // An earlier answer, read to its end with nobody talking; then the person asks again.
+      // An earlier answer, read to its end with nobody talking (`r-...-each`: the word is said 1 s into it too, after a wait like the measured answer's); then the person asks again.
+      const from = Date.now(), cutsBefore = run.cuts, first = run.speaks.length
+      let said = null
+      if (sc.each) {
+        run.onSpeak = (index) => { if (index === first) setTimeout(() => { said = say(sc.voice, sc.phrase, sc.file) }, sc.atMs ?? 0) }
+        if (CUE) await sleep(CUE_WAIT_MS)
+      }
       await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: answerOf(n) })
-      if (!(await reach('speaking', 20_000)) || !(await leave('speaking', 60_000))) return await save(`setup: answer ${n} was not read to its end`)
-      await logsReady()
+      if (!(await reach('speaking', 20_000))) return await save(`setup: answer ${n} was never read`)
+      const end = await endedBy(from, 60_000)
+      run.onSpeak = null
+      if (!end) return await save(`setup: answer ${n} was not read to its end`)
       if (n === 1) result.firstAnswerEvent = run.logs.find((l) => l.text.startsWith('[voice] speaking ->'))?.data?.event
+      const onset = said === null ? null : said.startEpoch ? said.startEpoch + START_TO_MIC_MS : said.t + ONSET_MS
+      result.answers.push({ n, event: end.event, holds: end.holds, cuts: run.cuts - cutsBefore, said: said !== null, stopWordAfterMs: end.stopAt !== null && onset !== null ? end.stopAt - onset : null })
+      // With nobody talking, an earlier answer that did not read to its end was stopped: the take's false stop (heard-runs.mjs `stopped`).
+      if (!sc.each && end.event !== 'speech-done') return await save(`setup: answer ${n} stopped (${end.event})`, { stoppedBefore: n })
       if (!(await reach('listening', 10_000))) return await save(`setup: no listening after answer ${n}`)
       const again = await firstRound()
       if (!again.ok) return await save(`setup: question ${n + 1} was not heard and sent`)
@@ -720,9 +753,10 @@ async function takeOne(mic, set, sc, rep) {
     const readToEnd = lefts.some((l) => eventOf(l) === 'speech-done')
     const end = await phaseNow()
     const spokeMs = after ? after.t - (answerAt ?? speakingAt) : null
-    const more = { event, echo, to: after?.phase ?? null, spokeMs, holds, resumes, sent, readToEnd, endPhase: end, lastEvent: lefts.length ? eventOf(lefts.at(-1)) : null, stopInHold: stopInHold(),
+    const more = { event, echo, to: after?.phase ?? null, spokeMs, holds, holdsBefore: holdsBefore(since), resumes, sent, readToEnd, endPhase: end, lastEvent: lefts.length ? eventOf(lefts.at(-1)) : null, stopInHold: stopInHold(),
       voiceOnsetAtMs: voiceRec === null || answerAt === null ? null : voiceRec.t + ONSET_MS - answerAt }
-    if (!settled) return await save('not over after 90 s', more)
+    // A take that ended fatally was not waited out: how its answer ended is not known (answerEnd), and it is no test (`harness`, spoiledWhy).
+    if (!settled) return await save(run.fatal ? `harness: the take ended fatally (${String(run.fatal).slice(0, 120)})` : 'not over after 90 s', run.fatal ? { ...more, ...answerEnd(lefts.map(eventOf)) } : more)
     const then = holds === 0 ? '' : more.stopInHold ? ', then a stop word let the held answer go' : sent > 0 ? ', words sent' : readToEnd ? `, then read on to its end (${resumes} resume${resumes === 1 ? '' : 's'})` : `, then ${end}`
     if (sc.voice === 'none') return await save(event === 'speech-done' ? 'read to its end' : `stopped itself (${event})${then}`, more)
     const onset = voiceRec === null ? null : voiceRec.t + ONSET_MS
@@ -737,9 +771,8 @@ async function takeOne(mic, set, sc, rep) {
     return await save(outcome, { ...more, heardAfterMs })
   } catch (e) {
     run.errors.push(`harness: ${e?.stack ?? e}`)
-    // What the page had said of its answers by then goes with the broken take, so a stop or a hold in it is still counted (heard-runs.mjs).
-    const lefts = run.logs.filter((l) => l.text.startsWith('[voice] speaking ->'))
-    const partial = lefts.length ? { holds: lefts.filter((l) => l.data?.event === 'barge-in').length, readToEnd: lefts.some((l) => l.data?.event === 'speech-done'), lastEvent: lefts.at(-1).data?.event ?? null } : {}
+    // What the page had said of the measured answer by then goes with the broken take, so a stop or a hold in it is still counted (answerEnd).
+    const partial = { ...answerEnd(run.logs.filter((l) => l.t >= answerSince && l.text.startsWith('[voice] speaking ->')).map((l) => l.data?.event ?? null)), holdsBefore: holdsBefore(answerSince) }
     // The same object either way: `fatal` is put on it below.
     return await save(`harness error: ${String(e).slice(0, 200)}`, partial).catch(() => Object.assign(result, { outcome: `harness error: ${e}`, ...partial, cuts: run.cuts, pieces: run.speaks.length }))
   } finally {

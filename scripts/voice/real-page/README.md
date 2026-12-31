@@ -319,6 +319,7 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | Id | What sounds over the answer |
 |---|---|
 | `a` | nothing (control) |
+| `a-2nd`, `a-3rd` | nothing, over the first two and the first three answers of one conversation (control): a stop or a hold in any of them is the take's (`stoppedBefore`, `holdsBefore` in its result) |
 | `b` | a sentence near the microphone, 3 s into the answer |
 | `n-keys` | keys typed near the microphone (control) |
 | `n-cough` | a cough near the microphone (control): the answer may pause, and must read on |
@@ -333,6 +334,7 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `r-room-...1`, `...2`, `...6`, `...12` (any of the room scenarios with that number after it) | the same 1, 2, 6 or 12 s into the answer instead of 3: how soon after an answer's first sound the stop word's listener hears a word |
 | `r-room-...-2nd` | the same 3 s into a second answer of the round |
 | `r-room-...1-2nd`, `r-room-...1-3rd` | the same 1 s into the second and into the third answer of a conversation: the earlier answers are read to their end with nobody talking, and the one the take is about comes after the waiting cue like a first one; `r-room-stop-near1-2nd` and `-3rd` are in the record, the others not |
+| `r-room-...1-each` | the same 1 s into the first, the second and the third answer of one conversation, the next question asked after each stop: three cells in one take. The take's result is the third answer's; `answers` holds the first two (`event`, `holds`, `cuts`, `stopWordAfterMs`), and the summary counts each ("answer 1 of the same takes: heard in ..."). Not in the record: an answer stopped early leaves the next one other sound before it than one read to its end |
 | `r-room-ting-*`, `r-room-dengyixia-*` | a lone Chinese stop word the same way (made by `make-speech.sh` when a Chinese voice is there: `VOICE_ZH_SPEAK`, else `espeak-ng -v cmn`); check first that the engine reads the clean file as that word |
 | `r-room-start-*`, `-still-*`, `-top-*`, `-store-*` | a lone word that only sounds like "stop", the same way: the answer must read on (a stop is a false one); needs `--stt`, not in the record |
 | `r-room-sida-*`, `r-room-sidabu-*`, `r-room-dabo-*` | the same in Chinese ("si da", "si da bu", "da bo": the sounds of "stop" as Mandarin has them), made with the Chinese stop words |

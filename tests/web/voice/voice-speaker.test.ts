@@ -1461,6 +1461,67 @@ describe('a held answer (a sound over it): kept, then read on or dropped', () =>
   })
 })
 
+// The stop word's listener checks the echo's delay where the speaker starts to sound after standing still (echo-delay.ts
+// ANSWER_WAIT). The class this guards: every such start is told, a piece that follows another in the same queue never is
+// (a check costs a third of a second in which no stop word is heard), nor a piece the page does not play itself.
+describe('which pieces begin a sound (onSound\'s `begins`)', () => {
+  const telling = (engine: 'elevenlabs' | 'device' = 'elevenlabs') => {
+    const begins: boolean[] = []
+    speaker = new VoiceSpeaker(ctx as unknown as AudioContext, engine, undefined, {}, (_inSeconds, first) => { begins.push(first) })
+    return begins
+  }
+
+  it('the first piece of a queue does; the pieces behind it and an answer queued behind them do not; the next queue\'s first does again', async () => {
+    const begins = telling()
+    void speaker.enqueue(reply('One.', 'Two.'))
+    fetches[0]!.resolve()
+    await settle()
+    expect(begins).toEqual([true])
+    // Another answer comes while the first is still read: it sounds right behind it, with nothing between.
+    void speaker.enqueue(reply('Another answer.'))
+    endPlaying()
+    fetches[1]!.resolve()
+    await settle()
+    endPlaying()
+    fetches[2]!.resolve()
+    await settle()
+    expect(begins).toEqual([true, false, false])
+    endPlaying()
+    await settle()
+    expect(speaker.idle).toBe(true)
+    void speaker.enqueue(reply('Later.'))
+    fetches[3]!.resolve()
+    await settle()
+    expect(begins).toEqual([true, false, false, true])
+  })
+
+  it('a held answer that goes on begins a sound again', async () => {
+    const begins = telling()
+    void speaker.enqueue(reply('One two three four.', 'Two.'))
+    fetches.at(-1)!.resolve()
+    await settle()
+    ctx.currentTime = 12
+    expect(speaker.hold()).toBe(true)
+    expect(speaker.resume()).toBe(true)
+    fetches.at(-1)!.resolve()
+    await settle()
+    expect(begins).toEqual([true, true])
+  })
+
+  it('a piece read by the device\'s own voice does not: the page plays nothing the mic could be cleared of', async () => {
+    const utterances: { onstart?: () => void }[] = []
+    vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) { utterances.push(this as never) } })
+    vi.stubGlobal('speechSynthesis', { speak() {}, cancel() {}, getVoices: () => DEVICE_VOICES })
+    try {
+      const begins = telling('device')
+      void speaker.enqueue(reply('One two three four.'))
+      await settle()
+      utterances[0]!.onstart!()
+      expect(begins).toEqual([false])
+    } finally { vi.unstubAllGlobals() }
+  })
+})
+
 describe('where a held piece goes on from (read-position.ts clauseStart)', () => {
   /** The words the piece goes on with, held with the words up to and including `upTo` said. */
   const rest = (text: string, upTo: string) => text.slice(clauseStart(text, text.indexOf(upTo) + upTo.length))

@@ -6,7 +6,7 @@
  * must never go unseen, also in a take that broke off before the harness could say how its answer ended.
  */
 import { describe, expect, it } from 'vitest';
-import { BUSY_LOAD_PER_CPU, CUE_BEFORE_MS, cueWrong, ENGINE_SLOW_MS, heardRuns, spoiledWhy, summary } from '../../../scripts/voice/real-page/heard-runs.mjs';
+import { answerEnd, BUSY_LOAD_PER_CPU, CUE_BEFORE_MS, cueWrong, ENGINE_SLOW_MS, heardRuns, spoiledWhy, summary } from '../../../scripts/voice/real-page/heard-runs.mjs';
 
 /** A take of the page that went as it should: its answer read to the end, the audio clock read and not behind. */
 const take = (more: Record<string, unknown> = {}) => ({
@@ -100,6 +100,51 @@ describe('a control take that broke off', () => {
   it('and one the harness could still say something of keeps that: a hold seen before it broke is a hold', () => {
     const { runs } = heardRuns([take({ rep: 1 }), take({ rep: 2 }), take({ rep: 3 }), broke({ rep: 4, cuts: 0, holds: 1, readToEnd: true })], RUN);
     expect(runs[0]).toMatchObject({ takes: 4, heard: 0 });
+  });
+
+  // What the harness saves of the measured answer when it could not see the take to its end (answerEnd).
+  it('that was only held when it broke is a hold and no stop: how its answer ended is not known', () => {
+    const end = answerEnd(['barge-in', 'barge-in']);
+    expect(end).toEqual({ holds: 2, readToEnd: null, lastEvent: 'barge-in' });
+    const lines: string[] = summary([take({ rep: 1 }), take({ rep: 2 }), take({ rep: 3 }), broke({ rep: 4, cuts: 0, ...end })]);
+    expect(lines[0]).toMatch(/^off a: 4 of 4 takes count; the answer stopped in 0 of them and was held in 1;/);
+  });
+
+  it('whose answer the page had left for good says how: read to its end is no stop, a stop word is one, and nothing seen leaves it to the cuts', () => {
+    expect(answerEnd(['barge-in', 'speech-done'])).toEqual({ holds: 1, readToEnd: true, lastEvent: 'speech-done' });
+    expect(answerEnd(['stop-word'])).toEqual({ holds: 0, readToEnd: false, lastEvent: 'stop-word' });
+    expect(answerEnd([])).toEqual({ holds: 0, readToEnd: null, lastEvent: null });
+    const of = (more: Record<string, unknown>) => heardRuns([take({ rep: 1 }), take({ rep: 2 }), take({ rep: 3 }), broke({ rep: 4, ...more })], RUN).runs[0];
+    expect(of({ cuts: 1, ...answerEnd(['stop-word']) })).toMatchObject({ takes: 4, heard: 1 });
+    expect(of({ cuts: 0, ...answerEnd(['speech-done']) })).toMatchObject({ takes: 3, heard: 0 });
+    // A take that ended fatally with nothing seen of its answer: no stop, and left out.
+    expect(of({ outcome: 'harness: the take ended fatally (no speech file)', cuts: 0, ...answerEnd([]) })).toMatchObject({ takes: 3, heard: 0 });
+  });
+
+  // A take of a later answer: the answers before it are not among the lines the measured one is judged by.
+  it('in a later answer of a conversation is judged by that answer alone, and a stop or a hold in an answer before it is the take\'s too', () => {
+    const later = (more: Record<string, unknown>) => take({ scenario: 'a-3rd', ...more });
+    const clean = [later({ rep: 1 }), later({ rep: 2 }), later({ rep: 3 })];
+    // The first answer read to its end, the third was stopped and the harness then threw: only the third's lines are handed to answerEnd.
+    const run = heardRuns([...clean, later({ rep: 4, outcome: 'harness error: Error: the page was closed', spoiled: 'the page was not ready or the take broke off', cuts: 1, ...answerEnd(['stop-word']) })], RUN).runs[0];
+    expect(run).toMatchObject({ takes: 4, heard: 1, said: false });
+    // An earlier answer stopped with nobody talking: the take ends there, and is a stop.
+    const before = heardRuns([...clean, later({ rep: 4, outcome: 'setup: answer 1 stopped (stop-word)', spoiled: 'the page was not ready or the take broke off', readToEnd: undefined, stoppedBefore: 1, cuts: 1 })], RUN).runs[0];
+    expect(before).toMatchObject({ takes: 4, heard: 1 });
+    // An earlier answer was held and read on; the measured one read to its end: a hold of the take.
+    const lines: string[] = summary([...clean, later({ rep: 4, holdsBefore: 1 }), later({ rep: 5, spoiled: 'the speech engine took 7 s over one clip', holdsBefore: 1 })]);
+    expect(lines[0]).toMatch(/^off a-3rd: 5 of 5 takes count; the answer stopped in 0 of them and was held in 2;/);
+  });
+});
+
+describe('a take that said the word over each of its answers', () => {
+  it('says of each earlier answer in how many takes the word stopped it, over the takes that count', () => {
+    const each = (rep: number, first: string, second: string, more: Record<string, unknown> = {}) => take({ scenario: 'r-room-stop-near1-each', phrase: 'stop', rep, cuts: 3, lastEvent: 'stop-word', readToEnd: false, heardAfterMs: 900, endedBy: 'stop-word', stopWordAfterMs: 900,
+      answers: [{ n: 1, said: true, event: first, cuts: first === 'speech-done' ? 0 : 1, holds: 0 }, { n: 2, said: true, event: second, cuts: second === 'speech-done' ? 0 : 1, holds: 0 }], ...more });
+    const lines: string[] = summary([each(1, 'stop-word', 'stop-word'), each(2, 'speech-done', 'stop-in-hold'), each(3, 'stop-word', 'speech-done'), each(4, 'stop-word', 'stop-word', { spoiled: 'the speech engine took 7 s over one clip' })]);
+    expect(lines[0]).toMatch(/^off r-room-stop-near1-each: 3 of 4 takes count; heard in 3 of them/);
+    expect(lines).toContain('  answer 1 of the same takes: heard in 2 of 3');
+    expect(lines).toContain('  answer 2 of the same takes: heard in 2 of 3');
   });
 });
 

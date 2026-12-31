@@ -94,11 +94,14 @@ interface Run {
 }
 
 /**
- * Where the page told the listener an answer begins (frames of the stream). A dump made before 2026-12-30 does not
- * hold that: there each answer is taken to begin with the first sound over 0.02 (blocks of 20 ms) played from a tenth
- * of a second before the page went from waiting to speaking (the take's `phases`, on the harness's clock). The waiting
- * cue stays under that where the browser cancels the page's sound (a note of 0.014), as in every dump kept from before.
+ * Where the page told the listener a sound starts (frames of the stream): where its audio source starts, which is
+ * before the sound by the silence at the head of the speech file. A dump made before 2026-12-30 does not hold that:
+ * there each answer's first sound is the first over 0.02 (blocks of 20 ms) played from a tenth of a second before the
+ * page went from waiting to speaking (the take's `phases`, on the harness's clock), and the mark is put HEAD_S before
+ * it: the usual silence at a speech file's head (0.18 s, the median of 79 kept files; echo-delay.ts ANSWER_WAIT). The
+ * waiting cue stays under 0.02 where the browser cancels the page's sound (a note of 0.014), as in every dump kept from before.
  */
+const HEAD_S = 0.18;
 function answersOf(meta: { answers?: number[] }, phases: string[], played: Float32Array, rate: number, msOf: (n: number) => number): number[] {
   if (Array.isArray(meta.answers)) return meta.answers;
   const out: number[] = [];
@@ -108,7 +111,7 @@ function answersOf(meta: { answers?: number[] }, phases: string[], played: Float
     if (name !== 'speaking' || phases[n - 1]?.split(':')[1] !== 'waiting') return;
     for (let i = 0; i + block <= played.length; i += block) {
       if (msOf(i) < Number(ms) - 100 || rms(played, i, i + block) <= 0.02) continue;
-      out.push(i);
+      out.push(Math.max(0, i - Math.round(HEAD_S * rate)));
       return;
     }
   });

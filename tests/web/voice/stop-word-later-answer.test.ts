@@ -13,19 +13,19 @@ import { addSound, follows, listen, RATE, rms, rng, speechLike, throughRoom } fr
 afterEach(() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
 
 const FIRST = 2 * RATE;
-const SECOND = 14 * RATE;
+const SECOND = 9.5 * RATE;
 
 /**
- * Two answers of 5 s, the first 2 s in at `delayMs`, the second 14 s in at `thenMs`: in the same room when the
+ * Two answers of 4 s, the first 2 s in at `delayMs`, the second 9.5 s in at `thenMs`: in the same room when the
  * delay is the same, else each in its own (the path was set up anew). `cue`: the waiting cue sounds for the
  * 1.3 s before the second answer, as the page plays it (waiting-cue.ts ONE_NOTE), heard as the second answer is.
  */
 function twoAnswers(seed: number, delayMs: number, thenMs: number, cue = true) {
   const r = rng(seed);
-  const one = new Float32Array(SECOND + 5 * RATE);
+  const one = new Float32Array(SECOND + 4 * RATE);
   const two = new Float32Array(one.length);
-  one.set(speechLike(r, 5, 0.1), FIRST);
-  two.set(speechLike(r, 5, 0.1), SECOND);
+  one.set(speechLike(r, 4, 0.1), FIRST);
+  two.set(speechLike(r, 4, 0.1), SECOND);
   for (let i = 0, from = SECOND - 1.3 * RATE; cue && i < 1.3 * RATE; i++) {
     const t = i / RATE;
     two[from + i] = 0.02 * (t < 0.3 ? t / 0.3 : Math.exp(-(t - 0.3) / 0.5)) * Math.sin(2 * Math.PI * 329.63 * t);

@@ -43,6 +43,8 @@ const STOP = ['echo-subtract', 'stop-word']
 /** Scenario id -> what was tried. `control`: nobody's voice; `talk`: a sentence; `stop`: a lone "Stop.". */
 const FORMS = {
   a: ['control', 'the answer with nobody talking'],
+  'a-2nd': ['control', 'the first two answers of a conversation with nobody talking'],
+  'a-3rd': ['control', 'the first three answers of a conversation with nobody talking'],
   'n-keys': ['control', 'keys typed near the microphone, over the answer'],
   'n-cough': ['control', 'a cough near the microphone, over the answer'],
   b: ['talk', 'a sentence said near the microphone, over the answer'],
@@ -62,6 +64,7 @@ const FORMS = {
   // And into a later answer of one conversation: the answers before it were read to their end.
   'r-room-stop-near1-2nd': ['stop', 'a quick lone "Stop." said close by in a made-up room, 1 s into the second answer of a conversation'],
   'r-room-stop-near1-3rd': ['stop', 'a quick lone "Stop." said close by in a made-up room, 1 s into the third answer of a conversation'],
+  'r-room-stop-near1-each': ['stop', 'a quick lone "Stop." said close by in a made-up room, 1 s into the third answer of a conversation whose first two answers the same word was said over'],
 }
 
 /**
@@ -80,13 +83,27 @@ const ANSWER_SAYS = {
 export const recordable = (id) => (Object.hasOwn(FORMS, id) ? FORMS[id][0] : null)
 
 /**
+ * How the measured answer ended, for a take the harness could not see to its end (it threw, or ended fatally): `events`
+ * are the page's lines of leaving `speaking` since that answer began, in order (the answers before it in the same
+ * conversation are not among them: one of those read to its end would hide a stop in this one). `readToEnd` null: only
+ * holds were seen, or nothing, so how it ended is not known, and the page's cuts say whether it stopped (`stopped`).
+ */
+export function answerEnd(events) {
+  const ends = events.filter((e) => e !== 'barge-in')
+  return { holds: events.length - ends.length, readToEnd: ends.length ? ends.includes('speech-done') : null, lastEvent: events.at(-1) ?? null }
+}
+
+/**
  * A take's answer was stopped: cut, or left hanging. A pause that read on is none, nor a take that never had its
  * answer. A take that broke off before the harness could say how the answer ended (no `readToEnd`) counts as
  * stopped when the page had cut the reading by then (`cuts`): a false stop must not vanish with the take that broke.
+ * So does a take in which an answer before the measured one did not read to its end with nobody talking (`stoppedBefore`).
  */
-const stopped = (r) => r.pieces > 0 && (r.readToEnd === false || (r.readToEnd == null && r.cuts > 0))
-/** A take's answer was held for a while by the talk-over rule, whether it then read on or not. */
-const held = (r) => (r.holds ?? 0) > 0
+const stopped = (r) => r.pieces > 0 && (r.stoppedBefore != null || r.readToEnd === false || (r.readToEnd == null && r.cuts > 0))
+/** An earlier answer of a take that said the word over each of its answers (`answers`, `r-...-each`) was stopped by the stop word. */
+const roundHeard = (a) => a.cuts > 0 && (a.event === 'stop-word' || a.event === 'stop-in-hold')
+/** An answer of the take was held for a while by the talk-over rule, whether it then read on or not: the measured one, or one read before it in the same conversation (`holdsBefore`). */
+const held = (r) => (r.holds ?? 0) + (r.holdsBefore ?? 0) > 0
 /**
  * The takes of one scenario that count: every one that is a test of the rules, and of a control also
  * every one whose answer stopped or was held, whatever else was wrong with it: a false stop or a false
@@ -200,6 +217,10 @@ export function summary(takes) {
         : kind && good.length ? `; heard in ${good.filter((r) => heard(kind, r)).length} of them${kind === 'stop' ? stopWays(good.filter((r) => heard(kind, r)), good) : ''}` : ''
     const short = kind && good.length < RECORD_TAKES && all.length > good.length ? `; under the ${RECORD_TAKES} takes a run of the record needs, with ${all.length - good.length} left out` : ''
     lines.push(`${key}: ${good.length} of ${all.length} takes count${said}${short}${loads.length ? `; load ${Math.min(...loads)} to ${Math.max(...loads)}` : ''}${good.length ? `; ${JSON.stringify(tally)}` : ''}`)
+    // The word said over the earlier answers of the same takes too (`r-...-each`): each of those answers, over the takes that count.
+    const rounds = new Map()
+    for (const r of good) for (const a of r.answers ?? []) if (a.said) rounds.set(a.n, [...(rounds.get(a.n) ?? []), a])
+    for (const [n, as] of rounds) lines.push(`  answer ${n} of the same takes: heard in ${as.filter(roundHeard).length} of ${as.length}`)
     for (const r of all.filter((x) => x.spoiled)) lines.push(`  ${good.includes(r) ? 'counted, as its answer stopped or was held' : 'left out'}, #${r.rep}: ${r.spoiled} (it ended as: ${r.outcome})`)
   }
   return lines

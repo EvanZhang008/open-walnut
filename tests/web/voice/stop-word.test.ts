@@ -9,12 +9,12 @@
  * (words that are not a stop phrase, a reading that comes back after the answer ended, the
  * answer's own words), and a stop phrase said over it does.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../../src/core/experimental.js';
 import { answerUnderWay, beginsAnswer, openVoice, reduceVoice, type VoiceEvent } from '../../../web/src/voice/conversation-machine.js';
 import { SUBTRACT_RATE } from '../../../web/src/voice/echo-subtract.js';
-import { answerNearText, answerSaid, clipToWav, Downsampler, isStopPhrase, SOUND_VIEWS, soundOnly } from '../../../web/src/voice/stop-word.js';
+import { answerNearText, answerSaid, ClipCutter, clipToWav, Downsampler, isStopPhrase, SOUND_VIEWS, soundOnly } from '../../../web/src/voice/stop-word.js';
 import { StopWordOff } from '../../../web/src/voice/stop-word-off.js';
 import { StopWordReader, type ClipWords } from '../../../web/src/voice/stop-word-reader.js';
 
@@ -752,8 +752,10 @@ describe('the clip as the transcribe route takes it', () => {
 
 describe('the tap on the audio thread (stop-word.worklet.ts)', () => {
   type Tap = { port: { onmessage: ((event: { data: unknown }) => void) | null }; process(inputs: Float32Array[][]): boolean };
+  // (The module registers its processor once, when it is first loaded.)
+  let made: (new () => Tap) | null = null;
   const load = async (): Promise<new () => Tap> => {
-    let made: (new () => Tap) | null = null;
+    if (made) return made;
     const scope = globalThis as unknown as Record<string, unknown>;
     scope.AudioWorkletProcessor = class { port = { onmessage: null }; };
     scope.registerProcessor = (name: string, processor: new () => Tap) => { expect(name).toBe('stop-word-tap'); made = processor; };
@@ -792,6 +794,42 @@ describe('the tap on the audio thread (stop-word.worklet.ts)', () => {
     tap.port.onmessage!({ data: { stop: true } });
     expect(closed).toBe(1);
     expect(tap.process([frame(1), frame(1)])).toBe(false);
+  });
+
+  // The page names a moment on the context's clock; the cutter must hear of it as seconds after the last chunk it was
+  // handed, counted in the tap's own frames. A wrong sign, or seconds taken for frames, moves the mark by seconds.
+  it('passes the page\'s mark of a sound on in frames of its own stream, and the worker (stop-word.worker.ts) tells the cutter that long after the last chunk', async () => {
+    const Processor = await load();
+    const scope = globalThis as unknown as Record<string, unknown>;
+    const told = vi.spyOn(ClipCutter.prototype, 'answerBegins');
+    const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, postMessage: () => {} };
+    scope.self = worker;
+    scope.currentTime = 10;
+    scope.sampleRate = 48_000;
+    try {
+      await import('../../../web/src/voice/stop-word.worker.js');
+      // The line between the two, as the page hands its ends over.
+      const line = { onmessage: null as ((event: { data: unknown }) => void) | null };
+      worker.onmessage!({ data: { rate: 48_000, port: line } });
+      const tap = new Processor();
+      tap.port.onmessage!({ data: { port: { postMessage: (data: unknown) => line.onmessage!({ data }), close: () => {} } } });
+      // 640 frames of the next chunk are in hand when the page says a sound starts a quarter second from now.
+      for (let i = 0; i < 5; i++) tap.process([frame(0), frame(0)]);
+      tap.port.onmessage!({ data: { answerAt: 10.25 } });
+      expect(told).toHaveBeenLastCalledWith((640 + 12_000) / 48_000);
+      // A moment already past is now, never before the frames in hand.
+      tap.port.onmessage!({ data: { answerAt: 9.5 } });
+      expect(told).toHaveBeenLastCalledWith(640 / 48_000);
+      expect(told).toHaveBeenCalledTimes(2);
+      // The chunk the mark lies after goes over the same line, after the mark.
+      for (let i = 0; i < 11; i++) tap.process([frame(0), frame(0)]);
+      expect(told).toHaveBeenCalledTimes(2);
+    } finally {
+      told.mockRestore();
+      delete scope.self;
+      delete scope.currentTime;
+      delete scope.sampleRate;
+    }
   });
 });
 
@@ -864,8 +902,9 @@ describe('the hook (useVoiceConversation.ts)', () => {
     const ended = body.slice(body.indexOf('onOff: () => {'), body.indexOf('onReads:'));
     expect(ended).toContain('mic.closeUnprocessed();');
     expect(body).toContain('if (listener) { mic.closesWith(listener); if (current()) stopListenerRef.current = listener; }');
-    // The listener is told where an answer begins once, at its first sound, not at each later piece of it (echo-subtract.ts answerBegins).
-    expect(hook).toContain('if (genRef.current === gen && toldAnswerRef.current !== answerSeqRef.current) {\n          toldAnswerRef.current = answerSeqRef.current;\n          stopListenerRef.current?.answerBegins(ctx.currentTime + inSeconds);');
+    // The listener is told where the speaker starts to sound after standing still, not at each later piece of the same run (echo-delay.ts ANSWER_WAIT).
+    expect(hook).toContain('if (genRef.current === gen && begins) stopListenerRef.current?.answerBegins(ctx.currentTime + inSeconds);');
+    expect(hook).not.toContain('toldAnswerRef');
     // No listener came of it (a browser that cannot run one, a module that did not load): the second stream is not left open.
     expect(body).toContain('else { mic.closeUnprocessed(); hears(false); }');
     expect(body).toMatch(/\.catch\(\(err\) => \{\s*mic\.closeUnprocessed\(\);/);
