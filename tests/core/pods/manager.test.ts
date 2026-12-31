@@ -546,7 +546,7 @@ describe('a pod whose machine was lost', () => {
     const sent = (id: string, sid = 's') => keepDelivered(sid, [{ id, sessionId: sid, message: `do ${id}`, lineUuid: `line-${id}`, sentBy: 'person', status: 'processing', enqueuedAt: 'T' }])
     const before = new Date(Date.now() - 60 * 60_000).toISOString()
     const old = { ...whole, at: before, changed_at: before, packed_at: before }
-    const lost = (o: object) => { fs.rmSync(path.join(path.dirname(KEPT), 'sent'), { recursive: true, force: true }); w.pending = []; w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'running' }]; w.rows.set('pod-t1', { on: true }); put({ state: 'awake', ready_at: 'T', at: '2020-01-01T00:00:00Z', cwd: '/home/w/t/marina', bucket: old, ...o }) }
+    const lost = (o: object) => { fs.rmSync(path.join(path.dirname(KEPT), '..', 'pod-messages'), { recursive: true, force: true }); w.pending = []; w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'running' }]; w.rows.set('pod-t1', { on: true }); put({ state: 'awake', ready_at: 'T', at: '2020-01-01T00:00:00Z', cwd: '/home/w/t/marina', bucket: old, ...o }) }
     const recent = () => new Date(Date.now() - 1_000).toISOString()
 
     it('its message goes again, once, with word to check first, and its session is started again', async () => {

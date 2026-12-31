@@ -403,7 +403,7 @@ The state a pod goes back to can be older than a message its session took since:
 queue on the leader, and the pod knows nothing of it. This holds for a snapshot, and for a pod made again
 from its copy on any backend. So (`src/core/pods/sessions-back.ts`):
 
-- each message a pod's session took is kept on the leader for a day (`local/pods/sent/`, at most 200 a
+- each message a pod's session took is kept on the leader for a day (`local/pod-messages/`, at most 200 a
   session). A command such as `/compact` is not;
 - once the pod is back, its Walnut server is asked for each one from after that state, and those it has not
   got are queued again under their own line id. Claude Code runs an id once;

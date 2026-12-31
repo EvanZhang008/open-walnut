@@ -156,8 +156,8 @@ const MACHINE_ONLY_FILES = new Set(['local/backup/machine-id', 'local/backup/run
  * S3 mirror.
  */
 export const BACKUP_SECRETS_DIR = 'local/backup';
-/** What the plaintext mirror leaves out: the backup's own secrets, and the tokens that open and close pods. */
-const PLAINTEXT_LEAVES_OUT = [BACKUP_SECRETS_DIR, 'local/pods'];
+/** What the plaintext mirror leaves out: the backup's own secrets, the tokens that open and close pods, and messages kept for a day only. */
+const PLAINTEXT_LEAVES_OUT = [BACKUP_SECRETS_DIR, 'local/pods', 'local/pod-messages'];
 
 export function isExcluded(relPath: string): boolean {
   if (skippedHere(relPath)) return true;

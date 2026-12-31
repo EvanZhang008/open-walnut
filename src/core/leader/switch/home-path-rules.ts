@@ -140,7 +140,7 @@ const RULES: readonly PathRule[] = [
       'time-tracking', 'time-tracking.outside', 'time-tracking.day', 'time-tracking.outside.day', 'time-tracking.outside.detail', 'time-tracking.outside.calls',
       'browser-replays', 'browser-replays.index', 'voice-archive', 'pods-saved', 'data-repo', 'data-repo-ignore', 'repositories', 'obsidian-config',
       'cron-state', 'cron-audit', 'routine-state', 'triage-state', 'triage', 'cache.leader-op-outcomes', 'cache.leader-op-runs', 'cache.leader-op-redelivered', 'cache.solo-send-ledger', 'cache.leader-takeover', 'cache.suggest-accuracy', 'cache.agent-actions', 'cache.held-notices', 'cache.status-riding',
-      'local.ai', 'local.drafts', 'local.page-visits', 'local.usage-watch', 'local.preview-storage', 'local.stt-learned', 'local.session-requests-settled',
+      'local.ai', 'local.pod-messages', 'local.drafts', 'local.page-visits', 'local.usage-watch', 'local.preview-storage', 'local.stt-learned', 'local.session-requests-settled',
       'config.stt-vocab', 'stt-vocab-legacy', 'tmp.stt-recordings', 'tmp.recordings', 'stt-debug-legacy', 'recordings-legacy',
     ],
     file: [
@@ -150,7 +150,7 @@ const RULES: readonly PathRule[] = [
       'boards/**', 'drawings/**', 'notifications.json', 'approvals/**', 'host-exec-grants.json', 'usage.sqlite', 'op-calls/**', 'offline-conflicts/**',
       'private-tasks/**', 'time-tracking/**', 'browser/**', 'voice-archive/**', 'pods-saved/**', '.git/**', 'repositories/**', '.obsidian/**',
       'cron-state.json', 'cron-audit.json', 'routine-state/**', 'triage-state.json', 'triage/**', 'cache/leader-op-outcomes.json', 'cache/leader-op-runs.json', 'cache/leader-op-redelivered.json', 'cache/solo-send-ledger.json', 'cache/leader-takeover/**', 'cache/suggest-accuracy.jsonl', 'cache/agent-actions.json', 'cache/held-notices.json', 'cache/status-riding.json',
-      'local/ai/**', 'local/drafts.json', 'local/page-visits.json', 'local/usage-watch.sqlite', 'local/preview-storage/**', 'local/stt-learned-corrections.json', 'local/session-requests-settled.json',
+      'local/ai/**', 'local/pod-messages/**', 'local/drafts.json', 'local/page-visits.json', 'local/usage-watch.sqlite', 'local/preview-storage/**', 'local/stt-learned-corrections.json', 'local/session-requests-settled.json',
       'config/share/stt-vocab.txt', 'stt-vocab.txt', 'tmp/stt-recordings/**', 'tmp/recordings/**', 'stt-debug/**', 'recordings/**',
     ],
   },

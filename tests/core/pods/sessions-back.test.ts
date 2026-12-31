@@ -94,6 +94,6 @@ describe('a pod that went back to an earlier state', () => {
   it('nothing is kept of a session on another machine', async () => {
     w.record.host = 'devbox'; await deliver('a')
     await vi.waitFor(() => expect(w.looked).toBeGreaterThan(0))
-    expect(fs.existsSync(path.join(WALNUT_HOME, 'local', 'pods', 'sent', `${S}.json`))).toBe(false)
+    expect(fs.existsSync(path.join(WALNUT_HOME, 'local', 'pod-messages', `${S}.json`))).toBe(false)
   })
 })

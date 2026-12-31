@@ -19,7 +19,7 @@ const UNKNOWN_MS = 30 * 60_000
 
 type SentRow = Pick<QueuedMessage, 'id' | 'message' | 'enqueuedAt' | 'seq' | 'lineUuid' | 'sentBy' | 'sentAs'> & { at: number }
 
-async function dir(): Promise<string> { return path.join((await import('../../constants.js')).WALNUT_HOME, 'local', 'pods', 'sent') }
+async function dir(): Promise<string> { return path.join((await import('../../constants.js')).WALNUT_HOME, 'local', 'pod-messages') }
 const fileOf = async (sid: string) => path.join(await dir(), `${sid.replace(/[^A-Za-z0-9_-]/g, '_')}.json`)
 async function read(sid: string): Promise<readonly SentRow[]> {
   const { readJsonFileKept } = await import('../../utils/json-kept.js')

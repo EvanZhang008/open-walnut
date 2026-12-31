@@ -71,7 +71,7 @@ export const CONVERSATION_STORES: readonly ConversationStore[] = [
   { id: 'walnut-threads', re: `${W}/org/threads`, namePrefix: true },
   { id: 'walnut-thread-search', re: `${W}/cache/thread-search`, namePrefix: true, whole: true },
   { id: 'walnut-search-index', re: `${W}/(cache/)?search(-replica)?[.]sqlite`, whole: true },
-  { id: 'walnut-conversations', re: `${W}/(conversation|local/ai)`, namePrefix: true },
+  { id: 'walnut-conversations', re: `${W}/(conversation|local/ai|local/pod-messages)`, namePrefix: true },
   { id: 'walnut-chat-history', re: `${W}/chat-history`, namePrefix: true, whole: true },
   { id: 'walnut-user-asks', re: `${W}/(user-asks|side-questions)` },
   // Voice: the user's spoken words, as audio and text (stt-debug and recordings: older places).
@@ -88,4 +88,4 @@ export const CONVERSATION_STORES: readonly ConversationStore[] = [
  * The first path component of each store as it reads from inside its parent (`cd ~/.claude`, then
  * `grep -r x projects`): a word starting with one of these, inside a parent, names a store.
  */
-export const STORE_TAILS = String.raw`^([.]/)?(projects|history[.]jsonl|sessions|archived_sessions|streams|tmp/streams|turn-snapshots|org/threads|conversation|chat-history|memory/sessions|cache/(transcripts|history|projections|host-answers|threads-before-wip-here|thread-search|replica|search)|search[.]sqlite|user-asks|side-questions|voice-archive|local/ai|offline-host|tmp/(streams|stt-recordings|recordings|offline-host|host-replica)|walnuts)`
+export const STORE_TAILS = String.raw`^([.]/)?(projects|history[.]jsonl|sessions|archived_sessions|streams|tmp/streams|turn-snapshots|org/threads|conversation|chat-history|memory/sessions|cache/(transcripts|history|projections|host-answers|threads-before-wip-here|thread-search|replica|search)|search[.]sqlite|user-asks|side-questions|voice-archive|local/ai|local/pod-messages|offline-host|tmp/(streams|stt-recordings|recordings|offline-host|host-replica)|walnuts)`

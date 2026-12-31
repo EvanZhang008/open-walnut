@@ -12,6 +12,7 @@ export const LOCAL_AND_NESTED: GrowthTable = {
   'local.backup.run-lock': fixed('one line while a backup runs'),
   'local.pods': fixed('one token and one month figure per cluster, and the test pods that exist now (one the cluster no longer lists is forgotten)'),
   'local.ai': capped('src/core/ai/ai-conversations.ts', 'MAX_CONVERSATIONS', 'the newest 200 conversations per caller, each cut to its last turns; the spend file holds the current month only'),
+  'local.pod-messages': capped('src/core/pods/sessions-back.ts', 'KEEP_ROWS', 'the newest 200 messages of a session in a pod, each for a day; a file nothing was added to for a day goes'),
   'local.drafts': capped('src/web/routes/drafts.ts', 'pruneDrafts', 'each load drops cleared drafts after 30 days and the oldest past 5,000 drafts or 2 MB'),
   'local.led-asks': capped('src/core/approvals/store.ts', 'settleClock', 'each write drops asks decided over 30 days ago and all but the newest 500 decided ones'),
   'local.focus-active': fixed('the one focus space that is on now'),

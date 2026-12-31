@@ -26,6 +26,8 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 type How = { durable: string } | { 'restart-ok': string } | { 'no-text': string };
 
 const HOLDERS: Record<string, How> = {
+  // Messages to sessions in pods: on disk in local/pod-messages.
+  'src/core/pods/sessions-back.ts#writing': { 'restart-ok': 'each session\'s write under way, done in milliseconds; the messages were delivered, and only a loss of the pod\'s machine asks for them again' },
   // The held notices themselves: quiet notes, riding notices, topic folds, deadline notices.
   'src/core/sessions/held-notices-store.ts#held': { durable: 'held-notices.json' },
   'src/core/sessions/held-notices-store.ts#taken': { durable: 'held-notices.json' },
