@@ -214,6 +214,8 @@ async function bulbs(request: APIRequestContext, fixtureRoot: string, title: str
   await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   // Its turn ends first, so its own turn-end report cannot overwrite the ask below.
   await expect.poll(async () => JSON.stringify(await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()), { timeout: 90_000 }).toContain('Started.')
+  // The report of that turn is stored a while after its words: one that lands after the ask below takes the ask away.
+  await expect.poll(async () => ((await (await request.get(`/api/tasks/${id}`)).json()).task?.status_report?.state ?? '') as string, { timeout: 90_000 }).not.toBe('')
   await send(request, 'patch', `/api/tasks/${id}`, { phase: 'NEED_ACTION' })
   await send(request, 'put', `/api/v1/tasks/${id}/report`, {
     state: 'needs', ask: long ? `${ASK_230} ${STAMP}?` : `Which bulbs go in the front bed ${STAMP}?`, ask_more: long ? `${WHY.repeat(6)}${LAST_LINE}` : WHY.repeat(4), ask_kind: single ? 'single' : 'multi',
@@ -1190,11 +1192,11 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
     expect.soft(l.height, `${part}: at most half`).toBeLessThanOrEqual(l.seen / 2 + 1)
     expect.soft(l.faults, part).toEqual([])
     await expect(options, part).toHaveCount(5)
-    // An option whole in sight: in the window, in its block's scroll and in the card's (after the letter came, the one he scrolled to).
-    expect.soft(await options.evaluateAll((os) => os.filter((o) => {
+    // The first option stands whole as it opens: in the window, in its block's scroll and in the card's.
+    expect.soft(await options.first().evaluate((o) => {
       const r = o.getBoundingClientRect(), clips = [o.closest('.org-answer-options'), o.closest('.top-thread-list > .org-thread')].filter((c): c is Element => !!c).map((c) => c.getBoundingClientRect())
       return r.height > 0 && r.top >= Math.max(0, ...clips.map((c) => c.top)) - 1 && r.bottom <= Math.min(innerHeight, ...clips.map((c) => c.bottom)) + 1
-    }).length), `${part}: an option whole in sight`).toBeGreaterThanOrEqual(1)
+    }), `${part}: the first option whole in sight`).toBe(true)
     await expect(ack, part).toHaveCount(1)
     await expect.soft(ack, `${part}: Acknowledge in sight as it opens`).toBeInViewport({ ratio: 1 })
     for (let i = 0; i < 5; i++) expect.soft(await over(options.nth(i)), `${part}: option ${i + 1}`).toBe('')
@@ -1204,6 +1206,8 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
   }
   await expect(options).toHaveCount(5, { timeout: 60_000 })
   await stands('alone')
+  // Back at the start of the options, as the card opens: the look above scrolled them to their last.
+  await options.first().evaluate((o) => { o.closest('.org-answer-options')!.scrollTop = 0 })
   const letter = await request.post('/api/v1/human-inbox', {
     data: { subject: `Take the clover seed ${name} ${STAMP}?`, type: 'action_required', markdown: 'The bag holds two kilos.', actions: [{ id: 'take', label: 'Take it' }, { id: 'wait', label: 'Wait a week' }], user_kind: 'user_own', user_kind_why: 'Only he can sign it.', same_ask_reason: 'It asks about clover seed, not about the bulbs.' },
     headers: { 'x-walnut-caller-sid': his.sid },
@@ -1252,7 +1256,9 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
     await expect.poll(async () => (await waitsOn(request, his.id)).filter((a) => a.kind === 'ask').length, { timeout: 60_000 }).toBe(0)
     // The letter still waits, and is what the top now brings him.
     expect((await waitsOn(request, his.id)).length, 'the letter still waits').toBe(1)
-    await expect(options.filter({ visible: true })).toHaveCount(0)
+    // With Threads on the closed decision stays greyed in its place until he leaves: its options are still read, and none takes a press.
+    if (!on) await expect(options.filter({ visible: true })).toHaveCount(0)
+    await expect(card.locator('.org-answer-options :is(button, input):not(:disabled):not([aria-disabled="true"])').filter({ visible: true })).toHaveCount(0)
     await shot('after')
   } finally {
     await request.post(`/api/v1/human-inbox/${letterId}/archive`, { data: { archived: true } })
