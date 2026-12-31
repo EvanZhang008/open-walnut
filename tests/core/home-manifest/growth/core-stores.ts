@@ -24,7 +24,8 @@ export const CORE_STORES: GrowthTable = {
   'op-calls': open('sessions/op-call-log.ts writes one file per session that called an op with a card, at most 300 calls each; no file is ever removed'),
   'kept-asks': open('notes/locked-note-ask.ts keeps one row per asker the person refused (locked-note-denials) and never drops it; every other kept map sweeps itself'),
   'offline-conflicts': capped('src/core/offline-merge/letter.ts', 'resendUnsentConflictLetters', 'every drain removes the logs whose letter went out longer ago than the merge ledger keeps an op'),
-  'usage-db': kept('Usage and cost records; the per-call table is cut by age at every start (usage/tracker.ts prune), the response rows and day totals stay'),
+  'usage-db': kept('Usage and cost records; the per-call table is cut by age at every start (usage/tracker.ts prune), the response rows older than 90 days go to usage-archive.sqlite (usage/response-archive-round.ts), and the day totals stay'),
+  'usage-archive': kept('One row per response older than 90 days, about 160 bytes each: usage records are never deleted'),
   'credential-originals': open('credential-originals.ts keeps the original of each masked field; the sweep at every start forgets deleted ones except thread and side thread titles (REDONE_ON_READ), which nothing removes'),
   // Org, inbox, boards, topics.
   'org': kept('The user\'s threads (a closed one is deleted after a week) and the org\'s small files, each cut by age, by count or to the leads that exist'),
