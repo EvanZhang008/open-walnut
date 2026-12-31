@@ -193,10 +193,9 @@ describe('killProcessGroup', () => {
     // ⚠️ NEVER "test" this path by actually passing pid 1 to the real
     // implementation without the guard: kill(-1, SIGKILL) does NOT throw EPERM
     // on macOS — POSIX defines it as a BROADCAST to every process the user can
-    // signal. On 2026-08-09 exactly that line tore down the user's entire GUI
-    // session (every app SIGKILLed) six times in one afternoon. pid ≤ 1 can
-    // only ever be corrupted bookkeeping, so the guard must signal NOTHING —
-    // not even the single-pid fallback.
+    // signal, so that one line kills the entire GUI session (every app gets
+    // SIGKILL). pid ≤ 1 can only ever be corrupted bookkeeping, so the guard
+    // must signal NOTHING, not even the single-pid fallback.
     const killed: string[] = []
     killProcessGroup({ pid: undefined, kill: () => killed.push('single') })
     killProcessGroup({ pid: 1, kill: () => killed.push('single') })

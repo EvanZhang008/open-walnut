@@ -37,8 +37,8 @@ const REGISTRATION_SITES: Record<string, string> = {
 }
 
 const mailMessage = {
-  accountId: 'acct-1', messageId: 'msg-42', subject: 'Quarterly plan', snippet: 'see attached',
-  from: { name: 'Dana', address: 'dana@example.com' }, sentAt: Date.UTC(2026, 9, 30), mailboxId: 'INBOX',
+  accountId: 'acct-1', messageId: 'msg-42', subject: 'Seed list', snippet: 'see attached',
+  from: { name: 'Bob', address: 'bob@example.com' }, sentAt: Date.UTC(2026, 9, 30), mailboxId: 'INBOX',
 }
 const fakeMail = {
   listAccounts: async () => [{ accountId: 'acct-1', provider: 'imap', address: 'me@example.com' }],
@@ -52,14 +52,14 @@ const PLUGIN_SOURCES: MentionSourceSpec[] = [
   {
     id: 'chat', label: 'Chat', keyword: 'chat', kinds: ['person', 'channel'],
     search: async () => [
-      { ref: 'user:U1', title: 'Alice Chen', kind: 'person' },
-      { ref: 'channel:C9', title: '#deploys', kind: 'channel' },
+      { ref: 'user:U1', title: 'Alice Example', kind: 'person' },
+      { ref: 'channel:C9', title: '#garden', kind: 'channel' },
     ],
     resolve: async (ref) => `chat says ${ref}`,
   },
   {
     id: 'wiki', label: 'Wiki', keyword: 'wiki', kinds: ['page'], lane: 'top',
-    search: async () => [{ ref: 'p/1', title: 'Runbook' }],
+    search: async () => [{ ref: 'p/1', title: 'Shelf labels' }],
     resolve: async () => null,
   },
   {
@@ -113,9 +113,9 @@ describe('every "@" source follows the same rules', () => {
     const text = picked.map((p) => sourceRefTag(p.sourceId, p.ref, p.title)).join(' and ')
     const cards = await buildReferenceCards(`look at ${text}`, loaders)
     for (const p of picked) expect(cards, p.sourceId).toContain(p.head)
-    expect(cards).toContain('- Chat channel "#deploys" (ref chat:channel:C9): chat says channel:C9')
-    expect(cards).toContain('- Wiki page "Runbook" (ref wiki:p/1; no details could be read just now)')
-    expect(cards).toContain('- Mail message "Quarterly plan" (ref mail:acct-1:msg-42): Mail message msg-42 in account acct-1')
+    expect(cards).toContain('- Chat channel "#garden" (ref chat:channel:C9): chat says channel:C9')
+    expect(cards).toContain('- Wiki page "Shelf labels" (ref wiki:p/1; no details could be read just now)')
+    expect(cards).toContain('- Mail message "Seed list" (ref mail:acct-1:msg-42): Mail message msg-42 in account acct-1')
   })
 
   it('a kind a row was never searched for comes from kindOf, else the one kind, else none', () => {

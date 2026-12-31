@@ -1,7 +1,7 @@
 /**
- * An info letter enters the inbox only when it is a report the user asked for (on 2026-11-20 a
- * plugin letter "Slack: 1 new (0 mentions, 1 DM)" marked info arrived without being asked for;
- * src/core/human-inbox/info-letter-rule.ts).
+ * An info letter enters the inbox only when it is a report the user asked for, so that a plugin's
+ * routine count of new messages, marked info, does not land there unasked
+ * (src/core/human-inbox/info-letter-rule.ts).
  *
  *   (a) the store refuses one without the mark, and nothing is added to the inbox: the one check
  *       every path meets;

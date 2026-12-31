@@ -535,7 +535,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect([drawn(t).says, behind(was)]).toEqual([NEW, []])
   })
 
-  // He answers, and the task asks the same question anew (2026-12-27: what he had decided on was on no card, or stood under the new question in place of its own).
+  // An answered question that the task asks anew: the explanation behind the earlier decision stays with that answer, and the new question shows its own, so neither text is lost or stands under the wrong question.
   const ANSWERED = ['the card Walnut opened', 'his own thread', 'the agent\'s card'] as const
   const asksNothing = async () => { await later(); await setTaskReport(id, { state: 'working', next: 'measure the posts' } as Any, { taskId: id, title: 'Fence', sessionId: SID }); await derive() }
   const decided = (t: Any) => replies(t).filter((r) => r.kind === 'ask' && r.acted).map((r) => [r.ask, r.text, r.acted.how, r.acted.pick?.label])

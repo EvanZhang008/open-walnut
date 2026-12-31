@@ -30,8 +30,8 @@ describe('the stamp', () => {
   it('the newest of the report and the phase move is the last word; a report older than the move is stamped when it was said', () => {
     const s = deriveUserStatus({ phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', report: asks(ago(1 * H)), phaseChangedAt: ago(1 * H + 3_000) }, NOW)
     expect(s.checkedAt).toBe(ago(1 * H))
-    // Written before the latest move: its ask still stands (2026-11-19, user-status.ts openAskOf
-    // askStands: a wake that ran no turn took a task off NEED_ACTION and the ask read as a watch),
+    // Written before the latest move: its ask still stands (user-status.ts openAskOf askStands:
+    // a wake that runs no turn can take a task off NEED_ACTION, and the ask must not read as a watch),
     // so it says when it was last said, never the move, which would read as a fresh check.
     const old = deriveUserStatus({ phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', report: asks(ago(9 * H)), phaseChangedAt: ago(1 * H) }, NOW)
     expect(old).toMatchObject({ state: 'needs', ask: 'Sign in on the Mac', checkedAt: ago(9 * H) })
@@ -82,7 +82,7 @@ describe('a stopped team', () => {
     // A turn it ran after the stop speaks for itself.
     const ran = deriveUserStatus({ ...base, report: { at: ago(30_000), state: 'waiting', waiting_kind: 'task', waiting_on: 'The review' } }, NOW)
     expect(ran.waitingOn ?? '').not.toContain('Its team was stopped')
-    // A failure still speaks before the stop, and is its lead's to retry (2026-11-09), unless it is the user's kind.
+    // A failure still speaks before the stop, and is its lead's to retry, unless it is a kind only the user can fix.
     expect(deriveUserStatus({ ...base, processStatus: 'error', errorMessage: 'boom' }, NOW).waitingOn).toContain('Its lead, to retry it')
     expect(deriveUserStatus({ ...base, processStatus: 'error', errorMessage: 'API Error: 401 unauthorized' }, NOW).source).toBe('error')
   })
@@ -114,7 +114,7 @@ describe('the re-check clock', () => {
     const t = needsTask(ago(30 * H), { needs_recheck: { at: ago(NEEDS_RECHECK_MS + 60_000), count: 2, ask: 'Sign in on the Mac' } })
     expect(recheckDue(t, { nowMs: NOW })).toBe(true)
     expect(recheckDue({ ...t, needs_recheck: { at: ago(H), count: 2, ask: 'Sign in on the Mac' } }, { nowMs: NOW })).toBe(false)
-    // Past the cap it stops (2026-12-23).
+    // Past the cap it stops.
     expect(recheckDue({ ...t, needs_recheck: { at: ago(NEEDS_RECHECK_MS + 60_000), count: MAX_RECHECKS, ask: 'Sign in on the Mac' } }, { nowMs: NOW })).toBe(false)
     expect(recheckDue({ ...t, needs_recheck: { at: ago(25 * H), count: MAX_RECHECKS, ask: 'Sign in on the Mac, then tell me' } }, { nowMs: NOW })).toBe(false)
   })

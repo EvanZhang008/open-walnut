@@ -1,5 +1,5 @@
 /**
- * Memory ledger (2026-11-20): every cache that grows with the user's data registers a budget,
+ * Memory ledger: every cache that grows with stored data registers a budget,
  * the health tick warns when one is over it, and a new module-level cache cannot appear in
  * src/ without being put on the ledger or named here.
  */

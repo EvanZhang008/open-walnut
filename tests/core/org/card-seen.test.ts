@@ -103,7 +103,7 @@ describe('replySeen: one rule for the chat card and the Threads page', () => {
     expect(boxReadByHim({ closed: { how: 'acked', by: HUMAN_BY, at: '2026-12-14T10:01:00.000Z' } }, 'x', filed)).toBe(true)
     expect(boxReadByHim({ closed: { how: 'acked', by: HUMAN_BY, reacted: true, at: '2026-12-14T10:01:00.000Z' } }, 'x', filed)).toBe(false)
   })
-  it('a reply he marked seen while no box held it, whose box was filed later, reads seen through the mark (owner 2026-12-15)', () => {
+  it('a reply marked seen while no box held it, whose box was filed later, reads seen through the mark, so a late box does not undo it', () => {
     const his = { by: HUMAN_BY, at: '2026-12-14T09:58:00.000Z' }
     // Marked on the card while it had no box (missing): seen.
     expect(replySeen({}, { mark: his })).toBe('acknowledged')

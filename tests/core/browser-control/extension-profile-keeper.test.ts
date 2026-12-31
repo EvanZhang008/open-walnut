@@ -1,8 +1,8 @@
 /**
  * The keeper window (packages/browser-extension/src/profile-keeper.ts): Chrome on a Mac stops a
- * profile's extensions when its last window closes (2026-11-21, agents lost the user's browser
- * for 1 h 46 min), so while agents are on and the profile is down to one window, the extension
- * keeps one more, minimized and unfocused.
+ * profile's extensions when its last window closes, which cuts agents off from the browser, so
+ * while agents are on and the profile is down to one window, the extension keeps one more,
+ * minimized and unfocused.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { initProfileKeeper, isKeeper, isWakeUrl, keepProfile, KEEPER_PAGE, WAKE_PATH, type KeeperApi } from '../../../packages/browser-extension/src/profile-keeper'
@@ -25,7 +25,7 @@ function fake(os = 'mac', initial: Array<string[]> = [['https://example.com/']],
     windows: {
       // Chrome hides a tab's address without the tabs permission: no url here, only ids.
       getAll: async () => [...wins].map(([id]) => ({ id, state: states.get(id) ?? 'normal', tabs: tabIds.get(id)!.map((t) => ({ id: t })) })),
-      // Chrome on a Mac makes a window asked minimized a normal one (2026-11-21).
+      // Chrome on a Mac makes a window asked minimized a normal one.
       create: async (o) => { created.push(o); const id = next++; setWin(id, [o.url]); states.set(id, 'normal'); for (const f of listeners.created) f({ id }); return { id, state: 'normal' } },
       update: async (id, o) => { states.set(id, o.state); return { id, state: o.state } },
       remove: async (id) => { wins.delete(id); for (const f of listeners.removed) f(id) },
@@ -112,7 +112,7 @@ describe('profile keeper', () => {
     expect(f.keepers()).toBe(1)
   })
 
-  it('follows the windows as they open and close, so the last one is never alone (the 2026-11-21 case)', async () => {
+  it('follows the windows as they open and close, so the last one is never alone', async () => {
     const f = fake()
     await f.start(async () => f.local.agentControl === true)
     expect(f.keepers()).toBe(1)
@@ -179,7 +179,7 @@ describe('profile keeper', () => {
     // Walnut's woke page (browser-wake.ts WAKE_PATH), twice: Chrome restored one from before.
     const WAKE = `http://localhost:3456${WAKE_PATH}`
     const f = fake('mac', [[WAKE, WAKE]])
-    // A starting browser ignores the first ask to minimize its window (Chrome for Testing, 2026-11-28).
+    // A starting browser ignores the first ask to minimize its window (seen in Chrome for Testing).
     let ignored = 0
     const update = f.api.windows.update!
     f.api.windows.update = async (id, o) => (ignored++ ? update(id, o) : { id, state: 'normal' })
@@ -197,8 +197,8 @@ describe('profile keeper', () => {
     const g = fake('mac', [['https://example.com/', WAKE], ['https://example.org/']])
     await g.start()
     expect([...g.wins.values()]).toEqual([['https://example.com/'], ['https://example.org/']])
-    // A cold start put the keeper page it restored and the woke page in one window (Chrome for
-    // Testing, 2026-11-28): that window is the keeper, in the Dock, with the keeper page only.
+    // A cold start can put the restored keeper page and the woke page in one window (Chrome for
+    // Testing does): that window is the keeper, in the Dock, with the keeper page only.
     const h = fake('mac', [[PAGE, WAKE]])
     await h.start()
     expect([...h.wins.values()]).toEqual([[PAGE]])

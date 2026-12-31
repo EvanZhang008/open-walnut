@@ -732,8 +732,8 @@ describe('/api/cloud/companion-build', () => {
     expect(await off.json()).toMatchObject({ state: 'off', autoUpdate: false })
   })
 
-  // Retry changes no setting, so a session on this machine may press it as the person may
-  // (2026-10-27); a caller on another host is not at this machine.
+  // Retry changes no setting, so any caller on this machine may use it, a session included;
+  // a caller on another host is not at this machine and is refused.
   it('POST /retry is for callers on this machine, the person or a session', async () => {
     const refused = await fetch(`${base}/retry`, { method: 'POST', headers: { 'x-walnut-caller-sid': 'a-session', 'x-walnut-origin': 'host:devbox' } })
     expect(refused.status).toBe(403)

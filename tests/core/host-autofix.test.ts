@@ -8,7 +8,7 @@
  * changes when a fix "installs" something. No installer ever runs.
  *
  * Claude Code is installed or updated only when a person clicked Install or Update on
- * its line; Walnut never installs it automatically (decided 2026-11-03). Most
+ * its line; Walnut never installs it automatically. Most
  * rounds below are that click (`ask.every`); the block "the coding agent waits for a
  * person" turns it off and pins the rule itself.
  */
@@ -679,7 +679,7 @@ describe('the coding agent waits for a person', () => {
   })
 
   it('a host whose automatic fixes are off (autofix: false) installs on the click, and only that', async () => {
-    // 2026-11-03: the user clicked Install on such a host; the click was dropped without a word.
+    // A click on Install is an explicit request, so autofix: false must not drop it silently.
     const h = fakeHost(BARE)
     await refreshAndSettle('home', h.conn, autofix({ autofix: false }))
     expect(h.sent).toEqual(['preflight'])

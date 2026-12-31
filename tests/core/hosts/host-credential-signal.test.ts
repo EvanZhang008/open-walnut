@@ -2,8 +2,8 @@
  * A login done outside Walnut (a renewed SSH certificate, a reloaded agent, an
  * SSH proxy's own sign-in) redials the hosts waiting on it at the next poll,
  * instead of at the credential clock's next tick (then hourly after the first
- * 18 minutes). Reported 2026-09-29: the certificate was renewed at 08:00 and the
- * host stayed dark until 08:32.
+ * 18 minutes). Without this signal a host stays offline long after a valid login,
+ * because nothing redials it until that tick.
  *
  * The rules pinned here: a credential file modified AFTER a host's last failed
  * dial redials it once; a redial that fails again (newer failure time) does not

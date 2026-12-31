@@ -266,13 +266,12 @@ describe('the agent window', () => {
     expect(bad).toEqual([])
   })
 
-  // Review 2026-11-08: a tab switch is as visible as a raised window when the person looks at that
-  // window. 2026-11-17: nine switches each guarded themselves with "the window is not focused" and
-  // "it is the agent window"; the agent window had become the user's own main window, and every
-  // agent step put an agent's tab or the agent page in front of his window while he was in another
-  // app. Now a tab is switched in exactly two places: frontInWindow (an agent's step: Walnut's own
-  // agent window only, never one the person uses, never while they are in it) and revealForPerson
-  // (the person's own click). A third fails here.
+  // A tab switch is as visible as a raised window when the person looks at that window. Guards at
+  // each call site ("the window is not focused", "it is the agent window") are not enough: a window
+  // recorded as the agent window can also be one the person uses, and it is unfocused whenever
+  // another app is in front. So a tab is switched in exactly two places: frontInWindow (an agent's
+  // step: Walnut's own agent window only, never one the person uses, never while they are in it)
+  // and revealForPerson (the person's own click). A third fails here.
   it('a tab is put in front in two places only: frontInWindow for agents, revealForPerson for the person', () => {
     const dir = path.resolve(__dirname, '../../../packages/browser-extension/src')
     const allowed = new Map<string, string>([

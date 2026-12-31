@@ -1,8 +1,8 @@
 /**
  * dropRepeatedHintBlocks (src/core/hints/hint-format.ts): when the queue sends several fresh rows
  * as one line, each composed on its own, a hint a later row also carries is taken out of the
- * earlier rows (the last copy is the newest state), so the model reads it once per message (2026-11-06 audit: merged messages carried one
- * hint two or three times). Only a block word for word the same is dropped: one that says something
+ * earlier rows (the last copy is the newest state), so the model reads it once per message, not
+ * once per merged row. Only a block word for word the same is dropped: one that says something
  * else (another thread, a mode switched since) stays.
  */
 import { describe, expect, it } from 'vitest'
@@ -87,8 +87,8 @@ describe('dropRepeatedHintBlocks', () => {
 })
 
 describe('foldTidyIntoThreads', () => {
-  // 2026-11-06 review: a merged line dropped a peer row's cleanup beside the user's filing note,
-  // while the cleanup was recorded as told, so the model never read the threads to tidy.
+  // A merged line must not drop a peer row's cleanup beside another row's filing note: the cleanup
+  // is recorded as told, so a dropped one means the model never reads the threads to tidy.
   const tidy = renderHintBlock('threads-tidy', 'threads to tidy: th-aaaaaaaaaaaa (needs a title).')
   const filed = renderHintBlock('threads', 'filed under thread th-bbbbbbbbbbbb "Logo".')
 

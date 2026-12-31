@@ -399,8 +399,8 @@ describe('adoptAgentSearchSession', () => {
 
   it('finds the ask it already created once the search run has aged out', async () => {
     // Three hours later the run is gone from memory (2h TTL). Without this the
-    // same question searches again and forks a second, identically titled ask —
-    // the user's complaint, just delayed.
+    // same question would search again and fork a second, identically titled ask,
+    // which breaks the rule that one question reopens one conversation.
     const sessionId = randomUUID();
     const cwd = freshCwd();
     await writeTranscript(sessionId, cwd);

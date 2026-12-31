@@ -14,12 +14,12 @@ import { noteSeen } from '../../../src/core/net/net-seen.js'
 const HOST = 'a'.repeat(64)
 const OTHER = 'b'.repeat(64)
 const RELAY = 'https://relay.example.invalid/'
-// The real eight-address shape: a LAN address, public IPv4 and rotating IPv6 addresses.
+// An invented set at the eight-address limit: a LAN address, a public IPv4 address and several IPv6 addresses.
 const ADDRS = [
-  '[2001:db8:1:2::f901]:50088', '10.0.0.56:50088', '203.0.113.69:50088',
-  '[2001:db8:1:2:44d:b765:d556:f0d2]:50088', '[2001:db8:1:2:3967:9277:1c52:ddc2]:50088',
-  '[2001:db8:1:2:bd6a:6a83:3a33:c583]:50088', '[2001:db8:1:2:66:374a:457d:6280]:50088',
-  '[2001:db8:1:2:1:2:3:4]:50088',
+  '[2001:db8:1:2::f001]:50000', '10.0.0.50:50000', '203.0.113.60:50000',
+  '[2001:db8:1:2:400:1:1:1]:50000', '[2001:db8:1:2:3000:1:1:1]:50000',
+  '[2001:db8:1:2:b000:1:1:1]:50000', '[2001:db8:1:2:60:1:1:1]:50000',
+  '[2001:db8:1:2:1:2:3:4]:50000',
 ]
 let writes = 0
 let off: () => void
@@ -109,7 +109,7 @@ describe('host sightings write only when the normalized address set changes', ()
   })
 
   it('more than eight reported sockets keep the same bounded subset across reordered reports and direct paths', async () => {
-    const own = Array.from({ length: 16 }, (_, i) => `192.0.2.${i + 1}:50088`)
+    const own = Array.from({ length: 16 }, (_, i) => `192.0.2.${i + 1}:50000`)
     await seed({ addrs: own.slice(0, 8), self: own.slice(0, 8) })
     const report = async (at: string, addrs: string[]) => noteSeen(
       daemon({ peers: [{ id: HOST, link: { paths: [{ kind: 'direct', addr: `Ip(${at})`, selected: true }] } }] }),
@@ -129,9 +129,9 @@ describe('host sightings write only when the normalized address set changes', ()
   })
 
   it('overflow keeps LAN and public IPv4 sockets alongside IPv6, including the observed NAT port', async () => {
-    const own = ['10.0.0.56:50088', '203.0.113.69:50088',
-      ...Array.from({ length: 8 }, (_, i) => `[2001:db8:1:2::${i + 1}]:50088`)]
-    const at = '203.0.113.69:61234'
+    const own = ['10.0.0.50:50000', '203.0.113.60:50000',
+      ...Array.from({ length: 8 }, (_, i) => `[2001:db8:1:2::${i + 1}]:50000`)]
+    const at = '203.0.113.60:61234'
     const local = daemon({ peers: [{ id: HOST, link: { paths: [{ kind: 'direct', addr: `Ip(${at})`, selected: true }] } }] })
     await noteSeen(local, daemon({ addrs: own, homeRelay: null }), 'box', HOST, [])
     const w = whereOf((await stored()).net)[HOST]
@@ -147,7 +147,7 @@ describe('host sightings write only when the normalized address set changes', ()
   })
 
   it('a new address is saved once, bounded, and its repeated reordered report writes nothing', async () => {
-    const fresh = '192.0.2.99:50088'
+    const fresh = '192.0.2.99:50000'
     expect(await noteWhere(HOST, { addrs: [fresh], self: [fresh, ...ADDRS.slice(0, 7)] })).toBe(true)
     expect(whereOf((await stored()).net)[HOST]).toEqual({ addrs: [fresh, ...ADDRS.slice(0, 7)], self: [fresh, ...ADDRS.slice(0, 7)] })
     expect((await stored()).unrelated).toEqual({ keep: 'user setting' })
@@ -227,7 +227,7 @@ describe('host sightings write only when the normalized address set changes', ()
   })
 })
 
-describe('a service set\'s own endpoint is noted for the host it belongs to (review round 2, N3)', () => {
+describe('a service set\'s own endpoint is noted for the host it belongs to', () => {
   const SET_EP = 'c'.repeat(64)
   it('noted while the host row it is reached through is listed, never for a host that is gone or being removed', async () => {
     // No row names it: not noted on its own.

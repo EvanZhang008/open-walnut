@@ -287,17 +287,19 @@ describe('health sync ingest', () => {
   })
 
   it('an older sample that moves an existing source\'s first sample re-merges nights it did not touch', async () => {
-    const t1 = Date.parse('2026-09-21T09:00:00-04:00')
+    // Synthetic clock: whole hours from the start of an arbitrary fixture day, at a fixed offset.
+    const hour = (n: number) => `2026-01-04T${String(n).padStart(2, '0')}:00:00-04:00`
+    const t1 = Date.parse(hour(9))
     // Both first seen in one upload: the tie-break is the LATER first sample, here the app's.
-    ok(rawBatch('sleep', [...watchNight('2026-09-20', '2026-09-21'),
-      sleepSample('2026-09-20T23:30:00-04:00', '2026-09-21T07:30:00-04:00', 1, APP)]), t1)
-    expect((await readNights(['2026-09-21'])).get('2026-09-21')!.primarySource?.bundleId).toBe(APP.bundleId)
+    ok(rawBatch('sleep', [...watchNight('2026-01-03', '2026-01-04'),
+      sleepSample(hour(0), hour(8), 1, APP)]), t1)
+    expect((await readNights(['2026-01-04'])).get('2026-01-04')!.primarySource?.bundleId).toBe(APP.bundleId)
     const rev = materializedRev()
     // An older app night arrives: the app's first sample is now the earlier one, so
-    // the Watch ranks first, and the 21st (not in this batch) must merge again.
-    ok(rawBatch('sleep', [sleepSample('2026-09-18T23:00:00-04:00', '2026-09-19T06:00:00-04:00', 1, APP)]), t1 + 3_600_000)
+    // the Watch ranks first, and the later night (not in this batch) must merge again.
+    ok(rawBatch('sleep', [sleepSample('2026-01-01T23:00:00-04:00', '2026-01-02T06:00:00-04:00', 1, APP)]), t1 + 3_600_000)
     expect(materializedRev()).toBe(rev + 1)
-    const night = (await readNights(['2026-09-21'])).get('2026-09-21')!
+    const night = (await readNights(['2026-01-04'])).get('2026-01-04')!
     expect(night.primarySource?.bundleId).toBe(WATCH.bundleId)
     expect(night.stages).not.toBeNull()
   })

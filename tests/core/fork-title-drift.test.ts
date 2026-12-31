@@ -4,15 +4,14 @@
  * src/core/fork-title.ts).
  *
  * Title judgment rides the ONE batched turn-complete self-report — the session
- * itself answers a TITLE field (no separate cheap-model call; user direction
- * 2026-08-16). Directives:
+ * itself answers a TITLE field, so no separate cheap-model call is needed.
+ * Directives:
  *   `unchanged`            → nothing (the default posture)
  *   `topic: <1-3 words>`   → append after the stable head: `original · Topic`.
  *                            A title carries at most ONE topic; a newer one
  *                            REPLACES it and the head never moves or drops
- *                            (user direction 2026-09-24 — supersedes the
- *                            2026-08-25 newest-first stacking: people find a
- *                            task by its original keyword, so it stays in front).
+ *                            (no newest-first stacking: people find a task by
+ *                            its original keyword, so it stays in front).
  *                            `prefix:` is the same directive under its old name.
  *   `rewrite: <new title>` → full replacement for a vague/long/stale title
  * A concurrent rename (human wins) makes an in-flight directive stale.
@@ -72,8 +71,8 @@ describe('appendTopicToTitle', () => {
   });
 
   it('collapses a stacking-era title (3+ segments, original LAST) to original · topic', () => {
-    // The exact shape the user pointed at on 2026-09-24: two stacked prefixes
-    // had pushed the name people remember to the very end.
+    // Two stacked prefixes push the name people remember to the very end, so
+    // the original has to be recovered from the last segment.
     const legacy = 'Seven-Session Burst · Audit Trail · Flexible trigger system design';
     expect(appendTopicToTitle(legacy, 'Replay Storm'))
       .toBe('Flexible trigger system design · Replay Storm');

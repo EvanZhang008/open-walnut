@@ -103,12 +103,12 @@ describe('a machine that just woke takes a host back only once it stayed awake',
     expect(h.sent.filter((c) => c === 'leader.claim')).toEqual([])
   })
 
-  // The Mac's own log of 2026-12-23 14:38Z to 15:55Z: how long it slept, then stayed up for its maintenance.
+  // Each pair is seconds asleep, then seconds awake for maintenance: short and long wakes, after short and long sleeps.
   it('a Mac left idle: none of its maintenance wakes takes the host back, however long one lasts', async () => {
     fakeClocks()
     const h = backupHost()
     run(60_000)
-    for (const [slept, awake] of [[2, 44], [180, 46], [535, 46], [271, 164], [261, 47], [420, 45], [411, 45], [900, 146], [907, 79]]) {
+    for (const [slept, awake] of [[2, 45], [180, 45], [600, 45], [300, 160], [240, 45], [420, 45], [360, 45], [900, 150], [900, 80]]) {
       sleep(slept! * 1_000)
       // The kernel tells every wake; the ledger leaves out a sleep under 5 s (the first one).
       const woke = clock.wall

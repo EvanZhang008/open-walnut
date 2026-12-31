@@ -3,9 +3,8 @@
  * (src/core/browser-control/sign-in-given.ts, experiment `passkey_given_hands_back`), over the
  * real routes, a real hub and a real approvals store in a temp dir, with the browser faked at the hub.
  *
- * 2026-12-21, real use: in two hand-offs of one task the person gave a passkey Walnut keeps within
- * 8 s of getting the tab and never pressed Done. The first cost 5 minutes until the reminder; the
- * second left the agent waiting for hours.
+ * Giving a passkey Walnut keeps can finish a hand-off without anyone pressing Done. Without this
+ * return, the agent waits for the reminder, and with no reminder left it waits with no limit.
  *
  * The class: a tab that waits on a Done after the thing it was handed over for is finished, where
  * Walnut can tell. Guards:

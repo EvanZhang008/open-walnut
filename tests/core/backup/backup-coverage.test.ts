@@ -1,10 +1,10 @@
 /**
  * Every place of the data home that no other copy holds is in every backup.
  *
- * Found 2026-12-18: the backup skipped the whole of cache/ and tmp/, so the offline-merge
- * ledger (cache/applied-ops.sqlite, about 800 MB on the maintainer's Mac), the outward-op
- * ledgers beside it, the voice recordings and the file history had never been in a backup,
- * though the data-location manifest (src/core/home-manifest/) classes each one leader-data.
+ * cache/ and tmp/ are skipped as a whole, yet they also hold places the data-location manifest
+ * (src/core/home-manifest/) classes leader-data: the offline-merge ledger
+ * (cache/applied-ops.sqlite), the outward-op ledgers beside it, the voice recordings and the
+ * file history. Skipping those with the rest would leave them with no copy at all.
  *
  * The rule held here: every leader-data place of the manifest is taken by the backup (a
  * database as a consistent snapshot), unless scan.ts LEFT_OUT_BY_DESIGN names it with why.
@@ -76,7 +76,7 @@ describe('the backup takes every leader-data place of the manifest', () => {
     }
   })
 
-  it('the user\'s rule holds: nothing in health/ or places/ is ever taken, and the backup\'s own copies are not either', () => {
+  it('nothing in health/ or places/ is ever taken, and the backup\'s own copies are not either', () => {
     expect(EXCLUDED_DIRS.has('health') && EXCLUDED_DIRS.has('places')).toBe(true)
     for (const e of places.filter((p) => ['health', 'places'].includes(p.path.split('/')[0]))) {
       expect(backupTakes(probeOf(e)), e.id).toBeNull()

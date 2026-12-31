@@ -1,7 +1,7 @@
 /**
  * The page script's first question to the background (packages/browser-extension/src/page-start.ts).
- * 2026-12-22, the user's Safari: the popup's Fill did nothing on a tab until that tab was loaded
- * again. The script asked `page-init` once; with that question lost it stayed off for good.
+ * Safari can lose a `page-init` question. A script that asks only once then stays off for good, and
+ * the popup's Fill does nothing on that tab until it is loaded again, so the script must ask again.
  */
 import fs from 'node:fs'
 import path from 'node:path'

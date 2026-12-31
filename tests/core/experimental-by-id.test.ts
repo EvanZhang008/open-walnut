@@ -1,7 +1,7 @@
 /**
  * An experiment's switch is read by its id in one lookup (src/core/experimental.ts FEATURE_BY_ID),
- * never by searching the registry: every card and row asks on every draw (2026-12-11, his data:
- * 2 minutes of the Org page under live traffic spent 0.9 s in those searches).
+ * never by searching the registry: every card and row asks on every draw, so on a busy page
+ * repeated searches add up to noticeable time.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EVERY_EXPERIMENT, EXPERIMENTAL_FEATURES, experimentalEnabled, keepsOwnSwitch, needsThreads } from '../../src/core/experimental'

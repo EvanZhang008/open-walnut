@@ -1,7 +1,7 @@
 /**
  * Every door that hands agent words to the user as an ask checks its fields (user_kind, options), and
  * nothing else: what a good card holds is said once in the prompt, and no model and no list of words
- * reads a card after it is written (2026-12-23 and 2026-12-27, the user). Class guards, read from the source.
+ * reads a card after it is written. Class guards, read from the source.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -80,7 +80,7 @@ describe('every door that hands him a card', () => {
   })
 
   it('no writer makes a card\'s summary out of its question', () => {
-    // `reply: <something>.ask` or `reply: x ?? ask`: the write that showed him the question twice.
+    // `reply: <something>.ask` or `reply: x ?? ask`: such a write shows the user the question twice.
     const hits = all.flatMap(({ f, s }) => s.split('\n').filter((l) => /\breply:\s*[^,}]*\bask\b/.test(l) && !/^\s*(?:\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
     // The one reader: a thread holding its task's ask leads with that question (held-ask-view.ts heldOn), with the ask's detail under it.
     expect(hits).toHaveLength(1)

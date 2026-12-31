@@ -1,8 +1,8 @@
 /**
  * The extension's poll loop never stays stuck (packages/browser-extension/src/agent.ts agentLoop).
- * 2026-12-15, the user's Chrome: its extension stopped calling Walnut for 14 hours while its
- * background ran on, so agents could not reach the browser. A loop that began no poll for
- * LOOP_STUCK_MS is replaced by the next agent alarm; a loop that is fine is never doubled.
+ * An await that never settles can stop the loop while the extension's background runs on, and
+ * then agents cannot reach the browser. A loop that began no poll for LOOP_STUCK_MS is
+ * replaced by the next agent alarm; a loop that is fine is never doubled.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 

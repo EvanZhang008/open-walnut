@@ -23,7 +23,7 @@ const ALLOWED: Record<string, string> = {
   'core/org/thread-follow.ts': 'moves between Org nodes',
   // The hand-off, split out of the follow rule: a thread handed to a node moves to it.
   'core/org/thread-handoff-run.ts': 'moves between Org nodes',
-  // A task with Threads on keeps his words as its asks too (hint-send.ts): read back from there.
+  // A task with Threads on keeps the user's words as its asks too (hint-send.ts): read back from there.
   'core/sessions/own-readback.ts': 'Org nodes read their work back from threads; a task from its asks',
   'core/sessions/user-spoke.ts': 'a task with Threads on keeps his words as its asks too',
   // The reflection caps its corrections to an Org node's own chat (the user's), whatever it keeps.
@@ -61,7 +61,7 @@ describe('keepsThreads', () => {
     expect(keepsThreads(null)).toBe(false)
   })
 
-  // The experiment task_threads (2026-11-19): every task keeps Threads, opened automatically.
+  // The experiment task_threads: every task keeps Threads, opened automatically.
   it('under task_threads every task keeps them unless the user turned them off; a router still never', () => {
     expect(keepsThreads({}, true)).toBe(true)
     expect(keepsThreads({ threads_on: false }, true)).toBe(false)
@@ -70,7 +70,7 @@ describe('keepsThreads', () => {
     expect(keepsThreads({ org_role: 'lead', threads_on: false }, true)).toBe(true)
   })
 
-  // The experiment threads_modes (2026-11-30): a leader's Threads can be turned off too; without the experiment a leader's switch is never read.
+  // The experiment threads_modes: a leader's Threads can be turned off too; without the experiment a leader's switch is never read.
   it('under threads_modes Main and a lead can be turned off; a router still never keeps them', () => {
     expect(keepsThreads({ org_role: 'main', threads_on: false }, false, true)).toBe(false)
     expect(keepsThreads({ org_role: 'lead', threads_on: false }, true, true)).toBe(false)
@@ -80,7 +80,7 @@ describe('keepsThreads', () => {
     expect(keepsThreads({ org_role: 'router', threads_on: true }, true, true)).toBe(false)
   })
 
-  // Review 2026-11-30: a leader turned off keeps its away flow, and its kept threads hold no subject open for its teams.
+  // A leader turned off keeps its away flow, and its kept threads hold no subject open for its teams.
   it('a leader turned off still hears the user is away; only its own threads stop', () => {
     expect(hearsAway({ org_role: 'lead', threads_on: false })).toBe(true)
     expect(hearsAway({ threads_on: false })).toBe(false)
@@ -92,7 +92,7 @@ describe('keepsThreads', () => {
   })
 })
 
-// The experiment ask_threads (2026-12-01, the user: a task's question for him is a thread of that task).
+// The experiment ask_threads: a task's question for the user is a thread of that task.
 describe('holdsAskThreads', () => {
   it('off: exactly the tasks that keep Threads and are no Org node', () => {
     expect(holdsAskThreads({ threads_on: true }, false)).toBe(true)

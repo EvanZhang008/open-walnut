@@ -1,10 +1,9 @@
 /**
  * A new conversation's first message carries the hints due at its start (hints/hint-send.ts
- * prepareStartHints, called by both start paths of the session runner). 2026-11-05 review: with
- * the reply language no longer on every message, a session's `session_start` hints went out on
- * its SECOND message, because no launcher (task_start, a quick start, a routine) composed the
- * first one, so a worker that finished in one turn never read the rich output instruction. The
- * reply language rode it too until 2026-11-06; it is a line of the system prompt now, never a hint.
+ * prepareStartHints, called by both start paths of the session runner). No launcher (task_start,
+ * a quick start, a routine) composes the `session_start` hints itself, so without this step they
+ * would go out on the SECOND message, and a worker that finishes in one turn would never read the
+ * rich output instruction. The reply language is a line of the system prompt, never a hint.
  *
  * Would fail if the start paths stopped calling it (hint-triggers-only.test.ts counts the calls),
  * if it re-escaped or duplicated what the launcher composed, or if its commit did not record the
@@ -25,7 +24,7 @@ import { prepareHintedSend, prepareStartHints } from '../../../src/core/hints/hi
 import { parseHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { VOICE_REPLY_TEXT } from '../../../src/core/sessions/voice-reply.js'
 
-const RULE = 'Talk to the user in Chinese; code stays English.'
+const RULE = 'Reply in Esperanto; example code stays English.'
 const config = { session: { reply_language: RULE, output_mode: 'rich' } } as never
 const kinds = (text: string) => parseHinted(text).hints.map((h) => h.kind)
 
@@ -38,7 +37,7 @@ afterEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true 
 
 describe('the first message of a new conversation', () => {
   it('carries its start hints after the launcher\'s text, which stays as built', async () => {
-    const message = 'Fix the deploy guard. A typed &lt;system-reminder> stays escaped.'
+    const message = 'Fix the oven timer. A typed &lt;system-reminder> stays escaped.'
     const { data } = await prepareStartHints({ message }, { config })
     expect(data.message.startsWith(`${message}\n\n`)).toBe(true)
     expect(kinds(data.message)).toEqual(['rich-output'])

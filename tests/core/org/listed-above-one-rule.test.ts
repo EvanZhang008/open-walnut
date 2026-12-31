@@ -1,13 +1,12 @@
 /**
- * A card he replied to in a lead's list stays in THAT list, in To read, until he reacted to its
- * answer (2026-12-12: in a lead's Threads he replied on a subtask's decision card; the answer came,
- * and at his next press elsewhere the card left the list, "Nothing open yet", its answer unread).
- * The server lists it (thread-popup.ts poppedIndex), not the client's stay: poppedIndex skipped a
- * task's threads at a prefilter that knew only two of the four reasons listedAbove lists a thread
- * for, so the reason added on 12-03 (an unread answer to his Follow up) never ran.
+ * A subtask's card replied to in a lead's list stays in THAT list, in To read, until its answer is
+ * acknowledged: otherwise the card would leave the list with the answer still unread.
+ * The server lists it (thread-popup.ts poppedIndex), not the client's stay. poppedIndex skips a
+ * task's threads at a prefilter, so the prefilter must know every reason listedAbove lists a thread
+ * for; a reason it does not know (such as an unread answer to a Follow up) would never run.
  *
  * The rule (thread-view.ts ABOVE_REASONS): the prefilter is each reason's `may`, the listing its
- * `on`; an unread answer lists the thread only on the node he typed the reply in (delivery.via),
+ * `on`; an unread answer lists the thread only on the node the reply was typed in (delivery.via),
  * a completed task only for that (DONE_TASK_REASONS). The guard at the end fails when a reason is
  * listed without passing the prefilter, or when the prefilter or listedAbove reads anything else.
  */
@@ -117,7 +116,7 @@ describe('his reply on a subtask\'s card in a lead\'s list, answered', () => {
   })
 
   it('a completed subtask\'s decision holding his unread answer: in the lead\'s To read, never Needs you, by the reasons its row carries', async () => {
-    // Review F2's probe: the thread still reads needs, his Follow up typed in the lead's list, a part answer unread.
+    // The thread still reads needs, with a Follow up typed in the lead's list and a part answer unread.
     const { t } = answeredReply(LEAD)
     const asks = { ...t, state: 'needs' as const }
     await store(asks)
@@ -217,7 +216,7 @@ describe('guard: poppedIndex\'s prefilter and listedAbove are one rule', () => {
       for (const state of ['answered', 'needs', 'working', 'pending'] as const) {
         shapes.push({ ...t, state }, { ...t, state, carries: 'th-own' } as OrgThread)
         shapes.push({ ...t, state, messages: t.messages.map((m) => ({ ...m, delivery: { state: 'pending', at: at(1), via: LEAD } })) } as OrgThread)
-        // His choice on its decision, typed in a list above or its own, after the answer (review F5c).
+        // A choice on its decision, typed in a list above or its own, after the answer.
         const chose = { id: 'tm-guard-chose', at: at(3), text: 'Bamboo canes', via: 'follow-up', chose: true, notLive: true, readsNothing: true, ...(typedIn ? { delivery: { state: 'delivered', at: at(3), via: typedIn, seen: at(3) } } : {}) }
         shapes.push({ ...t, state, messages: [...t.messages, chose] } as OrgThread)
       }

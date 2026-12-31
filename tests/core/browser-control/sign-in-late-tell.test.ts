@@ -1,8 +1,8 @@
 /**
  * The person's answer on a sign-in that no call of the agent's read is told to the task's session
  * (src/core/browser-control/sign-in-late.ts `tellTask`): a Walnut notification queued for the
- * session that asked, which ends a wait it parked on and wakes it. 2026-12-05: the person's yes,
- * an hour after the agent gave up waiting, reached nobody.
+ * session that asked, which ends a wait it parked on and wakes it. Without it, an answer given after
+ * the agent stopped waiting reaches nobody.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'

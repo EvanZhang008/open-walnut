@@ -1,18 +1,16 @@
 /**
- * Walnut never reminds or corrects a session about the language of words that reached the user
- * (removed 2026-11-20; the reminder read "Your line just now was not in the user's language: ...
- * Write every line from here on in it ..."). From 2026-11-14 a
- * mid-turn correction, the `reply-language` hint with its `on_drift` trigger, and a note in the
- * answer of every letter and message to another task did it; all of it was removed.
+ * Walnut never reminds or corrects a session about the language of words that reached the user:
+ * no reminder that a line was not in the user's language, no mid-turn correction, no
+ * `reply-language` hint with an `on_drift` trigger, and no note in the answer of a letter or a
+ * message to another task.
  *
- * The one judging allowed since (2026-11-23, Main for the user, option A: a reply to him with no
- * Chinese must not go out, held by the product, never its chat reply): the send gate refuses a
- * session's words for him BEFORE they are sent (src/ops/reply-language-gate.ts, and the
- * AskUserQuestion hook's deny through reply_language_check), so nothing in another language reaches
- * him and no note rides a send that went out. Nothing visible ever corrects a chat reply: since
- * 2026-11-30 (Walnut VP for the user) one with no word in his language goes back at the turn end by a
- * note no chat draws (src/core/sessions/reply-language-stop.ts). The judge (src/lib/reply-language.ts)
- * has a fixed list of users below.
+ * Judging is allowed before a send: the send gate refuses a session's words for the user BEFORE
+ * they are sent (src/ops/reply-language-gate.ts, and the AskUserQuestion hook's deny through
+ * reply_language_check), so no such send reaches the user in another language and no note rides a
+ * send that went out. Nothing visible ever corrects a chat reply: one with no word in the reply
+ * language goes back at the turn end by a note no chat draws
+ * (src/core/sessions/reply-language-stop.ts). The judge (src/lib/reply-language.ts) has a fixed
+ * list of callers below.
  *
  * The Reply language setting itself stays: a line of every session's system prompt
  * (sessions/reply-language-context.ts), re-sent by the instruction notice when it changes. Who may

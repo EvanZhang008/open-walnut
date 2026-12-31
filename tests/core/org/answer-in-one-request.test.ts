@@ -1,7 +1,7 @@
 /**
- * One answer stands for the questions of one Request (threads_request_response): what he asked in another Request keeps
- * waiting until an answer is filed under it or names it (2026-12-26: he asked in two Requests, the agent answered the
- * second, and the first lost its "No reply yet"). Every door that files one answer under several of his messages is here:
+ * One answer stands for the questions of one Request (threads_request_response): a question in another Request keeps
+ * waiting until an answer is filed under it or names it, because an answer to one Request must not clear the
+ * "No reply yet" of another. Every door that files one answer under several messages is here:
  * the turn's end line, the live card, the chat's whole reply and the agent's own summary. The running session:
  * tests/e2e/unanswered-live.test.ts. Invented garden data.
  */
@@ -17,7 +17,7 @@ const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString(
 const ID = 'th-0000000bed01'
 const said = (n: number, min: number) => ({ id: `rp-0000000bed0${n}`, name: `A${n}`, at: at(min), filedAt: at(min), kind: 'answer', text: `Answer ${n}.`, from: 'answer', placed: true, acted: { how: 'ack', at: at(min + 1) } })
 const first = (n: number, min: number, asks: string) => ({ id: `tm-0000000bed0${n}`, at: at(min), text: asks, asks, via: 'chat', readsNothing: true, req: n, round: 'A', answer: { text: `Answer ${n}.`, at: at(min + 1), part: true }, replies: [said(n, min + 1)] })
-/** Two Requests with their answers, then what he asked from the Reply of each: `far` in the first, `near` in the second. */
+/** Two Requests with their answers, then a question asked from the Reply of each: `far` in the first, `near` in the second. */
 const beds = (more: object = {}): ThreadsFile => ({ version: 1, taskId: 'lead-1', threads: [{
   id: ID, title: 'Two beds', titled: true, state: 'working', createdAt: at(0), updatedAt: at(20), messages: [
     first(1, 1, 'Does the far bed get sun?'), first(2, 3, 'Does the near bed drain?'),

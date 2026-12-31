@@ -1,11 +1,11 @@
 /**
  * Whether the person is in a window (packages/browser-extension/src/person-in.ts).
  *
- * 2026-12-22, read in the user's Safari 27.3: `windows.get().focused` named Safari's main window
- * while Safari was not the front app, and a window made with `focused: false` behind the others
- * was that window from then on. Every guard of "never under the person's eyes" read it, so in
- * Safari no agent's tab was ever put in front of the agent window, and a picture never showed the
- * tab it was asked for. One function answers now, and in Safari it asks the front page too.
+ * In Safari, `windows.get().focused` names Safari's main window even while Safari is not the front
+ * app, and a window made with `focused: false` behind the others becomes that window. A guard of
+ * "never under the person's eyes" that reads the flag alone would never put an agent's tab in front
+ * of the agent window, and a picture would not show the tab it was asked for. So one function
+ * answers for every guard, and in Safari it asks the front page too.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -77,7 +77,7 @@ describe('Safari: the window\'s front page says whether the person is in it', ()
     expect(away.scripted).toHaveLength(1)
     expect((away.scripted[0] as { target: unknown }).target).toEqual({ tabId: 70, frameIds: [0] })
     expect(await personIn(7, browser({ focused: false, front: page, says: NO_SCRIPT, script: true }).api, true)).toBe(true)
-    // A copy of the page script from before this change says nothing about focus.
+    // An older copy of the page script says nothing about focus.
     expect(await personIn(7, browser({ focused: true, front: page, says: { ok: true }, script: false }).api, true)).toBe(false)
   })
 

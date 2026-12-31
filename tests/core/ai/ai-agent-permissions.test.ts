@@ -60,9 +60,9 @@ describe('grantedLane', () => {
 
 describe('aiLaneKey', () => {
   it('is per caller and per conversation, outside the Personal AI chat namespace', () => {
-    const a = aiLaneKey({ kind: 'plugin', id: 'interview-practice' }, 'attempt:7')
-    expect(a).toBe('ai:plugin%3Ainterview-practice:attempt:7')
+    const a = aiLaneKey({ kind: 'plugin', id: 'paper-boats' }, 'race:7')
+    expect(a).toBe('ai:plugin%3Apaper-boats:race:7')
     expect(a.startsWith('chat:')).toBe(false)
-    expect(aiLaneKey({ kind: 'plugin', id: 'other' }, 'attempt:7')).not.toBe(a)
+    expect(aiLaneKey({ kind: 'plugin', id: 'other' }, 'race:7')).not.toBe(a)
   })
 })

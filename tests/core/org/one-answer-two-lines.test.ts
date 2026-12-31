@@ -1,8 +1,8 @@
 /**
- * One answer to a Request that holds several lines of his is stored once, under the newest of them the turn had read, and
- * answers them all (2026-12-27: a card line with continues="#1" filed it under the newest line, the same turn's end filed the
- * same words again under the older one, and he had one answer twice to read). On the writer's own card and another task's,
- * on both stores. Made-up garden data.
+ * One answer to a Request that holds several user lines is stored once, under the newest of them the turn had read, and
+ * answers them all. A card line with continues="#1" and the same turn's end can both file the same words; filing them under
+ * two different lines would show one answer twice. On the writer's own card and another task's, on both stores.
+ * Made-up garden data.
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -115,7 +115,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(await left()).toEqual({ wait: [3], read: 1 })
     })
 
-    // 2026-12-27: he added a line while the agent worked; the answer it was writing stood under that line, which read as answered.
+    // A line added while the agent works is not in what the turn has read, so the answer must not stand under it: it would read as answered.
     describe.each([['the writer\'s', 'writer'], ['the holder\'s', 'holder']] as const)('a line still in %s queue', (_q, queue) => {
       it.each([
         ['after a line that has its answer', 'Yes, by the wall.'],
@@ -221,7 +221,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         expect((await left()).wait).toContain(2)
       })
 
-      // 2026-12-29, review: asked again under the id he had answered on this very card, the write took that id off and gave another.
+      // A question asked again under an id already answered on the same card keeps that id: the write must not replace it with a new one.
       it.runIf(own).each([['he picked', 'Dig'], ['he wrote words of his own', 'Only the front half, please.']] as const)('question of the status report, asked again on the card where %s: under its own id, with what the report says of it', async (_what, his) => {
         await card(...lines())
         const source = { sid: sidOf('writer'), host: 'test' }, id = 'ask-0000be01', ask = 'Dig the near bed deeper?', MORE = 'The frost comes on Friday.'

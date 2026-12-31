@@ -3,8 +3,8 @@
  * the task list's tree index, and is the one a walk of the list finds, for every kind of task and
  * for a list that changed, without reading the list's rows again.
  *
- * 2026-12-14, his data: the walk of the whole board for one id was 7 to 10 ms of a Threads read
- * (the store's frozen rows read one by one), on every read and every threads write.
+ * A walk of the whole board for one id reads the store's frozen rows one by one, and its cost grows
+ * with the list. It would be paid on every Threads read and every threads write, so none is allowed.
  *
  * What's real: thread-group-fields.ts, thread-at-work.ts, task-tree-index.ts. Mocked: the task
  * store's snapshot (a frozen list handed in) and the switch (on).

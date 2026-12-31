@@ -2,9 +2,9 @@
  * Live pictures of a covered agent window (packages/browser-extension/src/agent-live.ts), the
  * shared debugger session (cdp.ts acquireDebugger), the real-input switch kept apart from the
  * debugger permission (trusted-switch.ts) and the grant page opener (grant-open.ts), against a fake
- * Chrome. 2026-11-09: with Walnut's agent window entirely under other windows, Chrome draws nothing
- * there and captureVisibleTab fails "image readback failed"; Page.captureScreenshot draws the page
- * off screen, and the user approved using it while the Browser view is watched.
+ * Chrome. With Walnut's agent window entirely under other windows, Chrome draws nothing there and
+ * captureVisibleTab fails "image readback failed"; Page.captureScreenshot draws the page off screen,
+ * so it is used, but only while the Browser view is watched.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'

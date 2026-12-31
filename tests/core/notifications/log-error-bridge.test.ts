@@ -631,9 +631,9 @@ describe('humanized copy on the way into the feed', () => {
   });
 
   it("a PLUGIN condition folds across tasks: one cause, one card, the task as the latest deep link", async () => {
-    // 2026-10-05: with a sync plugin's sign-in expired, every task the user
-    // touched minted its own "couldn't save a task change" card, because the
-    // fingerprint carried taskId. The condition is the plugin's; the task is context.
+    // An expired plugin sign-in fails the push of every changed task. A fingerprint
+    // that carried taskId would mint one "couldn't save a task change" card per task,
+    // so it must leave taskId out. The condition is the plugin's; the task is context.
     const fpA = dedupFingerprintForTest({
       subsystem: 'acme/sync', message: 'failed to push task', meta: { taskId: 'mt-a', error: 'auth expired' },
     });

@@ -42,9 +42,9 @@ const iso = (ms: number) => new Date(ms).toISOString()
 const REWORDINGS: Array<{ name: string; asks: string[]; numbersReplaced?: true }> = [
   // Additions only: a question tacked on, a time estimate added, a "go with the recommendation?" added.
   { name: 'a deadline question tacked on', asks: [
-    '11 \u6708 20 \u65e5\u524d\u53bb\u8bfb\u4e66\u4f1a\u7f51\u7ad9\u770b\u5b8c\u7ea6 7 \u5206\u949f\u7684\u5165\u4f1a\u4ecb\u7ecd\u89c6\u9891\uff0c\u518d\u505a\u5b8c\u5c0f\u6d4b\u9a8c\u3002',
-    '11 \u6708 20 \u65e5\u524d\u53bb\u8bfb\u4e66\u4f1a\u7f51\u7ad9\u770b\u5b8c\u7ea6 7 \u5206\u949f\u7684\u5165\u4f1a\u4ecb\u7ecd\u89c6\u9891\uff0c\u518d\u505a\u5b8c\u5c0f\u6d4b\u9a8c\u3002\u505a\u5b8c\u4e86\u5417\uff1f',
-    '\u8bfb\u4e66\u4f1a\u5165\u4f1a\u4ecb\u7ecd 11 \u6708 20 \u65e5\u622a\u6b62\uff1a\u8bf7\u5728\u8bfb\u4e66\u4f1a\u7f51\u7ad9\u770b\u5b8c\u7ea6 7 \u5206\u949f\u7684\u89c6\u9891\uff0c\u518d\u505a\u5b8c\u5c0f\u6d4b\u9a8c\u3002\u505a\u5b8c\u4e86\u5417\uff1f',
+    '11 \u6708 20 \u65e5\u524d\u53bb\u7eb8\u8239\u8d5b\u7f51\u7ad9\u770b\u5b8c\u7ea6 7 \u5206\u949f\u7684\u6298\u8239\u4ecb\u7ecd\u89c6\u9891\uff0c\u518d\u505a\u5b8c\u5c0f\u7eb8\u8239\u3002',
+    '11 \u6708 20 \u65e5\u524d\u53bb\u7eb8\u8239\u8d5b\u7f51\u7ad9\u770b\u5b8c\u7ea6 7 \u5206\u949f\u7684\u6298\u8239\u4ecb\u7ecd\u89c6\u9891\uff0c\u518d\u505a\u5b8c\u5c0f\u7eb8\u8239\u3002\u505a\u5b8c\u4e86\u5417\uff1f',
+    '\u7eb8\u8239\u8d5b\u6298\u8239\u4ecb\u7ecd 11 \u6708 20 \u65e5\u622a\u6b62\uff1a\u8bf7\u5728\u7eb8\u8239\u8d5b\u7f51\u7ad9\u770b\u5b8c\u7ea6 7 \u5206\u949f\u7684\u89c6\u9891\uff0c\u518d\u505a\u5b8c\u5c0f\u7eb8\u8239\u3002\u505a\u5b8c\u4e86\u5417\uff1f',
   ] },
   { name: 'a time estimate added', asks: [
     '\u6309\u6211\u7ed9\u7684\u53c2\u6570\uff08\u7ba1\u7406\u5458\u662f\u4f60\uff09\u5efa\u7b2c\u4e00\u4e2a\u6837\u677f\u82b1\u56ed garden-alpha-1 \u5417\uff1f',
@@ -325,9 +325,9 @@ describe('what is news is still news', () => {
     expect(next.ask_id).toBe(b.ask_id)
     expect(changed(b, next)).toEqual(ALL_FACT_PATHS)
   })
-  // 2026-11-10, the CEO's reflection: a blog ask in the same words that only gained its answers as
-  // buttons read "now asks something else" at a Brief refresh.
-  it('yes and no buttons put on a question he could answer freely, or buttons taken off, are no news', () => {
+  // An ask in the same words that only gains its answers as buttons is the same decision, so a Brief
+  // refresh must not tell it as "now asks something else".
+  it('yes and no buttons put on a question open to a free answer, or buttons taken off, are no news', () => {
     const ask = 'Approve testing on the staging cluster?'
     const b = turn(answer(ask), null, NOW - 3_600_000)
     const buttons = turn(answer(ask, ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: Yes (recommended) | No']), b, NOW)
@@ -407,13 +407,13 @@ describe('an ask a lead answered for the user stays answered in other words', ()
       expect(answerHolds({ ...a, askId: undefined }, ask, NOW), ask).toBe(false)
     }
     // Another number in its place.
-    const pay = (n: string) => `Pay the $${n} deposit for the garden plot this week?`
+    const pay = (n: string) => `Order the ${n} seed trays for the garden plot this week?`
     expect(answerHolds({ ...a, key: SAME_KEY(pay('20')), ask: pay('20'), askId: undefined }, pay('200'), NOW)).toBe(false)
     // Pointing elsewhere, in mixed script too.
     const to = (where: string) => `${'\u628a\u65e7\u6570\u636e\u8fc1\u5230'} ${where} ${'\u6570\u636e\u5e93\u5417\uff1f'}`
     expect(answerHolds({ ...a, key: SAME_KEY(to('staging')), ask: to('staging'), askId: undefined }, to('production'), NOW)).toBe(false)
   })
-  // 2026-11-10, the review of the first version: each of these hid a new approval under an old answer.
+  // Each of these is a new approval that an old answer must not hide.
   it('reordered clauses with another target, a mixed-script target, a direction swapped: asked again', () => {
     const was = turn(answer('Delete the staging database after checking the backup?'), null, NOW - 3_600_000)
     const now = turn(answer('After checking the backup, delete the production database?'), was, NOW)
@@ -427,8 +427,8 @@ describe('an ask a lead answered for the user stays answered in other words', ()
     }
   })
   it('the session naming its decision with a new fact asks it again', () => {
-    const was = turn(answer('Approve the $20 deposit for the garden plot this week?'), null, NOW - 3_600_000)
-    const now = turn(answer('Approve the $200 deposit for the garden plot this week?', [`FOR_USER_ASK_ID: ${was.ask_id}`, 'FOR_USER_ASK_NEW: the deposit rose from $20 to $200']), was, NOW)
+    const was = turn(answer('Approve the 20 seed trays for the garden plot this week?'), null, NOW - 3_600_000)
+    const now = turn(answer('Approve the 200 seed trays for the garden plot this week?', [`FOR_USER_ASK_ID: ${was.ask_id}`, 'FOR_USER_ASK_NEW: the order rose from 20 to 200 trays']), was, NOW)
     expect(now).toMatchObject({ ask_id: was.ask_id, ask_said: true, ask_rev: 1 })
     expect(held(taskOf(now), answerTo(taskOf(was)))).toBe(false)
   })
@@ -647,13 +647,13 @@ describe('every path that tells an ask changed compares the decision', () => {
 })
 
 /**
- * The four asks Main's 2026-11-10 Brief refresh told as "now asks something else" (the CEO's
- * reflection that day), replayed in their shapes with invented subjects. Read at the source: one
- * only gained buttons (no news at all now), two kept their decision with a fact the session named
- * (new drafts with other picks; a deadline in the proposed message moved), one asked another question.
- * The refresh tells each as what it is: nothing, the new fact alone, or another decision.
+ * Four shapes of ask that a Brief refresh must not all tell as "now asks something else", with
+ * invented subjects: one only gains buttons (no news at all), two keep their decision with a fact
+ * the session names (new drafts with other picks; a deadline in the proposed message moved), one
+ * asks another question. The refresh tells each as what it is: nothing, the new fact alone, or
+ * another decision.
  */
-describe('the 2026-11-10 refresh, replayed', () => {
+describe('a Brief refresh tells each shape of changed ask as what it is', () => {
   const told = (before: StatusReport, after: StatusReport) => {
     const owner = lead()
     const was = taskOf(before)

@@ -9,7 +9,7 @@
  *
  * The user's own requests to a node are its Threads, and a thread waiting on the user is no
  * exception: the node carries the counts and the Org page shows them as threads, not as Needs you.
- * Until 2026-11-03 a thread made every VP read Needs you on each surface.
+ * Otherwise one thread would make every VP read Needs you on each surface.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -35,7 +35,7 @@ const ASKING: Record<string, Partial<UserStatusInput>> = {
   letter: { phase: 'NEED_ACTION', processStatus: 'idle', openLetter: 'Approve the send' },
   choice: { phase: 'NEED_ACTION', processStatus: 'idle', openChoice: 'Which design?', openChoiceAt: at },
   session: { phase: 'NEED_ACTION', processStatus: 'idle', report: { at, state: 'needs', ask: 'Pick one' } },
-  // A bare NEED_ACTION asks nothing (2026-11-02: only a real ask reaches Needs you), so it is no case here.
+  // A bare NEED_ACTION asks nothing (only a real ask reaches Needs you), so it is no case here.
 }
 
 describe('no org node is ever Needs you', () => {
@@ -77,7 +77,7 @@ describe('no org node is ever Needs you', () => {
   })
 })
 
-describe('a Thread waiting on him is shown as threads, never as the node\'s Needs you', () => {
+describe('a Thread waiting on the user is shown as threads, never as the node\'s Needs you', () => {
   const threads = { shown: 2, needs: 1, title: 'Pick a header design', id: 'th-1' }
   const base: Partial<UserStatusInput> = { hasSession: true, phaseChangedAt: at, phase: 'IN_PROGRESS', processStatus: 'idle' }
 
@@ -111,9 +111,9 @@ describe('a Thread waiting on him is shown as threads, never as the node\'s Need
   })
 
   it('an individual task reads threads only once it keeps them, and a done node stays done', () => {
-    // Its input carries threads only when it keeps them (keepsThreads in user-status-sync.ts: the
-    // user turned Threads on, 2026-11-18); with none waiting on him it reads none, and with one it
-    // reads that thread's Needs you, as asked for a leader with Threads on.
+    // Its input carries threads only when it keeps them (keepsThreads in user-status-sync.ts:
+    // Threads is on for the task). With none waiting on the user it reads none, and with one it
+    // reads that thread's Needs you, so the waiting thread is not missed.
     expect(deriveUserStatus({ ...base, threads: { ...threads, needs: 0 } }, NOW).threads).toBeUndefined()
     expect(deriveUserStatus({ ...base, threads }, NOW)).toMatchObject({ state: 'needs', source: 'thread' })
     expect(deriveUserStatus({ ...base, isMain: true, phase: 'COMPLETE', threads }, NOW).state).toBe('done')

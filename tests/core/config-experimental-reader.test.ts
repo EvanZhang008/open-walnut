@@ -3,8 +3,8 @@
  * `experimental` answers, for every state of config.yaml, while it skips the copy of the whole
  * config: its parse is the kept one (config-file-io.ts parseConfigMapping, shared), read only.
  *
- * 2026-12-14, his data: a Threads read asked about 9 switches, each a whole getConfig (a copy of
- * the config, its normalising, the SSH hosts merged): 3 to 5 ms of a 110 ms read.
+ * Why it skips the copy: one Threads read asks about several switches, and a whole getConfig for each
+ * (a copy of the config, its normalising, the SSH hosts merged) adds avoidable time to every read.
  *
  * What's real: config-manager.ts, config-store.ts, config-file-io.ts on a temp home. Mocked: the
  * constants (the home's paths).

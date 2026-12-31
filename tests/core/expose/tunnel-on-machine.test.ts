@@ -1,7 +1,7 @@
 /**
  * This Walnut's tunnel is placed on a machine, never on another name of it (expose/placement.ts machineKeyOf).
  *
- * Example: `boxone` (the host network row, "Garden boxone") and `boxtwo` (a row found in
+ * Example: `boxone` (the host network row, "Box One") and `boxtwo` (a row found in
  * ~/.ssh/config) are one box and one daemon. The provider's always-on pattern matches only boxtwo's
  * hostname, so the tunnel could be placed on boxtwo; the host server runs only under the machine's own
  * name (manager.ts `another-name`), so nothing would carry it there and it would stay on this computer.
@@ -34,7 +34,7 @@ const lookup = (id: string) => (id === def.id ? def : null)
 
 const HOSTS = {
   // The machine's own row: joined the host network, named by the person, its hostname matches nothing.
-  boxone: { hostname: 'boxone.walnut-net.invalid', label: 'Garden boxone', transport: 'net', endpoint: 'd'.repeat(64), enabled: true, discovered: false },
+  boxone: { hostname: 'boxone.walnut-net.invalid', label: 'Box One', transport: 'net', endpoint: 'd'.repeat(64), enabled: true, discovered: false },
   // The same machine, found in ~/.ssh/config: only its hostname matches the provider's pattern.
   boxtwo: { hostname: 'always-on-box.example.test', user: 'dev', port: 22, enabled: true, discovered: true, connect: 'yes' },
 }
@@ -51,7 +51,7 @@ describe('the tunnel goes to the machine, not to another name of it', () => {
   it('placed by the provider\'s pattern: the machine\'s own name, listed once', () => {
     twins()
     expect(alwaysOnHosts(def, HOSTS as never, NET)).toEqual(['boxone'])
-    expect(exposePlacement(undefined, def, HOSTS as never, NET)).toEqual({ where: 'host', hostKey: 'boxone', label: 'Garden boxone', auto: true })
+    expect(exposePlacement(undefined, def, HOSTS as never, NET)).toEqual({ where: 'host', hostKey: 'boxone', label: 'Box One', auto: true })
     expect(exposePlaces(undefined, def, HOSTS as never, NET).map((p) => [p.id, p.alwaysOn])).toEqual([['boxone', true], ['here', false]])
   })
 

@@ -127,10 +127,10 @@ describe('createBatteryAlert', () => {
     expect(loopFaults(clock, () => 0)).toEqual([])
   })
 
-  it('replays 2026-12-17: 100% to 1% over 3 h 39 min sends one letter and both notifications, the last well before 1%', async () => {
+  it('a steady full drain from 100% to 1% sends one letter and both notifications, the last well before 1%', async () => {
     const alert = make()
     const start = clock
-    // The day's drain: 1% every 2.2 minutes; macOS estimates the rest at that rate. A check a minute.
+    // A steady drain: 1% every 2.2 minutes; macOS estimates the rest at that rate. A check a minute.
     for (let minute = 0; minute <= 219; minute++) {
       clock = start + minute * 60_000
       const pct = Math.max(1, Math.round(100 - minute / 2.2))
@@ -240,7 +240,7 @@ describe('createBatteryAlert', () => {
     expect(pushes.map((p) => [p.seq, p.title])).toEqual([[1, 'Mac battery at 5%: it stops in minutes']])
   })
 
-  it('replays 2026-12-21: told on battery, then on an 18 W charger that does not keep up: told to use a stronger one, and the episode stays open', async () => {
+  it('told on battery, then on a weak charger that does not keep up: told to use a stronger one, and the episode stays open', async () => {
     const alert = make()
     reading = bat(9, 7); await alert.check()
     clock += 60_000; reading = bat(5, 5); await alert.check()
@@ -262,7 +262,7 @@ describe('createBatteryAlert', () => {
     expect(letters).toHaveLength(1)
   })
 
-  it('a charge that rises and falls on a weak charger (12-21: 3% to 6% for 45 minutes) is one letter and at most two notices', async () => {
+  it('a charge that rises and falls on a weak charger is one letter and at most two notices', async () => {
     const alert = make()
     let pct = 6
     reading = ac(pct); await alert.check()
@@ -338,15 +338,15 @@ describe('createBatteryAlert', () => {
     expect(src).toContain("collapseId: `mac-battery:${n.opKey}:${n.level}${n.weak ? ':weak' : ''}")
   })
 
-  /** A slow drain on a weak charger, then a recovery: [minutes from the start, charge in percent]. */
+  /** A synthetic slow drain on a weak charger, then a recovery: [minutes from the start, charge in percent]. */
   const NIGHT: Array<[number, number]> = [
-    [0, 100], [20, 99], [40, 97], [69, 96], [78, 94], [87, 84], [97, 79], [125, 74], [139, 72], [159, 69], [179, 66],
-    [199, 61], [219, 55], [239, 48], [259, 42], [279, 39], [299, 37], [330, 38], [360, 40], [456, 43],
-    [463, 48], [477, 65], [485, 73], [500, 80], [518, 82], [530, 92], [550, 97],
+    [0, 100], [20, 98], [40, 97], [60, 95], [80, 92], [90, 85], [100, 80], [125, 74], [140, 72], [160, 69], [180, 66],
+    [200, 61], [220, 55], [240, 48], [260, 42], [280, 39], [300, 37], [330, 38], [360, 40], [455, 43],
+    [465, 48], [475, 65], [485, 73], [500, 80], [520, 82], [530, 92], [550, 97],
   ]
   const nightPct = (m: number) => { let p = NIGHT[0]!; for (const n of NIGHT) if (n[0] <= m) p = n; return p[1] }
 
-  it('replays a slow drain on a weak charger: plugged in, "charging", 100% to 37%, a restart every 12 minutes: one letter at 75% or just under, with its watts', async () => {
+  it('sends one letter at 75% or just under, with its watts, when a weak charger reports "charging" while the charge falls, across regular restarts', async () => {
     const power = async () => ({ chargerW: 45, usesW: 57 })
     let alert = make({ power })
     const start = clock

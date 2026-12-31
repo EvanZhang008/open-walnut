@@ -1,8 +1,8 @@
 /**
  * The agent's state outlives an extension reload (packages/browser-extension/src/agent-keep.ts).
- * 2026-11-10, in the user's Chrome: a self-update reload cleared storage.session while Chrome kept
- * every window and tab, so the next open made a second agent window, the agent's tab read as the
- * person's, and nothing tidied it. A fake browser here keeps its windows, tabs and groups across a
+ * A self-update reload clears storage.session while Chrome keeps every window and tab. Without a
+ * kept state the next open would make a second agent window, the agent's tab would read as the
+ * person's, and nothing would tidy it. A fake browser here keeps its windows, tabs and groups across a
  * "reload" (storage.session emptied, the module started again) the way Chrome does.
  *
  *   - after a reload (self-update's stamp, or Chrome's onInstalled `update`), the agent window,
@@ -12,7 +12,7 @@
  *     site, a handed tab now on another site);
  *   - a browser start (onStartup, or no word from Chrome at all) trusts no kept id;
  *   - a wake of the background (storage.session intact) changes nothing;
- *   - Safari (2026-12-22, the user's Safari): an update gives every window and tab a new id and
+ *   - Safari: an extension update gives every window and tab a new id and
  *     closes the extension's own page, so no kept id names anything. The old agent window is found
  *     by the sites of its tabs in their order, is the agent window again, and its tabs are tidied;
  *     no holding comes back, and a doubt (two such windows, another tab in it) puts nothing back.

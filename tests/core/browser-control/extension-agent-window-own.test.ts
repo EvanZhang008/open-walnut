@@ -138,17 +138,17 @@ describe('the agent window is given up once the person uses it', () => {
     expect(b.calls).toEqual([])
   })
 
-  it('the user\'s case: his tabs in it, the agent page in front: Walnut\'s page closes, the agents\' tabs move to a new window behind his, his tabs stay', async () => {
+  it('a person\'s tabs in it beside the agent page: Walnut\'s page closes, the agents\' tabs move to a new window behind it, the person\'s tabs stay', async () => {
     const b = browser()
     agentWindow(b)
-    // His own tabs, as Chrome put them there (New Tab, links from other apps); he is on one of them.
+    // A person's tabs have no agent mark, however Chrome opened them; one of them is the active tab.
     for (let i = 0; i < 26; i++) b.add({ id: 100 + i, windowId: 3, url: `https://work.example.test/${i}` })
     for (const t of b.tabs.values()) t.active = t.id === 105
     // The answer is the new agent window, made for the tabs it moved.
     const newWindow = await ownAgentWindow(b.api as never)
     expect(newWindow).toBe(b.session.agentWindow)
     expect(newWindow).not.toBe(3)
-    // Walnut's own page there is closed; nothing of his is closed.
+    // Walnut's own page there is closed; none of the person's tabs is closed.
     expect(b.calls.filter((c) => c.fn === 'tabs.remove')).toEqual([{ fn: 'tabs.remove', arg: 30 }])
     // A new agent window, made unfocused, takes the agents' tabs.
     const made = b.calls.find((c) => c.fn === 'windows.create')!

@@ -22,7 +22,7 @@ import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-
 
 const ROOT = path.resolve(__dirname, '../..')
 
-// The notes a check Walnut had until 2026-12-23 wrote into transcripts (old chats still hold them), as it wrote them.
+// The notes a removed Walnut check wrote into transcripts (old chats still hold them), as it wrote them.
 const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again, whole or in part, unless another note here asks for its translation. Do what this note asks, then write below it only what that adds or corrects, in a line or a few. Write no word about this note. `
 const QUIET_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again. `
 
@@ -49,7 +49,7 @@ describe('a note for the model alone is in no chat', () => {
     expect(JSON.stringify(read)).not.toContain(HIDDEN_FROM_CHAT_MARK)
     expect(JSON.stringify(read)).not.toContain('Stop hook feedback')
     // The parse keeps the note in one place only, a raw field beside the row it stands before
-    // (2026-12-05, the user: an experiment he turns on shows every hidden thing): no field a chat
+    // (the chat_hidden_parts experiment needs it to show every hidden thing): no field a chat
     // draws holds it, and only the raw read serves that one.
     for (const row of rows) {
       const { asides, ...drawn } = row
@@ -63,7 +63,7 @@ describe('a note for the model alone is in no chat', () => {
     expect(rows.map((r) => r.role)).toEqual(['user', 'assistant'])
   })
 
-  // 2026-12-02, CEO for the user: he sees no line of a reply sent back for its language.
+  // A reply sent back for its language is replaced by its rewrite, so no chat shows a line of it.
   it('the reply a reply-language note sent back is no reply in any chat; another hook\'s hold keeps it', () => {
     const held = 'It went out at ten and the check passed.'
     const reasons = [replyLanguageStopReason('Talk to the user in Chinese.', false), replyLanguageStopReason('Talk to the user in Chinese.', true)]
@@ -78,7 +78,7 @@ describe('a note for the model alone is in no chat', () => {
       expect(phone.messages.map((m) => m.text)).toContain('Rewritten reply.')
       expect(phone.messages.some((m) => m.text.includes(held))).toBe(false)
     }
-    // Review 2026-12-02: no rewrite before the next message (stopped, an error): the reply stays shown,
+    // With no rewrite before the next message (stopped, an error), the reply stays shown,
     // and the next reply is no rewrite of it.
     const lines = transcript(replyLanguageStopReason('Talk to the user in Chinese.')).split('\n').slice(0, 3)
     lines.push(JSON.stringify({ type: 'user', uuid: 'u2', parentUuid: 'f1', timestamp: '2026-11-30T10:01:00.000Z', message: { role: 'user', content: 'Second question' } }))
@@ -86,7 +86,7 @@ describe('a note for the model alone is in no chat', () => {
     const stopped = parseSessionMessages(lines.join('\n'))
     expect(stopped.map((r) => r.text)).toEqual(['How did the deploy go?', held, 'Second question', 'Second answer'])
     expect(stopped.every((r) => !r.sentBack)).toBe(true)
-    // A replica's reader keeps it the same way, in its place (review 2026-12-14: it was dropped for good).
+    // A replica's reader keeps it the same way, in its place, so the reply is not lost.
     const stoppedPhone = transcriptFromJsonl('s1', lines.join('\n')) as { messages: Array<{ text: string }> }
     expect(stoppedPhone.messages.map((m) => m.text)).toEqual(['How did the deploy go?', held, 'Second question', 'Second answer'])
     // The phone of a replica drops only the held message's rows, never a reply before it.

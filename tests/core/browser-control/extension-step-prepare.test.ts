@@ -1,13 +1,12 @@
 /**
  * A step's set-up never takes the step's time (packages/browser-extension/src/agent.ts beforeStep,
  * within.ts, agent-popups.ts, agent-passkey.ts, step-time.ts timePart).
- * 2026-12-21, the user's Mac at load 270 on 14 cores: 39 of 153 browser steps in an hour came back
- * 504 after 30 s, and the extension's own answers said 5 to 20 s of each went to "prepare", the
- * page injections Walnut makes for itself before the step acts. One of them (the count of the
- * page's window.open calls, taken before every step) had no deadline at all.
- * 2026-12-23 to 12-26: 12 more steps out of time spent 2 to 21 s in the "popups" part while the
- * passkey watch beside it was done in under half a second: before its injection, that part asked
- * the browser whose tab it was (the store, the tab, its window, the agent window) with no deadline.
+ * On a heavily loaded machine, "prepare" (the page injections Walnut makes for itself before the
+ * step acts) can use up most of a step's 30 s, and the step then answers 504. So no injection
+ * there may run without a deadline.
+ * The same holds for what a part asks the browser before its injection: the "popups" part asks
+ * whose tab it is (the store, the tab, its window, the agent window), and any of those answers can
+ * be slow while the passkey watch beside it is long done.
  * Guards:
  *   - every part of the set-up before a step is bounded as a whole, what it asks the browser too;
  *   - every injection around a step answers within its share (PATCH_MS) when the page never does;

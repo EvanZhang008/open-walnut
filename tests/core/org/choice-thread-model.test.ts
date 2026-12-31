@@ -125,7 +125,7 @@ describe('the state groups of his Threads (brief_off)', () => {
     expect(threadGroupOf(thread({ id: 'b', state: 'needs', owner: { task_id: 't', title: 'T' } } as never), true, NOW)).toBe('needs')
   })
 
-  // 2026-11-20: a card he had replied on stayed in Needs you while his reply was on its way.
+  // A reply on its way leaves nothing for the reader to do, so its card must not stay in Needs you.
   it('a thread of a task below listed only because his reply is on its way is the task\'s move, not his', () => {
     const below = thread({ id: 'c', state: 'working', owner: { task_id: 't', title: 'T' },
       messages: [{ id: 'tm-c', at: at(5), text: 'Plant them next week', via: 'follow-up', delivery: { state: 'claimed', at: at(5) } }] } as never)
@@ -147,9 +147,9 @@ describe('the state groups of his Threads (brief_off)', () => {
 })
 
 /**
- * He answered in his own words (2026-12-24): his question on a Board choice stood on its card as "You answered: ..." and
- * was on no card once the page was read again; a letter's card closed and opened again between two writes, and what
- * stayed unread on it depended on which came first. One write now files his words and ends the item, both kinds.
+ * An answer in free words may itself be a question, so it must stay on its card as a message that waits for an answer,
+ * not as a "You answered: ..." quote. One write files the words and ends the item, for a Board choice and a letter: with
+ * two writes the card could close and open again between them, and what stays unread would depend on their order.
  */
 describe('his own words end a held item in the one write that files them (threads_answer_before_ask)', () => {
   beforeEach(() => { setAnswerBeforeAsk(true); setChoiceReads(true) })

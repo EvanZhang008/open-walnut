@@ -1,10 +1,10 @@
 /**
  * Every place that names a context window by a number of its own.
  *
- * 2026-11-06, the user's Mac app: an Opus 5.5 session read "Context 324.4K / 200K (162%)". Opus 5.5
- * runs a 1M window as `claude-opus-5-5`, with no `[1m]`, and three places each kept their own
- * "no [1m] means 200K" rule: the session readout, an engine handoff's budget and the pi gateway's
- * model list. They now read one rule (`knownModelWindow` / `resolveContextWindow` in
+ * A model id does not always carry its window: Opus 5.5 runs a 1M window as `claude-opus-5-5`, with
+ * no `[1m]`, so a local "no [1m] means 200K" rule makes a session read as more than 100% full.
+ * The session readout, an engine handoff's budget and the pi gateway's model list therefore
+ * all read one rule (`knownModelWindow` / `resolveContextWindow` in
  * src/providers/context-window.ts, its web twin `sessionContextWindow` in useSessionUsage.ts),
  * which knows the models with 1M built in from the model catalog and lifts any guess to what a
  * session shows it holds.

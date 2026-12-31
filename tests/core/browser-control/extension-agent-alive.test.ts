@@ -2,11 +2,11 @@
  * The extension's background stays loaded while its poll loop runs, in a browser that unloads it
  * the way Safari does (packages/browser-extension/src/agent-alive.ts).
  *
- * 2026-12-22, the user's Safari 27.3: an agent's `open` never made a window. Read in a trace of
- * that browser: the background page was unloaded 30 s after the last event delivered to it, with
- * a poll in flight and the keep-alive call (`runtime.getPlatformInfo` every 20 s) running, and
- * came back only with the next agent alarm, so it lived half of every minute. Safari counts only
- * an event it delivers to the page; a fetch, a timer and an extension call do not count.
+ * Safari unloads the background page 30 s after the last event delivered to it, even with a poll
+ * in flight and the keep-alive call (`runtime.getPlatformInfo` every 20 s) running. Safari counts
+ * only an event it delivers to the page; a fetch, a timer and an extension call do not count.
+ * Without such an event the page comes back only with the next agent alarm, so it lives half of
+ * every minute and an agent's `open` can fail to make a window.
  *
  * The browser here follows that rule: it unloads the background 30 s after the last event, and
  * the only event it knows is the one the fix uses (a storage change the page listens for). The
@@ -229,10 +229,10 @@ describe('the background outlives Safari\'s 30 s while the poll loop polls, and 
     expect(browser.alarms[alive.BACK_ALARM]).toBeUndefined()
   })
 
-  // 2026-12-23, the user's Chrome on a Mac at load 180 to 245: the background ran only when the
-  // browser handed it an event. At an alarm its reads and their time limits were due together;
-  // the alarm was handled first and found the loop running, the limit then ended the loop, and no
-  // poll was open until the alarm after it.
+  // On a heavily loaded machine Chrome may run the background only when it hands it an event. At an
+  // alarm the pending reads and their time limits are then due together: if the alarm is handled
+  // first it finds the loop running, the limit then ends the loop, and without a restart in the
+  // same wake no poll is open until the next alarm.
   it('a background that got no time until an alarm polls again in that wake, not at the next alarm', async () => {
     alive.watchBeat((globalThis as any).chrome, agent.agentLoop)
     void agent.agentLoop()

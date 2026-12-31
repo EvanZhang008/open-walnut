@@ -73,17 +73,17 @@ describe('named values are masked, the words around them stay', () => {
     ['**Verification code**: 482913', '**Verification code**: •••'],
     // A value a few words from its name.
     ['Use password hunter2 for the wifi', 'Use password ••• for the wifi'],
-    ['Pin code for the door is 4821', 'Pin code for the door is •••'],
+    ['Pin code for the demo is 1234', 'Pin code for the demo is •••'],
     ['the password for the staging box is hunter2', 'the password for the staging box is •••'],
     ['my password for the office printer: Xy8kP2qz', 'my password for the office printer: •••'],
     ['Use the passcode 482913 to enter', 'Use the passcode ••• to enter'],
     // The near rule: a colon on the word before, quotes, signs inside, Chinese names, one place once.
     ['The password for the guest wifi is hunter22', 'The password for the guest wifi is •••'],
-    ['Pin code for the door: 4821', 'Pin code for the door: •••'],
-    ['Pin code for the door is "4821"', 'Pin code for the door is "•••"'],
+    ['Pin code for the demo: 1234', 'Pin code for the demo: •••'],
+    ['Pin code for the demo is "1234"', 'Pin code for the demo is "•••"'],
     [`Wifi ${ZH_PASSWORD} abcdefg1`, `Wifi ${ZH_PASSWORD} •••`],
     ['The password for staging is 7!okay', 'The password for staging is •••'],
-    ['Pin code for the door is 482913 today.', 'Pin code for the door is ••• today.'],
+    ['Pin code for the demo is 123456 today.', 'Pin code for the demo is ••• today.'],
     ['Password hunter2 for the old build was build42.', 'Password ••• for the old build was build42.'],
     // A random key in a link's query, and a code far from its name.
     [`login link https://example.com/cb?sig=${KEYS.random}`, 'login link https://example.com/cb?sig=•••'],
@@ -121,7 +121,7 @@ describe('named values are masked, the words around them stay', () => {
     'the password for this box is long',
     'password change in v2.3.1',
     'Rotate the API key before 2026',
-    'the code for the door is in room 4021',
+    'the code for the game is in room 1234',
     'error code from the API is 10054',
     'password manager for @someone and #infra',
     'OAuth2 password flow for IPv6 hosts',
@@ -191,7 +191,7 @@ describe('withoutCredentials and onlyCredentials', () => {
 
 describe('a second pass changes nothing and a search cut knows every value', () => {
   it.each([
-    'Password hunter2 for the old build was build42.', 'Pin code for the door is 482913 today.',
+    'Password hunter2 for the old build was build42.', 'Pin code for the demo is 123456 today.',
     'The password for the guest wifi is hunter22', 'password: hunter2, code 482913',
   ])('%s', (text) => {
     const once = withoutCredentials(text)

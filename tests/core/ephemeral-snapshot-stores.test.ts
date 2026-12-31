@@ -1,8 +1,8 @@
 /**
- * `dev:ephemeral` must carry today's tasks and sessions. The copy filter skips
- * every SQLite file, so the snapshot used to boot on a months-old tasks.json with
- * no sessions at all, and every "real density" check on it proved nothing. The
- * stores are now copied apart (src/commands/ephemeral-snapshot-stores.ts): written
+ * `dev:ephemeral` must carry the current tasks and sessions. The copy filter skips
+ * every SQLite file, and without the stores a snapshot boots on a stale tasks.json
+ * with no sessions, so a check on it proves nothing about the current data. The
+ * stores are copied apart (src/commands/ephemeral-snapshot-stores.ts): written
  * with VACUUM INTO over a read-only connection, or cloned where the volume copies
  * on write. Either way rows still in the WAL ride along, and the live file is
  * never written.
@@ -87,15 +87,15 @@ describe('ephemeral snapshot stores', () => {
     expect(fs.existsSync(path.join(dest, 'sessions.sqlite'))).toBe(false)
   })
 
-  // 2026-11-21: the snapshot copied only tasks.sqlite and sessions.sqlite, so a data dir with the
-  // Threads database (org/threads.sqlite) booted with no threads, and every "on his data" check
-  // of the Threads view ran on stale JSON. Every user-data store is found by walking the dir.
+  // Every user-data store is found by walking the dir, not from a fixed list: a snapshot that
+  // misses the Threads database (org/threads.sqlite) boots with no threads, and a check of the
+  // Threads view on it runs on stale JSON.
   it('copies every user-data store wherever it lives, and no index, private store or backup', () => {
     const stores = [path.join('tasks', 'tasks.sqlite'), 'sessions.sqlite', path.join('org', 'threads.sqlite'),
       path.join('router', 'areas', 'area-1', 'items.sqlite'), 'usage.sqlite', path.join('plugins', 'demo', 'data', 'plugin.sqlite')]
     for (const rel of stores) { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); liveStore(rel, [`row-${path.basename(rel)}`]).close() }
     const left = ['search.sqlite', 'notes-index.sqlite', path.join('health', 'health.sqlite'), path.join('places', 'places.sqlite'),
-      path.join('cache', 'applied-ops.sqlite'), path.join('tasks', 'tasks.sqlite.20261121.backup.sqlite')]
+      path.join('cache', 'applied-ops.sqlite'), path.join('tasks', 'tasks.sqlite.20200101.backup.sqlite')]
     for (const rel of left) { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); liveStore(rel, ['x']).close() }
 
     expect(snapshotSqliteStores(home)).toEqual([...stores].sort())
@@ -106,10 +106,9 @@ describe('ephemeral snapshot stores', () => {
   })
 })
 
-// 2026-12-10: every test server on the maintainer's data wrote its 1.8 GB usage store whole at its
-// start (VACUUM INTO), on a volume where the rest of the snapshot was a clone that cost nothing;
-// two of them took 10 GB of free disk in an hour. Where the volume copies on write a store in WAL
-// mode is cloned; one that cannot be cloned whole is written as before.
+// Writing a large store whole at each test server start (VACUUM INTO) uses its full size in free
+// disk, while a clone costs almost nothing on a volume that copies on write. There a store in WAL
+// mode is cloned; one that cannot be cloned whole is written with VACUUM INTO.
 describe('ephemeral snapshot stores, on a volume that copies on write', () => {
   /** A clone, as far as its content goes: what the file holds at this instant. */
   const copyNow = (src: string, dst: string) => fs.copyFileSync(src, dst)

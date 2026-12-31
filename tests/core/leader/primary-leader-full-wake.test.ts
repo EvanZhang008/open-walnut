@@ -3,10 +3,10 @@
  * a dark wake waits until it turns full, TAKE_BACK_DARK_MS at most (src/core/leader/primary-leader.ts,
  * src/core/leader/machine-full-wake.ts).
  *
- * 2026-12-15: all six wakes of the day were lid openings (`Wake from ... [CDNVA]` in pmset's log), yet
- * the companion kept leading the dev host for 45 s after each, and that host's session calls only the
- * Mac answers (an inbox mark, a host command) were refused 26 s and 34 s after the wake while the Mac
- * was awake and linked. The dark wakes the wait is for (`DarkWake ... [CDNP]`) list no Graphics.
+ * A lid opening is a full wake (`Wake from ... [CDNVA]` in pmset's log). If the companion kept leading
+ * a host through the wait after one, that host's session calls only the Mac answers (an inbox mark, a
+ * host command) would be refused while the Mac is awake and linked. The dark wakes the wait is for
+ * (`DarkWake ... [CDNP]`) list no Graphics.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -107,7 +107,7 @@ describe('what macOS says of the wake', () => {
 })
 
 describe('a machine that woke for real takes a host back at once', () => {
-  it('the lid opened 11 s ago (the display is on): the lead is claimed now, no wait', async () => {
+  it('a lid opened seconds ago (the display is on): the lead is claimed now, no wait', async () => {
     wokeAgo(11_000, () => FULL)
     const h = backupHost()
     expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary', epoch: 3, tookBackAt: expect.any(String) })

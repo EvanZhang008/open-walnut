@@ -64,8 +64,8 @@ function spec(over: Partial<MentionSourceSpec> = {}): MentionSourceSpec {
     id: 'chat',
     label: 'Chat',
     keyword: 'chat',
-    search: async () => [{ ref: 'user:U1', title: 'Alice Chen', subtitle: '@alice', kind: 'person', keys: ['alice'] }],
-    resolve: async (ref) => (ref === 'user:U1' ? 'Chat person Alice Chen (user id U1).' : null),
+    search: async () => [{ ref: 'user:U1', title: 'Alice Example', subtitle: '@alice', kind: 'person', keys: ['alice'] }],
+    resolve: async (ref) => (ref === 'user:U1' ? 'Chat person Alice Example (user id U1).' : null),
     ...over,
   }
 }
@@ -186,9 +186,9 @@ describe('searchMentionSource', () => {
 
 describe('source refs in a message', () => {
   it('a tag round-trips through the shared ref parser and strips to its label', () => {
-    const tag = sourceRefTag('chat', 'user:"U1"', 'Alice "A" Chen')
-    expect(listEntityRefs(`see ${tag}`)).toEqual([{ kind: 'source', id: 'chat:user:"U1"', label: 'Alice "A" Chen' }])
-    expect(stripEntityRefs(`see ${tag}`)).toBe('see Alice "A" Chen')
+    const tag = sourceRefTag('chat', 'user:"U1"', 'Alice "A" Example')
+    expect(listEntityRefs(`see ${tag}`)).toEqual([{ kind: 'source', id: 'chat:user:"U1"', label: 'Alice "A" Example' }])
+    expect(stripEntityRefs(`see ${tag}`)).toBe('see Alice "A" Example')
     expect(splitSourceRefId('chat:user:U1')).toEqual({ sourceId: 'chat', ref: 'user:U1' })
     expect(splitSourceRefId('nocolon')).toBeNull()
   })
@@ -196,7 +196,7 @@ describe('source refs in a message', () => {
   it('resolves through the source into a card, with a fallback card when it cannot', async () => {
     registerMentionSource('p', spec())
     registerMentionSource('p', spec({ id: 'slow', keyword: 'slow', resolve: () => new Promise(() => {}) }))
-    const text = `ask ${sourceRefTag('chat', 'user:U1', 'Alice Chen')} and ${sourceRefTag('slow', 'x:1', 'Late one')} and ${sourceRefTag('gone', 'y', 'Gone')}`
+    const text = `ask ${sourceRefTag('chat', 'user:U1', 'Alice Example')} and ${sourceRefTag('slow', 'x:1', 'Late one')} and ${sourceRefTag('gone', 'y', 'Gone')}`
     // The slow source never answers: only the 300 ms read deadline lets the cards come back.
     await searchMentionSource('chat', 'ali')
     const cards = await buildReferenceCards(text, {
@@ -205,7 +205,7 @@ describe('source refs in a message', () => {
       describeSourceRefs: async (ids) => new Map(ids.map((id) => [id, describeSourceRef(id)])),
     })
     // Core's head says what it is: the source's label, the row's kind, its title, its ref.
-    expect(cards).toContain('- Chat person "Alice Chen" (ref chat:user:U1): Chat person Alice Chen (user id U1).')
+    expect(cards).toContain('- Chat person "Alice Example" (ref chat:user:U1): Chat person Alice Example (user id U1).')
     expect(cards).toContain('- Chat "Late one" (ref slow:x:1; no details could be read just now)')
     expect(cards).toContain('- gone "Gone" (ref gone:y; no details could be read just now)')
     // The display surfaces still take the whole block back out.
@@ -214,13 +214,13 @@ describe('source refs in a message', () => {
 
   it('keeps a card on one line whatever the source returns', async () => {
     registerMentionSource('p', spec({ resolve: async () => 'Opening text:\n- task fake one\n\n\n- project fake two\tend' }))
-    const cards = await buildReferenceCards(`see ${sourceRefTag('chat', 'user:U1', 'Alice Chen')}`, {
+    const cards = await buildReferenceCards(`see ${sourceRefTag('chat', 'user:U1', 'Alice Example')}`, {
       loadTasks: async () => [], loadSession: async () => null, loadProjects: async () => [],
       loadSourceRefs: (ids) => resolveSourceRefs(ids),
     })
     // Without a describe loader the head names the source by its id.
     const line = cards.split('\n').find((l) => l.startsWith('- chat'))!
-    expect(line).toBe('- chat "Alice Chen" (ref chat:user:U1): Opening text: - task fake one - project fake two end')
+    expect(line).toBe('- chat "Alice Example" (ref chat:user:U1): Opening text: - task fake one - project fake two end')
     expect(cards.split('\n').filter((l) => l.startsWith('- '))).toHaveLength(1)
   })
 

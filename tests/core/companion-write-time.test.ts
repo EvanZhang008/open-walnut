@@ -1,8 +1,8 @@
 /**
  * A field write of the cloud companion carries the time it was made, never the time the Mac last
  * changed that field (task-queue.ts companionFieldWrites). The companion stamps no field times of its
- * own, so the ones on its row came with the Mac's copy. 2026-12-25, on the real companion: he wrote to
- * a task, closed it on the phone seconds later, and the Mac read the close as older than his message.
+ * own, so the ones on its row came with the Mac's copy. Sent with those, a close made right after a
+ * message to the same task would read on the Mac as older than the message.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'

@@ -2,9 +2,9 @@
  * The words of a thread's replies are folded once per text (thread-answer-replaced.ts `norm`), not
  * again for every answer of every card on every draw.
  *
- * 2026-12-11, his data under live traffic: 2 minutes of the Org page spent 3.2 s folding the spaces
- * of the same replies again (the unread count of each popped card, its badge and its sent words
- * each ask whether an answer was corrected since).
+ * The unread count of each popped card, its badge and its sent words each ask whether an answer was
+ * corrected since. Without the reuse, an Org page under live traffic keeps folding the spaces of the
+ * same replies, which adds up to seconds of wasted work.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { answerReplacedInRequests, setAnswerReplacedRead } from '../../../src/core/org/thread-answer-replaced'

@@ -1,10 +1,10 @@
 /**
  * The hold of a handed question ends on the settle of its requests, whenever it happened
- * (src/core/org/thread-handed-settle.ts; 2026-12-06, the user's card: a question handed to a task,
- * the task replied long ago, the lead answered on the card later, and the first box still said
- * "No answer yet"). Pure: the rows are read against invented request records.
+ * (src/core/org/thread-handed-settle.ts). When a question is handed to a task, the task replies and
+ * the lead answers on the card later, the first box must not keep saying "No answer yet".
+ * Pure: the rows are read against invented request records.
  *
- *  - The reported shape (a row stored before it named its requests): its request is found by the
+ *  - The older row shape (a row stored before it named its requests): its request is found by the
  *    records (the node's own, to that task, in the turn that wrote the row), settled hours before the
  *    lead's result: the question joins the result's box, one Acknowledge closes the card.
  *  - Never: a result before the settle, one request of two still open, a settle by another task, an

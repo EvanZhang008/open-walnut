@@ -1,8 +1,8 @@
 /**
  * A covered agent window's page keeps running while an agent works in it (packages/browser-extension/src/agent-awake.ts).
- * 2026-11-17, the user's Chrome: with Walnut's agent window behind his, the page counted as hidden,
- * so the video a site made from the picked file never loaded (readyState 0), its upload sat at
- * "Uploading", and its Post button's checks never finished. Against a fake browser: a step on a
+ * Chrome counts a page in a fully covered window as hidden, and media a page builds from a picked
+ * file may then never load (readyState 0), so an upload and any checks that wait on it cannot
+ * finish. Against a fake browser: a step on a
  * hidden page of an agent's own tab holds the debugger with focus emulation on (the page counts as
  * on screen) for AWAKE_MS, later steps there keep it, letting the tab go ends it; nothing is held
  * for a page on screen, a close, a tab of the person's, a tab outside the agent window, or after the
@@ -22,7 +22,7 @@ const fake = {
   tabCalls: [] as string[],
 }
 const ev = () => ({ addListener() {}, removeListener() {} })
-const URL_ = 'https://video.example.test/submit'
+const URL_ = 'https://library.example.test/submit'
 const tab = (id = 7) => ({ id, windowId: 3, active: true, url: URL_, title: 'Submit', status: 'complete' })
 ;(globalThis as any).chrome = {
   runtime: { id: 'test', getURL: (p: string) => `chrome-extension://test/${p}`, getManifest: () => ({ version: '0' }), onMessage: ev() },
@@ -78,7 +78,7 @@ beforeEach(() => {
   _resetOwnForTesting()
   fake.stillHidden = false
   fake.log = []; fake.params = []; fake.windowCalls = []; fake.tabCalls = []; fake.hidden = true
-  fake.session = { agentWindow: 3, agentTabs: { 7: { owner: 'task:a', who: 'Post the video' } }, agentMade: { 7: 0 } }
+  fake.session = { agentWindow: 3, agentTabs: { 7: { owner: 'task:a', who: 'Label the shelves' } }, agentMade: { 7: 0 } }
 })
 
 describe('a covered agent window\'s page keeps running for an upload', () => {
@@ -189,9 +189,9 @@ describe('a covered agent window\'s page keeps running for an upload', () => {
     fake.session.agentWindow = 4
     expect(await step('click')).toBe(false)
     fake.session.agentWindow = 3
-    fake.session.agentTabs = { 7: { owner: 'task:a', handed: 'video.example.test' } }
+    fake.session.agentTabs = { 7: { owner: 'task:a', handed: 'library.example.test' } }
     expect(await step('upload')).toBe(false)
-    fake.session.agentTabs = { 7: { owner: 'task:a', who: 'Post the video' } }
+    fake.session.agentTabs = { 7: { owner: 'task:a', who: 'Label the shelves' } }
     cdp.noteDetached(99, 'canceled_by_user')
     expect(await step('upload')).toBe(false)
     expect(fake.log).toEqual([])
