@@ -140,6 +140,7 @@ const unmarkUnwritten = queueFn('unmarkUnwritten')
 import type { QueuedMessage } from '../core/session-message-queue.js'
 import { RedeliveryGuard, REDELIVERY_LOOP_REASON } from '../core/sessions/redelivery-guard.js'
 import { settleStrandedAcpRows } from './acp-stranded-rows.js'
+import { noteMeasured } from '../core/queue-held-spans.js'
 import { cancelledRows, cancelledSessionIds, repairCancelledTaken } from '../core/session-queue-lines.js'
 import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON, forgetRelayedHandOut, isPhoneMessageId } from '../core/relay-fates.js'
 
@@ -18808,6 +18809,7 @@ export class SessionRunner {
     // The pod's share is no part of deliveryMs, so it has a metric and an alarm of its own.
     if (lat.podWaitMs !== undefined) observe(POD_WAIT_METRIC, lat.podWaitMs)
     if (lat.deliveryMs === undefined) return
+    noteMeasured(msgs)
     // Stash on the target session instance for its next per-turn wide event
     // (forensic observability). The result handler that reads these lives on
     // ClaudeCodeSession, so the values MUST land on that instance — not on the

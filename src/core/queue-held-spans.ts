@@ -18,6 +18,16 @@
  * every way a row leaves `parked` goes through leaveParked/leftParked, and a row
  * a move takes out of the queue is stamped `takenAt` and closed by closeTaken
  * when it is put back (tests/core/queue-held-spans-guard.test.ts holds both).
+ * A row whose delivery was measured can come back to the queue: its CLI ended
+ * before reading or answering it, a Stop set it aside, its pod's machine was lost.
+ * It keeps its first `enqueuedAt`, which is its place in the queue. The time up to
+ * then is no wait for its next delivery: the first one measured its part, and after
+ * that the row was with the CLI. handedBack records it at the moment the CLI let go,
+ * so a resume that is slow after that still counts, and only for a row noteMeasured
+ * saw: one whose write failed goes on counting. That note is in memory: after a
+ * restart such a row counts in full, which can ring the alarm but never hides a
+ * slow send. A row made again elsewhere (queuedAgain) is known to have been delivered.
+ *
  * The spans ride the queue file, so a hold across a restart is kept. Older
  * Walnut versions ignore the field.
  */
@@ -45,6 +55,42 @@ export function addHeldSpan(row: Holdable, start: number, end: number): void {
   if (next) row.heldSpans = next;
 }
 
+/** The most rows remembered as measured (oldest go first): a row comes back soon after, or never. */
+const MEASURED_MAX = 2_000;
+/** Row id to its `enqueuedAt`: the same id queued anew is another row, not measured yet. */
+const measured = new Map<string, string>();
+
+/** The delivery of these rows was measured (claude-code-session.ts logDeliveryLatency). */
+export function noteMeasured(rows: ReadonlyArray<Pick<QueuedMessage, 'id' | 'enqueuedAt'>>): void {
+  for (const r of rows) { measured.delete(r.id); measured.set(r.id, r.enqueuedAt); }
+  for (const id of measured.keys()) {
+    if (measured.size <= MEASURED_MAX) break;
+    measured.delete(id);
+  }
+}
+
+/** `row` is not with a CLI any more from `now`, in place: if its delivery was measured, the next one starts here. */
+export function handedBack(row: Holdable & Pick<QueuedMessage, 'id' | 'enqueuedAt'>, now: number = Date.now()): void {
+  const was = measured.get(row.id);
+  measured.delete(row.id);
+  if (was === row.enqueuedAt) addHeldSpan(row, Date.parse(row.enqueuedAt), now);
+}
+
+/**
+ * `row` was delivered once and is queued again at `now`, in place: its next delivery is measured from
+ * here. `first`: the place it takes, that of its first queueing (a row made for it now has a later one).
+ */
+export function queuedAgain(row: Holdable & Pick<QueuedMessage, 'id' | 'enqueuedAt' | 'seq'>, now: number = Date.now(), first?: Pick<QueuedMessage, 'enqueuedAt' | 'seq'>): void {
+  if (first) {
+    row.enqueuedAt = first.enqueuedAt;
+    if (first.seq === undefined) delete row.seq;
+    else row.seq = first.seq;
+  }
+  // The delivery measured before was the other row's: a slow one from here on counts.
+  measured.delete(row.id);
+  addHeldSpan(row, Date.parse(row.enqueuedAt), now);
+}
+
 /** Record the time `row` has been parked so far, unless its hold is the resume path's own. */
 function recordParked(row: QueuedMessage, now: number): void {
   if (!row.parkedAt || row.parkedReason === START_RECOVERY_HELD_REASON) return;
@@ -58,6 +104,7 @@ function recordParked(row: QueuedMessage, now: number): void {
  */
 export function parkRow(row: QueuedMessage, reason: string, at: string = new Date().toISOString()): void {
   if (row.status === 'parked') recordParked(row, Date.parse(at));
+  else handedBack(row, Date.parse(at));
   row.status = 'parked';
   row.parkedAt = at;
   row.parkedReason = reason;

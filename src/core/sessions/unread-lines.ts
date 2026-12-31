@@ -315,7 +315,7 @@ export async function takeUnreadLines(old: SessionRecord, sw: Pick<EngineSwitchS
     if (!lines.length && !lost.length) return [];
     const { getStore } = await import('../session-queue-store.js');
     const { takeIntoTransit, adoptIntoTransit } = await import('../session-queue-transit.js');
-    const { leaveParked } = await import('../queue-held-spans.js');
+    const { handedBack, leaveParked, queuedAgain } = await import('../queue-held-spans.js');
     const { STOP_PARKED_REASON } = await import('../relay-fates.js');
     const store = await getStore();
     const own = [...inCli, ...(store.queues[sid] ?? []), ...(store.transit?.[sw.id]?.rows ?? []), ...Object.values(store.cancelled?.[sid] ?? {}).flatMap((c) => c.rows)];
@@ -335,12 +335,18 @@ export async function takeUnreadLines(old: SessionRecord, sw: Pick<EngineSwitchS
     const back = await takeIntoTransit(sw.id, 'switch', sid, (r) => setAside(r) && (pictured.has(r.id) || inALine.has(r.id)), (r) => {
       if (r.status === 'parked') leaveParked(r);
       r.status = 'pending';
+      handedBack(r);
       delete r.lineUuid; delete r.lineTries; delete r.lineTracked; delete r.lineInDoubt; delete r.lineAt;
     });
-    const row = (at: string, raw: string, message: string, sentBy: 'person' | 'agent', ids: readonly string[] = []): QueuedMessage => ({
-      id: `${UNREAD_ROW_ID}${createHash('sha256').update([sid, at, raw, ...ids].join('\n')).digest('hex').slice(0, 32)}`,
-      sessionId: sid, message, status: 'pending', enqueuedAt: at, sentBy,
-    });
+    const row = (at: string, raw: string, message: string, sentBy: 'person' | 'agent', ids: readonly string[] = []): QueuedMessage => {
+      const made: QueuedMessage = {
+        id: `${UNREAD_ROW_ID}${createHash('sha256').update([sid, at, raw, ...ids].join('\n')).digest('hex').slice(0, 32)}`,
+        sessionId: sid, message, status: 'pending', enqueuedAt: at, sentBy,
+      };
+      // It was in the old session's input since `at`: this delivery starts now.
+      queuedAgain(made);
+      return made;
+    };
     const made = await Promise.all(lines.filter((l) => !carriedBy.has(l))
       .map(async (l) => row(l.at, l.raw, sw.move ? await withPicturesHere(l.text, old) : l.text, l.sentBy, l.ids)));
     const unseen = lost.slice(pictured.size);

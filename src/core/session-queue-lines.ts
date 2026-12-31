@@ -16,7 +16,7 @@ const setAsideByCancel = (reason: string | undefined): boolean => reason === STO
 import { compareEnqueueOrder, getStore, mutateStore, type QueuedMessage, type QueueStore } from './session-queue-store.js';
 import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { noteQueueExit } from './session-queue-exits.js';
-import { parkRow } from './queue-held-spans.js';
+import { handedBack, parkRow, queuedAgain } from './queue-held-spans.js';
 import { keepDelivered } from './pods/sessions-back.js';
 
 /**
@@ -113,7 +113,10 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
   return found;
 }
 
-/** These waiting rows take the place they had when they were first queued: before what was written since. */
+/**
+ * These waiting rows take the place they had when they were first queued: before what was written since.
+ * Their delivery is still measured from when they were queued now (queuedAgain).
+ */
 export async function placeAsFirstQueued(sessionId: string, rows: ReadonlyArray<Pick<QueuedMessage, 'id' | 'enqueuedAt' | 'seq'>>): Promise<void> {
   const at = new Map(rows.map((r) => [r.id, r]));
   await mutateStore((s) => {
@@ -122,9 +125,8 @@ export async function placeAsFirstQueued(sessionId: string, rows: ReadonlyArray<
     for (const m of queue) {
       const r = at.get(m.id);
       if (!r) continue;
-      m.enqueuedAt = r.enqueuedAt;
-      if (r.seq === undefined) delete m.seq;
-      else m.seq = r.seq;
+      // Asked twice, the second finds the row in its place already and adds nothing.
+      queuedAgain(m, Date.parse(m.enqueuedAt), r);
     }
     queue.sort(compareEnqueueOrder);
     return true;
@@ -182,7 +184,7 @@ export async function repairCancelledTaken(sessionId: string, rows: QueuedMessag
       } else if (opts?.pending) {
         // A dead holder never answered it: pending under its own uuid, in doubt, so the delivery asks again.
         const row = current ?? { ...captured };
-        if (row.status !== 'parked') { row.status = 'pending'; if (row.lineUuid) row.lineInDoubt = true; }
+        if (row.status !== 'parked') { row.status = 'pending'; handedBack(row); if (row.lineUuid) row.lineInDoubt = true; }
         // In its enqueue place: an older line goes out before rows sent after it.
         if (!current) { const at = queue.findIndex((q) => compareEnqueueOrder(row, q) < 0); queue.splice(at < 0 ? queue.length : at, 0, row); }
       } else {
@@ -244,6 +246,7 @@ export async function revertIfQueued(messages: QueuedMessage[]): Promise<void> {
       const row = s.queues[m.sessionId]?.find((q) => q.id === m.id);
       if (row?.status !== 'processing') continue;
       row.status = 'pending';
+      handedBack(row);
       if (row.lineUuid) row.lineInDoubt = true;
     }
   });
@@ -275,6 +278,7 @@ export async function requeueUnanswered(messages: QueuedMessage[], uuid?: string
       row.lineUuid = fresh;
       row.lineTries = 0;
       row.unansweredResent = true;
+      handedBack(row);
       delete row.lineTracked;
       delete row.lineInDoubt;
       resent.push({ ...row });

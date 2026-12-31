@@ -12,7 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { addHeldSpan, closeTaken, HELD_SPANS_MAX, leaveParked, leftParked, parkRow, stampTaken } from '../../src/core/queue-held-spans.js'
+import { addHeldSpan, closeTaken, handedBack, HELD_SPANS_MAX, leaveParked, leftParked, noteMeasured, parkRow, queuedAgain, stampTaken } from '../../src/core/queue-held-spans.js'
 import { AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
 import { deliveryLatency, type Interval } from '../../src/providers/delivery-latency.js'
 import type { QueuedMessage } from '../../src/core/session-queue-store.js'
@@ -75,6 +75,99 @@ describe('every way a queued row leaves parked records its held time', () => {
     expect(io).toMatch(/export async function takeQueuedRows[\s\S]{0,600}?stampTaken\(r, now\)/)
     expect(io).toMatch(/export async function putQueuedRows[\s\S]{0,1400}?closeTaken\(r, now\)/)
     expect(io).toMatch(/export function releaseMoveHeld[\s\S]{0,300}?leftParked\(r\)/)
+  })
+})
+
+/**
+ * A row whose delivery was measured and that comes back to the queue keeps its first `enqueuedAt` (its
+ * place). Unless handedBack or queuedAgain records the time until then, its next delivery reads as slow
+ * by all the CLI's own work. Every place that sets a row's `enqueuedAt`, or makes a row pending again, is
+ * named here.
+ */
+describe('a delivered row that is queued again is measured from then', () => {
+  const REDATE = /\.enqueuedAt\s*=(?!=)/
+  const TO_PENDING = /\.status = 'pending'/g
+  /** file: how many times it makes a row pending, and how the time before is kept. */
+  const PENDING: Record<string, { times: number; how: string }> = {
+    'src/core/session-message-queue.ts': { times: 3, how: 'revertToPending calls handedBack on the stored row; loadQueue is a start of the server, which measured nothing yet' },
+    'src/core/session-queue-lines.ts': { times: 4, how: 'handedBack, but unmarkUnwritten, whose line was never written' },
+    'src/core/session-queue-park.ts': { times: 3, how: 'out of parked: parkRow called handedBack' },
+    'src/core/sessions/cold-hold.ts': { times: 1, how: 'out of parked' },
+    'src/core/sessions/delivery-retry.ts': { times: 1, how: 'out of parked' },
+    'src/core/sessions/engine-switch-io.ts': { times: 2, how: 'out of parked' },
+    'src/core/sessions/session-stop.ts': { times: 1, how: 'out of parked' },
+    'src/core/sessions/unread-lines.ts': { times: 1, how: 'handedBack' },
+  }
+
+  it('no file sets a queued row\'s enqueuedAt but queuedAgain', () => {
+    const found: string[] = []
+    for (const f of srcFiles(path.join(ROOT, 'src'))) {
+      const rel = path.relative(ROOT, f).split(path.sep).join('/')
+      if (rel === 'src/core/queue-held-spans.ts') continue
+      fs.readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (REDATE.test(l)) found.push(`${rel}:${i + 1}: ${l.trim()}`) })
+    }
+    expect(found, 'a row put back in its first place must go through queuedAgain (src/core/queue-held-spans.ts)').toEqual([])
+  })
+
+  it('every place that makes a row pending again is known', () => {
+    const found: Record<string, number> = {}
+    for (const f of [...srcFiles(path.join(ROOT, 'src/core')), ...srcFiles(path.join(ROOT, 'src/providers'))]) {
+      const n = (fs.readFileSync(f, 'utf8').match(TO_PENDING) ?? []).length
+      if (n) found[path.relative(ROOT, f).split(path.sep).join('/')] = n
+    }
+    expect(found, 'could its CLI have had the row? then call handedBack (src/core/queue-held-spans.ts); name the place here either way')
+      .toEqual(Object.fromEntries(Object.entries(PENDING).map(([f, r]) => [f, r.times])))
+  })
+
+  it('only a measured row starts again, at the moment its CLI let go: a slow resume after that counts', () => {
+    const T = Date.parse('2030-01-01T10:00:00.000Z')
+    const MIN = 60_000
+    const row = (id: string) => ({ id, enqueuedAt: new Date(T).toISOString(), status: 'processing' }) as QueuedMessage
+    const wait = (r: QueuedMessage, at: number) => deliveryLatency([r], at, undefined, { slept: () => [] }, () => []).deliveryMs
+    const failed = row('qm-write-failed')
+    handedBack(failed, T + 10 * MIN)
+    expect(wait(failed, T + 13 * MIN)).toBe(13 * MIN)
+    const crashed = row('qm-crashed')
+    noteMeasured([crashed])
+    handedBack(crashed, T + 10 * MIN)
+    // Its line is judged unanswered three minutes later, with no delivery in between: nothing more is left out.
+    handedBack(crashed, T + 13 * MIN)
+    expect(wait(crashed, T + 13 * MIN)).toBe(3 * MIN)
+    const stopped = row('qm-stopped')
+    noteMeasured([stopped])
+    parkRow(stopped, STOP_PARKED_REASON, new Date(T + 10 * MIN).toISOString())
+    leaveParked(stopped, T + 20 * MIN)
+    expect(wait(stopped, T + 20 * MIN + 2_000)).toBe(2_000)
+    // Queued again after its pod was lost: its next start fails, and those five minutes are its wait.
+    const again = row('qm-again')
+    noteMeasured([again])
+    queuedAgain(again, T + 10 * MIN)
+    handedBack(again, T + 15 * MIN)
+    expect(wait(again, T + 15 * MIN)).toBe(5 * MIN)
+    // The same id sent anew is a row of its own.
+    const anew = { ...row('qm-anew'), enqueuedAt: new Date(T + 5 * MIN).toISOString() }
+    noteMeasured([row('qm-anew')])
+    handedBack(anew, T + 9 * MIN)
+    expect(anew.heldSpans).toBeUndefined()
+  })
+
+  it('the delivery log is what notes a row as measured, and only when it measured', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/providers/claude-code-session.ts'), 'utf8')
+    expect(src).toMatch(/if \(lat\.deliveryMs === undefined\) return\n\s*noteMeasured\(msgs\)/)
+  })
+
+  it('its next delivery reads only the wait since, and a pod\'s wait in between stays named', () => {
+    const T = Date.parse('2030-01-01T10:00:00.000Z')
+    const MIN = 60_000
+    const r = { id: 'qm-a', enqueuedAt: new Date(T + 20 * MIN).toISOString(), seq: 9 } as QueuedMessage
+    queuedAgain(r, T + 20 * MIN, { enqueuedAt: new Date(T).toISOString(), seq: 2 })
+    expect(r).toMatchObject({ enqueuedAt: new Date(T).toISOString(), seq: 2 })
+    const pod = { slept: () => [], podWait: () => [{ start: T + 15 * MIN, end: T + 21 * MIN }] }
+    expect(deliveryLatency([r], T + 21 * MIN + 2_000, undefined, pod, () => []))
+      .toMatchObject({ deliveryMs: 2_000, podWaitMs: 6 * MIN, heldMs: 15 * MIN })
+    // Put in that place a second time, it adds nothing: the wait since the first stays counted.
+    queuedAgain(r, Date.parse(r.enqueuedAt), { enqueuedAt: new Date(T).toISOString(), seq: 2 })
+    expect(r.heldSpans).toHaveLength(1)
   })
 })
 

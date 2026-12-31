@@ -147,7 +147,7 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
     for (const m of missing) if (m.lineUuid) forgetLineState(sid, m.lineUuid)
     for (const m of missing) await enqueueMessage(sid, m.message, { id: m.id, source: 'pod-back', ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}), ...(m.sentAs ? { sentAs: m.sentAs } : {}) })
     // What was written since stays after it: an older request never follows the word that took it back.
-    const first = Math.min(Date.now(), ...[...missing, ...waits].flatMap((m) => Date.parse(m.enqueuedAt) || []))
+    const first = Math.min(Date.now(), ...[...missing, ...waits.filter((m) => m.id !== id)].flatMap((m) => Date.parse(m.enqueuedAt) || []))
     await placeAsFirstQueued(sid, [{ id, enqueuedAt: new Date(first - 1).toISOString() }, ...missing])
   } else await (await import('../sessions/held-notices.js')).holdNotice(sid, `pod-back:${pod}`, body)
   if (atWork) log.session.info('pods: a session goes on after its machine was lost', { sessionId: sid, pod, sentAgain: missing.length })

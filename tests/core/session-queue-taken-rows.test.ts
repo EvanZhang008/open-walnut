@@ -457,6 +457,29 @@ describe('rows whose line may be in a CLI', () => {
     expect(await parkIfQueued(rows, 'again')).toEqual([]);
   });
 
+  it('a delivered row that comes back is measured from then, one that was never delivered from its start', async () => {
+    const { noteMeasured } = await import('../../src/core/queue-held-spans.js');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const T = Date.parse('2030-01-01T10:00:00.000Z');
+      const took = { start: T, end: T + 600_000 };
+      vi.setSystemTime(T);
+      for (const id of ['qm-back', 'qm-never', 'qm-again']) await enqueueMessage(SID, id, { id });
+      const rows = await markProcessing(SID);
+      noteMeasured(rows.filter((r) => r.id !== 'qm-never'));
+      vi.setSystemTime(T + 600_000);
+      await revertIfQueued(rows.filter((r) => r.id !== 'qm-again'));
+      await requeueUnanswered(rows.filter((r) => r.id === 'qm-again'), rows.find((r) => r.id === 'qm-again')!.lineUuid);
+      const spans = async () => Object.fromEntries((await getQueue(SID)).map((r) => [r.id, r.heldSpans]));
+      expect(await spans()).toEqual({ 'qm-back': [took], 'qm-never': undefined, 'qm-again': [took] });
+      // Its resume takes five minutes and then hears it was never answered: those five are its wait.
+      vi.setSystemTime(T + 900_000);
+      const again = await markProcessing(SID);
+      await requeueUnanswered(again, again[0].lineUuid);
+      expect((await spans())['qm-back']).toEqual([took]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('a fresh-line Retry has a genuinely new uuid even though its row id stays the same', async () => {
     await enqueueMessage(SID, 'try again', { id: 'qm-retry' });
     const [first] = await markProcessing(SID);
