@@ -161,7 +161,7 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
 /** A message of his with no request number whose answer is no reply of the thread: one filed as a reply (`answerFiled`, the mark of the very words its slot holds) is that reply, which the status list has. Pure. */
 const answerUnfiled = (m: OrgThread['messages'][number]): boolean => {
   const { req, answerFiled } = m as { req?: number; answerFiled?: string };
-  return req === undefined && !!m.answer && answerFiled !== answerMark(m.answer);
+  return req === undefined && !!m.answer && answerFiled !== answerMark(markedAnswer(m)!);
 };
 /**
  * An answer under a message with no request number is unread as the card itself reads it (thread-view.ts exchangesOf: its
