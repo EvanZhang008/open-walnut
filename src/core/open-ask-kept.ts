@@ -127,13 +127,16 @@ export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session
   // What he typed on a card reaches the session too, about that card: only the chat's own input counts as said in the chat.
   const sessions = await listSessionsForTasks(new Set([task.id]), new Set([task.session_id, ...(task.session_ids ?? [])].filter((x): x is string => !!x))).catch(() => []);
   const spoke = (named: boolean): boolean => spokeTimes(sessions, threads, reportQuestionIds(prev), named).some((at) => Date.parse(at) > Date.parse(since));
+  // With neither switch on, a card keeps the place of a question it does not show him.
+  const shown = cardsShowAsks();
   return {
     // Unread, it is kept: asked twice at worst, never nowhere.
     onOwnCard: !file || threads.some((t) => !!t.reportAsk && t.reportAsk.id === prev.ask_id && !t.movedTo),
-    onCard: threads.some((t) => (t.reportAsk?.id === prev.ask_id && repliedSinceAsk(t, since)) || t.messages.some((m) => !!m.answers && m.answers.ask_id === prev.ask_id && !m.answers.stale && !m.delivery?.withdrawn && m.at > since)) || spoke(true),
+    onCard: threads.some((t) => (shown && t.reportAsk?.id === prev.ask_id && repliedSinceAsk(t, since)) || t.messages.some((m) => !!m.answers && m.answers.ask_id === prev.ask_id && !m.answers.stale && !m.delivery?.withdrawn && m.at > since)) || spoke(true),
     // A press on a card goes through his chat too: it says only what it answers, there (sessions/person-inputs.ts).
     inChat: spoke(false),
-    closed: cardsShowAsks() && threads.some((t) => isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
+    // A card of something else that keeps the question's place shows it at times: its close is read as it is made (sessions/decision-twins.ts endsShown).
+    closed: shown && threads.some((t) => !!t.askThread && isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
     ...(given ? { forHim: given.byTitle || 'another task' } : {}),
   };
 }

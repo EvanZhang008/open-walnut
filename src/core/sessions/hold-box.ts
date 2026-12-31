@@ -120,7 +120,7 @@ export async function saidInHoldBox(taskId: string | undefined, sent: SentWords,
  * The question of the open hold of `taskId` that a card of its own asks is over there (org/held-on-card.ts): by his words, which are his answer
  * on the card elsewhere that asks it too, as words in its box are; or by the close of that card. Never throws.
  */
-export async function endedOnCard(taskId: string, { id, said, closed: _how, ...end }: HeldCardEnd): Promise<void> {
+export async function endedOnCard(taskId: string, { id, said, closed: _how, place: _place, ...end }: HeldCardEnd): Promise<void> {
   try {
     const { updateTaskRaw } = await import('../task-manager.js');
     let there: { item: string; asked: HeldDecision } | undefined;

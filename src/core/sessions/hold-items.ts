@@ -88,7 +88,9 @@ export function heldAgain(report: TaskResultReport | undefined, was: (e: HeldIte
   // Settled as a whole by another word since (a close, a lead's settle), not by the end of its last item: that word stands for what it
   // was about, the things still open then. One he had ended before is none of them, so it is his again, unless he closed the task himself.
   const whole = settled && !ended!.some((e) => e.at === settled.at) ? settled : undefined;
-  const texts = [...new Set(back.map((e) => e.item))].filter((i) => !whole || (whole.how !== 'taken' && !owed.items.includes(i)));
+  // A lead may say `taken` too, so it is who said it, and a close by one Walnut could not name counts as his.
+  const his = whole?.by === 'human' || (whole?.how === 'taken' && whole.by === 'unknown');
+  const texts = [...new Set(back.map((e) => e.item))].filter((i) => !whole || (!his && !owed.items.includes(i)));
   if (whole && !texts.length) return { result_report: { ...report, owed: { ...rest, settled, ...(left.length ? { ended: left } : {}) } } };
   // What that word settled keeps its end, each by itself.
   if (whole) left.push(...owed.items.map((item): HeldItemEnd => ({ item, ...(owed.ids?.[item] ? { id: owed.ids[item] } : {}), ...(owed.places?.[item] ? { place: owed.places[item] } : {}), at: whole.at, by: whole.by, ...(whole.note ? { note: whole.note } : {}) })));
@@ -99,7 +101,9 @@ export function heldAgain(report: TaskResultReport | undefined, was: (e: HeldIte
   const ids = { ...open.ids, ...of((e) => e.id) }, places = { ...open.places, ...of((e) => e.place) }, asked = { ...open.asked, ...of((e) => e.asked) }, forms = { ...open.forms, ...of((e) => e.form) };
   // One a later hold took over with its end alone gets a box again; a hold an older Walnut wrote has none.
   const boxes = open.item_ids ?? (owed.items.length && !whole ? undefined : {});
-  return { result_report: { ...report, not_done: [...new Set([...(report.not_done ?? []), ...texts])], owed: { ...open, items, ask: heldAskOf(items),
+  // The result is open again with it.
+  const { settled: _whole, ...result } = report;
+  return { result_report: { ...(whole ? result : report), not_done: [...new Set([...(report.not_done ?? []), ...texts])], owed: { ...open, items, ask: heldAskOf(items),
     ...(Object.keys(ids).length ? { ids } : {}), ...(Object.keys(places).length ? { places } : {}), ...(Object.keys(asked).length ? { asked } : {}), ...(Object.keys(forms).length ? { forms } : {}), ...(boxes ? { item_ids: { ...of(() => newItemBox()), ...boxes } } : {}), ...(left.length ? { ended: left } : {}) } } };
 }
 

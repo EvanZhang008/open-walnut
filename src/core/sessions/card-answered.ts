@@ -20,6 +20,7 @@ import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
 import { goneOn, hisRepliesSince, pointerNow, pointsAtCard, repliesToPointed, type DecisionPointer } from '../org/card-pointer.js';
 import { decisionNamedIn } from '../org/thread-answer-facts.js';
+import { namesAnother } from '../org/same-question.js';
 import { optionOf, pickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
@@ -239,7 +240,7 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const { followsAnswerOf, pickNote } = await import('./pick-follow.js');
   const replies = untold(card, f).filter((m) => !((m.quoted || (picks && optionOf(m, picks, undefined))) && followsAnswerOf(task, f.node, f.threadId, m)));
   // Words it was told are taken back since and the card asks him again: no pick, so the rule above never says it.
-  const back = !replies.length && !end ? card.messages.find((m) => m.at <= f.at && m.delivery?.withdrawn && m.delivery.at > f.at) : undefined;
+  const back = !replies.length && !end ? card.messages.find((m) => m.at <= f.at && m.delivery?.withdrawn && m.delivery.at > f.at && !(f.decision && namesAnother(m, f.decision))) : undefined;
   if (back && asksHim(card) && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId)) {
     const to = await sessionToTell(task, all), next = { ...f, at: back.delivery!.at };
     if (!to || !(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;

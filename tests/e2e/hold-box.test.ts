@@ -518,6 +518,21 @@ describe('what he answered in its box is not put to him again at the next close'
     await vi.waitFor(async () => expect((await getTask(w.id)).phase).toBe('NEED_ACTION'), SOON)
     expect([await owes(w), await onHim(w)]).toEqual([[`[WAIT] You: ${NETTING}`], [`${LEFT}${NETTING}`]])
   })
+  it('a lead settles the other thing as done, then he takes that answer back: that one alone is his again', async () => {
+    const D: Decision = { ask: 'Which bed for the bilberry?', picks: ['The north bed', 'The south bed'] }
+    const shed = await node('Shed'), w = await node('Bilberry', shed.id)
+    await refused(w, D, true)
+    await send(w, 'The gate squeaks again, by the way.')
+    await works(w)
+    await allPasses(shed, w)
+    const row = await inBox(w, D.ask, 'The north bed, it is dry there.')
+    went(await call('POST', `/api/v1/tasks/${w.id}/not-done`, { how: 'taken', note: 'The netting is ordered.' }, shed.sid))
+    expect(await owes(w)).toEqual([])
+    went(await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${row}`))
+    await vi.waitFor(async () => expect(await owes(w)).toEqual([D.ask]), SOON)
+    await allPasses(shed, w)
+    expect(await onHim(w)).toEqual([D.ask])
+  })
   it('a forced close over the other thing since, then he takes that answer back: the task is before him again with that one alone, in a box of its own', async () => {
     const { w, row } = await ordered('Damson', 'oil the hinge')
     expect((await close(w)).status).toBe(409)

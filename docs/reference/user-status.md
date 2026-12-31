@@ -95,6 +95,7 @@ afterwards whether a card was his to decide, or how it reads.
   (`openChoices`). Test: `tests/e2e/hold-box.test.ts`.
 - **He closes the card of a question: the question is over at once** (`decision-twins.ts` `closedOnReport`): the row stops asking
   without waiting for the next report, the task is told by its report's `last_ask.over`, and opening the card again asks it again.
+  A card of something else that only keeps the question's place ends it only when it showed him the question as he closed it (`endsShown`).
 - **A lead reads all of them**: `user_status.asks[].also`, at most 8 and a count (`leftBelow`); in words, `wholeAskOf`
   (`src/core/action-needed.ts`).
 - **A choice comes with its buttons**: the `options` field asks for them, and a card with none goes to him all the

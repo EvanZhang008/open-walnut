@@ -15,6 +15,7 @@ import { reportAsksOwn } from '../user-ask-park.js';
 import { isDecisionAck } from '../org/decision-ack.js';
 import { buttonsIn } from '../pressed-button.js';
 import { repliedSinceAsk } from '../org/ask-threads.js';
+import { cardsShowAsks } from '../org/thread-report-ask.js';
 import { formButtons } from '../org/thread-pressed.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { reportAfterReopen } from '../org/ask-taken-report.js';
@@ -39,7 +40,7 @@ export async function reportAsksWaiting(task: AskingTask, threads?: readonly Org
   if (!r || !reportAsksOwn(r)) return [];
   if (answerFor(answersOf(task), r.ask, Date.now(), answerContextOf(r, task.due_date))) return [];
   const own = threads ?? (await (await import('../org/threads-store.js')).readThreads(task.id).catch(() => ({ threads: [] }))).threads;
-  if (r.ask_id && own.some((t) => t.reportAsk?.id === r.ask_id && repliedSinceAsk(t, r.at))) return [];
+  if (r.ask_id && cardsShowAsks() && own.some((t) => t.reportAsk?.id === r.ask_id && repliedSinceAsk(t, r.at))) return [];
   // His answer to another question of the task is no word on this one.
   const spoke = await personInputAtOf(task, reportQuestionIds(r), named);
   if (spoke && Date.parse(spoke) >= Date.parse(r.at)) return [];

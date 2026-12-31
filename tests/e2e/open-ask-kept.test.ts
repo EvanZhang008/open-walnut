@@ -24,6 +24,7 @@ import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
+import { oneCardNow } from '../../src/core/org/one-card.js'
 import { keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
 import { waitsOnLead } from '../../src/core/org/team-note.js'
 import { askScopeOf } from '../../src/core/org/ask-threads.js'
@@ -31,7 +32,7 @@ import { fileThreadMessage, patchThread, placeTaskAsk, readThreads, writeOwnThre
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
-const SIDS = ['kept-shut-3', 'kept-shut-4', 'kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
+const SIDS = ['kept-shut-3', 'kept-shut-4', 'kept-shut-5', 'kept-shut-6', 'kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
 let base = ''
 let leadId = ''
 const LEAD_SID = 'aaaaaaaa-1111-4222-8333-444444444401'
@@ -237,10 +238,16 @@ it('its session closes the card quoting his words, and he opens it again: he is 
   await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK }), { timeout: 5_000 })
 }, 60_000)
 
-it('with no card showing questions, he closes a card that keeps the place of one: the question stays with him, after the next report too', async () => {
+it.each([
+  ['no card shows questions', 'kept-shut-4', { one: false, runs: false, stays: true }],
+  ['a turn runs, so the card shows only its own matter', 'kept-shut-5', { one: true, runs: true, stays: true }],
+  ['the card shows the question', 'kept-shut-6', { one: true, runs: false, stays: false }],
+])('he closes a card of something else that keeps the place of the question while %s: only what that card showed him is over', async (_when, sid, { one, runs, stays }) => {
   await setFlag(false)
+  const oneCard = async (on: boolean) => { await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_one_card: on } }) }); await vi.waitFor(() => expect(oneCardNow()).toBe(on), { timeout: 5000 }) }
+  await oneCard(one)
   try {
-    const sid = 'kept-shut-4', id = await taskWithSession('Chard bed', sid, { threads_on: true })
+    const id = await taskWithSession(`Chard bed ${sid}`, sid, { threads_on: true })
     const opened = await post(`/tasks/${id}/threads/open`, 'POST', { title: 'The gate latch', text: 'The latch came loose.', reply: 'It is tight again.', from: 'task', state: 'answered' }, sid)
     expect(opened.status, JSON.stringify(opened.body)).toBe(201)
     const card = opened.body.thread.id as string
@@ -248,13 +255,20 @@ it('with no card showing questions, he closes a card that keeps the place of one
     expect(await askStatus(id, sid, Date.now() - 1_000)).toBe(true)
     await derive(id)
     expect((await readThreads(id)).threads.find((t) => t.id === card)?.reportAsk, 'the place is kept on it').toBeDefined()
+    if (runs) {
+      await updateSessionRecord(sid, { process_status: 'running', provider: 'sdk' } as never)
+      await derive(id)
+      expect((await getTask(id)).user_status?.state).toBe('working')
+    }
     expect((await post(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'acked' })).status).toBe(200)
+    await updateSessionRecord(sid, { process_status: 'stopped' })
+    if (!stays) await vi.waitFor(async () => expect((await getTask(id)).status_report?.ask).toBeUndefined(), { timeout: 5_000 })
     await derive(id)
-    expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK })
+    expect((await getTask(id)).status_report?.ask).toBe(stays ? ASK : undefined)
     expect((await report(id, sid, { state: 'working', next: 'I water.' })).status).toBe(200)
     await derive(id)
-    expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK })
-  } finally { await setFlag(true) }
+    expect(await rowOf(id)).toMatchObject({ asks: stays, report: stays ? ASK : undefined })
+  } finally { await oneCard(false); await setFlag(true) }
 }, 60_000)
 
 it('the task\'s own session closes the card with no word of his: the question stays with him', async () => {

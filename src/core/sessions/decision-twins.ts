@@ -38,7 +38,7 @@ import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, reportWords } from '../org/card-decision.js';
 import { cardAsk, isKeyOf, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
-import { cardsShowAsks } from '../org/thread-report-ask.js';
+import { cardsShowAsks, withHeldAsk } from '../org/thread-report-ask.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey, sameAskReasonOf } from '../same-ask.js';
@@ -63,8 +63,7 @@ let line: Promise<unknown> = Promise.resolve();
 /** His answers on the cards of `node` changed (threads-store.ts, after the write): carried to every other place that asks the same. Never throws. */
 export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnCard | null): Promise<void> {
   const run = async (): Promise<void> => {
-    // With neither switch on, a card keeps the place of a question it does not show him (thread-report-ask.ts withHeldAsk): its close says nothing of it.
-    if (held && !cardsShowAsks()) held = { ...held, over: held.over.filter((e) => !e.closed) };
+    if (held?.over.length) held = { ...held, over: await endsShown(node, held.over) };
     await heldMoved(moved, held).catch(failed('what a task left him at its close was not read', node));
     if (held) await closedOnReport(node, held).catch(failed('the report was not told that its card was closed', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;
@@ -74,6 +73,18 @@ export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnC
   const mine = line.then(run).catch(failed('not carried', node));
   line = mine;
   return mine;
+}
+
+/**
+ * Those of the ends made on a card that keeps a question's place which he made with that question before him. With neither switch on no
+ * card shows one (cardsShowAsks); with one, a card of something else shows it only while the task asks it (withHeldAsk): not while a turn
+ * runs, nor while he put it aside, and its close then is about that something else. His words there are read by the box they name.
+ */
+async function endsShown(node: string, ends: readonly HeldCardEnd[]): Promise<HeldCardEnd[]> {
+  if (!ends.some((e) => e.place)) return [...ends];
+  if (!cardsShowAsks()) return ends.filter((e) => !e.place);
+  const task = ends.some((e) => e.closed && e.place?.lent) ? taskByIdIn(await (await import('../task-manager.js')).taskStoreSnapshot(), node) : undefined;
+  return ends.filter((e) => !e.closed || !e.place?.lent || !!withHeldAsk(task, [e.place.lent])[0]?.heldAsk);
 }
 
 /**
