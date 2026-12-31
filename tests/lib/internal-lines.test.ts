@@ -232,6 +232,7 @@ describe('no text Walnut gives a session tells it to write the report in a reply
   // (tests/core/org/reply-card-prompt.test.ts proves each is silent with the switch off). A new
   // file that names the tag joins this list with what gates it, or does not name it.
   const NAMES_THE_CARD_LINE: Record<string, string> = {
+    'src/lib/card-react.ts': 'reads the emoji off a card line, for the message it goes on; asks for nothing',
     'src/lib/card-tag.ts': 'the reader, and the one place the line\'s form is written (the opening line\'s too)',
     'src/lib/card-turn-blocks.ts': 'where a message with several lines is cut, so each line is read with its own words (the turn\'s end, the Stop check, the chat)',
     'src/lib/card-pairs.ts': 'which words each opening line\'s pair holds, and what is told when one goes wrong (after the turn, with the switch on or a session that kept its rule)',

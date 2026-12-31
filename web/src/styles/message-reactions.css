@@ -1,12 +1,12 @@
 /* The emoji the agent put on his message (message-reactions.tsx). In a line of small words it takes no more height than they do. */
 .message-reactions { display: inline-flex; gap: 4px; vertical-align: middle; }
-.message-reaction { font-size: 14px; line-height: 18px; }
+.message-reaction { font-size: var(--font-size-lg); line-height: 18px; }
 /* Under his chat bubble: at its right edge, close enough to read as part of it. */
 .message-reactions--under { display: flex; justify-content: flex-end; width: fit-content; margin: -2px 0 6px auto; }
 .message-reactions--under > .message-reaction {
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--bg);
   color: var(--fg);
 }

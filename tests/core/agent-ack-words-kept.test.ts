@@ -26,6 +26,7 @@ const READERS: Record<string, string> = {
   'src/lib/internal-lines.ts': 'leaves the line to turn-end-marker.ts (HELD_ELSEWHERE): strips no words',
   'src/core/peers/envelope-kit.ts': 'a notice quotes the words, the trailing line stripped',
   'src/core/sessions/session-request-notify.ts': 'noticeWordsOf: the words first, ack only when there are none',
+  'src/core/org/message-reactions.ts': 'turnLeft: a turn left him something to read when words remain after the line is read off (readTurnMarker)',
   'src/core/org/reply-part.ts': 'a card line\'s part of the reply is the words, the line stripped (stripTurnMarker)',
   'src/lib/card-chat-pieces.ts': 'a part draws a card when words remain as the screen shows them (stripTurnMarker), the store\'s rule',
   'src/core/sessions/voice-aside.ts': 'reads aloud the words, the line stripped (stripTurnMarker); the line alone is nothing to say',
