@@ -5,10 +5,9 @@ import UserNotifications
 
 /// APNs registration, notification permission, and the letter-notification mode.
 ///
-/// The receive half already existed (`LetterDeepLink` routes a tapped letter to
-/// its reader); what was missing is that the app never registered with APNs, so
-/// no device token was ever minted and push to this app was entirely dead. This
-/// is the mint-and-upload half.
+/// `LetterDeepLink` is the receive half: it routes a tapped letter to its
+/// reader. This is the mint-and-upload half: without APNs registration no
+/// device token is minted and no push can reach this app.
 ///
 /// Three rules encoded here, each one a way this feature fails silently:
 ///
@@ -38,8 +37,8 @@ final class PushRegistration {
     // MARK: - The mode (the user's choice)
 
     /// Letter-notification mode. `always` is the default, deliberately: an inbox
-    /// letter is a document an agent wrote for the human, and the failure the
-    /// user reported was letters NOT arriving. Quiet-by-default would reproduce it.
+    /// letter is a document an agent wrote for the human, and the worst failure
+    /// is a letter that arrives unnoticed. Quiet-by-default would invite it.
     enum Mode: String, CaseIterable, Identifiable {
         /// Every letter notifies, whatever the app is doing.
         case always

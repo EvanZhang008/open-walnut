@@ -60,7 +60,7 @@ enum OrgThreadEntries {
     static func isInterim(_ x: OrgThreadModel.Exchange) -> Bool { x.answer?.interim == true }
 
     /// Holding words shorter than this many characters (trimmed) only say someone is on it (server
-    /// thread-answer-facts.ts BARE_HOLD_MAX, measured on his data).
+    /// thread-answer-facts.ts BARE_HOLD_MAX; the two values must stay equal).
     static let bareHoldMax = 120
 
     static func bareHold(_ text: String?) -> Bool {

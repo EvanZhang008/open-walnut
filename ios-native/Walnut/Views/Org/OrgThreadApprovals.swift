@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The approvals a thread's work waits on, on the thread's card, so each can be opened and
-/// answered from the thread as well as from the usual approval sheet (since 2026-11-29).
+/// answered from the thread as well as from the usual approval sheet.
 /// Twin of web/src/components/approvals/ThreadApprovals.tsx: the same
 /// matching, its line opens the whole request in the approval sheet, and Deny / Approve answer it
 /// here through the one ApprovalCenter, so an answer here or in the sheet takes it off both.
@@ -45,8 +45,8 @@ enum OrgThreadApprovalsModel {
     }
 
     /// Each waiting approval whose card is in Needs you (Done) or Pending triage, to that group's
-    /// id (`OrgThreadGroupFolds`): since 2026-12-06 he can fold those too, and the group opens once
-    /// for it, as a fold does (the web's threadsToReveal covers every card). Pure.
+    /// id (`OrgThreadGroupFolds`): those groups fold too and would hide the card, so the group opens
+    /// once for it, as a fold does (the web's threadsToReveal covers every card). Pure.
     static func groups(_ sections: OrgThreadModel.Sections, all: [OrgThread], approvals: [Approval], now: Date,
                        parentOf: (String) -> String?) -> [String: String] {
         var out: [String: String] = [:]
@@ -63,7 +63,7 @@ enum OrgThreadApprovalsModel {
     }
 
     /// The empty list's title: with approvals waiting on cards in the folds below it says so, never
-    /// that nothing is for him. Pure.
+    /// that nothing needs an answer. Pure.
     static func emptyTitle(quiet: Bool, waiting: Int) -> String {
         waiting > 0 ? "\(waitingWords(waiting)) below" : quiet ? "Nothing for you now" : "No open threads"
     }
@@ -115,7 +115,7 @@ struct OrgThreadApprovals: View {
             .accessibilityIdentifier("org.thread.approval.open")
             // Under it, whole, as the sheet and the web's card have them: the asker's why, or the
             // request's own line under Walnut's summary, and the request in words. Always visible,
-            // without opening the details (since 2026-11-14).
+            // without opening the details.
             ForEach(Array(a.underLead.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(.footnote)

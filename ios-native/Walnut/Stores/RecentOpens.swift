@@ -40,8 +40,8 @@ protocol RecentOpenedTransport: Sendable {
 
 /// The history behind the Tasks drawer, newest first.
 ///
-/// What the drawer LISTS is the person's one synced list (`walnut-todo-recent-opened`, the
-/// web's and the Mac app's Recent too: 2026-11-09, "Recent is one list on every surface"):
+/// What the drawer LISTS is the user's one synced list (`walnut-todo-recent-opened`, shared
+/// with Recent on the web and in the Mac app, so every surface shows the same history):
 /// task ids with when they were opened, on any device. This phone's own entries are the
 /// snapshots that make a row openable (the session last opened for the task, the task as
 /// seen), and the list itself while the synced one cannot be read (offline, an older server,

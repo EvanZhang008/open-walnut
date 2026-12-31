@@ -143,8 +143,8 @@ enum TimelineInboundMessage {
     /// Walnut's notes that came AFTER the person's words in one stored line: the
     /// queue hands the CLI the rows waiting for it as one line, in the order they
     /// came, so a person's message followed by status notices before the session
-    /// took it reads `words\n\n<notice>\n\n<notice>` (2026-11-11, the VP's chat:
-    /// three notices stood open under the person's words). Port of
+    /// took it reads `words\n\n<notice>\n\n<notice>`. Unsplit, the notices would
+    /// stand open under the person's words. Port of
     /// `splitTrailingRiders`: the same closed list, the run must reach the end of the
     /// text, and words must stay in front; else nil.
     static func splitTrailingRiders(_ text: String) -> (body: String, riders: [String])? {

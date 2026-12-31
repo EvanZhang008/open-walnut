@@ -447,19 +447,19 @@ final class SessionConversationStore {
     /// full replay after its snapshot (primary, unchanged behaviour).
     @ObservationIgnored private(set) var streamKind: SessionStreamKind = .unknown
     /// Caps on what is kept for rendering (see reconcile(): unbounded merge
-    /// growth was the root cause of the watchdog freeze-kills on builds 16-20).
-    /// Counted in timeline PARTS, what the reader sees: a folded run of 80 tool
-    /// calls is one line, and a cap of 150 raw rows kept a busy session to a few
-    /// lines with the user's own messages cut off above them (2026-10-04). The
-    /// row ceilings bound memory and the per-build fold for the same reason.
+    /// growth blocks the main thread long enough for a watchdog kill).
+    /// Counted in timeline PARTS, what the reader sees: a folded run of tool
+    /// calls is one line however many rows it holds, so a cap on raw rows would
+    /// leave a tool-heavy session with a few lines and cut off the prompts above
+    /// them. The row ceilings bound memory and the per-build fold.
     static let pinnedRenderParts = 150
     static let unpinnedRenderParts = 400
     static let pinnedRenderRows = 1_500
     static let unpinnedRenderRows = 3_000
     /// Text rows the first open asks the server to reach back to (`visible`):
     /// enough to read on, small enough to paint at once. A Load earlier page is
-    /// larger, because each one costs the reader a tap (a 2,300-row session took
-    /// 12 taps at 20 lines a page).
+    /// larger, because each one costs the reader a tap and small pages make a
+    /// long session slow to walk back through.
     /// How the companion's 503 page_unavailable starts when only the Mac could read the
     /// older page and it is out of reach (src/web/routes/api-v1.ts; a server test pins it).
     static let pageNeedsMacPrefix = "Older messages are read from the Mac"

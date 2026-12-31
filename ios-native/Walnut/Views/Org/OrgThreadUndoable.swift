@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// What an agent, or Walnut, did to a thread that he can take back with one press (2026-12-24, the
-/// user: merging, splitting and moving is done by the AI only, he only undoes). The server decides what
+/// What an agent, or Walnut, did to a thread that the user can take back with one press. Merging,
+/// splitting and moving are done by the AI only, so the card offers Undo and no other action for them. The server decides what
 /// can be taken back and lists it on the row, newest first (`undoable`, src/core/org/thread-undoable.ts);
 /// the card says the newest, who did it, and offers one Undo. Where a thread hangs is said on its Parent
-/// line, so that change's Undo stands there. A merge is an ordinary message of the card it was made into
-/// (2026-12-28), and is taken back on the merged thread's own row (`merged`). The words are the web's (ThreadUndoLine.tsx, ThreadParentLine.tsx).
+/// line, so that change's Undo stands there. A merge is an ordinary message of the card it was made into,
+/// and is taken back on the merged thread's own row (`merged`). The words are the web's (ThreadUndoLine.tsx, ThreadParentLine.tsx).
 enum OrgThreadUndoable {
     /// The kinds the line under the title says (a newer server's others are left out).
     static let kinds: Set<String> = ["split", "take", "move", "out"]
@@ -16,19 +16,19 @@ enum OrgThreadUndoable {
         return t.undoable?.first { $0.kind == "split" && $0.at == b.at }
     }
 
-    /// What the card draws of it. The page stays still under his Undo: the words of what the thread is now
-    /// stand where the line he pressed stood, in the one draw his press answers with.
+    /// What the card draws of it. The page stays still under an Undo: the words of what the thread is now
+    /// stand where the pressed line stood, in the one draw that answers the press.
     struct Lines: Equatable {
         /// The Parent line is drawn, with this change and its Undo after the title.
         var parent = false
         var onParent: OrgThread.Undoable?
-        /// The one he took back here, said as the thread is now.
+        /// The one taken back here, said as the thread is now.
         var undone: OrgThread.Undoable?
         /// The newest change the Parent line does not say.
         var change: OrgThread.Undoable?
     }
 
-    /// `parent`: the thread hangs under one as the list has it. `undone`: the one he took back on this page
+    /// `parent`: the thread hangs under one as the list has it. `undone`: the one taken back on this page
     /// (on the list still until its read is in); it is said no more once a newer change of its kind came. Pure.
     static func lines(_ t: OrgThread, parent: Bool, undone was: OrgThread.Undoable?) -> Lines {
         let split = splitOfParent(t)
@@ -67,8 +67,8 @@ enum OrgThreadUndoable {
         }
     }
 
-    /// Who did it: him, Walnut, the AI whose page this is (its name stands on the page already: a task's whole
-    /// title on every card was three grey lines), or another task by its title, its opening when long. Pure.
+    /// Who did it: the user, Walnut, the AI whose page this is (its name stands on the page already, and a task's
+    /// whole title on every card would take several lines), or another task by its title, its opening when long. Pure.
     static func who(_ by: String, nodeTaskId: String?, title: (String) -> String?) -> String {
         if by == "human" { return "you" }
         if by == OrgThreadLayers.walnutWriter { return "Walnut" }

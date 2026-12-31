@@ -5,12 +5,12 @@ import Foundation
 /// is louder, and keeps going. So: louder than the usual level heard while the voice plays
 /// by `marginDB`, never below `minDB`, for `holdSeconds`, so a clatter or a word's
 /// echo does not stop it. A gap between two syllables (`dipSeconds`) pauses that count and does
-/// not start it again: with every reading asked to be loud, one that fell in a gap let a whole
-/// sentence go by, more often the softer he spoke and the busier the phone. The usual level
+/// not start it again: with every reading asked to be loud, one that falls in a gap lets a whole
+/// sentence go by, more often the softer the person speaks and the busier the phone. The usual level
 /// follows only the quieter readings, so the person's own voice does not raise it.
 ///
 /// Someone who talks as the voice begins must not pass for that usual level either (nothing
-/// they said then stopped the voice, and none of it was recorded). So the room is listened to
+/// they say then would stop the voice, and none of it would be recorded). So the room is listened to
 /// before the voice too (`roomDB`): what is loud before the voice sounds is the person, and
 /// the start of the voice teaches a usual level of at most `usualCapDB` over a quiet room.
 ///
@@ -367,8 +367,8 @@ struct BargeIn {
 }
 
 /// How much of the voice came back into the microphone, for each place it came out of and how loud the
-/// phone was set, kept between voice modes. With nothing kept, every voice mode took its first 0.3 s of
-/// reading to learn it, and a word said just then was taken for the voice (the user, 2026-12-28).
+/// phone was set, kept between voice modes. With nothing kept, every voice mode takes its first 0.3 s of
+/// reading to learn it, and a word said just then is taken for the voice.
 struct VoiceLeaks: Codable, Equatable {
     struct Leak: Codable, Equatable {
         var dB: Float

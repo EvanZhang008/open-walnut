@@ -3,14 +3,14 @@ import UIKit
 
 /// Chat tab — drops straight into the most recent conversation.
 ///
-/// TOP BAR (redesigned 2026-09-07 to the shape the user asked for). Everything
-/// that switches agent or conversation lives behind ONE control at the top-left:
+/// TOP BAR. Everything that switches agent or conversation lives behind ONE
+/// control at the top-left:
 /// `chat.menu` slides in `ChatDrawer` from the leading edge, pushing the chat
 /// aside, and an edge swipe does the same thing interactively. The centre is a
-/// plain, non-interactive title. The top-right is EMPTY: the mode badge is gone
-/// from this tab on purpose (its "replica" label meant nothing to a reader), and the
+/// plain, non-interactive title. The top-right is EMPTY: this tab shows no mode
+/// badge on purpose (a "replica" label means nothing to a reader), and the
 /// only server state a chat actually needs, being offline, is still announced by
-/// the banner under the bar. Stop moved onto the composer's own send button,
+/// the banner under the bar. Stop lives on the composer's own send button,
 /// where the thumb already is.
 struct ChatView: View {
     @Environment(ConnectionStore.self) private var connection
@@ -1392,12 +1392,12 @@ private struct MessageListView: View {
 /// Live "what the agent is doing right now" row: an icon that breathes plus the
 /// running tool's name (or "Thinking…").
 ///
-/// CONTRAST, not decoration. This row carries the one thing the user asked to be
-/// able to see, and it used to fade the WHOLE row — text included — between
-/// 1.85:1 and 3.39:1, for ever. The text is fixed at a readable colour now
-/// (`ReadableText`) and only the leading glyph breathes, between `shimmerFloor`
-/// and full, which keeps even the dim end of the cycle above the 3:1 non-text
-/// minimum. Motion is off under Reduce Motion and while the scene is not active.
+/// CONTRAST, not decoration. This row is the only sign of what the agent is
+/// doing, so its text must stay readable at all times: fading the WHOLE row,
+/// text included, would drop it to between 1.85:1 and 3.39:1. The text has a
+/// fixed readable colour (`ReadableText`) and only the leading glyph breathes,
+/// between `shimmerFloor` and full, which keeps even the dim end of the cycle
+/// above the 3:1 non-text minimum. Motion is off under Reduce Motion and while the scene is not active.
 ///
 /// NO TAP, on purpose. This is a STATUS line, and the action a reader wants
 /// while it is on screen — stop the turn — already has a real control: the

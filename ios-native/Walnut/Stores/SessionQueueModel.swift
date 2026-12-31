@@ -736,9 +736,9 @@ extension SessionQueuedMessage {
     var queueStage: QueueStage? { stage.flatMap(QueueStage.init(rawValue:)) }
 
     /// The session has it: it belongs in the conversation, not the tray. The web's rule: a
-    /// row the server is processing was handed to the session (2026-11-09, the owner's phone
-    /// said "Delivering" while Walnut showed the session thinking: the stage can say `taken`
-    /// only for a line the runner tracks, never for a resumed or remote session's).
+    /// row the server is processing was handed to the session. The status is checked too
+    /// because the stage can say `taken` only for a line the runner tracks, never for a
+    /// resumed or remote session's, which would read "Delivering" while the session thinks.
     var isDelivered: Bool { delivered == true || queueStage == .taken || status == "processing" }
 
     /// A person sent it (a row with no sender, from an older server, counts as theirs).

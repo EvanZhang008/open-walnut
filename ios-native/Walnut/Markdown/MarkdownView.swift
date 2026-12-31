@@ -16,10 +16,9 @@ struct MarkdownView: View {
     @Environment(\.walnutPalette) private var palette
     /// Lazy only where this view is a scroll view's own content (a long plan). Inside a card, a
     /// letter or a chat row a lazy stack answers its height from estimates it keeps, so a fold
-    /// that grew or shrank the text left the card at the old height for a while: blank bands
-    /// above and below, or the text and its buttons spilling past the card (2026-11-10, the
-    /// user: Expand pushed the page out and the buttons were gone for a while). Ratchet:
-    /// tests/web/ios-lazy-stack-nesting.test.ts.
+    /// that grows or shrinks the text leaves the card at the old height for a while: blank bands
+    /// above and below, or the text and its buttons spilling past the card, out of reach.
+    /// Ratchet: tests/web/ios-lazy-stack-nesting.test.ts.
     var lazy = false
 
     var body: some View {

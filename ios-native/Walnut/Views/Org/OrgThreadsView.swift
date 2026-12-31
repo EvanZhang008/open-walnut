@@ -2225,9 +2225,9 @@ struct OrgThreadCard: View {
         }
     }
 
-    /// "Parent: <parent's title>", the title always a button, as the web's thread card writes it; no
-    /// description (2026-12-03, the user asked for the parent's title on the card, tappable, with no
-    /// description; 2026-12-08 for the word Parent). With nowhere to go it is disabled and says why.
+    /// "Parent: <parent's title>", the title always a button, as the web's thread card writes it. The
+    /// word Parent says what the link is, and the card shows no description of the parent, so the
+    /// line stays short. With nowhere to go it is disabled and says why.
     @ViewBuilder
     private func parentLine(_ p: OrgThreadLayers.Parent, _ c: OrgThread.Undoable?) -> some View {
         // The parent's title is never cut (it is the only name of where the link goes): a long one
@@ -2721,8 +2721,8 @@ struct OrgThreadCard: View {
         fieldLock = holds ? fieldLock ?? OrgThreadFollowUpDraft.lock(card: followUpKey) ?? newLock : nil
         OrgThreadFollowUpDraft.setLock(fieldLock, card: followUpKey)
     }
-    /// The card's field holds words that did not go with his press: they stay his to finish and send on a card
-    /// that press greyed (2026-12-24: a reply he had typed was locked till he left the page).
+    /// The card's field holds words that were not sent with the press: they stay editable and sendable on a card
+    /// that press greyed, since a locked field would strand an unsent reply until the page is reopened.
     private var keepsWords: Bool {
         keysBelow && fieldLock != nil && (sentWords ?? "").isEmpty && !OrgThreadFollowUpSends.shared.takes(followUpKey, of: followUpKey)
     }

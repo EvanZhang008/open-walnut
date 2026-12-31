@@ -1,12 +1,12 @@
 import Foundation
 import SwiftUI
 
-/// What he has in front of him stays as it is drawn (threads_keys_below; web drawn-open.ts, 2026-12-23,
-/// the user: his press greys, it moves and folds nothing). One rule for a card and for each conversation
-/// of it: it starts as one line only when it had nothing for him as the page first
-/// drew the card. Whatever is done or read later (his Acknowledge, his Reply, a read in the chat), what
-/// was drawn whole stays whole where it stands. It folds by his own fold, his Clear all, or the next
-/// time the page is drawn anew. Kept per page (`OrgThreadsView`), as a card he scrolls past is made again.
+/// What is on screen stays as it is drawn (threads_keys_below; web drawn-open.ts): a press greys the
+/// item and moves or folds nothing, so the page does not shift under the reader. One rule for a card and
+/// for each conversation of it: it starts as one line only when it had nothing for the user as the page
+/// first drew the card. Whatever is done or read later (Acknowledge, Reply, a read in the chat), what
+/// was drawn whole stays whole where it stands. It folds by the user's own fold, by Clear all, or the next
+/// time the page is drawn anew. Kept per page (`OrgThreadsView`), as a card scrolled past is made again.
 @Observable
 final class OrgDrawnOpen {
     /// A card's conversations: those that started as a line, and every one that was not read before a draw.
@@ -17,8 +17,8 @@ final class OrgDrawnOpen {
     @ObservationIgnored private var open: Set<String> = []
     @ObservationIgnored private var boxes: [String: Boxes] = [:]
 
-    /// Whether card `id` is one line now. `folds`: it asks nothing of him; `own`: he opened (true) or
-    /// folded it; `asked`: a push or a link brought him to it. His own Show is kept by the card, not here.
+    /// Whether card `id` is one line now. `folds`: it asks nothing of the user; `own`: the user opened (true)
+    /// or folded it; `asked`: a push or a link led to it. The user's own Show is kept by the card, not here.
     func isLine(_ id: String, folds: Bool, own: Bool?, asked: Bool = false) -> Bool {
         _ = cleared
         let line = folds && !(own ?? (asked || open.contains(id)))
@@ -27,11 +27,11 @@ final class OrgDrawnOpen {
     }
 
     /// Card `id` is drawn with the conversations `list` not read before this draw: which of all it was
-    /// drawn with stand whole. `quiet`: those of `list` with nothing for him.
+    /// drawn with stand whole. `quiet`: those of `list` with nothing for the user.
     func draw(_ id: String, open list: [String], quiet: Set<String>) -> Boxes {
         _ = cleared
         var b = boxes[id] ?? Boxes(lines: quiet, shown: [])
-        // One with something for him again is drawn whole, and stays so.
+        // One with something for the user again is drawn whole, and stays so.
         b.lines.subtract(list.filter { !quiet.contains($0) })
         b.shown.formUnion(list)
         boxes[id] = b
@@ -41,14 +41,14 @@ final class OrgDrawnOpen {
     /// Card `id` was drawn before.
     func has(_ id: String) -> Bool { boxes[id] != nil }
 
-    /// His Clear all put `ids` away.
+    /// Clear all put `ids` away.
     func clear(_ ids: Set<String>) {
         open.subtract(ids)
         for id in ids { boxes[id] = nil }
         cleared += 1
     }
 
-    /// The page is drawn anew, but for the cards he acts on now (`keeping`).
+    /// The page is drawn anew, but for the cards the user acts on now (`keeping`).
     func startOver(keeping: Set<String> = []) {
         guard !open.isSubset(of: keeping) || !boxes.keys.allSatisfy(keeping.contains) else { return }
         open.formIntersection(keeping)
@@ -57,7 +57,7 @@ final class OrgDrawnOpen {
     }
 }
 
-/// One row of a card's conversations: one of them, or the one or more he is done with side by side, as one line
+/// One row of a card's conversations: one of them, or the one or more that are done side by side, as one line
 /// (web request-folds.tsx RunFold).
 enum OrgBoxRow: Identifiable, Equatable {
     case one(OrgThreadBoxes.Box, read: Bool)

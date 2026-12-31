@@ -6,33 +6,33 @@ enum OrgAckStayMotion {
     static let glideSeconds: Double = 0.35
 }
 
-/// A card he acknowledges in a list stays where it is, greyed, until the list's one timer runs out,
+/// A card the user acknowledges in a list stays where it is, greyed, until the list's one timer runs out,
 /// then every greyed card of that list leaves together (experiment `threads_ack_stays`; the web's
-/// rule for the phone: a card that greys and leaves after three seconds goes while he reads the
-/// next one, so each stays one minute since 2026-12-30). With Clear all (`threads_ack_clear`) no timer runs: the page stays
-/// still (2026-12-23) and they leave at his key. The phone's twin of the web's
+/// rule for the phone: a card that greys and leaves after three seconds goes while the user reads the
+/// next one, so each stays one minute). With Clear all (`threads_ack_clear`) no timer runs: the page stays
+/// still and they leave when the user presses that key. The phone's twin of the web's
 /// `web/src/components/org/ack-stay.ts` (ACK_STAY_MS).
 ///
 /// The server gets each Acknowledge at once; a greyed card is only the list's own picture of it,
-/// drawn from the row as it stood at his press (`drawn`), so it keeps its group, its place and its
+/// drawn from the row as it stood at the press (`drawn`), so it keeps its group, its place and its
 /// size, and nothing leaves until the timer ends. One timer per list, `holdSeconds` from the latest
 /// press that counted. A greyed card that gets news is drawn as the list holds it again (`settle`):
-/// a change he reads, the thread gone, or the thread back for him (a reopen, a refused write). A
-/// refused write also takes back the time its press added (`refuse`). His choice on a decision (an
-/// option tapped, his words in the decision's field) stays the same way (`choose`, OrgAckStayChoice.swift):
-/// the card drawn as at his choice, greyed whole or only its decision box, until the timer or
-/// something newer for him. Pure: the page holds it.
+/// a change to read, the thread gone, or the thread back for the user (a reopen, a refused write). A
+/// refused write also takes back the time its press added (`refuse`). A choice on a decision (an
+/// option tapped, text typed in the decision's field) stays the same way (`choose`, OrgAckStayChoice.swift):
+/// the card drawn as at the choice, greyed whole or only its decision box, until the timer or
+/// something newer for the user. Pure: the page holds it.
 enum OrgAckStay {
-    /// Folds all he acknowledged (the user's words, 2026-12-28); the short one where there is no room.
+    /// The label of the key that folds every acknowledged card; the short one where there is no room.
     static let hideAll = "Hide all acknowledged", hideAllShort = "Hide all"
 
-    /// A group's greyed cards as its head says them (web ThreadGroupHead.tsx groupStayed): his
-    /// Acknowledge is "acknowledged", any other press of his that greys a card whole (a reply, a
+    /// A group's greyed cards as its head says them (web ThreadGroupHead.tsx groupStayed): an
+    /// Acknowledge is "acknowledged", any other press that greys a card whole (a reply, a
     /// choice) "handled". The phone holds no greyed card its node closed (the web's "closed").
     struct Greyed: Equatable {
         var acked = 0
         var handled = 0
-        /// Kept in its place (he wrote in it) while its thread is in another group now.
+        /// Kept in its place (the user wrote in it) while its thread is in another group now.
         var moved = 0
         var total: Int { acked + handled + moved }
     }

@@ -3,9 +3,9 @@ import UIKit
 
 /// The result an island offered the AI, shown under it, sent only by the user's press.
 ///
-/// The phone twin of the web's `IslandResultCard.tsx`. The user's two rules
-/// (2026-10-27): they can see exactly what is sent, and nothing goes out on their
-/// behalf. So the strip lives OUTSIDE the web view (a page cannot draw or press it),
+/// The phone twin of the web's `IslandResultCard.tsx`. Two rules
+/// hold: the user can see exactly what is sent, and nothing is sent without the user's
+/// own press. So the strip lives OUTSIDE the web view (a page cannot draw or press it),
 /// "Review & Send" opens a sheet with the whole text, character for character, and the
 /// one way it reaches the conversation is that sheet's Send button. Sent is remembered
 /// with the island (`IslandStateStore`), so a relaunch does not offer it again.

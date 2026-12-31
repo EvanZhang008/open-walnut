@@ -6,8 +6,8 @@ import Foundation
 /// drawing (`OrgCardStreamLive`, `OrgThreadBoxStack`) reads only this; `OrgCardStreamTests` pins it.
 ///
 /// Not ported: the web's lift of a thread being written to the top of the list (`nextLift`,
-/// `nextLiftAt`, `LIFT_READ_MS`). It moves the list; the design for a list that never jumps
-/// under him is still waiting for the user's word, so the phone keeps every card where it is.
+/// `nextLiftAt`, `LIFT_READ_MS`). It moves the list, and a card
+/// that moves while it is being read loses the reader's place, so the phone keeps every card where it is.
 enum OrgCardStream {
     static let experimentID = "threads_card_stream"
 
@@ -66,7 +66,7 @@ enum OrgCardStream {
     }
 
     /// Main-lane text blocks from `from` on, each one message of the turn, oldest first, without the
-    /// blocks he never reads (`unshown`). Pure.
+    /// blocks the user is never shown (`unshown`). Pure.
     static func turnTexts(_ s: StreamState, from: Int, unshown: Set<Int> = []) -> [String] {
         var out: [String] = []
         for i in max(0, from)..<max(max(0, from), s.blocks.count) {
@@ -151,9 +151,9 @@ enum OrgCardStream {
 
     // MARK: - The stored card takes their place
 
-    /// What the stored card answers with now: each answer under his messages (by message, with its
+    /// What the stored card answers with now: each answer under the user's messages (by message, with its
     /// time), and its description as the line's write leaves it. A new one (the turn's own write of
-    /// the card) changes it; his new message with no answer yet does not. Pure.
+    /// the card) changes it; a new user message with no answer yet does not. Pure.
     static func answerSig(_ t: OrgThread) -> String {
         // JS string length: UTF-16 units.
         let desc = [t.replyAt ?? "", t.replyKey ?? "", t.latest_at ?? "", String(t.reply.map { $0.utf16.count } ?? -1)].joined(separator: ",")
@@ -185,7 +185,7 @@ enum OrgCardStream {
         return t.cards_read?[sid] ?? 0
     }
 
-    /// His message the words answer: the newest of his on the thread with no answer, or only
+    /// The user's message the words answer: the user's newest on the thread with no answer, or only
     /// holding words; nil when the newest is answered. Letters are skipped. Pure.
     static func answeredByLive(_ t: OrgThread) -> (m: OrgThreadMessage, n: Int)? {
         for i in t.messages.indices.reversed() {
@@ -200,21 +200,21 @@ enum OrgCardStream {
     // MARK: - Where a boxed card draws them (web thread-card-boxes-model.ts liveSlotOf)
 
     enum Slot: Equatable {
-        /// The answer slot of the box drawn for his message they answer.
+        /// The answer slot of the box drawn for the user's message they answer.
         case box(OrgThreadBoxes.Box)
-        /// A box of their own at the end, holding his message only when no box on screen draws it.
+        /// A box of their own at the end, holding the user's message only when no box on screen draws it.
         case own(key: String, messages: [OrgThreadMessage])
     }
 
-    /// The open box whose own words the live ones cover: his message's, waiting or holding words only. Pure.
+    /// The open box whose own words the live ones cover: the user's message's, waiting or holding words only. Pure.
     static func liveBox(open: [OrgThreadBoxes.Box], his: OrgThreadMessage?) -> OrgThreadBoxes.Box? {
         guard let his else { return nil }
         return open.first { ($0.kind == .waiting || $0.kind == .holding) && $0.messages.contains { $0.id == his.id } }
     }
 
-    /// In the open box of his message they answer (one waiting, or holding words only), else a box
+    /// In the open box of the user's message they answer (one waiting, or holding words only), else a box
     /// of their own, holding that message only when no box on screen (`shown`) draws it, so it is
-    /// never drawn twice, and never his Acknowledge of a decision. Pure.
+    /// never drawn twice, and never the user's Acknowledge of a decision. Pure.
     static func liveSlot(open: [OrgThreadBoxes.Box], shown: [OrgThreadBoxes.Box], his: OrgThreadMessage?) -> Slot {
         if let box = liveBox(open: open, his: his) { return .box(box) }
         if let his, !shown.contains(where: { $0.messages.contains { $0.id == his.id } }) {

@@ -13,13 +13,12 @@ import SwiftUI
 ///  - **The permission mode and the model live IN the composer's bottom row**
 ///    (`launchPills`), where a live session's mode and model pills sit and where
 ///    the web draft puts them, inside the floating card the way ChatGPT draws
-///    its composer (user, 2026-10-03). They used to be two more pills up in the
-///    folder row.
+///    its composer. The folder row above holds only where the session runs.
 ///
 /// It replaces the old form-shaped `NewSessionSheet` as the DEFAULT entry (that
 /// sheet is still the right shape when launching FROM a task, where the folder is
-/// usually inherited and the point is the link). The difference the user asked
-/// for: you land in a chat page and pick the path there, instead of filling in a
+/// usually inherited and the point is the link). The difference:
+/// you land in a chat page and pick the path there, instead of filling in a
 /// form and then arriving somewhere else.
 ///
 /// Launch contract, unchanged and deliberately: ONE `POST /api/v1/sessions` with
@@ -375,8 +374,8 @@ struct NewSessionChatView: View {
                 // The full path, ONLY when nothing else on the page says where the
                 // session runs: no quick-folder row, or a folder picked by hand that
                 // is not in it. With the row up, the highlighted chip and the folder
-                // pill already answer that, and a monospaced path above them was the
-                // same fact a third time (user feedback, 2026-10-03).
+                // pill already answer that, and a monospaced path above them would
+                // repeat the same fact a third time.
                 if showsPathSummary {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Your first message starts a session in")
@@ -491,8 +490,8 @@ struct NewSessionChatView: View {
             }
             .accessibilityIdentifier("newSessionChat.pathPill")
             // WHICH PROJECT the work is filed under, picked here rather than by
-            // where the add started (the user: the project is chosen on the create
-            // page itself). Rides both exits: the session's task and the todo.
+            // where the add started, so the choice is visible and editable on the
+            // create page itself. Rides both exits: the session's task and the todo.
             if isTaskless {
                 Button {
                     showProjectPicker = true
@@ -698,7 +697,7 @@ struct NewSessionChatView: View {
             // switch. Its own model and mode pills take that seat, and both
             // choices RIDE the create call. At the accessibility sizes they
             // sit beside the folder pill instead (`pillRow`): stacked here
-            // they made the box about 180 pt taller (gate r4, F5). The sheet
+            // they would make the box about 180 pt taller. The sheet
             // has them under the composer (`projectFirstExtras`).
             controlsAccessory: first || launchingMessage != nil || launchPillsInPillRow ? nil : AnyView(launchPills),
             hostProvenance: connection.map {
@@ -706,8 +705,8 @@ struct NewSessionChatView: View {
             },
             secondaryAction: chat ? nil : saveAsTodoAction,
             sendTitle: first ? (chat ? "Ask Walnut" : "Start task") : nil,
-            // The sheet's key is the arrow alone (Evan crossed out "Start task", 2026-11-23): the
-            // words stay its spoken name, and its seat stays put.
+            // The sheet's key is the arrow alone, to keep the row compact: the
+            // words "Start task" stay its spoken name, and its seat stays put.
             showsSendTitle: !first,
             // No session exists yet: the files go to the machine Walnut runs
             // on, and the server takes them on to the session's host.

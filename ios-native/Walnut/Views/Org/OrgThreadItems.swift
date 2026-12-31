@@ -1,21 +1,21 @@
 import Foundation
 
-/// THE list of a thread's messages, his and the node's as they are stored, each once, in time order,
+/// THE list of a thread's messages, the user's and the node's as they are stored, each once, in time order,
 /// and the card's boxes read off it: the phone's side of the server's `thread-status5.ts`
 /// (`threadItems`) and `thread-card-boxes.ts` (`cardBoxesOf`). Each message's status is the one the
 /// server serves (`status5.messages`), and one reply filed twice is one message (`once`).
 ///
-/// Until 2026-12-23 a card drew one answer of a message with several, and its Acknowledge read them
-/// all, the undrawn ones too. Here every unread one is a box with its own Acknowledge, which names
-/// that one reply as the server's record of his press does (`Name`). Used with a server that says it
+/// A card that draws one answer of a message with several must not let its Acknowledge read the
+/// undrawn ones too. So every unread one is a box with its own Acknowledge, which names
+/// that one reply as the server's record of the press does (`Name`). Used with a server that says it
 /// reads one reply by its name (`capability`); an older one keeps `OrgThreadBoxes.boxes`. Pure.
 enum OrgThreadItems {
     /// What `GET /api/v1/status` lists when `ack_replies` reads the named replies alone.
     static let capability = "thread-ack-by-name"
 
-    /// A reply as his press names it: its request's number, the node that gave the number, its name
-    /// there. `id` is the server's own word for it (thread-requests.ts replyBox), in its record of his
-    /// press too, so his Undo finds the press by it: `#5 A3`, `mx1a-9f#5 A3`.
+    /// A reply as a press names it: its request's number, the node that gave the number, its name
+    /// there. `id` is the server's own word for it (thread-requests.ts replyBox), in its record of the
+    /// press too, so Undo finds the press by it: `#5 A3`, `box-one#5 A3`.
     struct Name: Equatable {
         let req: Int
         var node: String? = nil
@@ -406,15 +406,15 @@ enum OrgThreadItems {
         return t
     }
 
-    /// What he sends in a Request is for all that his card drew there (server request-replied.ts): every reply up to `upTo` is read
+    /// What the user sends in a Request is for all that the card drew there (server request-replied.ts): every reply up to `upTo` is read
     /// by it, and `decisions`, the other questions that wait there too.
     struct Reach: Equatable { let upTo: String; let decisions: Bool }
 
-    /// How far `words` reach on `t`. His own words are for all of the Request (the user, 2026-12-28), for the agent asks again what
-    /// it still needs; an option he pressed (`pick`), or its name alone, with no words beside it, answers its one question, and the others wait on (2026-12-29).
-    /// Nil: a plain "ok, thanks", for the one reply. `drew`: how far the card before him went (`drawn_to`).
+    /// How far `words` reach on `t`. Typed words are for all of the Request, for the agent asks again what
+    /// it still needs; a pressed option (`pick`), or its name alone, with no words beside it, answers its one question, and the others wait on.
+    /// Nil: a plain "ok, thanks", for the one reply. `drew`: how far the card on screen went (`drawn_to`).
     static func reach(_ words: String, pick: String?, on t: OrgThread, drew: String? = nil) -> Reach? {
-        // His Acknowledge of one question is for that one.
+        // An Acknowledge of one question is for that one.
         if OrgDecisionAck.reads(words) { return nil }
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         let named = said == pick || t.options?.contains { $0.label == said } == true || of(t)?.contains { $0.reply?.options?.contains(said) == true } == true

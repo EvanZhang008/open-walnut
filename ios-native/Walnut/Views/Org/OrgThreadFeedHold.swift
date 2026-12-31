@@ -11,7 +11,7 @@ import UIKit
 @MainActor
 final class OrgThreadFeedHold {
     /// The coordinate space of the list's content (its padded stack): frames there move only when
-    /// the layout does, never with his scroll.
+    /// the layout does, never with the scroll.
     static let space = "org.threads.feed"
     /// The key a group head's frame is kept under (its cards are kept under their thread ids).
     static func headKey(_ section: String) -> String { "head|\(section)" }
@@ -19,7 +19,7 @@ final class OrgThreadFeedHold {
     /// The order this visit drew each section in (`keptOrder`), waiting cards included.
     private var kept: [String: [String]] = [:]
     /// What each card was placed by (`OrgThreadFeed.placeKey`): new content makes it enter its group
-    /// again, once he does not see it (he may be reading it, or typing in it).
+    /// again, once it is out of sight (it may be in the middle of being read or typed in).
     private var placed: [String: String] = [:]
     /// What the last live draw drew in each open section; nil before the first one he sees (the
     /// cards hidden, the phone's own copy before a read: nothing waits on the first draw).
@@ -139,13 +139,13 @@ final class OrgThreadFeedHold {
     var topDotWord: String { OrgThreadFeed.topDotWord(decision: topDot.map { asked[$0] != nil } == true) }
     var topDotLabel: String { topDot.map(asking.contains) == true ? OrgThreadFeed.topQuestionLabel : OrgThreadFeed.topDotLabel }
 
-    /// The decision card `t` puts to him, as it is worded; nil: none. Pure.
+    /// The decision card `t` puts to the reader, as it is worded; nil: none. Pure.
     static func question(_ t: OrgThread) -> String? {
         t.state == "needs" && t.closed == nil ? ([t.ask ?? ""] + (t.options ?? []).map(\.label)).joined(separator: "\n") : nil
     }
 
-    /// A question that comes to a card he reads or types in stands at the card's top: with that top above what
-    /// he sees, the top dot says so (2026-12-24: it came while he typed further down, and nothing showed it).
+    /// A question that comes to a card being read or typed in stands at the card's top: with that top above the
+    /// visible area, the top dot says so, since nothing else on screen would show the question.
     private func noteQuestions(_ all: [OrgThread], forHim: (OrgThread) -> Bool) {
         for t in all where drawn != nil {
             guard let q = Self.question(t), q != asked[t.id], forHim(t), !unseen.contains(t.id) else { continue }
@@ -564,12 +564,12 @@ struct OrgThreadFeedScrollProbe: UIViewRepresentable {
 }
 
 /// The one plain red dot where new cards wait (rule 17: no number, no word): a button that takes no
-/// room, centred across the list's width; his tap draws them there. `above`: the one for what is above.
+/// room, centred across the list's width; a tap draws them there. `above`: the one for what is above.
 struct OrgThreadFeedDot: View {
     let label: String
     var identifier = "org.threads.feedDot"
-    /// What waits above what he sees, by its word: an arrow says where. A bare dot there read as a stain
-    /// (his screenshots, 2026-12-25).
+    /// What waits above the visible part, by its word: an arrow says where, because a bare dot there
+    /// looks like a stain.
     var above: String? = nil
     let onTap: () -> Void
 

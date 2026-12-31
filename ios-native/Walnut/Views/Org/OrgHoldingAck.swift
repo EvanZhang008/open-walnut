@@ -1,9 +1,9 @@
 import Foundation
 
-/// Holding words he can read get their own Acknowledge (experiment `threads_holding_ack`), the
+/// Holding words the user can read get their own Acknowledge (experiment `threads_holding_ack`), the
 /// phone's reader of the switch: the server's `holding-ack-switch.ts` and the web's
-/// `web/src/components/org/holding-ack-switch.ts`. 2026-12-08, the user, paraphrased: whatever he
-/// is asked to do has a button (Acknowledge, a choice, or a reply).
+/// `web/src/components/org/holding-ack-switch.ts`. Everything a card asks of the user has a
+/// control on it (Acknowledge, a choice, or a reply), so no request is left without a way to answer.
 ///
 /// In force only with the card as boxes and the reply as the card, AND once the server has recorded
 /// the moment the switch came on for this install (`config.experimental_on`, written by the server
@@ -23,7 +23,7 @@ enum OrgHoldingAck {
     static var inForce: Bool { since != nil }
 
     /// The rule's own key in `config.experimental_on`: from that moment holding words with real
-    /// words are read only by his own act on their box (`heldForHisAct`).
+    /// words are read only by the user's own act on their box (`heldForHisAct`).
     static let readByHimID = "threads_held_read_by_him"
     /// The moment `heldForHisAct` holds from when the server has recorded none (server
     /// HELD_READ_BY_HIM_FROM): marks written before it read as they did.
@@ -40,8 +40,8 @@ enum OrgHoldingAck {
     }
 
     /// Holding words that carry real words (not a bare hold), or a hand-off's however short, filed after the switch came on and
-    /// from the rule's moment on: read ONLY by his own act on their box (his Acknowledge, his reply
-    /// typed in it, his choice there, his close of the card), never by a later message of his
+    /// from the rule's moment on: read ONLY by the user's own act on their box (Acknowledge, a reply
+    /// typed in it, a choice there, closing the card), never by a later message from the user
     /// elsewhere, the node's known mark or a seen mark (server heldForHisAct). Pure but for the switch.
     static func heldForHisAct(_ a: OrgThreadMessage.Answer?) -> Bool {
         guard let a, a.interim == true, inForce, a.handedTo != nil || !OrgThreadEntries.bareHold(a.text), !heldBefore(a),
@@ -59,7 +59,7 @@ enum OrgHoldingAck {
         return at
     }
 
-    /// Holding words filed before the switch came on were never his to acknowledge: read (server
+    /// Holding words filed before the switch came on never needed an Acknowledge: read (server
     /// heldBeforeSwitch). Compared as instants: the later of the words' time and their filing time;
     /// a time that does not parse is old.
     static func heldBefore(_ a: OrgThreadMessage.Answer) -> Bool {
@@ -68,7 +68,7 @@ enum OrgHoldingAck {
         return max(at, filed ?? at) < since
     }
 
-    /// The state an open card takes when his press read everything left on it but it still owes him
+    /// The state an open card takes when the user's press read everything left on it but it still owes
     /// an answer (server ackOwedState, in force): `pending` (Waiting) when every question still owed
     /// waits on a hand-off (its holding words name the task it went to), `working` when an answered
     /// card owes one the node itself is on; nil when the state stays (a working card the node is

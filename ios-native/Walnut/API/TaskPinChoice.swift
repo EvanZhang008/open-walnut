@@ -2,11 +2,10 @@ import Foundation
 
 // MARK: - Create-time pin placement (POST /api/v1/tasks `pinned` + `focus_tier`)
 //
-// Filing a task used to be two writes: create, then pin/move-tier. That second
-// write is where "I created it but it went to Satellite" came from — a failure
-// there silently dropped the task to the default tier with no error anywhere.
-// The server now takes the tier IN the create call (api-v1.md, 2026-08-27), and
-// this type is the phone's single definition of what that create BODY looks
+// Filing a task is ONE write: the server takes the tier IN the create call
+// (api-v1.md). A separate pin/move-tier write after the create could fail on its
+// own and silently leave the task in the default tier with no error anywhere.
+// This type is the phone's single definition of what that create BODY looks
 // like, so every surface (the sheet, the quick-add row, a group header's +)
 // sends the same shape.
 //
@@ -118,8 +117,8 @@ struct NewTaskSeed: Equatable, Identifiable {
     /// Stable identity AND the accessibility-identifier suffix, so it must be
     /// automation-safe: Maestro matches ids as REGEXES, so a raw project name
     /// carrying `|`, `(`, `.`, `+` etc. either matches the wrong element or
-    /// nothing at all (a literal `|` separator made `tasks.groupAdd.default|marina`
-    /// an alternation and the `+` became unaddressable). Everything outside
+    /// nothing at all (a literal `|` separator makes `tasks.groupAdd.default|garden`
+    /// an alternation and the `+` unaddressable). Everything outside
     /// `[A-Za-z0-9]` collapses to `_`.
     var id: String { "\(Self.slug(pin.key))_\(Self.slug(project))" }
 

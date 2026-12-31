@@ -488,8 +488,8 @@ private final class Planner {
     /// reads ends a stretch: words, the person's message, a question to them, and
     /// Claude Code's own error reply ("Claude Code: Prompt is too long"), which is how
     /// its turn ended, never a step folded away (the web's fold role "reads").
-    /// 2026-10-30, the user's fourth report: a failed command split one stretch
-    /// into three rows. Every `ChatMessage.Kind` is named here
+    /// A failed command must not end a stretch, or one stretch would read as
+    /// three rows. Every `ChatMessage.Kind` is named here
     /// (tests/web/fold-rows.test.ts reads this switch).
     private static func isQuiet(_ part: TimelineToolRunFold.Part) -> Bool {
         switch part {

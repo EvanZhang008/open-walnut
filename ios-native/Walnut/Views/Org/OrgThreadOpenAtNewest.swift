@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// A thread card's Conversation opens at its newest message, at the bottom, as the conversation
-/// does when it is opened directly (since 2026-12-01; the web's
+/// does when it is opened directly (the web's
 /// web/src/utils/open-at-newest.ts). The conversation unfolds inline in the Threads list, so the
-/// list scrolls down just until its last message is in view, never up, so nothing above the card
-/// he opened moves under him. It keeps it there while the opened conversation still grows for a
-/// moment (a picture loading), and stops the moment he scrolls himself.
+/// list scrolls down just until its last message is in view, never up, so nothing above the
+/// opened card moves. It keeps it there while the opened conversation still grows for a
+/// moment (a picture loading), and stops at the first manual scroll.
 @MainActor
 final class OrgThreadConversationEnds {
     /// Where each open conversation's end sits in the list's viewport (its bottom edge).
@@ -30,8 +30,8 @@ final class OrgThreadConversationEnds {
 
 /// Brings a card's just-opened Conversation to its newest message (`OrgThreadsView.keepAtNewest`).
 /// One object the list keeps and points at its newest scroll reader on each draw: the environment
-/// holds the same object across redraws. A closure there was a new value on every redraw, and every
-/// card reading it drew again each time (2026-12-09, measured on a heavy page while he scrolled).
+/// holds the same object across redraws. A closure there would be a new value on every redraw, and
+/// every card reading it would draw again each time, which is costly while a heavy page scrolls.
 @MainActor
 final class OrgThreadConversationOpener {
     private var open: (String) -> Void = { _ in }

@@ -18,7 +18,7 @@ enum OrgThreadDoneKind {
     static let doneGroupID = "threads_done_group"
 
     /// The word on a card with something to read or verify, the status word itself: the one group
-    /// that holds it is Needs you (2026-12-23, the user; it read For your information till then).
+    /// that holds it is Needs you, so the card and its group read the same.
     static let toReadLabel = OrgKeysBelow.Status.read.word
 
     /// The finished kind's switches as the server's `doneKindCounts` and `doneGroupShown` read them.

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Who a letter is from, first and in Walnut's own tint (2026-11-04: a task's
-/// decision whose subject named a company read as that company's new mail).
+/// Who a letter is from, first and in Walnut's own tint: without it, a task's
+/// decision whose subject names an outside sender reads as new mail from that sender.
 /// Every inbox surface leads a letter with it: the envelope row and the
 /// reader's header. Nothing in the inbox is outside mail; the badge (the
 /// Walnut leaf and the kind: Task, Triage, Walnut, Plugin) says so at a glance,
@@ -15,7 +15,7 @@ struct LetterOriginBadge: View {
 
     var body: some View {
         // At an accessibility size the badge takes its own line above the name: beside it, a big
-        // kind tag left the name one word a line, and dropping the word lost what sent it.
+        // kind tag leaves the name one word a line, and dropping the word loses what sent it.
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xxs))
             : AnyLayout(HStackLayout(spacing: Theme.Space.s))

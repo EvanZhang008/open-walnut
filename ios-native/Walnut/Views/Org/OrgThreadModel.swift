@@ -45,7 +45,7 @@ enum OrgThreadModel {
         /// Waiting / Snoozed as one list drawn in the order this visit drew it (threads_feed_stable).
         var waitingFold: [OrgThread]? = nil
         /// Every open card is in Needs you, to decide or to read, so none changes place when the one
-        /// becomes the other (2026-12-23, the user: whatever needs him, a read too, is Needs you).
+        /// becomes the other: a card that only has to be read needs the user too, so it is Needs you.
         /// Off while the finished kind has no group of its own: then Done holds cards that ask nothing.
         var oneForHim = false
         /// The cards he writes in that stand under Needs you or Done as they stood (`OrgThreadFeed.keep`).

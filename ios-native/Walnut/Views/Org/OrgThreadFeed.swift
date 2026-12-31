@@ -1,24 +1,24 @@
 import CoreGraphics
 import Foundation
 
-/// The order of a Threads list, and how it never jumps (experiment `threads_feed_stable`, 2026-12-06,
-/// the user: the ones on his screen are anchors nothing pushes, a red dot for what waits). The
+/// The order of a Threads list, and how it never jumps (experiment `threads_feed_stable`): cards on
+/// screen are anchors that nothing pushes, and a red dot marks where new cards wait. The
 /// phone's side of the web's `orderedForHim`, `kept-order.ts` and `useFeedHold.ts` (`landingOf`,
 /// `placeIn`, the dots). Pure.
 ///
-/// - Order: every group newest first, by when a card's content last changed for him, as the server
-///   judges it (`OrgThread.changedAt`: words, answers, a close; never his Acknowledge) (2026-12-23).
+/// - Order: every group newest first, by when a card's content last changed for the user, as the server
+///   judges it (`OrgThread.changedAt`: words, answers, a close; never the user's own Acknowledge).
 /// - Within one visit a card that stays in its group with no new content keeps its place
-///   (`keptOrder`), and so does one he sees; one entering a group is placed by the order, and one
-///   with new content out of his sight enters it again.
+///   (`keptOrder`), and so does one in view; one entering a group is placed by the order, and one
+///   with new content out of view enters it again.
 /// - At the very top of the list with no card's field in use it is drawn in its true order, new cards
-///   and all (`showsNewAtTop`); so it is when he comes back to the app or opens the list again.
+///   and all (`showsNewAtTop`); so it is when the user comes back to the app or opens the list again.
 /// - Else, where an entering card lands (R1 to R4, `landing`): it waits behind a red dot when its place is
-///   in view with something he sees below it, else it lands at once.
+///   in view with something visible below it, else it lands at once.
 enum OrgThreadFeed {
     static let flagID = "threads_feed_stable"
 
-    /// When card `t` last had something new for him; an older server does not say, so the phone reads it off the card.
+    /// When card `t` last had something new for the user; an older server does not say, so the phone reads it off the card.
     static func changed(_ t: OrgThread) -> String { t.changedAt ?? max(OrgAckStay.changedAt(t), t.closed?.at ?? "") }
 
     /// What a card keeps its drawn place by: new content places it again (web placeKey).
@@ -54,19 +54,19 @@ enum OrgThreadFeed {
         return out
     }
 
-    /// Whether the list is drawn in its true order with every new card in it (2026-12-23): he is at its
-    /// very top and types or dictates in no card's field. Scrolled down or typing, nothing he sees moves (web's same rule). Pure.
+    /// Whether the list is drawn in its true order with every new card in it: the user is at its
+    /// very top and types or dictates in no card's field. Scrolled down or typing, nothing in view moves (web's same rule). Pure.
     static func showsNewAtTop(atTop: Bool, typing: Bool) -> Bool { atTop && !typing }
 
-    // MARK: - The card he writes in
+    // MARK: - The card being written in
 
     /// Every section a card stands in once (Watching repeats some of theirs, so it is none of them).
     static let parts: [WritableKeyPath<OrgThreadModel.Sections, [OrgThread]>] =
         [\.triage, \.open, \.snoozed, \.working, \.waiting, \.known, \.finished, \.closed, \.archived]
 
     /// `s` with each card of `ids` in the group and at the place `last` drew it: a card drawn in another
-    /// group is another view, so the keyboard and his voice in it were cut mid-word (2026-12-23, the
-    /// user). It is drawn as it is now; one closed or gone meanwhile as it stood, with its field. Pure.
+    /// group is another view, so moving it would cut off the keyboard and dictation in it mid-word.
+    /// It is drawn as it is now; one closed or gone meanwhile as it stood, with its field. Pure.
     static func keep(_ ids: Set<String>, in s: OrgThreadModel.Sections, as last: OrgThreadModel.Sections, now: Date) -> OrgThreadModel.Sections {
         var out = s
         for part in parts {
@@ -86,9 +86,9 @@ enum OrgThreadFeed {
     // MARK: - Where an entering card lands
 
     enum Landing: Equatable {
-        /// R1: its place is in view with something he sees below it: it waits behind a dot.
+        /// R1: its place is in view with something visible below it: it waits behind a dot.
         case wait
-        /// R3: its place is above the view (or before every row he sees): it lands, the screen held.
+        /// R3: its place is above the view (or before every row in view): it lands, the screen held.
         case above
         /// R4: below the view: it lands, no mark.
         case below
@@ -97,7 +97,7 @@ enum OrgThreadFeed {
     }
 
     /// Where a card whose place is at `y` (in the list's viewport, nil: nothing to measure) lands.
-    /// `view`: the part of the viewport he sees; `rowAbove`: a row he sees ends at or above the
+    /// `view`: the visible part of the viewport; `rowAbove`: a visible row ends at or above the
     /// place; `contentEnd`: where the list's rows end (web landingOf). Pure.
     static func landing(y: CGFloat?, view: ClosedRange<CGFloat>, rowAbove: Bool, contentEnd: CGFloat) -> Landing {
         guard let y else { return .now }
@@ -155,6 +155,6 @@ enum OrgThreadFeed {
     static func dotLabel(_ count: Int) -> String { count > 1 ? "Show new cards" : "Show new card" }
     static let topDotLabel = "Go to new card"
     static let topQuestionLabel = "Go to new question"
-    /// What the one for what is above says: a decision waits there, or a card he has not seen.
+    /// What the one for what is above says: a decision waits there, or a card not seen yet.
     static func topDotWord(decision: Bool) -> String { decision ? "Decide" : "New" }
 }

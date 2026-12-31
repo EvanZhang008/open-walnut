@@ -5,10 +5,10 @@ import Foundation
 /// the request going out, the protocol). A request on a connection the session already held logs
 /// nothing, so the line is rare and each one is a first read that paid for a connection.
 ///
-/// 2026-12-19, build 303 on the owner's phone: a session page's first transcript read left the
-/// phone 0.55 s after it was made while an older client's reads answered in 40 ms; every client
-/// built its own URLSession then (`WalnutAPI.sharedSession`). This line says what such a wait is
-/// made of on the phone itself.
+/// A client that builds its own URLSession pays for a new connection on its first read, so that
+/// request can leave the device much later than one on a connection already open; the clients share
+/// one session for this reason (`WalnutAPI.sharedSession`). This line says what such a wait is made
+/// of on the device itself.
 final class ConnectionMetricsProbe: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = ConnectionMetricsProbe()
 

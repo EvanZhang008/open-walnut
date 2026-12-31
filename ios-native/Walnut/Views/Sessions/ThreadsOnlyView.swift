@@ -1,15 +1,15 @@
 import SwiftUI
 
 /// Threads only on the phone (experiment threads_modes, `WalnutTask.threadsOnly`). The session page
-/// is the task's Threads view itself, in one column, the design the user picked on 2026-12-01
-/// ("one column of threads, the chat at the bottom", design 1 of ten): the same cards and groups as
-/// the Threads sheet and the Org page (`OrgThreadsView`), and the page's own box under them.
+/// is the task's Threads view itself: one column of threads with the box at the bottom, which fits
+/// the phone's width. It has the same cards and groups as the Threads sheet and the Org page
+/// (`OrgThreadsView`), and the page's own box under them.
 ///
-/// A message the user sends is a card at once, first in Pending triage and not in Working
-/// (2026-12-01), so it is in sight before it is filed: its words fly from above the box
+/// A message the user sends is a card at once, first in Pending triage and not in Working,
+/// so it is in sight before it is filed: its words fly from above the box
 /// into it. Once Walnut filed it, a new subject's thread
-/// takes that place and waits there until the agent places it (`OrgThreadTriage`), because a new
-/// thread that opened in progress each time was disruptive; words filed into
+/// takes that place and waits there until the agent places it (`OrgThreadTriage`), because opening
+/// every new thread in progress would be disruptive; words filed into
 /// an existing thread light that card where it is, and the list does not scroll.
 /// A thread merged into another, both cards in
 /// sight, flies as a card into that one; its record stays in Pending triage a minute. The folds the
@@ -36,14 +36,14 @@ struct ThreadsOnlyView: View {
     @State private var cover: OrgNodePageCover?
     @State private var flights: [ThreadsOnlyFlight] = []
     @State private var places = ThreadsOnlyPlaces()
-    /// Cards lit where they are for a moment (his words landed there).
+    /// Cards lit where they are for a moment (the user's words landed there).
     @State private var lit: Set<String> = []
-    /// Brings the top (Pending triage) into view when he sends.
+    /// Brings the top (Pending triage) into view when the user sends.
     @State private var topAt: Date?
-    /// The thread his last message went to, or the push's, whichever came last.
+    /// The thread the user's last message went to, or the push's, whichever came last.
     @State private var latest: String?
     /// A read from the server came in on this visit: a merge before it (the copy on the phone
-    /// against the first read) is not one he saw happen.
+    /// against the first read) did not happen in sight, so it is not animated.
     @State private var live = false
 
     /// An unfiled message's card goes after this long (the message itself is in the chat, Show Chat).
@@ -69,14 +69,14 @@ struct ThreadsOnlyView: View {
                     if live { mergedAway(old: old ?? [], new: new ?? []) }
                     if read { live = true }
                 }
-                // A card flies into one that is drawn: while he scrolls, the list shows neither yet.
+                // A card flies into one that is drawn: while the user scrolls, the list shows neither yet.
                 guard OrgHisScroll.isOn else { return took() }
                 Task { await OrgListRest.stillness(); took() }
             }
             .onChange(of: focus, initial: true) { was, f in
                 guard let f else { return }
                 // A push with this page up already: the reveal waits for a read asked for since, and nobody
-                // else starts one (2026-12-23: the tap did nothing). A page just opening reads below.
+                // else starts one, so without this load the tap would do nothing. A page just opening reads below.
                 if was != f { Task { await store.load() } }
                 pageFocus = f
                 latest = f.threadId
@@ -138,7 +138,7 @@ struct ThreadsOnlyView: View {
     }
 
     /// Each send its thread now shows: its card goes, and the thread takes over. A new subject is
-    /// in Pending triage where the card was; words filed into a thread he had light it where it is.
+    /// in Pending triage where the card was; words filed into an existing thread light it where it is.
     private func land(_ all: [OrgThread]) {
         var landed: [(send: ThreadsOnlySend, thread: String)] = []
         for s in sends {

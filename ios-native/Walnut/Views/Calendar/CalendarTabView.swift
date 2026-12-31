@@ -183,8 +183,7 @@ struct CalendarTabView: View {
     }
 
     /// A just-created task must be VISIBLE. Creating into a project the filter
-    /// excludes would otherwise swallow it silently ("I added it and nothing
-    /// happened" — the exact class of bug this whole change is fixing), so the
+    /// excludes would otherwise hide the new task with no feedback, so the
     /// filter widens to admit it and the day jumps to where it landed.
     private func adoptCreated(_ task: WalnutTask) {
         if !filter.projects.isEmpty, !filter.projects.contains(task.project) {

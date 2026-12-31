@@ -1,14 +1,14 @@
 import CoreGraphics
 import Foundation
 
-/// The lighter Threads page of the phone (experiment `threads_phone_light`, 2026-12-27, the design he picked):
+/// The lighter Threads page of the phone (experiment `threads_phone_light`), one count and one floating key:
 ///
 ///   [ X ]  [ 4 to decide · 2 to acknowledge v ]        the one count, a tap lists them
 ///   the card's heading, while its title is above
-///   the reply he is at, whole, its keys at its end
+///   the reply the reader is at, whole, its keys at its end
 ///                                  [ Go to Acknowledge v ] or [ Next ]
 ///
-/// Here is every rule the page asks: which replies wait and what they are called, which one he is at, what the one
+/// Here is every rule the page asks: which replies wait and what they are called, which one the reader is at, what the one
 /// floating key says, where Next goes, where the page opens. Pure, over the replies in the order the page draws them
 /// and the frames they were laid out at. What a reply asks is the server's word (`status5`), read by `OrgLightCard`.
 enum OrgLight {
@@ -19,7 +19,7 @@ enum OrgLight {
 
     static let ownChoice = "\nown"
     static let ownAnswer = "Write my own answer"
-    /// Over the choices, once another one he took did not go: the one before it stands again.
+    /// Over the choices, when a changed choice could not be sent: the one before it stands again.
     static let changeRefused = "Decided \u{00B7} Change not sent"
 
     /// What the key of a reply says while words of his wait in it: `notSent`, a send of theirs that did not go.

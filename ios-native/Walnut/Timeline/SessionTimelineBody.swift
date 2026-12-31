@@ -56,8 +56,8 @@ struct SessionTimelineBody: View {
         return Dictionary(queue.rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Every message is its own bubble in the conversation, the web's way (2026-11-09, the
-    /// owner: no queue card, Queued or Delivered on each message): only a row that needs a
+    /// Every message is its own bubble in the conversation, the same as on the web, and shows
+    /// its own Queued or Delivered state, so no queue card repeats it: only a row that needs a
     /// hand (set aside by a Stop, held on the companion) lives in the card above the composer
     /// instead, once. A waiting row another device sent, with no bubble here, is drawn as one,
     /// after this page's own, in the order the server took them in.

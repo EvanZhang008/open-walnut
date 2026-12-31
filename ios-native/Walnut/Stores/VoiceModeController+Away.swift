@@ -1,6 +1,6 @@
 import Foundation
 
-/// Hands-free voice mode with Walnut left or the phone locked (the user, 2026-12-28).
+/// Hands-free voice mode with Walnut left or the phone locked.
 ///
 ///   voice mode on ──▶ its card shows (Lock Screen, Dynamic Island) ──▶ the microphone opens
 ///   Walnut is left ──▶ it goes on: listens, sends, reads the answer
@@ -125,7 +125,7 @@ extension VoiceModeController {
     // MARK: - Only they turn it off
 
     /// A minute with no speech: the take ends, and the next one begins with the sound since. It never pauses
-    /// for it, as on the web (the user, 2026-12-21: only the user says so).
+    /// for it, as on the web: silence is no sign that the person is done, so only they pause it.
     func quietMinute() {
         endQuietTake()
         isQuiet = true

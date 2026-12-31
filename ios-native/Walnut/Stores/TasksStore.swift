@@ -144,7 +144,7 @@ final class TasksStore {
     /// under it: the locate-me handler flashes the row and leaves the scroll
     /// alone. Scrolled to the new row, the field left the screen and UIKit
     /// brought it back flush under the bar, behind the pinned chip bar, while
-    /// the user kept typing (App Store gate, 2026-10-05).
+    /// the user kept typing.
     var lastCreatedInPlace = false
 
     // MARK: - Pending-created overlay
@@ -153,8 +153,8 @@ final class TasksStore {
     // lags a create by the outbox → primary → git-sync round trip (30s–min).
     // Without an overlay, the loadTasks() right after createTask() REPLACES
     // the list with the server's (new-task-less) projection and the optimistic
-    // insert silently vanishes — the "created it but can't find it anywhere"
-    // report. Pending tasks are re-merged into every server refresh until the
+    // insert silently vanishes, so a new task would be missing from every
+    // list. Pending tasks are re-merged into every server refresh until the
     // server list contains them (or a TTL expires), and persisted so an app
     // restart inside the sync window doesn't lose them either.
 

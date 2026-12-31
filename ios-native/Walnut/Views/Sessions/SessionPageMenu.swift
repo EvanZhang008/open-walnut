@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// THE toolbar entry: one ellipsis menu, grouped like the web session menu
-/// (2026-10-27, the user's pick, "group by object"). First level: the linked
+/// THE toolbar entry: one ellipsis menu, grouped by object like the web
+/// session menu, so both clients list the same things together. First level: the linked
 /// task, the controls, the queue, the plan and the files; then two groups that
 /// open as submenus, "Session" (Restart, Retry, Rename, Archive) and "Copy &
 /// Open" (the facts and what copies the session elsewhere); Terminate last.
@@ -13,7 +13,7 @@ import UIKit
 /// Compared by what it lists, so a page that is laid out again leaves an open menu alone. SwiftUI builds
 /// the menu anew with each pass of the view that holds it, and an open one then jumps back to its top:
 /// with voice mode on, whose bar changes height as it listens and reads, the rows under the fold of a long
-/// menu were out of reach at the largest text sizes (2026-12-28, GitHub run 52227676785).
+/// menu would be out of reach at the largest text sizes.
 struct SessionPageMenu: View, Equatable {
     enum Choice {
         case task, instructions, onlyChat, leaveThreadsOnly, threads, threadsOff

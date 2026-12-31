@@ -9,7 +9,7 @@ import Foundation
 ///   still no answer ──▶ it waits on, asked for again as soon as anyone answers
 ///   the server refuses one ──▶ it and those after it keep their row with Retry, as any other failure
 ///
-/// Never twice, and never what the person gave up (the user, 2026-12-28): Discard, Retry, Cancel and
+/// Never twice, and never what the person gave up, since a late send would undo that choice: Discard, Retry, Cancel and
 /// turning voice mode off take the takes out of the wait, and so do 10 minutes. Then they stay as any
 /// kept take, a row with Retry. A take heard anywhere else meanwhile is not sent from here.
 extension VoiceModeController {

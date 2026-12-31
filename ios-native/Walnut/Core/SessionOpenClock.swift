@@ -6,9 +6,8 @@ import UIKit.UIGestureRecognizerSubclass
 /// open. It is the phone's own number for an open; a UI test reads the same line to see whether
 /// the rows came with no server answer (`SessionOpenSpeedUITests`).
 ///
-/// 2026-12-18: opening a large session took 0.5 to 2 s on the phone (build 292: its first rows
-/// came 120 to 880 ms after the page's read began, the fresh ones 520 to 1950 ms), against a
-/// budget of 0.3 s a tap, and no line said where the time went before the read began.
+/// The budget is 0.3 s a tap. A large session can exceed it before the page's read begins as
+/// well as after, so the line times the steps on both sides of the read.
 ///
 /// The steps, each the first time an open passes it (ms from the start):
 /// - `page`: the page appeared (its `onAppear`);
@@ -21,15 +20,13 @@ import UIKit.UIGestureRecognizerSubclass
 /// Beside them `askMs` and `answerMs`: when the read begun as the page was built
 /// (`SessionFirstRead`) went to the server and when its answer was in (`-`: it asked nothing,
 /// or got no answer).
-/// 2026-12-30, build 406: a first open drew its rows at 326 ms, its first read in at 267, and no
-/// line said whether the asking or the answer was late.
+/// `firstRead` alone cannot tell a late request from a late answer; these two can.
 ///
-/// Only opens he can watch count: a page that appears while the app runs in the background (a
+/// Only opens visible on screen count: a page that appears while the app runs in the background (a
 /// push woke it and it put back the last screen) starts no open, and an open the app leaves for
-/// the background ends unreported. 2026-12-19, build 303: twice a push woke the app, it put back
-/// a session page nobody saw, and the open was reported minutes later, when the app ran again,
-/// with no step reached. A page put back that way and then watched, once he brings the app up,
-/// goes untimed: it appeared while nobody saw it.
+/// the background ends unreported. Otherwise such an open would be reported only when the app
+/// runs again, possibly much later, with no step reached. A page put back that way and then
+/// shown, once the app comes to the foreground, goes untimed: it appeared off screen.
 @MainActor
 final class SessionOpenClock {
     static let shared = SessionOpenClock()
@@ -37,9 +34,9 @@ final class SessionOpenClock {
     /// A finger that lifted at most this long before a page appeared is the tap that opened it.
     /// Long enough that the slowest open is still timed from its tap: a page that takes longer
     /// than this to appear is the open the line is for, and a window it outlasts names it a page
-    /// that opened on its own (2026-12-20: 2 s here, and main CI's simulator, its main thread
-    /// busy 3 s building a large page, logged the tap's open as `from=page`; the owner's phone
-    /// took up to 1.6 s). A tap before the app left for the background opens nothing after it
+    /// that opened on its own (`from=page`). A slow simulator can keep its main thread busy for
+    /// several seconds building a large page, so a window of a few seconds is too short.
+    /// A tap before the app left for the background opens nothing after it
     /// (`appEnteredBackground`), so a push or a link from outside is never timed from one.
     static let tapWindow: TimeInterval = 10.0
     /// An open still short of its rows or its fresh page by then is reported as it stands.

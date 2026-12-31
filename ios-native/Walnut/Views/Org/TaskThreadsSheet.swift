@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// The card he reads with its title scrolled away; nil while a title is in sight.
+/// The card being read with its title scrolled away; nil while a title is in sight.
 @MainActor @Observable
 final class OrgThreadReading {
     private(set) var id: String?
     @ObservationIgnored private var told: String?
-    /// Told on every frame he scrolls: written only when it changes, and after that frame's layout.
+    /// Told on every scrolled frame: written only when it changes, and after that frame's layout.
     func at(_ card: String?) {
         guard told != card else { return }
         told = card
@@ -22,9 +22,9 @@ private struct OrgThreadReadingTitle: ViewModifier {
     }
 }
 
-/// A leader task's Threads (additive, 2026-11-18): the user's own requests to the task, one card
-/// per subject, the same view Main and the VPs keep on their Org page (`OrgThreadsView`), opened
-/// from the session menu once he turned Threads on there (`WalnutTask.threadsOn`, server
+/// A leader task's Threads (additive): the requests made to the task, one card per subject,
+/// the same view Main and the VPs keep on their Org page (`OrgThreadsView`), opened from the
+/// session menu once Threads is turned on there (`WalnutTask.threadsOn`, server
 /// `src/core/org/keeps-threads.ts`). The web shows the same beside its chat
 /// (`web/src/components/sessions/SessionThreadsPane.tsx`).
 struct TaskThreadsSheet: View {
@@ -57,7 +57,7 @@ struct TaskThreadsSheet: View {
             OrgThreadsView(store: store, name: name, sessionId: sessionId, revealedAt: $revealedAt, cover: $cover, readingCard: reading, onClose: { dismiss() })
                 .equatable()
                 .background(Color(uiColor: .systemGroupedBackground))
-                // Nothing reads through the bar, and it names the card he is in once its title is above it.
+                // Nothing reads through the bar, and it names the current card once its title is above it.
                 .barPage(Color(uiColor: .systemGroupedBackground))
                 .modifier(OrgThreadReadingTitle(reading: reading, store: store))
                 .navigationBarTitleDisplayMode(.inline)

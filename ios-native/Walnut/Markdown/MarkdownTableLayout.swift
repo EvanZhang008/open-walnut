@@ -12,9 +12,9 @@ import UIKit
 /// too, is wider than the screen: that one scrolls sideways, the edge with more behind
 /// it fades (`tableEdgeFades`) and shows enough of the next column to be read as one.
 ///
-/// 2026-10-27: every cell was laid out on one unwrapped line, so a two-column table of
-/// task lists ran off the right edge with half a word showing, and with no line
-/// between rows the reader could not tell which tasks belonged to which row.
+/// Cells wrap because one unwrapped line per cell makes a two-column table of long
+/// lists run off the right edge with half a word showing. Rows have a line between
+/// them so the reader can tell which items belong to which row.
 enum MarkdownTableLayout {
     /// The narrowest a wrapping column gets at the default text size: about seven
     /// CJK characters or one long English word a line.
@@ -54,7 +54,7 @@ enum MarkdownTableLayout {
 
     /// The columns of a table and the room between them: as `columnWidths` has them where they fit, closer
     /// together where that makes them fit. One that must scroll, its page ending `margin` past `available`, cuts
-    /// no column to less than a third, else none (2026-12-26: the column he had asked about showed half a letter).
+    /// no column to less than a third, else none: a thinner slice shows half a letter and does not read as a column.
     static func fitted(natural: [CGFloat], words: [CGFloat] = [], available: CGFloat, margin: CGFloat,
                        spacing: CGFloat, minColumnWidth: CGFloat) -> (widths: [CGFloat], spacing: CGFloat) {
         func at(_ spacing: CGFloat) -> [CGFloat] {

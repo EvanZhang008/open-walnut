@@ -1,7 +1,7 @@
 import Foundation
 
 /// A thread card with the keys of each conversation at its very bottom (experiment
-/// `threads_keys_below`, 2026-12-22, the design he picked), the phone's side of the web's
+/// `threads_keys_below`), the phone's side of the web's
 /// `keys-below.ts`, `conversation-status.ts` and `CardAckAll.tsx`:
 ///
 ///   name                                    status
@@ -35,8 +35,8 @@ enum OrgKeysBelow {
             }
         }
 
-        /// It asks something of him. Every other status is grey: the colour says whether he has seen
-        /// it, never what the work is doing (2026-12-14, his words).
+        /// It asks something of the user. Every other status is grey: the colour says whether the user
+        /// has seen it, never what the work is doing.
         var asksHim: Bool { self == .decide || self == .read }
     }
 
@@ -44,7 +44,7 @@ enum OrgKeysBelow {
     /// with (web cardBoxStatus). `writing`: its answer is being written now. `served`: the server's
     /// word for it (`status5.boxes`), which wins over every rule here. `finished`: the thread's own is Done. Pure.
     static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil, finished: Bool = false) -> Status {
-        // His words on their way are at work, whatever the thread was till now.
+        // The user's words on their way are at work, whatever the thread was till now.
         if b.sending != nil { return .wip }
         if !writing, !earlier, !closed, b.stillWaits, b.ack == nil { return waiting(b, served: served, finished: finished) }
         // The one message it draws says its own.

@@ -1,13 +1,13 @@
 import SwiftUI
 
 /// A thread card's body as a stack of boxes (experiment `threads_card_boxes`; the web's
-/// `thread-card-boxes.tsx`). On a light grey ground, oldest first, one box per follow-up of his:
-/// his words as the chat's own grey bubble on the right, the answer whole under it, its time, and
+/// `thread-card-boxes.tsx`). On a light grey ground, oldest first, one box per follow-up of the user:
+/// the user's words as the chat's own grey bubble on the right, the answer whole under it, its time, and
 /// at the bottom right its own Acknowledge. No number, no "You asked", no "Follow up" tag, nothing
-/// folded and nothing scrolling inside. Under the boxes one "Earlier · N" row opens what he already
-/// read, with no Acknowledge; opening it marks nothing read. While it holds words he has not read (the
+/// folded and nothing scrolling inside. Under the boxes one "Earlier · N" row opens what is already
+/// read, with no Acknowledge; opening it marks nothing read. While it holds unread words (the
 /// earlier note a newer summary replaced), the row carries the one unread dot after its count, and
-/// that entry its head line (2026-12-06: one thing is one box). Which boxes is `OrgThreadBoxes`.
+/// that entry its head line (one thing is one box). Which boxes is `OrgThreadBoxes`.
 struct OrgThreadBoxStack: View {
     @Environment(\.orgAckStayed) private var stayed
     @Environment(\.orgAckRestoreFocus) private var restoreFocus
@@ -266,7 +266,7 @@ struct OrgThreadBoxStack: View {
                 OrgThreadBoxRow(thread: thread, box: b.drawn, name: name, now: now, busy: busy, earlier: read, taskOf: taskOf, onEdit: onEdit,
                                 live: live, focus: $keyFocus, field: fieldOf(b), below: below, choices: below == nil ? nil : choicesOf(b),
                                 choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, plain: plain, place: place, replyTo: replyTo, fieldHere: fieldHere, underCardField: last)
-                    // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
+                    // The decision box greys under its own key (the choice made in it), every other box under its Acknowledge's.
                     .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
                                                 followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
             }
@@ -274,8 +274,8 @@ struct OrgThreadBoxStack: View {
         if below == nil, let c = choicesOf(b) { c }
     }
 
-    /// Messages he is done with, side by side: an arrow and "Acknowledged", no number (the user, 2026-12-29), opened and folded where it stands.
-    /// Words he left under one of them open it.
+    /// Acknowledged messages, side by side: an arrow and "Acknowledged", no number, opened and folded where it stands.
+    /// A draft reply left under one of them opens it.
     private func runLine(_ run: [OrgThreadBoxes.Box]) -> some View {
         let keys = run.map(\.key), open = his.isOpen(keys)
         return Button {

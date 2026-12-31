@@ -17,10 +17,10 @@ import QuartzCore
 @MainActor
 final class OrgThreadsStore {
     let taskId: String
-    /// What every surface draws: the last read with his changes still on their way laid over it.
+    /// What every surface draws: the last read with the user's changes still on their way laid over it.
     /// nil until the first read answers.
     private(set) var threads: [OrgThread]?
-    /// The threads of tasks below that he watches, listed here now or not (`OrgLightWatchReads`).
+    /// The threads of tasks below that the user watches, listed here now or not (`OrgLightWatchReads`).
     private(set) var watchedBelow: [OrgThread] = []
     @ObservationIgnored private var watchReads = 0
     @ObservationIgnored private var watchWrites = 0
@@ -36,7 +36,7 @@ final class OrgThreadsStore {
     /// His changes on their way, per thread, with the moment he made each (its stamp).
     @ObservationIgnored private var pending: [String: [(change: OrgThreadChange, at: Date, token: Int)]] = [:]
     @ObservationIgnored private var pendingSeq = 0
-    /// The threads with a change of his on its way.
+    /// The threads with a change by the user on its way.
     var writing: Set<String> { Set(pending.keys) }
     /// When the last write was answered: the server's statuses for it may still be on their way.
     @ObservationIgnored private var settledAt = Date.distantPast
@@ -44,13 +44,13 @@ final class OrgThreadsStore {
     @ObservationIgnored private var counted = false
     private(set) var error: String?
     /// The thread whose last change was refused: its card, back where it was, says so itself, so
-    /// he reads why wherever the list is scrolled (2026-12-01, the user: a card he acts on leaves at
-    /// once, and a write that fails brings it back with the error). Cleared by its next change.
+    /// the reason is visible wherever the list is scrolled (a card acted on leaves at once, and a
+    /// failed write brings it back with the error). Cleared by its next change.
     private(set) var refusedThreadId: String?
     /// What that card says instead of `refusedWords` (nil: those): "Too late to undo." for an Undo
     /// whose press can no longer be taken back.
     private(set) var refusedWhy: String?
-    /// How many threads his view shows by the server's count in the last read (nil: an older
+    /// How many threads the user's view shows by the server's count in the last read (nil: an older
     /// server that sends none).
     private(set) var shownCount: Int?
     /// All the node's closed threads by the server's count (the read brings the newest only).
@@ -358,8 +358,8 @@ final class OrgThreadsStore {
 
     /// Read ahead, before anyone opens the list (a task's chat with Threads on): the phone's copy
     /// first, then one read unless one already answered or is on its way, so the Threads sheet opens
-    /// on what is there instead of "Loading threads…" (2026-12-09, the user: opening Threads from a
-    /// chat waited a long time on a read that could have started when the chat opened).
+    /// on what is there instead of "Loading threads…": the read can start when the chat opens, so
+    /// opening Threads from a chat does not have to wait for it.
     func warm() async {
         await hydrate()
         guard lastRead == nil, !loading else { return }

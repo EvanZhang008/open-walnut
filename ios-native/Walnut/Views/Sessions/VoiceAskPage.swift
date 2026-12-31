@@ -5,9 +5,9 @@ import SwiftUI
 /// The first thing said launches an ASK, the same task the Mac's Ask Walnut
 /// creates (`POST /sessions { walnutAgent, voice }`), and the page becomes that
 /// ask's session page with voice mode on. An ask and not the Chat tab's own
-/// conversation, because the loop this is for ("hand it to the test task, tell
-/// me when it is done") needs the agent's LATER turns: when a task it handed work
-/// to finishes, the agent is woken and answers on its own, and the session page
+/// conversation, because delegating work to another task and reporting back when
+/// it finishes needs the agent's LATER turns: when a task it handed work to
+/// finishes, the agent is woken and answers on its own, and the session page
 /// streams and reads every turn, while the chat conversation only streams the
 /// turns the phone starts.
 struct VoiceAskPage: View {

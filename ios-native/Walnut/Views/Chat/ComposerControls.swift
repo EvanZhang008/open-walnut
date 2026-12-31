@@ -11,11 +11,11 @@ import SwiftUI
 /// exactly where a real session's model pill sits"). The desktop's session
 /// composer and its main-agent composer (`LaneComposerControls.tsx`) both put the
 /// model pill in the controls row, with the effort inside the same pill; the
-/// phone matches (user, 2026-10-04: one pill, not a model pill and an effort pill).
+/// phone matches: one pill, not a model pill and an effort pill.
 ///
 /// A tap opens "Select model" (`PillMenuSheet`), the Claude app's picker: the
-/// models in one column and the effort levels beside them (user, 2026-10-04: a
-/// drawer; 2026-11-21: model on the left, effort on the right), then the session's
+/// models in one column and the effort levels beside them (a drawer with the
+/// model on the left and the effort on the right), then the session's
 /// Cost, Speed and Details rows. It offers only the levels the CURRENT model
 /// declares, and no Effort column for a model without an effort axis. The sheet
 /// opens on one tap with the keyboard up too.

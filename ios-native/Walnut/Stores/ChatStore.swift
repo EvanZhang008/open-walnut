@@ -5,8 +5,8 @@ import Observation
 /// The ONE network read whose APPLY-TIME ordering this store has to get right:
 /// a conversation's page of messages. Injectable so WalnutTests can hold
 /// conversation A's fetch open, switch to conversation B, and only then release
-/// it — the ordering that painted A's messages under B's title cannot be staged
-/// through a live URLSession.
+/// it: the ordering that would paint A's messages under B's title cannot be
+/// staged through a live URLSession.
 ///
 /// Same shape as `WalnutTaskTransport`: `WalnutAPI` already has the method, so
 /// conformance is an empty extension.
@@ -463,16 +463,14 @@ final class ChatStore {
     /// captures its conversation when it starts and re-checks it HERE, when the
     /// result lands. Applying a result without this check renders one
     /// conversation's messages under another conversation's title, and since
-    /// nothing refetches afterwards the mismatch is stable rather than a flash
-    /// (2026-09-07 drawer UI gate).
+    /// nothing refetches afterwards the mismatch is stable rather than a flash.
     private func stillViewing(_ conversationID: String?) -> Bool {
         isActive && conversationID == activeID
     }
 
-    /// A launch opens the chat the user left (`ChatPlace`; the user, 2026-11-02,
-    /// replacing the 2026-08-16 call that always opened a new chat on the main
-    /// agent): that agent and that conversation, or a new chat when that is what
-    /// they left. An agent that is gone falls back to the main one
+    /// A launch opens the chat the user left (`ChatPlace`), so a relaunch does
+    /// not lose their place: that agent and that conversation, or a new chat when
+    /// that is what they left. An agent that is gone falls back to the main one
     /// (`refreshAgents`), a deleted conversation to a new chat. A new chat is
     /// created lazily on first send, so it never litters the server.
     func initialize() async {

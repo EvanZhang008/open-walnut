@@ -189,8 +189,8 @@ final class WorkCardController {
     private var again = false
     private var defaults: UserDefaults { AppPrefs.defaults }
 
-    /// Off until the user turns it on (the user, 2026-11-07: the Action Button must do one
-    /// thing; build 160 showed this card on a press). Settings reads the same default.
+    /// Off until the user turns it on: the Action Button must do one thing, so a press must
+    /// not also show this card. Settings reads the same default.
     nonisolated static let enabledByDefault = false
 
     /// The user's switch (Settings, Lock Screen). Off by default.

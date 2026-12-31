@@ -9,13 +9,12 @@ import Foundation
 /// What the seat holds is decided by whether there is anything to SEND, not by
 /// whether a turn is running. An empty composer has nothing to send, so the seat
 /// belongs to stop; typed text has somewhere to go even mid-turn, because the
-/// store banks it and delivers it when the turn settles. The earlier rule gave
-/// stop the seat unconditionally, which left a user who had just dictated a
-/// paragraph with no send button at all ("he is talking and I have no way to
-/// send").
+/// store banks it and delivers it when the turn settles. Giving stop the seat
+/// unconditionally would leave typed or dictated text with no send button for
+/// as long as a turn runs.
 ///
 /// A decision rather than a chain of `if`s in the view because the interesting
-/// cases are the ones that are easy to get backwards — a turn is running AND the
+/// cases are the ones that are easy to get backwards: a turn is running AND the
 /// agent is blocked on a question, so the composer is the ANSWER field and must
 /// still send.
 enum ComposerPrimaryAction: Equatable {

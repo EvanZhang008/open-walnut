@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What he does on a card of the lighter page. The list answers each (`OrgThreadsLight.swift`).
+/// What the user does on a card of the lighter page. The list answers each (`OrgThreadsLight.swift`).
 enum OrgLightAct {
     case ack(OrgLightCard.Row, OrgThreadAckSeen)
     /// The card's own Acknowledge.
@@ -12,14 +12,14 @@ enum OrgLightAct {
     /// The writing sheet: on a reply, or (nil) to the thread.
     case write(OrgLightCard.Row?)
     case snooze(OrgLightCard.Row, Date)
-    /// What the card's three dots do to the thread. They stay live on a card he handled.
+    /// What the card's three dots do to the thread. They stay live on a handled card.
     case edit(OrgThreadEdit)
-    /// Folds what he handled now.
+    /// Folds what was handled just now.
     case clear
 }
 
 /// The card of the lighter page (`OrgLight`): a title and three dots, one grey line, its tasks folded, every reply as a white
-/// box, and at its foot the ones he is through with and "Reply to thread". The rest of what a card can say (its parent, what
+/// box, and at its foot the handled ones and "Reply to thread". The rest of what a card can say (its parent, what
 /// an agent did to it, an approval, why a write was refused, a closed card's Reopen) is drawn by the views the other card uses.
 extension OrgThreadCard {
     func lightCard(_ c: OrgLightCard) -> some View {
@@ -381,7 +381,7 @@ private struct OrgLightCardAck: View {
     }
 }
 
-/// What he is done with: an arrow and "Acknowledged", no number (the user, 2026-12-29). Opened, a row for each Request; a row opens that Request. One alone opens at once.
+/// The handled Requests: an arrow and "Acknowledged", with no number. Opened, a row for each Request; a row opens that Request. One alone opens at once.
 private struct OrgLightPast: View {
     let thread: OrgThread
     let past: [OrgLightCard.Past]
@@ -430,7 +430,7 @@ private struct OrgLightPast: View {
         let open = his.isOpen(p.keys)
         return Button { toggle(p.keys, open) } label: {
             HStack(spacing: 8) {
-                // One line, his words and choices left to what it opens (the user, 2026-12-28).
+                // One line, so the row stays short; the reader's own words and choices show in what it opens.
                 Text(MarkdownParser.inline(p.name)).font(.callout).lineLimit(open ? nil : 1)
                 .foregroundStyle(OrgLightLook.quiet)
                 .multilineTextAlignment(.leading)

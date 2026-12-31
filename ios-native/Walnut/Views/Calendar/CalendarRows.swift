@@ -114,8 +114,8 @@ struct CalendarTimelineBlock: View {
     }
 
     private var content: some View {
-        // Its colour is the block's fill and one hairline all round, never a bar down one side
-        // (2026-11-20: the user found it ugly and unneeded).
+        // Its colour is the block's fill and one hairline all round, never a bar down one side:
+        // the fill already carries the colour, so a bar would only add clutter.
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)

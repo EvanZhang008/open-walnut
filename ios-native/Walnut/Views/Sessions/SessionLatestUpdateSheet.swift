@@ -2,9 +2,9 @@ import SwiftUI
 
 /// The composer `+` menu's "Latest update": the session recap the turn-complete
 /// self-report writes, Overall (the whole session) and Latest (the last turn).
-/// The web drew it as a card above the composer until 2026-10-26, when the user
-/// asked for it to live in the `+` menu instead; the phone never had the card,
-/// so here it is a small sheet read from the page's detail poll.
+/// It lives in the `+` menu, not in a card above the composer, so it takes no
+/// room until it is opened. On the phone it is a small sheet read from the
+/// page's detail poll.
 struct SessionLatestUpdateSheet: View {
     let overall: String?
     let latest: String?

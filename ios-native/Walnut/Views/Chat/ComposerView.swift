@@ -17,7 +17,7 @@ import AVFoundation
 ///  - Draft ownership is OUTSIDE the view. View-local `@State` is only as
 ///    durable as the view's identity, and this view sits in a
 ///    `safeAreaInset` whose geometry the keyboard changes — an identity churn
-///    there used to wipe typed text (A4: type, dismiss keyboard, draft gone).
+///    there would wipe typed text (type, dismiss keyboard, draft gone).
 ///
 /// Voice input: mic button (shown when there's nothing to send) records m4a and
 /// sends it to the server for transcription; the recognized text lands in
@@ -40,7 +40,7 @@ import AVFoundation
 /// skipped. Results show as a removable thumbnail strip above the field, and the
 /// server cannot tell a capture from a pick.
 ///
-/// Layout (two rows, matching the reference composer the user asked us to copy):
+/// Layout (two rows):
 /// the FIELD owns a full-width row of its own, and every control sits on a BOTTOM
 /// row below it, left to right `+`, model pill, then mic and send pushed right.
 /// The previous shape put `+`/field/mic/send in ONE row with the model pill
@@ -58,13 +58,13 @@ import AVFoundation
 ///    UNCONDITIONAL (it owns mic and send), and the pill is a ≤32pt chip inside a
 ///    row whose height the 32pt buttons already fix, so a model resolving changes
 ///    the composer's width usage and never its height.
-/// The cost of the shape is one extra row of vertical space at all times. That is
-/// the trade the reference makes, and the one the user picked.
+/// The cost of the shape is one extra row of vertical space at all times, accepted
+/// in exchange for a stable height and a full-width field.
 ///
 /// Both rows live in ONE floating card (`ComposerCard`): a rounded box inset from
 /// the screen edges, on the page's own color, the way ChatGPT and the other chat
-/// apps draw their input (the user asked for exactly that on 2026-10-03, with the
-/// model and the mode on its bottom row). The field is no longer a
+/// apps draw their input, with the model and the mode on its bottom row. The
+/// field is not a
 /// pill of its own inside a full-width material band; the card is the field, and
 /// the controls row is its bottom edge. Notices stay ABOVE the card, outside it:
 /// they talk about the message, they are not part of it.
@@ -821,12 +821,11 @@ struct ComposerBar: View {
         .onChange(of: quickAction.pending) { _, request in
             if request != nil { consumeVoiceQuickActionIfPending() }
         }
-        // The two retriggers a deferred request needs, and the reason the field
-        // report was "the shortcut does nothing": `consumeVoiceQuickActionIfPending`
-        // can decline, and until now NOTHING re-asked. A long-press while the app
-        // was offline, or while a transcription upload was still in flight (which
-        // can run for minutes on a big take), was a silent no-op until the 120s
-        // TTL quietly binned the request.
+        // The two retriggers a deferred request needs:
+        // `consumeVoiceQuickActionIfPending` can decline, so something must ask
+        // again. Without them, a long-press while the app is offline, or while a
+        // transcription upload is still in flight (which can run for minutes on a
+        // big take), is a silent no-op until the 120s TTL drops the request.
         .onChange(of: disabled) { _, isDisabled in
             // Reconnected: drain the backlog too. Same trigger, same moment —
             // the network coming back is exactly when preserved audio becomes

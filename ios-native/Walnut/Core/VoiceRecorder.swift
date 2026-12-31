@@ -254,14 +254,14 @@ final class VoiceRecorder: NSObject {
         }
         // Where a test or an agent runs the app nothing opens the microphone or the audio
         // session: the Simulator runs even a record-only take through the Mac's own audio
-        // device, output included (2026-11-26). The take is silent and goes the same way.
+        // device, output included. The take is silent and goes the same way.
         if AudioSilence.isOn { return beginSilentTake() }
         do {
             try await activateSession()
         } catch let failure as VoiceSessionActivationFailure {
-            // Classified path (2026-08-18): the user gets a sentence they can
-            // act on, and the log names the branch so a field recurrence is
-            // greppable by `reason` instead of by raw OSStatus.
+            // Classified path: the error message is a sentence the reader can
+            // act on, and the log names the branch so a failure is greppable
+            // by `reason` instead of by raw OSStatus.
             errorMessage = failure.diagnosis.message
             var meta = Self.diagnosticMeta(failure.underlying, stage: "session-activate")
             meta["reason"] = failure.diagnosis.reason

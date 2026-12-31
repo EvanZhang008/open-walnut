@@ -802,8 +802,8 @@ struct SessionConversationView: View {
 
     /// A message from the Threads only page's box: it goes to the session, which files it by
     /// subject, and its bubble flies to where it went. It never answers a card, even a short "ok"
-    /// while one waits on him (2026-11-20, the user; the web's 3299813f8a): a card is answered only
-    /// by its own box and option buttons.
+    /// while one waits for an answer (the web app does the same): a card is answered only by its own
+    /// box and option buttons, so a message meant for the session is never taken as a card's answer.
     private func sendFromOnly(_ text: String, images: [SelectedImage]) async -> Bool {
         let sent = noteOnlySend(text)
         let ok = await store.sendFromComposer(text, images: images)

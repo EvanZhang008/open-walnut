@@ -13,8 +13,8 @@ enum ChatDrawerGeometry {
     /// rather than a page. The open drawer covers the base plus `spareShare` of the
     /// room the base leaves beside it, so the sliver of chat left showing (what tells
     /// the user the conversation is still there behind it) is half what the base
-    /// left. The user found the base alone too narrow (2026-10-11): 402pt gets
-    /// 365.82 instead of 329.64, 440pt gets 390 instead of 340.
+    /// left. The base alone is too narrow for the drawer's rows: a 402pt container
+    /// gets 365.82 instead of 329.64, a 440pt one gets 390 instead of 340.
     static let widthFraction: CGFloat = 0.82
     static let maxWidth: CGFloat = 340
     static let spareShare: CGFloat = 0.5

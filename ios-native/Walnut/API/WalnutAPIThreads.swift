@@ -4,11 +4,11 @@ import Foundation
 //
 // The user's own requests to Main or a VP, one thread per subject (server
 // `src/core/org/threads-model.ts`, routes `src/web/routes/org-threads-v1.ts`), and the node's
-// letter to him (`src/web/routes/brief-v1.ts`). The phone reads both and acts on a thread the way
+// letter to the user (`src/web/routes/brief-v1.ts`). The phone reads both and acts on a thread the way
 // the web Org page does (Acknowledge, Snooze, Pin, Reopen); a Follow up is a session send that
 // names the thread (`threadId`, additive).
 
-/// One message he sent the node, with the node's chat answer under it once its turn ended.
+/// One message the user sent the node, with the node's chat answer under it once its turn ended.
 struct OrgThreadMessage: Codable, Equatable, Identifiable {
     struct Answer: Codable, Equatable {
         var text: String
@@ -515,8 +515,8 @@ struct OrgThreadsReply: Decodable {
 
 /// A list read that names the answer the phone holds (`known`, `delta`, `each`: server threads-delta-answer.ts, as
 /// the web's fetchOrgThreads asks): only the threads that changed come back, or `unchanged`, a few words in
-/// place of 2 MB (2026-12-25: his phone read one busy list and its threads about 530 times in 12 minutes,
-/// 250 MB). An older server ignores what it does not know and answers whole.
+/// place of the whole list, which can be megabytes: a busy list is read again and again, and resending it whole
+/// each time wastes the phone's data. An older server ignores what it does not know and answers whole.
 struct OrgThreadsKnown: Decodable {
     let digest: String?
     /// Nil: the answer is the one held.
