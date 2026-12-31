@@ -1098,6 +1098,9 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     }
   }
 
+  // In place, the start goes to the host the old session was just stopped on: gone meanwhile, it is waited for
+  // here, or the start would be refused and the switch asked for again by hand.
+  if (!state.from_host_lost && normalizeHost(host) === normalizeHost(old.host)) await jobWaitsForHost(old.host);
   // From the start on, no step waits out a dropped link: the new session holds the task, and
   // a message for it, or a deploy, must never wait 10 minutes on a cleanup (link-wait.ts).
   return noLinkWait(() => handOver(taskId, state, old, prepared, held, host, engine, progress)).finally(() => stoppedOld.delete(state.id));
@@ -1134,6 +1137,8 @@ async function handOver(
   }
 
   let sessionId: string | undefined;
+  /** Its host never said that it has the new session. */
+  let noWord = false;
   const startedAt = new Date().toISOString();
   // A person's Stop, pressed before or while this worked: the new session runs nothing until they speak, and what it
   // was to start with waits there for that (person-stop.ts). Read now, not as the switch began.
@@ -1149,7 +1154,7 @@ async function handOver(
         ? { engine_switch: { ...cur.engine_switch, ...(state.move ? { starting_since: startedAt } : {}), ...(waits ? { start_message: waits } : {}) } } : null), { source: 'engine-switch', emitEvent: false });
     }
     const { startSessionForTask } = await import('./task-start.js');
-    const started = await startSessionForTask({
+    const start = () => startSessionForTask({
       taskIdPrefix: taskId, message: waits ? '' : prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
       engine, ...(prepared.model ? { model: prepared.model } : {}), ...(prepared.effort ? { effort: prepared.effort } : {}),
       ...(prepared.subagentModel ? { subagentModel: prepared.subagentModel } : {}),
@@ -1157,17 +1162,31 @@ async function handOver(
       ...(prepared.message && !waits ? {} : { idle: true }),
       ...(prepared.fork ? { forkedFromSessionId: prepared.fork, ...(prepared.forkCut ? { forkCut: prepared.forkCut } : {}) } : {}),
     });
-    sessionId = started.sessionId;
-    // No id and no refusal: an engine that names its session itself may still bring one up.
-    if (!sessionId) progress.mayRun = true;
-    if (!sessionId || started.started === false) throw new Error('the new session did not confirm its start');
-    // The old session is given up only for one the host says it has.
-    if (carriesRecords(state, old.engine, engine) && !await hostTookStart(sessionId)) throw new Error('the host did not say that it has the new session');
+    for (let again = 1; ; again--) {
+      const started = await start();
+      sessionId = started.sessionId;
+      // No id and no refusal: an engine that names its session itself may still bring one up.
+      if (!sessionId) progress.mayRun = true;
+      if (!sessionId || started.started === false) throw new Error('the new session did not confirm its start');
+      // The old session is given up only for one the host says it has: the answer to a start is lost when its host's
+      // server goes away under it, and the start may never have got there.
+      const took = await hostTookStart(sessionId);
+      if (took === 'took') break;
+      noWord = true;
+      const { endUnconfirmedStarts } = await import('./engine-switch-restart.js');
+      // Back, and without it: asked once more, with the first one let go of.
+      if (took === 'unknown' || again <= 0 || await endUnconfirmedStarts(taskId, {
+        ...state, interrupted: { at: startedAt, by: '', cause: 'start not confirmed', unconfirmed_start: { session_id: sessionId, since: startedAt } },
+      }) !== null) throw new Error('the host did not say that it has the new session');
+      log.session.info('engine switch: its host never got the start; it is asked again', { taskId, switchId: state.id, sessionId, host });
+      noWord = false;
+      sessionId = undefined;
+    }
   } catch (err) {
     let owed = false;
     // A start that did not confirm may still have spawned (a daemon timeout): stop it
     // before the old session is the task's again, so two CLIs never share the work.
-    if (carriesRecords(state, old.engine, engine)) {
+    if (carriesRecords(state, old.engine, engine) || noWord) {
       // Not back to the old session while this one may run: stopped through its owner first, the move in flight
       // meanwhile, for a bounded time (engine-switch-records.ts stopInDoubtStart).
       try { owed = await stopInDoubtStart(taskId, state, sessionId, startedAt) === 'owed'; } catch (stopErr) { err = stopErr; }
@@ -1178,7 +1197,7 @@ async function handOver(
         // On a lost host it ends only once that host is back: `terminated` there is no confirmed stop.
         progress.mayRun = stopped?.status !== 'terminated' || !!stopped.hostLost;
       } catch { progress.mayRun = true; }
-    } else if (state.move) {
+    } else {
       // It threw before it said which session it made: any this task got since then is stopped, or may still run.
       const { endUnconfirmedStarts } = await import('./engine-switch-restart.js');
       const mayRun = () => { progress.mayRun = true; };

@@ -23,6 +23,7 @@ vi.mock('../../../src/replica/self-host.js', () => ({ selfHostConnection: (h: st
 vi.mock('../../../src/providers/local-daemon-dial.js', () => ({ getLocalDaemonConnection: () => m.dial!() }))
 
 import { stopConnectionOf } from '../../../src/core/sessions/session-stop.js'
+import { stopAcpThroughOwner } from '../../../src/core/sessions/owner-stop.js'
 
 const conn = (name: string) => ({ name, connected: true, send: async () => ({ ok: true }) })
 
@@ -77,6 +78,17 @@ describe('stopConnectionOf', () => {
     m.pool.set('__local__', own)
     m.dial = () => { throw new Error('nothing is dialed here') }
     expect(await stopConnectionOf('__local__', 's1')).toBe(own)
+  })
+
+  it('opens it for a Codex or OpenCode worker of its own too, never on the leader', async () => {
+    const asked: unknown[] = []
+    const own = { ...conn('own link'), hasCapability: () => true, send: async (cmd: string, args: unknown) => { asked.push([cmd, args]); return { ok: true, stopped: true } } }
+    const row = { claudeSessionId: 's1', acpRuntimeId: 'rt-1', engine: 'codex' } as never
+    expect(await stopAcpThroughOwner(row, 'session_replaced', {}, { ephemeral: false })).toBe('unreachable')
+    m.here = 'devbox'
+    m.dial = async () => own
+    expect(await stopAcpThroughOwner(row, 'session_replaced', {}, { ephemeral: false })).toBe('stopped')
+    expect(asked).toEqual([['acpStop', { sid: 'rt-1' }]])
   })
 
   it('opens no link on the leader, whose own reconnect sends the stop', async () => {

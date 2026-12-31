@@ -168,34 +168,44 @@ export async function stopInDoubtStart(taskId: string, state: EngineSwitchState,
   }
 }
 
-/** How long a move waits for the host's word on a start whose answer was lost, its old session stopped meanwhile. */
+/** How long a move or a switch waits for the host's word on a start whose answer was lost, its old session stopped meanwhile. */
 export const START_ANSWER_MAX_MS = 60_000;
 let answerMaxMs = START_ANSWER_MAX_MS;
-/** Tests: how long a move waits for that word. */
+/** Tests: how long that wait is. */
 export function __setStartAnswerWaitForTesting(ms: number | null): void { answerMaxMs = ms ?? START_ANSWER_MAX_MS; }
 
 /**
- * Whether the host said it has the session a move started there. A start whose answer was lost (a link that dropped
- * under it) reads as begun to its caller, and the host's own row tells later (host-handover.ts): fine for a new
- * task, not for a conversation someone uses, which would be left to a host nobody can reach. False: no word within
- * START_ANSWER_MAX_MS, or the host never took it. Throws this server's stop.
+ * Whether the host said it has the session a move or a switch started there. A start whose answer was lost (a link
+ * that dropped under it) reads as begun to its caller, and the host's own row tells later, 15 minutes when it has
+ * none (host-handover.ts): fine for a new task, not for a conversation someone uses, which would be left on a session
+ * nobody runs. 'never': the host answers again and said twice that it has none and runs no CLI of it, or gave it
+ * back. 'unknown': no word within START_ANSWER_MAX_MS. Throws this server's stop.
  */
-export async function hostTookStart(sid: string): Promise<boolean> {
-  const { handOverEnded, handOverUnsettled } = await import('../../providers/host-handover.js');
-  if (!handOverUnsettled(sid)) return true;
+export async function hostTookStart(sid: string): Promise<'took' | 'never' | 'unknown'> {
+  const [{ askHostOwns, cliOnHost, handOverEnded, handOverUnsettled }, { judgingHostOf }, { within }] = await Promise.all([
+    import('../../providers/host-handover.js'), import('./judge-of.js'), import('../session-channel/host-judged-lines.js')]);
+  if (!handOverUnsettled(sid)) return 'took';
   const until = Date.now() + answerMaxMs;
-  while (!await handOverEnded(sid, Math.min(1_000, Math.max(0, until - Date.now())))) {
+  const left = (max: number) => Math.min(max, Math.max(0, until - Date.now()));
+  let none = 0;
+  while (!await handOverEnded(sid, left(1_000))) {
     if (isServerStopping()) throw new ServerStoppingError();
-    if (Date.now() >= until) return false;
+    if (Date.now() >= until) return 'unknown';
+    const host = judgingHostOf(sid);
+    const owns = host ? await within(askHostOwns(sid, host), left(5_000)) : null;
+    if (owns === true) return 'took';
+    // Twice: one answer may come from a host that has not read its own sessions yet.
+    none = host && owns === false && await within(cliOnHost(host, sid), left(5_000)) === false ? none + 1 : 0;
+    if (none >= 2) return 'never';
   }
-  return (await import('./judge-of.js')).judgingHostOf(sid) !== null;
+  return judgingHostOf(sid) !== null ? 'took' : 'never';
 }
 
 /** The task says why its move waits (its switch stays `switching`; the panel and task_get read `error`). */
 async function noteInDoubt(taskId: string, state: EngineSwitchState, why: string): Promise<void> {
   const { updateTaskRaw } = await import('../task-manager.js');
   const text = `The new session's start on ${state.to.host ?? 'the new host'} was not confirmed, and it cannot be stopped yet (${why}). `
-    + `The move waits up to ${Math.max(1, Math.round(IN_DOUBT_MAX_MS / 60_000))} minutes to tell: the old session stays stopped and messages wait, so the task never runs twice. Then the old session goes on.`;
+    + `The ${state.move ? 'move' : 'switch'} waits up to ${Math.max(1, Math.round(IN_DOUBT_MAX_MS / 60_000))} minutes to tell: the old session stays stopped and messages wait, so the task never runs twice. Then the old session goes on.`;
   await updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching'
     ? { engine_switch: { ...cur.engine_switch, error: text } } : null), { source: 'engine-switch', emitEvent: true });
 }

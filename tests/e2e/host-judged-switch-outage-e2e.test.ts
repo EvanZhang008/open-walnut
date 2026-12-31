@@ -75,4 +75,28 @@ describe.skipIf(!RUN)('an engine switch while its host\'s Walnut server is repla
     await waitFor(() => resultOn(r.json.sessionId as string, 'echo: '), 120_000, 'the new session\'s answer on the Mac').catch((err: unknown) => { throw new Error(`${String(err)}\n${trail()}`) })
     expect(await h.mac(`/judge?sid=${r.json.sessionId as string}`)).toEqual({ judge: 'host', host: HOST_KEY })
   }, 400_000)
+
+  // The old session is stopped by then: the task must never be left on a session its host does not have.
+  it.each(['dropped', 'taken'] as const)('the host goes away as it is asked to start the new session (%s): the task goes on in a session that answers, asked once', async (mode) => {
+    const dirs = ['a', 'b'].map((n) => path.join(fs.realpathSync(path.join(h.c.base, 'hh', 'work')), `${mode}-${n}`))
+    for (const d of dirs) fs.mkdirSync(d, { recursive: true })
+    const t = await h.c.mac('POST', '/api/tasks', { title: `A start whose answer is lost, ${mode}`, project: 'Acme' })
+    const id = t.json.task.id as string
+    const st = await h.c.mac('POST', `/api/v1/tasks/${id}/start`, { host: HOST_KEY, cwd: dirs[0], mode: 'bypass', message: `LOST ${mode} one` })
+    expect(st.status, JSON.stringify(st.json)).toBe(202)
+    const first = st.json.sessionId as string
+    await waitFor(() => resultOn(first, `echo: LOST ${mode} one`), 120_000, 'the first answer on the Mac')
+    await h.mac(`/lose-answer?mode=${mode}`)
+    // A new folder on the same host is a new session of the same engine, as a reopen is.
+    const r = await h.c.mac('POST', `/api/v1/tasks/${id}/transfer`, { cwd: dirs[1], message: `LOST ${mode} two`, wait_ms: 25_000 })
+    expect(r.status, `${JSON.stringify(r.json)}\n${trail()}`).toBeLessThan(300)
+    const sw = await waitFor(async () => {
+      const s = (await h.c.mac('GET', `/api/v1/tasks/${id}`)).json.task?.engine_switch as { state?: string; session_id?: string; error?: string } | undefined
+      return s?.state === 'done' || s?.state === 'failed' ? s : null
+    }, 150_000, 'the reopen to end')
+    expect(sw, trail()).toMatchObject({ state: 'done' })
+    await waitFor(() => resultOn(sw.session_id!, 'echo: '), 60_000, 'the new session to answer').catch((err: unknown) => { throw new Error(`${String(err)} ${JSON.stringify(sw)}\n${trail()}`) })
+    expect(await h.mac(`/judge?sid=${sw.session_id}`)).toEqual({ judge: 'host', host: HOST_KEY })
+    expect(await h.mac(`/handover?sid=${sw.session_id}`)).toMatchObject({ pending: false })
+  }, 400_000)
 })

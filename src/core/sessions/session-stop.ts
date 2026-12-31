@@ -514,7 +514,7 @@ export async function stopConnectionOf(host: string, sid?: string): Promise<Sess
 /** How long a stop waits for this host's own link to come up: the runtime is in this process, so it takes milliseconds. */
 const OWN_LINK_MS = 3_000
 
-async function openOwnLink(): Promise<SessionStopConnection | null> {
+export async function openOwnLink(): Promise<SessionStopConnection | null> {
   const [{ getLocalDaemonConnection }, { within }] = await Promise.all([import('../../providers/local-daemon-dial.js'), import('../session-channel/host-judged-lines.js')])
   return (await within(getLocalDaemonConnection(), OWN_LINK_MS)) ?? null
 }

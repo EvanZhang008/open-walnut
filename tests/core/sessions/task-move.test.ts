@@ -3582,6 +3582,21 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', old_stopped: true });
   }, 120_000);
 
+  // The same for a move that carries no records of the engine, and for a new session in place (another folder, a reopen).
+  it.each([['a plain move', { host: 'cloud' }], ['a new session in place', { engine: 'codex' }]] as const)('%s whose start the host never answered: the old session is the task\'s again', async (_name, to) => {
+    __setStartAnswerWaitForTesting(200);
+    const { taskId } = await vpInTaskDir();
+    W.startUnanswered = true;
+    try {
+      await expect(requestEngineSwitch({ taskId, engine: 'claude', ...to, source: 'test' })).rejects.toMatchObject({ code: 'start_failed' });
+    } finally { W.startUnanswered = false; __setStartAnswerWaitForTesting(null); }
+    expect(W.stops).toContain(`moved-sid-${W.nextSid}`);
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(SID);
+    expect((await getSessionByClaudeId(SID))?.archived).toBeFalsy();
+    expect((await getSessionByClaudeId(`moved-sid-${W.nextSid}`))?.taskId).toBeFalsy();
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', from_session_id: SID });
+  }, 120_000);
+
   it('a move that must continue the conversation and finds only after the stop that it cannot: refused, never sent on as text, and the old session goes on', async () => {
     const { taskId } = await vpInTaskDir();
     // The host's Claude Code changes under the move, once the old session is stopped.

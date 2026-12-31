@@ -142,6 +142,19 @@ async function pooledConnection(hostKey: string): Promise<OwnerConnection | null
 }
 
 /**
+ * Where the stop of an ACP worker goes: the pool, and on a host that runs its own sessions the link to the runtime in
+ * its own process, opened here when nothing has since the server started (session-stop.ts stopConnectionOf does the
+ * same for a CLI): unopened, the worker read as unreachable and its session as stopped while it ran on.
+ */
+async function ownAcpConnection(hostKey: string): Promise<OwnerConnection | null> {
+  const pooled = await pooledConnection(hostKey)
+  if (pooled || connectionOverride || hostKey !== '__local__') return pooled
+  const { thisHostKey } = await import('./session-row-owner.js')
+  if (!thisHostKey()) return null
+  return await (await import('./session-stop.js')).openOwnLink() as OwnerConnection | null
+}
+
+/**
  * What became of a stop sent to the owner:
  *  - 'stopped'     the daemon confirmed (the process exited, or it holds none);
  *  - 'refused'     the daemon answered no (another Walnut's session, supervised
@@ -251,7 +264,7 @@ export async function stopAcpThroughOwner(
     return 'refused'
   }
   let conn: OwnerConnection | null = null
-  try { conn = await (deps.connection ?? pooledConnection)(host) } catch { conn = null }
+  try { conn = await (deps.connection ?? ownAcpConnection)(host) } catch { conn = null }
   if (!conn?.connected) {
     log.session.info('owner acp stop: host daemon not connected, nothing stopped', { sessionId, host, why })
     return 'unreachable'
