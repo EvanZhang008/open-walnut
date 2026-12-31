@@ -1338,10 +1338,26 @@ plugin jobs there (`triggers.configure`, `jobs.configure` for its home), flips t
 runtime dir; net: the set's endpoint, the shared one put back when the set does not answer) and resumes
 them in its own service on their next message; once a net move is confirmed the leader drops the shared
 endpoint from its own list and takes only itself off the machine's walnut-net list (`walnut daemon
-net-forget`), never another's key, member or process; a move that cannot finish gives back what it took and is reported, and failures in a row back
+net-forget`), never another's key or member; when the list held only the leaver, no phone, and relays
+that are all its own, that walnut-net is turned off too (the machine's daemon checks its list again
+right before, `net-off-if-v1`); a move that cannot finish gives back what it took and is reported, and failures in a row back
 off and end after four tries. A host whose move is done stays this Walnut's set whatever the experiment
 says later (its lines keep `--walnut`, SSH keeps dialling the set's runtime dir).
-The shared daemon, its launcher and boot item stay as they are, the other Walnut's. Leaving a host
+The shared daemon, its launcher and boot item stay as they are, the other Walnut's.
+
+**A move is done only when nothing of this Walnut still acts in the program it left, read back on that
+machine** (2026-12-30: five weeks after a move the shared daemon still dialled the companion with this
+Walnut's token, and its walnut-net still dialled this Walnut's relay). Every setting a daemon acts on by
+itself is a leaving duty in `src/providers/daemon-leave.ts` (triggers, plugin jobs, follower, companion
+bridge), turned off there by the move; the network is `net-forget`'s. What may stay is listed there with
+the reason, and a new per-home state fails `tests/providers/daemon-leave-ratchet.test.ts` until it is
+listed. The code does not read all of it back, so whoever moves a machine does: in the old daemon, the
+bridge off for this home, `net.status` off when nobody else is on its list, no follower, no armed
+trigger. A daemon older than `net-off-if-v1` loses only the list entry: turn its walnut-net off by hand
+(`net.configure` with `enabled: false`) when nobody else is on it. Read copies left in its state dir act
+on nothing, and deleting them is the user's call.
+
+Leaving a host
 (`leaveServiceSet`) stops this Walnut's follower there, then runs
 `walnut daemon uninstall --yes --walnut <id>`: the set's boot item goes, and its whole dir
 (`walnuts/<id16>/`, the staged versions and its walnut-net state included) goes too once its daemon,
