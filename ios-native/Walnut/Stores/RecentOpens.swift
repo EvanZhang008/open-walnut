@@ -85,6 +85,8 @@ final class RecentOpens {
     }
 
     @ObservationIgnored private var persists = false
+    /// The saved history is in `entries` (`hydrate`).
+    var isHydrated: Bool { persists }
     /// Bumped by `eraseAll`, so a hydrate that was reading the old file when a
     /// disconnect happened cannot put the old server's history back.
     @ObservationIgnored private var generation = 0

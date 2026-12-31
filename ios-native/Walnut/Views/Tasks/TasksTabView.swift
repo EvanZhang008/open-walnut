@@ -22,8 +22,8 @@ struct TasksTabView: View {
     @State private var router = TaskSessionRouter()
     /// The session the page shows; nil until something has been opened.
     @State private var current: WalnutSession?
-    /// The page over the restored Org node's chat (`ViewMemory`), put back with it at launch only.
-    @State private var restoredPage: (sessionId: String, tab: OrgNodeTab)?
+    /// What the launch put back: an Org node's chat keeps the page over it (`ViewMemory`) at launch only.
+    @State private var putBack: Restored?
     /// Pages over the session: the calendar, and a session opened from the calendar.
     @State private var path: [TasksTabRoute] = []
     /// The launch restore has run (it decides once; after that the page is the user's).
@@ -151,12 +151,15 @@ struct TasksTabView: View {
 
     @ViewBuilder
     private var page: some View {
-        if let current {
+        // Before `restore` has run, the session it is about to put back is the page already.
+        // One branch for both, so the page built then is the page kept.
+        let back = current == nil ? openingPage : putBack
+        if let session = current ?? back?.session {
             SessionConversationView(
-                session: current,
-                restoredOrgPage: restoredPage?.sessionId == current.id ? restoredPage?.tab : nil)
+                session: session,
+                restoredOrgPage: back?.session.id == session.id ? back?.orgPage : nil)
                 // A different session is a different page: no state carries across.
-                .id(current.id)
+                .id(session.id)
                 // The calendar or a session pushed over it, or another tab in
                 // front, covers its composer.
                 .environment(\.composerCovered, tabHidden || !path.isEmpty)
@@ -252,6 +255,31 @@ struct TasksTabView: View {
 
     // MARK: - Launch
 
+    /// A session put back, and the Org page over it.
+    struct Restored {
+        let session: WalnutSession
+        let orgPage: OrgNodeTab?
+    }
+
+    /// The page for the tab's first frame, once the history is in memory (it is read at launch,
+    /// long before most first visits). `restore` is a task, so it runs after that frame: the
+    /// first visit drew the "No session open" page, then built the session's page in its place.
+    /// On the phone those visits took 327 to 382 ms from the tap to the rows, against 300
+    /// (2026-12-31, build 419: 342). A draft on its way to the page is the user's: none then.
+    private var openingPage: Restored? {
+        guard !restored, tasks.recents.isHydrated, contentLink.draft == nil, router.draftSeed == nil else { return nil }
+        return restorable
+    }
+
+    private var restorable: Restored? {
+        guard let session = Self.restorableSession(
+            tasks.recents.entries, liveSessions: tasks.sessions,
+            kept: ViewMemory.readId("tasks", "session"), inDemo: DemoMode.isActive
+        ) else { return nil }
+        let page = session.taskId.flatMap { ViewMemory.readOptional("org", "page", id: OrgPagePlace.tasks.keyId($0) ?? $0, as: OrgNodeTab.self) }
+        return Restored(session: session, orgPage: page)
+    }
+
     /// Reopen what the user had open last; with nothing to reopen, the board is the
     /// first thing to see.
     private func restore() async {
@@ -260,15 +288,11 @@ struct TasksTabView: View {
         // the file, and the other returns at once.
         await tasks.recents.hydrate()
         guard !restored else { return }
+        let found = restorable
+        putBack = found
         restored = true
-        if let session = Self.restorableSession(
-            tasks.recents.entries, liveSessions: tasks.sessions,
-            kept: ViewMemory.readId("tasks", "session"), inDemo: DemoMode.isActive
-        ) {
-            if let page = session.taskId.flatMap({ ViewMemory.readOptional("org", "page", id: OrgPagePlace.tasks.keyId($0) ?? $0, as: OrgNodeTab.self) }) {
-                restoredPage = (session.id, page)
-            }
-            current = session
+        if let found {
+            current = found.session
         } else {
             drawer.setOpen(true)
         }
