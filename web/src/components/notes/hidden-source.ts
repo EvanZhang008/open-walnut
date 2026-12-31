@@ -5,7 +5,8 @@
  *
  *   - Nothing hidden is there more often than in the source.
  *   - A tag stands around the words it stood around, or around what is left of them: no word that was
- *     outside comes in, and none that is still there falls out. Words typed inside it are fine.
+ *     outside comes in, and none that is still there falls out. Words typed inside it are fine. A picture
+ *     counts as a word, and a tag left with nothing in it is fine only when its words are gone too.
  * Something hidden may be missing: the edit can have removed it with its block.
  */
 import type { Token } from './source-blocks';
@@ -16,6 +17,8 @@ interface Hidden { counts: Map<string, number>; pairs: Pair[]; words: Map<string
 
 const HTML = /<!--[\s\S]*?-->|<\/?[a-z][^\s>/]*(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
 const VOID = /^<(?:area|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b|\/>$/i;
+/** Tags of what the editor shows: no part of the hidden text. */
+const SHOWN = /^<\/?(?:u|img|br)\b/i;
 /** What the parser itself puts in for `[ ]`. */
 const CHECKBOX = /^<input class="task-list-item-checkbox"/;
 const DEFINITION = /^[ \t>]*\[[^\]]+\]:/;
@@ -33,6 +36,8 @@ function hiddenOf(tokens: Token[], source: string): Hidden {
   const html = (h: string, block: Token): void => {
     // The indent of a later line is its place's.
     const tag = h.replace(/\r?\n[ \t]*/g, '\n');
+    // What the editor shows and writes itself (an underline, a sized picture, a break) is in the document, which is compared apart.
+    if (SHOWN.test(tag)) return;
     add(out.counts, tag);
     if (tag.startsWith('<!--') || VOID.test(tag)) return;
     if (!tag.startsWith('</')) { open.push({ tag, from: shown.length, block }); return; }
@@ -51,7 +56,7 @@ function hiddenOf(tokens: Token[], source: string): Hidden {
       for (const m of t.content.matchAll(HTML)) { text(t.content.slice(at, m.index)); html(m[0], t); at = m.index! + m[0].length; }
       text(t.content.slice(at));
     } else if (t.type === 'inline') {
-      for (const c of t.children ?? []) { if (c.type === 'html_inline') { if (!CHECKBOX.test(c.content)) html(c.content, t); } else if (c.type === 'text' || c.type === 'code_inline') text(c.content); }
+      for (const c of t.children ?? []) { if (c.type === 'html_inline') { if (!CHECKBOX.test(c.content)) html(c.content, t); } else if (c.type === 'text' || c.type === 'code_inline') text(c.content); else if (c.type === 'image') { const w = 'image' + String(c.attrs?.find((a: [string, string]) => a[0] === 'src')?.[1] ?? ''); shown.push(w); add(out.words, w); } }
     } else if (t.type === 'fence' || t.type === 'code_block') text(t.content);
   }
   source.split(/\r\n|\r|\n/).forEach((line, i) => { if (!taken.has(i) && DEFINITION.test(line)) add(out.counts, line.replace(/^[ \t>]+/, '').trimEnd()); });
@@ -67,7 +72,9 @@ function related(a: string, b: string): boolean {
 }
 
 function sameWords(was: Pair, is: Pair, before: Map<string, number>, now: Map<string, number>): boolean {
-  if (!was.words.length || !is.words.length) return !is.words.length || !is.inline;
+  // Left with nothing in it: only when its words were taken out of the note, never while they stand beside it.
+  if (!is.words.length) return was.words.every((w) => (now.get(w) ?? 0) < (before.get(w) ?? 0));
+  if (!was.words.length) return !is.inline;
   if (!is.words.some((w) => was.words.some((v) => related(v, w)))) return false;
   if (!is.inline) return true;
   const count = (map: Map<string, number>, w: string): number => map.get(w) ?? 0;

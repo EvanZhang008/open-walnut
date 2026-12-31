@@ -212,6 +212,9 @@ function strayHidden(file: string, out: string): string {
     const strange = !from ? own[0] : own.find((w) => !from.words.includes(w)) ?? from.words.find((w) => left.has(w) && !t.words.includes(w));
     if (strange) return `${t.tag} is not around the words it was around: ${strange}`;
   }
+  // Left with nothing in it while the words it was around are still in the note, in no tag of its kind.
+  const made = tagged(is), empty = (list: typeof made, tag: string): number => list.filter((x) => x.tag === tag && !x.words.length).length;
+  for (const from of source) if (empty(made, from.tag) > empty(source, from.tag) && from.words.some((w) => left.has(w)) && !made.some((x) => x.tag === from.tag && x.words.some((w) => from.words.includes(w)))) return `${from.tag} is around nothing, its words outside it`;
   return '';
 }
 
@@ -229,6 +232,7 @@ const HIDDEN: Array<[string, string, (ed: Editor) => void]> = [
   ['a word before a tag and two spaces after it', 'Press <kbd>K</kbd> now\n', both(typed('Press', ' the'), typed('K', '  '))],
   ['a word before a tag and one after it deleted', '<kbd>Ctrl</kbd> is a key\n', both(typed('Ctrl', 'Press ', true), on('a word deleted', 'is'))],
   ['a paragraph that starts with a tag joined with the one above', 'Buy milk\n\n<kbd>Ctrl</kbd> is a key\n', on('joined with the block above', 'Ctrl')],
+  ['a paragraph that starts with a tag joined with one that starts with a picture', '![alt9](p.png) Buy milk\n\n<kbd>Ctrl</kbd> is a key\n', on('joined with the block above', 'Ctrl')],
   ['two spaces typed under a tag with an attribute', '<details open>\n<summary>q1</summary>\nq2 in\n\n```ts\n```\n', typed('q2', '  ')],
 ];
 
@@ -265,6 +269,11 @@ describe('what the editor does not show is there once and around its own words',
     ['a tag around a word joined to its own', 'Buy milk\n\n<kbd>Ctrl</kbd> is', 'Buy <kbd>milkCtrl</kbd> is', 'around other words'],
     ['a <summary> around other words', '<details>\n<summary>More</summary>\nIn it\n</details>', '<details>\n<summary>In</summary>\nMore it\n</details>', 'around other words'],
     ['two tags of one kind, one around other words', '<kbd>A</kbd> x <kbd>B</kbd> y', '<kbd>A</kbd> <kbd>x</kbd> B y', 'around other words'],
+    ['a tag around a picture, its own word outside', '![a](p.png) Buy milk\n\n<kbd>Ctrl</kbd> is', '<kbd>![a](p.png)</kbd> Buy milkCtrl is', 'around other words'],
+    ['a tag left with nothing in it, its word beside it', '- Save <kbd>Ctrl</kbd>', '- Save <kbd></kbd>\n- Ctrl', 'around other words'],
+    ['a tag left with nothing in it, its word gone', 'Press <kbd>K</kbd> now', 'Press <kbd></kbd> now', null],
+    ['a tag still around its picture', '<kbd>![a](p.png)</kbd> is', '<kbd>![a](p.png)</kbd> is it', null],
+    ['an underline made in the editor', 'a <!-- c --> b <kbd>K</kbd>', 'a <!-- c --> <u>b</u> <kbd>K</kbd>', null],
     ['a word typed in a tag', '<kbd>K L</kbd> is', '<kbd>K new L</kbd> is', null],
     ['a word in a tag deleted', '<kbd>K L</kbd> is', '<kbd>L</kbd> is', null],
     ['a word in a tag changed', '<kbd>Ctrl</kbd> is', '<kbd>Ctrls</kbd> is', null],
@@ -310,6 +319,15 @@ describe('edits that lost something once', () => {
       } finally { ed.destroy(); }
     });
   }
+
+  it('Enter right before a tag that ends an item leaves no tag with nothing in it', () => {
+    const { body, ed, out } = savedUnsteady('- Save <kbd>Ctrl</kbd>\n', (e) => { const s = spotOf(e, 'Ctrl')!; e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, s.from))); if (!e.commands.splitListItem('listItem')) throw new Error('no Enter before Ctrl'); });
+    try {
+      expect(out).not.toMatch(/<kbd>\s*<\/kbd>/);
+      expect(strayHidden(body, out)).toBe('');
+      expect(shown(loadDocument(ed, out))).toBe(shown(ed.state.doc));
+    } finally { ed.destroy(); }
+  });
 
   it('an entity typed as text is saved as before: no Markdown of the editor reads back as it', () => {
     const { ed, out, old } = savedUnsteady('One here.\n', typed('here', ' aa &amp; bb'));
