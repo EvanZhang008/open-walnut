@@ -24,9 +24,15 @@ import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
 type Reply = { id: string; name: string; text: string; for?: number[]; noAnswer?: true }
 type M = { id: string; req?: number; reqNode?: string; at: string; replies?: Reply[] }
-let n = 0, node = '', id = '', clock = 0, lastEnd = '', seed = 1
+let n = 0, node = '', id = '', clock = 0, lastEnd = '', seed = 1, live = false
 const START = Date.now() - 20 * 86400_000
-const tick = (): string => new Date(START + ++clock * 60_000).toISOString()
+/** The time of his next message or turn's end: days ago, so every answer, written at the real time, is newer; with `live`, the real time, later than all written so far. */
+const tick = (): string => {
+  if (!live) return new Date(START + ++clock * 60_000).toISOString()
+  const spin = (): number => { const t = Date.now(); while (Date.now() === t); return Date.now() }
+  const at = spin(); spin()
+  return new Date(at).toISOString()
+}
 const rnd = (k: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >>> 9) % k }
 const NEW = (title: string): string => `request="new" title="${title}" about="Why it is wanted"`
 
@@ -39,7 +45,7 @@ async function begin(db: boolean): Promise<void> {
   another()
 }
 function another(): void { node = `writer-${++n}`; id = ''; clock = 0; lastEnd = tick() }
-beforeEach(() => begin(true))
+beforeEach(() => { live = false; return begin(true) })
 afterAll(async () => {
   setRequestResponse(false); _resetThreadsBackendForTesting(undefined); closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -137,6 +143,41 @@ describe('words that answer both', () => {
     const [a, b] = await his(), reply = [`<walnut-card open="${id}"/>\nBoth are done.\n<walnut-card thread="${id}" state="wip" latest="Pond: looked at"/>`, `<walnut-card thread="${id}" state="done" request="#${a!.req} #${b!.req}" latest="Pond: looked at"/>`], endedAt = tick()
     await applyReplyCards({ task: { id: node, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: reply[1], replies: reply, endedAt, turn: { after: lastEnd, upTo: endedAt } as never })
     expect([(await said()).flat().length, await waits()]).toEqual([1, []])
+  })
+
+  describe('an answer said before he asked is none to it', () => {
+    /** The turn ends with a line of no words that names `names`; `earlier`: what it said before that. */
+    const ends = async (names: M[], earlier?: string): Promise<void> => {
+      const line = `<walnut-card thread="${id}" state="done" request="${names.map((m) => `#${m.req}`).join(' ')}" latest="Pond: looked at"/>`, endedAt = tick()
+      await applyReplyCards({ task: { id: node, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: line, replies: [...(earlier ? [earlier] : []), line], endedAt, turn: { after: lastEnd, upTo: endedAt } as never })
+      lastEnd = endedAt
+    }
+    beforeEach(() => { live = true })
+
+    it('the words the turn said before the line are filed, and answer both', async () => {
+      const [, m, roof] = await roofAsked('answered')
+      await ends([m!, roof!], 'Both are dry and cut now.')
+      expect([await said(), await waits()]).toEqual([[['Old timer.'], ['It is cut.'], [`Both are dry and cut now. for ${m!.req}`]], []])
+    })
+
+    it('with no words in the turn, the new one goes on waiting', async () => {
+      const [, m, roof] = await roofAsked('answered')
+      await ends([m!, roof!])
+      expect([await said(), await waits()]).toEqual([[['Old timer.'], ['It is cut.'], []], [3]])
+    })
+
+    it('one asked before the answer is answered by it, one asked after goes on waiting', async () => {
+      const [, m, roof] = await roofAsked('answered')
+      await turn(['Both are done.', `state="done" request="#${m!.req}"`])
+      await he('And the gate?')
+      const gate = (await his())[3]!
+      await ends([m!, gate])
+      expect((await said())[1]).toEqual(['It is cut.', 'Both are done.'])
+      expect(await waits()).toEqual([3, 4])
+      await ends([m!, roof!, gate])
+      expect((await said())[1]).toEqual(['It is cut.', `Both are done. for ${roof!.req}`])
+      expect(await waits()).toEqual([4])
+    })
   })
 })
 
