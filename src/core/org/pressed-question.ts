@@ -5,18 +5,18 @@
  * (box-ref.ts PressRef). A send with no id that quotes the question (`Answer to "<question>": <option>`, user-status.ts
  * askAnswerText) says it by those words, exactly. Any other send says nothing here, and gets the default reading. Pure.
  */
-import { optionNamedBy } from '../ask-options.js';
 import { cardAnswerReadings } from '../user-status.js';
 import type { PressRef } from './box-ref.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { isDecisionAck } from './decision-ack.js';
 import { taskAskWaits } from './thread-decision-waits.js';
-import { optionWithin, pickOf, type RepickThread } from './thread-repick.js';
+import { optionWithin, pickOf, pickWithin, type RepickThread } from './thread-repick.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
+import type { PickBy } from './thread-message-types.js';
 import type { OrgThread, ThreadReportAsk } from './thread-types.js';
 
 /** The question being answered: whether it waits on the user now, the option pressed, and, for one the card holds as asked before, that asking. */
-export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** The option and no word more, or an Acknowledge of it (decision-ack.ts). */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
+export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** How he gave `pick`, where the send says (OnQuestion.by). */ by?: PickBy; /** The option and no word more, or an Acknowledge of it (decision-ack.ts). */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
 
 interface Question { id?: string; ask?: string; options: readonly string[]; waits: boolean; asked?: ThreadReply }
 
@@ -48,6 +48,9 @@ export function offersNoSuchPick(t: OrgThread, press: PressRef | undefined): boo
   return labels.length > 0 && optionNamedBy(press.pick, labels.map((label) => ({ value: label, label }))) === undefined;
 }
 
+/** How he gave an option, as his send says it: a page that names the question names what he pressed too, so with none named he typed it. A send that names neither does not say. Pure. */
+export const pickBy = (press: PressRef | undefined): PickBy | undefined => (press ? (press.pick !== undefined ? 'press' : 'typed') : undefined);
+
 /** The question of `t` that the words `text` answer; undefined: neither the send nor its words name one. */
 export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): PressedQuestion | undefined {
   const all = questionsOf(t), frames = cardAnswerReadings(text);
@@ -60,10 +63,10 @@ export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): P
   if (!q) return press && frames.length ? { id: press.ask, waits: false, alone: false, options: [] } : undefined;
   if (isDecisionAck(text)) return { ...(q.id ? { id: q.id } : {}), waits: q.waits, alone: true, ...(q.asked ? { asked: q.asked } : {}), ...(q.ask ? { ask: q.ask } : {}), options: q.options };
   const said = [text, ...frames.filter((f) => sameWords(q.ask, f.ask)).map((f) => f.words)];
-  const pressed = press?.pick === undefined ? undefined : optionNamedBy(press.pick, q.options.map((label) => ({ value: label, label })));
+  const pressed = press?.pick === undefined ? undefined : pickWithin(press.pick, q.options);
   const hit = said.map((words) => ({ words, pick: optionWithin(words, q.options) })).find((x) => x.pick !== undefined);
-  const pick = pressed ?? hit?.pick;
-  return { ...(q.id ? { id: q.id } : {}), waits: q.waits, ...(pick !== undefined ? { pick } : {}), alone: pick !== undefined && said.some((w) => flat(w).toLowerCase() === flat(pick).toLowerCase()), ...(q.asked ? { asked: q.asked } : {}), ...(q.ask ? { ask: q.ask } : {}), options: q.options };
+  const pick = pressed ?? hit?.pick, by = pick === undefined ? undefined : pickBy(press);
+  return { ...(q.id ? { id: q.id } : {}), waits: q.waits, ...(pick !== undefined ? { pick } : {}), ...(by ? { by } : {}), alone: pick !== undefined && said.some((w) => flat(w).toLowerCase() === flat(pick).toLowerCase()), ...(q.asked ? { asked: q.asked } : {}), ...(q.ask ? { ask: q.ask } : {}), options: q.options };
 }
 
 /** What a press on a question that already has a pick changes: the option that stood, as another pick from its own card says it (thread-repick.ts). */

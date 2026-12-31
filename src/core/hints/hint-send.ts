@@ -19,6 +19,7 @@
 
 import { REFERENCE_CARDS_OPEN } from '../sessions/reference-cards.js';
 import { isPureLeader } from '../org/pure-leader.js';
+import { pressIn } from '../org/box-ref.js';
 import type { Config, MessageHintRole, MessageHintTrigger, SessionHintState, SessionHintTold, SessionRecord, Task } from '../types.js';
 import { log } from '../../logging/index.js';
 import { generateId } from '../session-queue-store.js';
@@ -392,7 +393,7 @@ async function captureThread(record: HintRecord | null | undefined, task: Task |
     return await prepareThreadCapture({
       task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person', reportAsks,
       ...(opts.threadId ? { threadId: opts.threadId } : {}), ...(opts.threadKey ? { key: opts.threadKey } : {}),
-      ...(opts.threadId && opts.threadBox ? { box: opts.threadBox } : {}), ...(opts.threadId && opts.threadPress ? { press: opts.threadPress } : {}),
+      ...(opts.threadId && opts.threadBox ? { box: opts.threadBox } : {}), ...((press) => (press ? { press } : {}))(pressIn(opts)),
       ...(record.claudeSessionId ? { sid: record.claudeSessionId } : {}),
       ...(opts.threadAt ? { now: Date.parse(opts.threadAt) } : opts.now ? { now: opts.now() } : {}),
     });
@@ -406,11 +407,12 @@ async function captureThread(record: HintRecord | null | undefined, task: Task |
 async function threadHintWithPress(thread: ThreadCapture | null, task: Task | undefined, message: string, reportAsks: readonly ReportAsk[], opts: HintSendOptions): Promise<ThreadHintState | undefined> {
   try {
     const [{ hintWithPress, pressedOnAsk }, { userWordsOf }] = await Promise.all([import('../org/thread-pressed.js'), import('../org/thread-row-words.js')]);
+    const press = pressIn(opts);
     const said = task?.user_status?.askForm || reportAsks.length ? userWordsOf(message, { inChat: opts.inChat ?? opts.sentBy === 'person' }) : null;
-    const hint = hintWithPress(thread, said?.via === 'chat' ? pressedOnAsk(task?.user_status, said.text) : undefined);
+    const hint = hintWithPress(thread, said?.via === 'chat' ? pressedOnAsk(task?.user_status, said.text, press) : undefined);
     // Where a thread took his words, the filing says what they ended (org/thread-capture.ts prepareThreadCapture).
     if (thread || said?.via !== 'chat' || !reportAsks.length) return hint;
-    return (await import('../org/thread-capture.js')).withReportEnded(hint, reportAsks, said.text);
+    return (await import('../org/thread-capture.js')).withReportEnded(hint, reportAsks, said.text, press);
   } catch (err) {
     log.session.warn('message hints: a pressed button was not read', { error: err instanceof Error ? err.message : String(err) });
     return thread && !thread.silent ? thread.hint : undefined;

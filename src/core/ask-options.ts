@@ -9,6 +9,7 @@
  * that is no string is dropped: a report's ask_options took none before and never failed on it). How
  * many a choice takes is choiceCountHolds (user-status.ts: 1 to ASK_OPTIONS_MAX). Pure.
  */
+import { buttonsIn, type ButtonsSaid } from './pressed-button.js';
 import { ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskOption } from './user-status.js';
 
 export const ASK_OPTION_LABEL_MAX = 80;
@@ -68,4 +69,17 @@ export function optionNamedBy(text: string, options: ReadonlyArray<{ value: stri
   const t = oneLine(text).toLowerCase();
   if (!t) return undefined;
   return options.find((o) => o.value.toLowerCase() === t || oneLine(o.label).toLowerCase() === t)?.value;
+}
+
+/** An answer that chose (choiceIn). `asTyped`: the label in other letters than the button's own, which a press never sends. */
+export type Chosen = ButtonsSaid & { asTyped?: true };
+/**
+ * The buttons his answer to a question is, or opens with: buttonsIn, or the one label his whole words are in other letters, which
+ * the question keeps as his choice (optionNamedBy). THE test of whether an answer chose: what tells the choice and
+ * what tells that none was made (sessions/report-asks-now.ts) both ask it, so no answer is told as both. `pressed`: the send names what
+ * he pressed. Only then are several labels a choice of each: typed, "No, Oak" is his sentence. Pure.
+ */
+export function choiceIn(text: string, labels: readonly string[], how: { card?: boolean; pressed?: boolean } = {}): Chosen | null {
+  const named = optionNamedBy(text, labels.map((label) => ({ value: label, label })));
+  return buttonsIn(text, labels, { ...(how.card ? { card: true } : {}), ...(how.pressed ? { several: true } : {}) }) ?? (named === undefined ? null : { picked: [named], asTyped: true });
 }

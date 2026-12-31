@@ -13,10 +13,11 @@ import { cardAnswerReadings } from '../card-answer.js';
 import { askFormFrom } from '../user-status.js';
 import { reportAsksOwn } from '../user-ask-park.js';
 import { isDecisionAck } from '../org/decision-ack.js';
-import { buttonsIn } from '../pressed-button.js';
+import { choiceIn } from '../ask-options.js';
 import { repliedSinceAsk } from '../org/ask-threads.js';
 import { cardsShowAsks } from '../org/thread-report-ask.js';
 import { formButtons } from '../org/thread-pressed.js';
+import type { PressRef } from '../org/box-ref.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { reportAfterReopen } from '../org/ask-taken-report.js';
 import type { Task } from '../types.js';
@@ -24,8 +25,8 @@ import { leftQuestion } from './hold-box.js';
 import { isItemBox } from './hold-items.js';
 import { asksByName, personInputAtOf, reportQuestionIds } from './person-inputs.js';
 
-/** A question the report asks him: its decision id, its words, the labels of its choices, and whether several may be picked. */
-export interface ReportAsk { id?: string; ask: string; labels: readonly string[]; several?: true }
+/** A question the report asks him: its decision id, its words, the labels of its choices. */
+export interface ReportAsk { id?: string; ask: string; labels: readonly string[] }
 
 type AskingTask = Pick<Task, 'id' | 'session_id' | 'session_ids' | 'status_report' | 'ask_answered' | 'asks_answered' | 'due_date'>;
 
@@ -45,7 +46,7 @@ export async function reportAsksWaiting(task: AskingTask, threads?: readonly Org
   const spoke = await personInputAtOf(task, reportQuestionIds(r), named);
   if (spoke && Date.parse(spoke) >= Date.parse(r.at)) return [];
   const form = askFormFrom(r.ask!, r.ask_kind, r.ask_options), labels = formButtons(form).map((o) => o.label);
-  return [{ ...(r.ask_id ? { id: r.ask_id } : {}), ask: r.ask!.trim(), labels, ...(form.kind === 'multi' ? { several: true as const } : {}) }];
+  return [{ ...(r.ask_id ? { id: r.ask_id } : {}), ask: r.ask!.trim(), labels }];
 }
 
 /**
@@ -72,16 +73,16 @@ export interface EndedAsk extends ReportAsk { maybeChose?: true }
  * What his chat message `text` ends of `asks`: every one, but for one whose own card sent it with a choice of his, which is
  * his pick and told as that (org/thread-pressed.ts pressedOnAsk, by the same test); his Acknowledge says itself what it closes. A line that begins as a choice
  * does may be his choice of it or an answer to something else ("Yes please"): it is told as ended, never as "no option chosen",
- * and the session reads which of the two it is. Pure.
+ * and the session reads which of the two it is. `press`: what the send named (org/box-ref.ts PressRef). Pure.
  */
-export function endedByLine(asks: readonly ReportAsk[], text: string): EndedAsk[] {
+export function endedByLine(asks: readonly ReportAsk[], text: string, press?: PressRef): EndedAsk[] {
   if (!asks.length || isDecisionAck(text)) return [];
   const readings = cardAnswerReadings(text);
   return asks.flatMap((a) => {
     // Sent from the question's own card, the message quotes it first: his words are what follows.
     const asIs = [exactWords(a.ask), exactWords(askFormFrom(a.ask).summary)];
     const quoted = readings.filter((x) => asIs.includes(exactWords(x.ask))).at(-1)?.words;
-    if (quoted !== undefined && buttonsIn(quoted, a.labels, { card: true, several: a.several === true })) return [];
+    if (quoted !== undefined && choiceIn(quoted, a.labels, { card: true, pressed: press?.pick !== undefined })) return [];
     const said = exactWords(quoted ?? text);
     return [{ ...a, ...(a.labels.some((l) => said.startsWith(exactWords(l))) ? { maybeChose: true as const } : {}) }];
   });

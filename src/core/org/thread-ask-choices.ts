@@ -41,12 +41,16 @@ export function storedChoices(v: unknown): AskChoice[] | undefined {
   return Array.isArray(v) && v.length > 0 && v.every(ok) ? v : undefined;
 }
 
-/** The choice he picked, as the message that asked keeps it (thread-picked.ts). `id`: the option's own, when it had one (a Board choice's `value`). */
-export interface Picked { id?: string; label: string }
+/**
+ * The choice he picked, as the message that asked keeps it (thread-picked.ts). `id`: the option's own, when it had one (a Board choice's `value`).
+ * `each`: he picked several, one by one; `label` then holds all of them as he sent them ("Oak, Pine"), so a reader that knows
+ * one label, a release from before it too, still says every one he chose.
+ */
+export interface Picked { id?: string; label: string; each?: Picked[] }
 /** `v` as stored is one. Pure. */
 export function storedPick(v: unknown): v is Picked {
   const x = v as Partial<Picked> | null;
-  return !!x && typeof x === 'object' && typeof x.label === 'string' && !!x.label && (x.id === undefined || typeof x.id === 'string');
+  return !!x && typeof x === 'object' && typeof x.label === 'string' && !!x.label && (x.id === undefined || typeof x.id === 'string') && (x.each === undefined || (Array.isArray(x.each) && x.each.length > 1 && x.each.every(storedPick)));
 }
 
 /** The choices of a message that asked him: THE one reader. A label with nothing kept beside it (an old row) is a choice with no detail. Pure. */

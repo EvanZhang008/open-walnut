@@ -12,7 +12,8 @@
  * And it never says something false: a line that calls typed words a press makes the session read his own "I"
  * as its label. Only a message that is exactly a label is a press. A label with more words after it is what a
  * press with words beside it sends and what he may have typed, alike: that line names the button and leaves the
- * rest to him. Words Walnut itself read as a pick are told as typed, with the button they were read as.
+ * rest to him. Words Walnut itself read as a pick are told as typed, with the button they were read as. Where the
+ * send does not say which of the two it was, the line says only that he chose it.
  *
  * It rides only the message that carries the press, once, and holds at most PRESSED_MAX_BYTES: the details
  * give way first, then the labels' ends. Every delivery of a press calls this one function
@@ -39,6 +40,8 @@ export interface PressedButton extends Partial<ButtonsSaid> {
   was?: string;
   /** He typed these words, and Walnut read them as the button in `picked`: no press. */
   typed?: string;
+  /** The send does not say whether he pressed it or typed its label. */
+  unsaid?: true;
   /** The page says he pressed it, and his message does not open with it: any other words there may be his own. */
   ownWords?: true;
   /** Only the pressed button is known where this is told (org/card-note.ts), not the others beside it: the line lists none. */
@@ -98,6 +101,12 @@ export function buttonsIn(text: string, labels: readonly string[], how: { card?:
   return picked.length ? { picked, ...(rest ? { more: true as const } : {}) } : null;
 }
 
+/** The labels `text` is, two or more of them joined with ", ", each once, and nothing else: options he ticked and sent together. Pure. */
+export function severalIn(text: string, labels: readonly string[]): readonly string[] | undefined {
+  const said = buttonsIn(text, labels, { card: true, several: true });
+  return said && !said.more && said.picked.length > 1 && new Set(said.picked).size === said.picked.length ? said.picked : undefined;
+}
+
 /** A press as another task is told it, whose decision that place was: the quoted words are a button there, not his. */
 export const pressedThere = (label: string): string => `he pressed its button "${label}"`;
 
@@ -114,10 +123,11 @@ export function pressedButtonLine(press: PressedButton, who = 'the user'): strin
   const Who = `${who.charAt(0).toUpperCase()}${who.slice(1)}`;
   const head = (max: number): string => {
     const names = picked.map((l) => quoted(l, max)).join(', ');
-    if (press.typed !== undefined) return `${Who} typed ${quoted(press.typed, max)}; Walnut read it as the button ${names}.`;
+    if (press.typed !== undefined) return `${Who} typed ${quoted(press.typed, max)}; Walnut read it as the button${s} ${names}.`;
     if (press.was !== undefined) return `${Who} changed their pick on the ${PLACE[press.on]}: it was ${quoted(press.was, max)}, it is now ${names}. Go by the new one.`;
     if (press.ownWords) return `${Who} pressed the button${s} ${names} on the ${PLACE[press.on]}; any other words in the message are their own.`;
     if (press.more) return `${Who}'s message opens with the button${s} ${names} of the ${PLACE[press.on]}; the words after ${it} are their own.`;
+    if (press.unsaid) return `${Who} chose ${this_} option${s} on the ${PLACE[press.on]}.`;
     return `${Who} pressed ${this_} button${s} on the ${PLACE[press.on]}; they did not type ${it}.`;
   };
   const line = (labelMax: number, detailMax: number, shown = options.length, askMax = ASK_CUT): string => {
@@ -135,12 +145,4 @@ export function pressedButtonLine(press: PressedButton, who = 'the user'): strin
   // Only a Board choice can hold more buttons than that.
   for (let n = options.length - 1; n > 1; n--) { const text = line(LABEL_CUTS.at(-1)!, 0, n); if (fits(text)) return text; }
   return line(LABEL_CUTS.at(-1)!, 0, 1);
-}
-
-/** buttonsIn for the question of a report. A card stored before it kept `several` does not say so: there, labels alone, more than one, are the ones he ticked. Pure. */
-export function buttonsOfQuestion(text: string, labels: readonly string[], how: { card?: boolean }, several: true | undefined): ButtonsSaid | null {
-  const said = buttonsIn(text, labels, { ...how, ...(several ? { several } : {}) });
-  if (said || several) return said;
-  const all = buttonsIn(text, labels, { ...how, several: true });
-  return all && all.picked.length > 1 && !all.more ? all : null;
 }

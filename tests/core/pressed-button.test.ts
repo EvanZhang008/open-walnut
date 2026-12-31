@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import { buttonsIn, PRESSED_MAX_BYTES, pressedButtonLine } from '../../src/core/pressed-button.js'
 import { hintWithPress, pressedOnAsk, pressedOnThread } from '../../src/core/org/thread-pressed.js'
 import { threadHintText, type ThreadHintState } from '../../src/core/org/thread-capture.js'
+import { pressIn, type PressRef } from '../../src/core/org/box-ref.js'
 import { buildChoicePrompt } from '../../src/core/boards/board-delivery.js'
 import { emptyThreads, fileMessage, openThread } from '../../src/core/org/threads-model.js'
 import { askAnswerText, askFormFrom } from '../../src/core/user-status.js'
@@ -141,7 +142,7 @@ describe('a press on a thread card', () => {
     // The choices left the card with his reply; the message keeps them.
     expect(after.options).toBeUndefined()
     for (const t of [before, after]) {
-      const pressed = pressedOnThread(t, message.text, message.took)
+      const pressed = pressedOnThread(t, message.text, message.took, 'press')
       expect(pressed && pressedButtonLine(pressed)).toBe(text === I_DO
         ? `The user pressed this button on the decision card on this thread; they did not type it. ${PUMP_BUTTONS}`
         : `The user's message opens with the button "${I_DO}" of the decision card on this thread; the words after it are their own. ${PUMP_BUTTONS}`)
@@ -168,13 +169,23 @@ describe('a press on the task\'s own question', () => {
   const askForm = askFormFrom('Turn the pump up today?', 'single', PUMP)
   const press = askAnswerText(askForm, { picked: ['o1'] })
 
-  const told = (form: typeof askForm, text: string) => { const p = pressedOnAsk({ askForm: form }, text); return p && pressedButtonLine(p) }
+  const told = (form: typeof askForm, text: string, press?: PressRef) => { const p = pressedOnAsk({ askForm: form }, text, press); return p && pressedButtonLine(p) }
 
   it('names the options; with words of his after it, as the web and the phone write them, the words are his', () => {
-    expect(told(askForm, press)).toBe(`The user pressed this button on the question you wrote; they did not type it. ${PUMP_BUTTONS}`)
+    expect(told(askForm, press, { ask: 'ask-pump', pick: I_DO })).toBe(`The user pressed this button on the question you wrote; they did not type it. ${PUMP_BUTTONS}`)
+    // A send that does not say how he gave it: nothing is claimed of that.
+    expect(told(askForm, press)).toBe(`The user chose this option on the question you wrote. ${PUMP_BUTTONS}`)
+    expect(told(askForm, press, { ask: 'ask-pump' })).toBe(`The user typed ${JSON.stringify(I_DO)}; Walnut read it as the button ${JSON.stringify(I_DO)}. ${PUMP_BUTTONS}`)
     for (const text of [askAnswerText(askForm, { picked: ['o1'], words: 'Before noon' }), `${press}\n\nBefore noon`]) {
       expect(told(askForm, text)).toBe(`The user's message opens with the button "${I_DO}" of the question you wrote; the words after it are their own. ${PUMP_BUTTONS}`)
     }
+  })
+
+  it('from a question\'s box in the chat, on no thread: an older page names there no option he pressed, so nothing is claimed of how', () => {
+    const box = (pick?: string) => pressIn({ holdBox: { ask: 'ask-pump', ...(pick ? { pick } : {}) } })
+    expect(told(askForm, press, box())).toBe(`The user chose this option on the question you wrote. ${PUMP_BUTTONS}`)
+    expect(told(askForm, press, box(I_DO))).toBe(`The user pressed this button on the question you wrote; they did not type it. ${PUMP_BUTTONS}`)
+    expect(pressIn({ threadId: 'th-aaaaaa01', threadPress: { ask: 'ask-pump' }, holdBox: { ask: 'ask-other', pick: 'No' } })).toEqual({ ask: 'ask-pump' })
   })
 
   it('words he typed that start with a label name no button', () => {
@@ -184,8 +195,9 @@ describe('a press on the task\'s own question', () => {
 
   it('several options ticked at once are all named as buttons, none as his own words', () => {
     const multi = askFormFrom('Which beds today?', 'multi', [{ label: 'Beans' }, { label: 'Peas' }, { label: 'Kale' }])
-    expect(told(multi, askAnswerText(multi, { picked: ['o1', 'o3'] }))).toMatch(/^The user pressed these buttons on the question you wrote; they did not type them\./)
-    expect(told(multi, askAnswerText(multi, { picked: ['o1', 'o3'], words: 'At noon' }))).toContain('opens with the buttons "Beans", "Kale"')
+    expect(told(multi, askAnswerText(multi, { picked: ['o1', 'o3'] }), { ask: 'ask-beds', pick: 'Beans, Kale' })).toMatch(/^The user pressed these buttons on the question you wrote; they did not type them\./)
+    expect(told(multi, askAnswerText(multi, { picked: ['o1', 'o3'], words: 'At noon' }), { ask: 'ask-beds', pick: 'Beans, Kale' }))
+      .toContain('opens with the buttons "Beans", "Kale"')
   })
 
   it('a yes or no names those two', () => {

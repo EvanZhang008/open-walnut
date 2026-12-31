@@ -220,3 +220,10 @@ export const QUESTION_CHANGED = 'Not sent: this asks you something else now. Wal
 export const QUESTION_REWORDED = 'Not sent: this asks you something else now.';
 /** Either of the two: refused before it was sent, so nothing of it stands. Pure. */
 export const asksElseNow = (said: string | undefined): said is string => said === QUESTION_CHANGED || said === QUESTION_REWORDED;
+
+/**
+ * What his send says he pressed. With no thread it names the question by its box in the chat (sessions/hold-box.ts), and an older
+ * page names there no option he pressed: without one it says nothing of how he gave it, or a press would be told as typed. Pure.
+ */
+export const pressIn = (opts: { threadId?: string; threadPress?: PressRef; holdBox?: PressRef }): PressRef | undefined =>
+  (opts.threadId ? opts.threadPress : opts.holdBox?.pick !== undefined ? opts.holdBox : undefined);

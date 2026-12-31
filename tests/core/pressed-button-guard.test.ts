@@ -19,7 +19,7 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const code = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-const PRESS = /\banswered\??\.(?:actionId|label)\b|\bhuman\.choice\b|\b(?:choice|answer|pick)\.option\b|\b(?:message|msg|m)\.(?:took|picked)\b|\banswer\.picked\b|\b(?:picksChoice|pickedLabel|buttonsIn|openingLabel)\(/
+const PRESS = /\banswered\??\.(?:actionId|label)\b|\bhuman\.choice\b|\b(?:choice|answer|pick)\.option\b|\b(?:message|msg|m)\.(?:took|picked)\b|\banswer\.picked\b|\b(?:picksChoice|pickedLabel|buttonsIn|choiceIn|openingLabel)\(/
 
 /** Each way a press reaches a session: the function that words it, and the code in it that adds the shared line. */
 const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }> = [
@@ -40,6 +40,7 @@ const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }>
 /** Files that read a press and tell no session of it in words of their own, with why. */
 const READS: Record<string, string> = {
   'src/core/sessions/report-asks-now.ts': 'whether his line in the chat opens with a choice of the report\'s question: one that does is never told as "no option chosen"',
+  'src/core/ask-options.ts': 'the matcher of a choice, for the readers here and the shared line',
   'src/core/org/ask-alike.ts': 'the question and choices a card asked before his reply took them off it (askedExactly): which question it was, not what he pressed',
   'src/core/org/card-decision.ts': 'whether a card ever asked a decision id (hadDecision): the id of the question his reply took, not his pick',
   'src/core/org/his-answers.ts': 'which decisions he answered, for the task that asks one again: a refusal says it there (ask-repeat.ts)',

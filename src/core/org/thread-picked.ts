@@ -10,7 +10,7 @@ import { choicesIn, choicesOf, type Picked } from './thread-ask-choices.js';
 import { isDecisionAck } from './decision-ack.js';
 import { BOARD_CHOICE_REF, holdsHeld, liveHeld, markOf, type HeldKind } from './held-marks.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage, mayAnswer, personsReply } from './thread-answer-facts.js';
-import { optionOf, pickOf, type RepickThread } from './thread-repick.js';
+import { eachOption, optionOf, pickOf, type RepickThread } from './thread-repick.js';
 import { answeredByHim, askStands, validReplies, type ThreadReply } from './thread-requests.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import type { OrgThread } from './thread-types.js';
@@ -21,7 +21,7 @@ import type { OrgThread } from './thread-types.js';
  * Not `his`: another task answered in his place, so neither his pick nor his words are said.
  */
 export function choseOn(r: ThreadReply, at: string, pick: Picked | undefined, his = true): ThreadReply {
-  return { ...r, acted: pick || !his ? { at, how: 'choice', ...(pick ? { pick: { ...(pick.id ? { id: pick.id } : {}), label: pick.label } } : {}) } : { at, how: 'reply', ended: true } };
+  return { ...r, acted: pick || !his ? { at, how: 'choice', ...(pick ? { pick: { ...(pick.id ? { id: pick.id } : {}), label: pick.label, ...(pick.each ? { each: pick.each } : {}) } } : {}) } : { at, how: 'reply', ended: true } };
 }
 
 /**
@@ -32,8 +32,14 @@ export const ackedOn = (r: ThreadReply, at: string): ThreadReply => ({ ...r, act
 /** `r` ended by his Acknowledge of it. Pure. */
 export const ackedWithoutPick = (r: { acted?: { how?: string; ended?: true } }): boolean => r.acted?.how === 'close' && !!r.acted.ended;
 
-/** The choice of `r` with this label. */
-const labelled = (r: ThreadReply, label: string | undefined): Picked | undefined => (label === undefined ? undefined : choicesOf(r).find((c) => c.label === label));
+const bare = ({ id, label }: Picked): Picked => ({ ...(id ? { id } : {}), label });
+/** The choice of `r` with this label, or the several it names. A letter and a Board choice (no labels of their own) take one alone. */
+function labelled(r: ThreadReply, label: string | undefined): Picked | undefined {
+  const choices = label === undefined ? [] : choicesOf(r), one = choices.find((c) => c.label === label);
+  if (one || label === undefined || !r.options?.length) return one;
+  const each = eachOption(label, r.options);
+  return each.length > 1 ? { label, each: each.map((l) => bare(choices.find((c) => c.label === l)!)) } : undefined;
+}
 
 /** The same, `r` settled by a choice already with no word of which one: when it was stays. */
 export const pickAdded = (r: ThreadReply, at: string, pick: Picked): ThreadReply => choseOn(r, r.acted?.at ?? at, pick.id ? pick : labelled(r, pick.label) ?? pick);

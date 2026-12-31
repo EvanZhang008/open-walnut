@@ -6,10 +6,13 @@
  */
 import type { AskForm, AskOption, UserStatus } from '../user-status.js';
 import { cardAnswerReadings } from '../user-status.js';
-import { buttonsIn, buttonsOfQuestion, type PressedButton } from '../pressed-button.js';
+import { choiceIn, type Chosen } from '../ask-options.js';
+import { buttonsIn, type ButtonsSaid, type PressedButton } from '../pressed-button.js';
 import { cardAnswerFit } from './card-answer-thread.js';
-import { pressedQuestion } from './pressed-question.js';
-import { optionOf } from './thread-repick.js';
+import type { PressRef } from './box-ref.js';
+import { pickBy, pressedQuestion } from './pressed-question.js';
+import { eachOption, optionOf, waysRead } from './thread-repick.js';
+import type { PickBy } from './thread-message-types.js';
 import type { ThreadCapture, ThreadHintState } from './thread-capture.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 
@@ -19,11 +22,22 @@ const labelsOf = (options: readonly { label: string }[]): string[] => options.ma
 /** The buttons a question's form shows: its choices, or Yes and No. Pure. */
 export const formButtons = (form: Pick<AskForm, 'kind' | 'options'>): readonly AskOption[] => (form.kind === 'yes_no' ? YES_NO : form.options ?? []);
 
+/** `said` as his agent is told it: pressed, typed (`words`), or chosen where the send does not say which (`by`: pressed-question.ts pickBy). */
+const told = ({ asTyped, ...said }: Chosen, words: string, by: PickBy | undefined): ButtonsSaid & Pick<PressedButton, 'typed' | 'unsaid'> =>
+  (asTyped || (by === 'typed' && !said.more) ? { ...said, typed: words.trim() } : by || said.more ? said : { ...said, unsaid: true });
+
+/** `pick`, kept with his message `text`, as his agent is told it: by the reading of his words that is that pick, or opens with it. */
+function toldOf(text: string, pick: string, options: readonly string[], by: PickBy | undefined): ReturnType<typeof told> & Pick<PressedButton, 'ownWords'> {
+  const picked = eachOption(pick, options), same = (s: Chosen): boolean => s.picked.join('\n') === picked.join('\n');
+  for (const words of waysRead(text)) { const said = choiceIn(words, options, { card: true, pressed: by === 'press' }); if (said && same(said)) return told(said, words, by); }
+  return { picked, ...(by === 'press' ? { ownWords: true } : { more: true }) };
+}
+
 /**
  * His press on the card of thread `t`. `took`: the decision his filed message ended, whose choices left the
  * card with it (threads-model.ts fileMessage), so a reply filed before its send still names them.
  */
-export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage['took']): PressedButton | undefined {
+export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage['took'], by?: PickBy): PressedButton | undefined {
   const frame = cardAnswerFit([t], text)?.card.words;
   const shown: PressedButton[] = [
     { on: 'decision card', options: took?.options ?? t.options ?? [], ...((ask) => (ask && frame === undefined ? { ask } : {}))(took ? took.ask : t.ask) },
@@ -31,8 +45,10 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
     { on: 'question', options: (t.reportAsk?.options ?? []).map((label) => ({ label })) },
   ];
   for (const p of shown) {
-    const how = { card: frame !== undefined }, said = p.on === 'question' ? buttonsOfQuestion(frame ?? text, labelsOf(p.options), how, t.reportAsk?.several) : buttonsIn(frame ?? text, labelsOf(p.options), how);
-    if (said) return { ...p, ...said };
+    const how = { card: frame !== undefined }, words = frame ?? text, labels = labelsOf(p.options);
+    if (p.on === 'letter') { const said = buttonsIn(words, labels, how); if (said) return { ...p, ...said }; continue; }
+    const said = choiceIn(words, labels, { ...how, pressed: by === 'press' });
+    if (said) return { ...p, ...told(said, words, by) };
   }
   return undefined;
 }
@@ -40,23 +56,26 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
 /** His press as his filed message `m` keeps it: a pick, or one that changes his earlier pick on that decision (thread-repick.ts). */
 export function pressOf(t: OrgThread, m: Pick<ThreadMessage, 'text' | 'took' | 'repick' | 'onQuestion'>): PressedButton | undefined {
   // A question the card asks no more, which his page still drew: said with its words, for the card shows another by now.
-  const { named, askId, pick, several } = m.onQuestion ?? {};
+  const { named, askId, pick, by, several } = m.onQuestion ?? {};
   if (several) return undefined;
   const on = named && askId && pick !== undefined && !m.repick ? pressedQuestion(t, m.text, { ask: askId, pick }) : undefined;
-  if (on && !on.waits) return { on: 'decision card', options: on.options.map((label) => ({ label })), picked: [pick!], ...(on.ask ? { ask: on.ask } : {}) };
-  if (!m.repick) return m.took && pressedOnThread(t, m.text, m.took);
+  // One this very message ended keeps its options whole on the message (`took`), each with its line of detail.
+  if (on && !on.waits && !(m.took?.options?.length && m.took.askId === askId)) return { on: 'decision card', options: on.options.map((label) => ({ label })), ...(on.ask ? { ask: on.ask } : {}), ...toldOf(m.text, pick!, on.options, by) };
+  // The send named the question and the record of it says he chose nothing there: an option's name with more words is his own sentence.
+  if (!m.repick) return (m.took || on) && !(named && pick === undefined) ? pressedOnThread(t, m.text, m.took, by) : undefined;
   const { was, options } = m.repick, picked = optionOf(m, options, undefined);
-  return picked ? { on: 'decision card', options: options.map((label) => ({ label })), picked: [picked], was } : undefined;
+  return picked ? { on: 'decision card', options: options.map((label) => ({ label })), picked: eachOption(picked, options), was } : undefined;
 }
 
-/** His press on the options of the task's own question (its status ask), sent as a card answer that quotes it. */
-export function pressedOnAsk(status: Pick<UserStatus, 'askForm'> | undefined, text: string): PressedButton | undefined {
+/** His press on the options of the task's own question (its status ask), sent as a card answer that quotes it. `press`: what the send said of it. */
+export function pressedOnAsk(status: Pick<UserStatus, 'askForm'> | undefined, text: string, press?: PressRef): PressedButton | undefined {
   const form = status?.askForm;
   const options = form ? formButtons(form) : [];
   if (!form || !options.length) return undefined;
+  const by = pickBy(press);
   for (const r of cardAnswerReadings(text)) {
-    const said = r.ask === form.summary ? buttonsIn(r.words, labelsOf(options), { card: true, several: form.kind === 'multi' }) : null;
-    if (said) return { on: 'question', options, ...said };
+    const said = r.ask === form.summary ? choiceIn(r.words, labelsOf(options), { card: true, pressed: by === 'press' }) : null;
+    if (said) return { on: 'question', options, ...told(said, r.words, by) };
   }
   return undefined;
 }
@@ -78,7 +97,8 @@ export function hintWithPress(capture: Pick<ThreadCapture, 'hint' | 'silent'> | 
   const own = capture && !capture.silent ? capture.hint : undefined;
   // The thread keeps only the labels of its task's question: the ask itself has the lines under them too.
   const there = capture?.hint.pressed;
-  const pressed = there?.on === 'question' ? onAsk ?? there : there ?? onAsk;
+  // Told that his words ended the question with no option chosen, the agent is never told of a button in them too: it could believe either.
+  const pressed = there?.on === 'question' ? onAsk ?? there : there ?? (own?.endedAsk ? undefined : onAsk);
   if (!pressed) return own;
   if (own) return { ...own, pressed };
   return { threadId: '', title: '', created: false, duplicate: false, followUp: false, open: [], closed: [], pressed, pressedOnly: true };

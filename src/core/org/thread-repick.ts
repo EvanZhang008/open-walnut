@@ -9,6 +9,7 @@
  * its way as the node wrote is still filed and told as a change: a press is never dropped. Pure, browser-safe.
  */
 import { optionNamedBy } from '../ask-options.js';
+import { severalIn } from '../pressed-button.js';
 import { cardAnswerReadings } from '../user-status.js';
 import { isDecisionAck } from './decision-ack.js';
 import { personsReply } from './thread-answer-facts.js';
@@ -43,11 +44,20 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').t
  */
 export const waysRead = (text: string, ask?: string | null): string[] => [text, ...cardAnswerReadings(text).filter((r) => ask === undefined || (!!ask && flat(r.ask) === flat(ask))).map((r) => r.words)];
 
-/** The option of `labels` that `words` are, whole, alone or on a line of its own over words of his: as the page writes an option and his words (web option-words.ts), and as he types it ("The grey gravel", then "only on the front half"). Pure. */
+/**
+ * The option of `labels` that `words` are, whole, alone or on a line of its own over words of his: as the page writes an option and his words (web option-words.ts), and as he types it ("The grey gravel", then "only on the front half"). Pure.
+ */
 export function optionWithin(words: string, labels: readonly string[]): string | undefined {
   const options = labels.map((label) => ({ value: label, label })), t = words.trim(), i = t.indexOf('\n');
   return optionNamedBy(t, options) ?? (i > 0 ? optionNamedBy(t.slice(0, i), options) : undefined);
 }
+/**
+ * The options a send or a record NAMES as pressed: one, or those ticked together ("Oak, Pine": pressed-button.ts severalIn), which are one
+ * pick with that text for its label (Picked.each). Never asked of his words: "No, Oak" typed is a sentence, no choice of both. Pure.
+ */
+export const pickWithin = (pick: string, labels: readonly string[]): string | undefined => optionWithin(pick, labels) ?? severalIn(pick, labels)?.join(', ');
+/** Each option such a pick is, from its label. Pure. */
+export const eachOption = (pick: string, labels: readonly string[]): readonly string[] => (labels.includes(pick) ? [pick] : severalIn(pick, labels) ?? [pick]);
 
 /** What a message of his says of the option he picked. */
 type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside' | 'quoted'>;
@@ -60,7 +70,7 @@ type Pressed = Pick<Said, 'text' | 'onQuestion' | 'beside' | 'quoted'>;
  */
 export function optionOf(m: Pressed | undefined, labels: readonly string[], ask: string | undefined): string | undefined {
   if (!m || m.beside || m.onQuestion?.several || isDecisionAck(m.text)) return undefined;
-  if (m.onQuestion?.named && (m.onQuestion.pick !== undefined || m.quoted)) return m.onQuestion.pick === undefined ? undefined : optionWithin(m.onQuestion.pick, labels);
+  if (m.onQuestion?.named && (m.onQuestion.pick !== undefined || m.quoted)) return m.onQuestion.pick === undefined ? undefined : pickWithin(m.onQuestion.pick, labels);
   return waysRead(m.text ?? '', ask ?? null).map((w) => optionWithin(w, labels)).find((l) => l !== undefined);
 }
 /** His message is one of `labels` and nothing more. Pure. */

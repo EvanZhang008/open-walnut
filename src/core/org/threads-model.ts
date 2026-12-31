@@ -1204,7 +1204,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // Sent to the decision's own box (its card's field, Change answer): his answer to it, never a box question.
     // Any other box of the Request it waits in answers it too: his words there reply to all of it (request-replied.ts).
     // A press on an option, or words in a decision's own field, read that Request too, whichever question of the card they name, and answer that one alone.
-    const press = said?.id && !notHis && (said.alone || input.via === 'follow-up') ? { onQuestion: { askId: said.id, named: true as const, ...(said.pick !== undefined ? { pick: said.pick } : {}) } } : undefined;
+    const press = said?.id && !notHis && (said.alone || input.via === 'follow-up') ? { onQuestion: { askId: said.id, named: true as const, ...(said.pick !== undefined ? { pick: said.pick } : {}), ...(said.by ? { by: said.by } : {}) } } : undefined;
     const { reads: its, ends, several } = target === named ? handledBy(target as never, { ...message, ...press }) : { reads: [], ends: [], several: undefined }, itsOwn = ends.some((w) => w.own);
     const answers = !!box && ((!!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies)) || itsOwn);
     const replied = [...(!boxSeen ? [] : 'id' in boxSeen ? [boxSeen] : boxSeen), ...(its.length ? requestSeen(target, its, message, sharedAnswers(file.threads)) : [])];
@@ -1222,7 +1222,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (several) message.onQuestion = { ...message.onQuestion, several };
     if (said && !notHis) {
       const thanks = said.pick === undefined && !images.length && readsAsThanks(text);
-      message.onQuestion = { ...(said.waits ? message.onQuestion : {}), ...(said.id ? { askId: said.id } : {}), ...(thanks ? { thanks: true as const } : {}), named: true, ...(said.pick !== undefined ? { pick: said.pick } : {}) };
+      message.onQuestion = { ...(said.waits ? message.onQuestion : {}), ...(said.id ? { askId: said.id } : {}), ...(thanks ? { thanks: true as const } : {}), named: true, ...(said.pick !== undefined ? { pick: said.pick } : {}), ...(said.by ? { by: said.by } : {}) };
       // The option alone, on a question no message of the card is asking now, is an act on the one that asked it, as a pick made on any other card is (thread-reply.ts).
       if (said.id && said.alone && !images.length && !message.answers && (acks ? said.waits || stillAsks(target, said.id) : other || taskAsks)) message.answers = { ask_id: said.id };
       const changed = repickedBy(target as RepickThread, said);

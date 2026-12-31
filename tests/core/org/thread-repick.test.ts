@@ -55,7 +55,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         replies: [{ name: 'A1', id: 'rp-00000e1c01', at: ago(30), filedAt: ago(30), kind: 'ask', from: 'ask', text: 'A patch lasts one winter.', options: LABELS, by: `task:${NODE}`, ...asks }] }],
     } as unknown as OrgThread] } }))
   })
-  const pick = (text: string, box?: { re: string; replies: string[] }) => prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: ID, key: `qm-${n}-${text}`, ...(box ? { box } : {}) })
+  const pick = (text: string, box?: { re: string; replies: string[] }) => prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: ID, key: `qm-${n}-${text}`, ...(box ? { box } : { press: { ask: 'ask-roof', pick: text } }) })
 
   it('another option is his pick, the change told once with both', async () => {
     const first = await pick('Replace the sheet')

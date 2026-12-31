@@ -27,7 +27,7 @@ import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerFit, cardAnswerThread } from './card-answer-thread.js';
-import { buttonsOfQuestion } from '../pressed-button.js';
+import { choiceIn } from '../ask-options.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { asksDecision, endsUndecided } from './undecided.js';
 import { endedWait } from './asked-answer.js';
@@ -161,12 +161,12 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
     key: input.key ?? `fu-${messageId}`, onCard: true, ...(input.sid ? { sid: input.sid } : {}),
     // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
     ...(input.fileOnly ? { notLive: true as const } : {}),
-    ...(input.threadId && input.press ? { press: input.press } : {}),
+    ...(input.press ? { press: input.press } : {}),
     ...await boxFields(input),
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
   const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box, input.press);
-  const pressed = ended || input.box ? undefined : pressedOnThread(target, words.text);
+  const pressed = ended || input.box ? undefined : pressedOnThread(target, words.text, undefined, pressedQuestion(target, words.text, input.press)?.by);
   return {
     hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { ...(isDecisionAck(words.text) ? { acked: true as const } : { endedAsk: true as const, endedOnly: true as const }), ...endedQuestionOf(target) } : {}), ...(pressed ? { pressed } : {}) },
     ...(ended ? {} : { silent: true as const }),
@@ -200,7 +200,7 @@ function endsAskThread(t: OrgThread, text: string, inBox: boolean, press?: Press
   if (named && (!named.waits || named.pick !== undefined)) return false;
   const frame = cardAnswerFit([t], text)?.card.words, said = frame ?? text;
   // The very test his press is told by (thread-pressed.ts): words it calls no press ended the question.
-  return !buttonsOfQuestion(said, options, { card: frame !== undefined }, t.reportAsk?.several) && !picksChoice(t, said);
+  return !choiceIn(said, options, { card: frame !== undefined }) && !picksChoice(t, said);
 }
 
 /**
@@ -319,7 +319,7 @@ export async function prepareThreadCapture(input: {
     ...(input.fileOnly ? { notLive: true as const } : {}),
     // Typed in one box of the named card (threads_box_input): filed with that box.
     ...await boxFields(input),
-    ...(input.threadId && input.press ? { press: input.press } : {}),
+    ...((input.threadId || cardThread) && input.press ? { press: input.press } : {}),
     newThreadId: newThreadId(), messageId, at,
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),
@@ -377,7 +377,7 @@ export async function prepareThreadCapture(input: {
   const open = others.slice(0, HINT_OPEN_MAX);
   // Before the cap: an older decision past HINT_OPEN_MAX is still named (review 2026-12-17 N6).
   // A line in the chat, which names no question, ends the ones the report asks.
-  const endedReport = input.inChat && !spokeOf(planned.thread, planned.message, askMarkId(planned.thread)) ? endedByLine(input.reportAsks ?? [], words.text) : [];
+  const endedReport = input.inChat && !spokeOf(planned.thread, planned.message, askMarkId(planned.thread)) ? endedByLine(input.reportAsks ?? [], words.text, input.press) : [];
   const waits = others.find(asksDecision);
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
   // The box the store takes it for (fileMessage kept `re`): the node hears which question it follows.
@@ -486,8 +486,8 @@ const reportEnded = (asks: readonly EndedAsk[]): NonNullable<ThreadHintState['en
   return { ...(question ? { question } : {}), ...(maybeChose ? { maybeChose } : {}) };
 };
 /** `hint` with the questions of the report his words `text` ended, for a chat message no thread took (a task that keeps none). None ended: `hint` itself. Pure. */
-export function withReportEnded(hint: ThreadHintState | undefined, asks: readonly ReportAsk[], text: string): ThreadHintState | undefined {
-  const ended = endedByLine(asks, text);
+export function withReportEnded(hint: ThreadHintState | undefined, asks: readonly ReportAsk[], text: string, press?: PressRef): ThreadHintState | undefined {
+  const ended = endedByLine(asks, text, press);
   if (!ended.length) return hint;
   return { ...(hint ?? { threadId: '', title: '', created: false, duplicate: false, followUp: false, open: [], closed: [], pressedOnly: true }), endedReport: reportEnded(ended) };
 }

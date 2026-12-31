@@ -46,7 +46,7 @@ export function validTook(raw: unknown): TookDecision | undefined {
 export function validOnQuestion(raw: unknown): OnQuestion | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const x = raw as Record<string, unknown>;
-  return { ...(str(x.askId) ? { askId: x.askId } : {}), ...(str(x.under) ? { under: x.under } : {}), ...(x.thanks === true ? { thanks: true as const } : {}), ...(x.named === true ? { named: true as const } : {}), ...(str(x.pick) ? { pick: x.pick } : {}), ...(x.several === true ? { several: true as const } : {}) };
+  return { ...(str(x.askId) ? { askId: x.askId } : {}), ...(str(x.under) ? { under: x.under } : {}), ...(x.thanks === true ? { thanks: true as const } : {}), ...(x.named === true ? { named: true as const } : {}), ...(str(x.pick) ? { pick: x.pick } : {}), ...(x.by === 'press' || x.by === 'typed' ? { by: x.by } : {}), ...(x.several === true ? { several: true as const } : {}) };
 }
 
 /** The thread still asks nothing newer than what message `m` ended: its own decision's id and time, or the task's question it shows. Pure. */
