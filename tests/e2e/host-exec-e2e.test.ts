@@ -871,6 +871,17 @@ describe('host_exec', () => {
       const bg = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', background: true }, c.sid)
       expect(bg).toMatchObject({ status: 429, body: { code: 'busy' } })
       expect(Date.now() - t1).toBeGreaterThan(5_000)
+      // The same machine in a cloud and always on takes many more: the next long run starts at once. A
+      // desktop left on all week is a person's still.
+      const rows = (await getConfig()).hosts!
+      const tagged = (tags: string[]) => updateConfig({ hosts: Object.fromEntries(Object.entries(rows).map(([name, row]) => [name, { ...row, capabilities: tags }])) } as never)
+      const oneMore = () => api('POST', `/api/v1/hosts/${work.body.running[0].host}/exec`, { command: 'true', background: true }, c.sid)
+      try {
+        await tagged(['local', 'always-on'])
+        expect(await oneMore()).toMatchObject({ status: 429, body: { code: 'busy' } })
+        await tagged(['cloud', 'always-on'])
+        expect(await oneMore()).toMatchObject({ status: 200, body: { running: true } })
+      } finally { await updateConfig({ hosts: rows } as never) }
       // A foreground call still runs beside the full host.
       const short = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo beside' }, c.sid)
       expect(short).toMatchObject({ status: 200, body: { exitCode: 0, output: 'beside\n' } })

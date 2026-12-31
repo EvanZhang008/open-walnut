@@ -2994,7 +2994,7 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   (the caller's own host: use its own shell), `404 unknown_host`, `400 bad_request`,
   `403 exec_grant_required { letterId }` (no grant yet: ONE letter asks the user, the session
   is told when they allow it), `403 exec_grant_denied`, `429 busy` (4 runs per task on all
-  hosts together, 8 per host, and apart from those `resumable` runs, 8 per task and 32 per host; a call at a cap waits in line for a slot first, served in
+  hosts together, 8 per host (64 on a cloud machine that stays on, or a pod), and apart from those `resumable` runs, 8 per task and 32 per host; a call at a cap waits in line for a slot first, served in
   the order calls came (up to 4 minutes with an `x-walnut-answer-by` deadline, foreground runs half of what it
   leaves; 20 s without one; less through a host's gateway); a host_exec refusal adds `retry_first_ms` (a realistic
   first try, the recent runs' median hold; also the `Retry-After` header) and `retry_after_ms` (when the call's

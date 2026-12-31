@@ -152,7 +152,7 @@ function turnAt(t: Ticket, cap: Cap, now: number): { at: number; capped: boolean
   }
   frees.sort((a, b) => a - b)
   // Over full (quick runs past their time beside): the first ends only bring it down to its size.
-  const size = capSize(cap)
+  const size = capSize(cap, t.host)
   if (frees.length > size) frees.splice(0, frees.length - size)
   // A place free now is one that frees now.
   while (frees.length < size) frees.unshift(now)

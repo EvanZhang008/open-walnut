@@ -4,7 +4,7 @@
  * for a result could fill a host's places, and calls with real work would be refused as busy.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, besideSaid, capReached, placeFor, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
+import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_CLOUD_HOST, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, besideSaid, capReached, placeFor, countRunning, noteCloudHost, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
 
 function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000, owner = taskId): void {
   const slot: Slot = { taskId, owner, host, until, at: 0, waitOnly }
@@ -20,6 +20,20 @@ describe('host_exec places', () => {
     expect(capReached('t9', 'big', true)).toBeNull()
     // Another host is not full.
     expect(capReached('t9', 'small', false)).toBeNull()
+  })
+
+  it('a cloud machine takes many more runs than a person\'s computer, one task no more, and it too gets full', () => {
+    noteCloudHost('cloud', true)
+    try {
+      for (const host of ['cloud', 'big']) for (let i = 0; i < MAX_RUNNING_PER_HOST; i++) take(`${host}${i}`, `t${i}`, host, false)
+      expect(placeFor('t-new', 'big', false, false)).toBe('host')
+      expect(placeFor('t-new', 'cloud', false, false)).toMatchObject({ full: null })
+      for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`one${i}`, 'greedy', 'cloud', false)
+      expect(placeFor('greedy', 'cloud', false, false)).toBe('task')
+      for (let i = countRunning(onHost('cloud')); i < MAX_RUNNING_PER_CLOUD_HOST; i++) take(`more${i}`, `m${i}`, 'cloud', false)
+      expect(placeFor('t-new', 'cloud', false, false)).toBe('host')
+    } finally { noteCloudHost('cloud', false) }
+    expect(capReached('t-new', 'cloud', false)).toBe('host')
   })
 
   it('waits never fill their host: work starts beside any number of them', () => {

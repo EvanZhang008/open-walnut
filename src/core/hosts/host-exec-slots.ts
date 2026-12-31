@@ -25,6 +25,16 @@ export const MAX_RUNNING_PER_TASK = 4
  */
 export const MAX_WAITING_PER_TASK = 8
 export const MAX_RUNNING_PER_HOST = 8
+/**
+ * The same on a cloud machine that stays on, or a pod: nobody sits at it, and most runs there only follow
+ * a long job that has a queue of its own. 2026-12-31: with 8, such runs held a dev host for half an hour
+ * while 34 calls waited. This one only stops a runaway; what one caller may run at once stays 4.
+ */
+export const MAX_RUNNING_PER_CLOUD_HOST = 64
+/** The hosts read as such a machine (host-exec.ts takeSlot reads it as each call comes). */
+const cloudHosts = new Set<string>()
+export function noteCloudHost(host: string, is: boolean): void { if (is) cloudHosts.add(host); else cloudHosts.delete(host) }
+export const maxRunningOn = (host: string): number => (cloudHosts.has(host) ? MAX_RUNNING_PER_CLOUD_HOST : MAX_RUNNING_PER_HOST)
 /** Runs that only wait, on one host at once: wide, but a server brake all the same (the flag is the caller's word). */
 export const MAX_WAITING_PER_HOST = 32
 
@@ -34,7 +44,7 @@ export const MAX_WAITING_PER_HOST = 32
  * this many per caller and per host, each counted on its own. A run keeps its place until it ends
  * (BESIDE_MAX_MS at most), so a caller holds at most MAX_RUNNING_PER_TASK +
  * MAX_CALLS_BESIDE_PER_TASK runs, and a host MAX_RUNNING_PER_HOST + MAX_CALLS_BESIDE_PER_HOST for
- * work. 2026-12-14: a task's four long test runs held all of its places, and its 30-second polls of
+ * work (maxRunningOn for its size). 2026-12-14: a task's four long test runs held all of its places, and its 30-second polls of
  * their logs (`grep ALL_DONE ...`, under a second each) were refused 81 times in four hours
  * (host.busy{cap=task,host=clouddev}); 627 on 12-12. Later that day clouddev's 8 were held by test
  * runs of 10 to 37 minutes, and the land queue's one-second commands (a background run each, sent
@@ -192,7 +202,7 @@ export const isTriggerCaller = (sid: string | undefined): boolean => typeof sid 
  * never starves the task's automation of places and a busy check never starves the session. A test
  * of a check is the session's own try and shares the task's (each test has a new id, so places of
  * its own would let one session start tests without end). Each still has a cap, and every run still
- * counts toward its host's (MAX_RUNNING_PER_HOST).
+ * counts toward its host's (maxRunningOn).
  */
 export function placeOwner(caller: { sid: string; taskId: string }): string {
   return isTriggerCaller(caller.sid) && !caller.sid.startsWith(TRIGGER_CALLER_SID + TEST_RUN_PREFIX) ? caller.sid : caller.taskId
@@ -226,13 +236,13 @@ export function inCapOf(cap: Cap, owner: string, host: string): (r: Slot, now: n
 }
 
 /** How many runs `cap` holds before it is full. */
-const CAP_SIZE: Record<Cap, number> = { task: MAX_RUNNING_PER_TASK, 'task-waits': MAX_WAITING_PER_TASK, host: MAX_RUNNING_PER_HOST, 'host-waits': MAX_WAITING_PER_HOST }
-export const capSize = (cap: Cap): number => CAP_SIZE[cap]
+const CAP_SIZE: Record<Exclude<Cap, 'host'>, number> = { task: MAX_RUNNING_PER_TASK, 'task-waits': MAX_WAITING_PER_TASK, 'host-waits': MAX_WAITING_PER_HOST }
+export const capSize = (cap: Cap, host: string): number => (cap === 'host' ? maxRunningOn(host) : CAP_SIZE[cap])
 
 /** Which cap a new run would pass over now: its caller's (placeOwner), its host's for its kind (work or waits), or none. */
 export function capReached(owner: string, host: string, waitOnly: boolean): Cap | null {
   for (const cap of waitOnly ? ['task-waits', 'host-waits'] as const : ['task', 'host'] as const) {
-    if (countRunning(inCapOf(cap, owner, host)) >= capSize(cap)) return cap
+    if (countRunning(inCapOf(cap, owner, host)) >= capSize(cap, host)) return cap
   }
   return null
 }
@@ -302,7 +312,7 @@ export function placeFor(owner: string, host: string, waitOnly: boolean, short: 
   }
   const besideTask = at(inTaskCap(owner, false), besideTaskOf(owner), MAX_RUNNING_PER_TASK, MAX_CALLS_BESIDE_PER_TASK, 0)
   if (besideTask === null) return 'task'
-  const besideHost = at(inHostCap(host, false), besideHostOf(host), MAX_RUNNING_PER_HOST, MAX_CALLS_BESIDE_PER_HOST, countRunning((r, now) => besideHostOf(host)(r, now) && r.owner === owner))
+  const besideHost = at(inHostCap(host, false), besideHostOf(host), maxRunningOn(host), MAX_CALLS_BESIDE_PER_HOST, countRunning((r, now) => besideHostOf(host)(r, now) && r.owner === owner))
   if (besideHost === null) return 'host'
   const beside = besideTask || besideHost
   return { besideTask, besideHost, full: besideTask ? 'task' : besideHost ? 'host' : null, ...(beside && !short ? { besideUntil: Date.now() + BESIDE_MAX_MS } : {}) }
