@@ -379,10 +379,14 @@ async function remoteWorkflowPayload(sessionId: string, host: string, read: () =
   }
 }
 
-/** Whether `host` is no longer in Settings (a deleted pod's row is gone too); one only turned off, or a config that cannot be read, is not. */
+/**
+ * Whether `host` is no longer in Settings (a deleted pod's row is gone too). One only turned off is not, and a
+ * config that could not be read says nothing of which hosts exist (config-manager.ts isFallbackConfig).
+ */
 async function hostIsGone(host: string): Promise<boolean> {
-  const [{ refusalOf }, { getConfig }] = await Promise.all([import('../hosts/link.js'), import('../config-manager.js')]);
-  return getConfig({ view: true }).then((config) => refusalOf(host, config)).then((why) => why === 'unknown', () => false);
+  const [{ refusalOf }, { getConfig, isFallbackConfig }] = await Promise.all([import('../hosts/link.js'), import('../config-manager.js')]);
+  const config = await getConfig({ view: true });
+  return !isFallbackConfig(config) && await refusalOf(host, config) === 'unknown';
 }
 
 // ── Plan read ────────────────────────────────────────────────────────────────

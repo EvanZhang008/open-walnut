@@ -695,12 +695,12 @@ export async function fetchSubagentHistory(
   );
 }
 
-/** The session's host cannot say yet whether a workflow ran (it is reconnecting): ask again. */
+/** Not known yet whether a workflow ran (the session's host is reconnecting, or the request failed): ask again. */
 export const WORKFLOW_NOT_KNOWN_YET = 'not-known-yet';
 
 /** Persisted dynamic-workflow progress, reconstructed from the on-disk run manifest.
  *  Returns null when the session never ran a workflow (204), WORKFLOW_NOT_KNOWN_YET while
- *  its host cannot say. Lets the panel survive page reload after the live in-memory state is gone. */
+ *  its host cannot say or the request failed. Lets the panel survive page reload after the live in-memory state is gone. */
 export async function fetchWorkflowProgress(sessionId: string): Promise<WorkflowProgressSnapshot | null | typeof WORKFLOW_NOT_KNOWN_YET> {
   try {
     // apiGet yields `undefined` on a 204 (no workflow ran) — coalesce to null to honor the signature.
@@ -710,11 +710,11 @@ export async function fetchWorkflowProgress(sessionId: string): Promise<Workflow
   } catch (err) {
     if (err instanceof ApiError && isComingBackAnswer(err.status, err.body)) return WORKFLOW_NOT_KNOWN_YET;
     // A real failure (500 / timeout / malformed JSON) is NOT the same as "no
-    // workflow ran" (204 → null above). Don't silently conflate them: warn so a
-    // persistent backend bug doesn't masquerade as an empty panel. We still return
-    // null because the panel is non-critical and live events can repopulate it.
+    // workflow ran" (204 → null above): nothing was said of the workflow, so what is
+    // shown stays and the panel asks again, a bounded number of times. Warn so a
+    // persistent backend bug doesn't masquerade as an empty panel.
     log.warn('workflow', 'failed to fetch persisted workflow progress', { sessionId, error: String(err) });
-    return null;
+    return WORKFLOW_NOT_KNOWN_YET;
   }
 }
 

@@ -74,7 +74,7 @@ import { buildSessionVscodeUri, SessionVscodeUriError } from '../../core/session
 import { buildSessionVscodeEmbed, SessionVscodeEmbedError } from '../../core/session-vscode-embed.js'
 import { buildSessionServicePreview, ServicePreviewError } from '../../core/session-service-preview.js'
 import { listSessionServers, stopSessionServer, SessionServerStopError } from '../../core/session-servers.js'
-import { callerOf, markHandledFailure, markRepeatAnswer, markRepeatJudged } from '../middleware/handled-failure.js'
+import { markHandledFailure, markRepeatAnswer, markRepeatJudged } from '../middleware/handled-failure.js'
 import { noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
 import {
   listSessionDirs, getSessionControls, applySessionControl, getSessionSettings,
@@ -2747,10 +2747,11 @@ sessionsRouter.get('/:sessionId/workflow', async (req: Request, res: Response, n
     res.json(payload)
   } catch (err) {
     if (err instanceof SessionControlError) {
-      // One warn line per host out, not one per open panel: every panel asks as the server starts.
+      // One warn line per host out each clock hour, whoever asks, not one per open panel: every panel
+      // asks as the server starts. The hour is in the key, as a repeat moves its own hour on.
       if (err instanceof HostReconnectingError) {
         markRepeatJudged(res)
-        if (noteFinalAnswer(`workflow-away\u0000${err.host}\u0000${callerOf(req)}`) > 0) markRepeatAnswer(res)
+        if (noteFinalAnswer(`workflow-away\u0000${err.host}\u0000${Math.floor(Date.now() / 3_600_000)}`) > 0) markRepeatAnswer(res)
       }
       sendControlError(res, err)
       return

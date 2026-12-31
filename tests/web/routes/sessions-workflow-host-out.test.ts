@@ -66,7 +66,7 @@ import { _resetHostHistoryReadsForTesting, _setStaleWaitForTesting, noteHostRead
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
-import { saveConfig } from '../../../src/core/config-manager.js'
+import { getConfig, isFallbackConfig, saveConfig } from '../../../src/core/config-manager.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { REPEAT_ANSWER_HEADER } from '../../../src/web/middleware/handled-failure.js'
 import { resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
@@ -220,6 +220,16 @@ describe('the workflow panel of a session on another host', () => {
     expect((await ask(some)).body).toEqual(before)
   })
 
+  it('a config that could not be read says no host was removed: not known yet', async () => {
+    const sid = await session()
+    noteHostReadsHistory(HOST, 'down')
+    const home = WALNUT_HOME as string
+    for (const f of await fsp.readdir(home)) if (f.startsWith('config.')) await fsp.rm(path.join(home, f), { recursive: true })
+    await fsp.writeFile(path.join(home, 'config.yaml'), 'hosts: [unclosed')
+    expect(isFallbackConfig(await getConfig({ view: true }))).toBe(true)
+    expect((await ask(sid)).status).toBe(503)
+  })
+
   it('a run file past the read ceiling will never be read: none to show, not the run before it', async () => {
     const sid = await session()
     await ran(sid, 'first', 1)
@@ -239,11 +249,24 @@ describe('the workflow panel of a session on another host', () => {
     } finally { bus.unsubscribe('web-ui') }
   })
 
-  it('many panels of one host that is out: the first answer is the one to log, the others are repeats', async () => {
+  it('many panels of one host that is out: one answer each clock hour is the one to log, the others are repeats', async () => {
     const [a, b] = [await session(), await session()]
     await restart(a, b)
     resetFinalAnswersForTest()
-    expect((await ask(a)).headers[REPEAT_ANSWER_HEADER]).toBeUndefined()
-    expect((await ask(b)).headers[REPEAT_ANSWER_HEADER]).toBe('1')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const isRepeat = async (at: string, sid: string) => {
+        vi.setSystemTime(new Date(`2026-12-31T${at}:00.000Z`))
+        const res = await ask(sid)
+        expect(res.status).toBe(503)
+        return res.headers[REPEAT_ANSWER_HEADER] === '1'
+      }
+      expect(await isRepeat('10:05', a)).toBe(false)
+      expect(await isRepeat('10:05', b)).toBe(true)
+      expect(await isRepeat('10:50', a)).toBe(true)
+      // The asks since kept coming, and the next hour still has its line.
+      expect(await isRepeat('11:05', b)).toBe(false)
+      expect(await isRepeat('11:40', a)).toBe(true)
+    } finally { vi.useRealTimers() }
   })
 })
