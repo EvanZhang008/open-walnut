@@ -180,10 +180,10 @@ export function askSameOnce(e: Edit, at: string, before: OrgThread | undefined, 
   // The card holds the task's own question in its place and no needs of its own (thread-merge-way.ts heldAsTaskAsk): the needs ids of
   // the cards it took are that question. Two needs of their own stay two, each told to who waits on it (two-decisions-one-card.test.ts).
   const needsOf = (cards: readonly OrgThread[]): Set<string> => new Set(!e.t.askId && e.t.reportAsk ? cards.flatMap((t) => (asksDecision(t) && t.askId ? [t.askId.toLowerCase()] : [])) : []);
-  const held = needsOf(took), asOne = needsOf([...took, ...(before ? [before] : [])]), asksBeside = (ids: ReadonlySet<string>): boolean => ids.size > 0 && waitingOnCard(e.t).some((w) => !w.id || !ids.has(w.id.toLowerCase()));
+  const held = needsOf(took), asOne = needsOf([...took, ...(before ? [before] : [])]), asksBeside = (ids: ReadonlySet<string>): boolean => ids.size > 0 && waitingOnCard(e.t).some((w) => w.kind === 'report');
   const heldHere = (r: ThreadReply): boolean => !!r.undecided && !!r.askId && held.has(r.askId.toLowerCase()) && !stood.has(by(r));
-  // Only while the card still asks him that decision another way: one he answered already ends no question asked since (a wrong
-  // "waits" is seen, a wrong "ended" is not).
+  // Only while the card still asks him that decision another way, which is the task's own question and no other that waits there: one
+  // he answered already ends no question asked since (a wrong "waits" is seen, a wrong "ended" is not).
   const asksElse = asksBeside(held);
   if (twice.length) endOn(e, (r) => twice.some((x) => same(x, r)), (r) => wasAsked(r, at));
   // Only the mark the merge gave it as it came (keepMoved, leftOpen) comes off: it is the taken card's own question again, which

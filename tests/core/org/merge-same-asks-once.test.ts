@@ -36,14 +36,14 @@ const live = async (on: string): Promise<OrgThread[]> => (await store.readThread
 const replies = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies))
 const pick = (on: string, thread: string, askId: string, text: string) => store.fileThreadMessage(on, { text, via: 'follow-up', threadId: thread, at: new Date().toISOString(), sid: `s-${on}`, key: `k-${++n}`, answers: { ask_id: askId } } as never)
 
-const CAGE = 'Where does the cage go?', NET = 'Which net goes over the chard?'
+const CAGE = 'Where does the cage go?', NET = 'Which net goes over the chard?', BENCH = 'Does the bench go under the pear?'
 const ORDERS = (['his request', 'walnut card'] as const).flatMap((kind) => (['report', 'question'] as const).flatMap((older) =>
   (['question goes under', 'report goes under'] as const).flatMap((dir) => (['working', 'pending', 'answered'] as const).flatMap((st) =>
     (['with its message', 'on the card alone'] as const).map((filed) => ({ kind, older, dir, st, filed }))))))
 
 type Order = (typeof ORDERS)[number]
-/** The two cards on a new node of his: the task's report asks NET on its card `r`, and `q` asks him CAGE. `answered`: he answered NET there first. */
-async function twoCards({ kind, older, st, filed }: Order, answered = false): Promise<{ a: string; q: string; r: string }> {
+/** The two cards on a new node of his: the task's report asks NET on its card `r`, and `q` asks him CAGE. `answered`: he answered NET there first; `bench`: a third question waited on `q` before that. */
+async function twoCards({ kind, older, st, filed }: Order, answered = false, bench = false): Promise<{ a: string; q: string; r: string }> {
   const a = await node(), k = String(++n).padStart(10, '0'), R = `ask-rep${k.slice(-4)}`
   const options = [{ label: 'The fine net' }, { label: 'No net' }]
   await updateTaskRaw(a, { status_report: { ask: NET, ask_id: R, ask_options: options, now: 'Waits on the net', state: 'needs', at: ago(20) } } as never, { source: 'test' } as never)
@@ -60,8 +60,11 @@ async function twoCards({ kind, older, st, filed }: Order, answered = false): Pr
       : { messages: [{ id: `tm-0d${k}`, at: ago(ra), text: 'Net the chard please', via: 'chat' }] }),
     reportAsk: { id: R, ask: NET, at: ago(20), options: options.map((o) => o.label) },
   }
-  await store.writeThreadsFor(a, (x) => ({ file: { ...x, threads: (answered ? [RC] : [Q, RC]) as unknown as OrgThread[] }, out: undefined }))
-  if (answered) {
+  await store.writeThreadsFor(a, (x) => ({ file: { ...x, threads: (answered && !bench ? [RC] : [Q, RC]) as unknown as OrgThread[] }, out: undefined }))
+  if (bench) {
+    await store.patchThread(a, q, { state: 'needs', ask: BENCH, reply: 'It is dry there.', options: [{ label: 'Yes' }, { label: 'No' }], user_kind: 'user_own', user_kind_why: 'His own garden' } as never, `task:${a}` as never)
+    await pick(a, r, R, 'The fine net')
+  } else if (answered) {
     // He answered the task's question on its card; only then does the task ask the cage question, on a card of its own.
     await pick(a, r, R, 'The fine net')
     await store.writeThreadsFor(a, (x) => ({ file: { ...x, threads: [...x.threads, { ...Q, createdAt: ago(5), updatedAt: ago(5), messages: Q.messages.map((m) => ({ ...m, at: ago(5) })) } as unknown as OrgThread] }, out: undefined }))
@@ -118,6 +121,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     expect(cageWaits((await live(a)).find((t) => t.id === q)), 'before the merge').toBe(true)
     const kept = await merged(a, dir, q, r)
     expect(cageWaits(kept), JSON.stringify(waitingOnCard(kept))).toBe(true)
+  })
+
+  // Another question that waits there is not the task's question: it takes the place of nothing.
+  it.each(ORDERS.filter((o) => o.filed === 'with its message'))('$kind, older $older, $dir, the report\'s card $st: he answered the task\'s question while a third one waited beside the cage question: merged as one, both still wait', async (order) => {
+    const { a, q, r } = await twoCards(order, true, true)
+    const asked = (t: OrgThread | undefined) => (t ? waitingOnCard(t).map((w) => w.ask).sort() : [])
+    expect(asked((await live(a)).find((t) => t.id === q)), 'before the merge').toEqual([BENCH, CAGE])
+    expect(asked(await merged(a, order.dir, q, r))).toEqual([BENCH, CAGE])
   })
 })
 afterAll(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
