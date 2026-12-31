@@ -28,6 +28,7 @@ import { onlyTold, saidOfLines, withStored, type SaidLine } from './reply-said.j
 import { type SaidRefusal } from './thread-requests-said.js';
 import { idsLeft } from './request-by-id.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
+import { showsNoChoices } from './reply-card-asks.js';
 import { writeRequestWords } from './request-words-write.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { noteLineWrote, type TurnBound } from './reply-card-op.js';
@@ -210,7 +211,11 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         else if (heard !== 'none' && heard !== 'press') c = withAllAnswered((await store.readThreads(node)).threads.find((x) => x.id === t.id) ?? t, c, mark.at, seen.unread, readTo);
         const said = withStored(saidThere(c, t.id, !!patch.reply, { at: mark.at, readTo, his: heard }), new Map([...also.stored.values()].map((at) => [t.id, at])));
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(readTo ? { readTo } : {}), ...(said ? { said, saidOut } : {}) }));
-        if (c.state === 'needs') noteLineWrote([after], opts.op, t.replyAt);
+        if (c.state === 'needs') {
+          noteLineWrote([after], opts.op, t.replyAt);
+          // Up with no choices at all, none of its line's nor kept from the one it names: he sees no buttons (reply-card.ts toldNoChoices).
+          if (!c.options?.length && showsNoChoices(after)) refuse(refusal.noOptions(t.id, after.ask ?? c.ask ?? ''));
+        }
         if (wrong) refuse(refusal.until(c, wrong, after.snoozed?.until));
         else if (waitNote(after, patch, by)) refuse(refusal.noUntil(c, DEFAULT_WAIT_WORDS));
         const raised = snoozeRaisedNote(after, patch.snooze, by);

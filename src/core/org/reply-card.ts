@@ -41,7 +41,7 @@ import { unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/s
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { saidOfLines, withAnswered, withStored } from './reply-said.js';
-import type { SaidRefusal } from './thread-requests-said.js'; import { oneQuestions } from './ask-words.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js'; import { sameChoices, saysSame } from './reply-card-asks.js';
+import type { SaidRefusal } from './thread-requests-said.js'; import { oneQuestions } from './ask-words.js'; import { namesNoQuestion } from '../../lib/card-question.js'; import { dropAnswered } from './unnamed-answer.js'; import { idsLeft } from './request-by-id.js'; import { sameChoices, saysSame, showsNoChoices } from './reply-card-asks.js';
 import { cardReadNow } from './card-read-now.js';
 import { earlierLines, type GivenHow, type LooseWords } from './reply-card-earlier.js';
 import { linesOff, noteLinesNotRead } from './reply-card-unread.js';
@@ -272,6 +272,12 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       }
     }
     const needs = cards.filter((y) => y.state === 'needs');
+    // A decision up with no choices at all, none of its line's nor kept from the one it names: he sees no buttons. A card another task holds is told so where its line is written (card-line-below.ts).
+    const toldNoChoices = async (c: CardTag, id: string): Promise<void> => {
+      if (c.options?.length) return;
+      const up = (await store.readThreads(task.id)).threads.find((t) => t.id === id);
+      if (up && showsNoChoices(up)) refuse(refusal.noOptions(up.id, up.ask ?? c.ask ?? ''));
+    };
     const current = needs.length ? oneQuestions(await store.readThreads(task.id)).threads : [];
     // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
     const { bound } = x;
@@ -286,6 +292,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         noteLineAsks(task.id, [], [c.thread]); if (c.decisionId) await (await import('./thread-report-ask.js')).declareTaskDecision(task.id, c);
         const left = await (await import('./ask-beside-reply.js')).besideLine(task.id, c.thread, { covers: !!c.covers, sid: sessionId, ...(bound.since ? { since: bound.since } : {}) }); if (left) refuse(refusal.leftUnread(...left));
         applied.push(c.thread); if (!early) saidOut.push(...overHim.get(c.thread) ?? []); // nothing is written, so what the write would tell is told here
+        await toldNoChoices(c, c.thread);
         continue;
       }
       try {
@@ -297,12 +304,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         const was = current.find((t) => t.id === c.thread), keeps = !!was && saysSame(was, c);
         if (namesNoQuestion(c) && !keeps) refuse(refusal.noAsk(c));
         else if (namesNoQuestion(c) && !sameChoices(was!, c)) refuse(refusal.sameNoAsk(c));
-        // A decision that went up with no choices at all, none of its line's nor kept from the one waiting: he sees no buttons.
-        if (!c.options?.length) {
-          const up = (await store.readThreads(task.id)).threads.find((t) => t.id === (r.opened ?? c.thread));
-          const newest = up ? (await import('./undecided.js')).questionsOn(up).reduce<{ at: string; options?: unknown[] } | undefined>((a, q) => (!a || q.at >= a.at ? q : a), undefined) : undefined;
-          if (up && newest && !newest.options?.length && !up.options?.length) refuse(refusal.noOptions(up.id));
-        }
+        await toldNoChoices(c, r.opened ?? c.thread);
         // A new decision is its own thread: named, so the status question after this turn lists it.
         if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
       } catch (err) {

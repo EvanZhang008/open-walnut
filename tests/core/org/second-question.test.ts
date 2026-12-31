@@ -174,11 +174,12 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   // A question has only the choices written for it (threads-model.ts updateThread): one not named the same never shows the other's buttons.
-  it('in a later turn a line with an ask= of its own and no choices is a new asking: no buttons', async () => {
+  it('in a later turn a line with an ask= of its own and no choices is a new asking: no buttons, and the agent is told the call that adds them', async () => {
     await op(GREEN, 'The change is #12.', GO, 5)
     const out = await ends(`The checks passed.\n\n${line(id, [], ' ask="Do you approve what I changed in the greenhouse?"')}`, 3)
     expect(await card()).toMatchObject({ state: 'needs', ask: 'Do you approve what I changed in the greenhouse?', options: undefined, waits: 'decide' })
     expect(out.refused).toEqual([])
+    expect(out.notes.map((x) => x.reason).join('\n')).toContain('your line asked him with no options=')
   })
 
   // 2026-12-27, a review: the same decision was taken for another where its labels read another way on the line, or where the line gave a question its choices.

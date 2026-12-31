@@ -17,7 +17,11 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
-import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
+import { refusal, resetToldRefusals, tellRefusals } from '../../../src/core/org/reply-card-told.js'
+import { cardReadNow } from '../../../src/core/org/card-read-now.js'
+import { holdCards } from '../../../src/core/org/reply-card-held.js'
+import { askHeldDecisions } from '../../../src/core/org/reply-held-decision.js'
+import { readTurnBlocks } from '../../../src/lib/card-turn-blocks.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { LINE_PARTS } from '../../../src/lib/card-line-words.js'
@@ -55,11 +59,12 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     NODE = `node-no-options-${++n}`
     at(90); id = (await store.fileThreadMessage(NODE, { text: 'Where does the trellis go?', via: 'chat', at: ago(90) })).thread.id
   })
-  const turn = (min: number, line: string) => {
+  const turn = (min: number, line: string, writer = NODE) => {
     at(min)
     const reply = `The south wall gets the sun.\n\n${line}`
-    return applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(min), prevEndedAt: ago(min + 15), turn: { after: ago(min + 15), upTo: ago(min) } as never })
+    return applyReplyCards({ task: { id: writer, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(min), prevEndedAt: ago(min + 15), turn: { after: ago(min + 15), upTo: ago(min) } as never })
   }
+  const riding = () => pendingRiding(SID)?.text ?? ''
 
   it('needs="you" with no options=: told once, with the call that adds them, and that call gives his question its buttons', async () => {
     const first = await turn(30, `<walnut-card thread="${id}" needs="you" ask="${ASK}" ${KIND} latest="Trellis: which wall"/>`)
@@ -90,5 +95,43 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const same = await turn(20, `<walnut-card thread="${id}" needs="you" decision="same" ask="${ASK}" ${KIND} latest="Trellis: still which wall"/>`)
     expect(told(same)).not.toContain('no options=')
     expect(((await read(id)).options ?? []).map((o: Raw) => o.label)).toEqual(['South wall', 'East wall'])
+  })
+
+  it('a second, different question with no options on the same card is told too; the same one again is not', async () => {
+    await turn(30, `<walnut-card thread="${id}" needs="you" ask="${ASK}" ${KIND} latest="Trellis: which wall"/>`)
+    pendingRiding(SID)?.markTold()
+    await turn(20, `<walnut-card thread="${id}" needs="you" ask="Which paint is it?" ${KIND} latest="Trellis: the paint"/>`)
+    expect(riding()).toContain('no options=')
+  })
+
+  it('a decision stored before the turn ends, with no options: told at the turn end that finds it up', async () => {
+    at(30)
+    const reply = `The south wall gets the sun.\n\n<walnut-card thread="${id}" needs="you" ask="${ASK}" ${KIND} latest="Trellis: which wall"/>`
+    const cards = readTurnBlocks([reply], cardReadNow()).reads.flatMap((r) => r.cards)
+    holdCards(SID, cards, Date.now())
+    await askHeldDecisions({ sid: SID, reply, waits: { taskId: NODE, cards, prevEndedAt: ago(45) } as never })
+    expect((await read(id)).ask).toBe(ASK)
+    await turn(30, `<walnut-card thread="${id}" needs="you" ask="${ASK}" ${KIND} latest="Trellis: which wall"/>`)
+    expect(riding()).toContain(`${id}: your line asked him with no options=`)
+  })
+
+  it('a card another task holds, asked by a line with no options: told', async () => {
+    const writer = `${NODE}-helper`
+    await turn(30, `<walnut-card thread="${id}" needs="you" ask="${ASK}" ${KIND} latest="Trellis: which wall"/>`, writer)
+    expect((await read(id)).ask).toBe(ASK)
+    expect(riding()).toContain(`${id}: your line asked him with no options=`)
+  })
+
+  it('his words that ended no decision, and words kept on no card: told after the close; a harmless part stays above it', async () => {
+    const card = { thread: id, state: 'needs', ask: ASK } as never
+    await tellRefusals({ taskId: NODE, sessionId: SID, turnEnd: ago(30), refusals: [
+      refusal.part(id, [{ thread: id, error: `${id}: "colour" is no attribute of a card line`, part: 'stray' }]),
+      refusal.words(card, 'no message of his says that: quote one message of his, exactly'),
+      refusal.said({ thread: id, what: 'answers', code: 'nothing', text: `${id}: these words are not kept on the card: his message there came after them. Say them again if they answer it.` } as never),
+    ] })
+    const text = riding(), close = text.indexOf('nothing above asks you to act.')
+    expect(close).toBeGreaterThan(text.indexOf('"colour" is no attribute'))
+    expect(text.indexOf('ended no decision')).toBeGreaterThan(close)
+    expect(text.indexOf('these words are not kept on the card')).toBeGreaterThan(close)
   })
 })
