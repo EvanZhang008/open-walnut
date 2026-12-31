@@ -16,6 +16,9 @@ describe('Inbox native item parity and execution boundaries', () => {
     expect(reader).toContain('Ask AI decision')
     expect(reader).toContain('InboxItemAction.aiLabel(action.label)')
     expect(reader).toContain('They do not directly change email or tasks.')
+    // A letter whose press Walnut carries out itself says so on both surfaces.
+    const web = fs.readFileSync(path.join(root, 'web/src/components/inbox/LetterView.tsx'), 'utf8')
+    for (const surface of [reader, web]) expect(surface).toContain('Walnut does what the button says as soon as you press it.')
   })
   it('uses prepare and execute with no arbitrary invoke or client op arguments', () => {
     const api = swift('Walnut/API/WalnutAPIInboxItems.swift')

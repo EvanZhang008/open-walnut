@@ -1700,6 +1700,10 @@ export interface SyncHold {
   at: string;
   /** The decision letter that asks the user, while it is open. */
   letter_id?: string;
+  /** What the user read of this task in the letter that asks to send it (private-tasks/ask-to-send.ts):
+   *  their press sends it only to that service, from that project; `text` is the hash of its text then,
+   *  and a text changed since is checked before it goes. */
+  asked_send?: { letter: string; target: TaskSource; project: string; text: string };
   /** How many times the gate judged it (a text that changed while it was judged is judged again). */
   tries?: number;
   /** A synced task turned local: its copy in the outside service, so a later "archive" or

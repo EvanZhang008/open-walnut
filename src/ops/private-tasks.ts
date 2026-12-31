@@ -48,7 +48,7 @@ defineOp({
     id: z.string().min(1).describe('The task (id or unique prefix)'),
     user_words: z.string().min(1).optional().describe('The user\'s message asking to send it out, whole and word for word, in their language'),
     ask: z.boolean().optional().describe('Ask the user in one letter instead of sending: a session of any task may'),
-    with: z.array(z.string().min(1)).max(99).optional().describe('With ask: the other kept tasks the same letter asks about (full ids)'),
+    with: z.array(z.string().min(1)).max(49).optional().describe('With ask: the other kept tasks the same letter asks about (full ids)'),
   },
   handler: async (args, call) => {
     const body = await call('POST', `/tasks/${encodeURIComponent(String(args.id))}/sync-to-project`, {

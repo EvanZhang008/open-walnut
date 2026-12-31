@@ -655,6 +655,10 @@ async function refuseApprovalByTask(
     );
   }
   if (!letter) return; // the store answers not_found
+  const { kindOfLetter } = await import('./walnut-letters/registry.js');
+  if (kindOfLetter(letter)?.personOnly) {
+    throw new LetterError('Only the user answers this letter, by their own press. Tell the user what you would answer.', 'human_approval', 403);
+  }
   // The user's own words are the approval, and they name what they approve (answer-approval.ts).
   const pick = answer.actionId?.trim();
   const action = pick !== undefined ? letter.actions?.find((a) => a.id === pick) : undefined;

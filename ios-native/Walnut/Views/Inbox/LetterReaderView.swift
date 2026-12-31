@@ -474,9 +474,10 @@ struct LetterReaderView: View {
         let ack = Self.asks(letter, replyEnds: replyEnds).flatMap { on in
             OrgDecisionAckKeys.of(OrgDecisionAck.letterKey(letterId), on: on, now: { inbox.letter(id: letterId).flatMap { Self.asks($0, replyEnds: replyEnds) } }) { await sendAck() }
         }
+        let pressActs = letter.origin?.pressActs == true
         let choice = VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 6) {
-                Label("Ask AI decision", systemImage: "hand.raised")
+                Label(pressActs ? "Your decision" : "Ask AI decision", systemImage: "hand.raised")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.warning)
                 Spacer(minLength: 0)
@@ -485,7 +486,9 @@ struct LetterReaderView: View {
                     decisionFolded = true
                 }
             }
-            Text("These buttons send a request to the letter's AI. They do not directly change email or tasks.")
+            Text(pressActs
+                ? "Walnut does what the button says as soon as you press it."
+                : "These buttons send a request to the letter's AI. They do not directly change email or tasks.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(choices(letter)) { action in
                 Button {
@@ -493,7 +496,7 @@ struct LetterReaderView: View {
                 } label: {
                     HStack(alignment: .top, spacing: 8) {
                         // The option row's own words, read in full.
-                        WalnutOptionLabel(label: InboxItemAction.aiLabel(action.label), detail: action.description, lines: nil)
+                        WalnutOptionLabel(label: pressActs ? action.label : InboxItemAction.aiLabel(action.label), detail: action.description, lines: nil)
                         if busyActionId == action.id { ProgressView().controlSize(.small) }
                     }
                 }

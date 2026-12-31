@@ -75,6 +75,7 @@ const WALNUT_KIND_SENDERS: Record<string, LetterSender> = {
   'leader-takeover': { sessionId: 'external', host: 'local' },
   'mac-battery-low': { sessionId: 'external', host: 'local' },
   'machine-stopped': { sessionId: 'external', host: 'local' },
+  'send-kept-tasks': { sessionId: 's-asker', taskId: 't-asker', taskTitle: 'Lay the tiles', host: 'local' },
 };
 
 describe('every kind of letter Walnut writes itself has an origin', () => {

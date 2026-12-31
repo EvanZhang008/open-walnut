@@ -83,6 +83,8 @@ struct LetterOrigin: Codable, Equatable {
     let kind: String
     let name: String
     let taskId: String?
+    /// Walnut carries a press out itself, at once: the buttons are no request to an AI.
+    var pressActs: Bool? = nil
 
     /// The short word the badge wears (the web's `LETTER_ORIGIN_KIND_LABEL`).
     var kindLabel: String {

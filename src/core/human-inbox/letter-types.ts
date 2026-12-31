@@ -317,4 +317,6 @@ export interface LetterOrigin {
   name: string;
   /** The sending task, when one sent it (the surfaces link to it and show its live name). */
   taskId?: string;
+  /** Walnut carries a press out itself, at once (its kind is `personOnly`): the buttons are no request to an AI. */
+  pressActs?: true;
 }

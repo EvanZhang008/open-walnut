@@ -39,6 +39,7 @@ export const LETTER_ORIGIN_WORDS: Readonly<Record<LetterOriginKind, WordsRule>> 
 export const WALNUT_LETTER_KIND_WORDS: Readonly<Record<string, WordsRule>> = {
   'host-sign-in': { outside: null, why: 'Walnut\'s words, a host name and the SSH error line of the user\'s own machine' },
   'host-exec-ask': { outside: null, why: 'Walnut\'s words around a task title and the command an agent asked to run' },
+  'send-kept-tasks': { outside: null, why: 'Walnut\'s words around the titles and projects of the user\'s own tasks' },
   'budget-paused': { outside: null, why: 'Walnut\'s words around a task title and its spend' },
   'org-report': { outside: 'walnut report quoting letters', why: 'the morning report quotes the subjects of other letters, a plugin\'s among them' },
   'mail-approval': { outside: 'mail', why: 'a draft\'s subject and body, and the subject of the mail it answers' },

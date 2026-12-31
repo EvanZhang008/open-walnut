@@ -329,6 +329,7 @@ export function LetterView({
   const badge = shown && (acked ? { label: ACK_WORD, type: 'info' as const } : letterBadge(shown));
   const actions = shown?.actions ?? [];
   const canDecide = !!shown && (acked || takesDecision(shown, replyEnds));
+  const pressActs = shown?.origin?.pressActs === true;
   // Why nobody needs to answer it any more, as the one who settled it said.
   const settledNote = shown?.archived && shown.archivedReason === 'settled' ? shown.settled : undefined;
   // A letter that says it needs a decision but carries no options. The store now
@@ -409,9 +410,11 @@ export function LetterView({
         {/* The decision lives ABOVE the document: an action_required letter's
             ask must be the most visible thing in it. */}
         {canDecide && (
-          <div className="hib-actions">
-            <div className="hib-actions-head">Ask AI decision</div>
-            <p className="hib-note">These buttons send a request to the letter's AI. They do not directly change email or tasks.</p>
+          <div className="hib-actions" data-press-acts={pressActs || undefined}>
+            <div className="hib-actions-head">{pressActs ? 'Your decision' : 'Ask AI decision'}</div>
+            <p className="hib-note">{pressActs
+              ? 'Walnut does what the button says as soon as you press it.'
+              : "These buttons send a request to the letter's AI. They do not directly change email or tasks."}</p>
             {actions.map((action) => (
               <button
                 key={action.id}
@@ -423,7 +426,7 @@ export function LetterView({
                 }}
                 {...(pendingAction.current === action.id ? dictationWaitProps(answerGate) : {})}
               >
-                <span className="hib-action-label">{askAILabel(action.label || action.id)}</span>
+                <span className="hib-action-label">{pressActs ? action.label || action.id : askAILabel(action.label || action.id)}</span>
                 {action.description && (
                   <span className="hib-action-desc">{action.description}</span>
                 )}

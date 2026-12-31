@@ -6570,6 +6570,9 @@ const MOVED_HOLD_PREFIX = 'Moved here';
 export function holdForProject(hold: SyncHold, target: TaskSource | null): SyncHold | null {
   if (!target) return holdWhenProjectLocal(hold);
   if (hold.target === target) return hold;
+  // A letter that asks about the old service is no yes for the new one.
+  const { letter_id: _letter, asked_send: _asked, ...kept } = hold;
+  hold = kept;
   if (hold.reason?.startsWith(MOVED_HOLD_PREFIX)) return { ...hold, target, reason: movedHoldReason(target) };
   // It was kept from one service and now names another, which may check nothing: from here only a
   // person sends it (`asked: 'unknown'`), never a check that is off there (provider-rules.ts, the gate).
@@ -12007,18 +12010,29 @@ export async function setTaskSyncHold(
   hold: SyncHold | null | ((current: Readonly<Task>) => SyncHold | null),
   when?: (current: Readonly<Task>) => boolean,
 ): Promise<Task | null> {
+  return (await setTaskSyncHolds([id], hold, when))[0] ?? null;
+}
+
+/** setTaskSyncHold for several tasks in one write: a reader sees all of them set, or none. Returns those written. */
+export async function setTaskSyncHolds(
+  ids: readonly string[],
+  hold: SyncHold | null | ((current: Readonly<Task>) => SyncHold | null),
+  when?: (current: Readonly<Task>) => boolean,
+): Promise<Task[]> {
   const written = await withWriteLock(async () => {
     const store = await readStore();
-    const task = store.tasks.find((t) => t.id === id);
-    if (!task || task.source !== 'local') return null;
-    if (when && !when(task)) return null;
-    const next = typeof hold === 'function' ? hold(task) : hold;
-    if (next) task.sync_hold = next;
-    else delete task.sync_hold;
+    const wanted = new Set(ids);
+    const tasks = store.tasks.filter((t) => wanted.has(t.id) && t.source === 'local' && (!when || when(t)));
+    if (!tasks.length) return tasks;
+    for (const task of tasks) {
+      const next = typeof hold === 'function' ? hold(task) : hold;
+      if (next) task.sync_hold = next;
+      else delete task.sync_hold;
+    }
     await writeStore(store);
-    return task;
+    return tasks;
   });
-  if (written) bus.emit(EventNames.TASK_UPDATED, { task: written, fields: ['sync_hold'] }, ['web-ui'], { source: 'private-tasks' });
+  for (const task of written) bus.emit(EventNames.TASK_UPDATED, { task, fields: ['sync_hold'] }, ['web-ui'], { source: 'private-tasks' });
   return written;
 }
 

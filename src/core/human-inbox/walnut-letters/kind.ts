@@ -58,6 +58,9 @@ export interface WalnutLetterKind<P = never> {
   /** Params the ratchet renders every language with. */
   samples: readonly P[];
   stillNeeded: StillNeededRule;
+  /** Its answer is the person's own act: a task may not give it in their place, whatever words
+   *  it quotes, and Walnut carries the press out itself (the inbox says so: LetterOrigin.pressActs). */
+  personOnly?: true;
   /** Another open letter about the same thing takes this kind's send (MatterRule). */
   matter: MatterRule;
   /**

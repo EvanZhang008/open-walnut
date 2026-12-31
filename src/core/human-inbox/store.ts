@@ -119,8 +119,13 @@ function errMsg(err: unknown): string {
  * and a sender can never write its own.
  */
 function withOrigins(store: LetterStoreFile): LetterStoreFile {
-  for (const letter of store.letters) letter.origin = letterOriginOf(letter, !!kindOfLetter(letter));
+  for (const letter of store.letters) letter.origin = originOf(letter);
   return store;
+}
+
+function originOf(letter: LetterRecord): LetterRecord['origin'] {
+  const kind = kindOfLetter(letter);
+  return { ...letterOriginOf(letter, !!kind), ...(kind?.personOnly ? { pressActs: true as const } : {}) };
 }
 
 /**
@@ -177,7 +182,7 @@ async function readLetterRecord(id: string, dir = INBOX_DIR): Promise<LetterReco
       const record = normalizeLetterRecord(entry);
       if (!record) continue;
       if ((raw as { foldsKept?: unknown }).foldsKept !== true) restoreFold(record, await readFoldKeep(dir));
-      record.origin = letterOriginOf(record, !!kindOfLetter(record));
+      record.origin = originOf(record);
       return record;
     }
     return null;
@@ -957,7 +962,7 @@ export async function sendLetterOnce(
     ...(opts.awayThread ? { awayThread: { ...opts.awayThread } } : {}),
     ...(credentialAsk ? { credentialAsk, credentialNamed: true as const } : {}),
   };
-  record.origin = letterOriginOf(record, !!kindOfLetter(record));
+  record.origin = originOf(record);
 
   // Body first: an index entry pointing at a file that was never written would
   // read as a corrupt letter. A body file with no index entry is invisible junk.

@@ -243,12 +243,18 @@ export async function onKeptLocalAnswer(event: { letterId?: unknown; actionId?: 
   const letterId = event.letterId;
   const tm = await import('../task-manager.js');
   // One letter may ask about several tasks (a batch): the answer is for each of them.
+  const { getLetter } = await import('../human-inbox/store.js');
+  const letter = await getLetter(letterId).catch(() => null);
+  const answered = letter?.answered;
+  const byUser = !!answered && !answered.by;
+  // Who answered and what they picked are read together: the event may be of an answer replaced since.
+  const action = answered?.actionId ?? event.actionId;
+  if (letter && byUser && action === LETTER_ACTIONS.sync) {
+    const { isAskToSend, sendListed } = await import('./ask-to-send.js');
+    if (await isAskToSend(letter)) return sendListed(letter);
+  }
   const tasks = (await tm.listTasks()).filter((t) => t.sync_hold?.letter_id === letterId);
   if (!tasks.length) return;
-  const { getLetter } = await import('../human-inbox/store.js');
-  const answered = (await getLetter(letterId).catch(() => null))?.answered;
-  const byUser = !!answered && !answered.by;
-  const action = event.actionId;
   const at = new Date().toISOString();
   for (const task of tasks) {
     try {
@@ -273,7 +279,7 @@ export async function onKeptLocalAnswer(event: { letterId?: unknown; actionId?: 
     }
     if (action === LETTER_ACTIONS.keep || action === LETTER_ACTIONS.archive || action === LETTER_ACTIONS.neutralize) {
       await tm.setTaskSyncHold(task.id, (t) => t.sync_hold
-        ? { ...ownHold(t.sync_hold), state: 'chosen', by: 'user', reason: 'You chose to keep it local', at, letter_id: undefined }
+        ? { ...ownHold(t.sync_hold), state: 'chosen', by: 'user', reason: 'You chose to keep it local', at, letter_id: undefined, asked_send: undefined }
         : null);
     }
   }

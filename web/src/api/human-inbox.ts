@@ -54,6 +54,8 @@ export interface LetterOrigin {
   kind: LetterOriginKind;
   name: string;
   taskId?: string;
+  /** Walnut carries a press out itself, at once: the buttons are no request to an AI. */
+  pressActs?: true;
 }
 
 /** The short word the badge wears for each origin kind. */

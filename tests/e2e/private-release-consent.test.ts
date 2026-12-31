@@ -196,12 +196,16 @@ describe('a private task keeps its mark', () => {
   it.each(MODEL_HOLDS)('a session moves it into a list nothing checks (%s): it stays local', async (name, hold) => {
     const own = await task(`Greenhouse moved ${name}`, true);
     const other = await task(`Mover ${name}`, false);
-    await setTaskSyncHold(own.id, { target: PLUGIN, reason: name, at: new Date().toISOString(), ...hold } as SyncHold);
-    expect((await api(`/api/v1/tasks/${own.id}`, { project: 'Own list' }, other.sid, 'PATCH')).status).toBe(200);
-    await settle();
-    await releaseHoldsOfUnsharedServices();
-    await tendHolds();
-    await settle();
+    // A pass of the running server may judge it before the move: work, it would rightly go to the first service.
+    setPrivacyJudgeForTest(async () => ({ private: true, reason: 'own garden' }));
+    try {
+      await setTaskSyncHold(own.id, { target: PLUGIN, reason: name, at: new Date().toISOString(), ...hold } as SyncHold);
+      expect((await api(`/api/v1/tasks/${own.id}`, { project: 'Own list' }, other.sid, 'PATCH')).status).toBe(200);
+      await settle();
+      await releaseHoldsOfUnsharedServices();
+      await tendHolds();
+      await settle();
+    } finally { setPrivacyJudgeForTest(async () => ({ private: false, reason: 'team work' })); }
     const now = await getTask(own.id);
     expect(now).toMatchObject({ source: 'local', project: 'Own list', sync_hold: { target: OWN_LIST } });
     expect(sentText()).not.toContain(`Greenhouse moved ${name}`);
@@ -319,8 +323,11 @@ describe('one letter asks the user for several kept tasks', () => {
     expect(sentText()).not.toContain('tiles');
 
     // A task's answer in the user's place, a script's and a test run's send nothing.
-    await answer(letter.id, 'sync', { 'x-walnut-caller-sid': asker.sid });
-    await answer(letter.id, 'sync', { 'x-walnut-caller-kind': 'automation' });
+    for (const pick of ['sync', 'keep-local']) {
+      for (const who of [{ 'x-walnut-caller-sid': asker.sid }, { 'x-walnut-caller-kind': 'automation' }]) {
+        expect((await answer(letter.id, pick, who as Record<string, string>)).status, `${pick} ${JSON.stringify(who)}`).toBeGreaterThanOrEqual(400);
+      }
+    }
     await settle();
     for (const t of [one, two]) expect(await getTask(t.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private' } });
     expect(sentText()).not.toContain('tiles');
@@ -355,6 +362,59 @@ describe('one letter asks the user for several kept tasks', () => {
     await expectStillPrivate(chosen.id, 'Greenhouse seven');
   });
 
+  it('two asks at once never put one task in both, nor a task in a letter that does not list it', async () => {
+    const [a, b, c] = [await kept('Lay the red tiles'), await kept('Lay the pink tiles'), await kept('Lay the gold tiles')];
+    const asker = await task('Other work ask five', false);
+    const both = await Promise.all([ask(a.id, [b.id], asker.sid), ask(a.id, [c.id], asker.sid)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    const won = both.find((r) => r.status === 200)!.json.asked.letterId as string;
+    const listed = (await getLetter(won)).taskRefs!;
+    expect(listed).toHaveLength(2);
+    for (const t of [a, b, c]) expect((await getTask(t.id)).sync_hold?.asked_send?.letter, t.id).toBe(listed.includes(t.id) ? won : undefined);
+    await answer(won, 'sync');
+    for (const id of listed) await vi.waitFor(async () => expect((await getTask(id)).source).toBe(PLUGIN), { timeout: 5000 });
+    const out = [a, b, c].find((t) => !listed.includes(t.id))!;
+    expect(await getTask(out.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private' } });
+  });
+
+  it('the press sends each task only where and as it was listed, and says which stayed', async () => {
+    const elsewhere = await kept('Lay the brown tiles');
+    const sameService = await kept('Lay the beige tiles');
+    const editedFine = await kept('Lay the cream tiles');
+    const editedPrivate = await kept('Lay the ivory tiles');
+    const plain = await kept('Lay the amber tiles');
+    const asker = await task('Other work ask six', false);
+    await ensureProject('Work two', PLUGIN);
+    const all = [elsewhere, sameService, editedFine, editedPrivate, plain];
+    const r = await ask(elsewhere.id, all.slice(1).map((t) => t.id), asker.sid);
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const letter = r.json.asked.letterId as string;
+    expect((await api(`/api/v1/tasks/${elsewhere.id}`, { project: 'Own list' }, asker.sid, 'PATCH')).status).toBe(200);
+    expect((await api(`/api/v1/tasks/${sameService.id}`, { project: 'Work two' }, asker.sid, 'PATCH')).status).toBe(200);
+    await updateNote(editedFine.id, 'Cream fits the kitchen');
+    await updateNote(editedPrivate.id, 'Marmot matters');
+    setPrivacyJudgeForTest(async (input) => (/Marmot/.test(input.note ?? '') ? { private: true, reason: 'a marmot' } : { private: false, reason: 'team work' }));
+    try {
+      await answer(letter, 'sync');
+      await vi.waitFor(async () => expect((await getLetter(letter)).thread?.some((turn) => turn.from !== 'human')).toBe(true), { timeout: 8000 });
+      await settle();
+    } finally { setPrivacyJudgeForTest(async () => ({ private: false, reason: 'team work' })); }
+    for (const t of [plain, editedFine]) expect((await getTask(t.id)).source, t.id).toBe(PLUGIN);
+    for (const t of [elsewhere, sameService, editedPrivate]) expect((await getTask(t.id)).source, t.id).toBe('local');
+    expect(sentText()).not.toMatch(/brown tiles|beige tiles|ivory tiles|Marmot/);
+    const said = (await getLetter(letter)).thread!.filter((turn) => turn.from !== 'human').map((turn) => turn.text).join('\n');
+    for (const word of ['3 tasks', 'brown tiles', 'beige tiles', 'ivory tiles']) expect(said).toContain(word);
+    expect(said).not.toContain('amber tiles');
+  });
+
+  it('one letter lists no more than its task refs hold', async () => {
+    const held = await kept('Lay the last tiles');
+    const asker = await task('Other work ask seven', false);
+    const r = await ask(held.id, Array.from({ length: 50 }, (_, i) => `made-up-${i}`), asker.sid);
+    expect(r.status).toBe(400);
+    expect((await getTask(held.id)).sync_hold?.letter_id).toBeUndefined();
+  });
+
   it('Keep all local makes it the user\'s own choice', async () => {
     const held = await kept('Lay the black tiles');
     const asker = await task('Other work ask four', false);
@@ -371,7 +431,7 @@ describe('guard: one door out', () => {
     const { execFileSync } = await import('node:child_process');
     const files = execFileSync('grep', ['-rlE', '\\breleaseSyncHold\\(', 'src'], { encoding: 'utf8' }).trim().split('\n').sort();
     expect(files, 'A new way out: check the person\'s words with releaseConsent, then list it here.').toEqual([
-      'src/core/private-tasks/provider-rules.ts', 'src/core/private-tasks/sync-gate.ts', 'src/core/task-manager.ts', 'src/web/routes/private-tasks-v1.ts',
+      'src/core/private-tasks/ask-to-send.ts', 'src/core/private-tasks/provider-rules.ts', 'src/core/private-tasks/sync-gate.ts', 'src/core/task-manager.ts', 'src/web/routes/private-tasks-v1.ts',
     ]);
     const merge = execFileSync('grep', ['-rlE', '\\bmergeTasksInto\\(', 'src'], { encoding: 'utf8' }).trim().split('\n').sort();
     expect(merge).toEqual(['src/core/task-manager.ts', 'src/web/routes/tasks.ts']);

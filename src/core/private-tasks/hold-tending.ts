@@ -91,7 +91,7 @@ async function pass(now: number): Promise<number> {
   return checked;
 }
 
-function asChecking(hold: SyncHold): SyncHold {
+export function asChecking(hold: SyncHold): SyncHold {
   const { by: _by, ...rest } = ownHold(hold);
   return {
     ...rest, ...(hold.no_answer && !hold.from_parent ? { no_answer: hold.no_answer } : {}),

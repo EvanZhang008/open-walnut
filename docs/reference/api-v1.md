@@ -1746,8 +1746,10 @@ these marks existed are not sent by themselves: Sync on the task sends it.
   `403 user_decision`. `409 already_synced`,
   `project_local`, `project_conflict`. Op `task_sync_to_project`. With `{ "ask": true, "with"?:
   [ids] }` a session sends nothing: one letter Walnut writes asks the user about the task and those
-  in `with` (100 at most) → `200 { "released": false, "service", "asked": { "letterId", "count",
-  "followers" } }`, and their press on it sends them all. `409 cannot_ask` names each task a press
+  in `with` (50 in all) → `200 { "released": false, "service", "asked": { "letterId", "count",
+  "followers" } }`, and their press on it sends them, each only from
+  the project and to the service it was listed with; one whose text changed since is checked first,
+  and the letter's thread names any that stayed. A task may not answer it. `409 cannot_ask` names each task a press
   could not send (the user's own Local, still being checked, asked about already, a text its
   service refuses), and then no letter goes out.
 - `POST /api/v1/tasks/:id/outside-copy { "action": "archive"|"neutralize" }` changes the copy a
