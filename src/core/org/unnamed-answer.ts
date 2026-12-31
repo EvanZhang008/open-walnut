@@ -120,6 +120,9 @@ export function leftWaiting(t: RequestThread, ids: readonly string[]): string[] 
   return ids.filter((id) => waits.has(id));
 }
 
+/** The same, once the card is handed back: at work, one an answer stands for reads as waiting. Pure. */
+export const waitsOnceBack = (t: RequestThread, ids: readonly string[]): string[] => leftWaiting(handedBack(t as unknown as Status5Thread) as unknown as RequestThread, ids);
+
 /** What an answer naming none stands for on `t`, as `t` was before it; null: no Request the rule is for waits, so it goes where it went. */
 export function unnamedAnswer(t: RequestThread): UnnamedAnswer | null {
   const { own, before } = waitingOn(t);
@@ -156,7 +159,10 @@ export function whichText(thread: string, { which, how }: WaitingSaid): string {
   // The line quotes the waiting message, so the agent sees what it passed over.
   if (how === 'asked') return `${thread}: your question is up, and he still waits for an answer to ${which.slice(0, NAMED_MAX).map((w) => `"${w.words}" (${w.id})`).join(', ')}${which.length > NAMED_MAX ? ` and ${which.length - NAMED_MAX} more` : ''}: he reads it as his words being ignored. Answer first, on a card line there with request="<its id>", then ask again what is still open.`;
   if (how === 'none') return `${thread}: ${wait} for an answer; these words name none, so they answer none. If they answer any, ${name}`;
-  return `${thread}: these words ${how === 'again' ? 'were there already and are not filed again' : `went to ${all(how.on.map((req) => ({ req })))}`}; ${wait} for an answer. If they answer ${how === 'again' ? 'it' : 'it too, or instead'}, ${name}`;
+  if (how === 'again') return `${thread}: these words were there already and are not filed again; ${wait} for an answer. If they answer it, ${name}`;
+  // Never to write them again: a line of no words that names both (answers-too.ts).
+  const [w] = which, too = which.length > 1 ? '<its number>' : w!.node || w!.req === undefined ? w!.id : `#${w!.req}`;
+  return `${thread}: these words went to ${all(how.on.map((req) => ({ req })))}; ${wait} for an answer. If they answer ${which.length > 1 ? 'one' : 'it'} too, end with a line there of no words: request="#${how.on[0]} ${too}".`;
 }
 
 /** The same as the turn's end tells it (thread-requests-said.ts SaidRefusal). */

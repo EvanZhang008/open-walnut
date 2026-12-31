@@ -23,6 +23,7 @@
  *   refused continues gets (thread-requests-said.ts notHere), told once at the turn's end.
  *   The line itself is written all the same.
  */
+import { withAnswerToo } from './answers-too.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { goingOn, requestNamed, withHisPlaces, withPlace, type HisInTurn } from './request-place.js';
 import { headsOf } from './same-question.js';
@@ -285,8 +286,9 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
     refused.push(...no);
   }
   for (const [thread, of] of lines) {
+    for (const { answersToo } of of) if (answersToo) await writeTitles(taskId, thread, (home) => { const now = withAnswerToo(home, answersToo); return new Map(now ? [[home, now]] : []); }).catch(noThread);
     await writeTitles(taskId, thread, (home) => {
-      const now = shut(home, closing.has(thread)) ? home : withPassed(withHisPlaces(home, { opens: of.some((c) => c.request === 'new'), joins: of.some((c) => !!c.follows?.length) }, his(home)), waiting);
+      const now = shut(home, closing.has(thread)) ? home : withPassed(withHisPlaces(home, { opens: of.some((c) => c.request === 'new'), joins: of.some((c) => !!c.follows?.length), along: of.find((c) => c.alongTo !== undefined)?.alongTo }, his(home)), waiting);
       return new Map(now === home ? [] : [[home, now]]);
     }).catch(noThread);
   }

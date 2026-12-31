@@ -32,6 +32,7 @@
  * was; a message cut at the record's cap loses its tail, so its line, and its card gets no part too.
  */
 import type { CardTag } from '../../lib/card-tag.js';
+import { namesToo } from './answers-too.js';
 import { cardReadNow } from './card-read-now.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { textAfterLastLine, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
@@ -69,13 +70,16 @@ export function partsFromTurn(cards: readonly CardTag[], replies: readonly strin
       const t = file?.threads.find((x) => x.id === c.thread);
       if (!byMessage.some((r) => r.cards.some((x) => x.thread === c.thread && !x.merge && !!replyPartText(x.part) && saysTheDecision(t, x)))) return c;
     }
+    // It says whom an answer that stands is for too: the turn's other words are none of its.
+    const too = namesToo(file?.threads.find((x) => x.id === c.thread), c);
+    if (too) return { ...c, answersToo: too };
     // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
     const { words, total } = turnWordsOf(byMessage, c.thread, { max: REPLY_PART_MAX });
     return replyPartText(words) ? { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) } : c;
   });
-  const left = new Set(turned.filter((c) => wordless(c) && !c.merge).map((c) => c.thread));
+  const left = new Set(turned.filter((c) => wordless(c) && !c.merge && !c.answersToo).map((c) => c.thread));
   const out = turned.map((c) => {
-    if (!wordless(c) || c.merge) return c;
+    if (!wordless(c) || c.merge || c.answersToo) return c;
     if (lastWhole) { wholeTaken = true; return { ...c, part: lastWhole }; }
     return below && left.size === 1 ? { ...c, part: below } : c;
   });

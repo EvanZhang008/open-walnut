@@ -11,6 +11,7 @@
  * A piece already said is known by its sentences (joinTurnWords), never by the letters of another text ("No" is not
  * said by "Note the frost"). Pure.
  */
+import { namesToo } from './answers-too.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { closesNow, joinTurnWords, namesRequest, onlyTells, takesTurnWords } from '../../lib/card-turn.js';
 import { plainStateLine } from '../../lib/card-merge-line.js';
@@ -276,6 +277,13 @@ export function placedOn(t: OrgThread, c: CardTag, endedAt?: string): CardTag {
 export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], lines: readonly TurnLine[], merged?: ReadonlySet<string>, endedAt?: string): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
   const out: CardTag[] = cards.map((c) => { if (!c.also) return c; const { also: _also, ...line } = c; return line; });
   const dropped: Array<{ thread: string; under: string }> = [];
+  // A line of no words that names whom an answer is for too (answers-too.ts) names no place of the turn's words beside it.
+  for (const { c } of lines) {
+    const t = c.merge || replyPartText(c.part) ? undefined : after.threads.find((x) => x.id === c.thread), nos = namesToo(t, c), k = nos ? out.findIndex((x) => !x.merge && x.thread === c.thread) : -1;
+    if (k < 0) continue;
+    const { continues: _c, byId: _b, viaRequest: _v, ...line } = out[k]!;
+    out[k] = { ...(String(withNumbers(t, out[k]!).continues) === String(nos) ? line : out[k]!), answersToo: nos };
+  }
   const pieces = turnPieces(after, lines, cards, merged);
   for (const to of new Set(pieces.map((p) => p.to))) {
     const every = pieces.filter((p) => p.to === to), groups = byRequest(every, after.threads.find((t) => t.id === to), endedAt);

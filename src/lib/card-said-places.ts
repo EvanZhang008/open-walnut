@@ -72,7 +72,8 @@ export const requestAlone = (v: string | undefined): string | undefined => (v?.t
 export function requestTitled(v: { request?: string; title?: string; about?: string }): Pick<CardTag, 'request' | 'requestTitle' | 'requestAbout' | 'byId'> {
   const about = v.about?.trim() ? { requestAbout: aboutText(v.about) } : {};
   if (v.request === undefined) return about;
-  const named = v.request.trim();
+  // Of several the first: words that answer both are of one Request (core/org/request-place.ts requestLines).
+  const named = v.request.trim().split(/[\s,]+/u)[0]!;
   return { ...(MESSAGE_ID.test(named) ? { byId: { request: named } } : {}), request: named === 'new' ? named : Number(REQUEST_NO.exec(named)?.[1] ?? 0), ...(v.title?.trim() ? { requestTitle: asksLine(v.title) } : {}), ...about };
 }
 

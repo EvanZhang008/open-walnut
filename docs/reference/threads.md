@@ -667,6 +667,10 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   the line's word above): each question of his is a Request and the reply to it its Response. A card line
   may say of his newest message there that the reply saw: `request="new" title="..." about="..."`, the title and the
   description of its Request (below; `request="#57"` titles the one that message is in); `same="#57"` (one or several), it asks those again; `follows="#57"`, it builds on the answer to that one.
+  Words above `request="#57"` stand in #57's Request and answer #57 alone (`request-place.ts` requestLines, 2026-12-31): a new message of his
+  that no line of the turn takes goes on waiting, in #57's Request where nothing waited there, else in the one going on when he wrote it, and
+  the turn's end tells the agent so. `request="#57 #61"` answers both, at once; on a later line of no words it says that the answer #57 has is
+  #61's too (`answers-too.ts`: the stored reply names both, and is drawn once).
   Only the agent says it, but for the box he typed in (below); nothing reads his words for it. Stored on his message (`asks`, `sameAs`,
   `followsTo`) by one write of its own at the turn's end (`request-words-write.ts` writeRequestWords),
   after the turn's replies are filed: his words, his numbers and every answer stay where they are, so

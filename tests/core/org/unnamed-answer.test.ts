@@ -294,7 +294,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('a plain line answers the newest of the turn, and is told once that the other waits', async () => {
     const q = await two()
     const told = await turnEnd(q.start)
-    expect(told).toEqual([`${ID}: these words went to #${q.u}; ${await named(q.b)} waits for an answer. If they answer it too, or instead, say them over a line with request="<its id>", one for each.`])
+    expect(told).toEqual([`${ID}: these words went to #${q.u}; ${await named(q.b)} waits for an answer. If they answer it too, end with a line there of no words: request="#${q.u} #${q.b}".`])
     expect(Buffer.byteLength(told[0]!)).toBeLessThanOrEqual(190)
     expect([await waits(), await stands()]).toEqual([[q.bell], [[q.tulips, false]]])
     // Another answer on it later says it no second time.

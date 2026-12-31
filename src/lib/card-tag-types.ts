@@ -88,8 +88,12 @@ export interface CardTag {
   elsewhere?: true;
   /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
   replaces?: { req: number; name?: string };
-  /** `continues` was written as request="#57": where he wrote in this turn and no other line takes that message, it joins #57 (core/org/request-place.ts requestLines). */
+  /** `continues` was written as request="#57" (core/org/request-place.ts requestLines). */
   viaRequest?: true;
+  /** His new message of the turn, which no line takes, goes in the Request of this number, and waits there. Never read off a line. */
+  alongTo?: number;
+  /** A line of no words that names several: the answer one of them has is for the others too (core/org/answers-too.ts). Never read off a line. */
+  answersToo?: readonly number[];
   /** With CardReadOptions `request`: his messages his newest one there asks the same question as, by number; empty, that grouping is taken off. */
   same?: number[];
   /** With `request`: the message of his his newest one there goes on from, by number; empty, it goes on from none. */

@@ -14,22 +14,24 @@ import { postOf as post, requestsOn, type PlacedRequest } from './request-list.j
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { validReplies } from './thread-requests.js';
 import { requestAt } from './thread-requests-said.js';
+import { waitsOnceBack } from './unnamed-answer.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 
 export { requestsOn, type PlacedRequest } from './request-list.js';
 
-/** When something was last said in `r`. */
-function lastSaid(t: OrgThread, r: PlacedRequest): string {
+/** When something was last said in `r`, by the time `by`. */
+function lastSaid(t: OrgThread, r: PlacedRequest, by?: string): string {
   const ids = new Set(r.ids), its = [...(ids.has(FIRST_POST) ? validReplies(post(t)?.replies) : []), ...(t.messages as readonly Msg[]).flatMap((m) => (m.replies ?? []).filter((x) => (x.noAnswer ? ids.has(x.id ?? '') : ids.has(m.id))))];
-  return [...t.messages.filter((m) => ids.has(m.id)).map((m) => m.at), ...its.map((x) => x.at), ...(ids.has(FIRST_POST) ? [t.opener?.at ?? ''] : [])].reduce((a, b) => (b > a ? b : a), '');
+  return [...t.messages.filter((m) => ids.has(m.id)).map((m) => m.at), ...its.flatMap((x) => (by === undefined || x.at <= by ? [x.at] : [])), ...(ids.has(FIRST_POST) ? [t.opener?.at ?? ''] : [])].reduce((a, b) => (b > a ? b : a), '');
 }
 
 /** The Request going on when his message `m` came (none: on `t` as it is): the one something was said in last. Pure. */
 export function goingOn(t: OrgThread, m?: Pick<Msg, 'id' | 'at'>): PlacedRequest | undefined {
   const i = m ? t.messages.findIndex((x) => x.id === m.id) : -1;
   const then = i < 0 ? t : { ...t, messages: t.messages.slice(0, i) };
-  return requestsOn(then).map((r) => ({ r, at: lastSaid(then, r) })).reduce<{ r: PlacedRequest; at: string } | undefined>((a, b) => (a && a.at > b.at ? a : b), undefined)?.r;
+  // What was said since is of the turn that answers it: a late word on an older Request makes that no place of his new one.
+  return requestsOn(then).map((r) => ({ r, at: lastSaid(then, r, m?.at) })).reduce<{ r: PlacedRequest; at: string } | undefined>((a, b) => (a && a.at > b.at ? a : b), undefined)?.r;
 }
 
 /** The Request a line means by the number `n`: that of any message in it, his or the agent's. Pure. */
@@ -64,45 +66,45 @@ export type HisInTurn = (t: OrgThread) => readonly ThreadMessage[];
 
 /**
  * `t` with each of `his`, the messages of the turn with no place yet, in one Request: with `opens` (a line said request="new") the one
- * that line titled, with `joins` the one a line put the newest in, which hold those sent with it; else the one going on. Pure.
+ * that line titled, with `joins` the one a line put the newest in, which hold those sent with it, with `along` the one he came back to; else the one going on. Pure.
  */
-export function withHisPlaces(t: OrgThread, { opens, joins }: { opens?: boolean; joins?: boolean }, his: readonly ThreadMessage[]): OrgThread {
+export function withHisPlaces(t: OrgThread, { opens, joins, along }: { opens?: boolean; joins?: boolean; along?: number }, his: readonly ThreadMessage[]): OrgThread {
   const ids = new Set(his.map((m) => m.id)), mine = (t.messages as readonly Msg[]).filter((m) => ids.has(m.id));
   if (!mine.length) return t;
   const to = (opens ? requestsOn(t).find((r) => mine.some((m) => m.asks && r.ids.includes(m.id))) : undefined)
-    ?? (joins && mine.at(-1)!.sameAs ? requestsOn(t).find((r) => r.ids.includes(mine.at(-1)!.id)) : undefined) ?? goingOn(t, mine[0]);
+    ?? (joins && mine.at(-1)!.sameAs ? requestsOn(t).find((r) => r.ids.includes(mine.at(-1)!.id)) : undefined)
+    ?? (along === undefined ? undefined : requestNamed(t, along)) ?? goingOn(t, mine[0]);
   return to ? mine.reduce((now, m) => (hasPlace(m) ? now : withPlace(now, m.id, to)), t) : t;
 }
 
 /**
- * How a line that says request="#57" is read (CardTag `viaRequest`), by who wrote what in the turn: where he wrote a message no other
- * line takes, he came back to #57, so the line is follows="#57": his message joins that Request and the words answer it. Else (he wrote
- * nothing, another line is for his message, or #57 is in the Request going on, where he came back to nothing) it is a late word on #57,
- * as continues="#57"; a title for the one going on is for what he wrote now. With two such lines the last is the one he came back to.
- * `lines`: every line of the turn. Pure.
+ * How a line that says request="#57" is read (CardTag `viaRequest`): its words stand in #57's Request and answer #57 alone, as continues="#57", also
+ * where he wrote something new in the turn. That one waits until words name it: taken for answered it would never be looked at again, and the words were
+ * not where he looks for them. Where no other line takes it and nothing in #57's Request waited, he came back to that matter: it goes in that Request
+ * (`alongTo`), else it is in the one going on when he wrote it (goingOn). `lines`: every line of the turn. Pure.
  */
 export function requestLines(file: Pick<ThreadsFile, 'threads'>, lines: readonly CardTag[], his: HisInTurn): (c: CardTag) => CardTag {
   // A message named by its id is known by its number, whichever of the turn's readers brings the line.
   const numbered = (c: CardTag, on: string): CardTag => withNumbers(file.threads.find((t) => t.id === on), c);
-  const all = lines.filter((c) => !c.merge).flatMap((c) => { const on = threadIdNow(file, c.thread), now = numbered(c, on); return [...(now.also ?? []), now].map((x) => ({ x, on })); }), joins = new Map<string, number>();
+  const all = lines.filter((c) => !c.merge).flatMap((c) => { const on = threadIdNow(file, c.thread), now = numbered(c, on); return [...(now.also ?? []), now].map((x) => ({ x, on })); }), along = new Map<string, number>();
   for (const on of new Set(all.filter(({ x }) => x.viaRequest).map((l) => l.on))) {
     const t = file.threads.find((y) => y.id === on), mine = t ? his(t) as readonly Msg[] : [], newest = mine.at(-1);
     if (!t || !newest || hasPlace(newest)) continue;
     const e = new Edit(t), keys = new Set(mine.map((m) => askedKey(m))), its = all.filter((l) => l.on === on).map((l) => l.x);
     const named = (c: CardTag): number[] => [...(c.continues ?? []), ...(c.replaces ? [c.replaces.req] : [])];
-    const takes = (c: CardTag): boolean => (named(c).length || c.byId ? named(c).some((no) => { const key = requestAt(e, no)?.key; return !!key && keys.has(key); }) : true);
-    const back = its.some(takes) ? undefined : its.filter((c) => c.viaRequest).at(-1), no = back?.continues?.at(-1);
-    // A number that is no message there stays continues, which tells so and puts the words under no other question.
-    if (no === undefined || !(requestNamed(t, no) || e.msgs.some((m) => askedKey(m) && askedKey(m) === requestAt(e, no)?.key))) continue;
-    const going = goingOn(t, mine[0]);
-    if (back!.requestTitle || back!.requestAbout || !going || requestNamed(t, no)?.head !== going.head) joins.set(on, no);
+    const fresh = (no: number): boolean => { const key = requestAt(e, no)?.key; return !!key && keys.has(key); };
+    const takes = (c: CardTag): boolean => (named(c).length || c.byId ? named(c).some(fresh) : true);
+    // Words that answer the new one and an older one at once: one matter, the older one's.
+    const both = its.find((c) => c.viaRequest && c.continues?.some(fresh) && !c.continues.every(fresh)), older = both?.continues!.filter((no) => !fresh(no)).at(-1);
+    if (older !== undefined && requestNamed(t, older)) { along.set(on, older); continue; }
+    const no = its.some(takes) ? undefined : its.filter((c) => c.viaRequest).at(-1)?.continues?.at(-1), r = no === undefined ? undefined : requestNamed(t, no);
+    if (r && !waitsOnceBack(t as never, r.ids.filter((id) => !mine.some((m) => m.id === id))).length) along.set(on, no!);
   }
   const read = (c: CardTag, on: string): CardTag => {
-    const { viaRequest, ...line } = c.viaRequest ? numbered(c, on) : c, no = joins.get(on);
+    const { viaRequest, ...line } = c.viaRequest ? numbered(c, on) : c, no = along.get(on);
     if (line.also) line.also = line.also.map((x) => read(x, on));
-    if (!viaRequest || no === undefined || line.continues?.at(-1) !== no) return line;
-    const { continues: _late, ...rest } = line;
-    return { ...rest, follows: [no] };
+    // A title beside two numbers is that of the older one's Request, which holds both.
+    return viaRequest && no !== undefined && line.continues?.includes(no) ? { ...line, ...(typeof line.request === 'number' ? { request: no } : {}), alongTo: no } : line;
   };
   return (c) => read(c, threadIdNow(file, c.thread));
 }

@@ -97,7 +97,8 @@ describe('his message', () => {
     await he('A net for the big pond.'); await turn(['Found one.', `state="done" ${NEW('Find a net for the big pond')}`])
     const no = (await kept()).messages[0].req
     await he('And the small pond.'); await turn(['One net covers both.', `state="done" request="#${no}" title="Find a net for both ponds" about="Two ponds"`])
-    expect([await requests(), await waits()]).toEqual([[['Find a net for both ponds', [1, 2]]], []])
+    // The words answer the one the line names; a line that names both answers both.
+    expect([await requests(), await waits()]).toEqual([[['Find a net for both ponds', [1, 2]]], [2]])
   })
 
   it('waits for its own answer, also when it came after one in the same Request, and wip leaves the card at work', async () => {
@@ -147,22 +148,22 @@ describe('his message', () => {
     return (await kept()).messages.map((m) => m.id)
   }
 
-  it('back on an older matter joins it by request="#n" where no other line takes it: the words answer it there, once', async () => {
+  it('back on an older matter joins it by request="#n" where no other line takes it, and waits there until words name it', async () => {
     for (const [title, name] of [['', 'number'], ['', 'id'], [' title="Keep the pump going at night" about="It stops"', 'number']]) {
       id = ''
       await he('Why does the pump stop?'); await turn(['The timer.', `state="done" ${NEW('Find why the pump stops')}`])
       await he('And the heron?'); await turn(['A net helps.', `state="done" ${NEW('Keep the heron out')}`])
       await he('Did the pump run last night?')
       const pump = (await kept()).messages[0]
-      expect(await turn(['Yes, all night.', `state="done" request="${name === 'id' ? pump.id : `#${pump.req}`}"${title}`])).toEqual([])
-      expect([await requests(), await said(), await waits()], `${name}${title}`).toEqual([[[title ? 'Keep the pump going at night' : 'Find why the pump stops', [1, 3]], ['Keep the heron out', [2]]], [['The timer.'], ['A net helps.'], ['Yes, all night.']], []])
+      expect(await turn(['Yes, all night.', `state="done" request="${name === 'id' ? pump.id : `#${pump.req}`}"${title}`])).toEqual([expect.stringContaining('waits for an answer')])
+      expect([await requests(), await said(), await waits()], `${name}${title}`).toEqual([[[title ? 'Keep the pump going at night' : 'Find why the pump stops', [1, 3]], ['Keep the heron out', [2]]], [['The timer.', 'Yes, all night.'], ['A net helps.'], []], [3]])
       // What he writes next is in the Request he came back to.
       await he('And the night before?'); await turn(['Yes.', 'state="done"'])
       expect((await requests())[0][1]).toEqual([1, 3, 4])
     }
   })
 
-  it('back on an older matter with a decision to make: it stands under what he wrote now, also where the turn was held before its end', async () => {
+  it('back on an older matter with a decision to make: it stands under the one named, also where the turn was held before its end', async () => {
     for (const held of [false, true]) {
       id = ''
       await twoGoing(); await turn(['Ten cm of it.', 'state="done"'])
@@ -176,15 +177,15 @@ describe('his message', () => {
       }
       await turn(['Two pumps fit.', attrs])
       const t = await kept(), asks = t.messages.flatMap((m, i) => (m.replies ?? []).flatMap((r) => (r.kind === 'ask' ? [i + 1] : [])))
-      expect([asks, (await requests())[0][1], await waits()], `held ${held}`).toEqual([[4], [1, 4], []])
+      expect([asks, (await requests())[0][1], await waits()], `held ${held}`).toEqual([[1], [1, 4], [4]])
     }
   })
 
-  it('back on an older matter with two sent at once: both join it', async () => {
+  it('back on an older matter with two sent at once: both join it, and wait', async () => {
     await twoGoing(); await turn(['Ten cm of it.', 'state="done"'])
     const no = (await kept()).messages[0].req
     await he('Did the pump run last night?'); await he('It was so quiet.'); await turn(['Yes, all night.', `state="done" request="#${no}"`])
-    expect([(await requests())[0][1], await waits()]).toEqual([[1, 4, 5], []])
+    expect([(await requests())[0][1], await waits()]).toEqual([[1, 4, 5], [4, 5]])
   })
 
   it.each(['its id', 'its number'])('that waits is answered by a later line with request= and %s', async (by) => {

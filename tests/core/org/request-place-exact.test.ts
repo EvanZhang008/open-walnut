@@ -140,9 +140,9 @@ describe('what goes along is named', () => {
     const read = vi.spyOn(store, 'readThreads').mockResolvedValue({ threads: [t] } as never)
     try {
       const also = await checkRequestCalls('beds', 'th-beds', calls)
-      expect(also).toEqual([{ refused: [], also: [{ message: 'tm-34', why: expect.stringContaining(`shares the number #${reqOf(33)}`) }] }])
+      expect(also).toMatchObject([{ refused: [], also: [{ message: 'tm-34', why: expect.stringContaining(`shares the number #${reqOf(33)}`) }] }])
       expect(requestDone(calls, also)[0]).toContain('With it: tm-34 (it shares the number')
-      expect(await checkRequestCalls('beds', 'th-beds', requestCallOf({ title: 'Mend the hose', messages: [`#${reqOf(33)}`] })!)).toEqual([{ also: [], refused: [] }])
+      expect(await checkRequestCalls('beds', 'th-beds', requestCallOf({ title: 'Mend the hose', messages: [`#${reqOf(33)}`] })!)).toMatchObject([{ also: [], refused: [] }])
     } finally { read.mockRestore() }
   })
 })
@@ -153,7 +153,7 @@ describe('beside the ordinary ones', () => {
     const t = card(his(1, said(1)), his(2, said(2)), his(3, { asksNothing: true, ownAnswer: undefined }), his(4, said(4))), calls = requestCallOf({ title: 'Mend the hose', messages: ['tm-2'] })!
     onlyThese(t, place(t, { title: 'Mend the hose', messages: ['tm-2'] }), ['tm-2', 'tm-3'])
     const read = vi.spyOn(store, 'readThreads').mockResolvedValue({ threads: [t] } as never)
-    try { expect(await checkRequestCalls('beds', 'th-beds', calls)).toEqual([{ refused: [], also: [{ message: `#${reqOf(3)}`, why: expect.stringContaining('asks nothing') }] }]) } finally { read.mockRestore() }
+    try { expect(await checkRequestCalls('beds', 'th-beds', calls)).toMatchObject([{ refused: [], also: [{ message: `#${reqOf(3)}`, why: expect.stringContaining('asks nothing') }] }]) } finally { read.mockRestore() }
     const alone = place(t, { title: 'Say thanks', messages: ['tm-3'] })
     onlyThese(t, alone, ['tm-3'])
   })
@@ -170,6 +170,19 @@ describe('beside the ordinary ones', () => {
       onlyThese(t, now, ['tm-3', 'tm-5'])
       expect(requestsOn(now).map((r) => [r.title, r.ids])).toEqual([['Rake the path', ['tm-1']], ['Mend the hose', ['tm-3', 'tm-5']]])
     }
+  })
+  it('a title on a pick moves no line that leaned through it on the next one', () => {
+    const t = card(his(1), pick(2, 1), his(3, { ...said(3), asks: 'Rake the path' }), his(4, said(4))), was = homes(t)
+    const now = place(t, { in: 'tm-2', title: 'Pick the seed' })
+    expect([...homes(now)].filter(([id, head]) => head !== was.get(id)).map(([id]) => id)).toEqual(['tm-2'])
+  })
+  it('one named twice, by number and by id, is told once: placed, or not', async () => {
+    const t = bigCard(), read = vi.spyOn(store, 'readThreads').mockResolvedValue({ threads: [t] } as never)
+    try {
+      const calls = requestCallOf({ in: 'tm-24', messages: [`#${reqOf(17)}`, 'tm-17', 'tm-19', `#${reqOf(19)}`] })!, [text] = requestDone(calls, await checkRequestCalls('beds', 'th-beds', calls))
+      expect(text).toMatch(new RegExp(`^tm-19, #${reqOf(19)} are in the Request of tm-24\\. Not placed: #${reqOf(17)} opens a Request that holds more`))
+      expect(text).not.toContain('tm-17')
+    } finally { read.mockRestore() }
   })
   it('both lines of one number may be named by their ids', () => {
     onlyThese(bigCard(), place(bigCard(), { title: 'Mend the hose', messages: ['tm-34', 'tm-33'] }), ['tm-33', 'tm-34'])

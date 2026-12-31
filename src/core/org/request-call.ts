@@ -87,7 +87,7 @@ export class PlaceRefused extends ThreadError {
 export const withRequestCalls = (t: OrgThread, calls: readonly Call[], threads: readonly OrgThread[] = [t]): OrgThread => calledOn(t, calls, threads).thread;
 
 /** What one call of a list did: the messages in its Request now that it did not name and that were not there, and what of it was not taken. */
-export interface CallDone { also: PlaceNote[]; refused: Array<Partial<PlaceNote> & { why: string }>; /** Nothing of it was. */ none?: true }
+export interface CallDone { /** The messages it names that are in it now, as named. */ its: Named[]; also: PlaceNote[]; refused: Array<Partial<PlaceNote> & { why: string }>; /** Nothing of it was. */ none?: true }
 
 /**
  * The same, with what each call did. Each is taken as far as it goes and what was not is told, so nobody writes it all again; refused only where
@@ -100,11 +100,11 @@ function calledOn(t: OrgThread, calls: readonly Call[], threads: readonly OrgThr
     try {
       const was = now, to = places(c) ? withMessages(now, c, placed, threads) : { thread: withTitle(now, c, titled, threads), its: [c.in], refused: [] };
       now = to.thread;
-      done.push({ also: cameAlong(was, now, to.its, places(c) && c.in !== undefined ? c.in : to.its[0]!), refused: to.refused });
+      done.push({ its: to.its, also: cameAlong(was, now, to.its, places(c) && c.in !== undefined ? c.in : to.its[0]!), refused: to.refused });
     } catch (err) {
       if (!(err instanceof ThreadError)) throw err;
       errs.push(err);
-      done.push({ also: [], refused: err instanceof PlaceRefused ? [...err.notes] : [{ why: err.message }], none: true });
+      done.push({ its: [], also: [], refused: err instanceof PlaceRefused ? [...err.notes] : [{ why: err.message }], none: true });
     }
   }
   if (errs.length && errs.length === calls.length) throw errs.length === 1 ? errs[0]! : new ThreadError('bad_input', 400, errs.map((x) => x.message).join(' '));
@@ -119,7 +119,8 @@ function withTitle(t: OrgThread, c: RequestCall, titled: Map<string, Named>, thr
   titled.set(head, c.in);
   if (!g) return titledAt(t, to!, c);
   titleRequest(e, g, c);
-  return e.t;
+  // A pick with a title is a Request of its own: a line that leaned through it on the next one stays there.
+  return othersKept(t, e.t, (x) => g.ids.includes(x.id) || isOne(x, m!));
 }
 
 /** The Request his message `id` is in; none while no agent titled it. */
@@ -166,8 +167,9 @@ function withMessages(t: OrgThread, c: PlaceCall, placed: Map<string, Named>, th
   now = othersKept(t, now, named);
   const holds = requestsOn(now).find((r) => r.head === to.head);
   for (const [m, n] of its) if (holds?.ids.includes(m.id)) placed.set(m.id, n); else { no(n, `${shown(n)} cannot stand in that Request`); its.delete(m); }
-  const not = new Set(refused.map((x) => x.message));
-  return { thread: now, its: (opens ? [c.in!, ...c.messages] : c.messages).filter((n) => !not.has(shown(n))), refused };
+  // By the message, however it is called: one named twice is placed once, or refused once.
+  const went = (n: Named): boolean => { const m = hisAt(e, n); return !!m && [...its.keys()].some((x) => isOne(x, m)); };
+  return { thread: now, its: (opens ? [c.in!, ...c.messages] : c.messages).filter(went), refused };
 }
 
 /** `t` with the title of the Request `m` leaves on what heads it, where it stood on `m` and others stay there: they are in that Request still. Pure. */
@@ -308,10 +310,10 @@ export async function tryRequestGroups(taskId: string, threadId: string, groups:
 
 /** What the calls did, a sentence for each Request, with the messages that went along and those that could not be placed (`done`). Pure. */
 export const requestDone = (calls: readonly Call[], done: readonly CallDone[] = []): string[] => calls.map((c, i) => {
-  const { also = [], refused = [], none } = done[i] ?? {}, not = refused.map((x) => x.why).join('; ');
+  const { its: placed, also = [], refused = [], none } = done[i] ?? {}, not = refused.map((x) => x.why).join('; ');
   if (none) return `Not done: ${not.replace(/^request: |\.$/gu, '').replace(', so nothing was written: send', '; send')}.`;
   const more = `${also.length ? ` With ${also.length > 1 ? 'them' : 'it'}: ${also.map((x) => `${x.message} (${x.why})`).join(', ')}.` : ''}${not ? ` Not placed: ${not}.` : ''}`;
   if (!places(c)) return `The Request of ${shown(c.in)} is titled "${c.title}".${more}`;
-  const out = new Set(refused.map((x) => x.message)), names = c.messages.map(shown).filter((x) => !out.has(x)), its = names.join(', ');
+  const names = c.messages.filter((n) => !placed || placed.includes(n)).map(shown), its = names.join(', ');
   return `${its} ${names.length > 1 ? 'are' : 'is'} in ${c.in === undefined ? `a Request of ${names.length > 1 ? 'their' : 'its'} own` : `the Request of ${shown(c.in)}`}${c.title ? `, titled "${c.title}"` : ''}.${more}`;
 });
