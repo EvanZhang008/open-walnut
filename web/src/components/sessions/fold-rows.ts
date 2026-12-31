@@ -22,6 +22,7 @@
  * new one appears that they do not place. iOS: TimelineTurnFold.isQuiet.
  */
 import { turnReadAt, type TurnKind, type TurnShape } from '../../utils/turn-shape';
+import { hasAnswerMark } from '../../../../src/lib/answer-mark';
 import { memoByText } from '../../../../src/lib/bounded-cache';
 
 export type RowRole = 'step' | 'reads';
@@ -104,8 +105,8 @@ export interface PlaceRead {
   /** A person's own message is at or before this row in its turn: what the session wrote from
    *  there on answers the person. */
   afterPerson: boolean;
-  /** Short words on the way (narration: a line or two, no table, heading, code or list). */
-  narration?: boolean;
+  /** The session's own words alone: on the way, or standing (`wordsAre`). Absent: another row. */
+  words?: WordsAre;
   /** Words read aloud in voice mode (voice/read-aloud-rows.ts): heard, so they stay to be read. */
   readAloud?: boolean;
   /** A turn with no answer yet (running, or cut off) has more of its rows after this one:
@@ -119,7 +120,7 @@ export interface RowFacts {
   opening?: boolean;
   labelled: boolean;
   card?: boolean;
-  narration: boolean;
+  words?: WordsAre;
   /** Its words were read aloud in voice mode. */
   readAloud?: boolean;
   /** Its turn renders open whatever its shape: an Asked-from list hangs off one of its rows, or
@@ -150,7 +151,7 @@ export function placeRead(t: TurnShape | undefined, g: number, f: RowFacts): Pla
     ...(f.card ? { card: true } : {}),
     beforeAnswer: turn === 'answered' && !!read?.beforeAnswer,
     afterPerson: f.personAt !== undefined && g >= f.personAt,
-    narration: f.narration,
+    ...(f.words ? { words: f.words } : {}),
     ...(f.readAloud ? { readAloud: true } : {}),
     beforeEnd: !!t && f.liveBeforeEnd,
   };
@@ -181,45 +182,58 @@ export function liveStepAfterRow(
   return liveAt.some((at) => at > twin);
 }
 
-/**
- * Words that only narrate the way to an answer ("It is the same deliverable, so I
- * reopen it"): short, no table, heading, code block or list. Before the answer they
- * fold with the steps, so the question and the final answer stand out; words with any
- * of those stay on screen, so a real answer with its table never folds under a short
- * last line.
- */
-export function isNarration(text: string): boolean {
-  // A long text is never narration: answered here, so the memo holds only the short ones.
-  if (text.length > 400 && text.trim().length > 400) return false;
-  return narrationOf(text);
+/** What the session's words are to the fold rule: said on the way, or `stands`: an answer, whatever comes after it. */
+export type WordsAre = 'onTheWay' | 'stands';
+
+/** A row's message id before a part of a reply cut per question names itself (tagged-reply-split.ts). */
+const messageOf = (msgId: string) => msgId.split('~')[0]!;
+/** An ACP engine's row (acp-journal-projector.ts `id`): one item each, so its words never hold the calls beside them. */
+const isItemRow = (msgId: string) => msgId.startsWith('acp:');
+
+/** The messages that hold a call, of saved rows and live blocks alike: what they said was on the way to it. */
+export function callingMessages(
+  rows: ReadonlyArray<{ msgId?: string; tools?: readonly unknown[] }>,
+  blocks: ReadonlyArray<{ type: string; msgId?: string; parentToolUseId?: string }>,
+): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const m of rows) if (m.msgId && m.tools?.length) out.add(messageOf(m.msgId));
+  for (const b of blocks) if (b.type === 'tool_call' && b.msgId && !b.parentToolUseId) out.add(b.msgId);
+  return out;
 }
 
-// Remembered by text: the fold rule asks it of every row and live block on every pass.
-const narrationOf = memoByText((text): boolean => {
-  const t = text.trim();
-  if (!t || t.length > 400) return false;
-  const lines = t.split('\n').filter((l) => l.trim());
-  if (lines.length > 4) return false;
-  if (lines.some((l) => /^\s*(#|\||```|~~~|>)/.test(l))) return false;
-  // A picture it points to renders inline (an image path, a screenshot): that is shown, not narration.
-  if (/\.(png|jpe?g|gif|webp|svg|heic)\b/i.test(t) || /!\[[^\]]*\]\(/.test(t)) return false;
-  return lines.filter((l) => /^\s*([-*+]|\d+[.)])\s/.test(l)).length < 2;
-});
+/**
+ * What the session's words are, from records and format, never from how long they are or what they say:
+ *  · a message that ended with no call is where the model stopped to speak: they stand. Claude Code writes a
+ *    message's words and its calls under one id. An ACP engine writes each as an item of its own and ends the turn
+ *    where the model stops, so its words before a step were on the way. A row with no such record stands;
+ *  · a table, a heading, code, a list, a quote or a picture stands;
+ *  · the agent's own mark (answer-mark.ts) stands: plain words that are the answer, said before more work.
+ * `lines`: the reply as written, or its row's hidden lines (where the mark is).
+ */
+export function wordsAre(w: { text: string; lines?: string; msgId?: string; calls?: boolean }, calling: ReadonlySet<string>): WordsAre {
+  const onTheWay = w.calls || (!!w.msgId && (isItemRow(w.msgId) || calling.has(messageOf(w.msgId))));
+  return onTheWay && !hasAnswerMark(w.lines) && !isLaidOut(w.text) ? 'onTheWay' : 'stands';
+}
+
+/** A line that opens a heading, a table, a code block, a quote, a list item or an HTML block; a table's rule. */
+const LAID_OUT_LINE = /^\s*(?:#{1,6}\s|\||```|~~~|>|[-*+]\s|\d+[.)]\s|<[a-z]|:?-+:?\s*\|)/i;
+/** A picture it points to renders inline (an image path, a screenshot). */
+const PICTURE = /\.(?:png|jpe?g|gif|webp|svg|heic)\b|!\[[^\]]*\]\(/i;
+/** Whether the words are laid out as more than plain sentences. Remembered: every row and live block, on every pass. */
+const isLaidOut = memoByText((text): boolean => PICTURE.test(text) || text.split('\n').some((l) => LAID_OUT_LINE.test(l)));
 
 /** Does the row join the stretch of quiet steps? The same answer in every turn
  *  kind, plus what a turn's shape folds on top: a whole hidden turn, and
- *  everything before an answer (narration included), except that a row the person
- *  reads after the person's own message folds only when it is narration before the
- *  answer (isNarration): the session's words answering them stay on screen wherever
- *  the turn's last line is, so a whole answer with its table never folds just
- *  because one short line comes after it. */
+ *  everything before an answer, except the session's words that stand (`wordsAre`),
+ *  so a whole answer never folds because one short line comes after it, and except
+ *  any other row the person reads after the person's own message. */
 export function joinsQuiet(r: PlaceRead): boolean {
   if (r.personStart || r.opening || r.labelled || r.card || (r.readAloud && r.role === 'reads')) return false;
-  // Narration with more of its turn after it folds with the steps around it, in a turn
-  // that has its answer and in one that has none yet: a short line
-  // between the steps of a running turn must not split their fold in two.
-  const onTheWay = !!r.narration && ((r.turn === 'answered' && r.beforeAnswer) || (r.turn === 'open' && !!r.beforeEnd));
-  if (r.afterPerson && r.role === 'reads' && !onTheWay) return false;
+  // Words on the way with more of their turn after them fold with the steps around them, in a turn
+  // that has its answer and in one that has none yet: a line between the steps of a running turn
+  // must not split their fold in two.
+  const onTheWay = r.words === 'onTheWay' && ((r.turn === 'answered' && r.beforeAnswer) || (r.turn === 'open' && !!r.beforeEnd));
+  if (r.role === 'reads' && !onTheWay && (r.afterPerson || (r.words === 'stands' && r.turn !== 'hidden'))) return false;
   if (r.turn === 'hidden' || (r.turn === 'answered' && r.beforeAnswer)) return true;
   return r.role === 'step' || onTheWay;
 }

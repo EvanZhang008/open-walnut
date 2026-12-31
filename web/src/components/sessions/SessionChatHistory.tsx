@@ -123,7 +123,7 @@ import { ThreadTurnLabel } from './ThreadTurnLabel';
 import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-fold';
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
 import { FoldedWordsRow, LiftedStep, drawnWordsBody, needsPerson } from './StepRows';
-import { countFoldFailures, isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
+import { callingMessages, countFoldFailures, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole, wordsAre } from './fold-rows';
 import { saidByVoice, useReadAloud } from '../../voice/read-aloud-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
@@ -4675,6 +4675,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     for (let i = at - 1; i >= 0; i--) { const x = timeline[i]; if (x.kind === 'user' && !isSaidBeside(x.msg)) return !isAgentCard(x.msg) && saidByVoice(x.msg) && !turnOver(x.at); }
     return spokenLastInHistory && !turnOver(0);
   };
+  // The messages that hold a call, saved or live: the words before it were on the way (fold-rows.ts wordsAre).
+  const calling = callingMessages(messages, blocks);
   const stepKinds: StepKind[] = settleWords(timeline.map((item, i): StepKind => {
     if (isSilentStreamItem(item)) return 'silent';
     // Tree Mode: an item of another page draws nothing on this one.
@@ -4690,13 +4692,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // A line the runtime wrote is a step, as its saved row is; Claude Code's own error
       // reply stands on its own row (context-full.ts), as does one that says why a reply was gone on past.
       if (item.block.type === 'system' && !item.block.cliError && !closesKeptReply(blocks, item.index)) return 'notice';
-      // The session's own short words, folded when a step comes after them (settleWords),
-      // as history folds them before its answer (fold-rows.ts narration).
+      // The session's own words on the way, folded when a step comes after them (settleWords),
+      // as history folds them before its answer (fold-rows.ts wordsAre).
       if (item.block.type === 'text' && !item.block.parentToolUseId && !groupedByIndex.has(item.index)) {
         const text = streamReplyText(item.block.content);
         if (!text.trim()) return 'silent';
         // A reply the turn had ended on is an answer he has read, however short (`stays`).
-        return isNarration(text) && !item.block.stays && !liveCards.has(item.index)
+        return wordsAre({ text, lines: item.block.content, msgId: item.block.msgId }, calling) === 'onTheWay' && !item.block.stays && !liveCards.has(item.index)
           && !(item.block.msgId && readAloud.has(item.block.msgId)) && !answersVoice(i, item.index) ? 'words' : 'other';
       }
     }
@@ -6509,6 +6511,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     while (messages[i]?.role === 'system') i--;
     return isKept(messages[i]);
   };
+  const savedWordsAre = (m: SessionHistoryMessage) => (isKept(m) ? 'stands'
+    : wordsAre({ text: m.text ?? '', lines: m.hidden, msgId: m.msgId, calls: !!m.tools?.length }, calling));
   /** Its words alone: a run of steps beside them shares the row's index, and folds as any. */
   const holdsCard = (part: HistoryPart): boolean => part.kind === 'msg' && !part.toolsAfter && cardRows.has(part.globalIndex);
   const place = (item: Item) => {
@@ -6520,7 +6524,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       opening: isOpeningPart(item.part),
       labelled: isLabelledRow(item.part),
       card: holdsCard(item.part),
-      narration: isWordsPart(item.part) && !isKept(rowsOf(item.part)[0]) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
+      words: isWordsPart(item.part) ? savedWordsAre(rowsOf(item.part)[0]!) : undefined,
       readAloud: isWordsPart(item.part) && (answersSpoken.has(g) || readAloud.has(rowsOf(item.part)[0]?.msgId?.split('~')[0] ?? '')),
       forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
       personAt: t ? personAt.get(t) : undefined,

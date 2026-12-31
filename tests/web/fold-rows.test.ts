@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  isNarration, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type PlaceRead,
+  joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, wordsAre, type PlaceRead,
 } from '../../web/src/components/sessions/fold-rows'
 import { foldStepsPhrase } from '../../web/src/components/sessions/fold-steps'
 
@@ -152,40 +152,61 @@ describe('the rule', () => {
       }
     }
   })
-  it('narration before the answer folds; narration that is the answer, or in an open turn, does not', () => {
-    // An answered turn shows the person's question and the final answer; the narration between them folds.
-    expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', beforeAnswer: true, afterPerson: true, narration: true })).toBe(true)
-    expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', beforeAnswer: false, afterPerson: true, narration: true })).toBe(false)
-    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', beforeAnswer: false, afterPerson: true, narration: true })).toBe(false)
+  it('words on the way before the answer fold; words that end the turn, or in an open turn, do not', () => {
+    // An answered turn shows the person's question and the final answer; what was said on the way between them folds.
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', beforeAnswer: true, afterPerson: true, words: 'onTheWay' })).toBe(true)
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', beforeAnswer: false, afterPerson: true, words: 'onTheWay' })).toBe(false)
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', beforeAnswer: false, afterPerson: true, words: 'onTheWay' })).toBe(false)
   })
-  it('narration with more of a turn with no answer after it folds; a real answer there does not', () => {
-    // One short line must not split a running turn in two; adjacent steps must share one fold.
-    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: true, beforeEnd: true })).toBe(true)
-    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: false, beforeEnd: true })).toBe(false)
-    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, narration: true, beforeEnd: false })).toBe(false)
-    expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', afterPerson: true, narration: true, beforeEnd: true })).toBe(false)
+  it('words on the way with more of a turn with no answer after them fold; words that stand there do not', () => {
+    // One line must not split a running turn in two; adjacent steps must share one fold.
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, words: 'onTheWay', beforeEnd: true })).toBe(true)
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, words: 'stands', beforeEnd: true })).toBe(false)
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'open', afterPerson: true, words: 'onTheWay', beforeEnd: false })).toBe(false)
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', afterPerson: true, words: 'onTheWay', beforeEnd: true })).toBe(false)
+  })
+  it('words that stand never fold before an answer, whoever started the turn; a hidden turn still hides whole', () => {
+    for (const afterPerson of [false, true]) {
+      expect(joinsQuiet({ ...base, role: 'reads', turn: 'answered', beforeAnswer: true, afterPerson, words: 'stands' }), String(afterPerson)).toBe(false)
+    }
+    expect(joinsQuiet({ ...base, role: 'reads', turn: 'hidden', words: 'stands' })).toBe(true)
   })
   it('words read aloud in voice mode stay on screen, in any turn kind; steps there still fold', () => {
     // A sentence that is read aloud must be findable in the chat, so its row never folds.
     for (const turn of ['open', 'answered', 'hidden', null] as const) {
       for (const afterPerson of [false, true]) {
-        const row = { ...base, turn, afterPerson, beforeAnswer: true, beforeEnd: true, narration: true, readAloud: true }
+        const row = { ...base, turn, afterPerson, beforeAnswer: true, beforeEnd: true, words: 'onTheWay' as const, readAloud: true }
         expect(joinsQuiet({ ...row, role: 'reads' }), `${turn} ${afterPerson}`).toBe(false)
         expect(joinsQuiet({ ...row, role: 'step' }), `${turn} ${afterPerson}`).toBe(true)
       }
     }
   })
-  it('narration is short words with no table, heading, code or list', () => {
-    expect(isNarration('Screenshot: /tmp/shots/a.png')).toBe(false)
-    expect(isNarration('Here it is ![shot](/api/images/a.png)')).toBe(false)
-    expect(isNarration('It is the same deliverable, so I reopen it with force.')).toBe(true)
-    expect(isNarration('Checking the build.\nThen the tests.')).toBe(true)
-    expect(isNarration('| a | b |\n|---|---|\n| 1 | 2 |')).toBe(false)
-    expect(isNarration('## Result\nDone.')).toBe(false)
-    expect(isNarration('- one\n- two')).toBe(false)
-    expect(isNarration('```\ncode\n```')).toBe(false)
-    expect(isNarration('x'.repeat(401))).toBe(false)
-    expect(isNarration('')).toBe(false)
+  it('words of a message that holds a call are on the way unless they are laid out or marked; their length never counts', () => {
+    const calling = new Set(['m1'])
+    const read = (text: string, lines?: string) => wordsAre({ text, lines, msgId: 'm1' }, calling)
+    const plain = [
+      'It is the same shelf list, so I reopen it.', 'Reading the list.\nThen the labels.', 'One.\nTwo.\nThree.\nFour.\nFive.\nSix.',
+      'The beans are the longest part. '.repeat(40), 'Shelf #4 is done, 3. floor next', '1.5 m of hose is left', 'a | b is the label',
+    ]
+    for (const t of plain) expect(read(t), t.slice(0, 40)).toBe('onTheWay')
+    const laidOut = [
+      '| a | b |\n|---|---|\n| 1 | 2 |', 'Bed | Seed\n--- | ---\nNorth | beans', '## Result\nDone.', '- one', '1. one', '> as you wrote',
+      '```\ncode\n```', 'The two beds:\n\n- north', '<table><tr><td>1</td></tr></table>', 'Screenshot: /tmp/shots/a.png', 'Here it is ![shot](/api/images/a.png)',
+    ]
+    for (const t of laidOut) expect(read(t), t.slice(0, 40)).toBe('stands')
+    // The agent's mark: on a line of its own, in the reply as written or among its row's hidden lines; never in code.
+    expect(read('Plant the beans first.', '<walnut-answer>\nPlant the beans first.')).toBe('stands')
+    expect(read('Plant the beans first.', '<walnut-answer>')).toBe('stands')
+    expect(read('Plant the beans first.', 'Write <walnut-answer> above it.')).toBe('onTheWay')
+    expect(read('Plant the beans first.', '    <walnut-answer>\nPlant the beans first.')).toBe('onTheWay')
+  })
+  it('a message with no call is where the model stopped to speak; a row with no record of it stands', () => {
+    const calling = new Set(['m1'])
+    expect(wordsAre({ text: 'Yes.', msgId: 'm2' }, calling)).toBe('stands')
+    expect(wordsAre({ text: 'Yes.' }, calling)).toBe('stands')
+    // Its own row's calls say it with no id at all; a part of a reply cut per question reads its whole message.
+    expect(wordsAre({ text: 'Yes.', calls: true }, new Set())).toBe('onTheWay')
+    expect(wordsAre({ text: 'Yes.', msgId: 'm1~1' }, calling)).toBe('onTheWay')
   })
 
   it('the reported stretch reads as one line', () => {

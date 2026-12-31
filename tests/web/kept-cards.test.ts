@@ -48,8 +48,8 @@ describe('the turn\'s fold leaves its cards', () => {
   })
   it('a reply with no card line is no card', () => { expect(kept({ words: 'The hose is mended.', lines: '' })).toEqual([]) })
   it('no kind of turn folds a card row', () => {
-    for (const turn of ['hidden', 'answered', 'open'] as const) for (const narration of [true, false]) for (const beforeAnswer of [true, false]) {
-      const row: PlaceRead = { role: 'reads', turn, personStart: false, labelled: false, beforeAnswer, afterPerson: false, narration, beforeEnd: true }
+    for (const turn of ['hidden', 'answered', 'open'] as const) for (const words of ['onTheWay', 'stands'] as const) for (const beforeAnswer of [true, false]) {
+      const row: PlaceRead = { role: 'reads', turn, personStart: false, labelled: false, beforeAnswer, afterPerson: false, words, beforeEnd: true }
       expect(joinsQuiet({ ...row, card: true })).toBe(false)
     }
   })

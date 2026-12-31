@@ -9,6 +9,7 @@
  * 2026-12-12 QA: a lead's turn started by a notice; its first reply was sent back by a Stop hook note
  * ("read it now and answer again"), the session read its source and answered again. Live drew the
  * first reply as its own row, a reload folded it into the turn's steps: 7 rows live, 6 after reload.
+ * Such a reply stands both ways now (fold-rows.ts wordsAre).
  * Invented garden data.
  *
  * Review r23b-1: `place` also read the watched turn by hand for its before-the-end mark. In a turn
@@ -20,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { noActionRows } from '@/utils/turn-end-marker'
 import { shapeTurns, turnRows, watchedTurn, type PagedTurnShape } from '@/utils/turn-shape'
-import { isNarration, joinsQuiet, placeRead, type RowRole } from '@/components/sessions/fold-rows'
+import { joinsQuiet, placeRead, wordsAre, type RowRole } from '@/components/sessions/fold-rows'
 import { isHistorySentRow, isHistoryUserTurn } from '../../src/lib/history-turn-window.js'
 import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
 
@@ -57,7 +58,9 @@ function folds(rows: Row[], t: PagedTurnShape, forcedOpen: boolean): boolean[] {
     return joinsQuiet(placeRead(t, g, {
       role: roleOf(m),
       labelled: false,
-      narration: m.role === 'assistant' && !(m.tools?.length) && isNarration(m.text ?? ''),
+      // Words and the call right after them are the two parts of one message.
+      ...(m.role === 'assistant' && !(m.tools?.length) && (m.text ?? '').trim()
+        ? { words: wordsAre({ text: m.text!, calls: !!rows[g + 1]?.tools?.length }, new Set()) } : {}),
       forcedOpen,
       personAt,
       liveBeforeEnd: false,
@@ -81,7 +84,7 @@ function liveAndReload(rows: Row[], forcedOpen = false): { live: boolean[]; relo
 }
 
 describe('a watched turn reads as the reload reads it, up to its last step', () => {
-  it('QA shape: a notice, a reply a Stop hook sent back, a read, the answer again: the first reply folds both ways', () => {
+  it('QA shape: a notice, a reply a Stop hook sent back, a read, the answer again: the first reply stands both ways', () => {
     const rows = [
       person('Ask the seed tray task why the heap is wet.'), said('Asked.'),
       notice('2 tasks you follow changed.'), said(REPLY), READ_BACK, said('', [{ name: 'task_history' }]), said(AGAIN),
@@ -90,8 +93,8 @@ describe('a watched turn reads as the reload reads it, up to its last step', () 
     expect(shapes.map((t) => [t.kind, t.start, t.answer])).toEqual([['answered', 0, 1], ['answered', 2, 6]])
     const { live, reload, stepsTo } = liveAndReload(rows)
     expect(stepsTo).toBe(5)
-    // notice, the sent-back reply, the note, the read: one fold.
-    expect(reload).toEqual([true, true, true, true])
+    // The notice, the note and the read are steps; the sent-back reply is where the model stopped to speak.
+    expect(reload).toEqual([true, false, true, true])
     expect(live).toEqual(reload)
   })
 
@@ -99,7 +102,7 @@ describe('a watched turn reads as the reload reads it, up to its last step', () 
     const rows = [notice('The rain barrel task finished.'), said(REPLY), READ_BACK, said(AGAIN)]
     const { live, reload, stepsTo } = liveAndReload(rows)
     expect(stepsTo).toBe(2)
-    expect(reload).toEqual([true, true, true])
+    expect(reload).toEqual([true, false, true])
     expect(live).toEqual(reload)
   })
 

@@ -66,7 +66,7 @@ describe('the fold rule', () => {
       const received = m.role === 'user' && !isHistoryUserTurn(m)
       return joinsQuiet(placeRead(turns.find((t) => g >= Math.max(t.start, 0) && g < t.end), g, {
         role: MSG_KIND_ROLE[g === opening ? 'opening' : received ? 'received' : 'other'],
-        opening: g === opening, labelled: false, narration: false, forcedOpen: false, liveBeforeEnd: false,
+        opening: g === opening, labelled: false, forcedOpen: false, liveBeforeEnd: false,
       }))
     })
   }
