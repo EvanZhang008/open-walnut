@@ -85,7 +85,7 @@ export const WALNUT_STORE_TABLES: readonly string[] = [
   'thread_messages', 'thread_nodes', 'task_row_changes', 'task_remote_links', 'task_project_tombstones',
   'doc_vec', 'replica_tag', 'spelling_fix', 'attachment_text', 'notes_fts', 'mail_sort_labels', 'message_tasks',
   'mail_group_summaries', 'router_items', 'place_labels', 'sleep_ready', 'series_chunks', 'usage_rollup_origin',
-  'usage_pairs_owed', 'response_usage', 'companion_batches', 'create_remap', 'regen_log', '_walnut_plugin_migrations',
+  'usage_pairs_owed', 'response_usage', 'archived_response', 'companion_batches', 'create_remap', 'regen_log', '_walnut_plugin_migrations',
 ]
 
 let sqliteNames: Set<string> | null = null

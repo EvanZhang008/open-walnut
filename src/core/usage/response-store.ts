@@ -1,5 +1,4 @@
 import Database, { type Database as DatabaseType } from '../../lib/sqlite.js';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -9,7 +8,7 @@ import type { scanHostUsage } from '../../providers/usage-host-core.js';
 import { CostRollup, BILLED_DAY_RESPONSE_CLAUSE } from './cost-rollup.js';
 import { clause } from '../../utils/format.js';
 import { readOffThread } from '../../lib/sqlite-read-worker.js';
-import { timeHex } from '../../lib/time-ordered-id.js';
+import { ID_DIGEST, ID_TIME, ResponseArchive, responseDigest, responseRowId } from './response-archive.js';
 
 type HostEvidence = Awaited<ReturnType<typeof scanHostUsage>>;
 export type UsageEvidence = HostEvidence & {
@@ -43,31 +42,6 @@ export interface UsageReader {
 const UPSERT_COLUMNS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_5m', 'cache_write_1h', 'cache_creation_tokens',
   'estimate_usd', 'verification', 'pricing_version', 'timestamp', 'date', 'source', 'session_id', 'task_id', 'project', 'title', 'agent_id'] as const;
 
-/**
- * A response's identity: the machine that read it, its model and the provider's id for it. Rows stored
- * before 2026-12-22 have it whole as their id.
- */
-function responseDigest(host: string, model: string, responseId: string): string {
-  return crypto.createHash('sha256').update(`${host}\0${model}\0${responseId}`).digest('hex');
-}
-
-/** How an id begins: `t`, twelve hex digits of time and a dash. */
-const ID_TIME = 't000000000000-';
-/** How much of the digest follows: 96 bits, so no two of a billion responses share one. */
-const ID_DIGEST = 24;
-
-/**
- * A new row's id: `t`, the response's time, then its digest. The time first, so an import's rows share
- * the id index's last pages: keyed by the digest alone (random), each of 45,000 responses a day took an
- * index page of its own, 67% of what the checkpoints of this file copied (2026-12-22, the page numbers
- * in its live WAL). A response read again has the same time, so the same id; one whose time moved is
- * found by findMoved. Every older id stays as it is: a digest is hex, and never begins with `t`.
- */
-function responseRowId(timestamp: string, digest: string): string {
-  const ms = Date.parse(timestamp);
-  return `t${timeHex(Number.isFinite(ms) ? ms : 0)}-${digest.slice(0, ID_DIGEST)}`;
-}
-
 /** The aggregates of getOverview a caller can ask for alone. */
 export type OverviewPart = 'daily' | 'bySource' | 'byModel' | 'byAgent' | 'recent' | 'sessions';
 
@@ -78,10 +52,14 @@ export class ResponseUsageStore {
   private db: DatabaseType;
   /** Per-day sums every Usage & Costs read goes through (cost-rollup.ts). */
   readonly rollup: CostRollup;
+  /** Where the rows of old days went (response-archive.ts). */
+  readonly archive: ResponseArchive;
+  private wholeReader: DatabaseType | undefined;
   readonly timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   /** A response's day (the `date` column): its timestamp's date in this machine's zone. */
   private readonly dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  constructor(dbPath: string) {
+  /** `archivePath` absent: nothing is ever archived. */
+  constructor(private readonly dbPath: string, archivePath?: string) {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new Database(dbPath);
     this.db.pragma('journal_mode = WAL');
@@ -98,7 +76,8 @@ export class ResponseUsageStore {
     this.createOwedPairs();
     const columns = this.db.prepare('PRAGMA table_info(response_usage)').all() as { name: string }[];
     if (!columns.some(c => c.name === 'cache_creation_tokens')) this.db.exec('ALTER TABLE response_usage ADD COLUMN cache_creation_tokens INTEGER');
-    this.rollup = new CostRollup(this.db);
+    this.archive = new ResponseArchive(this.db, archivePath);
+    this.rollup = new CostRollup(this.db, this.archive);
   }
 
   /**
@@ -117,9 +96,12 @@ export class ResponseUsageStore {
     })();
   }
 
+  /** The day (the `date` column) a moment falls on. */
+  dayOf(ms: number): string { return this.dayFormat.format(ms); }
+
   /** True when any response is stored for the session. */
   hasSession(sessionId: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM response_usage WHERE session_id=? LIMIT 1').get(sessionId);
+    return !!this.db.prepare('SELECT 1 FROM response_usage WHERE session_id=? LIMIT 1').get(sessionId) || this.archive.hasSession(sessionId);
   }
 
   /** The live usage table (tracker.ts) in the same file, for Walnut's own calls. */
@@ -138,7 +120,7 @@ export class ResponseUsageStore {
       task_id=excluded.task_id, project=excluded.project, title=excluded.title, agent_id=excluded.agent_id
       WHERE ${UPSERT_COLUMNS.map(c => `${c} IS NOT excluded.${c}`).join(' OR ')}`);
     const dateFormat = this.dayFormat;
-    const rows: StoredResponse[] = [];
+    let rows: StoredResponse[] = [];
     for (const r of evidence.reconciliation.records) {
       const owner = map.get(r.sessionId);
       const priced = r.input_tokens !== null && r.output_tokens !== null
@@ -185,6 +167,16 @@ export class ResponseUsageStore {
       { source: 'Collection diagnostics', host, status: 'unverified', matchedCalls: 0, unmatchedCalls: 0,
         detail: `Canonical parse: ${evidence.canonical.diagnostics.invalid_lines ?? 0} invalid lines, ${evidence.canonical.diagnostics.unreadable_files ?? 0} unreadable files. Upstream parse: ${evidence.upstream.diagnostics.length} diagnostics. These cover the lines read in this pass, not only selected sessions.` },
     ];
+    const responses = rows.length;
+    // A response in the archive is stored already: an old transcript read again adds nothing.
+    if (this.archive.any()) {
+      const fresh: StoredResponse[] = [];
+      for (const [i, row] of rows.entries()) {
+        if (!this.archive.has(row)) fresh.push(row);
+        if (i % 50 === 49) await setImmediate();
+      }
+      rows = fresh;
+    }
     // One response is one row, whichever name of its machine read it: a response this session already
     // has on that day, stored under another name (an alias of the same daemon, read before it was known
     // as one), is that row, written again in place (2026-11-20: newdev and clouddev were one box, and
@@ -251,7 +243,7 @@ export class ResponseUsageStore {
       await this.rollup.refreshPairs([...pairs.values()]);
       this.db.prepare('DELETE FROM usage_pairs_owed WHERE seq <= ?').run(owed[owed.length - 1]!.seq);
     }
-    return { host, responses: rows.length, verified: matched, unverified: rows.length - matched, checks };
+    return { host, responses, verified: matched, unverified: responses - matched, checks };
   }
 
   /**
@@ -290,26 +282,6 @@ export class ResponseUsageStore {
     for (const { id } of (found ?? []) as { id: string }[]) for (const row of unknown.get(id.slice(ID_TIME.length))!) row.id = id;
   }
 
-  getSessionUsage(sessionId: string) {
-    const verified = `verification='verified' AND pricing_version='${PRICING_VERSION}'`;
-    const rows = this.db.prepare(`SELECT COUNT(*) calls, SUM(CASE WHEN ${verified} THEN 1 ELSE 0 END) verified,
-      SUM(CASE WHEN ${verified} THEN estimate_usd ELSE 0 END) cost FROM response_usage WHERE session_id=?`)
-      .get(sessionId) as { calls: number; verified: number | null; cost: number | null };
-    const groups = (field: 'model' | 'agent_id') => this.db.prepare(`SELECT ${field} name, COUNT(*) calls,
-      SUM(CASE WHEN ${verified} THEN estimate_usd ELSE 0 END) cost,
-      SUM(CASE WHEN NOT (${verified}) THEN 1 ELSE 0 END) unverified
-      FROM response_usage WHERE session_id=? GROUP BY ${field} ORDER BY cost DESC`).all(sessionId)
-      .map(raw => {
-        const row = raw as { name: string; calls: number; cost: number | null; unverified: number };
-        return { name: row.name, calls: row.calls, costUsd: row.unverified ? null : row.cost ?? 0,
-          unverifiedCalls: row.unverified };
-      });
-    return { verifiedCostUsd: null,
-      verifiedCalls: rows.verified ?? 0, unverifiedCalls: rows.calls - (rows.verified ?? 0),
-      byModel: groups('model').map(({ name, ...row }) => ({ model: name, ...row })),
-      byAgent: groups('agent_id').map(({ name, ...row }) => ({ agent: name, ...row })) };
-  }
-
   /** A name no longer read on its own (another name of a machine read under the machine's): its collection mark goes. */
   forgetHost(host: string): void {
     this.db.prepare('DELETE FROM usage_checks WHERE host=?').run(host);
@@ -330,11 +302,18 @@ export class ResponseUsageStore {
     return await reader.all(`SELECT source, model, COUNT(*) calls FROM usage WHERE ${clauses.join(' AND ')} GROUP BY source, model`, args) as { source: string; model: string; calls: number }[];
   }
 
-  /** This store's own connection as a reader (tests, and when no worker can be started). */
+  /** This store's own connection as a reader (tests, and when no worker can be started); one beside it once days are archived. */
   ownReader(): UsageReader {
+    const view = this.archive.viewSql();
+    if (view && !this.wholeReader) {
+      const db = new Database(this.dbPath);
+      db.exec(view);
+      this.wholeReader = db;
+    }
+    const db = view ? this.wholeReader! : this.db;
     return {
-      get: async (sql, args) => this.db.prepare(sql).get(...(args as never[])) as Record<string, unknown> | undefined,
-      all: async (sql, args) => this.db.prepare(sql).all(...(args as never[])) as Record<string, unknown>[],
+      get: async (sql, args) => db.prepare(sql).get(...(args as never[])) as Record<string, unknown> | undefined,
+      all: async (sql, args) => db.prepare(sql).all(...(args as never[])) as Record<string, unknown>[],
     };
   }
 
@@ -381,26 +360,28 @@ export class ResponseUsageStore {
     clauses.push(BILLED_DAY_RESPONSE_CLAUSE); // a day an imported bill covers is already in the bill
     const where = `WHERE ${clauses.join(' AND ')}`;
     const verified = `verification='verified' AND pricing_version='${PRICING_VERSION}'`;
+    // Old days are in the archive: a view over both files (`viewSql`, which every reader ran first).
+    const responses = this.archive.viewSql() ? 'all_responses AS response_usage' : 'response_usage';
     const total = await reader.get(`SELECT COUNT(*) calls, SUM(CASE WHEN ${verified} THEN 1 ELSE 0 END) verified,
       SUM(CASE WHEN ${verified} THEN estimate_usd ELSE 0 END) cost,
       SUM(input_tokens) input, SUM(output_tokens) output, SUM(cache_read_tokens) read,
       SUM(cache_creation_tokens) writes,
       SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL OR cache_read_tokens IS NULL OR cache_creation_tokens IS NULL THEN 1 ELSE 0 END) unknown,
       SUM(CASE WHEN source='session' AND (${verified}) THEN estimate_usd ELSE 0 END) session
-      FROM response_usage ${where}`, args) as Record<string, number | null>;
+      FROM ${responses} ${where}`, args) as Record<string, number | null>;
     const group = async (field: string) => (await reader.all(`SELECT ${field} name, COUNT(*) calls,
       SUM(CASE WHEN ${verified} THEN estimate_usd ELSE 0 END) cost,
       SUM(CASE WHEN NOT (${verified}) THEN 1 ELSE 0 END) unverified,
       SUM(input_tokens) input, SUM(output_tokens) output, SUM(cache_read_tokens) read,
       SUM(cache_creation_tokens) writes,
-      SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL OR cache_read_tokens IS NULL OR cache_creation_tokens IS NULL THEN 1 ELSE 0 END) unknown FROM response_usage ${where}
+      SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL OR cache_read_tokens IS NULL OR cache_creation_tokens IS NULL THEN 1 ELSE 0 END) unknown FROM ${responses} ${where}
       GROUP BY ${field} ORDER BY cost DESC`, args)).map(raw => {
       const r = raw as Record<string, string | number | null>;
       return { name: r.name ?? 'Unknown', cost_usd: Number(r.cost ?? 0), input_tokens: Number(r.input ?? 0), output_tokens: Number(r.output ?? 0),
         cache_read_tokens: Number(r.read ?? 0), cache_creation_tokens: Number(r.writes ?? 0), api_calls: Number(r.calls),
         token_counts_complete: !r.unknown, verified_calls: Number(r.calls) - Number(r.unverified), unverified_calls: Number(r.unverified), percentage: total.cost ? Number(r.cost) / total.cost * 100 : 0 };
     });
-    const recent = !wants('recent') ? [] : (await reader.all(`SELECT * FROM response_usage ${where} ORDER BY timestamp DESC LIMIT ?`, [...args, limit])).map(raw => {
+    const recent = !wants('recent') ? [] : (await reader.all(`SELECT * FROM ${responses} ${where} ORDER BY timestamp DESC LIMIT ?`, [...args, limit])).map(raw => {
       const r = raw as Record<string, string | number | null>;
       return { id: r.id, timestamp: r.timestamp, date: r.date, source: r.source, model: r.model,
         input_tokens: r.input_tokens === null ? null : Number(r.input_tokens), output_tokens: r.output_tokens === null ? null : Number(r.output_tokens),
@@ -412,10 +393,10 @@ export class ResponseUsageStore {
     });
     const sessions = !wants('sessions') ? [] : await reader.all(`SELECT session_id sessionId, MAX(title) title, MAX(task_id) taskId, MAX(project) project, MAX(host) host,
       COUNT(*) calls, SUM(CASE WHEN ${verified} THEN estimate_usd ELSE 0 END) cost,
-      SUM(CASE WHEN NOT (${verified}) THEN 1 ELSE 0 END) unverified FROM response_usage ${where}
+      SUM(CASE WHEN NOT (${verified}) THEN 1 ELSE 0 END) unverified FROM ${responses} ${where}
       GROUP BY session_id ORDER BY cost DESC LIMIT 100`, args);
     const checksRows = await reader.all('SELECT * FROM usage_checks', []) as { host: string; until: string; checks: string }[];
-    const bounds = await reader.get('SELECT MIN(date) min, MAX(date) max FROM response_usage', []);
+    const bounds = await reader.get(`SELECT MIN(date) min, MAX(date) max FROM ${responses}`, []);
     const legacy = await this.legacyCoverage(reader, filter);
     const daily = wants('daily') ? (await group('date')).filter(r => r.verified_calls > 0).map(r => ({ ...r, date: r.name })).sort((a, b) => String(a.date).localeCompare(String(b.date))) : [];
     const bySource = wants('bySource') ? await group('source') : [];
@@ -439,5 +420,5 @@ export class ResponseUsageStore {
     };
   }
 
-  close() { this.db.close(); }
+  close() { this.wholeReader?.close(); this.archive.close(); this.db.close(); }
 }

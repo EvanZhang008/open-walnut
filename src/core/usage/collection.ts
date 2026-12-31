@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
-import { USAGE_DB_FILE } from '../../constants.js';
+import { USAGE_ARCHIVE_FILE, USAGE_DB_FILE } from '../../constants.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { PluginDatabaseClient } from '../plugins/plugin-storage.js';
 import { ResponseUsageStore, type OverviewPart, type UsageEvidence, type UsageOwner, type UsageReader, type SourceCheck } from './response-store.js';
 import { getConfig } from '../config-manager.js';
 import { sessionRowsWhere, sessionStoreView } from '../session-tracker.js';
 import { link, reachableHosts } from '../hosts/link.js';
+import { archiveOldResponses } from './response-archive-round.js';
 import type { UsageFilter } from './types.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import type { DayBucket } from './cost-rollup.js';
@@ -26,10 +27,10 @@ let state: { running: boolean; id?: string; since?: string; until?: string; star
 
 export function responseUsageStore() {
   if (store) {
-    store = reopenIfWiped(USAGE_DB_FILE, store, () => new ResponseUsageStore(USAGE_DB_FILE), (old) => old.close());
+    store = reopenIfWiped(USAGE_DB_FILE, store, () => new ResponseUsageStore(USAGE_DB_FILE, USAGE_ARCHIVE_FILE), (old) => old.close());
     return store;
   }
-  return store = new ResponseUsageStore(USAGE_DB_FILE);
+  return store = new ResponseUsageStore(USAGE_DB_FILE, USAGE_ARCHIVE_FILE);
 }
 export function collectionState() { return state; }
 
@@ -94,7 +95,7 @@ export function hostSince(host: string): string | undefined {
   return Number.isFinite(at) ? new Date(at - OVERLAP_MS).toISOString() : undefined;
 }
 /** A worker's connection to the usage database, for the store it was opened beside. */
-let reader: { store: ResponseUsageStore; client: PluginDatabaseClient } | null = null;
+let reader: { store: ResponseUsageStore; client: PluginDatabaseClient; view: string } | null = null;
 let readerWarned = false;
 
 /** Drops the worker's connection; the next overview opens another. */
@@ -110,10 +111,14 @@ function dropReader(client: PluginDatabaseClient): void {
  *  drops it, and that one overview reads on this store's own connection. Made in one synchronous
  *  step, so two first requests share one worker. */
 function usageReader(current: ResponseUsageStore): UsageReader | undefined {
-  if (reader?.store !== current) {
+  // Once days are archived the overview reads a view over both files, made on the connection first (its requests run in order;
+  // one that fails to make it fails the reads after it, which then fall back below).
+  const view = current.archive.viewSql();
+  if (reader?.store !== current || reader.view !== view) {
     if (reader) dropReader(reader.client);
     try {
-      reader = { store: current, client: new PluginDatabaseClient(USAGE_DB_FILE, undefined, { existingOnly: true }) };
+      reader = { store: current, client: new PluginDatabaseClient(USAGE_DB_FILE, undefined, { existingOnly: true }), view };
+      if (view) reader.client.exec(view).catch(() => {});
     } catch (err) {
       if (!readerWarned) log.usage.warn('usage overview reads on the loop thread: no worker', { error: String(err) });
       readerWarned = true;
@@ -321,7 +326,12 @@ async function collect(since: string | undefined, until: string) {
     log.usage.warn('outside codex collection failed', { error: String(error) });
     return undefined;
   });
-  return { since, until, results, engines, outside };
+  // Last, so nothing imports while old days move to the archive. A round that fails changes no number: it runs again next time.
+  const archived = await archiveOldResponses(responseUsageStore()).catch((error) => {
+    log.usage.warn('usage archive round failed; it runs again at the next pass', { error: String(error) });
+    return null;
+  });
+  return { since, until, results, engines, outside, ...(archived ? { archived } : {}) };
 }
 
 /** Codex runs no Walnut session started (an agent's `codex exec`), read from each host's own rollout files. */

@@ -102,6 +102,7 @@ export function createMockConstants(prefix = 'walnut-test', overrides: Record<st
     CRON_FILE: path.join(tmpBase, 'cron-jobs.json'),
     PLUGIN_A_SYNC_FILE: path.join(tmpBase, 'sync', 'plugin-a-sync.json'),
     USAGE_DB_FILE: path.join(tmpBase, 'usage.sqlite'),
+    USAGE_ARCHIVE_FILE: path.join(tmpBase, 'usage-archive.sqlite'),
     SESSION_STREAMS_DIR: path.join(tmpBase, 'sessions', 'streams'),
     SESSION_QUEUE_FILE: path.join(tmpBase, 'session-message-queue.json'),
     IMAGES_DIR: path.join(tmpBase, 'images'),

@@ -330,6 +330,8 @@ export const CLAUDE_PLUGINS_DIR = path.join(CLAUDE_HOME, 'plugins');
 export const CLAUDE_CREDENTIALS_FILE = path.join(CLAUDE_HOME, '.credentials.json');
 export const CRON_FILE = path.join(WALNUT_HOME, 'cron-jobs.json');
 export const USAGE_DB_FILE = path.join(WALNUT_HOME, 'usage.sqlite');
+/** The rows of days older than 90 days, the same values in less room (src/core/usage/response-archive.ts). */
+export const USAGE_ARCHIVE_FILE = path.join(WALNUT_HOME, 'usage-archive.sqlite');
 // Env-aware so an isolated demo server (WALNUT_DAEMON_DIR=/tmp/open-walnut-demo)
 // keeps its logs/streams/images separate from production. Read at import time —
 // the env must be set by the launching shell (see dev:demo) before node starts,
