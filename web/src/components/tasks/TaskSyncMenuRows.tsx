@@ -23,6 +23,7 @@ import { log } from '@/utils/log';
 import { useOptionalNotificationActions } from '@/contexts/notifications/notification-context';
 import { keptLine, syncStanding } from './private-task-model';
 import '@/styles/subtask-pill.css';
+import '@/styles/session-kebab-groups.css';
 
 
 type TaskLike = Pick<Task, 'id' | 'source' | 'project'> & { sync_hold?: SyncHold };
@@ -71,7 +72,9 @@ export function TaskSyncMenuRows({ task, afterAction, onError }: {
           onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
         >
           <span className="task-kebab-icon">{ICON_LOCK}</span>
-          <span className="task-kebab-team-label">{summary}{standing.kind === 'synced' && <span className="task-kebab-group-hint"> syncs to {service}</span>}</span>
+          <span className={`task-kebab-team-label${standing.kind === 'synced' ? ' with-hint' : ''}`}>{summary}</span>
+          {/* Where it syncs to stands where a group's hint stands in this menu: at the right, before the chevron. */}
+          {standing.kind === 'synced' && <span className="task-kebab-group-hint"> syncs to {service}</span>}
           <DisclosureChevron open={expanded} />
         </button>
         {expanded && (

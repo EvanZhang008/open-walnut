@@ -184,6 +184,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A label with a hint beside it (the private row's "syncs to <service>", drawn as a group's hint:
+   session-kebab-groups.css) is as wide as its words: the hint takes the free room, stands at the
+   right before the chevron, and is the one cut when the two do not fit. */
+:is(.task-kebab-team-toggle, .task-kebab-team-head) .task-kebab-team-label.with-hint { flex: 0 1 auto; }
 :is(.task-kebab-team-toggle, .task-kebab-team-head) .task-kebab-team-label b {
   max-width: none;
   font-weight: 500;
