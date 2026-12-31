@@ -117,7 +117,7 @@ test.beforeAll(async ({ request }) => {
       { ...thread(5, PAILS, [asked(9, 50, 'how are the pails doing', 'How are the pails doing?', [said(9, 'A1', 40, 'Nine pails are whole.'), question(2, 30, 'Zinc or wood for the last pail?', ['Zinc', 'Wood'], { undecided: true, keptOpen: ago(20) }), question(3, 20, 'Which pail for the well?', ['The small one', 'The deep one'])])], 20),
         state: 'needs', ask: 'Which pail for the well?', askId: `ak-0fc0000${k}93`, needsAt: ago(20), reply: 'About it: Which pail for the well?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
       ...['1', '2', '3', '4', '5', '6'].map((x) => pail(w, x, false, now)), ...['a', 'b'].map((x) => pail(w, x, true, now)),
-      { ...thread(3, MESH, [asked(3, 90, 'tell me about the mesh', 'Which mesh for the frames?', [{ ...said(3, 'A1', 60, `The mesh keeps birds out.\n\n${LONG}`), ...read }, question(5, 19, 'Which mesh for the frames?', ['Fine mesh', 'Wide mesh'])])], 19),
+      { ...thread(3, MESH, [asked(3, 90, 'tell me about the mesh', 'Which mesh for the frames?', [{ ...said(3, 'A1', 60, `The mesh keeps birds out.\n\n${LONG}`), ...read }, ...Array.from({ length: 30 }, (_, i) => ({ ...said(3, `A${i + 60}`, 58 - i, `Frame ${i + 1} is measured.\n\n${TABLE}`), ...read })), question(5, 19, 'Which mesh for the frames?', ['Fine mesh', 'Wide mesh'])])], 19),
         state: 'needs', ask: 'Which mesh for the frames?', askId: `ak-0fc0000${k}95`, needsAt: ago(19), reply: 'About it: Which mesh for the frames?', replyAt: ago(19), options: ['Fine mesh', 'Wide mesh'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
       { ...thread(2, GATE, [asked(7, 60, 'how is the gate', 'How is the gate?', [question(6, 30, 'Which paint for the gate?', ['Red paint', 'Blue paint'])]), asked(8, 25, 'and the hinge', 'And the hinge?', [said(8, 'A1', 18, `The hinge is new.\n\n${LONG}`)])], 18),
         state: 'needs', ask: 'Which paint for the gate?', askId: `ak-0fc0000${k}96`, needsAt: ago(30), reply: 'About it: Which paint for the gate?', replyAt: ago(30), options: ['Red paint', 'Blue paint'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
@@ -1015,14 +1015,23 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => inPane(page, thing(page).getByText('The hinge is new.'))).toBe(true)
     await expect(thing(page).getByText('Acknowledged')).toHaveCount(0)
 
-    // One Request that waits, opened as its card comes: what is handled in it is one line, so the question is what he sees.
+    // A Request with thirty one handled messages: one line for all of them in both ways, so the question is what he sees with no scroll, and his press on the line shows them.
+    await body.focus()
+    await go(thing(page).getByText(MESH, { exact: true }))
+    await expect(thing(page).getByText(/Frame \d+ is measured|Bed 12:/)).toHaveCount(0)
+    await expect.poll(() => inPane(page, option('Fine mesh'))).toBe(true)
+    await still(page, 'x-folds-thread', w)
     await at(page, 'org-threads-card-request').click()
     await body.focus()
     await go(thing(page).getByText(MESH, { exact: true }))
     await expect(thing(page).getByText('Acknowledged').first()).toBeVisible()
-    await expect(thing(page).getByText('Bed 12:')).toHaveCount(0)
+    await expect(thing(page).getByText(/Frame \d+ is measured|Bed 12:/)).toHaveCount(0)
+    expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight), 'nothing to scroll').toBeLessThanOrEqual(0)
     await expect.poll(() => inPane(page, option('Fine mesh'))).toBe(true)
     await still(page, 'x-folds', w)
+    await thing(page).getByText('Acknowledged').first().click()
+    await expect(thing(page).getByText('Frame 30 is measured.')).toHaveCount(1)
+    await thing(page).getByText('Acknowledged').first().click()
 
     for (const [way, [older, taken, both], apart] of [['thread', ['1', '2', '3'], 'a'], ['request', ['4', '5', '6'], null]] as const) {
       // The switch of the ways stands where "Unread above" is said while something is.
