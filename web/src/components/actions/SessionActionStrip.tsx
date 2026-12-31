@@ -22,7 +22,7 @@ import { useKeptOnShow, useOnwardOnceAnswered, useShowUndelivered } from '@/comp
 import { useCardOver } from '@/components/org/card-over-chat';
 import { ROWS_HELD_EVENT } from '@/components/sessions/line-anchor';
 import { undeliveredNote, withUndelivered, type UndeliveredAnswer } from '@/components/org/undelivered-answers';
-import { freeHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
+import { freeHeld, heightHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
 import { TOP_HIDDEN_VIEW, awakeAt, stripItems } from '@/components/org/top-thread-model';
@@ -202,27 +202,92 @@ const lineOf = (cs: CSSStyleDeclaration) => parseFloat(cs.lineHeight) || (parseF
  * took them and the one line of answer left lay under the fade).
  */
 function floorWords(top: HTMLElement, lines: number): void {
-  for (const w of top.querySelectorAll<HTMLElement>(WORDS)) {
-    w.style.minHeight = '';
+  const words = [...top.querySelectorAll<HTMLElement>(WORDS)];
+  // Every write, then every read: a block written and read in turn lays the page out once a block. A block inside another
+  // waits for it: the outer one is measured with the inner at the floor it stands at.
+  const depths = words.map(depthOf);
+  for (let depth = 0; depth <= Math.max(0, ...depths); depth++) {
+    const those = words.filter((_, i) => depths[i] === depth);
     // A summary inside an ask card: the card gives way with it, down to its own floor (below).
-    const card = w.classList.contains('ask-card-detail') ? w.closest<HTMLElement>('.ask-card') : null;
-    card?.style.removeProperty('--ask-card-floor');
+    const cardOf = those.map((w) => (w.classList.contains('ask-card-detail') ? w.closest<HTMLElement>('.ask-card') : null));
+    those.forEach((w, i) => { w.style.minHeight = ''; cardOf[i]?.style.removeProperty('--ask-card-floor'); });
     if (!lines) continue;
-    const cs = getComputedStyle(w);
-    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-    // Where its words start: a block of its own below something else it holds (the question).
-    // A box that only wraps its words (the reply box around them) starts at its top, as before.
-    const inner = w.querySelector<HTMLElement>(TOP_WORD_BLOCKS_SELECTOR);
-    const start = inner ? inner.getBoundingClientRect().top - w.getBoundingClientRect().top + w.scrollTop : 0;
-    const words = inner && start > 1
-      ? start + lines * lineOf(getComputedStyle(inner)) + 2.4 * (parseFloat(cs.fontSize) || 13)
-      : lines * lineOf(cs) + pad;
-    const floor = Math.ceil(Math.min(w.scrollHeight, words));
-    w.style.minHeight = `${floor}px`;
+    const floors = those.map((w) => floorOf(w, lines));
+    those.forEach((w, i) => { w.style.minHeight = `${floors[i]}px`; });
     // Read with no floor set, the card stands at its whole height: all its rows, and the summary as
     // tall as it now is. The least it may be is that with the summary at its floor (top-thread.css).
-    if (card && w.offsetHeight > floor) card.style.setProperty('--ask-card-floor', `${Math.ceil(card.offsetHeight - (w.offsetHeight - floor))}px`);
+    const least = those.map((w, i) => (cardOf[i] && w.offsetHeight > floors[i]! ? `${Math.ceil(cardOf[i]!.offsetHeight - (w.offsetHeight - floors[i]!))}px` : null));
+    least.forEach((floor, i) => { if (floor) cardOf[i]!.style.setProperty('--ask-card-floor', floor); });
   }
+}
+
+/** How many blocks of words `w` lies inside. */
+function depthOf(w: HTMLElement): number {
+  const outer = w.parentElement?.closest<HTMLElement>(TOP_WORD_BLOCKS_SELECTOR);
+  return outer ? 1 + depthOf(outer) : 0;
+}
+
+/** The floor of one block: `lines` of its words, or all of them when shorter. Read with no floor set on it. */
+function floorOf(w: HTMLElement, lines: number): number {
+  const cs = getComputedStyle(w);
+  const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  // Where its words start: a block of its own below something else it holds (the question).
+  // A box that only wraps its words (the reply box around them) starts at its top, as before.
+  const inner = w.querySelector<HTMLElement>(TOP_WORD_BLOCKS_SELECTOR);
+  const start = inner ? inner.getBoundingClientRect().top - w.getBoundingClientRect().top + w.scrollTop : 0;
+  const words = inner && start > 1
+    ? start + lines * lineOf(getComputedStyle(inner)) + 2.4 * (parseFloat(cs.fontSize) || 13)
+    : lines * lineOf(cs) + pad;
+  return Math.ceil(Math.min(w.scrollHeight, words));
+}
+
+/** Whether anything inside the top goes by its room (top-thread.css --session-top-room-inside): the strip, a question opened whole, an ask card's summary. */
+const readsRoom = (top: HTMLElement): boolean => !!top.querySelector(':scope > .action-needed.is-strip, .thread-ask-card[data-ask-whole]')
+  || [...top.querySelectorAll(WORDS)].some((w) => w.classList.contains('ask-card-detail'));
+
+/** What a level tried writes on the parts of the card (floorWords, floorBoxes, giveWay), and where its boxes are scrolled to. */
+interface Written { key: string; css: ReadonlyArray<readonly string[]>; counts: readonly boolean[]; scrolls: readonly number[]; end: string }
+const WRITTEN = ['min-height', 'max-height', '--ask-card-floor'] as const;
+/** Where the card's end leaves the rows held there (top-give-way.ts scrollAsOne): only a level that is one scroller reads it, and writes it first. */
+const ONE_END = '--one-end';
+
+/**
+ * Reads and puts back what the levels write on the card. A level is measured on what the one before it left (a block's floor goes by
+ * the floors inside it), so what it comes to is the same again only from the same start: the fit keeps each level's answer
+ * under that start, and the page need not show it again.
+ */
+function writtenOn(top: HTMLElement): { read: () => Written; write: (w: Written, over: Written) => void } {
+  const parts = [...top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${TOP_WORD_BLOCKS_SELECTOR}, ${OPTIONS_BLOCK}, .ask-card, .org-thread-boxes-ground, textarea), .top-thread-list > .org-thread`)];
+  const card = top.querySelector<HTMLElement>('.top-thread-list > .org-thread');
+  const read = (): Written => {
+    const css = parts.map((p) => WRITTEN.map((name) => p.style.getPropertyValue(name)));
+    const counts = parts.map((p) => p.dataset.counts !== undefined), scrolls = parts.map((p) => p.scrollTop);
+    return { key: JSON.stringify([css, counts, scrolls]), css, counts, scrolls, end: card?.style.getPropertyValue(ONE_END) ?? '' };
+  };
+  /** `w` over what the page has, `over`: nothing is read for it. */
+  const write = (w: Written, over: Written) => {
+    parts.forEach((p, i) => {
+      WRITTEN.forEach((name, k) => { const v = w.css[i]![k]!; if (v !== over.css[i]![k]) { if (v) p.style.setProperty(name, v); else p.style.removeProperty(name); } });
+      if (w.counts[i] !== over.counts[i]) { if (w.counts[i]) p.dataset.counts = ''; else delete p.dataset.counts; }
+    });
+    if (w.end !== over.end) card?.style.setProperty(ONE_END, w.end);
+    parts.forEach((p, i) => { if (w.scrolls[i] !== over.scrolls[i]) p.scrollTop = w.scrolls[i]!; });
+  };
+  return { read, write };
+}
+
+/** All a fit writes, as it stands: one that began with the same and ended with it comes to it again. */
+const writes = (top: HTMLElement): string => { const { key, end } = writtenOn(top).read(); return `${[...top.attributes].filter((a) => a.name !== 'style').map((a) => `${a.name}=${a.value}`).sort().join(' ')} ${[...top.style].map((n) => `${n}:${top.style.getPropertyValue(n)}`).sort().join(' ')} ${end} ${key}`; };
+
+/**
+ * All a fit goes by, as it stands now: the room, the card as it is written, how much of its newest box shows where its boxes are
+ * scrolled to, and the size of every part of it (a font that came in, a style of the page around it: what changes the card with
+ * no change of its own).
+ */
+function fitsBy(el: HTMLElement): string {
+  const { above, half } = topRooms(el);
+  const sizes = [el, ...el.querySelectorAll('*')].map((part) => { const r = part.getBoundingClientRect(); return `${r.width}x${r.height}`; });
+  return [above, half, el.parentElement!.clientWidth, window.innerWidth, window.innerHeight, heightHeld(el), newestBoxShown(el), sizes.join(' '), el.outerHTML].join('|');
 }
 
 /** Whether he is typing in a field of the card. */
@@ -246,8 +311,20 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     let last: { card: string; ask: string; room: string; height: number; cut: boolean; said: number; whole: boolean; earlier: boolean; head: number; level: RoomLevel } | null = null;
     // Whether the earlier words of its decision stood open at the last fit.
     let earlierRead = false;
+    // What the last fit went by, where one more would change nothing, and whether new words asked for the next one.
+    let fitted: string | null = null, reworded = false;
     // Each room is tried on the page: the chat under it stands where it stood.
-    const fit = () => tryingSizes([el], fitTop);
+    const fit = () => {
+      // Not read for words: they ask every frame while they stream, and the next one makes it stale.
+      const from = reworded || typingIn(el) || !last ? null : `${JSON.stringify(last)} ${writes(el)}`;
+      reworded = false;
+      tryingSizes([el], fitTop);
+      fitted = from !== null && `${JSON.stringify(last)} ${writes(el)}` === from ? fitsBy(el) : null;
+    };
+    // Asked again with the room and the card as a fit that changed nothing left them, a fit would change nothing. A column that
+    // changes width asks several times, and for some of them the room he sees is the same: the body runs on under the
+    // composer by as much as it grows. The key in the line of the answer field is seated all the same.
+    const refit = () => { if (fitted !== null && !typingIn(el) && !fieldTaken() && fitsBy(el) === fitted) seatAck(el); else fit(); };
     const fitTop = () => {
       // Keeps the scroll place in the words and the options: the fit measures them whole, which starts them again at the top.
       const back = keepScrolls(el);
@@ -291,6 +368,8 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       keepHeld(el);
       back(opened);
       seatAck(el);
+      // A strip or a card that asks, coming in before the next fit, reads the room this one ended at.
+      el.style.setProperty('--session-top-room-inside', el.style.getPropertyValue('--session-top-room'));
       if (chat) chat.style.maxHeight = most;
       markMore(el);
       // Its question is held to a few lines: the card of a chat with no Threads view opens it whole in its place (org/ThreadAskCard.tsx).
@@ -330,6 +409,14 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       // it stopped at (the last one holds whatever it shows) and the rows measured at its first step.
       // An answer he opened has the half from the start, never a third.
       const first = readsWhole(el) ? 1 : 0;
+      // The passes below come to the same levels again, and each one put on the page restyles the whole card and lays the
+      // page out several times. One that starts from what it started from before is not put on the page: `stands` is what
+      // it would leave there, `shown` what the page has.
+      const inside = readsRoom(el), written = writtenOn(el);
+      const known = new Map<string, { fits: boolean; rows: number; left: Written; extra: number; look: () => void }>();
+      let stands: Written = { key: '', css: [], counts: [], scrolls: [], end: '' }, shown = stands, added = -1, look: (() => void) | null = null;
+      /** The page as the last level left it: before anything is read off it. */
+      const settle = () => { if (look) { look(); look = null; } if (shown !== stands) { written.write(stands, shown); shown = stands; } };
       const levels = (grow: boolean, from = 0): { at: number; rows: number } => {
         let rows0 = -1;
         let at = from;
@@ -337,29 +424,49 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
           const level = ROOM_LEVELS[at]!;
           const most = level.last ? Math.floor(h * LAST_SHARE) : half;
           const room = Math.min(Math.floor(h / level.share), most);
-          el.style.setProperty('--session-top-room', `${room}px`);
-          el.dataset.room = level.room;
-          el.toggleAttribute('data-plain', !!level.plain);
-          el.toggleAttribute('data-question', !!level.question);
-          el.toggleAttribute('data-one', !!level.one);
-          if (level.tight) el.dataset.tight = String(level.tight); else delete el.dataset.tight;
+          // Its rows count only where they have room to add.
+          const key = `${at} ${grow && most > room} ${added} ${stands.key}`, before = known.get(key);
+          // Only the first pass answers its rows.
+          if (before && (grow || from !== first || rows0 >= 0 || before.rows >= 0)) {
+            if (rows0 < 0) rows0 = before.rows;
+            ({ extra: added, look } = before);
+            // Its own end, or the one a level before it left.
+            stands = level.one ? before.left : { ...before.left, end: stands.end };
+            if (before.fits || at === ROOM_LEVELS.length - 1 || (stripOnly && at === 1)) break;
+            continue;
+          }
+          settle();
+          const show = () => {
+            el.style.setProperty('--session-top-room', `${room}px`);
+            if (inside) el.style.setProperty('--session-top-room-inside', `${room}px`);
+            el.dataset.room = level.room;
+            el.toggleAttribute('data-plain', !!level.plain);
+            el.toggleAttribute('data-question', !!level.question);
+            el.toggleAttribute('data-one', !!level.one);
+            if (level.tight) el.dataset.tight = String(level.tight); else delete el.dataset.tight;
+          };
+          show();
           // Measured while the level shows them (full and snug show every block).
           const opened = first && level.floor > 0;
           floorWords(el, opened ? OPENED_LINES : level.floor);
           // The boxes of a boxed card keep two lines of their newest answer (top-card-rows.ts
           // floorBoxes), measured at this level.
           floorBoxes(el, opened ? OPENED_LINES : 2);
-          const rows = grow || rows0 < 0 ? optionalRowsHeight(el) : 0;
+          const counted = grow || rows0 < 0, rows = counted ? optionalRowsHeight(el) : -1;
           if (rows0 < 0) { rows0 = rows; if (from === first && !grow) markOptional(el); }
           const extra = grow ? Math.min(rows, Math.max(0, most - room)) : 0;
-          el.style.setProperty('--session-top-extra', `${extra}px`);
-          el.dataset.share = String(level.share);
+          const share = () => { el.style.setProperty('--session-top-extra', `${extra}px`); el.dataset.share = String(level.share); };
+          share();
           // full and snug are capped by their share (top-thread.css), the others by what fits in the half.
           const capped = level.room === 'full' || level.room === 'snug';
           const cap = capped ? room + extra : most;
           const fits = giveWay(el, level.last ? Math.min(half, cap) : cap, { most: cap, words: !!level.words, low: !!level.low, one: !!level.one, framed: cap >= half, ...(level.options !== undefined ? { options: level.options } : {}) });
+          stands = shown = written.read();
+          added = extra;
+          known.set(key, { fits, rows, left: stands, extra, look: () => { show(); share(); } });
           if (fits || at === ROOM_LEVELS.length - 1 || (stripOnly && at === 1)) break;
         }
+        settle();
         return { at, rows: Math.max(0, rows0) };
       };
       const shares = (): number => {
@@ -387,8 +494,8 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // His field grows with his words, which no change of the card's elements says: fitted before that line is painted, on the frame his
     // key asks for (a fit in the observer's own delivery changes the box it watches). Words that come with no key (dictation) wait a frame.
     const fields = new WeakSet<Element>();
-    const grown = new ResizeObserver(() => { if (typingIn(el)) later(); });
-    const typed = () => { if (typingIn(el)) later(); };
+    const grown = new ResizeObserver(() => { if (typingIn(el)) anew(); });
+    const typed = () => { if (typingIn(el)) anew(); };
     el.addEventListener('input', typed);
     const scrolled = () => markMore(el);
     el.addEventListener('scroll', scrolled, true);
@@ -397,11 +504,13 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     const caretIn = () => { typedIn = typingIn(el) ? document.activeElement : null; if (last && typedIn) { holdHeight(el, last.height); fit(); } };
     el.addEventListener('focusin', caretIn);
     let frame = 0;
-    const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fit); };
+    const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(refit); };
+    // The words of the card or of its field changed, or the height it held is let go: fitted anew, whatever stands.
+    const anew = () => { fitted = null; reworded = true; later(); };
     fit();
     const resized = new ResizeObserver(later);
     resized.observe(body);
-    const letGo = releaseHeld(el, body, later);
+    const letGo = releaseHeld(el, body, anew);
     // The header's height moves where the top starts (the room he sees) and never the body's size.
     // Fitted two frames on: the top's margin takes the new height on the frame between (useHeightVar).
     // On a frame handle of its own, and only for a new height: a drag resizes the body and the header
@@ -413,14 +522,14 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       if (height === headerHeight) return;
       headerHeight = height;
       if (moving) return;
-      moving = requestAnimationFrame(() => { moving = requestAnimationFrame(() => { moving = 0; fit(); }); });
+      moving = requestAnimationFrame(() => { moving = requestAnimationFrame(() => { moving = 0; refit(); }); });
     });
     if (header) moved.observe(header);
     // A card that comes in (the first one, or the one paged to) is fitted before it is painted: fitted
     // a frame later, it showed for one frame at the level of what stood there before (a card first
     // mounted at lean drew its full form). Other changes (streamed words) wait for the frame, as before.
     const changed = new MutationObserver((records) => {
-      if (records.some((r) => Array.from(r.addedNodes).some(isCard))) { cancelAnimationFrame(frame); fit(); } else later();
+      if (records.some((r) => Array.from(r.addedNodes).some(isCard))) { cancelAnimationFrame(frame); fit(); } else if (records.some((r) => r.type !== 'attributes')) anew(); else later();
     });
     changed.observe(el, { childList: true, subtree: true, characterData: true });
     // The chat column's own states move the top with no change of any box watched above (Tree

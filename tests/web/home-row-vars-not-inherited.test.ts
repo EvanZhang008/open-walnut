@@ -176,7 +176,7 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--wn-keyboard-inset': 'the root on a phone (the keyboard): read throughout the page',
   '--phone-voice-h': 'the root on a phone (the row of the card that says voice is on, under the top bar): every page and layer starts below it; written when that card comes or goes',
   '--corner-stack-spacer': "inside: read by boxes' ::after, which WebKit gives no non-inherited property",
-  '--session-top-room': 'inside: the top strip of a chat and its cards', '--session-top-extra': 'inside: the top strip of a chat and its cards',
+  '--session-top-room-inside': 'inside: the strip above a chat, the summary of an ask card there and a question opened whole read it; written as a fit tries its sizes only while one of them is drawn',
   // The three below stop at the history's rows and at a view beside the chat (globals.css, tests/web/panel-vars-stop-at-rows.test.ts).
   '--sp-top-h': 'inside: the history, the thread stack and the scroll track read it',
   '--sp-top-room': "inside: a phone's history reads it, on the chat body; written when a top that goes leaves room above the first row, and taken away once he scrolled past it",

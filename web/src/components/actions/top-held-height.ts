@@ -17,6 +17,9 @@ export function holdHeight(top: HTMLElement, height = top.offsetHeight): void {
   if (!held.has(top) && cardIn(top)) held.set(top, height);
 }
 
+/** The height `top` keeps, none while it stands at its card's own. */
+export const heightHeld = (top: HTMLElement): number | undefined => held.get(top);
+
 /** The top's own element, whatever its form: one element from a card to its one line, so its height is let go in any. */
 const topIn = (top: HTMLElement): HTMLElement | null => top.querySelector<HTMLElement>(':scope > .top-thread');
 const cardIn = (top: HTMLElement): HTMLElement | null => { const el = topIn(top); return el?.dataset.form === 'card' ? el : null; };

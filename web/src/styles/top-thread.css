@@ -17,6 +17,10 @@
    never take the window of its newest box, and the chat gives up only them. Only the last
    two levels may take more: a phone with its keyboard up leaves a few lines, and the box the user types in
    stays whole there. */
+/* Written at every level the fit tries, on the top alone, which is all that reads them: inherited, each write restyled the
+   whole card. What is inside goes by --session-top-room-inside, written at each level only while one of its readers is drawn. */
+@property --session-top-room { syntax: '*'; inherits: false; }
+@property --session-top-extra { syntax: '*'; inherits: false; }
 .session-top {
   flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 8px; min-width: 0;
   max-height: calc(var(--session-top-room, calc(100% / 3)) + var(--session-top-extra, 0px)); min-height: 0;
@@ -28,9 +32,9 @@
 .session-top > .action-needed.is-strip {
   margin: 0; flex: 0 0.2 auto; overflow-y: auto; overscroll-behavior: contain;
   /* About one item always shows: a letter waiting on the user never folds to nothing. */
-  min-height: min(40px, calc(var(--session-top-room, 120px) * 0.3));
+  min-height: min(40px, calc(var(--session-top-room-inside, 120px) * 0.3));
 }
-.session-top > .action-needed.is-strip:has(+ .top-thread:not(.is-hidden)) { max-height: calc(var(--session-top-room, 100vh) * 0.3); }
+.session-top > .action-needed.is-strip:has(+ .top-thread:not(.is-hidden)) { max-height: calc(var(--session-top-room-inside, 100vh) * 0.3); }
 /* Alone (no thread card after it, or only the top's one line), the strip is what gives way, all of it:
    a shrink factor under 1 gives back only that part of what overflows (flex's rule for a sum under
    one), and at 0.2 it would run out of the top over the chat's first line on a narrow phone. */
@@ -81,7 +85,7 @@
    no element restyles the whole page on every insert (css-has-invalidation-ratchet.test.ts). */
 .top-thread-list .org-thread .ask-card > * { flex: none; }
 .top-thread-list .org-thread .ask-card > .ask-card-detail {
-  flex: 0 1 auto; min-height: 1.25em; max-height: max(3em, calc(var(--session-top-room, 300px) * 0.35));
+  flex: 0 1 auto; min-height: 1.25em; max-height: max(3em, calc(var(--session-top-room-inside, 300px) * 0.35));
   overflow-y: auto; overscroll-behavior: contain;
 }
 /* Too little room for all of it even in the half (SessionActionStrip ROOM_LEVELS, data-room), each
@@ -260,7 +264,7 @@
 .session-top .thread-ask-card[data-ask-whole]:not(.has-strip-bar) .org-thread-title { padding-right: 104px; box-sizing: border-box; width: auto; }
 /* The title gone (data-tight), the question is the row beside the key. */
 .session-top[data-tight][data-asks][data-ask-cut] .thread-ask-card:not(.has-strip-bar) .org-thread-decision-question { padding-right: 104px; }
-.session-top:not([data-one]) .thread-ask-card[data-ask-whole] .org-thread :is(.org-thread-title, .org-thread-decision-question) { max-height: calc(var(--session-top-room, 300px) * 0.3) !important; }
+.session-top:not([data-one]) .thread-ask-card[data-ask-whole] .org-thread :is(.org-thread-title, .org-thread-decision-question) { max-height: calc(var(--session-top-room-inside, 300px) * 0.3) !important; }
 /* Its × (NoticeClose) at the bar's end, where Hide stood: it folds the top to its line. */
 .top-thread-bar > .top-thread-close { margin-left: auto; }
 .top-thread-list .org-thread[data-state="needs"] { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); }

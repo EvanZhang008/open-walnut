@@ -1,0 +1,195 @@
+/**
+ * What it costs to fit the card above a chat (SessionActionStrip.tsx useTopRoom). A fit puts levels on the page and
+ * reads each one, and every read after a write lays the page out again. A panel opened or closed, or a new task, changes
+ * the width of the panel with a card, and its card is asked to fit several times, some of them with nothing changed;
+ * the passes of one fit come to the same levels again.
+ *
+ * The class, held on a real card in a real panel:
+ *   1. asked again with nothing it goes by changed (the body taller by what runs on under the composer, a state of the
+ *      chat's column), the top is not fitted and stands as it stood; with less room it is, and the room given back makes it as
+ *      tall as it was, at the level it had (its boxes keep to the newest answer, wherever that scrolled them);
+ *   2. one fit puts a level on the page again only where it starts from something else, and lays the page out at most
+ *      MOST_LAYOUTS times, on a decision taken down to its lean levels in a low window;
+ *   3. what is kept from a level is never the size of other words: words made shorter in place leave the card as tall as a
+ *      later fit makes it, in the frame they change.
+ * What the card looks like at each level is held by thread-compact-fit.spec.ts, top-card-half.spec.ts and top-thread-*.spec.ts.
+ * Real: the fixture server, a mock CLI session, the threads routes. Condition waits only.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Bakery cost ${STAMP}`
+const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off', 'threads_card_boxes', 'top_thread', 'chat_glass_edges']
+const ANSWERED = 'th-00000000fc01'
+const DECISION = 'th-00000000fc02'
+/** Answered, with no task's chip. */
+const BARE = 'th-00000000fc03'
+/** Levels a fit puts on the page, and its layouts. */
+const MOST_LEVELS = 14
+const MOST_LAYOUTS = 70
+const made: string[] = []
+const lead = { task: '', sid: '' }
+
+test.describe.configure({ mode: 'default' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const chip = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Oven door seal ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(chip, lead.task)
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const now = Date.now()
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  const card = (id: string, minAgo: number, title: string, extra: Record<string, unknown>) => ({
+    id, title: `${title} ${STAMP}`, titled: true, createdAt: at(minAgo + 60), updatedAt: at(minAgo), tasks: [chip],
+    messages: [{ id: `tm-${id.slice(3)}`, at: at(minAgo + 30), text: 'How do the rye trays go today?', via: 'chat', readsNothing: true, answer: { text: 'The rye loaves rise for an hour, then bake at two hundred degrees until the crust sounds hollow. '.repeat(6), at: at(minAgo + 29), part: true } }],
+    ...extra,
+  })
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads: [
+    card(ANSWERED, 20, 'Rye trays', { state: 'answered' }),
+    card(BARE, 40, 'Rye rolls', { state: 'answered', tasks: [] }),
+    card(DECISION, 5, 'Which mill grinds the winter rye', { state: 'needs', reply: `Pick one. ${'The mill by the river grinds fine and delivers on Mondays. '.repeat(12)}`, replyAt: at(5), options: [{ id: 'river', label: 'The river mill', recommended: true }, { id: 'hill', label: 'The hill mill' }] }),
+  ] }))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await send(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+})
+
+/** From now on, the levels of each fit: a fit is one run of the code, so a microtask ends it. It begins as it writes data-asks; a level is what stands as its --session-top-extra is written. */
+const WATCH_FITS = () => {
+  const w = window as unknown as { __fits: string[][] }
+  w.__fits = []
+  let fit: string[] | null = null
+  const toggle = Element.prototype.toggleAttribute
+  Element.prototype.toggleAttribute = function (name: string, force?: boolean) {
+    if (name === 'data-asks' && !fit) { fit = []; w.__fits.push(fit); queueMicrotask(() => { fit = null }) }
+    return toggle.call(this, name, force)
+  }
+  const set = CSSStyleDeclaration.prototype.setProperty
+  CSSStyleDeclaration.prototype.setProperty = function (name: string, value: string | null, priority?: string) {
+    if (name === '--session-top-extra' && fit) {
+      const top = [...document.querySelectorAll<HTMLElement>('.session-top')].find((el) => el.style === this)
+      fit.push(`${top?.dataset.room}${['plain', 'tight', 'one'].filter((k) => top?.hasAttribute(`data-${k}`)).map((k) => ` ${k}`).join('')} in ${top?.style.getPropertyValue('--session-top-room')} and ${value}`)
+    }
+    return set.call(this, name, value, priority)
+  }
+}
+
+/** The card `id` above the chat, fitted and at rest. */
+async function openCard(page: Page, id: string, height = 900): Promise<Locator> {
+  await page.addInitScript(WATCH_FITS)
+  await page.setViewportSize({ width: 1440, height })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, ON, [])
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 60_000 })
+  for (let i = 0; i < 3 && (await top.getAttribute('data-thread-id')) !== id; i++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', id)
+  // A wheel over the chat: until then a card paged to keeps the height the one before it had (top-held-height.ts).
+  await panel.locator('.session-history').dispatchEvent('wheel')
+  const room = panel.getByTestId('session-top')
+  let last = ''
+  await expect.poll(async () => { const now = await stands(room); const same = now === last; last = now; return same }, { intervals: [300, 300, 500] }).toBe(true)
+  return room
+}
+
+/** The top as it is written, and the box of every part of it. */
+const stands = (room: Locator) => room.evaluate((el) => `${[el, ...el.querySelectorAll('*')].map((p) => { const r = p.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join() }).join(' ')} ${el.outerHTML}`)
+
+/** How tall the top is, and the level it stands at. */
+const tall = (room: Locator) => room.evaluate((el) => `${el.getBoundingClientRect().height} ${(el as HTMLElement).dataset.room} ${(el as HTMLElement).dataset.share}`)
+
+/** Runs `ask` on the chat's body and answers the fits of the frames after it. */
+const fitsAfter = (room: Locator, ask: string) => room.evaluate(async (el, ask) => {
+  const w = window as unknown as { __fits: string[][] }
+  w.__fits = []
+  ;(new Function('body', ask) as (body: Element) => void)(el.parentElement!)
+  for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r))
+  return w.__fits
+}, ask)
+/** Asks for a fit and changes nothing it goes by: a state of the chat's column (SessionActionStrip watches its class). */
+const ASK = "body.closest('.session-panel-chat-col').classList.toggle('fit-asked')"
+/** The body longer or shorter at its end by `px`, its end running on under the composer by `under` more. */
+const longer = (px: number, under: number) => `const h = body.getBoundingClientRect().height, m = parseFloat(getComputedStyle(body).marginBottom) || 0; body.style.flex = 'none'; body.style.height = (h + ${px}) + 'px'; body.style.marginBottom = (m - ${under}) + 'px'`
+
+for (const [name, id] of [['an answered card', ANSWERED], ['a decision', DECISION]] as const) {
+  test(`${name}: asked again with the room and the card unchanged, the top is not fitted`, async ({ page }) => {
+    const room = await openCard(page, id)
+    // One fit may still write something on the card the one before had not (the marks of what runs on below its end): the next takes it in.
+    for (let i = 0; i < 3; i++) await fitsAfter(room, ASK)
+    const before = await stands(room)
+    expect(await fitsAfter(room, longer(20, 20)), 'a longer body with the same room above the composer').toEqual([])
+    expect(await fitsAfter(room, ASK), 'a state of the column that moves nothing').toEqual([])
+    expect(await stands(room), 'the top stands as it stood').toBe(before)
+    // Less room is fitted; the room given back makes it as tall as it was.
+    const held = await tall(room)
+    expect((await fitsAfter(room, longer(-160, 0))).length, 'less room is a fit').toBeGreaterThan(0)
+    expect((await fitsAfter(room, longer(160, 0))).length, 'the room given back is a fit').toBeGreaterThan(0)
+    await expect.poll(() => tall(room)).toBe(held)
+  })
+}
+
+test('one fit puts few levels on the page and lays it out a few times for each', async ({ page, browserName }) => {
+  const room = await openCard(page, DECISION, 640)
+  await expect(room, 'the decision takes the levels down to lean').toHaveAttribute('data-room', 'lean')
+  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
+  await cdp?.send('Performance.enable')
+  const layouts = async () => (cdp ? (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount')!.value : 0)
+  const seen: Array<{ levels: string[]; layouts: number }> = []
+  for (let i = 0; i < 6; i++) {
+    const from = await layouts()
+    // A row's height less or more: every fit has a room of its own, and nothing else on the page changes.
+    const fits = await fitsAfter(room, longer(i % 2 ? 24 : -24, 0))
+    expect(fits, 'a new room is one fit').toHaveLength(1)
+    seen.push({ levels: fits[0]!, layouts: (await layouts()) - from })
+  }
+  console.log(`[top-fit-cost] ${JSON.stringify(seen.map((s) => ({ levels: s.levels.length, layouts: s.layouts })))} ${seen[0]!.levels.join('; ')}`)
+  for (const { levels } of seen) expect(levels.length, `levels put on the page: ${levels.join('; ')}`).toBeLessThanOrEqual(MOST_LEVELS)
+  // The count is Chromium's own (CDP). The fewest of six: another part of the page may lay it out in one of them.
+  if (cdp) expect(Math.min(...seen.map((s) => s.layouts)), 'layouts of a fit').toBeLessThanOrEqual(MOST_LAYOUTS)
+})
+
+for (const [name, id, rows] of [['with a chip', ANSWERED, 1], ['with none', BARE, 0]] as const) {
+  test(`an answer made shorter in place, on a card ${name}: the card is as tall as a later fit makes it, in the same frame`, async ({ page }) => {
+    // Tall enough for all of it in a third: the card is as tall as its words make it.
+    const room = await openCard(page, id, 1400)
+    await expect(room.locator('.org-thread-tasks').filter({ visible: true })).toHaveCount(rows)
+    await expect(room, 'the first size holds it').toHaveAttribute('data-room', 'full')
+    await expect(room).toHaveAttribute('data-share', '3')
+    const words = room.locator('.org-thread-desc .org-thread-summary').last()
+    const [lines, tall, over] = await words.evaluate((el) => [el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight), el.closest('.session-top')!.getBoundingClientRect().height, el.closest('.org-thread-boxes-ground')!.scrollHeight - el.closest('.org-thread-boxes-ground')!.clientHeight])
+    expect(over, 'nothing of it scrolls').toBeLessThanOrEqual(1)
+    expect(lines, 'more lines than a block keeps').toBeGreaterThan(3)
+    const short = await words.evaluate(async (el) => {
+      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let longest = texts.nextNode() as Text
+      for (let t = longest; t; t = texts.nextNode() as Text) if (t.data.length > longest.data.length) longest = t
+      longest.data = 'The rye loaves are out.'
+      // The top hears of it and asks for the next frame; then that frame, after its fit.
+      await Promise.resolve()
+      await new Promise((done) => requestAnimationFrame(done))
+      return el.closest('.session-top')!.getBoundingClientRect().height
+    })
+    expect(short, 'the card gives the room of the lines back').toBeLessThan(tall)
+    await fitsAfter(room, longer(-160, 0))
+    expect(await fitsAfter(room, longer(160, 0)), 'the same room is fitted once more').toHaveLength(1)
+    expect(short, 'as tall as a later fit makes it').toBe(await room.evaluate((el) => el.getBoundingClientRect().height))
+  })
+}
