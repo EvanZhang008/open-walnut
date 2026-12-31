@@ -91,7 +91,7 @@ export const LINE_PARTS = {
   yesOnly: null,
   /** kind=, why= or decision= with no decision. */
   needsOnly: null,
-  /** A decision id that is none. */
+  /** An id in decision= or supersedes= that is none. */
   decisionId: null,
   /** Other attributes beside a merge: the merge is read. */
   besideMerge: null,

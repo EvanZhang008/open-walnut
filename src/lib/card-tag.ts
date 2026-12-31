@@ -267,6 +267,8 @@ function withLeft(thread: string, r: LineRead, left: readonly LeftPart[]): LineR
   return { ...rest, ...(all.length ? { left: all } : {}) };
 }
 
+/** What stands between the ids of a list. */
+const LIST_GAP = /[;,\s]+/u;
 /** A line with no merge, its attributes read (parseCardLine): its state, what goes with it, and what it got wrong (`left`), read without. Pure. */
 function stateLine(thread: string, got: Map<Attribute, string>, opts: CardReadOptions): { card: CardTag; left: LeftPart[] } | { error: string } {
   const left: LeftPart[] = [], without = (kind: PartKind, why: string, ...names: Attribute[]): void => { left.push({ kind, why }); for (const n of names) got.delete(n); };
@@ -278,13 +280,14 @@ function stateLine(thread: string, got: Map<Attribute, string>, opts: CardReadOp
   const update = said === SAID_STATE;
   const state = update ? 'working' : said;
   for (const n of ['seen', 'covers'] as const) if (got.has(n) && got.get(n) !== 'yes') without('yesOnly', `${n} is "yes" or left out`, n);
-  const supersedes = got.get('supersedes')?.split(/[;,\s]+/u).filter(Boolean);
-  if (supersedes && (!supersedes.length || supersedes.some((x) => !WAITING_ID.test(x)))) return { error: `${thread}: supersedes names the ids of the questions this one replaces (ask-...; ask-...), not "${got.get('supersedes')}"` };
   const needs = state === 'needs';
   // Beside words= a decision's id says which one his words answer.
   const names = !!got.get('words') && WAITING_ID.test(got.get('decision') ?? '');
   const stray = NEEDS_ONLY.filter((a) => got.has(a) && !(names && a === 'decision'));
   if (!needs && stray.length) without('needsOnly', `${stray.join(', ')} go with needs="you" only`, ...stray);
+  // Ids that name no question replace none: both go on waiting, and the agent is told.
+  if (got.get('supersedes')?.split(LIST_GAP).some((x) => x && !WAITING_ID.test(x))) without('decisionId', `supersedes names the ids of the questions this one replaces (ask-...; ask-...), not "${got.get('supersedes')}"`, 'supersedes');
+  const supersedes = got.get('supersedes')?.split(LIST_GAP).filter(Boolean);
   const seen = got.get('seen'), covers = got.get('covers');
   // Its words stand above the line, said once: with no ask= of its own its question is its one line of what is newest (card-question.ts).
   const asked = got.get('ask') || (needs ? got.get('latest') || got.get('title') : undefined);

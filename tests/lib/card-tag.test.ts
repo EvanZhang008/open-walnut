@@ -296,7 +296,7 @@ describe('a line nothing can be taken from is not read, and says why in one line
     ['an attribute named twice: the first one', `<walnut-card thread="${FENCE}" state="working" summary="One coat." summary="Two coats."/>`, { thread: FENCE, state: 'working', summary: 'One coat.' }, /names summary once: the first one is read/, 'twice'],
     ['two states: wip, never done by a guess', `<walnut-card thread="${FENCE}" state="done" state="wip"/>`, { thread: FENCE, state: 'working' }, /names state once, not "done" and "wip": read as wip/, 'state'],
     ['seen with another word', `<walnut-card thread="${FENCE}" state="answered" seen="no"/>`, { thread: FENCE, state: 'answered' }, /seen is "yes" or left out/, 'yesOnly'],
-    ['choices on a line that asks nothing: a decision, its title its question', `<walnut-card thread="${FENCE}" state="answered" options="Larch; Oak" kind="spending" title="Which wood for the fence?"/>`, { thread: FENCE, state: 'needs', title: 'Which wood for the fence?', ask: 'Which wood for the fence?', kind: 'spending', options: ['Larch', 'Oak'] }, /options goes with needs="you": read as a decision/, 'asDecision'],
+    ['choices on a line that asks nothing: a decision, its title its question', `<walnut-card thread="${FENCE}" state="answered" options="Larch; Oak" kind="spending" title="Which wood for the fence?"/>`, { thread: FENCE, state: 'needs', title: 'Which wood for the fence?', ask: 'Which wood for the fence?', kind: 'spending', options: ['Larch', 'Oak'], noAsk: true }, /options goes with needs="you": read as a decision/, 'asDecision'],
     ['a merge with more beside it: the merge alone', `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="done" needs="nothing"/>`, { thread: SEEDS, merge: FENCE }, /state beside a merge: it goes alone/, 'besideMerge'],
   ] as const)('read without what it got wrong, told once, sent back for nothing: %s', (_label, line, card, reason, part) => {
     const read = readCardTags(`${WORDS}\n${line}`)
@@ -420,9 +420,9 @@ describe('a decision line carries what a write after his words needs', () => {
     ['since on a line that asks nothing', `<walnut-card thread="${FENCE}" state="answered" since="Checked."/>`, /since go with needs="you" only/, { state: 'answered', since: undefined }, 'needsOnly'],
     ['decision on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" decision="same"/>`, /decision go with needs="you" only/, { state: 'working', decision: undefined }, 'needsOnly'],
     ['an alias beside a merge', `<walnut-card thread="${FENCE}" merge="${SEEDS}" since_you_wrote="Checked."/>`, /since beside a merge: it goes alone/, { merge: SEEDS, since: undefined }, 'besideMerge'],
-    ['a field of the op a line does not carry', `<walnut-card ${NEEDS} ask_owner="${SEEDS}"/>`, /"ask_owner" is no attribute/],
-    ['supersedes that names no question', `<walnut-card ${NEEDS} supersedes="${SEEDS}"/>`, /supersedes names the ids of the questions this one replaces/, { state: 'needs', ask: 'One big pot or three small ones?' }, 'stray'],
-    ['supersedes on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" supersedes="ask-0a1b2c"/>`, /supersedes go with needs="you" only/],
+    ['a field of the op a line does not carry', `<walnut-card ${NEEDS} ask_owner="${SEEDS}"/>`, /"ask_owner" is no attribute/, { state: 'needs', ask: 'One big pot or three small ones?' }, 'stray'],
+    ['supersedes that names no question', `<walnut-card ${NEEDS} supersedes="${SEEDS}"/>`, /supersedes names the ids of the questions this one replaces/, { state: 'needs', ask: 'One big pot or three small ones?', supersedes: undefined }, 'decisionId'],
+    ['supersedes on a line that asks nothing', `<walnut-card thread="${FENCE}" state="working" supersedes="ask-0a1b2c"/>`, /supersedes go with needs="you" only/, { state: 'working', supersedes: undefined }, 'needsOnly'],
   ] as const)('%s: read without it, told once', (_label, line, reason, card, part) => {
     const read = readCardTags(line)
     expect(read.errors).toEqual([])

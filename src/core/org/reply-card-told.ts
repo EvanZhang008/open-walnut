@@ -15,10 +15,9 @@
  * not asked, or a question that is off: the next message tells it.
  *
  * A decision for him that was not written (`decision`) is told at once instead, as ONE note into the
- * session, in place of both: he does not see that decision, the session believes it asked him, and it may
- * wait idle on his answer, so no next message would come and the question would stay lost until the
- * user writes again. Only to the task's delivery session, never to a finished task
- * or a session he stopped himself, and NOTES_IN_A_ROW per thread while the same decision keeps failing;
+ * session, in place of both: he does not see that decision, and the session, which believes it asked him, may wait idle
+ * on his answer, so the question would stay lost until the user writes again. Only to the task's delivery session, never to a
+ * finished task or a session he stopped himself, and NOTES_IN_A_ROW per thread while the same decision keeps failing;
  * otherwise, or when the send fails, it is told as above. So is a decision that went up over words of his with
  * no answer yet (unnamed-answer.ts `asked`, `up`): the session waits on him while he waits on it (2026-12-28), NOTES_PER_MESSAGE
  * for each message of his that waits, whatever the time between them: a session that never answers is not run on and on.
@@ -137,9 +136,8 @@ export const refusal = {
   asksOn: (thread: string, askId: string, ask: string): LineRefusal => ({ kind: 'asksOn', thread, key: `asksOn:${askId}`, reason: `${thread}: your question "${oneLine(ask)}" (${askId}) stands on your reply there now, with its choices, until he answers. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
   /** What a line of `thread` got wrong and was read without, said once (reply-card-part.ts). */
   part: (thread: string, parts: readonly PartFault[]): LineRefusal => partRefusal(thread, parts),
-  /** A decision line that left out covers=, with messages of its Request he has not read (ask-beside-reply.ts): once for that decision. */
+  /** A decision line that left out covers=, with messages of its Request he has not read (ask-beside-reply.ts): once for that decision. `others`: one put beside others that wait there (asked-answer.ts othersAskNote). */
   leftUnread: (thread: string, askKey: string, note: string): LineRefusal => ({ kind: 'leftUnread', thread, key: `leftUnread:${thread}:${askKey}`, reason: note, notice: true, decision: true, standing: true }),
-  /** A decision line that put a question beside others that wait on its card (asked-answer.ts othersAskNote): once for that question. */
   others: (thread: string, askId: string, note: string): LineRefusal => ({ kind: 'said', thread, key: `others:${askId}`, reason: note, rideApart: 'others', standing: true, notice: true }),
   /** A state line under the decision the turn's own thread_update asked (reply-card-op.ts opAskedThisTurn): it stays up. */
   stands: (thread: string): LineRefusal => ({ kind: 'stands', thread, key: `stands:${thread}`, reason: `${thread}: your decision there still waits for him, as your thread_update of this turn asked it; your line changed its latest line and left the decision up. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
@@ -175,9 +173,8 @@ export const refusal = {
   unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}) }),
   /** A place a line named for its reply (continues, replaces) the server refused (thread-requests-said.ts): the line was written, its reply filed by the rule. Or its same (request-words-write.ts): nothing grouped. */
   said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what, ...(r.what === 'answers' || r.what === 'words' || r.code === 'meant' ? { notice: true as const } : {}), ...(r.code === 'asked' ? { decision: true as const, over: r.his ?? [] } : {}) }),
-  /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts). Said once per session. */
+  /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts); `sameNoAsk`: with decision="same" the question it names stays (needsPatch). Said once per session. */
   noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true }),
-  /** decision="same" with no ask= and other choices: the question it names stays as it was, with the new choices (reply-card-decision.ts needsPatch). */
   sameNoAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'same-no-ask', reason: `${c.thread}: your line said decision="same" with no ask=, so the question stays as it was, with the new choices. Give ask="<the question>" if it changed.`, rideApart: 'ask', standing: true, notice: true }),
   /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
   words: (c: CardTag, why: string): LineRefusal => ({ kind: 'said', thread: c.thread, key: `words:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} ended no decision: ${clause(why)}.`, notice: true }),
