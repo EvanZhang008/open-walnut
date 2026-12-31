@@ -970,6 +970,7 @@ export function applyCompanionSessionCopy(dbPath: string, change: { rows?: reado
     for (const id of change.removeIds ?? []) { deleteSessionPrompts(handle, id); del.run(id); }
     for (const r of change.rows ?? []) putSessionRow(handle, r);
   })();
+  copyWrites++;
   // The parsed rows follow the file only once it is written.
   if (copyRows && copyRows.path === dbPath) applyToCopyRows(copyRows.rows, change);
   else if (copyRowsLoad) copyRowsPending.push(change);
@@ -986,6 +987,53 @@ export async function readCompanionSessionCopy(dbPath: string): Promise<SessionR
   return [...(await copyRowsLoad).values()];
 }
 
+/** Whose a session is and where it runs: what a kept task's sessions are found by (replication/host-private.ts). */
+export type SessionPlaceRow = Pick<SessionRecord, 'claudeSessionId' | 'taskId'> & Partial<Pick<SessionRecord, 'host' | 'archived' | 'provider' | 'type' | 'legacyTaskId'>>;
+
+/** Rows one turn of the loop reads for companionSessionPlaces: their payloads are parsed by SQLite (under 5 ms). */
+const PLACES_PAGE = 200;
+let copyPlaces: { path: string; writes: number; rows: SessionPlaceRow[] } | null = null;
+/** Bumped by every write of the copy: the places read before it are read again. */
+let copyWrites = 0;
+
+/**
+ * Every row of the companion's sessions copy at `dbPath`, archived and long stopped ones too, as its
+ * place alone. Read in pages with the loop free between, and kept until the copy is written.
+ */
+export async function companionSessionPlaces(dbPath: string): Promise<SessionPlaceRow[]> {
+  if (copyPlaces && copyPlaces.path === dbPath && copyPlaces.writes === copyWrites) return copyPlaces.rows;
+  if (!fs.existsSync(dbPath)) return [];
+  const writes = copyWrites;
+  const rows: SessionPlaceRow[] = [];
+  let after = '';
+  for (;;) {
+    const page = companionCopyHandle(dbPath)
+      .prepare(`SELECT claude_session_id AS id, task_id, host, coalesce(archived, 0) AS archived, provider,
+        type, json_extract(payload, '$.legacyTaskId') AS legacy
+        FROM sessions WHERE claude_session_id > ? ORDER BY claude_session_id LIMIT ${PLACES_PAGE}`)
+      .all(after) as Array<{ id: string; task_id: string | null; host: string | null; archived: number; provider: string | null; type: string | null; legacy: string | null }>;
+    for (const r of page) {
+      rows.push({
+        claudeSessionId: r.id, taskId: r.task_id ?? '', ...(r.host ? { host: r.host } : {}), ...(r.archived ? { archived: true } : {}),
+        ...(r.provider ? { provider: r.provider as SessionRecord['provider'] } : {}), ...(r.type ? { type: r.type as SessionRecord['type'] } : {}), ...(r.legacy ? { legacyTaskId: r.legacy } : {}),
+      });
+    }
+    if (page.length < PLACES_PAGE) break;
+    after = page[page.length - 1]!.id;
+    await new Promise((done) => setImmediate(done));
+  }
+  // A write that landed meanwhile may be missing: this answer is as of the read, and the next one reads again.
+  copyPlaces = { path: dbPath, writes, rows };
+  return rows;
+}
+
+/** Every session of one task in the companion's copy at `dbPath`, archived and long stopped ones too. */
+export function companionTaskSessions(dbPath: string, taskId: string): SessionRecord[] {
+  if (!fs.existsSync(dbPath)) return [];
+  const rows = companionCopyHandle(dbPath).prepare('SELECT * FROM sessions WHERE task_id = ?').all(taskId) as Array<Record<string, unknown>>;
+  return rows.map((r) => decodeSessionRow(r));
+}
+
 /** Close the companion's sessions copy and forget its parsed rows (the next read opens and parses it again). */
 export function closeCompanionSessionCopy(): void {
   copyGen++;
@@ -996,6 +1044,7 @@ export function closeCompanionSessionCopy(): void {
   copyRows = null;
   copyRowsLoad = null;
   copyRowsPending = [];
+  copyPlaces = null;
 }
 
 /** Bumped by every closeDb and every wipe of the file (getDb's reopenIfWiped replace): the store epoch (sessionStoreEpoch). */

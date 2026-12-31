@@ -64,7 +64,9 @@ const NOT_JUDGED: Record<string, string> = {
  * run where it runs.
  */
 const SESSION_DB_STATEMENTS = [
-  'applyCompanionSessionCopy', 'applyCopyIn', 'claimStartingRow', 'columnsThatDiffer', 'companionSessionCopyIds', 'fillTextRefsBatch',
+  'applyCompanionSessionCopy', 'applyCopyIn', 'claimStartingRow', 'columnsThatDiffer', 'companionSessionCopyIds',
+  // The companion's copy, by its key: 200 rows a turn of the loop, kept until the copy is written; and one task's rows, by the task index.
+  'companionSessionPlaces', 'companionTaskSessions', 'fillTextRefsBatch',
   'handOwnRowBack', 'hostJudgedRuntimesInStore', 'JUDGED_HOST_LATE_INDEX', 'loadCopyRows', 'orphanPromptSessionIdsOffLoop',
   'ownRowsTheLeaderDisowns', 'ownRowWriter', 'ownSessionIdsSql', 'PAYLOAD_LATE_INDEXES', 'plainRowsSql', 'promptBatch', 'promptPassRowidsOffLoop',
   'refreshPromptStubsIn', 'sessionCacheRows', 'sessionCacheRowsSql', 'sessionCopyKeysOffLoop', 'sessionIdentitiesInStore',

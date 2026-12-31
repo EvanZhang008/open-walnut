@@ -26,6 +26,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../../constants.js'
 import { log } from '../../../logging/index.js'
 import type { SessionRecord } from '../../types.js'
+import type { SessionPlaceRow } from '../../session-db.js'
 import { HASH_SLICE, sha12 } from '../kind.js'
 import { createRowSetFollower, serialChain, writeCopyFile, type RowSetFollower, type RowSetState } from '../kind-follower.js'
 import type { CopyKind } from './copy-kind.js'
@@ -210,6 +211,21 @@ export const companionCopyFile = (): string => copyPath(path.join(WALNUT_HOME, '
 export async function readCompanionSessions(): Promise<SessionRecord[]> {
   if (!onCompanion()) return []
   return (await import('../../session-db.js')).readCompanionSessionCopy(companionCopyFile())
+}
+
+/**
+ * Every session of that copy, archived and long stopped ones too, by what says whose it is and where
+ * it runs alone (session-db.ts companionSessionPlaces); [] anywhere else.
+ */
+export async function readCompanionSessionPlaces(): Promise<SessionPlaceRow[]> {
+  if (!onCompanion()) return []
+  return (await import('../../session-db.js')).companionSessionPlaces(companionCopyFile())
+}
+
+/** Every session of one task in that copy, archived and long stopped ones too, as its own store answers it; [] anywhere else. */
+export async function readCompanionTaskSessions(taskId: string): Promise<SessionRecord[]> {
+  if (!onCompanion()) return []
+  return (await import('../../session-db.js')).companionTaskSessions(companionCopyFile(), taskId)
 }
 
 /** The follower's side: the replica's own sessions.sqlite through session-db's apply connection. */

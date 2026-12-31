@@ -88,8 +88,8 @@ engineSwitchV1Router.get('/tasks/:id/sessions', async (req: Request, res: Respon
     if (!task) { res.status(404).json({ error: 'Task not found', code: 'not_found' }); return }
     const { fromOwnMachine } = await import('../../replica/companion-own-reads.js')
     if (await fromOwnMachine(req)) {
-      const { readCompanionSessions } = await import('../../core/replication/kinds/sessions.js')
-      res.json(await taskSessionsAnswer(task, async (id) => (await readCompanionSessions()).filter((r) => r.taskId === id)))
+      // Every session of it the primary has, archived and long stopped ones too: a history with rows left out reads as whole.
+      res.json(await taskSessionsAnswer(task, (await import('../../core/replication/kinds/sessions.js')).readCompanionTaskSessions))
       return
     }
     res.json(await taskSessionsAnswer(task))
