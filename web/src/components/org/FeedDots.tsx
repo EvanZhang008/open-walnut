@@ -4,10 +4,10 @@
  * one at the top edge of the list for a card for him that landed above the view. Each is a real
  * button (the keyboard reaches it; its label says what it does, and the app's hover tip shows the same
  * words on hover and keyboard focus, no text always on) positioned out of the layout, so it adds
- * nothing to any row or gap: absolute, against the list's root (.org-threads.is-feed-stable), in the
- * middle of the list's width. A place dot sits in the middle of the gap between the card before the
+ * nothing to any row or gap: absolute, against the list's root (.org-threads.is-feed-stable). A place dot
+ * sits in the middle of the list's width, in the middle of the gap between the card before the
  * place and whatever follows it (the next card, or the next row below the list); the top dot at the
- * view's top edge.
+ * view's top edge, in the list's own margin, where nothing goes by under it (org-threads.css).
  *
  * A dot among drawn cards is drawn in the list itself, where the cards will land (its place in the
  * keyboard's order too), and set between its neighbours; a dot for a section none of whose cards is

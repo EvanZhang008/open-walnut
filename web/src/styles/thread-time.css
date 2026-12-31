@@ -24,10 +24,6 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-list-bar-line { min-height: 44px; align-items: center; }
 }
-/* The dot at the top stands in the list's own room at its left (16 px), ring and all, so it covers no word and no key. */
-.is-by-time .thread-feed-dot.is-top { left: -4px; transform: none; }
-.is-by-time .thread-feed-dot.is-top .task-unread-dot { box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--border); }
-
 .thread-time-list { display: flex; flex-direction: column; gap: 8px; }
 .thread-time-item { scroll-margin-block: calc(var(--list-bar, 0px) + 8px) 12px; list-style: none; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
 /* A long answer, scrolled: what it answers stays under the list's bar in one line (the Request's title, else the thread's name; the

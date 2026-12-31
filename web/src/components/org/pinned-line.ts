@@ -9,6 +9,12 @@
 interface Pinned { card: HTMLElement; row: number; /** How far under its card's top the head stands before it is pinned. */ from: number }
 const heads = new Map<HTMLElement, Pinned>();
 let frame = 0;
+/** Told as all under the name of a head has gone, or some of it is back. */
+const told = new WeakMap<HTMLElement, () => void>();
+export function whenPinned(head: HTMLElement, fn: () => void): () => void {
+  told.set(head, fn);
+  return () => { if (told.get(head) === fn) told.delete(head); };
+}
 
 const goneOf = (head: HTMLElement, { card, row, from }: Pinned): number =>
   Math.min(row, Math.max(0, Math.round(head.getBoundingClientRect().top - card.getBoundingClientRect().top - from)));
@@ -21,7 +27,7 @@ function tell(): void {
     if (head.style.getPropertyValue('--line-gone') !== px) head.style.setProperty('--line-gone', px);
     // All of it gone: an item's title ends its first line with an ellipsis, as tall as it was (thread-time.css).
     const one = gone > 0 && gone === heads.get(head)!.row;
-    if (one !== head.hasAttribute('data-one-line')) { if (one) head.style.setProperty('--name-full', `${tall.get(head)}px`); head.toggleAttribute('data-one-line', one); }
+    if (one !== head.hasAttribute('data-one-line')) { if (one) head.style.setProperty('--name-full', `${tall.get(head)}px`); head.toggleAttribute('data-one-line', one); told.get(head)?.(); }
   }
 }
 const soon = (): void => { frame ||= requestAnimationFrame(tell); };

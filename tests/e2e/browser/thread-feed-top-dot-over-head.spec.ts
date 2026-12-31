@@ -11,6 +11,7 @@
  *  - a card's name is pinned where the dot stands (at the view's top edge, under the list's bar while
  *    the list keeps one there: on the phone the bar scrolls away with the cards, ThreadListBar.tsx);
  *  - the dot is the top element at its middle and inside each of its corners;
+ *  - it stands in the list's own margin, and no key of the list, a group's head among them, is ever under it as the list goes by;
  *  - nothing he sees moved more than the tolerance as the card arrived;
  *  - a tap on it brings the new card into view, and the dot goes.
  *
@@ -96,9 +97,23 @@ const dotPlace = (page: Page) => page.evaluate(({ box, dot }) => {
     .map(({ r }) => ({ top: Math.round(r.top), bottom: Math.round(r.bottom) }))
   return {
     dot: { top: Math.round(r.top), bottom: Math.round(r.bottom), x: Math.round((r.left + r.right) / 2) }, under,
-    offCentre: Math.round(((r.left + r.right) / 2 - (l.left + l.right) / 2) * 10) / 10,
+    // The list's own margin: from its edge to where its parts begin.
+    margin: { from: Math.round(l.left * 10) / 10, to: Math.round((l.left + parseFloat(getComputedStyle(list).paddingLeft)) * 10) / 10 }, left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10,
     viewTop: Math.round(view.top), barBottom: bar ? Math.round(bar.bottom) : null, pinned,
   }
+}, { box: BOX, dot: TOP_DOT })
+
+/** Every key of the list whose box the dot's shares a pixel with, and what lies over the dot's middle. */
+const underDot = (page: Page) => page.evaluate(({ box, dot }) => {
+  const el = document.querySelector(box)!, key = el.querySelector(dot), out: string[] = []
+  if (!key) return ['no dot']
+  const d = key.closest('.thread-feed-dot')!.getBoundingClientRect(), own = document.elementFromPoint((d.left + d.right) / 2, (d.top + d.bottom) / 2)
+  if (!own || !key.contains(own)) out.push(`the dot's middle is ${own?.className}`)
+  for (const k of el.querySelectorAll<HTMLElement>('button, a[href], input, textarea, [role="button"]')) {
+    const r = k.getBoundingClientRect()
+    if (k !== key && k.checkVisibility({ visibilityProperty: true }) && Math.min(r.right, d.right) - Math.max(r.left, d.left) > 1 && Math.min(r.bottom, d.bottom) - Math.max(r.top, d.top) > 1) out.push(`over ${k.className} "${(k.textContent ?? '').slice(0, 20)}"`)
+  }
+  return out
 }, { box: BOX, dot: TOP_DOT })
 
 const VIEWS: Array<{ name: string; view: View; phone: boolean }> = [
@@ -155,10 +170,38 @@ for (const { name, view, phone } of VIEWS) {
     expect(at.under.filter((p) => !p.dot), 'the dot is the top element at its middle and inside each corner').toEqual([])
     // At the top edge of what he sees: the view's top, or the bottom of the bar the list keeps there.
     expect(Math.abs(at.dot.top - Math.max(at.viewTop, at.barBottom ?? 0)), 'at the top edge of what he sees').toBeLessThanOrEqual(1.5)
-    expect(Math.abs(at.offCentre)).toBeLessThanOrEqual(1.5)
+    expect.soft(at.left, 'in the list\'s own margin').toBeGreaterThanOrEqual(at.margin.from - 0.5)
+    expect.soft(at.right, 'in the list\'s own margin').toBeLessThanOrEqual(at.margin.to + 0.5)
+
+    // Whatever goes by under it keeps its own press, and it keeps its own.
+    const by: string[] = []
+    const lookAt = async (top: number) => { await page.locator(BOX).evaluate((el, y) => { el.scrollTop = y }, top); await framesDrawn(page, 3); by.push(...await underDot(page)) }
+    const from = await page.locator(BOX).evaluate((el) => el.scrollTop)
+    for (let i = 0; i < 16; i++) await lookAt(from + i * 31)
+    await lookAt(from)
+    expect.soft([...new Set(by)], 'no key under it, and nothing over it').toEqual([])
+
+    // The group that holds the new card folded, the list near its top: the group's head stands at the height of the dot, and its middle unfolds it.
+    const group = page.locator(`${BOX} [data-testid="org-thread-group"][data-group="needs"]`), head = group.getByTestId('org-thread-group-head')
+    await head.evaluate((el) => (el as HTMLElement).click())
+    await expect(group).toHaveAttribute('data-open', 'false')
+    await expect(dot).toHaveCount(1)
+    await lookAt(0)
+    const gap = async () => { const d = (await dot.boundingBox())!, h = (await head.boundingBox())!; return h.y + h.height / 2 - d.y - d.height / 2 }
+    await lookAt(await gap())
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/top-dot-folded-${view.width}x${view.height}.png` })
+    note(`the folded group's head and the dot, ${name}`, { gap: await gap() })
+    expect.soft([...new Set(by)], 'the folded group: no key under it, and nothing over it').toEqual([])
+    const h = (await head.boundingBox())!
+    await page.mouse.click(h.x + h.width / 2, h.y + h.height / 2)
+    await expect(group, 'a press on the middle of the head unfolds it').toHaveAttribute('data-open', 'true')
+    await page.locator(BOX).evaluate((el, y) => { el.scrollTop = y }, from)
+    await framesDrawn(page, 4)
+    await expect(dot).toHaveCount(1)
 
     // A real press at its middle goes to the new card (no retargeting: what is on top there takes it).
-    await page.mouse.click(at.dot.x, (at.dot.top + at.dot.bottom) / 2)
+    const now = await dotPlace(page)
+    await page.mouse.click(now.dot.x, (now.dot.top + now.dot.bottom) / 2)
     await expect.poll(() => page.locator(sel(BOX, fresh)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom }, BOX), { message: 'the new card is in view' }).toBe(true)
     await expect(dot).toHaveCount(0)
     // The tap opened no field of a card under it (the pinned name's edit box took it before).

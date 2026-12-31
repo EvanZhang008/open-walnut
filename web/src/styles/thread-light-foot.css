@@ -112,28 +112,17 @@
   .thread-light-stay, .thread-light:not(.has-close, .is-popped) .thread-light-stay { inset-block-start: auto; inset-block-end: -8px; inset-inline-end: 16px; min-height: 36px; }
 }
 
-/* "1 new" in the head (thread-light-news.tsx): over the end of its line, as the stay's word is, so it takes no room from it; a long name fades out under it. */
+/* "1 new" in the head (thread-light-news.tsx): over the head, in no row's flow, at a place nothing else has. news-seat.ts reads that place
+   from the head and writes it here; no head has an offset of its own. It lies over a neighbour's finger room, never over the neighbour. */
 .thread-light-head, .thread-time-item.thread-light .light-from { position: relative; }
 .light-news { display: none; }
-.light-news[data-shown] { position: absolute; z-index: 1; inset-block-start: -4px; inset-inline-end: 76px; display: flex; align-items: center; min-height: 32px; padding-inline-start: 24px; --under: var(--card-bg); background: linear-gradient(to right, transparent, var(--under) 20px); }
-.thread-light:not(.has-close, .is-popped) .light-news { inset-inline-end: 46px; }
-.thread-time-item.thread-light .light-news { inset-block-start: -7px; inset-inline-end: 28px; --under: var(--item-ground, var(--card-bg)); }
+.light-news[data-shown] { display: flex; position: absolute; z-index: var(--over-words, 2); line-height: 20px; pointer-events: auto; }
 .light-news-key { white-space: nowrap; }
-/* On today's card the status stands at the end of the head: the key ends at its left, over the end of the name, in a seat with no width, so nothing beside it moves. */
-.org-thread-head > .light-news[data-shown], .ask-card-title > .light-news[data-shown], .thread-time-head > .light-news[data-shown] { position: relative; inset: auto; flex: none; justify-content: flex-end; align-self: center; width: 0; height: 0; min-height: 0; padding: 0; background: none; }
-.org-thread.is-keys-below > .org-thread-head > .light-news { grid-column: 3; grid-row: 1; justify-self: start; }
-:is(.org-thread-head, .ask-card-title, .thread-time-head) > .light-news > .light-news-face { flex: none; padding-inline-start: 24px; background: linear-gradient(to right, transparent, var(--thread-ground, var(--bg)) 20px); }
+.light-news[data-short] .light-news-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.light-news[data-over] { background: var(--thread-ground, var(--item-ground, var(--card-bg))); }
+/* On the card of a task below the key hangs out of the part that holds the status; what is long in that part ends itself. */
+.org-thread.is-popped > .ask-card > .ask-card-title { overflow: visible; }
 /* The Card view says it in its own bar ("1 new on this"). */
 .one-card :is(.org-thread-head, .ask-card-title) > .light-news[data-shown] { display: none; }
-/* The gap a part in a row brings is taken back, so the seat has no width there either. */
-.ask-card-title > .light-news[data-shown] { order: 3; margin-inline-start: -10px; pointer-events: auto; }
-.thread-time-head > .light-news[data-shown] { margin-inline-start: -12px; }
-@container thread-cards (max-width: 640px) { .ask-card-title > .light-news[data-shown] { order: 1; } }
-.org-thread-head > .light-news > .light-news-face { margin-inline-end: 8px; }
-.thread-time-head > .light-news > .light-news-face { background: linear-gradient(to right, transparent, var(--item-ground, var(--bg)) 20px); }
-@container thread-cards (max-width: 640px) {
-  .light-news[data-shown] { inset-block-start: -8px; min-height: 40px; }
-  .thread-time-item.thread-light .light-news[data-shown] { inset-block-start: -11px; }
-}
 /* A decision another one took the place of: as it stood, and nothing in it answers. */
 .thread-light [data-asked-again] .org-thread-box-choices { opacity: 0.5; }

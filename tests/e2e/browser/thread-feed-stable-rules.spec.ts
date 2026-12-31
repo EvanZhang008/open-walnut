@@ -615,19 +615,20 @@ test('R3, scrolled down: a new card above what he sees moves nothing, the top do
   expect(await moved).toBeLessThanOrEqual(TOLERANCE)
   await expect(dot).toHaveAttribute('data-ids', fresh)
   await expect(dot).toHaveAttribute('aria-label', 'Go to new card')
-  // At the view's top edge (what the panel's header covers above it is no view), in the middle of the list's width:
+  // At the view's top edge (what the panel's header covers above it is no view), in the list's own margin at its left:
   // the dot is what shows at its own middle, and just above its top the list is covered or ends.
   const at = await dot.evaluate((el, b) => {
-    const r = el.getBoundingClientRect()
+    const r = el.closest('.thread-feed-dot')!.getBoundingClientRect()
     const list = document.querySelector(`${b} [data-testid="org-threads"]`)!
     const l = list.getBoundingClientRect()
     const mid = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
     const above = document.elementFromPoint((r.left + r.right) / 2, r.top - 2)
-    return { shows: !!mid && el.contains(mid), aboveInList: !!above && list.contains(above), x: (r.left + r.right) / 2 - (l.left + l.right) / 2 }
+    return { shows: !!mid && el.contains(mid), aboveInList: !!above && list.contains(above), from: r.left - l.left, to: r.right - l.left - parseFloat(getComputedStyle(list).paddingLeft) }
   }, box)
   expect(at.shows).toBe(true)
   expect(at.aboveInList).toBe(false)
-  expect(Math.abs(at.x)).toBeLessThanOrEqual(1.5)
+  expect(at.from).toBeGreaterThanOrEqual(-0.5)
+  expect(at.to).toBeLessThanOrEqual(0.5)
   await still(page, box, 'r3-dot-at-top')
   await dot.hover()
   await expect(page.locator('.wn-tip')).toHaveText('Go to new card')
