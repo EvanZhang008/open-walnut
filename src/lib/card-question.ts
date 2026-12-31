@@ -30,5 +30,5 @@ export function choicesRead(text: string): string[] {
   return (best > 0 ? [all[best]!, ...all.slice(0, best), ...all.slice(best + 1)] : all).map((o) => o.label);
 }
 
-/** A decision line with no ask= of its own. Pure. */
-export const namesNoQuestion = (c: Pick<CardTag, 'ask' | 'latest' | 'title'>): boolean => c.ask === c.latest || c.ask === c.title;
+/** A decision line with no ask= of its own: the fact its reading kept (card-tag.ts), never a likeness of its texts. Pure. */
+export const namesNoQuestion = (c: Pick<CardTag, 'noAsk'>): boolean => !!c.noAsk;

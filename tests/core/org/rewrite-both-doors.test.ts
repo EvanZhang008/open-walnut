@@ -113,6 +113,21 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(asking(await read(id)).map((r) => r.ask).sort()).toEqual([LATER, OLD.ask].sort())
   })
 
+  // A line that has ask= has a question of its own, whatever its latest= or title= say: the reading keeps that fact (card-tag.ts noAsk), it compares no texts.
+  it.each([' decision="same"', ' decision="same" covers="yes"', ' covers="yes"', ''].flatMap((attrs) => (['latest', 'title'] as const).map((same) => [attrs || ' (a plain new one)', same, attrs] as const)))('a line%s whose ask= is word for word its %s=: its question is taken', async (_n, same, attrs) => {
+    n++
+    await opens(`node-both-doors-asked-${n}`)
+    at(30)
+    const reply = `${NEW.words}\n\n<walnut-card thread="${id}" needs="you" ask="${esc(NEW.ask)}" options="${NEW.options.join('; ')}" kind="${KIND.kind}" why="${KIND.why}" ${same}="${esc(NEW.ask)}"${attrs}/>`
+    const told = await applyReplyCards({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: [reply], endedAt: ago(30), prevEndedAt: ago(45), turn: { after: ago(45), upTo: ago(30) } as never })
+    const card = await shown(id)
+    expect(JSON.stringify(told)).not.toContain('no ask=')
+    expect(card).toMatchObject({ state: 'needs', ask: NEW.ask, options: NEW.options })
+    expect(card.own).toMatchObject({ ask: NEW.ask, options: NEW.options })
+    // Said to be that one, it is the one question; a plain new one stands beside the first, which waits on.
+    expect([card.open, card.beside]).toEqual(attrs ? [1, []] : [2, [OLD.ask]])
+  })
+
   it.each(forms)('%s: one question, the new one whole, and the same card by a line as by thread_update', async (_n, form) => {
     n++
     await opens(`node-both-doors-line-${n}`)

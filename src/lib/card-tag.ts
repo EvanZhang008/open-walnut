@@ -318,6 +318,7 @@ function stateLine(thread: string, got: Map<Attribute, string>, opts: CardReadOp
   if (decisionId) { card.decision = 'same'; card.decisionId = decisionId; } else if (names) card.answersId = decision; else if (decision) card.decision = decision as CardTag['decision'];
   if (seen) card.seen = true;
   if (covers) card.covers = true;
+  if (needs && !got.get('ask')) card.noAsk = true;
   if (supersedes?.length) card.supersedes = supersedes;
   if (options.length) card.options = options;
   return { card, left };

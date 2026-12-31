@@ -65,6 +65,8 @@ export interface CardTag {
   supersedes?: string[];
   /** With needs: what he decides, the choices (the recommended one first), which of his kinds it is and why. */
   ask?: string;
+  /** The line held no ask= of its own (card-tag.ts): its `ask` is its latest= or title= (lib/card-question.ts namesNoQuestion reads this, never the texts). */
+  noAsk?: true;
   options?: string[];
   kind?: string;
   why?: string;
