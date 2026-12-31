@@ -118,8 +118,8 @@ function withFirstQuestion<B extends CardBoxes<OrgThreadMessage>>(boxes: B, firs
   if (!first?.chose || all.some((b) => b.kind === 'opener' || b.chose || b.more?.some((r) => r.chose))) return boxes;
   // The words it is told with came later than the item itself: they are its box, with its choices, never a second one.
   const told = (b: B['open'][number]): boolean => !b.messages.length && !!first.words && flat(ownPart(b.text ?? '')) === first.words;
-  if (all.some(told)) { const with1 = (b: B['open'][number]) => (told(b) ? { ...b, chose: first.chose, ...(first.answered ? { answered: first.answered } : {}) } : b); return { ...boxes, open: boxes.open.map(with1), earlier: boxes.earlier.map(with1) }; }
-  const box: B['open'][number] = { key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: first.text, at: first.at, ack: null, chose: first.chose, ...(first.answered ? { answered: first.answered } : {}) };
+  if (all.some(told)) { const with1 = (b: B['open'][number]) => (told(b) ? { ...b, askOf: first.of, chose: first.chose, ...(first.answered ? { answered: first.answered } : {}) } : b); return { ...boxes, open: boxes.open.map(with1), earlier: boxes.earlier.map(with1) }; }
+  const box: B['open'][number] = { key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: first.text, at: first.at, ack: null, askOf: first.of, chose: first.chose, ...(first.answered ? { answered: first.answered } : {}) };
   const i = boxes.open.findIndex((b) => (b.asked ?? b.at) > first.at), n = i < 0 ? boxes.open.length : i;
   return { ...boxes, open: [...boxes.open.slice(0, n), box, ...boxes.open.slice(n)] };
 }
@@ -137,11 +137,11 @@ function askedOn(t: OrgThread): Asked[] {
     (r.kind === 'ask' || r.voidWhy) && (r.ask?.trim() || r.voidWhy || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ of: questionNameOf(r), ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), ...(r.voidWhy ? { over: `${r.kind === 'ask' ? REASON : NO_LONGER_ASKED}: ${r.voidWhy}` } : {}), ...(r.kind !== 'ask' || otherwise(r, m?.replies ?? []) ? {} : ((how) => ({ chose: choseOn(r, m?.replies ?? [], t, m === t.opener ? 'opener' : m!.id!, how), ...answers(r, m?.replies ?? [], how) }))(endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how)) }] : [])));
 }
 
-type Naming = { text?: string; at: string; decided?: string; chose?: Asked['chose']; answered?: Asked['answered']; over?: string };
-/** `x` with the question `hit` it was put with, its words too unless `said`: `x` says them itself. Pure. */
+type Naming = { text?: string; at: string; askOf?: string; decided?: string; chose?: Asked['chose']; answered?: Asked['answered']; over?: string };
+/** `x` with the question `hit` it was put with, by its name (`askOf`: thread-decided.ts knows it by that), its words too unless `said`: `x` says them itself. Pure. */
 const named = <X extends Naming>(x: X, hit: Asked, said: boolean): X => {
   const names = !!hit.ask && !said;
-  return names || hit.chose || hit.answered || hit.over ? { ...x, ...(names ? { decided: hit.ask } : {}), ...(hit.chose ? { chose: hit.chose } : {}), ...(hit.answered ? { answered: hit.answered } : {}), ...(hit.over ? { over: hit.over } : {}) } : x;
+  return { ...x, askOf: hit.of, ...(names ? { decided: hit.ask } : {}), ...(hit.chose ? { chose: hit.chose } : {}), ...(hit.answered ? { answered: hit.answered } : {}), ...(hit.over ? { over: hit.over } : {}) };
 };
 
 /** Puts its question on the box made for one stored message `r` after the others got theirs, where `r` asked one that is over: known by `r` itself, never by its words (request-unnamed.ts). `says`: the box says that question already. One that still asks him is drawn where he answers it. Pure. */

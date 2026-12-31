@@ -70,6 +70,31 @@ describe('the question he answered is on the card once while he looks', () => {
       expect(card.replied.find((x) => x.includes('reply')), 'and is his to read').toBe('reply (to read)')
     })
   }
+  // Known by its id: whatever the thread says of it by then, it is the question of the box he pressed in.
+  type Ask = { kind: string; text: string; at: string }
+  const SINCE: Record<string, (ask: Ask, t: OrgThread) => void> = {
+    'has a later time': (ask) => { ask.at = at(35) },
+    'says a sentence more': (ask) => { ask.text += ' The net is in the shed.' },
+    'was put in other words': (ask) => { ask.text = 'Both beds are dug, and the net is in the shed.' },
+  }
+  for (const [how, since] of Object.entries(SINCE)) for (const typed of [false, true]) for (const read of [true, false]) {
+    it(`the question ${how} once his answer is in: still once (${typed ? 'his own words' : 'one picked'}, the first post ${read ? 'read' : 'not read'})`, () => {
+      const s = store(), asked = row('apart', 'asked', { typed, read }), parts = { question: Q, description: asked.reply! }
+      let before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
+      const stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, ...(typed ? { word: 'Replied', sent: { text: TYPED, pictures: 0 } } : { word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } }) } as unknown as Stay
+      for (const step of ['answered', 'replied'] as const) {
+        const t = row('apart', step, { typed, read })
+        since(((t.opener as unknown as { replies: Ask[] }).replies).find((r) => r.kind === 'ask')!, t)
+        const boxes = boxesOf(t), placed = placeDecided(s, 'card-1', t, stay, boxesInTimeOrder(boxes), parts, before), earlier = besidePictures(placed, boxes.earlier, t)
+        before = { placed, earlier, parts }
+        const all = [...placed.map((x) => x.b), ...earlier]
+        expect(placed.filter((x) => x.decided), `${step}: the box he pressed in`).toHaveLength(1)
+        expect(all.flatMap((b) => [b, ...(b.more ?? [])]).filter((x) => x.decided || x.chose || x.askOf === 'rp-2').map((x) => ('kind' in x ? x.kind : 'more')), `${step}: the question is there alone`).toEqual(['decision'])
+        expect(all.filter((b) => [b, ...(b.more ?? [])].some((x) => x.text?.includes(NEWS))), `${step}: the first post stands`).toHaveLength(1)
+        expect(all.flatMap((b) => [b, ...(b.more ?? [])]).filter((x) => x.text?.includes(REPLY)), `${step}: and the reply`).toHaveLength(step === 'replied' ? 1 : 0)
+      }
+    })
+  }
   it('the card drawn anew has each once too, in its Request', () => {
     for (const shape of ['longer', 'apart', 'own'] as const) {
       const { decision, open, earlier } = boxesOf(row(shape, 'replied')), said = [...open, ...earlier].flatMap(drawnIn)

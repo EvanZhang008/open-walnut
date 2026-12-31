@@ -111,7 +111,9 @@ function answerIn(d: Decided, m: OrgThreadMessage): boolean {
  */
 function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
   if (b.kind === 'decision') return b;
-  const again = (w: { text?: string; at?: string }): boolean => !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
+  // The question itself by its name, whatever the thread says of it by now: by its words and its time it stood a second time, under "Replied",
+  // once either had changed since his press. The words beside it have no name.
+  const again = (w: { text?: string; at?: string; askOf?: string }): boolean => (!!w.askOf && w.askOf === d.box.askOf) || !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
   const more = b.more?.filter((r) => !again(r)), his = b.messages.filter((m) => answerIn(d, m)).map((m) => m.id);
   const was = d.bare.get(b.key), own = !b.live && again(b);
   // The card of his answer, and of what came on it, is the question's (decision-answer.ts), which is the picture now: they stand under that, never in the Request over it.
@@ -122,7 +124,7 @@ function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
   if (own) {
     // The last thing said besides, with the key that reads it; else his words alone, as they stood at his press.
     const next = [...(more ?? [])].reverse().find((r) => !r.note), [ack, ...also] = next ? eachOf(t, b, next).acks : [];
-    Object.assign(left, { decided: undefined, chose: undefined, answered: undefined, over: undefined, entry: undefined, ack: null, also: undefined, unread: undefined, more: undefined }, without(left),
+    Object.assign(left, { askOf: undefined, decided: undefined, chose: undefined, answered: undefined, over: undefined, entry: undefined, ack: null, also: undefined, unread: undefined, more: undefined }, without(left),
       next ? { ...(ack ? { ack } : {}), ...(also.length ? { also } : {}) } : { text: undefined, ...(was ? { kind: was.kind, waits: was.waits } : {}) });
   }
   return left.text?.trim() || left.live || left.more || left.handedTo?.length || left.messages.some((m) => !left.inDecision?.includes(m.id)) ? left : null;
