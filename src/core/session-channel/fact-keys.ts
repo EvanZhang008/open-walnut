@@ -46,7 +46,7 @@ export const FACT_KEYS: Readonly<Record<string, readonly [FactKeyClass, string]>
   agents: own('the CLI\'s own background agents'),
   members: own('the CLI\'s own team members'),
   taskDescription: TEXT, workflowDescription: TEXT, workflowName: TEXT, agentName: TEXT, teamName: TEXT,
-  title: TEXT, message: TEXT, messages: TEXT, queuedText: TEXT, rowText: TEXT, result: TEXT, error: TEXT, cliError: TEXT,
+  title: TEXT, message: TEXT, messages: TEXT, asSent: TEXT, queuedText: TEXT, rowText: TEXT, result: TEXT, error: TEXT, cliError: TEXT,
   question: TEXT, answer: TEXT, reason: TEXT, heldReason: TEXT, heldFor: TEXT, answerBefore: TEXT, wholeAgain: NUM, detail: TEXT, snippet: TEXT, delta: TEXT, input: TEXT,
   planContent: TEXT, toolName: TEXT, eventType: TEXT, scope: TEXT, variant: TEXT, progress: TEXT, scriptSource: TEXT,
   signIn: own('the engine its CLI is not signed in on, and that host as words (engine-sign-in.ts): shown with a link to its sign-in in Settings, never resolved to a leader object'),
