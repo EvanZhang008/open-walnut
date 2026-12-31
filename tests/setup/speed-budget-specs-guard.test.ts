@@ -80,6 +80,7 @@ const SPEED_BUDGET_SPECS = [
   'threads-pane-press-draws.spec.ts', // an Acknowledge in a task's Threads pane draws no message of the long chat beside it
   'threads-pane-press-draws.webkit.spec.ts', // the same count in WebKit
   'todo-panel-draws.spec.ts', // the task panel and its project rows draw only for what changes them: a node open, a task renamed elsewhere
+  'top-fit-cost.spec.ts', // the card above a chat is fitted only where something changed, with few layout reads
   'typing-holds-list.spec.ts', // a key runs neither Home's body nor the task list's
   'working-dots-idle.spec.ts', // a working dot costs the main thread nothing at rest
 ] as const
