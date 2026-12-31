@@ -5,14 +5,15 @@
  * Reply stands under it, in the room its field had, till the card is drawn anew (sent-in-place.ts). What it says of itself, and
  * what a press on it names, are the same as on today's card (EachResponse.tsx useEach).
  */
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { fullTime, pointInTimeBrief } from '@/utils/time';
 import { useAckStaysOf } from './ack-stay-store';
 import { useKeptByPress } from './kept-by-press';
 import { StandReadyContext } from './card-field-slot';
 import { LiveWhen } from './card-live-words';
-import { useEach } from './EachResponse';
+import { useEach, watchedAs } from './EachResponse';
+import { useHadOnScreen } from './had-on-screen';
 import { DecisionAckPlace, DecisionSeat, useAckSeat } from './decision-ack-key';
 import { Seat } from './message-seat';
 import { eachWord, type Each } from './request-each';
@@ -65,7 +66,8 @@ const repliesIn = (to: BoxReplyTo, request: Parameters<typeof LightAnswer>[0]['r
 
 export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone, asks, live, follows, onShow, snooze, children }: Props) {
   const { own, names, stay: mine, done: pressed, status, needs } = useEach(t, each, read);
-  const foot = useContext(ReadTogether);
+  const foot = useContext(ReadTogether), root = useRef<HTMLDivElement>(null);
+  useHadOnScreen(root, watchedAs(t, each, needs));
   // The press on a lone answer names the box too, so its Undo is the Request's.
   const was = useKeptByPress<readonly string[]>(t.id, own && `answer ${own.id}`, []);
   if ((each.acks.length || lone?.acks.length) && !pressed && !lone?.stay.on) was.current = [...names, ...(lone?.acks ?? [])].map((a) => a.id);
@@ -89,7 +91,7 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
   const ask = acks.length > 0 && !done ? () => void leave.patch(ackAnswersPatch(lone?.acks ?? acks), lone?.id ?? own!.id) : undefined;
   return (
     <StandReadyContext.Provider value={reply.standReady}>
-      <div className="org-request-response" data-testid="org-request-response" data-each={says} data-needs-him={needs && !done && !seat?.acked ? '' : undefined} data-reply={own?.id} data-said-at={own ? seenFrom(own) : p.at || undefined} data-follows={follows ? '' : undefined} {...(says === 'acknowledged' || says === 'wait' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>
+      <div ref={root} className="org-request-response" data-testid="org-request-response" data-each={says} data-needs-him={needs && !done && !seat?.acked ? '' : undefined} data-reply={own?.id} data-said-at={own ? seenFrom(own) : p.at || undefined} data-follows={follows ? '' : undefined} {...(says === 'acknowledged' || says === 'wait' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>
         <DecisionAckPlace.Provider value={placeSeat}>{children}</DecisionAckPlace.Provider>
         <div className="org-request-foot">
           <span className="org-request-when">

@@ -1,0 +1,177 @@
+/**
+ * Whether an answer has been on his screen on the page he has open: THE one judge of it, for every drawing of a thread's card. An
+ * answer he has not had there is read by no press that reads several ("Acknowledge all 2", "Acknowledge 3 requests", Enter); its own
+ * Acknowledge reads it, and once a line of it has been in his sight it counts like the others. One that came while he reads another
+ * and one that stood under the view from the start are the same case.
+ *
+ * How to use it:
+ *  - what draws one answer calls `useHadOnScreen` with the element of that answer;
+ *  - what reads several asks `useUnopened` (long-answer.ts) and leaves out each answer in it: one set for these and for the long
+ *    answers he has not opened. The count such a key says is of the same list (tests/web/reads-several-guard.test.ts);
+ *  - what draws a card holds the set: `useLongAnswers`, given on by `LongAnswersOf`, around its answers and its keys;
+ *  - his reply and his pick read what stood before them in their Request (src/core/org/request-replied.ts), less `notHad`: words-begun.ts
+ *    and box-reply-ref.ts put these in what the send says, so the page and the server leave the same ones unread;
+ *  - `NewsKey` (thread-light-news.tsx) in the card's head says how many of them came since the card was drawn, and goes to them.
+ *
+ * One observer for the page, and an entry only for an answer that is his to read and was not in sight as it was drawn. What the page
+ * draws over an answer (a pinned name, a row of keys) is no sight of it, so one that comes in under such a row is looked at again as
+ * he scrolls, till a line of it stands clear.
+ */
+import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
+import type { OrgThread } from '@/api/org-threads';
+import { scrollBoxOf } from '@/utils/scroll-box';
+import { asksNow } from '../../../../src/core/org/kept-served';
+import { replyBox, replyOfBox, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { LongAnswersOf } from './long-answer';
+
+/** Written on an answer he has not had in sight. */
+export const UNSEEN = 'data-not-on-screen';
+/** The answer (or the box) the key `key` stands in is one of them. */
+export const isUnseen = (key: Element): boolean => !!key.closest(`[${UNSEEN}]`);
+
+/** Its own rows of keys: pinned to the end of the view while the words are further down. */
+const KEY_ROWS = '.org-request-foot, .org-thread-entry-meta';
+/** Where its words stand: the room round them is no sight of them. */
+const WORDS = '.org-request-words, .org-thread-decision-question, .org-thread-compact-words, .chat-thread-card-words';
+/** This much of them at least, in px: a line. */
+const LINE = 20;
+/** At most so many places of a view are looked at. */
+const LOOKS = 24;
+/** And for so long, in ms: what a list draws on its way to his place, or goes by in one turn of the wheel, he has not had. */
+export const SIGHT = { ms: 250 };
+
+/** Where the page can tell what is in sight. */
+const canTell = (): boolean => typeof document !== 'undefined' && typeof document.elementsFromPoint === 'function' && typeof IntersectionObserver !== 'undefined';
+
+/** A line of the words of `el` is in the view now, and not under a row of the list that is drawn over it. */
+export function onScreen(el: HTMLElement): boolean {
+  if (document.visibilityState === 'hidden') return false;
+  const said = [...el.querySelectorAll<HTMLElement>(WORDS)].find((x) => x.getBoundingClientRect().height > 0) ?? el;
+  const r = said.getBoundingClientRect(), box = scrollBoxOf(el), view = box?.getBoundingClientRect();
+  const top = Math.max(r.top, view?.top ?? 0, 0), bottom = Math.min(r.bottom, view?.bottom ?? window.innerHeight, window.innerHeight);
+  if (r.width <= 0 || r.height <= 0 || bottom - top < Math.min(LINE, r.height)) return false;
+  const x = Math.min(Math.max((r.left + r.right) / 2, 0), window.innerWidth - 1), half = Math.min(LINE, bottom - top) / 2;
+  // Line by line from the middle out, for in a short view the pinned names and rows leave a strip anywhere; no more than LOOKS of them.
+  const mid = (top + bottom) / 2, step = Math.max(LINE, (bottom - top) / LOOKS), far = (bottom - top) / 2 - half;
+  const clear = (y: number): boolean => {
+    // A menu or a window over the list is not of it, and is looked through.
+    const at = document.elementsFromPoint(x, y).find((n) => (box ? box.contains(n) : n.contains(el) || el.contains(n)));
+    return !!at && el.contains(at) && !at.closest(KEY_ROWS);
+  };
+  if (clear(mid)) return true;
+  for (let off = step; off < far; off += step) if (clear(mid - off) || clear(mid + off)) return true;
+  return far > 0 && (clear(top + half) || clear(bottom - half));
+}
+
+/** One answer as it is drawn, or a card of the chat, which may hold several (`ids`). `also`: older ones its words say whole, drawn nowhere else. `at`: when it was said. */
+export interface Drawn { thread: string; ids: ReadonlyArray<string | undefined>; also?: readonly string[]; at: string | undefined; decides?: boolean; /** Each unread answer of its thread that is drawn anywhere names itself so: one that does not is on no screen (notHad). */ each?: true }
+interface Watch extends Drawn { seen: () => void; /** It is drawn, and out of his sight. */ missed: () => void }
+/**
+ * The answers he has had in sight, on this page, by `thread\nanswer`: drawn again in another view, one is still one he has had. A
+ * box named by his message or by the thread's own words takes later ones in the same name: up to when he has had it.
+ */
+const had = new Map<string, string>();
+const isHad = (thread: string, id: string, at = ''): boolean => { const to = had.get(`${thread}\n${id}`); return to !== undefined && (!!replyOfBox(id) || id.startsWith('rp-') || at <= to); };
+const hasAll = (x: Drawn): boolean => x.ids.every((id) => !id || isHad(x.thread, id, x.at));
+function nowHad(x: Drawn): void { for (const id of [...x.ids, ...(x.also ?? [])]) if (id && !isHad(x.thread, id, x.at)) had.set(`${x.thread}\n${id}`, x.at ?? ''); }
+/** The threads some view of this page names each answer of. */
+const named = new Set<string>();
+const watched = new Map<HTMLElement, Watch>();
+/** Those in the view that no clear line was seen of yet. */
+const near = new Set<HTMLElement>();
+let io: IntersectionObserver | null = null;
+
+/** Those in sight now, had once they have been so for SIGHT.ms. */
+const sighted = new Set<HTMLElement>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+function look(): void {
+  for (const el of [...near]) if (watched.has(el) && onScreen(el)) sighted.add(el); else { sighted.delete(el); watched.get(el)?.missed(); }
+  stays();
+}
+function stays(): void {
+  if (timer !== undefined || !sighted.size) return;
+  const those = [...sighted];
+  timer = setTimeout(() => {
+    timer = undefined;
+    for (const el of those) if (sighted.delete(el) && watched.has(el)) { if (onScreen(el)) sawIt(watched.get(el)!); else watched.get(el)!.missed(); }
+    stays();
+  }, SIGHT.ms);
+}
+function hears(on: boolean): void {
+  const turn = on ? document.addEventListener : document.removeEventListener;
+  turn.call(document, 'scroll', look, { capture: true, passive: true } as AddEventListenerOptions);
+  turn.call(document, 'visibilitychange', look);
+}
+function setNear(el: HTMLElement, is: boolean): void {
+  const was = near.size;
+  if (is) near.add(el); else { near.delete(el); sighted.delete(el); }
+  if (!was !== !near.size) hears(near.size > 0);
+}
+/** He has it now: on every card that draws it. */
+function sawIt(x: Drawn): void {
+  nowHad(x);
+  for (const w of [...watched.values()]) if (w.thread === x.thread && hasAll(w)) w.seen();
+}
+function watch(el: HTMLElement, w: Watch): () => void {
+  io ??= new IntersectionObserver((all) => {
+    const here = all.map((x) => x.target as HTMLElement).filter((el) => watched.has(el));
+    for (const x of all) if (watched.has(x.target as HTMLElement)) setNear(x.target as HTMLElement, x.isIntersecting);
+    look();
+    for (const el of here) if (!sighted.has(el)) watched.get(el)?.missed();
+  }, { threshold: [0, 0.5, 1] });
+  watched.set(el, w);
+  io.observe(el);
+  return () => { if (watched.get(el) !== w) return; watched.delete(el); io?.unobserve(el); setNear(el, false); sighted.delete(el); };
+}
+
+/**
+ * The unread answers of `t`, and the questions it asks, that he has not had on his screen, by id: those in sight nowhere yet, and, where
+ * each answer of `t` drawn on this page names itself, those drawn nowhere. An answer drawn in a box counts as had with that box. A page
+ * that cannot tell names none.
+ */
+export function notHad(t: Pick<OrgThread, 'id' | 'opener' | 'messages' | 'askId' | 'state'>): string[] {
+  if (!canTell()) return [];
+  // At his press what stands in sight is before him, however short it has been there.
+  const waits = [...watched].flatMap(([el, w]) => (w.thread === t.id && !hasAll(w) ? [{ w, here: onScreen(el) }] : [])), post = t.opener as Host | undefined;
+  return [post, ...(t.messages as readonly Host[])].flatMap((m) => (m?.replies ?? []).flatMap((r) => {
+    const id = r.id ?? (r.from === 'opener' ? post?.id : undefined);
+    if (!id || r.acted) return [];
+    // A question never goes by its message's box: another stands there beside it.
+    const box = r.kind === 'ask' ? [] : m === post ? ['opener', ...(r.from === 'summary' ? ['description'] : [])] : m!.id ? [m!.id] : [];
+    const names = [id, ...box, ...(m!.req !== undefined ? [replyBox({ req: m!.req, node: m!.reqNode, name: r.name })] : [])];
+    const its = waits.filter(({ w }) => names.some((n) => w.ids.includes(n) || w.also?.includes(n)));
+    if (its.some((x) => x.here) || names.some((n) => isHad(t.id, n, r.at))) return [];
+    // A question a later asking took the place of is drawn nowhere: it goes with that one.
+    return its.length || (named.has(t.id) && (r.kind !== 'ask' || asksNow(r as ThreadReply, m!.replies as ThreadReply[], t))) ? [id] : [];
+  }));
+}
+type Host = { id?: string; req?: number; reqNode?: string; replies?: ReadonlyArray<{ id?: string; name: string; at: string; from?: string; kind?: string; askId?: string | null; acted?: unknown }> };
+
+const PRESSES = ['pointerdown', 'click', 'keydown'] as const;
+/** `ref` draws `x` (see the header); null: nothing for him to read or decide. Known before the card is painted, so no key says a number it takes back. */
+export function useHadOnScreen(ref: RefObject<HTMLElement | null>, x: Drawn | null): void {
+  const of = useContext(LongAnswersOf), last = useRef(x), key = x && x.ids.some(Boolean) ? [x.thread, x.at ?? '', !!x.decides, !!x.each, ...x.ids.filter(Boolean), ...(x.also ?? [])].join('\n') : null;
+  last.current = x;
+  useLayoutEffect(() => {
+    const el = ref.current, now = last.current;
+    if (!key || !now || !el || !canTell()) return undefined;
+    if (now.each) named.add(now.thread);
+    if (hasAll(now)) { nowHad(now); return undefined; }
+    // This look says only whether its keys leave it out as the card is first painted: the list may still put him back where he was. That he has
+    // had it is said by what was painted.
+    let off: Array<() => void> | null = null;
+    const missed = (): void => {
+      if (off) return;
+      el.toggleAttribute(UNSEEN, true);
+      // A card of the chat has no key that reads several, so nothing there holds the set.
+      off = of ? now.ids.flatMap((id) => (id ? [of.notSeen(id, { el, at: now.at, decides: !!now.decides })] : [])) : [];
+    };
+    const end = (): void => { stop(); for (const fn of off ?? []) fn(); off = null; el.toggleAttribute(UNSEEN, false); for (const x of PRESSES) el.removeEventListener(x, pressed, true); };
+    // What he presses in, or writes in, stands before him; not by its row of keys, which is pinned in sight while the words are further down.
+    const pressed = (e: Event): void => { if (!(e.target as Element | null)?.closest?.(KEY_ROWS)) sawIt(now); };
+    const stop = watch(el, { ...now, seen: end, missed });
+    for (const x of PRESSES) el.addEventListener(x, pressed, true);
+    if (!onScreen(el)) missed();
+    return end;
+  }, [of, key, ref]);
+}

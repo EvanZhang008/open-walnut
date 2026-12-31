@@ -86,7 +86,7 @@ import { choiceReadsNow } from './choice-reads-switch.js';
 import { questionOn, taskAskWaits, waitingDecisions } from './thread-decision-waits.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { marksAskId } from './ask-id-words.js';
-import { BRANCH_OUT, type PressRef } from './box-ref.js';
+import { BRANCH_OUT, drewTime, type PressRef } from './box-ref.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
 import { ackAnswersOn, ackAsMarks, ackOwedState, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
@@ -1127,7 +1127,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (box && input.reReplies?.length && !(reopened && drawn)) message.reReplies = input.reReplies;
   const boxSeen = !box || !live ? null
     : drawn ? repliedSeen(named!, [drawn.n], sharedAnswers(file.threads))
-    : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads)).filter((x) => !drewTo || x.at <= drewTo)
+    : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads)).filter((x) => !drewTo || x.at <= drewTime(drewTo))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
   // His words to the letter this thread holds answer the decision there, wherever he typed them (its card, the inbox).
   const answersItsLetter = answerBeforeAskNow() && input.via === 'letter' && !!named && !toOldLetter;
@@ -1261,7 +1261,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
  * sets this, nor words typed in the chat (thread-view.ts readsWhatCameBefore).
  */
 function recordReaction(t: OrgThread, by: HisAct): OrgThread {
-  const to = by.drewTo ?? by.at, now = Date.parse(by.at), before = threadReactionAt(t), reactedAt = before > to ? before : to;
+  const to = by.drewTo ? drewTime(by.drewTo) : by.at, now = Date.parse(by.at), before = threadReactionAt(t), reactedAt = before > to ? before : to;
   const had = hadOn(t, by);
   // What an older mark on the card says of its answers ends with the first receipt on one: each gets its own first.
   // Holding words with real words are read only by his act on their box (heldForHisAct), never by a later message.

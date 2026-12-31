@@ -26,6 +26,7 @@
  * leader's, never reads as one he had read. His message's `at` is the leader's receipt for a live send.
  * Pure but for that reader; the web bundles it through thread-view.ts.
  */
+import { drewTime } from './box-ref.js';
 import { asksAnswer, personsReply } from './thread-answer-facts.js';
 import { reachedAt, replyStanding, type StandingThread } from './thread-reply-standing.js';
 import { keptReadsSwitch } from './thread-kept.js';
@@ -145,14 +146,14 @@ export function sentLive(m: { notLive?: boolean }): boolean {
  * (ThreadMessage.drewTo), or, from a client that says none (the phone), by the time his act came. The one comparison of every
  * reader of his act, by record: how long the words are, or how long he had for them, plays no part (2026-12-29). Pure.
  */
-export const stoodThen = (filed: string, by: { at: string; drewTo?: string }): boolean => filed <= (by.drewTo ?? by.at);
+export const stoodThen = (filed: string, by: { at: string; drewTo?: string }): boolean => filed <= (by.drewTo ? drewTime(by.drewTo) : by.at);
 
 /**
  * How far his message `m` reads its own thread: as far as the card he typed it on had drawn (stoodThen). '' for one that reads
  * nothing there: typed in the chat, in one box alone (readsOneBox), or on a card that may have been an older one (sentLive). Pure.
  */
 export function readTo(m: { at: string; drewTo?: string; notLive?: boolean } & TypedWhere): string {
-  return typedOnItsCard(m) && !readsOneBox(m) && (m.drewTo !== undefined || sentLive(m)) ? m.drewTo ?? m.at : '';
+  return typedOnItsCard(m) && !readsOneBox(m) && (m.drewTo !== undefined || sentLive(m)) ? (m.drewTo ? drewTime(m.drewTo) : m.at) : '';
 }
 
 /** A message as boxAskWaits reads it. */

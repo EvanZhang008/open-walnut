@@ -24,7 +24,7 @@
  * It mounts no reply box itself: a box's words are drawn by the boxes' own file (`words`), the one
  * place the card's reply box is mounted (tests/web/thread-card-words-guard.test.ts).
  */
-import { useContext, useId, useState, type ReactNode } from 'react';
+import { useContext, useId, useRef, useState, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -47,6 +47,7 @@ import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import type { CardLeave } from './useLeaveCard';
 import '@/styles/thread-compact.css';
 import { BoxLast } from './box-last';
+import { useHadOnScreen } from './had-on-screen';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -82,9 +83,11 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   const stay = useBoxStay(t.id, newest.ack?.id, newest.ack?.at);
   const n = fold.parts.length;
   const reply = useBoxReply(t, newest, to, fold.parts);
-  const view = foldView(fold);
+  const view = foldView(fold), root = useRef<HTMLLIElement>(null);
+  // Its words stand for every reply in it.
+  useHadOnScreen(root, fold.acks.length ? { thread: t.id, ids: fold.acks.map((a) => a.id), at: fold.acks.map((a) => a.at).sort().at(-1) } : null);
   return (
-    <li className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
+    <li ref={root} className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
       {status && !below && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}</div>}
       {view.above.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
       <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, view.words)}</div>

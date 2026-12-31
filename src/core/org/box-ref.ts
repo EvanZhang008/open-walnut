@@ -65,7 +65,8 @@ export function boxHopRefusal(hostName: string): string {
  * the message's `replyTo` (2026-12-25): it goes before the names, the time and the box, so nothing is guessed. One the
  * thread does not hold is left out, never refused.
  * `drewTo`: how far the card before him went, as the time the server filed the newest message it drew (request-replied.ts
- * drawnTo): what was filed after it he has not seen, so his words read none of it, whatever the two clocks say.
+ * drawnTo): what was filed after it he has not seen, so his words read none of it, whatever the two clocks say. It also names
+ * the messages up to there that had not been on his screen (drewLess): his act reads none of those either.
  */
 export interface BoxRef { re: string; at?: string; replies?: string[]; reply?: string; drewTo?: string }
 
@@ -111,8 +112,28 @@ function replyNamesOf(v: unknown): string[] | undefined {
 }
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
-/** How far the card before him went, as sent: an ISO time, or none. Pure. */
-export const drewToOf = (v: unknown): { drewTo?: string } => (ISO(v) ? { drewTo: new Date(v).toISOString() } : {});
+/**
+ * How far his act reads the card before him, one string: the time up to which it was drawn, then, where there are any, the ids of
+ * the messages up to there that had not been on his screen: "<time> -rp-a,rp-b". One field, so every hop and every record that
+ * carries the time carries them; one from before drops the whole field, as it drops any it does not know, and a release from
+ * before that finds it stored compares the string as a time, with the same outcome. Read by `drewTime` and `drewNot`, never cut by hand.
+ */
+const LESS = ' -', LESS_MAX = 400;
+export const drewTime = (drewTo: string): string => drewTo.split(LESS, 1)[0]!;
+export function drewNot(drewTo: string | undefined): ReadonlySet<string> {
+  const at = drewTo?.indexOf(LESS) ?? -1;
+  return new Set(at < 0 ? [] : drewTo!.slice(at + LESS.length).split(','));
+}
+/** `drewTo` with `ids` as all that had not been on his screen, in place of any it names. Pure. */
+export function drewLess<T extends string | undefined>(drewTo: T, ids: readonly string[]): T {
+  return (drewTo && `${drewTime(drewTo)}${ids.length ? LESS + ids.slice(-LESS_MAX).join(',') : ''}`) as T;
+}
+/** The same as sent: a time and ids, or none. Pure. */
+export function drewToOf(v: unknown): { drewTo?: string } {
+  if (typeof v !== 'string') return {};
+  const at = drewTime(v), ids = [...drewNot(v)];
+  return ISO(at) && ids.every((id) => REPLY_ID.test(id)) ? { drewTo: drewLess(new Date(at).toISOString(), ids) } : {};
+}
 
 /**
  * A send's box as sent (`threadRe`, `threadReAt`, `threadReplies`, `threadReply`, `threadDrewTo`), or none: an id of his

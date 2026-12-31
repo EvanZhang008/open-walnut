@@ -82,6 +82,7 @@ import { throughWithEarlier, useOpenTillHeLeaves } from './open-till-he-leaves';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { boxKeysOf } from './thread-box-draft';
 import { ackEachBox, CardAckAll } from './CardAckAll';
+import { NewsKey } from './thread-light-news';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { LIGHT_CARD, useLightCard } from './light-card';
 import { bringBack } from './RequestCard';
@@ -428,7 +429,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
         {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeLive: lightCard, closeStay: <FoldStayHead threadId={t.id} /> } : {})}
         title={lightCard ? null : (<>
-          <ThreadState badge={badge} threadId={t.id} />
+          <NewsKey thread={t.id} /><ThreadState badge={badge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of
               the state line, where a node's own card says it is this task's (org-threads.css). */}
           {fromBelow}

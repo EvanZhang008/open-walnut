@@ -131,6 +131,8 @@ import { bringBack } from './RequestCard';
 import { LightDetails } from './thread-light-details';
 import { useOneAnswer } from './thread-light-count';
 import { NewsLaterOf, useLiveLater, useNewsLater } from './useNewsLater';
+import { LongAnswersOf, useLongAnswers } from './long-answer';
+import { NewsKey } from './thread-light-news';
 import { LightAckAll } from './thread-light-foot';
 import { LightHead } from './thread-light-head';
 import { LightReply } from './thread-light-reply';
@@ -585,6 +587,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!lightHead && (
       <div ref={headRef} {...pressProps(onHead)} onClick={onHeadPress} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
         <ThreadState badge={badge} threadId={t.id} />
+        <NewsKey thread={t.id} />
         <span className={`org-thread-meta${writer ? ' has-writer' : ''}`}>
           {/* Its own group's copy says it is also in Watching; the Watching copy needs no word for it. */}
           {watched && !copy && !watchKey && (<>
@@ -807,7 +810,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   inList?: boolean;
 }) {
   // An answer that comes while he has the lighter card in sight waits behind its head's key (useNewsLater.ts).
-  const { t, news } = useNewsLater(useReplacedLater(useLostMarked(given)), useLightCard());
+  const { t, news } = useNewsLater(useReplacedLater(useLostMarked(given)), useLightCard()), answers = useLongAnswers(t, false);
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
   const cardId = useId(), below = useContext(KeysBelowPlace);
   // Past the list's first cards: its title now, the card a frame or two after (cards-soon.tsx). A
@@ -817,12 +820,12 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   const drawn = useDrawnSoon(cardKey(t.id), !!copy || !!(t.closed && t.mergedInto) || inTreeRow, focused);
   if (useLeftNow(state, t.id, cardId)) return null;
   const item = !drawn ? <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} /> : (
-    <NewsLaterOf.Provider value={news}><CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
+    <NewsLaterOf.Provider value={news}><LongAnswersOf.Provider value={answers}><CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
     <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={below && (!compact || !!compact.keysBelow)}>
       {t.owner && owner
         ? <PoppedThreadCard {...(onReadWhole ? { readWhole: true } : {})} node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
-    </KeysBelowPlace.Provider></ThreadCardId.Provider>)}</CardIdWordsOf></NewsLaterOf.Provider>
+    </KeysBelowPlace.Provider></ThreadCardId.Provider>)}</CardIdWordsOf></LongAnswersOf.Provider></NewsLaterOf.Provider>
   );
   return working === undefined ? item : <AtWorkProvider value={working ?? undefined}>{item}</AtWorkProvider>;
 }

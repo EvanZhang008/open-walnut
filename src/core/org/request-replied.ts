@@ -15,7 +15,7 @@
  * None, so these act as they did: his "ok, thanks", Acknowledge, a Branch out, words
  * an agent or an automation wrote, and words in no box of a Request (the chat, the thread as a whole, the summary alone). Pure.
  */
-import { BRANCH_OUT } from './box-ref.js';
+import { BRANCH_OUT, drewNot } from './box-ref.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { stoodThen } from './reads-nothing.js';
 import { requestGroups } from './request-groups.js';
@@ -104,10 +104,13 @@ export function broughtAt(t: { messages: readonly unknown[] }, word: { id?: stri
  * the same comparison: threads-model.ts recordReaction). Newer than all his
  * card drew, it is his to read (2026-12-29: an update that came between the drawing and his press was marked read, unseen). A
  * client that says nothing of its card (the phone): what was said and filed by then, by the server's clock. One a merge brought here
- * after his card was drawn was not on it. One he put aside until later stays aside, but for the one he wrote on. Pure.
+ * after his card was drawn was not on it, and one his page names as never on his screen (box-ref.ts drewLess) is his to read as well.
+ * One he put aside until later stays aside, but for the one he wrote on. Pure.
  */
 export function hadBefore(t: On, r: ThreadReply, by: HisAct): boolean {
   if (r.id && r.id === by.replyTo?.id) return true;
+  const id = r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined);
+  if (id && drewNot(by.drewTo).has(id)) return false;
   return stoodThen(wholeAt(r), by) && stoodThen(broughtAt(t, r), by) && !asideNow(r, t.opener, Date.parse(by.at));
 }
 

@@ -2,7 +2,8 @@
  * A long answer he has not read shows its opening on the lighter card (threads_light_card; 2026-12-27, the user's pick for long
  * answers only): where it is cut, and which answers of a card he has not opened. What is not opened is read by no press that does
  * not name it: "Acknowledge N" and the marks of a card ask `useUnopened`, Enter reads the page (UNOPENED), and the server is told
- * what stood whole (`shownWhole`). thread-light-opening.tsx draws it.
+ * what stood whole (`shownWhole`). thread-light-opening.tsx draws it. An answer of any length that has not been on his screen yet is
+ * in the same set (had-on-screen.ts).
  *
  * An answer is cut once, as it is first drawn, and stays so for the visit: no resize, late picture, read or end of a stream
  * changes how much of it stands while he looks. One drawn again in the same moment (its card goes to another group) keeps its cut.
@@ -48,6 +49,8 @@ export function cutOf(blocks: readonly Block[], top: number, line: number): Cut 
 export const moreWords = (c: Cut): string => { const has = c.has.filter((k) => k !== 'code'); return `${c.left} more lines${c.has.length > has.length ? ', with code' : ''}${has.length ? ` \u00b7 ${has.join(', ')}` : ''}`; };
 /** Said on "Acknowledge N" of the answers it leaves alone. */
 export const staysUnread = (n: number): string => (n > 1 ? `${n} long answers you have not opened stay unread` : '1 long answer you have not opened stays unread');
+/** And of those further down than he has been. */
+export const notSeenWords = (n: number): string => (n > 1 ? `${n} answers further down stay unread` : '1 answer further down stays unread');
 
 /** The blocks of the words in `root`, as the page draws them. */
 export const blocksIn = (root: Element): HTMLElement[] => [...(root.querySelector('[data-agent-text]')?.children ?? [])].filter((x): x is HTMLElement => x instanceof HTMLElement);
@@ -90,38 +93,72 @@ export const OPENED = { page: 'org', name: 'threads.opened-answers' } as const;
 const OPENED_KEY = viewKey(OPENED.page, OPENED.name);
 keepViewIds(OPENED_KEY, 200);
 
-/** What one drawn card shows of its long answers. */
+/** An answer he has not had on his screen, where it stands; `at`: when it was said. */
+export interface NotSeen { el: HTMLElement; at: string | undefined; decides: boolean }
+
+/** What one drawn card shows of its answers. */
 export class LongAnswers {
-  /** Those of which only the opening stands, and that he has not opened: by message. */
+  /** What no press on several reads, by message: those of which only the opening stands and that he has not opened, and those he has not had on his screen. */
   readonly unopened = new Set<string>();
+  /** Of these, the ones he has not had on his screen (had-on-screen.ts). */
+  readonly unseen = new Map<string, NotSeen>();
+  /** When each answer the card had as it first stood open was said. */
+  private first: Set<string> | null = null;
+  private readonly why = new Map<string, number>();
   readonly whole = new Set<string>();
   /** The boxes an answer was written in on this card: what comes to stand there is whole, as he saw it come. */
   readonly written = new Set<string>();
   version = 0;
-  private readonly told = new Set<() => void>();
+  private readonly hear = new Set<() => void>();
   constructor(readonly thread: string) {}
+  private readonly tell = (): void => { this.version++; for (const fn of [...this.hear]) fn(); };
   say(id: string, is: 'unopened' | 'whole'): () => void {
-    const tell = () => { if (is === 'unopened') { this.version++; for (const fn of [...this.told]) fn(); } };
-    this[is].add(id);
-    tell();
-    return () => { this[is].delete(id); tell(); };
+    if (is === 'unopened') return this.leave(id);
+    this.whole.add(id);
+    return () => { this.whole.delete(id); };
   }
-  on(fn: () => void): () => void { this.told.add(fn); return () => { this.told.delete(fn); }; }
+  /** `id` is left out for one reason more, till that is over. */
+  private leave(id: string): () => void {
+    this.why.set(id, (this.why.get(id) ?? 0) + 1);
+    this.unopened.add(id);
+    this.tell();
+    let over = false;
+    return () => {
+      if (over) return;
+      over = true;
+      const n = this.why.get(id)! - 1;
+      if (n) this.why.set(id, n); else { this.why.delete(id); this.unopened.delete(id); }
+      this.tell();
+    };
+  }
+  notSeen(id: string, x: NotSeen): () => void {
+    this.unseen.set(id, x);
+    const back = this.leave(id);
+    return () => { if (this.unseen.get(id) === x) this.unseen.delete(id); back(); };
+  }
+  /** The card stands open with `t`: what it holds the first time is none that came. */
+  knows(t: OrgThread): void { this.first ??= new Set(saidIn(t)); }
+  /** Those that came since and that he has not had on his screen, as they stand on the card. */
+  came(): NotSeen[] { return [...this.unseen.values()].filter((x) => !!x.at && !!this.first && !this.first.has(x.at)).sort((a, b) => (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1)); }
+  on = (fn: () => void): (() => void) => { this.hear.add(fn); return () => { this.hear.delete(fn); }; };
 }
+/** When each answer of `t` was said. */
+const saidIn = (t: OrgThread): string[] => [t.opener, ...t.messages].flatMap((m) => { const h = m as { at?: string; answer?: { at?: string }; replies?: Array<{ at: string }> } | undefined; return h ? [h.at, h.answer?.at, ...(h.replies ?? []).map((r) => r.at)] : []; }).concat((t as { replyAt?: string }).replyAt, t.needsAt).filter((x): x is string => !!x);
 export const LongAnswersOf = createContext<LongAnswers | null>(null);
 
 const drawnCards = new Set<LongAnswers>();
-/** A card's own, for LongAnswersOf. */
-export function useLongAnswers(thread: string): LongAnswers {
-  const ref = useRef<LongAnswers | null>(null);
-  if (ref.current?.thread !== thread) ref.current = new LongAnswers(thread);
-  const of = ref.current;
+/** The card's own, for LongAnswersOf: the one around it where its card holds one already. `open`: this draws its answers, not only its frame, which may be folded. */
+export function useLongAnswers(t: OrgThread, open = true): LongAnswers {
+  const ref = useRef<LongAnswers | null>(null), around = useContext(LongAnswersOf);
+  if (ref.current?.thread !== t.id) ref.current = new LongAnswers(t.id);
+  const of = around?.thread === t.id ? around : ref.current;
+  if (open) of.knows(t);
   useLayoutEffect(() => { drawnCards.add(of); return () => { drawnCards.delete(of); }; }, [of]);
   return of;
 }
 
 const NONE: ReadonlySet<string> = new Set();
-/** The answers of this card he has not opened, by message. Known before the card is first painted. */
+/** The answers of this card that a press on several leaves alone, by message: not opened, or not on his screen yet. Known before the card is first painted. */
 export function useUnopened(): ReadonlySet<string> {
   const of = useContext(LongAnswersOf), [, draw] = useReducer((n: number) => n + 1, 0), drew = of?.version;
   useLayoutEffect(() => {
@@ -130,6 +167,29 @@ export function useUnopened(): ReadonlySet<string> {
     return of.on(draw);
   }, [of]); // eslint-disable-line react-hooks/exhaustive-deps -- `drew` is what the first draw read
   return of?.unopened ?? NONE;
+}
+
+/** What `now` says of the card `of`, drawn again only as that changes, and before the page is painted. */
+function useSaid(of: LongAnswers | null, now: () => string): string {
+  const [, draw] = useReducer((n: number) => n + 1, 0), drew = now(), last = useRef({ now, drew });
+  last.current = { now, drew };
+  useLayoutEffect(() => {
+    if (!of) return undefined;
+    const hear = () => { if (last.current.now() !== last.current.drew) draw(); };
+    hear();
+    return of.on(hear);
+  }, [of]);
+  return drew;
+}
+/** Of the answers `ids` of this card, those a press on several leaves alone. A list draws many Requests, so one hears of its own alone. */
+export function useLeftOut(ids: readonly (string | undefined)[]): ReadonlySet<string> {
+  const of = useContext(LongAnswersOf), out = useSaid(of, () => (of ? ids.filter((id) => !!id && of.unopened.has(id)).join('\n') : ''));
+  return out ? new Set(out.split('\n')) : NONE;
+}
+/** How many answers came to this card since it was drawn that he has not had on his screen, and how many of them ask him to decide. */
+export function useCame(): { of: LongAnswers | null; n: number; decide: number } {
+  const of = useContext(LongAnswersOf), [n = 0, decide = 0] = useSaid(of, () => { const all = of?.came() ?? []; return `${all.length} ${all.filter((x) => x.decides).length}`; }).split(' ').map(Number);
+  return { of, n, decide };
 }
 
 /** The unread answers he has whole in front of him or opened, by thread, for a press that reads cards he does not press on ("Acknowledge all before <day>"). */

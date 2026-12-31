@@ -46,7 +46,7 @@ import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { asSaid, filedAs, footIn, saidInPlace, type SentInPlace } from './sent-in-place';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
-import { ackAnswersPatch } from './thread-card-ack';
+import { ACK_ALL_MIN, ackAnswersPatch } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import { filed, flat, opening, type CardBox } from './thread-card-boxes-model';
 import { clock, hisWords } from './thread-card-text';
@@ -65,7 +65,7 @@ import { BoxLast } from './box-last';
 import { useLightCard } from './light-card';
 import { LightAnswer } from './thread-light-answer';
 import { LightOpening } from './thread-light-opening';
-import { messageOf, useUnopened } from './long-answer';
+import { messageOf, useLeftOut, useUnopened } from './long-answer';
 import { LeftReplies } from './thread-light-left';
 import { besideOpen, LightTitle, useBegunHere, useEarlier, useSaidAway, type SaidAt } from './thread-light-request';
 import { LightSaid, LightTime } from './thread-light-words';
@@ -249,6 +249,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const unread = leftOf(all, NOT_READ);
   // Each by its own mark: his press on the newest greys its box, and an older answer in that box is still his to read.
   const left = leftOf(all, (x) => pressed.includes(x.key));
+  // What a press on several reads: none he has not opened or not had on his screen (had-on-screen.ts).
+  const leaves = useLeftOut(left.length > 1 ? left.map((x) => messageOf(x.each)) : []), takes = leaves.size ? left.filter((x) => !isIn(leaves)(x)) : left, some = takes.length < left.length;
   // In a card it stands whole for something he has to see (words to read, a decision in a box of its own, a question nobody answered), so what he is
   // through with is in a line: not one he opened from its own line, to read it, which is what an item of the Time view with nothing for him is.
   // A decision he answered asks him nothing more, so it is in a line too, though his answer waits or the reply to it is being written: that sentence
@@ -304,7 +306,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : (chose || asksHim) && !needs ? null : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
-  const acks = namesOf(all, left, reads.filter((b) => b === lead || (!b.live && !greyed(b))));
+  const acks = namesOf(all, takes, some ? [] : reads.filter((b) => b === lead || (!b.live && !greyed(b))));
   // Only one left: the Request's key is that message's, and stands in its row, before his press and after it.
   const lone = useRef<string | null>(null);
   if (left.length) lone.current = key && left.length === 1 ? left[0]!.key : null;
@@ -321,10 +323,13 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const sole = all.length === 1 && !label ? all[0]!.each : null;
   const onUnread = sole?.unread ? () => markUnread(leave, sole.unread!, sole.own!.id) : null;
   const inRow = (x: { key: string }) => x.key === lone.current && !(left.length && done);
-  const ackKey = (key || (cardRead && mark)) && (label || !done) ? <>
+  // Fewer than two to read together: each has its own key in its row, and this one is not there, nor any
+  // room for it: the field beside it keeps its width as one comes under his reading.
+  const together = `Acknowledge all ${some ? takes.length : left.length}`, waitsForSight = some && takes.length < ACK_ALL_MIN;
+  const ackKey = (key || (cardRead && mark)) && (label || (!done && !waitsForSight)) ? <>
     <CardWriteFailure failure={leave.failure} box={mark!.id} />
     {label}
-    {!done && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), mark!.id)}>{left.length > 1 ? `Acknowledge all ${left.length}` : 'Acknowledge'}</button>}
+    {!done && !waitsForSight && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), some ? acks.at(-1)!.id : mark!.id)}>{left.length > 1 ? together : 'Acknowledge'}</button>}
   </> : null;
   // One he began a reply under stays in sight, whatever he does with the key.
   const draftOf = (x: Piece) => answerDraftKey(t.id, x.p, x.each.reply), begun = useBegunHere(new Map(light ? all.map((x) => [x.key, draftOf(x)]) : []));

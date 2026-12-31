@@ -5,7 +5,7 @@
  *  2. "Acknowledge 2" reads the two he has in front of him and not that one, on the server too; the key shows it, unread.
  *  3. "Reply to thread..." stands while he acknowledges one of two answers.
  *  4. A decision that takes the place of the one he is about to answer: that one stands and answers nothing, the head says "1 new, to decide".
- *  5. Out of his sight nothing waits: scrolled away and back, or the page drawn anew, all of it is there. The bar's key shows it, then goes to it.
+ *  5. Out of his sight nothing waits: scrolled away and back, or the page drawn anew, all of it is there, and the head says so till he has been at it. The bar's key shows it, then goes to it.
  *  6. By conversation the same, for the one item it came to.
  */
 import fs from 'node:fs'
@@ -73,7 +73,10 @@ const all = async (page: Page, card: Locator) => [card, card.getByTestId('org-th
 
 for (const w of WIDTHS) {
   test(`${w}: it waits, no press on the card reads it, and the key shows it`, async ({ page }) => {
-    const card = await open(page, w, 'answer'), still = await all(page, card), before = await counted(page)
+    const card = await open(page, w, 'answer')
+    // The key for both counts what he has had on his screen (had-on-screen.ts).
+    for (const words of SAID) { await answer(card, words).scrollIntoViewIfNeeded(); await expect(answer(card, words)).not.toHaveAttribute('data-not-on-screen') }
+    const still = await all(page, card), before = await counted(page)
     await expect(key(card, 'Acknowledge all 2')).toBeVisible()
     await shot(page, w, '1-before')
     expect(await moved(page, still, async () => { await says(page, 'answer', w, { state: 'answered', reply: NEW, latest: 'The ladder is back' }); await expect(news(card)).toHaveText('1 new') })).toEqual(still.map(() => 0))
@@ -138,6 +141,8 @@ for (const w of WIDTHS) {
     await expect(news(card)).toHaveText('1 new')
     await setScroll(page, 100_000)
     await expect(answer(card, NEW)).toHaveCount(1)
+    // It is drawn, and its head says so till he has had it on his screen (had-on-screen.ts).
+    await answer(card, NEW).scrollIntoViewIfNeeded()
     await expect(news(card)).toHaveCount(0)
     await card.getByTestId('org-thread-menu-btn').scrollIntoViewIfNeeded()
     await framesDrawn(page, 8)
@@ -147,7 +152,7 @@ for (const w of WIDTHS) {
     await shows('hidden')
     await says(page, 'away', w, { state: 'answered', reply: away })
     await shows('visible')
-    await expect(answer(card, away)).toHaveCount(1)
+    await answer(card, away).scrollIntoViewIfNeeded()
     await expect(news(card)).toHaveCount(0)
     // Its head a little under the bar, so it is the next the bar goes to.
     const list = await card.evaluate((el) => { const bar = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect().bottom; return el.closest('.org-rail-body')!.scrollTop + el.getBoundingClientRect().top - bar - 60 })

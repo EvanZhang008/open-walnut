@@ -81,7 +81,7 @@ import { DECISION_BOX, ackedStay, placeOnly, pressTook, type Stay } from './ack-
 import { boxElements, elementOf, withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { boxReplyDraftKey, moveReply, repliesIn, replyStands } from './thread-box-draft';
-import { boxesAsking } from './kept-question';
+import { asAsked, boxesAsking } from './kept-question';
 import { CardFieldSlotContext } from './card-field-slot';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { boxFootOf, boxesInTimeOrder, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -130,6 +130,8 @@ import { useLightCard } from './light-card';
 import { useAskedAgain } from './useNewsLater';
 import { ReadTogether } from './thread-light-answer';
 import { LongAnswersOf, useLongAnswers } from './long-answer';
+import { useHadOnScreen } from './had-on-screen';
+import { asksAs } from './EachResponse';
 import { HandledKey, LightFoot, type LightFootParts } from './thread-light-foot';
 import { LightTime, SentTime } from './thread-light-words';
 import { asksAlone, asRequest, homeOf, withSaid } from './light-request';
@@ -253,6 +255,9 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   useEffect(() => { if (answered && b.key === DECISION_BOX) moveReply(boxReplyDraftKey(t.id, DECISION_BOX), draft); }, [answered, b.key, t.id, draft]);
   // He answered in its own field, which greys with it: what he types on with is a reply here, in a field that stands ready before his next key.
   const root = useRef<HTMLLIElement>(null), { standReady } = taken;
+  // What it asks him, a question it keeps open too, whose time the thread itself has no more.
+  const asking = asAsked(t);
+  useHadOnScreen(root, answered || askedAgain || !asking.needsAt ? null : asksAs(asking));
   useLayoutEffect(() => { const from = answered && sentFromIn(root.current); if (from) standReady?.(from); }, [answered, standReady]);
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
@@ -291,6 +296,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const stands = ack ?? (alone ? pressed : null);
   const stay = useBoxStay(t.id, stands?.id, stands?.at);
   const { beside, toHis } = useToHis(chatSid, ref);
+  useHadOnScreen(ref, ack && !live && !earlier ? { thread: t.id, ids: [ack.id], at: ack.at ?? b.at } : null);
   const show = (m: OrgThreadMessage | undefined) => { if (m) toHis(m, b); };
   const his = b.messages[b.messages.length - 1], toChat = beside && !!his;
   // His messages it draws (bubblesOf).
@@ -573,7 +579,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const holdsMore = useRef<boolean | null>(null);
   // What he turned in this drawing (drawn-open.ts); a card with none of its own (an item of By conversation) has one till his Clear all.
   const [alone, setAlone] = useState(heldNow), heldWas = useRef<Held | null>(null);
-  const together = useRef<ReadonlySet<string>>(new Set()), long = useLongAnswers(t.id);
+  const together = useRef<ReadonlySet<string>>(new Set()), long = useLongAnswers(t);
   const [, drawAgain] = useReducer((n: number) => n + 1, 0);
   const lines = useLines(), pickHere = useContext(ChangePickContext);
   const foldThese = useFoldAway(drawing, groundRef, !compact && (inPlace || !!unfolded), folds ? undefined : { ends: () => !!alone.open, anew: () => { setAlone(heldNow()); return () => { alone.again = true; setAlone(alone); }; } }), late: string[] = [];

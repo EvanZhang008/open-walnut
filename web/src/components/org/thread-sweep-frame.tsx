@@ -15,6 +15,7 @@
 import { viewOf } from '@/utils/clip-ancestors';
 import { LIGHT_CARD, useLightCard } from './light-card';
 import { isUnopened } from './long-answer';
+import { UNSEEN, isUnseen } from './had-on-screen';
 import { CARD_HEAD } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
 import { inTreeFrame } from './thread-tree-row';
@@ -187,7 +188,8 @@ export const unmarkedMany = (frame: Element): boolean => frame.classList.contain
  * whose first box is pages up: nothing he saw changed and nothing was said (2026-12-19 walk at 390 px).
  * Never one that is off, hidden under a greyed box, or the room of one whose answer is still being
  * written. On the lighter card the one answer left has its key in its own row, and Enter presses that one, but never
- * for a long answer he has not opened (long-answer.ts; `unopenedLeft` says there is one). With an answer marked there, its own key and no
+ * for a long answer he has not opened (long-answer.ts; `unopenedLeft` says there is one). Nor on either card the key of an answer that
+ * has not been on his screen (had-on-screen.ts; `unseenLeft`). With an answer marked there, its own key and no
  * other: none on a decision. Null when the card offers none.
  */
 export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null {
@@ -199,8 +201,8 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
   if (unmarkedMany(frame)) return null;
   const whole = SWEEP_CARD_KEYS.flatMap((id) => keysOf(frame, id)).find(shownKey);
   if (whole) return { keys: [whole] };
-  const boxes = [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b));
-  const own = [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b));
+  const boxes = [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b) && !isUnseen(b));
+  const own = [...frame.querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b) && !isUnseen(b));
   return boxes.length + own.length ? { keys: [...boxes, ...own] } : null;
 }
 /** The answer his Enter reads next in the Card view (OneCardView.tsx), one at each press, and what it ends with: never the whole card's key, which reads what he has not seen. Null: none has a key of its own. */
@@ -211,6 +213,8 @@ export function nextReadOf(frame: Element): { key: HTMLButtonElement; answer: El
   }
   return null;
 }
+/** An answer of the card is left that he has not had on his screen: Enter reads it once he has been there. */
+export const unseenLeft = (frame: Element): boolean => !!frame.querySelector(`[${UNSEEN}]`);
 /** An answer of the card (the marked one, where one is) is left to acknowledge, and he has not opened it. */
 export const unopenedLeft = (frame: Element): boolean => [...(markedIn(frame) ?? frame).querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].some((b) => pressable(b) && shownKey(b) && isUnopened(b));
 

@@ -17,7 +17,7 @@ import { GONE_ON, asksIn, cardOf, isNews, keepWalks, nextStop, offOf, turnOf, wa
 import { goToLost, lostIsUp, nextLost, rowOfLost } from './light-bar-lost';
 import { useNotSentIn } from './not-sent';
 import { asksLeft } from './thread-pressed';
-import { NEWS_SHOWN } from './useNewsLater';
+import { NEWS_SHOWN, newsHeard } from './useNewsLater';
 import { heldBy } from './thread-sweep-page-model';
 import { LIGHT_HERE as HERE, stopIdOf, sweepFrameOf } from './thread-sweep-frame';
 
@@ -116,7 +116,8 @@ export function useLightBar(light: LightSweep | null): LightBar {
     // Cards drawn since, or his answer opened: what is under the bar moved with no scroll.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => go());
     ro?.observe(root, { box: 'border-box' }); // the keeper's room is a padding of it
-    return () => { box.removeEventListener('scroll', go); ro?.disconnect(); go.cancel(); drop(); kept.current?.stop(); kept.current = null; look.current?.(null, null); };
+    newsHeard.add(go);
+    return () => { box.removeEventListener('scroll', go); newsHeard.delete(go); ro?.disconnect(); go.cancel(); drop(); kept.current?.stop(); kept.current = null; look.current?.(null, null); };
   }, [light?.root, !light, read, drop]); // eslint-disable-line react-hooks/exhaustive-deps -- once the list has a sweep
   useEffect(() => { later.current?.(); }, [count, lost.length]);
 

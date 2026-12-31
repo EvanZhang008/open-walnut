@@ -3,6 +3,7 @@
  * nothing (lastReactionAt); and whether he reacted to one word of a card (reactedSince). Pure.
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { drewNot, drewTime } from './box-ref.js';
 import { readsNothing, stoodThen } from './reads-nothing.js';
 import { broughtAt, type HisAct } from './request-replied.js';
 import { asideNow } from './thread-message-fields.js';
@@ -21,12 +22,13 @@ export function lastUserAt(file: ThreadsFile): string | null {
 interface Word { id?: string; at: string; text: string; filedAt?: string }
 /**
  * Which words of the node card `t` had before him when he did `by`: filed by then (reads-nothing.ts stoodThen), brought there by a merge
- * by then (`joined`), and not put aside until later. The one rule of the marks his words on the card write (threads-model.ts
+ * by then (`joined`), on his screen as far as his page says (box-ref.ts drewLess), and not put aside until later. The one rule of the marks his words on the card write (threads-model.ts
  * recordReaction) and of what an agent may mark known for him (reactedSince). Pure.
  */
 export function hadOn(t: Pick<OrgThread, 'opener' | 'messages'>, by: HisAct): (word: Word, joined?: string) => boolean {
   let later: ThreadReply[] | undefined;
-  const aside = (): ThreadReply[] => (later ??= [t.opener, ...t.messages].flatMap((h) => validReplies(h?.replies)).filter((r) => asideNow(r, t.opener, Date.parse(by.at))));
+  const not = drewNot(by.drewTo);
+  const aside = (): ThreadReply[] => (later ??= [t.opener, ...t.messages].flatMap((h) => validReplies(h?.replies)).filter((r) => (!!r.id && not.has(r.id)) || asideNow(r, t.opener, Date.parse(by.at))));
   return (word, joined = broughtAt(t, word)) => stoodThen(seenFrom(word), by) && stoodThen(joined, by) && !aside().some((r) => saidBy(word, r));
 }
 
@@ -37,7 +39,7 @@ export function hadOn(t: Pick<OrgThread, 'opener' | 'messages'>, by: HisAct): (w
  */
 export function reactedSince(t: Pick<OrgThread, 'opener' | 'messages'>, word: Word, named?: string | null): string | undefined {
   const acts: HisAct[] = [...t.messages.filter(readsWhatCameBefore), ...(named ? [{ at: named }] : [])];
-  return acts.filter((m) => hadOn(t, m)(word)).map((m) => m.drewTo ?? m.at).sort().at(-1);
+  return acts.filter((m) => hadOn(t, m)(word)).map((m) => (m.drewTo ? drewTime(m.drewTo) : m.at)).sort().at(-1);
 }
 
 /**

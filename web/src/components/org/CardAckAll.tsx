@@ -30,6 +30,7 @@ import { drawnRun, useDrawingOf } from './drawn-open';
 import { headOfBox, requestHeads, runOfBox } from './request-runs';
 import { acksOf } from './request-one-answer';
 import { holdsOf, type BoxHolds } from './RequestCard';
+import { useUnopened } from './long-answer';
 
 /**
  * His "Acknowledge n replies" on a card that waits on his decision (threads_keys_below): one write of every message, as a press
@@ -69,7 +70,7 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const drawing = useDrawingOf(t.id);
   const opts = { compact, decides };
   const below = useKeysBelow();
-  const { m, boxes, pressed, away, greyed } = useCardKey(t, card, below);
+  const { m, boxes, pressed, away, greyed } = useCardKey(t, card, below), unopened = useUnopened();
   // threads_request_response: a Request is one card with one Acknowledge, however many Responses it reads, so it counts once.
   const asRequests = useExperimental('threads_request_response') && below && !compact;
   const heads = asRequests ? requestHeads(t) : null;
@@ -80,9 +81,13 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const holds = new Map(each.map((b): [CardBox<OrgThreadMessage>, BoxHolds] => [b, heads ? holdsOf(t, b, greyed) : { left: b.live ? [] : byMark(b), had: acksOf(b) }]));
   const reads = (b: CardBox<OrgThreadMessage>) => holds.get(b)!.left, had = (b: CardBox<OrgThreadMessage>) => holds.get(b)!.had;
   const leftOf = (b: CardBox<OrgThreadMessage>) => { const names = reads(b); return names.length || !b.live ? names : byMark(b); };
-  const keys = ({ left, written }: { left: boolean; written?: boolean }) => {
-    const read = each.filter((b) => had(b).length && !(left && !(written ? reads(b) : leftOf(b)).length));
-    return { n: new Set(read.map((b) => drawnRun(drawing, b) ?? runOfBox(heads, b))).size, requests: read.every((b) => !!headOfBox(heads, b)?.n) };
+  // A Request with an answer he has not had on his screen (had-on-screen.ts) is neither counted nor read: "Acknowledge 2 requests" is done with both.
+  const runOf = (b: CardBox<OrgThreadMessage>) => drawnRun(drawing, b) ?? runOfBox(heads, b);
+  const later = new Set(!unopened.size ? [] : each.filter((b) => (heads ? holdsOf(t, b, greyed, unopened).left.length < reads(b).length : !!b.ack && unopened.has(b.ack.id))).map(runOf));
+  const takes = (b: CardBox<OrgThreadMessage>) => (later.has(runOf(b)) ? [] : reads(b));
+  const keys = ({ left, of }: { left: boolean; /** What it counts of each box; none: what is still his. */ of?: typeof reads }) => {
+    const read = each.filter((b) => had(b).length && !(left && !(of ?? leftOf)(b).length));
+    return { n: new Set(read.map(runOf)).size, requests: read.every((b) => !!headOfBox(heads, b)?.n) };
   };
   // One left has its own Acknowledge, and a second key for the same press is one too many (2026-12-25, the user: "I don't want
   // extra things like this"). Where this key stood while he looked its room stays, so nothing beside it moves; drawn anew, not even that.
@@ -110,12 +115,14 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   // His answer to the decision beside it greyed the card: this key's room alone, so the field and the keys by it stand where they stood.
   if (below && cardGreyed(m, t.id) && answersDecision(m.stays.get(t.id))) return <LiveRoom primary={loud} all>{room}</LiveRoom>;
   // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (`reads`).
-  const all = boxesAckAll(t, boxes, { ...opts, min: 1, left: reads });
+  const all = boxesAckAll(t, boxes, { ...opts, min: 1, left: takes });
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
-  const own = heads ? keys({ left: true, written: !!all }) : { n: left.n };
+  const own = heads ? keys({ left: true, ...(all ? { of: takes } : {}) }) : { n: left.n };
   const label = labelOf(whole.requests);
-  if (!all) return <LiveRoom primary={loud} all>{label(own.n)}</LiveRoom>;
+  if (!all) return <LiveRoom primary={loud} all>{later.size ? room : label(own.n)}</LiveRoom>;
+  // One alone he has had on his screen has its own key; this one's room stays, so it comes in with nothing moving.
+  if (later.size && (heads ? own.n : all.n) < ACK_ALL_MIN) return <LiveRoom primary all>{room}</LiveRoom>;
   // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message
   // this key reads. It has no Acknowledge of its own, so where the key counts those (Requests) it adds none.
   const n = heads ? own.n : all.n + (below ? carriedShown(boxes, greyed) : 0);

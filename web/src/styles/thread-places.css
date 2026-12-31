@@ -47,9 +47,9 @@
 .thread-places-word { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The place he looks at, whole, beside the count where the key has no room for its name (below). */
 .thread-sweep-where { display: none; }
-/* In a narrow row the keys have a line of their own under the count, this one at its start. */
+/* In a narrow row the keys have a line of their own under the count, this one at its start; over lighter cards the count is the last line (thread-light-bar.css). */
 @container thread-list-bar (max-width: 640px) {
-  .thread-list-bar.has-filter > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; margin-left: 0; }
+  .thread-list-bar.has-filter:not(.thread-light-bar) > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; margin-left: 0; }
   .thread-list-bar.has-filter > .thread-watch-bar { grid-column: 2 / -1; }
   .thread-list-bar.has-filter .thread-places-key { margin-right: auto; }
   .thread-list-bar.has-filter .thread-places-word { max-width: 96px; }

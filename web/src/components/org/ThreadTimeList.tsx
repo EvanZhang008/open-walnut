@@ -16,6 +16,8 @@
  */
 import { useReplacedLaterIn } from './replaced-words-later';
 import { NewsLaterOf, newsPlaceOf, useNewsLaterIn } from './useNewsLater';
+import { LongAnswersOf, useLongAnswers } from './long-answer';
+import { NewsKey } from './thread-light-news';
 import { Fragment, memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { decidesHere, snoozedNow } from '@open-walnut/thread-view';
@@ -122,7 +124,7 @@ function ReadLine({ c, onOpen, now }: Pick<ItemProps, 'c' | 'onOpen' | 'now'>) {
 }
 
 function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toCard, onStood, kept, greyed, first, fieldAt, onField, begins, wrote }: ItemProps & FieldProps & { greyed: boolean; first: boolean }) {
-  const { t } = c;
+  const { t } = c, answers = useLongAnswers(t, false);
   const b = c.b!;
   const leave = useLeaveCard(state, t.id);
   const inputOn = useExperimental('threads_box_input') && !!onFollowUp;
@@ -137,13 +139,14 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   const light = useLightCard(), asks = decision && asksHere(t) && !c.past && !c.read;
   const field: FieldHere = { open: fieldAt === c.id, onOpen: (on) => onField(t.id, on ? c.id : null), begins, wrote };
   const lighter = useLightConversation({ c, boxes, owner, leave, now, onFollowUp, reply, field, decides: asks }), foot = light ? lighter.foot : undefined;
-  return (<>
+  return (<LongAnswersOf.Provider value={answers}>
     {light ? <LightFrom c={c} state={state} owner={owner} now={now} leave={leave} greyed={greyed} onCard={(key) => toCard(t, { id: c.id, key: key.closest(ITEM) })} onFold={folds ? () => onOpen(c.id, false) : null} reply={lighter.openReply} />
     : <div className="thread-time-head" data-fit-header="" data-fit-top="">
       {/* Red, as the status under it says (ThreadState.tsx). */}
       {needsHimIn(c, greyed) && <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />}
       {folds && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
       <span className="thread-time-name wn-title" data-fit-title=""><button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={(e) => toCard(t, { id: c.id, key: e.currentTarget.closest(ITEM) })}>{t.title}</button></span>
+      <NewsKey thread={t.id} />
       <span className="thread-time-when" data-fit-sub="" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>
     </div>}
     {decision
@@ -153,7 +156,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
       </>)
       : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded decides={false} reply={reply} {...(foot ? { foot } : {})} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
     {first && <WordsAtEnd t={t} asks={asksHere(t)} boxes={null} to={reply} />}
-  </>);
+  </LongAnswersOf.Provider>);
 }
 
 /**

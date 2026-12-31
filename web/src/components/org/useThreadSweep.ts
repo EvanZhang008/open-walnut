@@ -49,7 +49,7 @@ import { landOn, type Landing, type LightSweep } from './light-bar-land';
 import { barEndOf, listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { LIGHT_CARD } from './light-card';
-import { LIGHT_HERE, SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, unmarkedMany, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft } from './thread-sweep-frame';
+import { LIGHT_HERE, SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, unmarkedMany, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft, unseenLeft } from './thread-sweep-frame';
 import { MARK_FIRST, NOTHING_TO_ACK, NO_SWEEP, OPEN_FIRST, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
@@ -440,7 +440,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     const target = key.kind === 'ack' ? sweepAckOf(at.frame) : null;
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
     // Nothing on the card for this key: said, never a press that does nothing he can see.
-    if (!target && (!option || !pressable(option))) { if (unmarkedMany(at.frame)) setNote(MARK_FIRST); else if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : NOTHING_TO_ACK); return; }
+    if (!target && (!option || !pressable(option))) { if (unmarkedMany(at.frame)) setNote(MARK_FIRST); else if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : unseenLeft(at.frame) ? READ_FIRST : NOTHING_TO_ACK); return; }
     e.preventDefault();
     // Out of the view (he scrolled it away): the press brings it back (bringBack) and acts on nothing,
     // read now, not by the observer's last word, which comes a frame late.

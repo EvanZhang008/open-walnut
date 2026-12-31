@@ -6,6 +6,7 @@
  */
 import { useContext, useRef, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { boxGreyed, cardGreyed, readBefore } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { EACH_ROWS } from './leave-motion-names';
@@ -13,6 +14,8 @@ import { CardAside, MESSAGE_KEYS } from './message-keys';
 import { DecisionAckPlace, DecisionSeat, useAckSeat } from './decision-ack-key';
 import { needsHimBy } from './conversation-status';
 import { eachWord, type Each } from './request-each';
+import { useHadOnScreen, type Drawn } from './had-on-screen';
+import { messageOf } from './long-answer';
 import { BoxAloneContext, useBoxStay } from './stay-label';
 import { StayRing } from './stay-ring';
 import { CardBoxMenu } from './thread-card-box-menu';
@@ -54,8 +57,24 @@ export function useEach(t: OrgThread, each: Each, read: boolean) {
   return { own, names: pressed.current, stay, done, status, needs: status === 'read' || status === 'decide' };
 }
 
+/**
+ * An answer his to read, or a question he is asked, as had-on-screen.ts watches it; null: neither. A newer answer that says an older one
+ * whole is drawn alone and its key reads both (request-each.ts eachOf), so with it he has had both.
+ */
+export const watchedAs = (t: OrgThread, each: Each, needs: boolean): Drawn | null =>
+  (!needs ? null : each.status === 'decide' ? asked(t, each.stands ?? askOf(t)) : { thread: t.id, ids: [messageOf(each)], ...(each.holds ? { also: each.holds } : {}), at: each.reply?.at ?? each.own?.at, each: true });
+/** The question the box of `t` asks him, as the same. */
+export const asksAs = (t: OrgThread): Drawn => asked(t, askOf(t));
+/** The newest asking of what `t` waits on. */
+const askOf = (t: OrgThread): { id?: string; at?: string | undefined } =>
+  [t.opener, ...t.messages].flatMap((m) => (m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask' && (t.askId ? r.askId === t.askId : r.at === t.needsAt)).sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? { at: t.needsAt };
+/** Each question of a card by its own name, for a card may ask several. */
+const asked = (t: OrgThread, r: { id?: string; at?: string | undefined }): Drawn => ({ thread: t.id, ids: [r.id ?? `asks ${r.at ?? ''}`], at: r.at, decides: true });
+
 export function EachResponse({ t, each, leave, read, menu, only, apart, when, children }: EachProps) {
   const { own, names, stay, done, status: said, needs: waits } = useEach(t, each, read);
+  const root = useRef<HTMLDivElement>(null);
+  useHadOnScreen(root, watchedAs(t, each, waits));
   // The question it asks, closed without choosing: in the seat every message has its Acknowledge in (decision-ack-key.tsx).
   const [seat, placeSeat] = useAckSeat(), status = seat?.acked ? 'acknowledged' : said, needs = waits && !seat?.acked;
   // Its own press, his last one: Undo and Clear all stand here. Read by an earlier one, or with others by one key, it says its word in its row.
@@ -68,7 +87,7 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
   const more = menu && each.unread && !end ? <CardBoxMenu live label="More for this message" onShow={null} onUnread={() => markUnread(leave, each.unread!, own!.id)} /> : null;
   const says = !!status && !each.untouched && !label && !(only && done);
   return (
-    <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={each.own ? seenFrom(each.own) : undefined} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
+    <div ref={root} className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={each.own ? seenFrom(each.own) : undefined} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       <DecisionAckPlace.Provider value={placeSeat}>{children}</DecisionAckPlace.Provider>
       <div className="org-request-foot">
         <span className="org-request-when">{when}{says && <> <span className="org-request-dot">{'\u00b7'}</span> <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>

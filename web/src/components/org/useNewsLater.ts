@@ -14,8 +14,10 @@ import { serverNow } from '@/hooks/useHostStatus';
 import { viewOf } from '@/utils/clip-ancestors';
 import type { LiveFor } from './card-stream';
 import { NO_LONGER_ASKED } from './decision-ended';
+import { pinEnd, pinnedOf } from './keys-below';
+import { useCame } from './long-answer';
 import { ANY, POST, drawnOf, knownOf, readOn, showWaits, type Known, type Waits } from './news-later';
-import { bringUnderBar, listBarOf, shownUnderBar } from './thread-focus';
+import { bringUnderBar, headRoomOf, listBarOf, shownUnderBar } from './thread-focus';
 import { boxesIn, type Conversation } from './thread-time-model';
 
 /** Where one drawn card stands. `ids`: the messages of his it draws; none: it is the whole card. */
@@ -126,7 +128,7 @@ export function useNewsLater(t: OrgThread, on: boolean): { t: OrgThread; news: N
   return { t: threads[0]!, news };
 }
 
-export interface CardNews { n: number; decide: number; his: number; show: () => void }
+export interface CardNews { n: number; decide: number; his: number; /** What of it is drawn nowhere yet, his to read or decide (HOLDS, thread-light-news.tsx). */ behind: { decide: number; his: number }; show: () => void }
 const QUIET = '0 0 0 0', none = (): (() => void) => () => {};
 /** How many answers wait for the card `thread` here, how many of them ask him to decide, and how many decisions it draws those took the place of. `ids`: only those under these messages. */
 export function useWaiting(thread: string, ids: ReadonlySet<string> | null = null): { n: number; decide: number; over: number; /** Those his to read or decide: what an Acknowledge leaves unread, and what a dot says. */ his: number } {
@@ -162,9 +164,19 @@ export function firstShown(card: Element, shown: readonly Waits[]): HTMLElement 
   return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? (shown.some((w) => w.decides) ? card.querySelector<HTMLElement>('.org-thread-box[data-kind="decision"]') : null) ?? all.find((x) => starts.some((w) => text(x).includes(w))) ?? null;
 }
 
-/** The key's own: `at`, on what stands where the key does, tells the place of the card round it. `pressed`: told of what it showed. */
+/** `el` of `card` to where he reads, clear of the names pinned there; `focus`: the key he pressed is gone, so the next Tab goes on from it. */
+function bring(card: HTMLElement, el: HTMLElement, focus: boolean, over?: number): void {
+  const root = listOf(card);
+  if (!shownUnderBar(root, el).top || over) bringUnderBar(root, el, over);
+  el.style.scrollMarginTop = '';
+  if (focus) { el.tabIndex = -1; el.focus({ preventScroll: true }); }
+}
+/** What stays pinned over the answer `el` of `card`, in px from the top of the list. */
+const pinnedOver = (card: HTMLElement, el: HTMLElement): number => Math.max(headRoomOf(listOf(card)), pinnedOf(card).under + 6, pinEnd(el.closest('.is-request')?.querySelector<HTMLElement>('.org-request-title')) + 6);
+
+/** The key's own: what waits undrawn, and what is drawn and has not been on his screen (long-answer.ts useCame). `at`, on what stands where the key does, tells the place of the card round it. A press goes to the first; each is counted till he has had it. */
 export function useCardNews(thread: string, ids: ReadonlySet<string> | null, at: RefObject<HTMLElement | null>): CardNews {
-  const news = useContext(NewsLaterOf), waits = useWaiting(thread, ids), was = useRef<{ shown: readonly Waits[]; focus: boolean } | null>(null);
+  const news = useContext(NewsLaterOf), waits = useWaiting(thread, ids), came = useCame(), was = useRef<{ shown: readonly Waits[]; focus: boolean } | null>(null);
   const cardOf = () => at.current?.closest<HTMLElement>('.thread-light') ?? null;
   const key = ids && [...ids].join(' ');
   useLayoutEffect(() => { const el = cardOf(); return news && el ? news.at(thread, { el, ids }) : undefined; }, [news, thread, key]); // eslint-disable-line react-hooks/exhaustive-deps -- `key` says `ids`
@@ -175,14 +187,19 @@ export function useCardNews(thread: string, ids: ReadonlySet<string> | null, at:
     was.current = null;
     const el = firstShown(card, had.shown);
     if (!el) return;
-    const root = listOf(card);
-    if (!shownUnderBar(root, el).top) bringUnderBar(root, el);
-    el.style.scrollMarginTop = '';
-    // The key he pressed is gone: the next Tab goes on from what it showed.
-    if (had.focus) { el.tabIndex = -1; el.focus({ preventScroll: true }); }
+    bring(card, el, had.focus);
     at.current?.dispatchEvent(new CustomEvent<HTMLElement>(NEWS_SHOWN, { bubbles: true, detail: el }));
   });
-  return { ...waits, show: () => { if (!news) return; was.current = { shown: news.waits(thread, { ids }), focus: !!at.current?.contains(document.activeElement) }; news.show(thread, { ids }); } };
+  const show = () => {
+    const shown = news?.waits(thread, { ids }) ?? [], drawn = came.of?.came() ?? [], focus = !!at.current?.contains(document.activeElement);
+    if (shown.length) { was.current = { shown, focus }; news!.show(thread, { ids }); } else {
+      const el = drawn[0]?.el, card = el?.closest<HTMLElement>('.org-thread, .thread-time-item');
+      if (el && card) bring(card, el, focus, pinnedOver(card, el));
+    }
+  };
+  return { n: waits.n + came.n, decide: waits.decide + came.decide, his: waits.his + came.n, behind: waits, show };
 }
 /** What waited is drawn: `detail` is the first of it. */
 export const NEWS_SHOWN = 'walnut:news-shown';
+/** Told as the key of some card says something else than before. */
+export const newsHeard = new Set<() => void>();

@@ -11,6 +11,8 @@
  *  7. After his Clear all nothing he is done with stands open, however it came to: the card is as a page just opened draws it.
  *  8. One message is drawn once and counted once, by its name, on both looks: the card's own last word is the answer it says.
  *
+ *  9. What he has not read is grey nowhere and has a key wherever it is drawn, before he picks and after: never neither.
+ *
  * Real React on a DOM, no store: the thread as stored and as served. Invented garden data. A new shape goes into SHAPES.
  */
 import { afterEach, beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -85,6 +87,7 @@ const { foldAll } = await import('../../web/src/components/org/ack-stay-release'
 const { answerDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { stopsOf } = await import('../../web/src/components/org/light-bar-land')
 const { asksOn } = await import('../../web/src/components/org/thread-light-count')
+const { heardOn } = await import('../../web/src/components/org/thread-drawn-now')
 const { status5Of, statusItemsOf, messageStatus } = await import('../../src/core/org/thread-status5')
 const { clipTo } = await import('../../src/core/org/thread-answer-max')
 const { requestSwitches } = await import('../helpers/request-page')
@@ -373,6 +376,25 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
       const names = [...host.querySelectorAll('[data-testid="org-request-response"][data-reply]')].map((x) => x.getAttribute('data-reply')!)
       expect(names.filter((x, i) => names.indexOf(x) !== i), `${look}: one message drawn twice\n${words(host)}`).toEqual([])
       expect(/no reply yet/i.test(words(host)), `${look}\n${words(host)}`).toBe((t.status5.unanswered ?? []).length > 0)
+    }
+  })
+})
+
+/** Drawn, his to read, and with no key that reads it: its own, or that of the row or the card it stands in. */
+const keyless = (): string[] => {
+  const cards = [...host.querySelectorAll('[data-testid="chat-thread-card"]')]
+  if (cards.length) return cards.filter((c) => !c.hasAttribute('data-ack-stay-box') && !c.matches('[data-light], [data-folded]') && !c.querySelector('button[data-testid="chat-thread-card-ack"]')).map(words)
+  return [...host.querySelectorAll('[data-testid="org-request-response"][data-each="read"]')].filter((x) => !(x.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]') ?? x.closest('[data-testid="org-thread-entry"]')?.querySelector('[data-testid="org-thread-entry-ack"]'))).map(words)
+}
+describe.each(['the List', 'By conversation', 'in the chat'] as const)('%s, grey or with a key', (v) => {
+  it.each(NAMES)('%s: each message he has not read has a key, in both looks, before and after he picks', async (name) => {
+    for (const light of [true, false]) {
+      flags.threads_light_card = light
+      const look = light ? 'the lighter card' : "today's card", t = await show(v, name)
+      expect(keyless(), `${look}\n${words(host)}`).toEqual([])
+      if (t.state !== 'needs') continue
+      await show(v, name, (x) => ({ ...heardOn(served(x) as never, undefined, x.options[0].label, at(0)), status5: undefined }) as never)
+      expect(keyless(), `${look}, after his pick\n${words(host)}`).toEqual([])
     }
   })
 })

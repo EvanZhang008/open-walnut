@@ -6,6 +6,7 @@ import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { waitsByRequest, whereIn } = await import('../../web/src/components/org/light-where')
+const { newsIn } = await import('../../web/src/components/org/thread-light-news')
 type Box = [top: number, bottom: number]
 /** One card in a list whose bar ends at 100 in a view of 1000 px; every box is where the case puts it, and `hit` is what stands at the bar. */
 function page(at: { card: Box; head: Box; request: Box; title: Box; bar?: string; hit?: string }) {
@@ -41,4 +42,18 @@ describe('whereIn', () => {
     // Their order down the card is the browser walk's to see: linkedom compares places by depth alone.
     expect(waitsByRequest(card).map((w) => [w.request?.id ?? null, w.count, w.first.id]).sort()).toEqual([[null, { decide: 1, read: 0 }, 'asks'], ['request', { decide: 0, read: 2 }, 'words']])
   })
+})
+
+describe('newsIn', () => {
+  const head = (words: string, dot = '') => `<span class="light-news"><span class="light-news-face"><button data-testid="thread-light-news">${dot}${words}</button></span></span>`
+  const card = (own: string, inner = '') => parseHTML(`<!doctype html><html><body><div class="org-thread" id="card">${own}<div class="org-thread" id="inner">${inner}</div></div></body></html>`).document.getElementById('card') as unknown as Element
+  it('says what the key of the card says, with its dot, and a press is a press on that key', () => {
+    const el = card(head('1 new', '<i class="task-unread-dot"></i>')), pressed = vi.fn(), news = newsIn(el)
+    Object.assign(el.querySelector('button')!, { click: pressed })
+    expect(news).toMatchObject({ words: '1 new', dot: true })
+    news!.show()
+    expect(pressed).toHaveBeenCalledTimes(1)
+  })
+  it('says nothing of a thread drawn inside it', () => expect(newsIn(card('', head('2 new')))).toBeNull())
+  it('says nothing with nothing new', () => expect(newsIn(card(''))).toBeNull())
 })

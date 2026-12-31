@@ -13,17 +13,18 @@ import { besideOwn, ownWords } from './request-more-answers';
 import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ReplyRef } from './drawn-keys';
 import type { ThreadBox } from './thread-follow-up-send';
-import type { AsBegun } from './words-begun';
+import { hadTo, type AsBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
 
 /**
  * A closed thread takes his words on one message it holds, named by its id: it opens again, and that one is read
  * (core/org/threads-model.ts fileMessage). A line that names none, or one on a thread that lives on elsewhere, is a plain
- * Follow up of the thread. `had`: how far the card went when he began his words (else as it is drawn now), said with it.
+ * Follow up of the thread. `had`: how far the card went when he began his words (else as it is drawn now), said with it, less what
+ * had not been on his screen.
  */
 const taken = (t: OrgThread, ref: ThreadBox, had?: string): ThreadBox | undefined => {
-  const drewTo = had ?? t.drawn_to;
+  const drewTo = hadTo(t, undefined, had);
   return takesBoxInput(t) || (ref.reply && !t.mergedInto && !t.movedTo) ? { ...ref, ...(drewTo ? { drewTo } : {}) } : undefined;
 };
 

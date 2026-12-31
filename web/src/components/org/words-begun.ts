@@ -11,7 +11,9 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
+import { drewLess } from '../../../../src/core/org/box-ref';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
+import { notHad } from './had-on-screen';
 import type { ViewMessage } from '@open-walnut/thread-view';
 import { moveNotSent } from './not-sent';
 import { replyBoxOf, type CardBox } from './thread-card-boxes-model';
@@ -50,8 +52,11 @@ export function noteBegun(draft: string, value: string, box: SeenBox | null, car
 /** The box he had before him when he began the words of `draft`, by its key; none: not kept. */
 export const begunOn = (draft: string): string | undefined => begunWith(draft)?.key || undefined;
 
-/** How far the card of `t` went as he began the words of `draft`; no words kept there: as it is drawn, by what the server said on it. */
-export const hadTo = (t: OrgThread, draft?: string): string | undefined => (draft ? begunWith(draft)?.drewTo : undefined) ?? t.drawn_to;
+/**
+ * How far the card of `t` went as he began the words of `draft` (no words kept there: as it is drawn, by what the server said on it), less
+ * what has not been on his screen by now (had-on-screen.ts). `to`: that time, where the caller holds it.
+ */
+export const hadTo = (t: OrgThread, draft?: string, to?: string): string | undefined => { const at = to ?? (draft ? begunWith(draft)?.drewTo : undefined) ?? t.drawn_to; return at && drewLess(at, notHad(t)); };
 
 /** `was` (begunWith) is what the words of `draft` were begun with; null: nothing is known of it. */
 export function putBegun(draft: string, was: ReturnType<typeof begunWith>): void {

@@ -24,6 +24,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads, rewriteThreads } from '../../../src/core/org/threads-store.js'
 import { drawnTo } from '../../../src/core/org/request-replied.js'
+import { boxOfWire, boxWire, drewLess, drewNot, drewTime, drewToOf, pressOfWire, pressWire } from '../../../src/core/org/box-ref.js'
 import { endedHow } from '../../../src/core/sessions/standing-asks.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -253,6 +254,28 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     // A client that says nothing of its card: all that stood there by the server's clock, but the one put aside.
     await put(unseen(), ASK)
     expect({ ...acts(await type(over)), 31: 0 }, what).toEqual({ 11: 'reply', 12: 'unread', 31: 0, 32: 'reply' })
+  })
+
+  it.each<[string, Raw, Raw]>([
+    ['words typed there', { re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'] }, { re: tm(10), reply: rp(11), replies: ['A1'], seen: null }],
+    ['a press on an option', { text: 'Quince', press: { ask: ASK.askId, pick: 'Quince' } }, {}],
+  ])('%s: a message drawn before his act that his page says was not on his screen stays his to read, and one after it there does not', async (what, over, box) => {
+    await put([his(10, 1, [reply(11, 'A1', 11), reply(12, 'A2', 20), reply(13, 'A3', 30)]), his(30, 1, [asked(31, 'A4', 33)])], ASK)
+    const less = drewLess(DREW, [rp(12)]), was = { ...await card(), status5: status5Of(await card() as never, Date.now()) } as never
+    const page = (box.re ? heardOn(was, undefined, 'And the gate?', at(60), { ...box, drewTo: less } as never) : heardOn(was, undefined, 'Quince', at(60), undefined, undefined, undefined, less)) as Raw
+    const t = await type({ ...over, ...(over.press ? { press: { ...over.press, drewTo: less } } : { drewTo: less }) })
+    for (const [who, x] of [['the server', t], ['the page', page]] as const) expect({ ...acts(x), 31: 0 }, `${what}, ${who}`).toEqual({ 11: 'reply', 12: 'unread', 13: 'reply', 31: 0 })
+    expect(status5Of(t as never, Date.now()).messages[rp(12)], 'the record goes on asking him to read it').toBe('read')
+    if (!box.re) expect(acts(pressedOn(was, [{ id: DECISION_KEY, drewTo: less }], at(60)) as Raw)[12]).toBe('unread')
+  })
+
+  it('the reach goes over every hop as it is; one that is no time, or names what is no reply, is dropped', () => {
+    const less = drewLess(DREW, [rp(11), rp(12)]), box = { re: tm(10), drewTo: less }, press = { ask: ASK.askId, drewTo: less }
+    expect([boxOfWire(boxWire(box))?.drewTo, pressOfWire(pressWire(press))?.drewTo, drewTime(less), [...drewNot(less)]]).toEqual([less, less, DREW, [rp(11), rp(12)]])
+    expect([drewLess(less, []), drewLess(undefined, [rp(11)]), [...drewNot(DREW)]]).toEqual([DREW, undefined, []])
+    expect([drewToOf(`soon -${rp(11)}`), drewToOf(`${DREW} -tm-1`), drewToOf(DREW)]).toEqual([{}, {}, { drewTo: DREW }])
+    // A release from before reads the whole string as the time it begins with.
+    expect([at(33) <= less, DREW <= less, at(35) <= less]).toEqual([true, true, false])
   })
 
   it('a press reads, beside a later one in the same box, the answer he had before him by its own name', async () => {

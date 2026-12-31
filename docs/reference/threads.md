@@ -881,6 +881,22 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   the question was taken back). Words
   being written on a card he already had in view wait too, till they are stored. A card in the chat is one reply and never grows, so
   it has no such key. `tests/web/news-later.test.ts`, `tests/e2e/browser/thread-light-new.spec.ts`
+- **An answer he has not had on his screen is read by no press on several**, on every look of the card (`had-on-screen.ts`). One that came
+  while he reads another, and one that stood under the view from the start, are the same case: "Acknowledge all 2" of a Request,
+  "Acknowledge 3 requests" of the card, the foot's key and Enter leave it out and do not count it; its own Acknowledge reads it. The card's
+  key leaves out a whole Request that holds one. Once a line of its words has stood in the view for a moment, as painted, clear of the
+  pinned names and rows of keys, it counts like the others: what a list draws on its way back to his place does not. It joins the set that
+  holds the long answers he has not opened (`long-answer.ts` `useUnopened`, `useLeftOut`), so a key that reads several asks one set. Where
+  fewer than two are left to read together that key is not there, nor any room for it: one that comes takes no width of the Reply field. On
+  today's card, which draws an answer as it comes, the head says "1 new" of what came since the card was drawn (the same `NewsKey`), and a
+  press goes to it. On the lighter card, once its head is over the view, the bar says it beside the card's name (`ThreadLightWhere.tsx`).
+  **His pick and his Reply go by the same record**: what stood on his screen of that Request before his act is read with it and greys at
+  once; what did not stays unread and keeps its key; another Request is not touched. The send says how far the card went and names what of
+  it was not on his screen, in one field (`drewTo`, `src/core/org/box-ref.ts` `drewLess`; the page fills it in `words-begun.ts` `hadTo` from
+  `notHad`), and one rule reads it on the page and on the server (`request-replied.ts` `hadBefore`). So a message is grey or has a key,
+  never neither (`tests/web/light-every-message.cases.ts`, "grey or with a key"). "Acknowledge all before <day>" reads by the day, as it
+  says. `tests/web/not-on-screen.test.ts`, `tests/web/reads-several-guard.test.ts` (each place that reads several),
+  `tests/e2e/browser/thread-not-on-screen.spec.ts`
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
   thread's latest, "1 to decide", the thread's menu, whose "Description and tasks" shows them in place:
   `thread-light-item-details.tsx`); the foot only where the Request holds more than one answer, for

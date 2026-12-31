@@ -35,6 +35,10 @@ export interface Each {
   ended?: Ended;
   /** The question it put to him, as the thread keeps it beside its words. */
   ask?: string;
+  /** The other replies its Acknowledge reads, by id: its copies, and older ones its words say whole. */
+  holds?: string[];
+  /** The question that stands it is, as the thread keeps it. */
+  stands?: { id?: string; at: string };
   /** What its Acknowledge names: the replies of it he has not read. */
   acks: Array<{ id: string; at: string; words?: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
@@ -105,7 +109,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // One he answered on another card while he looks at this one (kept-question.ts withGave): it waits no more, and says what he picked.
   const gave = stands && gaveTo(t, stands.r), pick = gave?.acted?.pick?.label;
   if (gave) return { status: 'acknowledged', ...(ackedWithoutPick(gave) ? {} : { ended: { how: 'replied', ...(pick ? { pick } : {}) } }), acks: [] };
-  if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands.r, true), acks: [] };
+  if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands.r, true), stands: { ...(stands.r.id ? { id: stands.r.id } : {}), at: stands.r.at }, acks: [] };
   // Every message has a status (2026-12-25, the user: "should every message not have a status?"). Not the question that
   // stands, which its own box asks.
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));
@@ -157,9 +161,10 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // Named by itself first, then by its copies.
   const own = base[0];
   const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);
+  const holds = unread.flatMap((x) => (x !== own && x.r.id ? [x.r.id] : []));
   const ends = status === 'acknowledged' ? base.flatMap(({ r }) => (r.kind === 'ask' ? endedOf(t, r.id ?? (isOpenerCopy(r) ? (t.opener as { id?: string } | undefined)?.id : undefined), r) ?? [] : [])) : [];
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
   const read = status === 'acknowledged' ? all.filter(({ r }) => r.kind !== 'ask' && !!r.acted && r.acted.how !== 'told' && r.acted.how !== 'done').map((x) => (x.m.req !== undefined && !isOpenerCopy(x.r) ? name(x).id : x.r.id)).filter((id) => id !== undefined) : [];
-  return { ...(status ? { status } : {}), ...(read.length ? { unread: read } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own?.r.acted?.how === 'done' && (own.r.acted.in ?? '') > own.r.at ? { later: true as const } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
+  return { ...(status ? { status } : {}), ...(read.length ? { unread: read } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(holds.length ? { holds } : {}), ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own?.r.acted?.how === 'done' && (own.r.acted.in ?? '') > own.r.at ? { later: true as const } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
 }
