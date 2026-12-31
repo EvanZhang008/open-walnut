@@ -49,6 +49,12 @@ function asksAnother(prev: OrgThread, t: OrgThread, said?: 'same' | 'new'): bool
 }
 
 /**
+ * The thread is back where it was (a merge or a move taken back, a move away and home again): the same decision, by the id
+ * his answer names. Only its holder changed: it enters needs on no new question.
+ */
+const cameBack = (prev: OrgThread | undefined): boolean => !!(prev?.mergedInto || prev?.movedTo);
+
+/**
  * Each thread that entered needs gets a new decision id; one still in needs keeps its id while
  * its ask keeps its words (2026-11-09, one decision shows once), and gets a new one when another
  * question is asked: his press on the old one is never read as an answer to the new. `one`: the card whose id this write gave
@@ -63,8 +69,7 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile, decides?: D
     // The decision id of a report this write put on it (thread-report-ask.ts
     // markThreadDecision) is the decision it carries: kept.
     if (isDecisionId(t.askId) && t.askId !== prev?.askId) return t;
-    // Its thread is back (a merge or a move taken back): the same decision, by the id his answer names.
-    if (t.askId && (prev?.mergedInto || prev?.movedTo)) return t;
+    if (t.askId && cameBack(prev)) return t;
     // A thread that came in with its record (a move) keeps the id it carries.
     const entered = prev ? !!prev.closed || prev.state !== 'needs' || (t.askId === prev.askId && !isDecisionId(t.askId) && asksAnother(prev, t, decides?.get(t.id))) : !t.askId;
     const id = (entered ? undefined : prev?.askId ?? t.askId) ?? `ak-${crypto.randomBytes(5).toString('hex')}`;
@@ -94,7 +99,7 @@ export function keepThreadDecisions(before: ThreadsFile, after: ThreadsFile, min
   let changed = false;
   const threads = after.threads.map((t) => {
     const prev = was.get(t.id);
-    if (!prev || t.closed || t.state !== 'needs' || !isDecisionId(t.askId) || t.askId !== prev.askId) return t;
+    if (!prev || t.closed || t.state !== 'needs' || !isDecisionId(t.askId) || t.askId !== prev.askId || cameBack(prev)) return t;
     const stayed = !prev.closed && prev.state === 'needs';
     if (stayed) {
       if (!asksAnother(prev, t, decides?.get(t.id))) return t;
