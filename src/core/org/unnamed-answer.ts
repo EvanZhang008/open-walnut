@@ -4,7 +4,8 @@
  * or the card says "No reply yet" for ever and can never close. While several wait nobody can tell which it answers: it
  * stands for none of them, and the write tells the agent which wait and how to name one (whichText). A choice the user pressed
  * that the agent has said nothing after waits too (pickSaidNothing): the first words after it may be about that choice
- * alone, and a question waiting beside it must not take them for its answer. A decision the agent asks
+ * alone, and a question waiting beside it must not take them for its answer. What the user wrote on that choice after pressing
+ * it is no such question: the choice and those words are one thing, answered together (addedTo). A decision the agent asks
  * for is an answer like any other: the Request it answers then waits for the user, and says Needs you.
  *
  * The same is told of words that did go under one of them while another still waits: a plain line answers the newest question
@@ -18,15 +19,18 @@
  * Asked where a write files the words: the requests layer (thread-requests-replies.ts fileReplies) and the answer slots
  * (reply-part.ts itsRequestOnly). Pure, browser-safe.
  */
-import { askedTogether } from './request-groups.js';
+import { askedTogether, drawnRequests } from './request-groups.js';
 import { eachMessageRead } from './reads-nothing.js';
-import { saidAgain } from './same-question.js';
+import { NO_REPLY } from './box-ref.js';
+import { answeredAsk, saidAgain } from './same-question.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { requestKey, isTold, requestOn, validReplies, type RequestThread } from './thread-requests.js';
 
 type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; ownAnswer?: true; passedAt?: string };
+/** What a message of his keeps of the question and the replies he wrote it on. */
+type Picked = Parameters<typeof answeredAsk>[0] & { reReplies?: readonly string[] };
 /** A Request that waits: its newest waiting message's number and id, with the node that gave the number when another. */
 export interface WaitingRequest { req?: number; id?: string; node?: string; /** Its words, where the agent asked over them. */ words?: string }
 
@@ -188,19 +192,34 @@ export function noteLeft<T extends Pick<RequestThread, 'messages'>>(e: Changing,
   return left;
 }
 
-/** He pressed a choice the agent has read, a letter's too (which pickedOf leaves to the letter), and nothing the agent said on the thread, more than "on it", came after it. Pure. */
-function pickSaidNothing(t: RequestThread): boolean {
+/**
+ * Whether each of his messages `waits` is what he added to his choice `pick`: sent after it, in the Request it was pressed in, and on no other
+ * question there. Two things to answer else, and a reply that names neither would leave the card in progress for good after he
+ * picks and adds a sentence. What he asked there before the choice, or in the box of other words, is a question of its own. Pure.
+ */
+function addedTo(t: RequestThread, pick: His & Picked, waits: readonly (His & Picked)[]): boolean {
+  const ask = answeredAsk(pick);
+  if (!ask) return false;
+  // As the card draws them, so that a question kept under the first post is in a Request too.
+  const its = drawnRequests(t).find((r) => r.ids.includes(pick.id)), names = new Set([t.opener, ...t.messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.askId === ask).map((r) => r.name));
+  // A box may hold the question and words beside it: written on both, it is on the question.
+  const elsewhere = (m: His & Picked): boolean => { const on = (m.reReplies ?? []).filter((n) => n !== NO_REPLY); return (answeredAsk(m) ?? ask) !== ask || (on.length > 0 && !on.some((n) => names.has(n))); };
+  return !!its && waits.every((m) => its.ids.includes(m.id) && reachedAt(m) >= reachedAt(pick) && !elsewhere(m));
+}
+
+/** He pressed a choice the agent has read, a letter's too (which pickedOf leaves to the letter), and nothing the agent said on the thread, more than "on it", came after it; `waits`, his messages that wait, are not all words he added to it. Pure. */
+function pickSaidNothing(t: RequestThread, waits: readonly His[]): boolean {
   const picks = new Set([...pickedOf(t as unknown as Status5Thread), ...(t.messages as unknown as ReadonlyArray<His & { via?: string; picked?: true }>).flatMap((m) => (m.via === 'letter' && m.picked ? [m.id] : []))]);
   if (!picks.size) return false;
   const said = [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).filter((r) => !isTold(r) && !r.mergeOf && (r as { by?: string }).by !== 'human').map((r) => r.at).sort().pop() ?? '';
-  return (t.messages as unknown as readonly His[]).some((m) => picks.has(m.id) && !unreadByNode(m as never) && reachedAt(m) >= said);
+  return (t.messages as unknown as readonly His[]).some((m) => picks.has(m.id) && !unreadByNode(m as never) && reachedAt(m) >= said && !addedTo(t, m, waits));
 }
 
 /** What an answer naming none stands for on `t`, as `t` was before it; null: no Request the rule is for waits, so it goes where it went. `onPress`: it is known to be said to a choice he pressed. `none`: it is for no question, whatever waits. */
 export function unnamedAnswer(t: RequestThread, onPress = false, none = false): UnnamedAnswer | null {
   const { own, before } = waitingOn(t);
   if (!own.length) return null;
-  return own.length === 1 && !onPress && !none && !pickSaidNothing(t) ? { to: own[0]!.map((m) => m.id), which: [] } : { to: none ? [] : before, which: own.map(asWaiting) };
+  return own.length === 1 && !onPress && !none && !pickSaidNothing(t, own[0]!) ? { to: own[0]!.map((m) => m.id), which: [] } : { to: none ? [] : before, which: own.map(asWaiting) };
 }
 
 /** When the agent was last told of Requests that wait on `t`, '' for never. `since`: what the same turn's end told a moment ago is left out, for it is said again, whole, in that one's place. */
