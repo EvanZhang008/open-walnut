@@ -313,6 +313,7 @@ const HOLD_FILES: Record<string, string> = {
   'src/web/routes/session-chat.ts': 'reads: presents a held row as pending',
   'src/web/routes/session-send-v1.ts': 'reads: answers a send that was held',
   'src/core/sessions/session-lifecycle.ts': 'sets held rows aside at a Stop',
+  'src/core/offline-merge/apply-session-act.ts': 'sets held rows aside at a Stop made through the companion while this server was away',
   'src/core/sessions/session-stop.ts': 'sets held rows aside at a Stop',
   'src/providers/host-judged-send.ts': 'hands held rows to the host; a row stays in the durable queue until the host took it (putBack)',
   'src/providers/host-lines.ts': 'reads: a held row crosses to its host as a line that carries its hold (host-judged-send.ts and host-resume.ts hand it)',

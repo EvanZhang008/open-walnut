@@ -59,11 +59,11 @@ export function keepWalnutFrame(previous: string, edited: string): string {
 }
 
 /**
- * The whole message of a queued row once its words are `edited`: its hint blocks, an App's AI-only brief,
+ * The whole message of a queued row once its words are `newText`: its hint blocks, an App's AI-only brief,
  * its pictures, files and Walnut's notices stay around the new words, which are escaped. A slash command
  * takes no block and stays byte-exact unless it types a hint tag (the CLI reads a command only at the start).
  */
-export function rewordedRow(previous: string, edited: string): string {
-  if (edited.startsWith('/')) return escapeHintTags(edited);
-  return noticeKeptLast(previous, replaceHintedText(previous, keepAiOnly(previous, keepWalnutFrame(previous, edited))));
+export function rewordedRow(previous: string, newText: string): string {
+  if (newText.startsWith('/')) return escapeHintTags(newText);
+  return noticeKeptLast(previous, replaceHintedText(previous, keepAiOnly(previous, keepWalnutFrame(previous, newText))));
 }

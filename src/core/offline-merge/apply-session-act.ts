@@ -32,12 +32,12 @@ export async function applySessionAct(ctx: V2Context, record: V2Record): Promise
   else if (act === 'interrupt') done = await noteInterrupt(sid, actId, requestedAt);
   else if (act === 'spoke') {
     const { personStopNow, endPersonStop } = await import('../sessions/person-stop.js');
-    done = (await personStopNow(sid))?.id === actId && await endPersonStop(sid, 'the person spoke to it while this Mac was away');
+    done = (await personStopNow(sid))?.id === actId && await endPersonStop(sid, 'the person spoke to it through the companion');
   } else if (act === 'queue-remove' && typeof rowId === 'string') done = await removeRow(sid, rowId);
   else if (act === 'queue-edit' && typeof rowId === 'string' && typeof text === 'string') done = await editRow(sid, rowId, text);
   else throw new RefusedWrite('a change made to a session while your Mac was away could not be read');
   if (done) ctx.result.replayed++; else ctx.result.skipped++;
-  log.session.info('offline handover: what a person did to a session while this Mac was away', {
+  log.session.info('offline handover: what a person did to a session through the companion', {
     host: ctx.hostKey, sessionId: sid, act, actId, ...(typeof rowId === 'string' ? { messageId: rowId } : {}), done, seq: record.seq, opId: record.opId,
   });
 }

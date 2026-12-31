@@ -106,7 +106,7 @@ export async function keepPersonStopMadeAway(sessionId: string, stop: { id: stri
     return kept;
   }, { judgeStub: true });
   if (kept) {
-    log.session.info('a person stopped the session while this Mac was away: it waits for a person\'s word', { sessionId, stopId: stop.id, at: stop.at });
+    log.session.info('a person stopped the session through the companion: it waits for a person\'s word', { sessionId, stopId: stop.id, at: stop.at });
     (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
   }
   return kept;

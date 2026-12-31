@@ -25,10 +25,11 @@ const SLASH_CHECK = /\b(?:\w*(?:text|message|words|body|prompt|typed))(?:\.trimS
 const CHECKS: Record<string, { n: number; why: string }> = {
   'src/core/hints/hint-send.ts': { n: 4, why: 'no hint is added; escapedOnly escapes the words' },
   'src/core/org/card-note.ts': { n: 1, why: 'no note is added; the carrier escaped the words' },
-  'src/core/session-message-queue.ts': { n: 6, why: 'which row takes a notice or a brief; an edit to a command is escaped' },
+  'src/core/session-message-queue.ts': { n: 5, why: 'which row takes a notice or a brief' },
   'src/core/sessions/app-state.ts': { n: 1, why: 'no App state is added' },
   'src/core/sessions/engine-switch-io.ts': { n: 1, why: 'which row the handoff rides' },
   'src/core/sessions/instruction-notice.ts': { n: 1, why: 'no notice is added' },
+  'src/core/sessions/queue-edit-frame.ts': { n: 1, why: 'an edit to a command takes no frame, and is escaped' },
   'src/core/sessions/quick-start.ts': { n: 1, why: 'no card or hint is added; its else branch escapes the words' },
   'src/core/sessions/send-frame.ts': { n: 1, why: 'a hook\'s or routine\'s command goes unframed, escaped before' },
   'src/core/sessions/voice-cut.ts': { n: 1, why: 'no cut is told; both callers escaped the words (sentWordsOut)' },
@@ -40,7 +41,8 @@ const CHECKS: Record<string, { n: number; why: string }> = {
 /** Each door and the call that makes a typed tag inert. */
 const DOORS: Record<string, RegExp> = {
   'src/core/hints/hint-send.ts': /function escapedOnly\([^\n]*\n\s*const enqueueText = composeHinted\(message, /,
-  'src/core/session-message-queue.ts': /newText\.startsWith\('\/'\) \? escapeHintTags\(newText\)/,
+  'src/core/session-message-queue.ts': /msg\.message = rewordedRow\(msg\.message, newText\);/,
+  'src/core/sessions/queue-edit-frame.ts': /if \(newText\.startsWith\('\/'\)\) return escapeHintTags\(newText\);/,
   'src/core/sessions/quick-start.ts': /\} else \{\n\s*sessionMessage = \(await import\('\.\.\/hints\/hint-format\.js'\)\)\.escapeHintTags\(sessionMessage\)/,
   'src/core/sessions/session-send-core.ts': /enqueueMessage\(sid, frameForSource\(escapeHintTags\(opts\.enqueueText\)/,
   'src/host-server/alone-api.ts': /const words = escapeHintTags\(text\)\n/,
