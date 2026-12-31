@@ -100,11 +100,8 @@ export async function markPersonStop(sessionId: string, by: 'person' | 'stand-in
 export async function keepPersonStopMadeAway(sessionId: string, stop: { id: string; at: string }): Promise<boolean> {
   if ((await import('./judge-of.js')).judgeOf(sessionId) === 'host') return false;
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
-  let kept = false;
-  await updateSessionRecordConditionally(sessionId, { personStop: { id: stop.id, at: stop.at, by: 'person', how: 'turn' } }, (row) => {
-    kept = !row.personStop || (row.personStop.id !== stop.id && Date.parse(row.personStop.at) < Date.parse(stop.at));
-    return kept;
-  }, { judgeStub: true });
+  const kept = await updateSessionRecordConditionally(sessionId, { personStop: { id: stop.id, at: stop.at, by: 'person', how: 'turn' } },
+    (row) => !row.personStop || (row.personStop.id !== stop.id && Date.parse(row.personStop.at) < Date.parse(stop.at)), { judgeStub: true }) !== null;
   if (kept) {
     log.session.info('a person stopped the session through the companion: it waits for a person\'s word', { sessionId, stopId: stop.id, at: stop.at });
     (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
