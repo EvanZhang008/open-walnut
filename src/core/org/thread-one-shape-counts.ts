@@ -106,7 +106,7 @@ const no = (failed: Failed, back?: Back): CountsAnswer => ({ counts_only: true, 
 const wordingsOf = ({ moved, stays }: NonNullable<ShapeReport['older_wordings']>): Counts['older_wordings'] => ({ made: moved.messages, threads: moved.threads, characters: moved.characters, unread: moved.unread, asks: moved.asks, left: stays.why });
 const lastOf = ({ put, stay }: NonNullable<ShapeReport['last_word_id']>): Counts['last_word_id'] => {
   const n = (x: { open: number; closed: number }): number => x.open + x.closed;
-  return { made: n(put.same) + n(put.other_time) + n(put.holds), named: n(stay.named), left: n(stay.none) + n(stay.other_words), his: n(stay.his) };
+  return { made: n(put.same) + n(put.other_time), named: n(stay.named), left: n(stay.none) + n(stay.gone), his: n(stay.his) };
 };
 
 const countsOf = (r: ShapeReport, tasks: number): Counts => ({
