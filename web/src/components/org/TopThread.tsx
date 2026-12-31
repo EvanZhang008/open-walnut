@@ -42,7 +42,7 @@ import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread } from '@/api/org-threads';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
+import { TOP_WORD_BLOCKS_SELECTOR, wordsUnderHeldRow } from './top-word-blocks';
 import { asksHim, besideBox, leftWith } from './kept-question';
 import { WaitsKey, waitsWords } from './WaitsKey';
 import { CardTextFolds, hisWords } from './thread-card-text';
@@ -67,7 +67,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
     if (!el || !key) { setClipped(false); return; }
     const blocks = () => [...el.querySelectorAll<HTMLElement>(WORD_BLOCKS)];
     const check = () => {
-      let any = false;
+      let any = wordsUnderHeldRow(el);
       for (const b of blocks()) {
         const more = b.scrollHeight - b.clientHeight > 1;
         if (more || (!b.getClientRects().length && !!b.textContent?.trim())) any = true;
@@ -79,6 +79,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
     check();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
     ro?.observe(el);
+    for (const c of el.querySelectorAll('.top-thread-list > .org-thread')) ro?.observe(c);
     for (const b of blocks()) { ro?.observe(b); for (const c of b.children) ro?.observe(c); }
     el.addEventListener('scroll', check, true);
     return () => { ro?.disconnect(); el.removeEventListener('scroll', check, true); };

@@ -14,3 +14,19 @@ export const TOP_WORD_BLOCKS = [
 
 /** The list as one selector list. */
 export const TOP_WORD_BLOCKS_SELECTOR = TOP_WORD_BLOCKS.join(', ');
+
+/** What he answers with, held at the end of a card that is one scroller (top-thread.css data-one). */
+const HELD_ROWS = '.org-thread-box-choices, .ask-card-answer, .org-thread-ask, .org-thread-follow, .org-thread-actions';
+
+/**
+ * In the least room the whole card is one scroller and its blocks stand at their full height, so no block says it is cut: do any of
+ * its words end under the row held at the card's end, as it opens? The same answer wherever he scrolled it.
+ */
+export function wordsUnderHeldRow(top: HTMLElement): boolean {
+  const card = top.closest('.session-top[data-one]') && top.querySelector<HTMLElement>('.top-thread-list > .org-thread');
+  if (!card || card.scrollHeight - card.clientHeight <= 1) return false;
+  const held = [...card.querySelectorAll<HTMLElement>(HELD_ROWS)].filter((r) => r.getClientRects().length && getComputedStyle(r).position === 'sticky');
+  const end = Math.min(card.getBoundingClientRect().bottom, ...held.map((r) => r.getBoundingClientRect().top));
+  return [...card.querySelectorAll<HTMLElement>(TOP_WORD_BLOCKS_SELECTOR)].some((b) => b.getClientRects().length > 0 && !!b.textContent?.trim()
+    && !held.some((r) => b.contains(r)) && b.getBoundingClientRect().bottom + card.scrollTop > end + 1);
+}
