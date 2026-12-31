@@ -22,7 +22,7 @@ interface WorkerPod { metadata?: { name?: string; annotations?: Record<string, s
 
 const POOL_LABEL = 'ate.dev/worker-pool'
 const DELETION_COST = 'controller.kubernetes.io/pod-deletion-cost'
-/** A worker that ends as it should is not ready either, for the seconds that takes. */
+/** A machine may be back within minutes, and Kubernetes gives up on its pods after 5 of its own. */
 const DEAD_AFTER_MS = 3 * 60_000
 
 export class Workers {
@@ -73,17 +73,27 @@ export class Workers {
   }
 
   /**
-   * Takes a worker out of the pool when its machine is dead: told to end, and not ready for minutes. Kubernetes keeps
-   * its pod for the whole grace hour, or for as long as the machine is listed, and until then Substrate calls
-   * what ran on it running. Out of the pool, Substrate says within seconds that it was lost.
+   * Takes the workers whose machine is dead out of the pool, each after `first`. Kubernetes keeps such a pod for
+   * the whole grace hour, or for as long as the machine is listed, and until then Substrate calls what ran on it
+   * running. Out of the pool, Substrate says within seconds that it was lost.
    */
-  async leaveDead(name: string): Promise<boolean> {
-    const pod = (await this.pods()).find((p) => p.metadata?.name === name)
-    const ready = pod?.status?.conditions?.find((c) => c.type === 'Ready')
-    if (!pod?.metadata?.deletionTimestamp || ready?.status !== 'False' || !(this.now() - Date.parse(ready.lastTransitionTime ?? '') >= DEAD_AFTER_MS)) return false
-    await this.kube.patch(`${this.podsPath}/${name}`, { metadata: { labels: { [POOL_LABEL]: null } } })
-    this.log(`workers: ${name} is on a dead machine (${pod.spec?.nodeName}), out of the pool`)
-    return true
+  async leaveDead(first: (pod: string) => void): Promise<void> {
+    for (const pod of (await this.pods()).filter((p) => this.isDead(p))) {
+      first(pod.metadata!.name!)
+      await this.kube.patch(`${this.podsPath}/${pod.metadata!.name}`, { metadata: { labels: { [POOL_LABEL]: null } } })
+      this.log(`workers: ${pod.metadata!.name} is on a dead machine (${pod.spec?.nodeName}), out of the pool`)
+    }
+  }
+
+  /**
+   * Told to end, with nobody there to end it. For a silent machine Kubernetes turns `Ready` off and leaves
+   * `ContainersReady` as it last was; a worker that ends as it should has both off, told by its own machine.
+   */
+  private isDead(pod: WorkerPod): boolean {
+    const is = (type: string) => pod.status?.conditions?.find((c) => c.type === type)
+    const ready = is('Ready')
+    return !!pod.metadata?.name && !!pod.metadata.deletionTimestamp && ready?.status === 'False' && is('ContainersReady')?.status === 'True'
+      && this.now() - Date.parse(ready.lastTransitionTime ?? '') >= DEAD_AFTER_MS
   }
 
   private async pods(): Promise<WorkerPod[]> {

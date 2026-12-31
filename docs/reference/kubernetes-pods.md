@@ -406,9 +406,11 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   and about 2 minutes where one has to start. On a disk of 125 MB/s a save took 72 seconds;
 - a pod on a worker that is shutting down is moved to another before that worker ends;
 - a machine can die and stay listed (no power, or it answers nobody). Kubernetes then keeps its worker's pod
-  for the whole grace hour, and Substrate calls what ran there running. Once Kubernetes has told that pod to end
-  and it is not ready for 3 minutes, 5 to 7 minutes after the machine went silent, the controller takes it out of the pool
-  (its label `ate.dev/worker-pool`), and Substrate says within seconds that the pod was lost;
+  for the whole grace hour, and Substrate calls what ran there running. The controller looks at each pass: a
+  worker's pod that was told to end (5 minutes after its machine went silent) and has had `Ready` off for 3
+  minutes, with `ContainersReady` still on (a worker that ends as it should has both off), is on a dead machine.
+  What is still asked of that machine is ended, the pod is taken out of the pool (its label
+  `ate.dev/worker-pool`), and Substrate says within seconds that the task's pod was lost;
 - `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself),
   after up to 5 minutes for one still uploading.
   One lost before its first save is `lost`: its template's snapshot would bring back an empty pod. So is

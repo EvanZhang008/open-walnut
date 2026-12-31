@@ -90,8 +90,6 @@ const NOT_STORED_RE = /no usable local copy and no uploaded copy|object-store pl
 /** A revert that ends what ran on a machine, and that has just gone: Substrate finds out within a minute or two. */
 const JUST_GONE_RE = /no atelet pod found on node|while connecting to atelet/
 const JUST_GONE_MS = 3 * 60_000
-/** Substrate's own program on that machine is gone too, not only slow to answer. */
-const NOTHING_THERE_RE = /no atelet pod found on node/
 /** The newest snapshot was only on a machine, and that is gone: nothing is still on its way. */
 const MACHINE_GONE_RE = /node holding the actor's .*(no longer exists|is unknown)|actor has no local snapshot/
 
@@ -99,6 +97,9 @@ export class SubstrateDriver implements PodDriver {
   readonly backend = 'substrate'
   readonly capabilities: PodDriver['capabilities'] = ['recover', 'live-sleep', 'set-aside']
   private readonly jobs = new Map<string, Job>()
+  /** What is asked of a pod's machine now, to end it when that machine is dead; and the workers on such machines. */
+  private readonly asking = new Map<string, AbortController>()
+  private readonly deadWorkers = new Set<string>()
   private readonly failures = new Map<string, { message: string; opening: boolean }>()
   /** How many changes each actor had: a list read across one is an old one. */
   private readonly changes = new Map<string, number>()
@@ -314,7 +315,9 @@ export class SubstrateDriver implements PodDriver {
     const changing = new Set(this.jobs.keys())
     const before = new Map(this.changes)
     const still = (a: AteActor) => { const n = a.metadata?.name ?? ''; return !changing.has(n) && this.changes.get(n) === before.get(n) }
-    const actors = (await this.actors()).filter(still)
+    const all = await this.actors()
+    await this.leaveDead(all).catch((err) => this.o.log(`dead machines: ${message(err)}`))
+    const actors = all.filter((a) => still(a) && !this.onDead(a))
     for (const actor of actors) this.finish(actor)
     await this.settleWorkers()
     if (this.o.workers && !this.warming) {
@@ -523,17 +526,26 @@ export class SubstrateDriver implements PodDriver {
     await this.onMachine(name, ['suspend', 'actor', name, '-a', this.o.atespace, '--mode=async'])
   }
 
-  /** A change its machine takes part in. One that is dead for good is given up, or the pod would read as awake, or on its way, until Kubernetes forgets that machine. */
+  /** A change its machine takes part in. A silent machine never answers, so `leaveDead` ends the asking. */
   private async onMachine(name: string, args: string[]): Promise<void> {
-    try { await this.o.ate(args) } catch (err) {
-      if (NOTHING_THERE_RE.test(message(err))) await this.leaveDead(name).catch((e) => this.o.log(`${name}: its dead machine is still in the pool: ${message(e)}`))
-      throw err
-    }
+    const stop = new AbortController()
+    this.asking.set(name, stop)
+    try { await this.o.ate(args, undefined, stop.signal) } finally { if (this.asking.get(name) === stop) this.asking.delete(name) }
   }
-  private async leaveDead(name: string): Promise<void> {
-    const at = (await this.allActors()).find((a) => a.metadata?.name === name)?.status?.workerAssignment?.workerPod
-    if (at) await this.o.workers?.leaveDead(at)
+
+  /**
+   * What was on a dead machine is lost, and is said to be so at once, so it can be brought back. What is still
+   * asked of that machine ends first: Substrate lets a worker go only while no change of its actor is under way,
+   * and looks again later and later.
+   */
+  private async leaveDead(actors: AteActor[]): Promise<void> {
+    const on = new Map(actors.flatMap((a) => (a.status?.workerAssignment?.workerPod ? [[a.status.workerAssignment.workerPod, a.metadata?.name ?? ''] as const] : [])))
+    for (const w of this.deadWorkers) if (!on.has(w)) this.deadWorkers.delete(w)
+    // One that began since the last look.
+    for (const a of actors) if (this.onDead(a)) this.asking.get(a.metadata?.name ?? '')?.abort()
+    await this.o.workers?.leaveDead((w) => { this.deadWorkers.add(w); this.asking.get(on.get(w) ?? '')?.abort() })
   }
+  private onDead(a: AteActor): boolean { return this.deadWorkers.has(a.status?.workerAssignment?.workerPod ?? '') }
 
   private async noteBegun(name: string, at: number): Promise<void> {
     await this.writeBegun(name, at).catch((err) => this.o.log(`${name}: when its snapshot was begun is not written down: ${message(err)}`))
@@ -615,7 +627,7 @@ export class SubstrateDriver implements PodDriver {
   /** On a worker and awake, or what Substrate said when none had room. */
   private async place(name: string, saved: boolean): Promise<Error | undefined> {
     if (!saved) await this.savesPickedUp()
-    const run = this.o.ate(['resume', 'actor', name, '-a', this.o.atespace]).then(() => undefined, (err: Error) => {
+    const run = this.onMachine(name, ['resume', 'actor', name, '-a', this.o.atespace]).then(() => undefined, (err: Error) => {
       if (NO_ROOM_RE.test(message(err))) return err
       throw err
     })
