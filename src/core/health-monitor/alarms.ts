@@ -193,8 +193,8 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     unit: 'ms', action: { then: 'none' },
   },
   {
-    // 15 minutes is one whole wake (core/pods/manager.ts OPEN_DEADLINE_MS). Measured 2026-12-30: wakes
-    // took 3 to 142 s and new pods 64 to 277 s but for two (499 and 630 s), while the message that rang send.resume waited 34 minutes for its pod.
+    // 15 minutes is one whole wake (core/pods/manager.ts OPEN_DEADLINE_MS). A wake
+    // normally takes seconds to a few minutes and a new pod a few minutes, so past it a wake failed.
     id: 'pods.slow_wake',
     title: 'Messages wait long for a task\'s pod',
     description: 'The longest wait of a delivered message for its task\'s pod to be ready (woken, opened, or made again), in each 30 minutes. The log line "message delivered" with podWaitMs names the session; the lines that start with "pods:" for its pod say why: a wake that failed and was tried again, a pod made again, or no free place under the cap (then raise the cap or let pods sleep sooner; nothing is broken). The message was delivered once the pod was ready; the resume itself is counted by send.resume.',

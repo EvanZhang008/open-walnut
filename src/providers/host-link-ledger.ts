@@ -208,9 +208,9 @@ export function flushHostLinkLedger(now?: number): Promise<void> {
  * already while it restores, so this is kept apart from the link's own outages, under a key of its
  * own in the same ledger, on disk and read back at boot like them.
  *
- * 2026-12-30, the send.resume alarm at 2,576 s: a message reached a pod that had gone to sleep 35 s
- * before; two wakes timed out after 15 minutes each, a new pod was opened and restored, and the
- * resume that followed took 2 s. The pod's own start is not the resume path's.
+ * Why: a message can reach a pod that just went to sleep, its wakes can time out and a new pod be
+ * opened and restored, while the resume that follows takes seconds. The pod's own start is not the
+ * resume path's: it is logged as podWaitMs and has an alarm of its own (pods.slow_wake).
  */
 const podKey = (host: string) => `pod-wait:${host}`
 
