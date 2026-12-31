@@ -53,31 +53,44 @@ final class ThreadsRealServerUITests: XCTestCase {
         shot("a-2-its-choices-are-there")
     }
 
-    /// A wrong answer he has not read is folded away by the one that corrects it.
-    func testACorrectedAnswerIsNeverBesideTheWrongOne() throws {
-        let wrong = "Water the tomatoes once a week.", right = "Water the tomatoes every two days in dry weather, not once a week."
+    private static let wrong = "Water the tomatoes once a week.", right = "Water the tomatoes every two days in dry weather, not once a week."
+
+    /// Corrected while he looks at it, a wrong answer greys where it stands, as nothing on an open page moves; it is folded
+    /// away once he has left the page and come back.
+    func testAWrongAnswerGreysInItsPlaceAndFoldsOnceHeLeaves() throws {
         try start("correction")
-        XCTAssertEqual(texts(try step("answers-wrong"), "unread"), [wrong])
+        XCTAssertEqual(texts(try step("answers-wrong"), "unread"), [Self.wrong])
         try open()
-        XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.says(wrong) == true }, "the first answer is not on the card")
-        XCTAssertEqual(card()?.count("org.thread.box.ack"), 1)
+        XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.says(Self.wrong) == true }, "the first answer is not on the card")
+        XCTAssertEqual(card()?.box(saying: Self.wrong)?.count("org.thread.box.ack"), 1)
         shot("b-1-the-wrong-answer-unread")
 
-        let after = try step("corrects")
-        XCTAssertEqual(texts(after, "unread"), [right])
-        let replies = facts(after)["replies"] as? [JSON] ?? []
-        XCTAssertEqual(replies.last?["replaces"] as? String, replies.first { $0["text"] as? String == wrong }?["name"] as? String, "the server does not store what it replaces")
-        XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.says(right) == true }, "the right answer is not on the card")
-        let now = try XCTUnwrap(card()), beside = now.says(wrong)
+        try corrects()
+        XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.box(saying: Self.right)?.count("org.thread.box.ack") == 1 }, "the right answer does not wait for him")
+        let now = try XCTUnwrap(card())
         XCTAssertEqual(now.count("org.thread.box.ack"), 1, "more than the right answer waits for him")
-        XCTAssertEqual(now.box(holding: "org.thread.box.ack")?.says(right), true, "the Acknowledge is not the right answer's")
-        shot("b-2-the-right-answer")
+        XCTAssertEqual(now.box(saying: Self.wrong)?.greyed, true, "the wrong answer is not greyed in its place")
+        shot("b-2-the-wrong-one-greyed-the-right-one-unread")
+
+        try leaveAndComeBack()
+        try onlyInSight(Self.right, key: "org.thread.box.ack", gone: [Self.wrong])
+        shot("b-3-the-wrong-one-folded-after-he-left")
+    }
+
+    func testAnAnswerCorrectedBeforeHeLooksIsFoldedFromTheStart() throws {
+        try start("correction")
+        _ = try step("answers-wrong")
+        try corrects()
         try open()
-        XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.says(right) == true })
-        XCTAssertEqual(card()?.says(wrong), false, "the wrong answer is there on the next visit")
-        shot("b-3-the-same-on-the-next-visit")
-        // Last, so the pictures above are there where it fails.
-        XCTAssertFalse(beside, "the wrong answer stood beside the right one while the page was open")
+        try onlyInSight(Self.right, key: "org.thread.box.ack", gone: [Self.wrong])
+        shot("b-4-corrected-before-he-looked")
+    }
+
+    private func corrects() throws {
+        let after = try step("corrects")
+        XCTAssertEqual(texts(after, "unread"), [Self.right])
+        let replies = facts(after)["replies"] as? [JSON] ?? []
+        XCTAssertEqual(replies.last?["replaces"] as? String, replies.first { $0["text"] as? String == Self.wrong }?["name"] as? String, "the server does not store what it replaces")
     }
 
     /// His Acknowledge closes the wording he read and no other: asked in other words before it went, asked in other words
@@ -113,7 +126,11 @@ final class ThreadsRealServerUITests: XCTestCase {
         XCTAssertEqual(try acknowledges().last?["code"] as? String, "question_changed")
         try waitsAgain(third, ["Pebbles", "Tiles"], not: second)
         XCTAssertEqual(asked(try state()), [third])
+        XCTAssertEqual(card()?.box(asking: first)?.greyed, true, "the first words are not greyed in their place")
         shot("c-4-the-server-had-other-words")
+        try leaveAndComeBack()
+        try onlyInSight(third, key: "org.thread.decision.ack", gone: [first, second])
+        shot("c-5-the-words-before-folded-after-he-left")
 
         // Unchanged: it goes once, and closes the question with no choice.
         try pressAcknowledge()
@@ -129,7 +146,17 @@ final class ThreadsRealServerUITests: XCTestCase {
             return c.box(asking: third)?.label("org.thread.box.status")?.contains("Acknowledged") == true
         }, "the question does not say it is acknowledged")
         XCTAssertEqual(card()?.says("closed it without choosing"), false, "its words are drawn as his")
-        shot("c-5-closed-without-a-choice")
+        shot("c-6-closed-without-a-choice")
+    }
+
+    func testAQuestionInOtherWordsBeforeHeLooksShowsOnlyThose() throws {
+        try start("acknowledge")
+        _ = try step("asks")
+        XCTAssertEqual(asked(try step("asks-in-other-words")), ["Should the path be loose stones or laid bricks?"])
+        try open()
+        try onlyInSight("Should the path be loose stones or laid bricks?", key: "org.thread.decision.ack", gone: ["Gravel or brick for the path?"])
+        XCTAssertEqual(card()?.offers(["Loose stones", "Laid bricks"]), true, "the choices read otherwise: \(card()?.choices ?? [:])")
+        shot("c-7-in-other-words-before-he-looked")
     }
 
     /// An emoji for an answer stands on his message, on the card and in the chat, and asks nothing of him.
@@ -165,11 +192,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         XCTAssertFalse(now.says("Needs you"), "the card asks for him")
         try inLightAndDark("d-2-the-emoji-on-the-card")
 
-        element("session.menu").tap()
-        let chat = app.buttons["session.onlyChat"].firstMatch
-        XCTAssertTrue(chat.waitForExistence(timeout: 8), "no Show Chat in the page's menu")
-        chat.tap()
-        XCTAssertTrue(element("threadsOnly.chatBack").waitForExistence(timeout: 10), "the chat did not open")
+        try showChat()
         XCTAssertTrue(pollUntil(timeout: 20) { (try? self.app.snapshot())?.first(id: "message.reactions")?.label == thumb }, "the emoji is not in the chat")
         let page = try app.snapshot()
         XCTAssertEqual(page.allNodes.filter { $0.identifier == "message.reactions" && !$0.frame.isEmpty }.count, 1)
@@ -200,7 +223,13 @@ final class ThreadsRealServerUITests: XCTestCase {
         }
         /// The one conversation of the card that holds the key `id`, or asks `words`.
         func box(holding id: String) -> Card? { boxes.first { $0.count(id) > 0 } }
+        func box(saying words: String) -> Card? { boxes.first { $0.says(words) } }
         func box(asking words: String) -> Card? { boxes.first { $0.label("org.thread.box.question")?.contains(words) == true } }
+        /// Handled, with nothing left to press.
+        var greyed: Bool {
+            count("org.thread.box.ack") == 0 && count("org.thread.decision.ack") == 0 && choices.isEmpty
+                && (label("org.thread.acked") ?? label("org.thread.box.status"))?.contains("Acknowledged") == true
+        }
         private var boxes: [Card] {
             nodes.filter { Self.kinds.contains($0.identifier) && !$0.frame.isEmpty }.map { Card(nodes: $0.allNodes) }
         }
@@ -235,7 +264,7 @@ final class ThreadsRealServerUITests: XCTestCase {
     }
 
     /// The one question that waits for him asks `ask`, not `old`, with `choices`, and no failure is said. The words before
-    /// may stand greyed over it till his next visit.
+    /// stand greyed in their place.
     private func waitsAgain(_ ask: String, _ choices: [String], not old: String) throws {
         XCTAssertTrue(pollUntil(timeout: 25) {
             guard let c = self.card(), c.count("org.thread.ackUndo") == 0, c.count("org.thread.decision.ack") == 1 else { return false }
@@ -243,7 +272,31 @@ final class ThreadsRealServerUITests: XCTestCase {
         }, "the question does not wait as it is asked now: \(card()?.choices ?? [:])")
         let now = try XCTUnwrap(card())
         XCTAssertEqual(now.box(holding: "org.thread.decision.ack")?.says(old), false, "it waits in the words before")
+        XCTAssertEqual(now.box(asking: old)?.greyed, true, "the words before are not greyed in their place")
         XCTAssertFalse(now.count("org.thread.refused") > 0 || now.says("Not sent"), "a failure is said")
+    }
+
+    /// `words` wait for him with the one `key`; each of `gone` is folded away.
+    private func onlyInSight(_ words: String, key: String, gone: [String]) throws {
+        XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.box(holding: key)?.says(words) == true }, "it does not wait for him")
+        let now = try XCTUnwrap(card())
+        XCTAssertEqual(now.count(key), 1, "more than one waits for him")
+        for old in gone { XCTAssertFalse(now.says(old), "still in sight: \(old)") }
+        XCTAssertEqual(now.count("org.thread.boxes.earlier"), 1, "nothing is folded")
+    }
+
+    private func showChat() throws {
+        element("session.menu").tap()
+        let chat = app.buttons["session.onlyChat"].firstMatch
+        XCTAssertTrue(chat.waitForExistence(timeout: 8), "no Show Chat in the page's menu")
+        chat.tap()
+        XCTAssertTrue(element("threadsOnly.chatBack").waitForExistence(timeout: 10), "the chat did not open")
+    }
+
+    private func leaveAndComeBack() throws {
+        try showChat()
+        element("threadsOnly.chatBack").tap()
+        XCTAssertTrue(element("org.threads.count").isThere(within: 20) && element("org.thread.\(thread)").isThere(within: 20), "the page did not come back")
     }
 
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
