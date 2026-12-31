@@ -15,6 +15,7 @@
 import { log } from '../../logging/index.js'
 import { errClause } from '../../utils/format.js'
 import type { Config } from '../types.js'
+import { patience, patienceSignal } from './patience.js'
 import { CHECKS_MARK, isChecksRow } from './rows.js'
 import { linesOf } from './scripts.js'
 
@@ -130,7 +131,8 @@ const real: Io = {
   },
   async relay(from, fromPath, to, toPath) {
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
-    await relayFile(from, fromPath, to, toPath, { signal: AbortSignal.timeout(STEP_MS) })
+    const time = patienceSignal(patience(STEP_MS), 'the copy took too long')
+    try { await relayFile(from, fromPath, to, toPath, { signal: time.signal }) } finally { time.clear() }
   },
   async ensureDir(task, host) {
     const made = await (await import('../sessions/task-dir-place.js')).ensureTaskDirOnHost(task, host)
