@@ -2580,6 +2580,8 @@ export async function createSessionRecord(
     description?: string;
     mode?: SessionMode;
     modeChosen?: boolean;
+    /** Present (undefined too): the mode is, or is no longer, what the launch settled (types.ts). */
+    modeFromLaunch?: boolean;
     planFile?: string;
     planCompleted?: boolean;
     host?: string;
@@ -2671,6 +2673,7 @@ export async function createSessionRecord(
         if (extra?.effort && existing.effort !== extra.effort) materialChange = true;
         if (extra?.subagentModel && existing.subagentModel !== extra.subagentModel) materialChange = true;
         if (extra?.modeChosen && !existing.modeChosen) materialChange = true;
+        if (extra && 'modeFromLaunch' in extra && existing.modeFromLaunch !== extra.modeFromLaunch) materialChange = true;
         // Lane: NEVER written from this path. The runner echoes its spawn-time
         // _lane through here on EVERY turn result, which is stale the moment a
         // side-thread standby is consumed (lane rename) or a thread is promoted
@@ -2724,6 +2727,7 @@ export async function createSessionRecord(
         if (extra?.outputFile) existing.outputFile = extra.outputFile;
         if (extra?.mode) existing.mode = extra.mode;
         if (extra?.modeChosen) existing.modeChosen = true;
+        if (extra && 'modeFromLaunch' in extra) existing.modeFromLaunch = extra.modeFromLaunch;
         if (extra?.planFile) existing.planFile = extra.planFile;
         if (extra?.planCompleted != null) existing.planCompleted = extra.planCompleted;
         if (extra?.host) existing.host = extra.host;
@@ -2757,6 +2761,8 @@ export async function createSessionRecord(
         // permanent Running badge until the first real turn ended.
         process_status: extra?.initialProcessStatus ?? 'running',
         mode: extra?.mode ?? 'default',
+        // Named by nobody, the 'default' here is a placeholder until the launch settles it.
+        ...(!extra?.mode || extra.modeFromLaunch ? { modeFromLaunch: true } : {}),
         ...(extra?.initialStatusReason ? { status_reason: extra.initialStatusReason } : {}),
         ...(extra?.startedIdle ? { startedIdle: true } : {}),
         last_status_change: now,

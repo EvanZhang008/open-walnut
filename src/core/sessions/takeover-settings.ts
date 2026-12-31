@@ -27,7 +27,7 @@ const O = 'own' as const;
 
 export const TAKEOVER = {
   engine: S, cliModel: S, effort: S, subagentModel: S, modelTemporary: S, acpModel: S, acpConfig: S,
-  mode: S, modeChosen: S, modeFromImport: S, acpStartMode: S, profile: S,
+  mode: S, modeChosen: S, modeFromImport: S, modeFromLaunch: S, acpStartMode: S, profile: S,
   output_mode: R, human_note: R, pinnedMessages: R, passageComments: R,
   threadAnchors: F, threadMeta: F,
   // Who and where it is, and how it runs.

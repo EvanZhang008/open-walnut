@@ -191,7 +191,7 @@ import { isFolderComing, wasSaidNotComing } from '../core/sessions/folder-wait.j
 import { isSessionStopSuperseded } from '../core/sessions/session-stop.js'
 import { unnamedAcpStartMode, type CodexPreset } from './codex-launch-mode.js'
 import { recordedSessionMode } from '../core/sessions/acp-recorded-mode.js'
-import { importedModeUnchosen } from '../core/sessions/imported-mode.js'
+import { importedModeUnchosen, launchModeUnchosen } from '../core/sessions/imported-mode.js'
 import { isWalnutOwnToolUse } from './acp-permission-posture.js'
 import { CRON_JOB_LIFETIME_MS, cronEndOf, cronJobFactsOf, cronJobUntil, cronOneShotFireMs, isWakeupArmed, lineTimeMs, snapshotCronUntil, type CronJobFacts, type SessionSnapshot } from './daemon-fold.js'
 import { resumesEndedCall } from './bg-task-resume.js'
@@ -1140,11 +1140,11 @@ type OpeningWrite = {
  *  chose) and the placeholder an import wrote (core/sessions/imported-mode.ts) are not pinned:
  *  undefined. Pure; every resume asks {@link resumeModeFor}, which settles the placeholder. */
 export function recordedModeToResume(
-  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note'> & { mode?: SessionMode },
+  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'modeFromLaunch' | 'human_note'> & { mode?: SessionMode },
 ): SessionMode | undefined {
   if (importedModeUnchosen(record)) return undefined
   const fallbackAuto = record.modeChosen !== true && record.mode !== undefined && SESSION_MODE_CLI_MAP[record.mode] === 'auto'
-  return fallbackAuto ? undefined : record.mode
+  return fallbackAuto || launchModeUnchosen(record) ? undefined : record.mode
 }
 
 /**
@@ -1160,7 +1160,7 @@ export function recordedModeToResume(
  * Any other mode there was named by its start (records before 2026-12-24 lack the mark), and stays.
  */
 export async function resumeModeFor(
-  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'human_note' | 'host' | 'cwd' | 'startRefused' | 'firstTurnAt'> & { mode?: SessionMode; claudeSessionId?: string },
+  record: Pick<SessionRecord, 'modeChosen' | 'modeFromImport' | 'modeFromLaunch' | 'human_note' | 'host' | 'cwd' | 'startRefused' | 'firstTurnAt'> & { mode?: SessionMode; claudeSessionId?: string },
 ): Promise<{ mode?: SessionMode; unnamed: boolean }> {
   // Not an import's placeholder: the record's mode as before (an in-memory fallback may still apply).
   if (!importedModeUnchosen(record)) {
@@ -3518,10 +3518,18 @@ export class ClaudeCodeSession {
     return this._mode
   }
 
+  /** The mode a resume carries on from this instance when the record names none: never one its
+   *  launch settled (or has not settled yet), which nobody chose. */
+  get modeToCarry(): SessionMode | undefined {
+    const unchosen = this._modeFromLaunch || SESSION_MODE_CLI_MAP[this._mode] === 'auto'
+    return unchosen ? undefined : this._mode
+  }
+
   /** Update in-memory mode without contacting the CLI. Reserved for trusted
    *  attach/reconcile paths; user mode changes use applyPermissionMode(). */
   setMode(mode: SessionMode): void {
     this._mode = mode
+    this._modeFromLaunch = false
   }
 
   get activity(): string | undefined {
@@ -3762,6 +3770,8 @@ export class ClaudeCodeSession {
     // settings on its host before spawn; only absent settings get the Auto fallback.
     const modeNamed = !!mode && VALID_SESSION_MODE_IDS.has(mode)
     this._modeWasNamed = modeNamed
+    this._modeFromLaunch = !modeNamed
+    this._launchModePending = !modeNamed
     const requestedMode: SessionMode = modeNamed ? mode as SessionMode : 'default'
     this._mode = requestedMode
     this._activity = requestedMode === 'plan' ? 'planning' : 'implementing'
@@ -4210,6 +4220,7 @@ export class ClaudeCodeSession {
         this._activity = choice.mode === 'plan' ? 'planning' : 'implementing'
         if (choice.cli) args.push('--permission-mode', choice.cli)
       }
+      this.settleLaunchMode(preassignedId ?? (isResume ? resumeSessionId : null))
       stepDone('modeMs')
       if (!cwdCheck.ok) {
         const errMsg = cwdCheck.error ?? 'Working directory not available'
@@ -4993,6 +5004,7 @@ export class ClaudeCodeSession {
     session._walnutMountVerdict = record.mcpMountStatus?.walnut
     session._processStatus = record.process_status ?? 'running'
     session._mode = record.mode ?? 'default'
+    session._modeFromLaunch = record.modeFromLaunch === true && record.modeChosen !== true
     session._modeUnverified = true
     session._activity = record.activity
     session.planFile = record.planFile ?? null
@@ -6881,6 +6893,10 @@ export class ClaudeCodeSession {
   private _stopByPerson = false
   /** When this process was spawned (ms): the window a dead snapshot may still wait for its offer. */
   private _modeWasNamed = false
+  /** The mode is what a launch that named none came to; false once a pick or the CLI changes it. */
+  private _modeFromLaunch = false
+  /** That launch has not read the host's settings yet: `_mode` is a placeholder, never written. */
+  private _launchModePending = false
   private _spawnedAtMs = 0
   /** When the start went to the host, after Walnut's pre-spawn steps (ms), 0 before the first: from
    *  then on a resume's wait is the CLI's own start (delivery-latency.ts resumeMachineShare). */
@@ -9334,6 +9350,7 @@ export class ClaudeCodeSession {
           } else if (mapped && mapped !== this._mode) {
             const oldMode = this._mode
             this._mode = mapped
+            if (sys.subtype === 'status') this._modeFromLaunch = false
             // It runs another mode than the one it last answered a change with.
             this._modeEchoed = undefined
             const lineSid = this.claudeSessionId
@@ -9341,7 +9358,7 @@ export class ClaudeCodeSession {
               // A record marked as saying a mode no CLI answered for keeps it (untold-mode.ts),
               // judged in the step that writes: this CLI is told that mode below.
               trackerLater(({ updateSessionRecordConditionally }) =>
-                updateSessionRecordConditionally(lineSid, { mode: mapped, ...(mapped !== 'auto' ? { autoPermissionDenial: null } : {}) },
+                updateSessionRecordConditionally(lineSid, { ...this.modeForRow(), mode: mapped, ...(mapped !== 'auto' ? { autoPermissionDenial: null } : {}) },
                   () => !modeIsUntold(lineSid), { judgeStub: true }).catch(() => {}),
               ).catch((err) => log.session.warn('the confirmed mode could not be saved', { sessionId: lineSid, error: err instanceof Error ? err.message : String(err) }))
             }
@@ -12468,9 +12485,25 @@ export class ClaudeCodeSession {
    * The mode this instance writes on its record: its own, except while the session is marked as
    * saying a mode no CLI has answered for (markModeUntold). That record carries a pick, and this
    * instance's mode is still the one its CLI runs in: written, it would take the pick back.
+   * And except while a launch that names no mode is still reading the host's settings. 2026-12-31: a
+   * respawn with no turn wrote its placeholder 'default' over Auto, nothing wrote again before the
+   * server restarted, and the next resume named that 'default': the session asked before every command.
    */
-  private modeForRow(): { mode?: SessionMode } {
-    return modeIsUntold(this.claudeSessionId) ? {} : { mode: this._mode }
+  private modeForRow(): Pick<Partial<SessionRecord>, 'mode' | 'modeFromLaunch'> {
+    if (modeIsUntold(this.claudeSessionId)) return {}
+    if (this._launchModePending) return { modeFromLaunch: true }
+    return { mode: this._mode, modeFromLaunch: this._modeFromLaunch || undefined }
+  }
+
+  /** The launch knows its mode: the record says it now, not at a turn's end a respawn may never have. */
+  private settleLaunchMode(sessionId: string | null | undefined): void {
+    if (!this._launchModePending) return
+    this._launchModePending = false
+    if (!sessionId) return
+    void keepStoreWork((async () => {
+      const { updateSessionRecordConditionally } = await sessionPort().records.loadTracker()
+      await updateSessionRecordConditionally(sessionId, () => this.modeForRow(), () => !modeIsUntold(sessionId), { judgeStub: true })
+    })()).catch((err) => log.session.warn('the launch mode could not be saved', { sessionId, error: err instanceof Error ? err.message : String(err) }))
   }
 
   /**
@@ -12498,6 +12531,7 @@ export class ClaudeCodeSession {
     })
     this._mode = startIn
     this._modeWasNamed = true
+    this._modeFromLaunch = false
     this._activity = startIn === 'plan' ? 'planning' : 'implementing'
   }
 
@@ -12580,6 +12614,7 @@ export class ClaudeCodeSession {
       // instance that knows its CLI's mode keeps its own: an answer or a mode line read since
       // this request went out is newer than this answer.
       this._mode = asked.runs
+      this._modeFromLaunch = false
       this._modeUnverified = false
       void Promise.resolve(transport.setMode?.(asked.runs)).catch(() => {})
     }
@@ -13206,7 +13241,7 @@ export class ClaudeCodeSession {
     if (settings.cliModel) this._cliModel = settings.cliModel
     if (settings.effort) this._effort = settings.effort
     // The host's daemon already follows the mode (leader.control applied it there).
-    if (settings.mode) this._mode = settings.mode
+    if (settings.mode) this.setMode(settings.mode)
   }
 
   /**
@@ -13255,6 +13290,7 @@ export class ClaudeCodeSession {
     // system/status event that may be delayed or absent.
     if (this._mode !== mode) this._switchedFrom = { from: this._mode, to: mode }
     this._mode = mode
+    this._modeFromLaunch = false
     this._modeEchoed = mode
     this._modeUnverified = false
     const daemonUpdated = await this._transport.setMode?.(mode)
@@ -20877,7 +20913,7 @@ export class SessionRunner {
       // no CLI was live is persisted there but never reached the in-memory session.
       // A record that names no mode on purpose (an import's placeholder: resumeModeFor) never falls back
       // to the in-memory one, which holds that same placeholder.
-      const existingResumeMode = mode ?? recordMode ?? (recordModeUnnamed ? undefined : targetSession.mode !== 'auto' ? targetSession.mode : undefined)
+      const existingResumeMode = mode ?? recordMode ?? (recordModeUnnamed ? undefined : targetSession.modeToCarry)
       log.session.info('resuming session via CLI (existing target)', { sessionId, taskId: targetSession.taskId, messageLength: combined.length, host: resumeHost, model: resolvedModel, mode: existingResumeMode })
       // Same death-window bookkeeping as the no-target cold resume above,
       // awaited for the same ordering invariant.

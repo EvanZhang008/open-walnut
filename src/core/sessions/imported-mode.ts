@@ -50,6 +50,18 @@ export function pickedModeFields(
 }
 
 /**
+ * The record's mode is what a launch that named none came to (`modeFromLaunch`), and it asks: a
+ * resume names none and decides again. That 'default' may be a placeholder or an unreadable host's
+ * safe answer; named, it would hold for the session's whole life. Only where the mark says so: an
+ * unmarked 'default' may be someone's choice from before the mark, and goes on asking.
+ */
+export function launchModeUnchosen(
+  record: Pick<SessionRecord, 'modeChosen' | 'modeFromLaunch'> & { mode?: SessionMode },
+): boolean {
+  return record.modeFromLaunch === true && record.modeChosen !== true && record.mode === 'default';
+}
+
+/**
  * The mode a session made from `record` starts in (a fork, a rewind's copy, a side thread, a
  * retry, a restart in another folder): its source's. A start that names no mode takes the launch
  * mode (the engine's settings, else Walnut's Auto fallback: providers/claude-launch-mode.ts), so

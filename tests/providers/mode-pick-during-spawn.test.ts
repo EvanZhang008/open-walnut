@@ -70,11 +70,15 @@ vi.mock('../../src/providers/session-manager.js', () => ({
   getRegisteredSessionManager: () => null,
 }))
 
+type Launch = { mode: string; source: string; cli?: string; degraded?: true }
+const ENGINE_DEFAULT: Launch = { mode: 'default', source: 'engine' }
+/** What a start that names no mode reads on its host; a test may hold the read back. */
+let readLaunch: () => Promise<Launch> = async () => ENGINE_DEFAULT
 vi.mock('../../src/providers/claude-launch-mode.js', () => ({
-  resolveClaudeLaunchMode: async () => ({ mode: 'default', source: 'engine' }),
+  resolveClaudeLaunchMode: () => readLaunch(),
 }))
 
-import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-code-session.js'
+import { ClaudeCodeSession, resumeModeFor, sessionRunner } from '../../src/providers/claude-code-session.js'
 import { markModeUntold, modeIsUntold, resetUntoldModesForTesting } from '../../src/core/sessions/untold-mode.js'
 import { changeSessionMode } from '../../src/core/sessions/session-lifecycle.js'
 import * as tracker from '../../src/core/session-tracker.js'
@@ -188,6 +192,7 @@ interface SessionInside {
   _modeUnverified: boolean
   emitStatusChanged(phase: string): void
   handleQuietProcessExit(): void
+  persistSessionRecord(sid: string): Promise<void>
 }
 const inside = (session: ClaudeCodeSession): SessionInside => session as unknown as SessionInside
 
@@ -201,6 +206,7 @@ function queueHeldStatusCommit(session: ClaudeCodeSession): void {
 }
 
 beforeEach(() => {
+  readLaunch = async () => ENGINE_DEFAULT
   writes.length = 0
   startArgs.length = 0
   releaseStart = null
@@ -755,5 +761,122 @@ describe('a permission mode saved before a CLI of the session could be told', ()
     expect(told()).toEqual([])
     expect((await rowOf(sid)).mode).toBe('default')
     session.detach()
+  })
+})
+
+/**
+ * 2026-12-31: a session in Walnut's Auto fallback was respawned with no turn. The respawn wrote its
+ * placeholder 'default' on the record before it had read the host's settings, and nothing wrote
+ * again. After a server restart the next resume named that 'default' as if someone had picked it.
+ */
+describe('a launch that names no mode', () => {
+  const AUTO: Launch = { mode: 'auto', source: 'fallback', cli: 'auto' }
+
+  /** A respawn of `sid` with no turn and no mode named, as the runner's reinitialize sends it. */
+  function respawn(sid: string): ClaudeCodeSession {
+    const session = new ClaudeCodeSession(`task-${sid}`, 'Proj', 'claude')
+    runnerSessions.set(`task-${sid}`, session)
+    session.send('', '/tmp', sid, undefined, 'opus')
+    return session
+  }
+
+  /** A resume announces no new session: its landing is the row's new process. */
+  async function landRespawn(sid: string): Promise<void> {
+    await spawnStarted
+    releaseStart!()
+    await vi.waitFor(async () => expect((await rowOf(sid)).pid).toBe(4545))
+  }
+
+  it('never writes its placeholder over the mode the session ran in, and the next resume names none', async () => {
+    const sid = '7a111111-3333-4333-8444-555555555555'
+    await tracker.createSessionRecord(sid, `task-${sid}`, 'Proj', undefined, { mode: 'auto', cliModel: 'opus' })
+    let openRead!: () => void
+    const reading = new Promise<void>((resolve) => { openRead = resolve }) // held-work-ok: opened below, before the landing
+    readLaunch = async () => { await reading; return AUTO }
+
+    const session = respawn(sid)
+    inside(session).emitStatusChanged('IN_PROGRESS')
+    await inside(session)._statusCommit
+    await inside(session).persistSessionRecord(sid)
+    expect((await rowOf(sid)).mode).toBe('auto')
+
+    openRead()
+    await spawnStarted
+    await storeWorkDone()
+    expect(startedIn()).toBe('auto')
+    const row = await rowOf(sid)
+    expect(row.mode).toBe('auto')
+    expect(row.modeChosen).toBeUndefined()
+    expect(await resumeModeFor(row)).toEqual({ mode: undefined, unnamed: false })
+    session.detach()
+  })
+
+  it('says the mode it came to on the record at once, with no turn to write it later', async () => {
+    const sid = '7b111111-3333-4333-8444-555555555555'
+    await tracker.createSessionRecord(sid, `task-${sid}`, 'Proj')
+    expect(await rowOf(sid)).toMatchObject({ mode: 'default', modeFromLaunch: true })
+    readLaunch = async () => AUTO
+    const session = respawn(sid)
+    await spawnStarted
+    await storeWorkDone()
+    expect(await rowOf(sid)).toMatchObject({ mode: 'auto', modeFromLaunch: true })
+    session.detach()
+  })
+
+  it('an unreadable host asks for this process only: the next resume decides again', async () => {
+    const sid = '7c111111-3333-4333-8444-555555555555'
+    await tracker.createSessionRecord(sid, `task-${sid}`, 'Proj', undefined, { mode: 'auto', cliModel: 'opus' })
+    readLaunch = async () => ({ ...ENGINE_DEFAULT, degraded: true })
+    const session = respawn(sid)
+    await spawnStarted
+    await storeWorkDone()
+    const row = await rowOf(sid)
+    expect(row).toMatchObject({ mode: 'default', modeFromLaunch: true })
+    expect((await resumeModeFor(row)).mode).toBeUndefined()
+    expect(session.modeToCarry).toBeUndefined()
+    session.detach()
+  })
+
+  it('a "default" someone picked in such a session stays', async () => {
+    const sid = '7d111111-3333-4333-8444-555555555555'
+    await tracker.createSessionRecord(sid, `task-${sid}`, 'Proj', undefined, { mode: 'auto', cliModel: 'opus' })
+    readLaunch = async () => AUTO
+    const session = respawn(sid)
+    await landRespawn(sid)
+    await changeSessionMode(await rowOf(sid), sid, 'default')
+    await vi.waitFor(() => expect(told()).toEqual(['default']))
+    answer(session, modeRequests()[0]!, 'default')
+    await vi.waitFor(() => expect(session.mode).toBe('default'))
+    await storeWorkDone()
+    const row = await rowOf(sid)
+    expect(row).toMatchObject({ mode: 'default', modeChosen: true })
+    expect((await resumeModeFor(row)).mode).toBe('default')
+    expect(session.modeToCarry).toBe('default')
+    session.detach()
+  })
+
+  it('a "default" its CLI moved to later stays', async () => {
+    const sid = '7e111111-3333-4333-8444-555555555555'
+    await tracker.createSessionRecord(sid, `task-${sid}`, 'Proj', undefined, { mode: 'auto', cliModel: 'opus' })
+    readLaunch = async () => AUTO
+    const session = respawn(sid)
+    await landRespawn(sid)
+    feed(session, { type: 'system', subtype: 'status', session_id: sid, permissionMode: 'default' })
+    await vi.waitFor(async () => expect((await rowOf(sid)).mode).toBe('default'))
+    await storeWorkDone()
+    const row = await rowOf(sid)
+    expect(row.modeFromLaunch).toBeUndefined()
+    expect((await resumeModeFor(row)).mode).toBe('default')
+    session.detach()
+  })
+})
+
+describe('every write of the running mode to the record', () => {
+  it('goes through modeForRow, which holds a launch\'s placeholder back', async () => {
+    const { readFileSync } = await import('node:fs')
+    const text = readFileSync(new URL('../../src/providers/claude-code-session.ts', import.meta.url), 'utf8')
+    const literals = [...text.matchAll(/(?:updateSessionRecord|updateSessionRecordConditionally|createSessionRecord)\((?:[^(){}]|\([^()]*\))*\{[^{}]*\}/g)].map((m) => m[0])
+    expect(literals.length).toBeGreaterThan(10)
+    expect(literals.filter((w) => /\bmode: this\._?mode\b/.test(w))).toEqual([])
   })
 })
