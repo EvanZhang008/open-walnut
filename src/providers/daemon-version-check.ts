@@ -710,11 +710,12 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/line-fate-core.ts',
   // read-history's lean tail (the newest lines a transcript reader uses): same import-or-inline rule.
   'src/providers/stream-lean-tail-core.ts',
-  // markers.find (the delivery-marker lookup): imported by the binary,
-  // hand-inlined in the source twin.
+  // The companion's direct commands to a session of another engine (engine-direct-v1).
   'src/providers/engine-direct.ts',
   'src/providers/engine-direct-capability.ts',
   'src/providers/acp-permission-option.ts',
+  // markers.find (the delivery-marker lookup): imported by the binary,
+  // hand-inlined in the source twin.
   'src/providers/marker-find-core.ts',
   // logs.tail (replica-logs-v1, WP14): same import-or-inline rule.
   'src/providers/replica-logs-core.ts',
