@@ -18,9 +18,10 @@ const ROOT = path.resolve(__dirname, '../../..')
 const CALL = /\b(frameAsWalnut|frameForSource|frameStartText|frameStartData)\(/g
 
 const KNOWN: Record<string, { count: number; frames: string }> = {
+  'src/core/pods/sessions-back.ts': { count: 1, frames: 'the notice it composes that the session\'s machine was lost; the rows sent again after it go through as they are' },
   'src/core/send-queue-change.ts': { count: 1, frames: 'the new words an edit gives a held row that is not the person\'s' },
   'src/core/sessions/send-frame.ts': { count: 5, frames: 'the framers themselves: one framer handing words to another' },
-  'src/core/session-message-queue.ts': { count: 2, frames: 'a send\'s body before Walnut\'s notes and hints are added to it, and a browser under automation\'s new text' },
+  'src/core/session-message-queue.ts': { count: 3, frames: 'a send\'s body before Walnut\'s notes and hints are added to it, and the new text of an edit by a browser under automation or by an agent' },
   'src/core/sessions/session-send-core.ts': { count: 1, frames: 'a send to a session waiting on a permission: the text this send built' },
   'src/core/sessions/side-thread-manager.ts': { count: 1, frames: 'a side thread\'s first question, when the person did not ask it' },
   'src/core/sessions/task-start.ts': { count: 4, frames: 'the first message of a start, its reply trailer on its own, and the note the start composes on why it has no pod' },
