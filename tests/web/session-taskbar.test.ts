@@ -12,7 +12,7 @@ const empty: TaskbarLists = { chips: [], recent: [], open: [] };
 const after = (lists: TaskbarLists, before: SessionSlot[], next: SessionSlot[], minimized = none) =>
   taskbarAfterStripChange(lists, before, next, minimized);
 
-describe('sessionTaskbar: only an explicit Minimize makes a chip (2026-11-07, the user)', () => {
+describe('sessionTaskbar: only an explicit Minimize makes a chip', () => {
   it('a Minimize makes a chip', () => {
     const before = [slot('a'), slot('b')];
     expect(after(empty, before, removeSessionColumn(before, 'a'), new Set(['a']))).toEqual({ chips: ['a'], recent: [], open: [] });

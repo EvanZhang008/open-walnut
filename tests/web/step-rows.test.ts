@@ -79,7 +79,7 @@ describe('the fold line says how long the turn worked, then its steps', () => {
     const foldRules = css.match(/\.process-fold[^{]*\{[^}]*\}/g) ?? []
     for (const rule of foldRules) expect(rule, rule).not.toMatch(/border-(bottom|top)\s*:\s*\d/)
   })
-  it('a running fold, shut, draws its line and nothing under it (the user, 2026-11-14)', () => {
+  it('a running fold, shut, draws its line and nothing under it', () => {
     const live = html(createElement(ProcessFoldRow, { findMembers: undefined, foldId: 'f2', lead: 'Working', phrase: 'Ran 1 tool', running: true }, 'body'))
     expect(live).toContain('data-running="true"')
     expect(live).toContain('tool-run-live-dot')

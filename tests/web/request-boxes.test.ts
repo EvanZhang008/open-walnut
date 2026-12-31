@@ -19,7 +19,7 @@ const boxes = (open: unknown[], earlier: unknown[] = []) => ({ decision: null, o
 type B = { key: string; ack: unknown; text?: string; messages: Array<{ id: string }> }
 const open = (b: unknown): B[] => (b as { open: B[] }).open
 
-/** Every answer the thread keeps stands under the message it answers, once (2026-12-24, QA on his threads). */
+/** Every answer the thread keeps stands under the message it answers, once. */
 describe('the boxes of a card drawn as Requests', () => {
   const at = (h: number) => `2026-01-01T${String(h).padStart(2, '0')}:00:00.000Z`
   // `working`: words that only tell how the work goes, as the store keeps them (thread-requests.ts isTold).
@@ -140,7 +140,7 @@ describe('the boxes of a card drawn as Requests', () => {
     expect(requestBoxes(card, thread(msg('m1', 9, [reply('On it.', 10, 'working')])))).toBe(card)
   })
 
-  describe('what else the thread keeps under a message (2026-12-24, QA on his threads: a later answer stood nowhere)', () => {
+  describe('what else the thread keeps under a message (a later answer to the same message must stay visible)', () => {
     type M = B & { at: string; more?: Array<{ at: string; text: string }> }
     const rows = (b: unknown) => { const c = b as { open: M[]; earlier: M[] }; return [...c.earlier, ...c.open].map((x) => [x.messages.map((m) => m.id).join('+'), x.text ?? null, (x.more ?? []).map((r) => r.text)]) }
     const notes = (b: unknown) => { const c = b as { open: M[]; earlier: M[] }; return [...c.earlier, ...c.open].flatMap((x) => (x.more ?? []).map((r) => [r.text, !!(r as { note?: true }).note])) }
@@ -310,13 +310,13 @@ describe('the boxes of a card drawn as Requests', () => {
       const t = thread(msg('m1', 1, [{ ...reply('Hot.', 2), name: 'A1' }, fix('A2', 'Cold.', 'A1'), fix('A3', 'Hot.', 'A2')]))
       const w = besideOwn(all(requestBoxes(boxes([], [read('m1', 1, 'Hot.', 2)]), t))[0] as never), own = ownWords(all(requestBoxes(boxes([], [read('m1', 1, 'Hot.', 2)]), t))[0] as never)
       expect([...w.before, own, ...w.after].map((x) => [x.text, x.at])).toEqual([['Cold.', at(h)], ['Hot.', at(h)]])
-      // His message keeps the answer at its turn's end, a moment before the reply was stored.
+      // The user's message keeps the answer at its turn's end, a moment before the reply was stored.
       const early = '2026-01-01T01:59:59.000Z', b = all(requestBoxes(boxes([], [{ ...read('m1', 1, 'Hot.', 2), at: early } as never]), t))[0] as never
       if (h > 2) expect([...besideOwn(b).before, ownWords(b)].map((x) => x.text)).toEqual(['Cold.', 'Hot.'])
     })
 
-    // 2026-12-24, his thread: two messages in a row, an answer marked "on it" to each, news, then one answer to both.
-    it('an answer the agent marked "on it" or "update" stands whole in its time place, and so does the news around it until he acknowledged a long run of it', () => {
+    // Shape: two messages in a row, an answer marked "on it" to each, news, then one answer to both.
+    it('an answer the agent marked "on it" or "update" stands whole in its time place, and so does the news around it until the user acknowledged a long run of it', () => {
       const said = (name: string, text: string, h: number, kind: string, more: object = {}) => ({ ...reply(text, h, kind), name, from: 'answer', said: true, ...more })
       const own = [msg('m1', 1, [said('F1', 'The first bed drains.', 2, 'working')]), msg('m2', 3, [
         said('G1', 'The second bed floods.', 4, 'working'), { ...reply('Digging.', 5, 'update'), name: 'G2' }, { ...reply('Dug half.', 6, 'update'), name: 'G3' }, { ...reply('On it.', 7, 'working'), name: 'G4' }, { ...reply('Nearly.', 7, 'working'), at: '2026-01-01T07:30:00.000Z', name: 'G4b' },

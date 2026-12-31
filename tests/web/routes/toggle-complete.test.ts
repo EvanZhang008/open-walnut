@@ -118,8 +118,8 @@ describe('POST /api/tasks — project is stored verbatim', () => {
 });
 
 describe('completing a parent with open subtasks — routes', () => {
-  // The legacy routes the web board calls (2026-10-04: the user could not close
-  // a leader whose worker was still open; every one of these answered 409).
+  // The legacy routes the web board calls. An open child must not block closing
+  // its parent (a leader can finish before its worker), so none may answer 409.
   it('POST toggle-complete completes a parent with an open child', async () => {
     const { task: parent } = await addTask({ title: 'Parent' });
     const { task: child } = await addTask({ title: 'Child', parent_task_id: parent.id });

@@ -1,7 +1,7 @@
 /**
- * A short card (the one above a chat, and the one under a chat reply) that says "Needs you" draws what it needs him for: a message he has not
- * read with a key that reads it, or a decision that waits (2026-12-27, a review: he acknowledged the newest answer to a question of
- * his, an older answer to it was still unread, and the card said "Needs you" over nothing).
+ * A short card (the one above a chat, and the one under a chat reply) that says "Needs you" draws what it needs the user for: an unread
+ * message with a key that reads it, or a decision that waits. When the newest message of a thread is acknowledged and an older one is
+ * still unread, the card draws the older one, so "Needs you" never stands over an empty card.
  * The store's own rows and writes and real presses; then made-up threads, their messages
  * acknowledged in any order, the card of a task below held to the same. Invented garden data.
  */

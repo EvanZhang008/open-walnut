@@ -1,17 +1,16 @@
 /**
  * Output mode ("markdown" vs rich HTML) as the CLI actually learns it: the
  * `rich-output` message hint (src/core/hints/hint-registry.ts), one
- * `<system-reminder>` block AFTER the user's text (user-requested 2026-08-31; the
- * instruction used to be a prefix, which is also what broke slash commands):
+ * `<system-reminder>` block AFTER the user's text (never a prefix: a prefix
+ * breaks slash commands, which must start the message):
  *
  *   · FULL — the whole instruction at session start (nothing was ever said),
  *     after a compaction, and when the effective mode changed (the OFF words on
  *     a switch back to markdown).
  *   · REMINDER: a one-line reminder every 5 messages while rich holds, OFF by
- *     default since 2026-11-06 to send fewer of them (it rode every message
- *     until 2026-10-27, then every 5): a person or an agent turns it back on by
- *     adding `every_n_turns` to the hint's triggers, which the reminder tests here
- *     do. Markdown mode sends nothing.
+ *     default to keep the number of injected blocks low: a person or an agent
+ *     turns it on by adding `every_n_turns` to the hint's triggers, which the
+ *     reminder tests here do. Markdown mode sends nothing.
  *
  * The effective mode is `record.output_mode ?? config.session.output_mode ??
  * DEFAULT_SESSION_OUTPUT_MODE`, so a session that never touched the pill follows
@@ -369,8 +368,8 @@ describe('session:send — rich', () => {
     expect(told?.output_mode_injected).toBe('rich')
     expect(told?.hintState?.told['rich-output']).toMatchObject({ send: 1, hash: 'rich' })
 
-    // Sends 2 to 5: nothing, NOT the full instruction again (2026-10-27: the user
-    // asked for less than a reminder on every message).
+    // Sends 2 to 5: nothing, NOT the full instruction again (a reminder on every
+    // message is redundant while the mode is unchanged).
     for (let n = 2; n <= 5; n++) {
       const res = await callSend({ sessionId: sid, message: `msg ${n}` })
       expect(await drain(sid)).toBe(`msg ${n}`)

@@ -2,16 +2,16 @@
  * A send that failed only because the connection was down goes out again by itself
  * (web/src/hooks/send-auto-retry.ts), and a failed send says so once, on its bubble.
  *
- * 2026-11-21, no automatic retry existed for this: during a deploy restart the socket
- * was down about 17 s; a message waited its 10 s, failed, and stayed red with a tiny
- * Retry, and the same error showed again under the composer.
+ * A server restart can keep the socket down for longer than a send's 10 s deadline.
+ * Without an automatic retry such a message fails and stays red until a manual Retry,
+ * and the same error must not show a second time under the composer.
  *
  * The class is "an error a send can fail with". Its members are read from the source
  * (every `new Error('...')` and `rejectPending('...')` of api/ws.ts, and the deadline
  * of api/session-send.ts), so a new way to lose the connection fails here until it is
  * sorted as a connection failure or listed as a refusal.
  *
- * 2026-11-22: the quick bar follows the same rule (its HTTP send's `network` failure), and a
+ * The quick bar follows the same rule (its HTTP send's `network` failure), and a
  * send older than AUTO_RETRY_MAX_AGE_MS no longer goes out by itself.
  */
 import fs from 'node:fs';
@@ -83,17 +83,17 @@ describe('which bubbles go out again now', () => {
 });
 
 describe('Enter on the words that came back to the box is the waiting send, never a second copy', () => {
-  const w = (over: Record<string, unknown>) => ({ queueId: 'q1', status: 'failed', text: 'jsut go', userUuid: 'u1', waitsForConnection: true, draftOrigin: { key: 'draft:session:s1' }, ...over });
+  const w = (over: Record<string, unknown>) => ({ queueId: 'q1', status: 'failed', text: 'rye bun', userUuid: 'u1', waitsForConnection: true, draftOrigin: { key: 'draft:session:s1' }, ...over });
   it('finds the waiting send, or the one going out by itself now', () => {
-    expect(sameWaitingSend([w({})], 'jsut go', 'draft:session:s1')?.queueId).toBe('q1');
-    expect(sameWaitingSend([w({ status: 'pending', waitsForConnection: undefined, autoTries: 1 })], 'jsut go', 'draft:session:s1')?.queueId).toBe('q1');
+    expect(sameWaitingSend([w({})], 'rye bun', 'draft:session:s1')?.queueId).toBe('q1');
+    expect(sameWaitingSend([w({ status: 'pending', waitsForConnection: undefined, autoTries: 1 })], 'rye bun', 'draft:session:s1')?.queueId).toBe('q1');
   });
   it('other words, another box, a send that failed for good, or one the person sent again are new sends', () => {
-    expect(sameWaitingSend([w({})], 'jsut go now', 'draft:session:s1')).toBeUndefined();
-    expect(sameWaitingSend([w({})], 'jsut go', 'draft:question:s1:q4')).toBeUndefined();
-    expect(sameWaitingSend([w({ waitsForConnection: undefined })], 'jsut go', 'draft:session:s1')).toBeUndefined();
-    expect(sameWaitingSend([w({ status: 'pending', waitsForConnection: undefined, autoTries: 0 })], 'jsut go', 'draft:session:s1')).toBeUndefined();
-    expect(sameWaitingSend([w({})], 'jsut go', undefined)).toBeUndefined();
+    expect(sameWaitingSend([w({})], 'rye bun now', 'draft:session:s1')).toBeUndefined();
+    expect(sameWaitingSend([w({})], 'rye bun', 'draft:question:s1:q4')).toBeUndefined();
+    expect(sameWaitingSend([w({ waitsForConnection: undefined })], 'rye bun', 'draft:session:s1')).toBeUndefined();
+    expect(sameWaitingSend([w({ status: 'pending', waitsForConnection: undefined, autoTries: 0 })], 'rye bun', 'draft:session:s1')).toBeUndefined();
+    expect(sameWaitingSend([w({})], 'rye bun', undefined)).toBeUndefined();
   });
 });
 
@@ -204,9 +204,9 @@ describe('a send that waited too long goes out by itself no more (AUTO_RETRY_MAX
     expect(nextAutoRetryExpiry([])).toBeUndefined();
   });
   it('Enter on the words of an old waiting send is a new send', () => {
-    const w = b({ text: 'jsut go', draftOrigin: { key: 'draft:session:s1' } });
-    expect(sameWaitingSend([w], 'jsut go', 'draft:session:s1', T0 + 1000)?.queueId).toBe('q1');
-    expect(sameWaitingSend([w], 'jsut go', 'draft:session:s1', T0 + AUTO_RETRY_MAX_AGE_MS)).toBeUndefined();
+    const w = b({ text: 'rye bun', draftOrigin: { key: 'draft:session:s1' } });
+    expect(sameWaitingSend([w], 'rye bun', 'draft:session:s1', T0 + 1000)?.queueId).toBe('q1');
+    expect(sameWaitingSend([w], 'rye bun', 'draft:session:s1', T0 + AUTO_RETRY_MAX_AGE_MS)).toBeUndefined();
   });
 });
 

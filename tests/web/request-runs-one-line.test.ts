@@ -1,7 +1,7 @@
 /**
- * What he is done with takes one line however many Requests it is, a message in no Request looks like one, and what is done
- * with by no press of his folds once he does not see it. On 2026-12-25 ten "Acknowledged" rows stood separately with an odd
- * one between, so neighbouring rows fold together, a message in no Request included. Real React on
+ * What is done with takes one line however many Requests it is, a message in no Request looks like one, and what is done
+ * with by no press of the reader folds once it is out of view. Neighbouring "Acknowledged" rows fold together, a message
+ * in no Request included, so that an odd row between them does not leave each on a line of its own. Real React on
  * a DOM; made-up garden threads.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -467,8 +467,8 @@ it('what he chose is said by the line it folds to, among messages he only acknow
   expect(lines()).toEqual(['AcknowledgedRequests 1 to 2 (2)', 'AcknowledgedChose On Monday (3)'])
 })
 
-// 2026-12-26: he wrote on while a question was open, the agent was at work on that, and the question was nowhere on the card
-// whose head said "Needs you"; his short word on an answer was read as the question that had none.
+// A card whose head says "Needs you" must show the open question, also when a later message has the agent at work.
+// A short reaction to an answer must not be read as a question that has no answer.
 describe('a question he is asked, and his questions nobody answered, are on the card however it came to be drawn', () => {
   const serve = (t: object) => ({ ...t, status5: status5Of(t as never, NOW) }) as never as { id: string }
   const his = (n: number, minAgo: number, text: string, more: object = {}) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', ownAnswer: true, req: n, round: 'A', ...more })
@@ -595,7 +595,7 @@ it.each([['to read', undefined], ['read', ACK(3)]] as Array<[string, object | un
   expect(waits.map((c) => c.read)).toEqual([false, false])
 })
 
-// 2026-12-29: he opened all of them and marked a message unread: the Collapse key beside its Request's name went, the name took two lines for three, and all under it came up 20 px (390 px wide).
+// Marking a message unread removes the Collapse key beside its Request's name. On a narrow screen the name then wraps to fewer lines, so its height is kept to stop everything under it from moving up.
 it('a Request he opened and then marked unread keeps the height of its name, whatever goes from beside it', async () => {
   await draw(row(2, { last: ACK(1) }))
   await click(host.querySelector('[data-testid="org-request-all"]')!)

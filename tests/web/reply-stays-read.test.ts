@@ -1,8 +1,9 @@
 /**
- * A message he replied to is read for good: his Reply from any box of a card drawn as Requests, sent as the page names it
- * (box-reply-ref.ts boxReplyRef) and filed by the store, leaves that message no longer asking him once the page is opened
- * anew (2026-12-25: a message he had replied to said "Needs you" again after a reload). Words of his read the whole Request
- * he typed in (2026-12-28), a short "ok, thanks" that message alone; every other message stays his to read. Made-up garden threads, on a temp home.
+ * A message that got a Reply is read for good: a Reply from any box of a card drawn as Requests, sent as the page names it
+ * (box-reply-ref.ts boxReplyRef) and filed by the store, leaves that message no longer asking once the page is opened
+ * anew, because the read state must come from the store and "Needs you" must not return after a reload. A Reply with words
+ * of its own reads the whole Request it was typed in, a short "ok, thanks" that message alone; every other message stays
+ * unread. Made-up garden threads, on a temp home.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -28,7 +29,7 @@ const NODE = 'node-reply-stays-read'
 const ago = (min: number) => new Date(T0 - min * 60_000).toISOString()
 const T0 = Date.now()
 const read = async (id: string): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
-/** The words that ask him to read them; one reply filed under two messages is one. */
+/** The words that ask to be read; one reply filed under two messages is one. */
 const asking = (t: OrgThread): string[] => {
   const of = status5Of(t as never, Date.now()).messages
   const all = t.messages.flatMap((m) => (m as { replies?: Array<{ id: string; text: string }> }).replies ?? [])
@@ -38,7 +39,7 @@ const asking = (t: OrgThread): string[] => {
 let made = 0
 type Kind = 'answer' | 'update'
 const reply = (name: string, kind: Kind, min: number, acked = false) => { made += 1; return { id: `rp-${String(made).padStart(12, '0')}`, name, kind, text: `Bed ${made} is dug and warm enough.`, at: ago(min), filedAt: ago(min), from: kind === 'answer' ? 'answer' : 'summary', placed: true, ...(acked ? { acted: { how: 'ack', at: ago(1) } } : {}) } }
-/** Messages of his with their replies: `u` an update, `a` an answer, a capital one he acknowledged. */
+/** Human messages with their replies: `u` an update, `a` an answer, a capital one already acknowledged. */
 const thread = (id: string, shape: readonly string[], state: 'answered' | 'working') => {
   let min = 90
   const messages = shape.map((s, i) => {
@@ -80,7 +81,7 @@ describe.each(['And how deep is it?', THANKS])('his Reply "%s"', (words) => {
       const before = await read(id)
       const { t, boxes } = requestPageBoxes(before)
       const b = boxes.open[i]
-      // The message over his Reply key: the last the box shows (box-reply-ref.ts boxReplyRef).
+      // The message over the Reply key: the last the box shows (box-reply-ref.ts boxReplyRef).
       const his = b && (besideOwn(b).after.at(-1) ?? ownWords(b)).text
       if (!b || !his) continue
       tried += 1

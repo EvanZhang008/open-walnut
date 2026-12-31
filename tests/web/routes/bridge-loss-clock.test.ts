@@ -4,11 +4,11 @@
  * disconnect go through attachBridge / dropBridge exactly as a daemon drives
  * them.
  *
- * Why it exists: the 2026-09-17 report was a laptop asleep with the lid shut
- * (deep sleep with roughly 45-second dark-wake windows, so holes of 8 to 15
- * minutes), and the phone's "no live bridge" error read exactly like a 2-second
- * redial hole. The launch relay turns this timestamp into a duration the user
- * can act on (session-launch-v1-bridge-flap-cloud.test.ts covers the wording).
+ * Why it exists: a sleeping host wakes only briefly, so its bridge can be gone
+ * for many minutes, while a redial hole lasts about 2 seconds. A bare "no live
+ * bridge" error reads the same in both cases. The launch relay turns this
+ * timestamp into a duration the client can show
+ * (session-launch-v1-bridge-flap-cloud.test.ts covers the wording).
  *
  * Invariants pinned here: null when this process never had the link (a freshly
  * restarted replica must not invent a duration), null while connected, a stamp
@@ -53,7 +53,7 @@ describe('lastBridgeLossAt', () => {
     // A replica that just restarted knows nothing about how long the primary
     // has been down, and a guessed duration would be a confident lie.
     expect(lastBridgeLossAt('__local__')).toBeNull()
-    expect(lastBridgeLossAt('marina')).toBeNull()
+    expect(lastBridgeLossAt('box-one')).toBeNull()
   })
 
   it('is null while the bridge is connected', () => {
@@ -107,9 +107,9 @@ describe('lastBridgeLossAt', () => {
   })
 
   it('tracks each alias separately', () => {
-    connectFakeBridge('marina', 'bridge-marina').close()
+    connectFakeBridge('box-one', 'bridge-box-one').close()
     connectFakeBridge('__local__', 'bridge-local')
-    expect(lastBridgeLossAt('marina')).not.toBeNull()
+    expect(lastBridgeLossAt('box-one')).not.toBeNull()
     expect(lastBridgeLossAt('__local__')).toBeNull()
   })
 })

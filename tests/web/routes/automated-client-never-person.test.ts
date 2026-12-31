@@ -1,19 +1,19 @@
 /**
  * Guard: a browser under automation is never the person, through every form of the person rule
- * (2026-12-15: on the user's own install an automated browser answered a thread card and the answer
- * was recorded `by: 'human'`; the writer rule, changed-by.ts callerSidOrOutside, read automation only
- * when a route passed `{ automated: true }`, and the thread routes did not).
+ * (an answer to a thread card from an automated browser must not be recorded `by: 'human'`; the writer
+ * rule, changed-by.ts callerSidOrOutside, must read automation itself, because a route can omit an
+ * `{ automated: true }` option).
  *
  * The class is every reader that decides "this caller is the person": the routes reach it only
  * through the forms listed below (no-sid-is-not-person-ratchet.test.ts makes every route that reads
  * the caller's session use one of them), so each form must read automation itself, in every local
  * proof mode, and a route can no longer forget it. A new exported form fails here until it is probed.
  *
- * The same table holds a session's bare `curl localhost` on the user's install: no form takes it for
- * him (2026-12-15: model-restore.ts, this-machine.ts isPersonAtThisMachine and the calendar's confirm
- * each kept their own copy of the rule and read any request without a session header as him).
+ * The same table holds a session's bare `curl localhost` on a personal install: no form takes it for
+ * the person (model-restore.ts, this-machine.ts isPersonAtThisMachine and the calendar's confirm must
+ * share the rule: a separate copy could read any request without a session header as the person).
  *
- * The automated scope is what the server sets on the user's own install (middleware/automated-client.ts,
+ * The automated scope is what the server sets on a personal install (middleware/automated-client.ts,
  * gated by automatedClientIsAgent); a throwaway server sets none, and there the automation still
  * stands in for the person (the control rows below).
  */
@@ -44,8 +44,8 @@ const at = (headers: Record<string, string>): Req => ({
 /** The person's own browser on this computer: loopback with a browser's fetch metadata. */
 const PERSON = () => at({ 'sec-fetch-site': 'same-origin' })
 /**
- * A session's bare `curl localhost` (2026-12-15): no session header, no proof of his client, stamped
- * as the server's /api middleware stamps it on his install (local-person-proof.ts stampUnproven).
+ * A session's bare `curl localhost`: no session header, no proof of the person's client, stamped as
+ * the server's /api middleware stamps it on a personal install (local-person-proof.ts stampUnproven).
  */
 function bareCurl(): Req {
   const req = at({ 'user-agent': 'curl/8.7.1' })
@@ -56,8 +56,8 @@ const asReq = (r: Req) => r as unknown as Request
 
 /**
  * Each form, read on a request (or the socket call of a socket opened with it): true when it says "the
- * person". The own copies the 2026-12-15 audit found (modelChoiceOf, pluginOpCallerOf, fromPersonHere)
- * are probed with them: each now reads the rule.
+ * person". The readers outside the rule's files (modelChoiceOf, pluginOpCallerOf, fromPersonHere) are
+ * probed with them: each must read the shared rule.
  */
 const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
   isPersonCaller: (r) => isPersonCaller(r),
@@ -88,8 +88,8 @@ const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
  * The forms that say what a caller may reach, not whose words it writes, and why a test run
  * (core/test-run.ts) passes each: it sees and reaches what the person does, and each route has its own
  * test-run handling. Every other form reads whose words or acts these are, and a test run's are never
- * his (2026-12-25: a labelled script's questions were recorded as the user's own typing). A new form
- * is a "whose words" one until it is listed here.
+ * the person's (a labelled script's questions must not be recorded as the person's own typing). A new
+ * form is a "whose words" one until it is listed here.
  */
 const TEST_RUN_REACHES: Record<string, string> = {
   isPersonCaller: 'the person-only gates: a route that gives a test run its own lane, or refuses it by name, asks this first',

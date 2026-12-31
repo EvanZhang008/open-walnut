@@ -175,12 +175,12 @@ describe('the retired confirm fields and retries', () => {
 
 describe('the caller\'s own tree is never listed back', () => {
   it('an open grandparent above a COMPLETE parent is the work the caller serves, not a candidate', async () => {
-    const top = (await addTask({ title: 'Quarterly ledger close', project: 'books' })).task
-    const mid = (await addTask({ title: 'Ledger close first pass', project: 'books', parent_task_id: top.id })).task
-    const leaf = (await addTask({ title: 'Ledger close second pass', project: 'books', parent_task_id: mid.id })).task
+    const top = (await addTask({ title: 'Village shelf labels', project: 'books' })).task
+    const mid = (await addTask({ title: 'Shelf labels first pass', project: 'books', parent_task_id: top.id })).task
+    const leaf = (await addTask({ title: 'Shelf labels second pass', project: 'books', parent_task_id: mid.id })).task
     await updateTask(mid.id, { phase: 'COMPLETE' })
     const sid = await session(leaf.id, 'books')
-    expect(await madeWith(await post({ title: 'Quarterly ledger close checklist' }, sid))).not.toContain(top.id)
+    expect(await madeWith(await post({ title: 'Village shelf labels checklist' }, sid))).not.toContain(top.id)
   })
 })
 
@@ -263,7 +263,7 @@ describe('the other ways a session creates a task', () => {
  */
 describe('a normal multi-task session flow lists nothing', () => {
   it('a lead, its workers and an ask create distinct work in one project', async () => {
-    for (const t of ['Bakery logo refresh', 'Supplier invoices for October', 'Fix the till printer']) await addTask({ title: t, project: 'bakery' })
+    for (const t of ['Bakery logo refresh', 'Rye starter feeding rota', 'Fix the till printer']) await addTask({ title: t, project: 'bakery' })
     const lead = (await addTask({ title: 'Bakery website launch', project: 'bakery' })).task
     const leadSid = await session(lead.id, 'bakery')
     const tail = 'Run the tests on the build box before landing. Reply to the lead with the commit.'

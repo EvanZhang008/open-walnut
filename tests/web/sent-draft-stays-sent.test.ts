@@ -1,22 +1,21 @@
 /**
  * A message that was sent never comes back as its composer's draft.
  *
- * 2026-10-30, the Mac app: the user dictated a message, the refined transcript
- * landed in the box, and they pressed the send arrow 283 ms later. The box's
- * 300 ms debounced save of that text was still armed (the send's reset keeps the
- * draft until the server accepts the message, and kept the timer with it). It
- * fired while the send was on its way and wrote the sent text back under the
- * session's draft key; the draft store told every box of that key, so the very
- * composer that had just emptied (not focused: the click moved focus off it)
- * showed the text again; and when the send was accepted, the "the user typed the
- * next message meanwhile" check saw text in the box and kept it. The server's
- * draft mirror got the text 800 ms later (PUT /api/drafts, 482 bytes), and the
- * remounted panel showed it: the user sent the same message twice.
+ * A send can come before the box's 300 ms debounced save of its text has fired,
+ * for example right after a refined transcript lands in the box. The send's reset
+ * keeps the draft until the server accepts the message, but it must not keep the
+ * save timer with it. A timer left armed fires while the send is on its way and
+ * writes the sent text back under the session's draft key; the draft store tells
+ * every box of that key, so the composer that just emptied (not focused: a click
+ * on the send arrow moves focus off it) shows the text again; and when the send
+ * is accepted, the "next message typed meanwhile" check sees text in the box and
+ * keeps it. The server's draft mirror then gets the text (PUT /api/drafts), and a
+ * remounted panel shows it, so the same message can be sent twice.
  *
- * The same holds for a failed send that the user then sends with Retry: the
- * words the failure put back in the box went out with the Retry, so the box,
- * the draft and a pending Ask's draft row let them go (2026-11-07, the Mac app:
- * a rejected follow-up was retried and the restored words were sent again).
+ * The same holds for a failed send that is then sent with Retry: the words the
+ * failure put back in the box go out with the Retry, so the box, the draft and a
+ * pending Ask's draft row let them go. Otherwise the restored words could be
+ * sent again.
  *
  * The real ChatInput, useSessionSend, useThreadStack, the real draft store
  * (drafts.ts) and the real localStorage write mirror (ui-prefs-sync.ts), mounted

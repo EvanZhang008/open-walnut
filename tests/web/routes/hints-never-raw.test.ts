@@ -1,8 +1,7 @@
 /**
  * No read a person's screen draws from ever shows a Walnut message hint: not raw
- * (seen in a reply on 2026-10-31, where a reader cannot tell what it is or where it
- * came from), and not as a line under the person's message either (since 2026-11-01:
- * it serves no purpose there). The hints are for the model; the
+ * (a reader cannot tell what it is or where it came from), and not as a line under
+ * the person's message either (it serves no purpose there). The hints are for the model; the
  * session's Raw input & output shows them (`rawText`, `rawMessage`), and a row's
  * `hints` names them for the client's own bookkeeping (question numbers, the raw
  * view), never to draw.
@@ -38,7 +37,7 @@ import { voiceReplyBlock } from '../../../src/core/sessions/voice-reply.js'
 
 const CWD = '/Users/test/hints-never-raw'
 const SID = 'sess-hints-never-raw'
-const RULE = 'Talk to the user in Chinese; code stays English.'
+const RULE = 'Talk to the user in Esperanto; code stays English.'
 const LANG = renderHintBlock('reply-language', RULE)
 const RICH = renderHintBlock('rich-output', 'rich output mode is still on: markdown first.')
 const PERSON = 'Please draft the release notes.'
@@ -48,7 +47,7 @@ const QUEUED = 'One more thing about the notes.'
 let server: HttpServer
 let port: number
 let seq = 0
-const at = (): string => new Date(Date.UTC(2026, 9, 31, 0, 0, ++seq)).toISOString()
+const at = (): string => new Date(Date.UTC(2026, 0, 1, 0, 0, ++seq)).toISOString()
 const userLine = (text: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   type: 'user', uuid: `u-${++seq}`, timestamp: at(), message: { role: 'user', content: [{ type: 'text', text }] }, ...extra,
 })

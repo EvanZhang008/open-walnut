@@ -1,5 +1,5 @@
 /**
- * Settings keeps a value it showed until a newer one arrives (2026-11-04 rule): a
+ * Settings keeps a value it showed until a newer one arrives: a
  * failed read, a server that does not answer now or a restart says so beside the
  * last known value, never instead of it. The pure parts of three rows: Keep awake's
  * status, "Walnut on this host" (a host's Details), and the cloud companion's Updates row.

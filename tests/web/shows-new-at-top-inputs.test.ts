@@ -1,12 +1,12 @@
 /**
- * The rule of the very top on his real inputs (web/src/components/org/shows-new-at-top.ts
- * useShowsNewAtTop, on let-go-input.ts). The rule is OFF since 2026-12-23 (a thread already on
- * the page keeps its place; a dot marks what is new, and the user clicks it to see it): `free()`
- * answers no at every moment of every input below, at the very top too, so no view draws a new
- * card in his view or places a drawn card again, before, while and after he writes. What the hook
- * still keeps is when his writing is over (`turn`): "he was typing" is carried across the ONE input
- * that left the field and no further. Real React on a DOM; the focus and the dictation are set by hand, no sound
- * and no microphone. Invented garden data.
+ * The rule of the very top, driven by DOM input events (web/src/components/org/shows-new-at-top.ts
+ * useShowsNewAtTop, on let-go-input.ts). The rule is OFF (a thread already on the page keeps its
+ * place; a dot marks what is new, and a click on it shows it): `free()` answers no at every moment
+ * of every input below, at the very top too, so no view draws a new card in the visible area or
+ * places a drawn card again, before, during and after typing. What the hook still keeps is when
+ * the writing is over (`turn`): the "was typing" state is carried across the ONE input that left
+ * the field and no further. Real React on a DOM; the focus and the dictation are set by hand, no
+ * sound and no microphone. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'

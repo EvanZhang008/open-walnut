@@ -2,10 +2,10 @@
  * GET /:sessionId/history?before=<ISO> — one page of history older than the oldest row
  * the client holds, for a transcript past the full read's byte ceiling.
  *
- * The reported failure (2026-10-04, a 38 MB session): "Load earlier messages" did
- * nothing, because the only read past the tail was the full read, which that file
- * can never complete, so every click re-served the same 4 MB tail. The route now
- * pages such a transcript in bounded windows; the window reader has its own tests
+ * The full read can never complete on such a file, so if it were the only read past
+ * the tail, every "Load earlier messages" click would re-serve the same tail and
+ * appear to do nothing. The route therefore pages such a transcript in bounded
+ * windows; the window reader has its own tests
  * (tests/core/session-projection-paging.test.ts). Pinned here is the route contract:
  *   · a page is {messages, reachedStart} and never carries the tail-sized `windowed`
  *     payload, cursor, or `unsettled` stamps;
@@ -216,8 +216,8 @@ describe('GET /:sessionId/history?before=', () => {
     expect(res.body.error).toMatch(/timeout/i);
   });
 
-  // 2026-12-11, a 1 GB session on a host behind the user's relay: each older page asked that host 3 to 5
-  // times on the click (1.2 to 1.5 s). The next page is read as the page is answered, so its windows
+  // An older page of a large transcript on another host can take several round trips, which is slow if
+  // they all wait for the click. The next page is read as the page is answered, so its windows
   // are kept here by the next click (tests/core/sessions/host-history-final-range.test.ts).
   it('on another host, the next older page is read in the background, as the console will ask it', async () => {
     const sid = 'before-ahead-001';

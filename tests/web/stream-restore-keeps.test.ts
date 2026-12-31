@@ -3,10 +3,10 @@
  * workflow progress, so its panel and its history do not draw again (stream-restore.ts restoredBlocks,
  * same-json.ts keptJson and keptEmpty).
  *
- * 2026-12-11, his data on a dev copy: each open chat's panel drew 6 to 7 times in the 15 s after a
- * dropped socket, 0 before. The stream's subscribe ran again and restored the cache's own copies as
- * a new array, an idle chat adopted the snapshot's fresh empty list, and the saved messages and the
- * workflow progress were read again and replaced unconditionally.
+ * After a dropped socket the stream's subscribe runs again. Without these guards each open chat's
+ * panel draws several times for no change: the cache's own copies are restored as a new array, an
+ * idle chat adopts the snapshot's fresh empty list, and the saved messages and the workflow progress
+ * are read again and replaced unconditionally.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -47,10 +47,10 @@ describe('restoredBlocks', () => {
 })
 
 describe('keptJson (saved messages, workflow progress)', () => {
-  const saved = [{ id: 's1', text: 'Ask about the deploy', createdAt: '2026-12-11T00:00:00.000Z' }] as unknown as SavedMessage[]
+  const saved = [{ id: 's1', text: 'Ask about the seed list', createdAt: '2030-01-01T00:00:00.000Z' }] as unknown as SavedMessage[]
   it('keeps the list on screen for the same answer, takes a changed one', () => {
     expect(keptJson(saved, copy(saved))).toBe(saved)
-    const changed = [{ ...copy(saved)[0]!, text: 'Ask about the deploy today' }] as unknown as SavedMessage[]
+    const changed = [{ ...copy(saved)[0]!, text: 'Ask about the seed list today' }] as unknown as SavedMessage[]
     expect(keptJson(saved, changed)).toBe(changed)
   })
 })
@@ -60,7 +60,7 @@ describe('the reconnect paths use them', () => {
   it('the stream restores and adopts through restoredBlocks, the rereads keep equal answers', () => {
     const stream = fs.readFileSync(path.join(WEB, 'useSessionStream.ts'), 'utf8')
     expect(stream).not.toMatch(/setBlocks\(\[\.\.\.cached\.blocks\]\)/)
-    // The cache's blocks read when the restore is asked for, never later in the updater (review r1).
+    // The cache's blocks read when the restore is asked for, never later in the updater.
     expect(stream).toMatch(/const cachedBlocks = cached\.blocks;\n\s+const sameBoundary = completedLen\.current === cached\.completedLen;\n\s+setBlocks\(\(prev\) => restoredBlocks\(prev, cachedBlocks, sameBoundary\)\);/)
     expect(stream).not.toMatch(/restoredBlocks\(prev, cached\.blocks/)
     // Every snapshot adoption (the subscribe and the resubscribe) keeps the same blocks and boundary.

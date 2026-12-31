@@ -4,9 +4,9 @@
  * answers, and the host's delta comes after. A copy its side record (`.ver`) does not vouch for is
  * never shown first: its read waits for the host as before.
  *
- * 2026-12-12 14:08Z to 14:10Z on the user's Mac, right after a restart: two first older pages asked
- * their hosts for the window still being written (copyMissed {"reaches-end": 1}), 687 and 1399 ms;
- * production restarts on every deploy, so the first read of a session after one is a common click.
+ * Without this, a first older page after a restart asks its host for the window still being written
+ * (copyMissed {"reaches-end": 1}) and waits for the full round trip. Production restarts on every
+ * deploy, so the first read of a session after one is common and must be fast.
  *
  * Both ends are real in one process (the history route, and the host's routes joined by a caller that
  * carries each call as JSON, 100 ms each way: tests/helpers/host-history-link.ts). A restart drops

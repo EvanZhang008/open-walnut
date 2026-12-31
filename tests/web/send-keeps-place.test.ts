@@ -1,24 +1,24 @@
 /**
- * His own send takes a conversation to its end only when he is there already (experiment
- * chat_send_keeps_place, web/src/utils/send-keeps-place.ts). 2026-12-15, the user: he read a point
- * earlier in a chat, wrote about it, and the send threw him to the newest message.
+ * The user's own send takes a conversation to its end only when the view is there already (experiment
+ * chat_send_keeps_place, web/src/utils/send-keeps-place.ts). A message can be about an earlier point
+ * that is still being read, so a send from there must not jump to the newest message.
  */
 import { describe, expect, it } from 'vitest'
 import { SEND_NEAR_PX, sendGoesToEnd } from '../../web/src/utils/send-keeps-place'
 import { anyOutOfView, drawnAsNotSent, failedOwnSendIds, newestOwnSend, ownSendCount } from '../../web/src/components/sessions/own-sends'
 
 describe('sendGoesToEnd', () => {
-  it('off: every send goes to the end, wherever he reads', () => {
+  it('off: every send goes to the end, wherever the user reads', () => {
     expect(sendGoesToEnd({ keepsPlace: false, following: false, gapPx: 4000 })).toBe(true)
     expect(sendGoesToEnd({ keepsPlace: false, following: false, gapPx: null })).toBe(true)
   })
 
-  it('on, reading earlier in the conversation: the send leaves it where he reads', () => {
+  it('on, reading earlier in the conversation: the send leaves the view in place', () => {
     expect(sendGoesToEnd({ keepsPlace: true, following: false, gapPx: 4000 })).toBe(false)
     expect(sendGoesToEnd({ keepsPlace: true, following: false, gapPx: SEND_NEAR_PX + 1 })).toBe(false)
   })
 
-  it('on, his words land where nothing is drawn (an earlier window of a long chat): it stays', () => {
+  it('on, the sent message lands where nothing is drawn (an earlier window of a long chat): it stays', () => {
     expect(sendGoesToEnd({ keepsPlace: true, following: false, gapPx: null })).toBe(false)
   })
 
@@ -27,7 +27,7 @@ describe('sendGoesToEnd', () => {
     expect(sendGoesToEnd({ keepsPlace: true, following: true, gapPx: 4000 })).toBe(true)
   })
 
-  it('on, at the end with following turned off by something else (a card held it): his words land in view, so it goes', () => {
+  it('on, at the end with following turned off by something else (a card held it): the sent message lands in view, so it goes', () => {
     expect(sendGoesToEnd({ keepsPlace: true, following: false, gapPx: -120 })).toBe(true)
     expect(sendGoesToEnd({ keepsPlace: true, following: false, gapPx: 0 })).toBe(true)
     expect(sendGoesToEnd({ keepsPlace: true, following: false, gapPx: SEND_NEAR_PX })).toBe(true)
@@ -37,7 +37,7 @@ describe('sendGoesToEnd', () => {
 describe('newestOwnSend', () => {
   const bubble = (queueId: string, adopted = false, page = 'main') => ({ queueId, adopted, page })
 
-  it('is the last bubble he sent here: one read from the queue is not his send', () => {
+  it('is the last bubble the user sent here: one read from the queue is not an own send', () => {
     const list = [bubble('a'), bubble('b'), bubble('c', true)]
     expect(newestOwnSend(list)?.queueId).toBe('b')
     expect(ownSendCount(list)).toBe(2)
@@ -48,7 +48,7 @@ describe('newestOwnSend', () => {
     expect(newestOwnSend(list, (m) => m.page === 'main')?.queueId).toBe('b')
   })
 
-  it('is undefined with nothing of his', () => {
+  it('is undefined with no own send', () => {
     expect(newestOwnSend([])).toBeUndefined()
     expect(newestOwnSend(null)).toBeUndefined()
     expect(newestOwnSend([bubble('a', true)])).toBeUndefined()
@@ -58,7 +58,7 @@ describe('newestOwnSend', () => {
 describe('failedOwnSendIds', () => {
   const bubble = (queueId: string, status: 'pending' | 'delivered' | 'failed', extra: { adopted?: true; page?: string; waitsForConnection?: boolean; waitsFor?: string } = {}) => ({ queueId, status, ...extra })
 
-  it('leaves out a failed bubble drawn as a calm waiting row: it sends itself, nothing for him to do', () => {
+  it('leaves out a failed bubble drawn as a calm waiting row: it sends itself, nothing for the user to do', () => {
     const list = [
       bubble('a', 'failed', { waitsForConnection: true }),
       bubble('b', 'failed', { waitsFor: 'engine_sign_in' }),
@@ -76,12 +76,12 @@ describe('failedOwnSendIds', () => {
     expect(drawnAsNotSent({ status: 'pending' })).toBe(false)
   })
 
-  it('lists his failed sends in the order sent, parked ones too (a parked row is a failed one)', () => {
+  it("lists the user's failed sends in the order sent, parked ones too (a parked row is a failed one)", () => {
     const list = [bubble('a', 'delivered'), bubble('b', 'failed'), bubble('c', 'pending'), bubble('d', 'failed')]
     expect(failedOwnSendIds(list)).toEqual(['b', 'd'])
   })
 
-  it('leaves out a failed bubble that is not his send here (read from the queue, or queued elsewhere)', () => {
+  it('leaves out a failed bubble that is not an own send here (read from the queue, or queued elsewhere)', () => {
     expect(failedOwnSendIds([bubble('a', 'failed', { adopted: true }), bubble('b', 'failed')])).toEqual(['b'])
   })
 

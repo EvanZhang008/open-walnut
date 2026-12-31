@@ -1048,13 +1048,12 @@ describe('POST /api/sessions/:sessionId/execute', () => {
 
 // ── Session id prefix resolution ──
 //
-// Regression: the UI renders only the first 8 chars of a session id (chips,
+// The UI renders only the first 8 chars of a session id (chips,
 // "Session <id> finished" notifications), so that truncated string reaches
-// GET /api/sessions/:id via deep links. Exact-match-only lookup answered 404,
-// SessionPanel retried 30x/500ms (~15s) and then left a dead column in
-// sessionStorage that replayed the loop on every reload — observed as 144 404s
-// for one id, and reported as "new sessions are broken" even though the session
-// existed and was running the whole time.
+// GET /api/sessions/:id via deep links. An exact-match-only lookup answers 404
+// for a session that exists and is running: SessionPanel then retries
+// 30x/500ms (~15s) and leaves a dead column in sessionStorage that replays the
+// loop on every reload. The route must therefore resolve an id prefix.
 describe('GET /api/sessions/:sessionId — Codex cold attach', () => {
   it('uses an attached worker empty result instead of a stale durable permission', async () => {
     await createSessionRecord('codex-live-empty', 'task-live', 'project-a', '/tmp', {

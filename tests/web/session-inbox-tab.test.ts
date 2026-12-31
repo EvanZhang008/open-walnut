@@ -305,7 +305,7 @@ describe('navigateToTarget', () => {
   });
 
   it('opens a task link on Home with its session, never the separate task page', () => {
-    // 2026-10-26: a task opened from the Inbox landed on /tasks/<id>; the user wants Home.
+    // A /tasks/<id> target must resolve to Home, which shows the task together with its session.
     navigateToTarget('/tasks/mt-1', (to) => navigated.push(to));
     navigateToTarget('/tasks/mt%3A2?from=inbox', (to) => navigated.push(to));
     expect(navigated).toEqual(['/', '/']);

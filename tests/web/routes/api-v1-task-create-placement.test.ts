@@ -218,9 +218,9 @@ describe('a worker caller', () => {
     expect(json.placement.group_id).toBe(folder.group_id)
   })
 
-  // 2026-10-14 and 2026-10-15: a leader guessed a project from its repo's name and
-  // filed its subtask outside the team's project. A project that sends tasks to an outside
-  // service needs the user's own words naming it; any other is the agent's call (2026-12-23).
+  // A project guessed from a repo's name can file a subtask outside the team's project.
+  // A project that sends tasks to an outside service therefore needs user words that
+  // name it; for any other project the agent may choose.
   it('naming a project that syncs outside without the user\'s words is refused and makes nothing', async () => {
     const folder = await createFolder('Team', 'marina')
     const { sid } = await seedCaller('marina', { folder: folder.group_id })

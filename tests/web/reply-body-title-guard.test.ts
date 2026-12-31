@@ -1,9 +1,9 @@
 /**
  * A card's reply body never says the card's title again (web/src/components/org/thread-tldr.ts
- * bodyWithoutTitle: only a first paragraph that is the title itself, on one line, is left out). 2026-12-18,
- * QA on the user's data: three threads a task opened (answered, pending, closed) drew their title in
- * the head and then again as the first paragraph of the reply, the opener having started with it.
- * The user's rule: the title is never shown twice on a card; nothing is read twice.
+ * bodyWithoutTitle: only a first paragraph that is the title itself, on one line, is left out).
+ * The opener of a task-opened thread (answered, pending or closed) can start with the title, which
+ * the head already draws, so the reply would repeat it as its first paragraph.
+ * The title is shown once on a card, so nothing is read twice.
  *
  * Every surface hands its body to the one rule (no second copy of it): the cases run through the rule,
  * and SURFACES reads each surface's drawing, so one that stops handing its body over fails: the
@@ -84,8 +84,8 @@ describe('the rule: a reply body never says its title again', () => {
   it('with no title it draws the body as it is', () => {
     for (const t of [null, undefined, '', '  ']) expect(bodyWithoutTitle(`${TITLE}\n\n${REST}`, t)).toBe(`${TITLE}\n\n${REST}`)
   })
-  // Review r1 of 2026-12-18: the head line's looser rule (a reworded question, a cut title's prefix, a
-  // soft-wrapped first line) cut real answers. Each keeps every word under its own title.
+  // The head line's looser rule (a reworded question, a cut title's prefix, a soft-wrapped first line)
+  // would cut answers here, so it does not apply. Each keeps every word under its own title.
   const QUESTION = 'Should we move the tomatoes to the south bed?'
   const CUT = 'Order compost for the raised bed…'
   const MORE: { kind: string; title: string; body: string }[] = [

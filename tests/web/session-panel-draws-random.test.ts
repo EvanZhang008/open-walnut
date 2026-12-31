@@ -1,6 +1,6 @@
 /**
- * The steps of session-panel-draws.test.ts in random order (2026-12-17, the user's rule: after a
- * feature, test what it does the way it is used, at random and repeated).
+ * The steps of session-panel-draws.test.ts in random order: a panel is used in no fixed sequence,
+ * so its behavior is tested the way it is used, with random and repeated steps.
  *
  * Real panels under the app's providers (helpers/panel-rig.ts): two to four chats on Home and the
  * Org page's node, which may be a chat that is also a column of Home (two panels of one session).

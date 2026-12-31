@@ -3,8 +3,8 @@
  * thread, a letter, a file, a chat: nothing written to the server, nothing changed on the card)
  * stays live, by the same mark the words carry (web/src/utils/stay-live.ts STAY_LIVE); a key that
  * writes or changes the card (Acknowledge, a choice, the menu, the x, Snooze, a send) stays quiet
- * (2026-12-13: the owner link in a greyed card's head took no click, while the chat card's title and
- * Parent link did; the user asked that links on an acknowledged card stay clickable).
+ * . Links on an acknowledged card stay clickable because greying marks the card as handled, not its
+ * destinations as unreachable; every card kind (owner link in the head, title, Parent link) agrees.
  *
  * Read from the source with its comments left out, over the files that draw a greyable card or box
  * (tests/helpers/greyable-files.ts, the set the words guard walks):

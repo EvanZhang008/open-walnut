@@ -1,8 +1,8 @@
 /**
  * The old Threads list holds a card in a stay at the place in its group it was drawn at while its live
- * row would only re-sort it there (web/src/components/org/stay-places.ts; QA 2026-12-10: news on a card
- * greyed whole sorted it first, 17,797 px away); a row in another group goes there (its greyed copy
- * stays in the old place), and his own act on the card ends the stay at once (the lead, 2026-12-10).
+ * row would only re-sort it there (web/src/components/org/stay-places.ts): news on a card greyed whole
+ * sorts it first, which can be far out of view. A row in another group goes there (its greyed copy
+ * stays in the old place), and the user's own act on the card ends the stay at once.
  * Invented garden ids.
  */
 import { describe, expect, it } from 'vitest'
@@ -56,7 +56,7 @@ describe('settleStays: his own act on a card ends its stay at once; news that is
     const t = row()
     const live = [row({ messages: [...t.messages, mine], state: 'working' })] as never
     const listed = new Set(['th-bean'])
-    // His Snooze and his fold say a word but file none of his (the old list, 2026-12-10: his question left a snoozed card greyed).
+    // A Snooze and a fold say a word but file no message of the user's, so a later question must still end the stay of a snoozed card.
     for (const m of [stayAcked(NO_STAYS, t as never, 1_000), stayBoxes(NO_STAYS, t as never, ['tm-bean1'], 1_000), staySnoozed(NO_STAYS, t as never, 1_000), stayFolded(NO_STAYS, t as never, 1_000)]) {
       expect(settleStays(m, live, listed, true, undefined, null).stays.has('th-bean'), 'no Hide all key: his act ends the stay').toBe(false)
       // With the key his act from elsewhere is one more press on the same stay: greyed where it stands (ack-stay-one-stay.test.ts).
@@ -79,9 +79,9 @@ describe('settleStays: his own act on a card ends its stay at once; news that is
   })
 })
 
-// Main b46159a8a1 (the task owner's rule since 2026-12-11): a card his own stay held leaves for its real
-// group with no line where it stood; the greyed card said what he did while it stood.
-describe('the stay\'s end of his Follow up leaves no line where the card stood (b46159a8a1)', () => {
+// A card held by the stay of the user's own act leaves for its real group with no line where it stood:
+// the greyed card already says what was done while it stands.
+describe('the stay\'s end of his Follow up leaves no line where the card stood', () => {
   it('the card drawn as at his press carries the mark of his press, so the stay\'s end is no leave of his', async () => {
     const { NO_STAYS, stayChose } = await import('../../web/src/components/org/ack-stay')
     const { drawStays, stayHold } = await import('../../web/src/components/org/ack-stay-draw')

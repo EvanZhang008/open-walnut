@@ -1,10 +1,10 @@
 /**
  * A table on a Settings page sits in a white card (standard.md, "Page grounds": a page made of cards
- * is grey with white cards, the user's pick of 2026-11-29).
+ * is grey with white cards, so its content stands apart from the ground).
  *
- * 2026-12-10, the UI audit: Settings drew its tables two ways. Page Use, Suggestion Accuracy and
- * Usage & Costs had theirs in a card; Walnut Health's alarms and Real Use's tools, requests, page
- * errors and watches were drawn straight on the grey ground.
+ * Every Settings table is drawn the same way: a table straight on the grey ground looks unlike the
+ * tables in cards on the other Settings pages (Page Use, Suggestion Accuracy, Usage & Costs, Walnut
+ * Health, Real Use).
  *
  * What this reads: every `<table>` in web/src/components/settings and web/src/components/usage. In
  * its own file it must stand inside a card: `SettingsDataCard`, `SettingsGroup`, or an element whose

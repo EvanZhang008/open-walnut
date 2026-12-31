@@ -228,10 +228,10 @@ describe('POST /api/v1/sessions/:id/model', () => {
       .set('x-walnut-caller-sid', 'lead-session').send(body)
     expect((await lead({ model: 'sonnet' })).status).toBe(200)
     expect((await getSessionByClaudeId('ctl-model-lead'))?.modelTemporary).toMatchObject({ from: null, to: 'sonnet', by: 'agent' })
-    // 2026-12-15: words he never wrote are no pick of his; the switch stays the agent's, for one turn.
+    // user_words that appear in no user message do not count as a user pick: the switch stays the agent's, for one turn.
     expect((await lead({ model: 'opus', user_words: 'put that task on opus' })).status).toBe(200)
     expect((await getSessionByClaudeId('ctl-model-lead'))?.modelTemporary).toMatchObject({ to: 'opus', by: 'agent' })
-    // His own words, in the lead's chat: the pick is his, the session's own.
+    // user_words found in a user message in the lead's chat count as a user pick: the model becomes the session's own.
     await userWrote(leadTask.id, 'put that task on opus')
     expect((await lead({ model: 'opus', user_words: 'put that task on opus' })).status).toBe(200)
     expect((await getSessionByClaudeId('ctl-model-lead'))?.modelTemporary ?? null).toBeNull()

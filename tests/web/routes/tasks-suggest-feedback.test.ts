@@ -1,8 +1,8 @@
 /**
  * POST /api/tasks/suggest-feedback + GET /api/tasks/suggest-accuracy.
  *
- * These two routes are how "the draft's auto-suggestions feel inaccurate" becomes a
- * number, so the claims that matter are about robustness and honesty:
+ * These two routes measure how often the draft's auto-suggestions are kept or
+ * changed at launch, so the claims that matter are about robustness and honesty:
  *   - a round trip records what was suggested against what was launched,
  *   - an unrecognised field NEVER fails the write (the request rides a launch the
  *     user already committed — losing telemetry is fine, disturbing a launch is not),
@@ -51,7 +51,7 @@ describe('POST /api/tasks/suggest-feedback', () => {
       textLen: 64,
       rules: 'visible-chips-v1',
       entries: [
-        { field: 'project', suggested: 'Walnut', chosen: 'Fix Walnut' },
+        { field: 'project', suggested: 'Garden', chosen: 'Garden Shed' },
         { field: 'pinTier', suggested: 'satellite', chosen: 'satellite' },
       ],
     });
@@ -139,7 +139,7 @@ describe('POST /api/tasks/suggest-feedback', () => {
   });
 });
 
-// C27 (server half) and C63: the visible-chips client tags every record; the
+// The visible-chips client tags every record; the
 // tag is validated by shape and a bad one is dropped, never a 400.
 describe('suggest-feedback rules tag', () => {
   const entries = [

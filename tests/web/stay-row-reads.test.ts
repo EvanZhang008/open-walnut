@@ -1,10 +1,10 @@
 /**
  * How often the held cards of tasks below are read one by one, and drawn for it (web/src/components/org/stay-row-read.ts).
- * 2026-12-28, his page: 124 of these reads in 85 minutes. Every held card was read again at every change of any
- * task below, at every turn end of the node's own session and when another card joined them, reads piled up while
- * one was out, and each answer drew the list, new words or not.
+ * A held card must not be read again at every change of any task below, at every turn end of the node's own session
+ * or when another card joins them: such reads add up fast on an open page. Reads must not pile up while one is out,
+ * and an answer without new words must not draw the list.
  *
- * That read at any change also corrected a card by chance, so what tells of it now is held here too: its task's own
+ * A read at any change would also correct a card by chance, so what tells of it instead is held here too: its task's own
  * events (whether it takes a reply now, its title), a reconnect, and a read that is slow, failed or overtaken.
  *
  * Counted, never timed, with real React and the page's own reader of one thread. Invented garden data.

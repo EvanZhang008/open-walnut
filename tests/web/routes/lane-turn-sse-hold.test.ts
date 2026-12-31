@@ -2,7 +2,7 @@
  * The phone's lane chat frames (src/web/routes/lane-turn-sse.ts) hold a reply that does not read
  * in the user's language while it streams (src/lib/reply-language-live.ts): a reply the turn-end
  * check sends back never reaches the phone; words before a tool go out ahead of it, and a reply
- * that stays goes out before the turn's end frame. 2026-12-02, Walnut's lead agent for the user.
+ * that stays goes out before the turn's end frame.
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { Script } from '../../../src/lib/reply-language.js'
@@ -28,10 +28,10 @@ function relay(name: string) {
 }
 
 describe('lane chat frames hold a reply for its language', () => {
-  it('a reply sent back never reaches the phone; words before a tool in his language and the rewrite do, in order', () => {
+  it('a reply sent back never reaches the phone; words before a tool in the reply language and the rewrite do, in order', () => {
     const { r, frames, text } = relay('lane-hold-test-1')
     try {
-      // 2026-12-02: a progress line in another language never goes out (his setting names progress lines too).
+      // A progress line in another language never goes out: the language setting covers progress lines too.
       emit(EventNames.SESSION_TEXT_DELTA, { delta: 'Let me read the deploy log first, then I will tell you.', msgId: 'm00' })
       emit(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 't0', input: { command: 'ls' } })
       expect(frames.map((f) => f.event)).toEqual(['tool'])

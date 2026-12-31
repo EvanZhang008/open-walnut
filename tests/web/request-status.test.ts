@@ -1,7 +1,7 @@
 /**
- * The word, the key, the head and the group of a thread drawn as Requests come from one rule: what he has not acted on
- * (2026-12-24; made-up copies of the shapes QA found on his threads: unread news under a card that said WIP, a card in
- * the WIP group whose head said Needs you, handled words with a key). The page's own functions, no page.
+ * The word, the key, the head and the group of a thread drawn as Requests come from one rule: what is not acted on yet.
+ * Separate rules could contradict each other: unread news under a card that says WIP, a card in the WIP group whose
+ * head says Needs you, handled words with a key. The page's own functions, no page.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, listedForHim, setChoiceReadsRead, setEachMessageRead, setHoldingAckRead, setReadsNothingRead } from '../../src/core/org/thread-view'
@@ -427,7 +427,7 @@ describe('every message of a card has a status (2026-12-25)', () => {
     const said = eachOf(served(t, { 'rp-0b00000000a1': 'replied' }), box, { text: OLD, at: at(-50) } as never)
     expect(eachWord(said.status!, said.ended)).toBe('Replied')
   })
-  // 2026-12-29: two questions waited on one card, he answered one, and the older message of the other said "No longer asked" while it still waited.
+  // With two questions on one card, an answer to one must not make the older message of the other say "No longer asked" while it still waits.
   it('a question put again under a later message of his says so on the older one, whatever else was asked between', () => {
     const twice = (more: object = {}, newId = 'ask-new') => card([
       his('tm-0b0000000001', 1, -60, 'Mend the shed roof.', [ask('A1', -50, NEW, 'ask-new', { acted: { at: at(-10), how: 'legacy' } })]),

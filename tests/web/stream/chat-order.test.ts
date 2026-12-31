@@ -2,12 +2,11 @@
  * web/src/stream/chat-order.ts: where a sent message sits in a live chat, and
  * which question the words after it answer.
  *
- * 2026-10-31, Ask here card: the user's own message was drawn above the answer
- * it should have followed.
- * A background agent kept one turn open across several CLI turns, so every
- * follow-up bubble was drawn before the live answer; and the answer to a line
- * typed in the main conversation opened with the `[Q6]` tag the model saw last,
- * so every main-chat answer was filed under question 6.
+ * In an Ask here card, a sent message must sit below the answer it follows.
+ * A background agent can keep one turn open across several CLI turns, so a
+ * follow-up bubble placed by turn alone would land before the live answer. The
+ * answer to a line typed in the main conversation can open with the `[Q6]` tag
+ * the model saw last, so the tag alone must not file it under question 6.
  */
 import { describe, it, expect } from 'vitest';
 import { bubbleIndexOf, cardLiveRounds, liveLineOwners, splitQueuedTail, takenLinesOf } from '@/stream/chat-order';
@@ -62,12 +61,12 @@ describe('liveLineOwners: the question the words after a taken line answer', () 
   };
   const owners = (blocks: StreamingBlock[]) => liveLineOwners(blocks, takenLinesOf(blocks), keyOf, seqsOf, tagOf);
 
-  it('the 2026-10-31 shape: a main-chat line answered with an echoed [Q6] stays in the main conversation', () => {
+  it('a main-chat line answered with an echoed [Q6] stays in the main conversation', () => {
     const blocks = [line('q6'), text('[Q6] the answer'), line('main'), text('[Q6] right, in short')];
     expect(owners(blocks)).toEqual(['K6', 'K6', '', '']);
   });
 
-  it('a question taken mid-turn owns only its tagged words: the turn\'s own (ROOT-DONE) stay with the turn (2026-11-03)', () => {
+  it('a question taken mid-turn owns only its tagged words: the turn\'s own (ROOT-DONE) stay with the turn', () => {
     const blocks = [line('q6'), tool('t1'), line('q7'), text('ROOT-DONE'), text('[Q6] six'), text('[Q7] seven')];
     expect(owners(blocks)).toEqual(['K6', 'K6', 'K6', 'K6', 'K6', 'K7']);
   });
@@ -104,7 +103,7 @@ describe('liveLineOwners: the question the words after a taken line answer', () 
 });
 
 describe('cardLiveRounds: a question card\'s live part in the chat\'s order', () => {
-  it('a follow-up sent while the answer streams sits below that answer (the screenshot)', () => {
+  it('a follow-up sent while the answer streams sits below that answer', () => {
     // Timeline: live answer to the persisted question, then two follow-ups not taken yet.
     const r = cardLiveRounds<string, string>([{ block: 'A1' }, { user: 'FU1' }, { user: 'FU2' }]);
     expect(r.lead).toBe('A1');

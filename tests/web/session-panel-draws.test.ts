@@ -1,12 +1,12 @@
 /**
  * A click that is not a chat panel's own runs no body of it.
  *
- * 2026-12-17, the user's page (four chats on Home, three more on the Org page): clicks that have
- * nothing to do with a chat ran the body of every open chat panel, some of them several times
- * each: the rail's Org entry, an Org channel, a task link, a session opened from the taskbar,
- * leaving full screen. A panel's body is a few hundred hooks and its whole tree to compare, so a
- * click meant to show in 100 ms spent its time there. The causes, each a value every panel read
- * though it changes for reasons no panel shows:
+ * Several chat panels can be open at once, on Home and on the Org page. A click that has nothing
+ * to do with a chat must not run the body of every open panel: the rail's Org entry, an Org
+ * channel, a task link, a session opened from the taskbar, leaving full screen. A panel's body is
+ * a few hundred hooks and its whole tree to compare, so a click meant to show in 100 ms would
+ * spend its time there. The possible causes, each a value every panel could read though it changes
+ * for reasons no panel shows:
  *  - the router's location (useNavigate and useLocation in the body): new on every move of the
  *    URL, a search word or `navigate('/')` on Home included;
  *  - the home page's shown flag (RouteShownContext, read at seven places of the body): Home going
@@ -38,7 +38,7 @@
  * it cannot run a panel for another's change.
  *
  * linkedom lays nothing out, so a draw that follows a real resize (a header folding as its column
- * narrows) is not seen here: that takes a browser, on a page as heavy as the user's.
+ * narrows) is not seen here: that takes a browser, on a page with many open panels.
  * tests/web/session-panel-draws-random.test.ts runs the same steps in random order.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'

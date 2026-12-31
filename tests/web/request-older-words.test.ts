@@ -1,7 +1,7 @@
 /**
  * The older words at the end of a reply ("Earlier on this card: ...") are drawn in it, unless the very same words stand
- * elsewhere on the card (web/src/components/org/request-older-words.ts; 2026-12-26: 13 replies on his cards, 5 of them not
- * read, had such an end that stood nowhere). Counted over made-up threads, on the card and in Time, and with it no key,
+ * elsewhere on the card (web/src/components/org/request-older-words.ts), because an end that is drawn nowhere is lost to
+ * the reader, even in a reply not read yet. Counted over made-up threads, on the card and in Time, and with it no key,
  * status or place of any box changes. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

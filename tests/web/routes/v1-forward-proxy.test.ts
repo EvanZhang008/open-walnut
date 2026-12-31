@@ -754,8 +754,8 @@ describe('the leader\'s platform rides its answer, never the companion\'s own', 
   })
 })
 
-// 2026-12-25: the Mac's bridge dropped for 1.3 s while he pressed Acknowledge on the phone; the
-// companion answered his next five presses itself, with a refusal, until the Mac's next heartbeat.
+// A short drop of the bridge must not make the companion refuse a call only the Mac can answer: without
+// a wait, it would answer every such call itself, with a refusal, until the Mac's next heartbeat.
 describe('a call only the Mac can answer, across a short drop of the bridge', () => {
   const PRESS = '/api/v1/tasks/t1/threads/th-1'
   const cut: CallOutcome = { ok: false, failure: { kind: 'bridge_offline', message: 'the bridge closed', notSent: false } }

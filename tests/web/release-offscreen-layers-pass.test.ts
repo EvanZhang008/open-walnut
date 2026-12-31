@@ -2,13 +2,12 @@
  * A release pass of a WebKit session history (release-offscreen-layers.ts), as a reader would see
  * it: which rows go out, for how long, that the reader's place holds, and when a pass runs.
  *
- * Graphics-leak round 6 (2026-12-01, the Mac app's engine, two columns of 20 long replies): every
- * change of a column's width left one surface per code block off the view in the app process
- * (six task panel toggles: 762 surfaces, 1.15 GB), and a column opened on a long session kept the
- * surfaces of every row it drew above the view (4.1 GB of GPU surfaces for two columns). A pass
- * after the width settles, and after rows are drawn, takes them down (81 surfaces; 1.0 GB). The
- * hook tests are the guard: a width change releases every row off the view, above and below, and
- * so does the first draw.
+ * Without a pass, WebKit (the Mac app's engine) keeps graphics surfaces for rows off the view:
+ * every change of a column's width leaves one surface per code block in the app process, and a
+ * column opened on a long session keeps the surfaces of every row it drew above the view, which
+ * can add up to gigabytes. A pass after the width settles, and after rows are drawn, takes them
+ * down. The hook tests are the guard: a width change releases every row off the view, above and
+ * below, and so does the first draw.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -711,9 +710,9 @@ describe('a release pass and the line anchor (useLineAnchor.ts)', () => {
   const read = (file: string) => readFileSync(new URL(`../../web/src/components/sessions/${file}`, import.meta.url), 'utf8');
 
   it('what a hold scrolled the box by reaches the line anchor, which takes it for no move of the reader', () => {
-    // 2026-12-13, WebKit, the user's chat copy: a hold's 24 px in the narrow column of the Files
-    // window read as the reader scrolling there, the line kept for the width the box left was let
-    // go, and the chat came back 653 px off. Each of the three links is needed.
+    // In WebKit, a hold's scroll write in a narrow column (the Files window) must not read as the
+    // reader scrolling there: the line kept for the width the box left would be let go, and the
+    // chat would come back at another place. Each of the three links is needed.
     expect(read('release-offscreen-layers.ts')).toContain('wrote(box.scrollTop - before);');
     expect(read('SessionChatHistory.tsx')).toContain('useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom, lineAnchor.held);');
     expect(read('useLineAnchor.ts')).toContain('door.current = (by) => { if (origin) origin.at += by; topAtRead += by; clampTop += by; if (chasing) chaseHeld(by); };');

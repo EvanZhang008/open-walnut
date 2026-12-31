@@ -1,7 +1,7 @@
 /**
  * A card that enters a list of threads above what the user sees (web/src/components/org/
- * shows-new-at-top.ts, the one rule every view of these threads calls). The rule is OFF since
- * 2026-12-23, after a new card at the very top pushed away the card the user was writing in. A
+ * shows-new-at-top.ts, the one rule every view of these threads calls). The rule is OFF:
+ * a new card drawn at the very top would push away a card that is being written in. A
  * thread on screen must stay where it is; a dot announces the new card, which is drawn on a click
  * and may stay out of view until then. Wherever the user is, at the very top too, typing or not, no
  * card is drawn in view by itself, and a card drawn in this visit keeps its place (kept-order.ts).
@@ -27,7 +27,7 @@ describe('the rule (showsNewAtTop)', () => {
   })
 })
 
-describe('where he is in a list (listTopOf)', () => {
+describe('where the user is in a list (listTopOf)', () => {
   const g = globalThis as { getComputedStyle?: unknown }
   const was = g.getComputedStyle
   beforeEach(() => { g.getComputedStyle = (el: { overflowY?: string }) => ({ overflowY: el.overflowY ?? 'visible' }) })
@@ -75,10 +75,10 @@ describe('where he is in a list (listTopOf)', () => {
     off()
     expect(told).toHaveLength(4)
   })
-  it('the mic key says so from his press on it (the mic still opening), while it records and while its words still arrive', () => {
+  it('the mic key says so from the press on it (the mic still opening), while it records and while its words still arrive', () => {
     const micKey = fs.readFileSync(`${process.cwd()}/web/src/components/common/MicButton.tsx`, 'utf8')
     expect(micKey).toContain('const busyNow = isRecording || isTranscribing;')
-    // The seconds between his press and the first sound are a dictation too: a card drawn above then pushed his field away.
+    // The time between the press and the first sound is a dictation too: a card drawn above in that time would push the field away.
     expect(micKey).toContain('const dictating = busyNow || micOpening;')
     expect(micKey).toContain('useEffect(() => (dictating ? holdDictationAt(() => wrapperRef.current) : undefined), [dictating]);')
   })
@@ -90,27 +90,27 @@ describe('where he is in a list (listTopOf)', () => {
   })
 })
 
-describe('his writing lasts until the input that left the field has ended, and no longer (writingOver, freeAtTop)', () => {
-  it('over at the end of ANY input of his, once he writes in no field and no press is down', () => {
+describe('writing lasts until the input that left the field has ended, and no longer (writingOver, freeAtTop)', () => {
+  it('over at the end of ANY input, once no field is written in and no press is down', () => {
     expect(writingOver({ typing: false, pressed: false })).toBe(true)
-    // No card is asked for: an input in the card he wrote in (its Send), in another, or outside the list ends it alike.
+    // No card is asked for: an input in the card written in (its Send), in another, or outside the list ends it alike.
     expect(writingOver.length).toBe(1)
   })
-  it('not over while he still writes (a focused field, a live dictation), nor while a press is down (its end asks again)', () => {
+  it('not over while writing goes on (a focused field, a live dictation), nor while a press is down (its end asks again)', () => {
     expect(writingOver({ typing: true, pressed: false })).toBe(false)
     expect(writingOver({ typing: false, pressed: true })).toBe(false)
     expect(writingOver({ typing: true, pressed: true })).toBe(false)
   })
-  it('the list is never free, at the very top neither: writing in no field, no press of his still to end', () => {
+  it('the list is never free, at the very top neither: writing in no field, no press still to end', () => {
     expect(freeAtTop({ atTop: true, typing: false, pressed: false })).toBe(false)
-    // A card drawn at the top while a press is down moves what he presses on before his click.
+    // A card drawn at the top while a press is down moves the pressed element before the click.
     expect(freeAtTop({ atTop: true, typing: false, pressed: true })).toBe(false)
     expect(freeAtTop({ atTop: true, typing: true, pressed: false })).toBe(false)
     expect(freeAtTop({ atTop: false, typing: false, pressed: false })).toBe(false)
-    // Nothing else is asked: no memory of where he wrote can keep the list from being free.
+    // Nothing else is asked: no memory of where the writing was can keep the list from being free.
     expect(freeAtTop.length).toBe(1)
   })
-  it('the list takes no new order within a visit: not at the end of his input, not at a field\'s blur, not at his scroll, not on his return; nothing lands on his return while he writes', () => {
+  it('the list takes no new order within a visit: not at the end of an input, not at a field\'s blur, not at a scroll, not on a return to the page; nothing lands on a return during writing', () => {
     const read = (f: string) => fs.readFileSync(`${process.cwd()}/web/src/components/org/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
     const order = read('kept-order.ts')
     // A blur is the START of a press: a list sorted again then moves under the pointer before the click.
@@ -118,16 +118,16 @@ describe('his writing lasts until the input that left the field has ended, and n
     // Every section is drawn in the order this visit drew it, whatever the rule would say and whoever asks.
     expect(order).toContain('out[key] = keptOrder(list, were && from ? withBack(were, list.map((t) => t.id), from, back!) : were);')
     expect(order).not.toMatch(/top\.free|back\.current|stale\.current|listTopOf|shows-new-at-top/)
-    // No input of his and no return of his asks for the order: the hook listens to nothing and reads no page.
+    // No input and no return to the page asks for the order: the hook listens to nothing and reads no page.
     expect(order).not.toMatch(/addEventListener|visibilitychange|requestAnimationFrame|scrollBoxOf|scrollTop|\bdocument\b|\bwindow\b|useEffect\(|useState/)
-    // The feed lands nothing on his return either (its R5 is gone): it hears his scroll and a resize,
-    // which take a waiting card's place out of his view, and nothing of the page shown or focused again.
+    // The feed lands nothing on a return either (it has no R5): it hears a scroll and a resize,
+    // which take a waiting card's place out of view, and nothing of the page shown or focused again.
     const feed = read('useFeedHold.ts')
     expect(feed).not.toMatch(/visibilitychange|visibilityState|'focus'|'pageshow'|setTimeout|setInterval/)
     expect([...feed.matchAll(/addEventListener\('([a-z]+)'/g)].map((m) => m[1]).sort()).toEqual(['resize', 'scroll'])
     const rule = read('shows-new-at-top.ts')
     // The repo's one mechanism for "never at a press's start" (let-go-input.ts), no second one; told of
-    // his inputs anywhere on the page, and of none of the cards they were in.
+    // inputs anywhere on the page, and of none of the cards they were in.
     expect(rule).toContain('useInputEnded(on, ended);')
     expect(rule).toContain('return onDictationChange(ended);')
     expect(rule).not.toMatch(/cardsHolding|inside|focusin/)
@@ -151,7 +151,7 @@ describe('both walls of the Threads list read the one rule', () => {
     expect(feed).toContain("const how = free.has(t.id) || (top ??= atTop()) ? 'now' : landingAt(root, placeY(root, place, sections), view);")
     expect(feed).toContain('atTop: () => boolean = () => showsNewAtTopIn(root)')
     expect(hold).toContain('const top = useShowsNewAtTop(stable, rootRef);')
-    // The order asks nothing of where he is: what this visit drew is kept (kept-order.ts).
+    // The order asks nothing of where the user is: what this visit drew is kept (kept-order.ts).
     expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside, feedOf?.order, useLightCard() ? justBack : undefined);')
     // `feedOn`: the feed's hold runs on the List's cards only (feedHoldOn), and still reads the one rule.
     expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free, goesNow\);/)
@@ -161,7 +161,7 @@ describe('both walls of the Threads list read the one rule', () => {
   })
   // Structural: a second view of these threads cannot use the parts that draw or hold an entering
   // card (the feed, the scroll keeper, the list's hold that gives them the kept order) without taking
-  // the rule from its one file. The kept order itself (kept-order.ts) decides nothing by where he is
+  // the rule from its one file. The kept order itself (kept-order.ts) decides nothing by where the user is
   // and reads no rule: the case above holds it to that.
   // It does not see a view outside components/org, nor one that draws entering cards with code of
   // its own that uses none of these parts.

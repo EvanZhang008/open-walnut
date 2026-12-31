@@ -312,24 +312,24 @@ describe('GET /api/files/list — decorated + awkward paths', () => {
   });
 
   it('heals a path with spaces in its segments', async () => {
-    await writeFile('repo/docs/My Notes/B2 2026 Seed List.md');
+    await writeFile('repo/docs/My Notes/A1 Example Seed List.md');
     initRepo(path.join(tmp, 'repo'));
     // Two segments of context, so the honesty floor is satisfied and the spaced
     // directory is still found.
     const res = await request(createApp()).get('/api/files/list').query({
-      path: path.join(tmp, 'repo/My Notes/B2 2026 Seed List.md'),
+      path: path.join(tmp, 'repo/My Notes/A1 Example Seed List.md'),
       cwd: path.join(tmp, 'repo'),
     });
     expect(res.status).toBe(200);
     expect(res.body.path).toBe(path.join(tmp, 'repo/docs/My Notes'));
-    expect(res.body.selectedFile).toBe('B2 2026 Seed List.md');
+    expect(res.body.selectedFile).toBe('A1 Example Seed List.md');
   });
 
   it('will NOT guess a single-segment directory name (honesty floor)', async () => {
     // `My Notes` alone carries no context, and a directory reference with no
-    // parent could match anywhere — reporting a guess as found is the failure
+    // parent could match anywhere, so reporting a guess as found is the failure
     // mode this floor exists to prevent.
-    await writeFile('repo/docs/My Notes/B2 2026 Seed List.md');
+    await writeFile('repo/docs/My Notes/A1 Example Seed List.md');
     initRepo(path.join(tmp, 'repo'));
     const res = await request(createApp()).get('/api/files/list').query({
       path: path.join(tmp, 'repo/My Notes'),

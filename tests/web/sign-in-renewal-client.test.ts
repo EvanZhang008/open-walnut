@@ -2,9 +2,9 @@
  * The web client's side of a renewing sign-in (web/src/api/device-token.ts):
  * a request refused as `token_expired` renews and goes again once, a request
  * that was out while another tab renewed goes again with the new token, and
- * renewal is due a quarter of the token's life before it runs out. 2026-11-04,
- * the user asked for a phone that stays signed in the way a well-known dashboard
- * keeps one: short access tokens renewed by the page from a refresh cookie.
+ * renewal is due a quarter of the token's life before it runs out. A phone must
+ * stay signed in without long-lived access tokens, so the page renews short
+ * ones from a refresh cookie.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 

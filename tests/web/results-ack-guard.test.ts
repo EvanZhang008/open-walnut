@@ -1,5 +1,5 @@
 /**
- * Guard, the class "something in front of him to act on has no button" (2026-12-08). One rule covers
+ * Guard, the class "something in front of the user to act on has no button". One rule covers
  * every case: a card in the results group always offers an Acknowledge; each box holding a reply
  * (interim, hand-off or final) offers its own, and a box with a reply never reads "No answer yet".
  * With threads_holding_ack in force, on the real model functions (core/org/thread-groups.ts
@@ -144,8 +144,8 @@ describe('every card and box offers what it must (generated threads)', () => {
   })
 
   it('read words have no button, unread words do: a box he read that still waits is behind Earlier in a results card, and open again when its result comes', () => {
-    // A shape from the replay of his data (2026-12-08): holding replies he read (he replied on the card
-    // after them), result not in, drawn open beside unread boxes with nothing to press.
+    // The shape: holding replies already read (a reply on the card came after them) with the result not
+    // in. Drawn open beside unread boxes, such a box would have nothing to press.
     let seen = 0
     for (const { name, t } of all) {
       if (threadGroupWhy(t, listedForHim([t], NOW).length > 0, NOW).group !== 'read') continue

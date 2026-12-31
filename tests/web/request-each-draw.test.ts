@@ -291,7 +291,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
   const load = async (t: Row) => { await clear(); await new Promise((r) => { setTimeout(r, 5) }); await draw(t) }
   it.each(STEPS)('is one box, loaded as %s', async (when, t, said) => { await load(t); one(when, when === 'its own decision waits' ? said.slice(1) : said) })
   it('is one box all the while he looks', async () => { await load(STEPS[0]![1]); for (const [i, [when, t, said]] of STEPS.entries()) { await draw(t, i > 0); one(when, said) } })
-  // 2026-12-29: a decision he had answered in words stood whole, its options grey, for as long as nobody replied, over what he had read all of.
+  // A decision answered in words folds into the read line at once: drawn whole with grey options until a reply comes, it would cover content that is already read.
   const options = () => host.querySelectorAll('[data-testid="org-thread-decided-options"]').length, times = (text: string) => words(host).split(text).length - 1, WAITS = light ? 'no reply yet' : 'No reply yet'
   it('a decision he answered in words is in the line with the rest though they wait; they stand by themselves, once, and say so', async () => {
     await load(STEPS[1]![1])
@@ -301,7 +301,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     await press(host.querySelector(light ? '[data-testid="org-request-earlier"]' : '[data-testid="org-request-read"]')!)
     expect([times('What goes in the third bed?'), Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length], 'opened: the question, and his words still once').toEqual([1, 1])
   })
-  // 2026-12-29: an answer sent while a decision waited stood over that decision, for it ran on from the answer before.
+  // An answer sent while a decision waits is drawn below that decision: it must not run on from the answer before, or the order of time is lost.
   it('a decision that waits stands between the answer before it and the one after', async () => {
     const waits = asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [reply(290, 'The first bed is dug.', { name: 'G1' }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1'), reply(200, 'The compost is in.', { name: 'G4' })] })
     await load(row(200, [waits], { ...needs(270, 'What goes in the first bed?', 'ask-bed-1'), reply: 'The compost is in.', replyAt: at(200) }))
@@ -309,7 +309,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     expect(said.map(times), words(host)).toEqual([1, 1, 1])
     expect([...said].sort((a, b) => words(host).indexOf(a) - words(host).indexOf(b)), words(host)).toEqual(said)
   })
-  // 2026-12-29: a decision that waits between two answers he had read made two lines of them.
+  // A waiting decision between two read answers must not split them: they share one line, so read content takes the least space.
   it('what he has read before a decision that waits and after it is one line, and the decision stands', async () => {
     const waits = asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [reply(290, 'The first bed is dug.', { name: 'G1', ...read(280) }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1'), reply(200, 'The compost is in.', { name: 'G4', ...read(150) })] })
     await load(row(200, [waits], { ...needs(270, 'What goes in the first bed?', 'ask-bed-1'), reply: 'The compost is in.', replyAt: at(200) }))

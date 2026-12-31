@@ -1,8 +1,8 @@
 /**
- * Words he sent stand where he sent them, from his press on, on every card (web/src/components/org/sent-in-place.ts, the one
- * rule and the one record of each send). 2026-12-25: a Reply with a picture, in the first Request of a long card, stood at the
- * card's end as a Request of its own till a reload, and the Request he wrote in showed nothing of it.
- * Both kinds of card, mounted for real in a list that holds his presses; the composer and the send are played. Invented orchard data.
+ * Sent words stand where they were sent, from the press on, on every card (web/src/components/org/sent-in-place.ts, the one
+ * rule and the one record of each send). A Reply, with a picture or without, belongs to the Request it was written in: it must
+ * not stand at the card's end as a Request of its own until a reload.
+ * Both kinds of card, mounted for real in a list that holds the presses; the composer and the send are played. Invented orchard data.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -215,7 +215,7 @@ describe.each([['List', false], ['Time', true]] as const)('short words on an ans
   })
 })
 
-// 2026-12-26: beside a message he had not read, his sentence said nothing of its answer until a reload.
+// A sent sentence shows that its answer is pending at once, without a reload, even beside an unread message.
 describe.each([['List', false], ['Time', true]] as const)('a sentence he sends in a Request with a message still to read, in %s', (_view, time) => {
   beforeEach(() => { which = CARDS[0]; inTime = time })
   it('says "No reply yet" once from his press on, and no more once it is answered', async () => {
@@ -343,7 +343,7 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
   })
 })
 
-// 2026-12-26: the field came back 71 px lower as he typed his next sentence, behind the card's pinned last row (49 px in a decision's).
+// The field keeps its place when it comes back for the next sentence: any lower and the card's pinned last row would cover it.
 describe.each(CARDS.flatMap((card) => [[card, 'while the server is asked', false], [card, 'once the server has it, the field closed', true]] as const))('the field he types on in after a send from a Reply, on %s, %s', (card, _when, taken) => {
   const LINE = 30, FIELD = 40, proto = () => (globalThis as unknown as { window: { HTMLElement: typeof HTMLElement } }).window.HTMLElement.prototype
   let rects: PropertyDescriptor | undefined, style: typeof getComputedStyle
@@ -460,15 +460,15 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     expect(own(), 'never drawn anew').toBe(at)
     expect([times(SAID, at), times(SAID)]).toEqual([1, 1])
   })
-  // 2026-12-25: its Request was one line, "No reply yet", as he sent from the foot, and his sentence went in behind it.
+  // A sentence sent from the foot must stay visible: its Request may not fold to one line, "No reply yet", and hide it.
   it('the newest message of its Request still waits: that Request stands whole as drawn, the other stays its one line, and his sentence goes in it', async () => {
     const waits = { id: 'tm-0c0000000019', at: iso(-1), text: 'And the far row?', via: 'follow-up', re: WATERED, sameAs: WATERED, req: 2, round: 'A', readsNothing: true }
     const read = row({ state: 'answered', messages: MESSAGES.map((m) => ({ ...m, ackedAt: iso(-1), replies: (m as unknown as { replies: object[] }).replies.map((r) => ({ ...r, acted: { how: 'ack', at: iso(-1) } })) })).concat(waits as never) } as never)
     await draw(read)
-    // 2026-12-29: a Request whose last words of his wait stands whole (waits-on.ts lastWaits); the one he is done with is a line.
+    // A Request whose last sent words still wait stands whole (waits-on.ts lastWaits); one that is done with is a line.
     const whole = (n: number) => host.querySelectorAll(`[data-request][data-n="${n}"]:not([data-folded])`).length
     expect([whole(1), whole(2)], 'as drawn').toEqual([0, 1])
-    // 2026-12-29: whole, and all of it grey, as one he is through with.
+    // Grey marks a Request that is done with, so one that still waits is whole and not grey.
     expect(request(2).hasAttribute('data-grey'), 'it waits for an answer').toBe(false)
     await say(SAID)
     expect([whole(1), whole(2)], 'the other has not opened').toEqual([0, 1])
@@ -500,7 +500,7 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
 
 describe.each(CARDS)('words he sent from the foot of %s', (card) => {
   beforeEach(() => { which = card })
-  // 2026-12-24: he sent two and typed on, and both were nowhere on the card while the server had them.
+  // Sent words stay on the card while more are typed, also when the server already has them.
   it('two in a row, then more words: both read on the card all the while', async () => {
     const t = READ
     await draw(t)
@@ -715,8 +715,8 @@ describe('a sentence from the foot of a card of a task below that never reached 
   })
 })
 
-// 2026-12-26: he wrote about something else while a question waited, so the agent was at work again: the question stood there
-// saying it needed him, with a Reply alone and nothing to pick.
+// A message about something else puts the agent back to work while a question still waits: the question must keep its options
+// to pick from, not a Reply alone, since it still needs an answer.
 describe.each([['List', false], ['Time', true]] as const)('a question kept open while the agent is at work again, in %s', (_view, time) => {
   beforeEach(() => { inTime = time; words.clear() })
   const ASK = 'Which net goes up?', WHY = 'Both are in the shed.'

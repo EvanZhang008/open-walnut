@@ -1,6 +1,6 @@
 /**
- * Guard: what a greyed thread card's WORDS link to still opens (2026-12-13, the user, paraphrased: he
- * acknowledges a card and later comes back to open the proof it links to). What he could DO on it is
+ * Guard: what a greyed thread card's WORDS link to still opens, because the proof a card links to
+ * stays useful after the card is acknowledged. The controls that act on the card are
  * gone (stay-label.tsx quietControls, thread-ack-stay.css); what is inside [data-stay-live] is left
  * live. The one rule: every words renderer marks its own root live (web/src/utils/stay-live.ts), so
  * every block of words on every greyable card is live without a mark per surface. Read from the
@@ -81,7 +81,7 @@ describe('the words of a greyed card stay live', () => {
     expect(label).toMatch(/\bSTAY_LIVE_SELECTOR\b/)
     expect(label).toMatch(/\bSTAY_QUIET_SELECTOR\b/)
     const css = fs.readFileSync('web/src/styles/thread-ack-stay.css', 'utf8')
-    // Taken from what is not live: neither the words, nor a message in a greyed box he has not read, nor the stay's own label (stay-label.tsx isLive reads all three).
+    // Taken from what is not live: neither the words, nor an unread message in a greyed box, nor the stay's own label (stay-label.tsx isLive reads all three).
     expect(label).toContain('[data-ack-stay-box] [data-needs-him], ')
     expect(css).toContain(`:not([${LIVE_ATTR}], [${LIVE_ATTR}] *, [data-ack-stay-box] [data-needs-him] *, .thread-ack-stay-label, .thread-ack-stay-label *)`)
     // Given back to the live, but a quiet part: the marked element itself or inside it (isLive's closest()).

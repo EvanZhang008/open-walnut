@@ -1,8 +1,8 @@
 /**
- * One group of keys stands on a card (web/src/components/org/stay-label.tsx, 2026-12-25): messages he acknowledged
- * one after another, the last of them greying the card whole, drew an Undo and a Clear all each, and the card's own
- * beside them. Undo stands once, with his last press, whether the card draws Requests or plain messages; an earlier
- * one says its word where its key was. By conversation (each message its own row) each keeps its Undo.
+ * One group of keys stands on a card (web/src/components/org/stay-label.tsx). When messages are acknowledged one
+ * after another and the last one greys the whole card, a key group per message beside the card's own would repeat
+ * Undo and Clear all. Undo stands once, with the last press, whether the card draws Requests or plain messages; an
+ * earlier one says its word where its key was. By conversation (each message its own row) each keeps its Undo.
  * The real labels, drawn from the real greyed set. Invented garden data.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -29,7 +29,7 @@ const CARD = {
   messages: BOXES.map((id, i) => ({ id, at: iso(-10 + i), text: `Is pump ${i} on?`, via: 'chat', answer: { text: 'It runs.', at: iso(-6 + i) } })),
 } as unknown as OrgThread
 
-/** Each message acknowledged by its own press; `whole`: the last one leaves nothing for him, and greys the card. */
+/** Each message acknowledged by its own press; `whole`: the last one leaves nothing to answer, and greys the card. */
 function pressed(whole: boolean) {
   let m = NO_STAYS
   BOXES.forEach((box, i) => {
@@ -52,7 +52,7 @@ function draw(m: ReturnType<typeof pressed>, alone = false) {
 describe.each([['plain messages', []], ['Requests', ['threads_request_response']]] as const)('%s', (_name, flags) => {
   const start = () => { on.clear(); for (const f of flags) on.add(f) }
 
-  it('the card greyed whole by his last press has one Undo, at its foot, and each earlier message says its word', () => {
+  it('the card greyed whole by the last press has one Undo, at its foot, and each earlier message says its word', () => {
     start()
     const m = pressed(true)
     expect(cardGreyed(m, CARD.id)).toBe(true)

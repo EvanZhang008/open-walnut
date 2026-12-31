@@ -1,8 +1,8 @@
 /**
  * The session header's fit rules (web/src/components/sessions/session-header-fit.ts).
  *
- * A narrow column used to wrap the tool row one chip per line and run the title
- * row's pills over the phase circle (2026-10-02). The tool row keeps one line;
+ * In a narrow column the tool row must not wrap one chip per line, and the title
+ * row's pills must not run over the phase circle. The tool row keeps one line;
  * what leaves, and in what order, is decided here. The properties that matter:
  * the same width always gives the same answer (no flicker on resize), the view
  * chips leave in priority order and never come back as the row narrows, the
@@ -526,7 +526,7 @@ describe('Minimize stays on every panel header at every width a person uses', ()
         expect(r.visible, `${w}px`).not.toContain('watch');
       }
     }
-    // A 330 px row (one of three panels at his window): Minimize shown.
+    // A 330 px row (a narrow column, as with three panels side by side): Minimize shown.
     expect(fitToolRow(row, 330, opts).visible).toContain('minimize');
   });
 

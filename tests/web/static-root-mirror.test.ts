@@ -2,17 +2,15 @@
  * The web app survives its static root being deleted underneath the running
  * server.
  *
- * This happened TWICE on 2026-09-02. A deploy boots from a staged copy of `dist`
- * under TMPDIR and reads web assets from it per request, so anything that cleans
- * that temp space — another deploy's reap, an OS sweep, a stray rm — removes the
- * app's files while cli.js keeps running from memory. Every API stays green while
- * `/` and each hashed asset answer ENOENT, which is why the first occurrence ran
- * for four hours and reached the user as "the Mac app is laggy" rather than as
- * "the app is broken".
+ * A deploy boots from a staged copy of `dist` under TMPDIR and reads web assets
+ * from it per request, so anything that cleans that temp space (another deploy's
+ * reap, an OS sweep, a stray rm) removes the app's files while cli.js keeps
+ * running from memory. Every API stays green while `/` and each hashed asset
+ * answer ENOENT, so the failure is easy to mistake for a slow client.
  *
- * Detection was not enough (the second occurrence had the detection), so the
- * server now keeps a durable mirror outside the temp volume and serves it behind
- * the primary. What matters, and what this pins:
+ * Detection alone does not restore the missing files, so the server keeps a
+ * durable mirror outside the temp volume and serves it behind the primary.
+ * What matters, and what this pins:
  *  - a normal boot still serves the primary,
  *  - deleting the primary AFTER boot still serves the app, from the mirror,
  *  - the mirror holds a usable copy and is NOT wiped when the primary is already
@@ -30,9 +28,9 @@ import os from 'node:os';
 import type { Server } from 'node:http';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
-// A data home of this file's own. Without it the server booted on the shared
+// A data home of this file's own. Without it the server boots on the shared
 // test home, and another test file's server (or another run) holding that home's
-// instance lock made startServer throw InstanceLockError at random.
+// instance lock makes startServer throw InstanceLockError at random.
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-static-root-mirror'));
 
 let tmp: string;
@@ -100,8 +98,8 @@ describe('static root mirror', () => {
 
   it('keeps serving the app after the static root is deleted under it', async () => {
     fs.rmSync(path.join(tmp, 'dist'), { recursive: true, force: true });
-    // The exact failure: the entry document and a hashed asset, both of which used
-    // to answer with an ENOENT body while every API stayed fine.
+    // The entry document and a hashed asset: without the mirror, both answer with
+    // an ENOENT body while every API stays fine.
     const index = await get('/');
     expect(index.status, 'the SPA entry must not 404 because a temp dir was cleaned').toBe(200);
     expect(index.body).toContain('index-TESTHASH.js');

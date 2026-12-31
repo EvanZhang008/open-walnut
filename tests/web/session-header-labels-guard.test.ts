@@ -1,9 +1,9 @@
 /**
  * The session header's title row holds the title, the state pills (headerPills: the wait,
  * Cron, Trigger, Worker, Leader, Embedded), ONE folded control for the link tags
- * (headerTags inside <SessionHeaderLabels>), and the kebab. Since 2026-11-02 the idle and
- * running status is not shown, and all link tags collapse to keep the row quiet. Only tags
- * fold: the state pills, such as Trigger, Leader and Worker, stay outside (2026-11-03).
+ * (headerTags inside <SessionHeaderLabels>), and the kebab. The idle and running status is
+ * not shown, and all link tags collapse to keep the row quiet. Only tags fold: the state
+ * pills, such as Trigger, Leader and Worker, stay outside.
  *
  * This reads SessionPanel.tsx and fails when a pill, chip or badge component is rendered
  * on the row outside those two fragments, when a tag lands among the pills or a pill among
@@ -63,12 +63,12 @@ describe('session header title row', () => {
       // The phone has no title row: its own top bar carries the wait as an hourglass
       // button beside its kebab (PhoneTopBar's action slot), a linked pull request's state
       // as one more button (a phone has no other way to open its card), and the session's
-      // web servers as a globe and count (the lead's call, 2026-11-05: "a compact chip next
-      // to the kebab on phone"), nothing else.
+      // web servers as a globe and count (compact, since the phone bar has little room),
+      // nothing else.
       .replace('createPortal(<WaitingChip task={sessionTask} compact />, kebabSlot', 'createPortal(PHONE_WAIT, kebabSlot')
       .replace('createPortal(<PrPill task={sessionTask} compact />, kebabSlot', 'createPortal(PHONE_PR, kebabSlot')
       .replace(/createPortal\(\s*<SessionServersChip\b(?:(?!\/>)[\s\S])*\bcompact \/>,\s*kebabSlot/, 'createPortal(PHONE_WEB, kebabSlot')
-      // And the task's browser use as one more (2026-11-09: live resources are header pills only).
+      // And the task's browser use as one more (live resources are header pills only).
       .replace(/createPortal\(\s*<SessionBrowserChip\b(?:(?!\/>)[\s\S])*\bcompact \/>,\s*kebabSlot/, 'createPortal(PHONE_BROWSER, kebabSlot');
     const found = [...row.matchAll(PILL_LIKE)].map((m) => m[1]).filter((name) => !(name in ALLOWED_ON_ROW));
     expect(found, 'a label beside the title: put it in headerPills, or a tag in headerTags').toEqual([]);
@@ -92,12 +92,12 @@ describe('session header title row', () => {
     const header = headerJsx();
     const folded = [...header.matchAll(/<SessionHeaderLabels(?: inMenu=\{hostTagsInMenu\})?>\{headerTags\}<\/SessionHeaderLabels>/g)];
     // The title row's own, and the host header's (an Org node draws the panel's header in its own,
-    // the tags folded into its kebab: 2026-11-23).
+    // the tags folded into its kebab).
     expect(folded.length).toBe(2);
     expect([...header.matchAll(/<SessionHeaderLabels inMenu=\{hostTagsInMenu\}>/g)].length, 'only the host header folds them into the kebab').toBe(1);
     expect([...src.matchAll(/\{headerTags\}/g)].length).toBe(folded.length);
     // Drawn twice, and nowhere else: on the title row, and in hostPills, which a host header draws on
-    // its line or, narrow, as its kebab's first row (the Org node, 2026-11-23, design 2).
+    // its line or, narrow, as its kebab's first row (the Org node).
     expect([...header.matchAll(/\bheaderPills\s*\}/g)].length).toBe(1);
     expect([...src.matchAll(/\bheaderPills\s*\}/g)].length).toBe(2);
     expect(fragment('hostPills', '\n  );\n')).toMatch(/\{headerPills\}/);

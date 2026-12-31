@@ -2,10 +2,10 @@
  * A list's selected row is one look: the light accent fill (`--accent-subtle`) under the row's own
  * words, or its name in `--accent-text` (standard.md, "Choice controls": a list's selected row).
  *
- * 2026-12-12 UI audit: the item open beside its list was light blue in some twenty lists (mail, the
- * Org list, the thread tree, the notes tree, file history), grey with a blue bar at its edge in the
- * Inbox letters list, and solid blue under white words in the vault's list. The user's pick,
- * 2026-12-15: every one of them the light blue.
+ * The item open beside its list has the same light blue fill in every list (mail, the Org list, the
+ * thread tree, the notes tree, file history, the Inbox letters list, the vault's list), so that a
+ * selection reads the same everywhere. A grey fill with a blue bar at its edge, or solid blue under
+ * white words, is a second look for the same state.
  *
  * The class, in web/src (a plugin's styles, strings in its own source, are not scanned): a
  * `background` on a row (a class named row, item, entry, node, file, opt, option or line) in a
@@ -33,7 +33,7 @@ const KNOWN: Record<string, string> = {
   'styles/globals.css | .qp-option-selected': 'the answer picked on an ask: an option key, opaque over its card',
   'styles/draft-v6-menus.css | .draft-v6-wm-row.is-active': 'the row the arrows or the pointer are on in the new-task menus: a highlight, not a selection',
   'styles/draft-v6-where.css | .draft-v6-wc-item.is-on': 'the parents of the folder being browsed, in the quiet fill of a path; the folder itself is the light accent',
-  'styles/globals.css | .session-diff-tree-file.is-selected': 'the changed-files tree keeps its stronger fill and bold name: among its coloured names the light fill was hard to find (the design review of 2026-12-12, said to the user with the question)',
+  'styles/globals.css | .session-diff-tree-file.is-selected': 'the changed-files tree keeps its stronger fill and bold name: among its coloured names the light fill is hard to find',
   "styles/phone-settings.css | .app-shell-navigation .settings-container .settings-layout[data-phone-settings] .settings-nav-item[aria-current='page']":
     'the phone’s settings list is a list of links to pages: no page is open beside it',
   'styles/trigger-picker.css | .trigger-picker-option[aria-selected="true"]': 'a browse list: aria-selected is the row the arrows are on (the Picked row’s highlight)',

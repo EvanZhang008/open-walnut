@@ -1,12 +1,12 @@
 /**
  * After a wake or a reconnect, each Home column asks for its session's history in several shapes at
  * once (the chat's read, the written replies' raw read, the delta, the first screen), and every client
- * open (two tabs and the app on 2026-12-12) asks on its own. The leader reads each session from its
+ * open (several tabs and the app, say) asks on its own. The leader reads each session from its
  * host over one link.
  *
- * 2026-12-12 06:13Z on the user's Mac: in the 70 s after a wake, the four Home sessions were read 79
- * times, each answer 2.5 to 6 s; 14 of one session's 31 reads started while another read of it was
- * still running (evidence/mac-wake-0613-history-findings.md).
+ * Reads of one session that overlap must share the work: without that, a burst starts new reads of a
+ * session while another read of it is still running, and the repeated reads queue on the one link and
+ * slow every answer.
  *
  * Both ends are real in one process: the history route, and the host's routes joined by a caller that
  * carries each call as JSON, 100 ms each way (a 200 ms round trip).

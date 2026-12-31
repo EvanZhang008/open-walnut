@@ -5,8 +5,8 @@
  *  - legacy picker alias ('opus-1m') → CLI mapping ('opus[1m]')
  *  - catalog value (full provider ID from the host-catalog dropdown) → verbatim
  *  - ''/'default'/absent → Auto (no --model)
- *  - garbage → explicit 400 (the old allowlist silently downgraded to Auto,
- *    which read as "my model choice was ignored")
+ *  - garbage → explicit 400 (a silent downgrade to Auto would hide that the
+ *    requested model is not in use)
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs/promises';

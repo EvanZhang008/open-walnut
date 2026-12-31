@@ -1,8 +1,8 @@
 /**
  * A request a page says failed is named by the route the server would take for it, even when it
- * never reached the server (2026-11-22: requests rejected in the page's connection queue right
- * after a restart all read "GET unknown request rejected in the page", 19 in 6 hours, because the
- * real-use monitor knew only templates answered since the boot).
+ * never reached the server. A request rejected in the page's connection queue right after a
+ * restart must not read "GET unknown request rejected in the page", which is all the real-use
+ * monitor can say when it knows only templates answered since the boot.
  *
  * The class: every route the server mounts. Counted from the source the way the shadow ratchet
  * counts them (every router server.ts mounts on /api/v1), each gets a sample URL, and each must
@@ -36,7 +36,7 @@ describe('routeTemplateOf', () => {
   app.get('/api/routines/search', (_q, r) => { r.end() })
 
   it('names a request by the route Express would take, mounts and nesting included', () => {
-    expect(routeTemplateOf(app.router, 'GET', '/api/routines/mwo4xvsv-ec9a?x=1')).toBe('GET /api/routines/:id')
+    expect(routeTemplateOf(app.router, 'GET', '/api/routines/abcd0000-0001?x=1')).toBe('GET /api/routines/:id')
     // First registered wins, as in Express: the literal after the parameter never answers.
     expect(routeTemplateOf(app.router, 'GET', '/api/routines/search')).toBe('GET /api/routines/:id')
     expect(routeTemplateOf(app.router, 'GET', '/api/plugins/mail/items/abc')).toBe('GET /api/plugins/mail/items/:id')
@@ -57,10 +57,10 @@ describe('routeTemplateOf', () => {
 
   it('a page failure the server never answered is named by its route, never by its values', () => {
     const t = new TemplateMatcher()
-    expect(pageErrorKind('[api] GET /api/routines/mwo4xvsv-ec9a rejected after 60000ms in the connection queue (pool saturated)', '', t)?.kind)
+    expect(pageErrorKind('[api] GET /api/routines/abcd0000-0001 rejected after 60000ms in the connection queue (pool saturated)', '', t)?.kind)
       .toBe('GET unknown request rejected in the page')
     t.resolveWith((m, u) => routeTemplateOf(app.router, m, u))
-    expect(pageErrorKind('[api] GET /api/routines/mwo4xvsv-ec9a rejected after 60000ms in the connection queue (pool saturated)', '', t))
+    expect(pageErrorKind('[api] GET /api/routines/abcd0000-0001 rejected after 60000ms in the connection queue (pool saturated)', '', t))
       .toEqual({ kind: 'GET /api/routines/:id rejected in the page', route: 'GET /api/routines/:id', request: true, how: 'rejected' })
     // A path no route takes stays unknown (it may hold a file name).
     expect(pageErrorKind('[api] GET /api/notes/My%20private%20file.md FAILED after 5ms', '', t)?.kind).toBe('GET unknown request failed in the page')

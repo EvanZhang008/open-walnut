@@ -2,7 +2,7 @@
  * A reply the turn-end reply-language check sent back leaves the live chat at once
  * (src/core/sessions/reply-sent-back.ts): the server's stream buffer drops its text, so a browser
  * that subscribes while the rewrite streams never gets it, and `session:reply-sent-back` tells
- * every open chat to stop drawing it. 2026-12-02, CEO for the user: he sees nothing of a held reply.
+ * every open chat to stop drawing it. No part of a held reply stays visible to the user.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { sessionStreamBuffer } from '../../src/web/session-stream-buffer.js'
@@ -10,13 +10,13 @@ import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import { sendReplyBackLive } from '../../src/core/sessions/reply-sent-back.js'
 
 const SID = 'sent-back-test-session'
-const HELD = 'The deploy went out at ten and every check passed on the first try.'
+const HELD = 'The rye order went out at ten and every loaf passed on the first try.'
 
 describe('the stream buffer drops a reply sent back for its language', () => {
   beforeEach(() => sessionStreamBuffer.clear(SID))
 
   it('drops the final reply of the turn and keeps its steps', () => {
-    sessionStreamBuffer.appendTextDelta(SID, 'Checking the deploy.', 'msg_1')
+    sessionStreamBuffer.appendTextDelta(SID, 'Checking the rye order.', 'msg_1')
     sessionStreamBuffer.appendToolUse(SID, 'tu_1', 'Bash', { command: 'ls' }, undefined, undefined, undefined, undefined, 'msg_1')
     sessionStreamBuffer.appendToolResult(SID, 'tu_1', 'ok')
     sessionStreamBuffer.appendThinkingDelta(SID, 'Summing up.', 'msg_2')
@@ -33,8 +33,8 @@ describe('the stream buffer drops a reply sent back for its language', () => {
     expect(snap.seq).toBeGreaterThan(before.seq)
   })
 
-  // Review 2026-12-02: a Stop answer that came after the hook gave up, when the next turn's reply
-  // already streamed, hid that reply.
+  // A Stop answer can come after the hook gave up, when the next turn's reply already streams.
+  // It must not hide that reply.
   it('drops nothing when the reply last now is not the one the Stop call was about', () => {
     sessionStreamBuffer.appendTextDelta(SID, HELD, 'msg_held')
     expect(sessionStreamBuffer.lastReplyMsgId(SID)).toBe('msg_held')

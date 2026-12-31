@@ -1,10 +1,9 @@
 /**
- * buildTranscriptViaBridge — the CLOUD fresh-transcript path (read-history
- * over the daemon bridge → slim tail). Regression tests for the phone-images
- * bug: the old blanket `startsWith('[')` user-line filter swallowed every
- * "[Images attached — use the Read tool …]" send, so a session viewed from
- * the cloud replica showed the user's image messages MISSING (and the app
- * never even tried to fetch /api/v1/media for them). Only the CLI's
+ * buildTranscriptViaBridge: the CLOUD fresh-transcript path (read-history
+ * over the daemon bridge → slim tail). A user line that starts with '[' must
+ * not be filtered wholesale: image sends start with "[Images attached", and
+ * hiding them drops the message from the cloud replica's view, so the app
+ * never fetches /api/v1/media for it. Only the CLI's
  * "[Request interrupted by user]" plumbing markers may be hidden; injected
  * lines (isMeta etc.) are skipped for parity with buildSessionTranscript.
  */
@@ -65,14 +64,14 @@ beforeEach(() => {
 describe('buildTranscriptViaBridge user-line filtering', () => {
   it('keeps "[Images attached …]" user sends (string and block content)', async () => {
     const imageText = '[Images attached — use the Read tool to view them]\n'
-      + '- /tmp/open-walnut/images/1785990851406-9f13349681b7.png\n\n'
-      + 'why does every panel have a scroll bar?'
+      + '- /tmp/open-walnut/images/1700000000000-000000000001.png\n\n'
+      + 'which shelf labels need a larger font?'
     bridgeRequestMock.mockResolvedValue({
       ok: true,
       main: jsonl([
-        { type: 'user', timestamp: '2026-08-06T00:00:01Z', message: { content: imageText } },
-        { type: 'user', timestamp: '2026-08-06T00:00:02Z', message: { content: [{ type: 'text', text: imageText }] } },
-        { type: 'assistant', timestamp: '2026-08-06T00:00:03Z', message: { content: [{ type: 'text', text: 'looking now' }] } },
+        { type: 'user', timestamp: '2026-01-01T00:00:01Z', message: { content: imageText } },
+        { type: 'user', timestamp: '2026-01-01T00:00:02Z', message: { content: [{ type: 'text', text: imageText }] } },
+        { type: 'assistant', timestamp: '2026-01-01T00:00:03Z', message: { content: [{ type: 'text', text: 'looking now' }] } },
       ]),
     })
     const t = await buildTranscriptViaBridge(SID)
@@ -88,9 +87,9 @@ describe('buildTranscriptViaBridge user-line filtering', () => {
     bridgeRequestMock.mockResolvedValue({
       ok: true,
       main: jsonl([
-        { type: 'user', timestamp: '2026-08-06T00:00:01Z', message: { content: '[Request interrupted by user]' } },
-        { type: 'user', timestamp: '2026-08-06T00:00:02Z', message: { content: '[Request interrupted by user for tool use]' } },
-        { type: 'user', timestamp: '2026-08-06T00:00:03Z', message: { content: 'real question' } },
+        { type: 'user', timestamp: '2026-01-01T00:00:01Z', message: { content: '[Request interrupted by user]' } },
+        { type: 'user', timestamp: '2026-01-01T00:00:02Z', message: { content: '[Request interrupted by user for tool use]' } },
+        { type: 'user', timestamp: '2026-01-01T00:00:03Z', message: { content: 'real question' } },
       ]),
     })
     const t = await buildTranscriptViaBridge(SID)
@@ -102,9 +101,9 @@ describe('buildTranscriptViaBridge user-line filtering', () => {
     bridgeRequestMock.mockResolvedValue({
       ok: true,
       main: jsonl([
-        { type: 'user', isMeta: true, timestamp: '2026-08-06T00:00:01Z', message: { content: 'Base directory for this skill: /x' } },
-        { type: 'user', isCompactSummary: true, timestamp: '2026-08-06T00:00:02Z', message: { content: 'compaction summary blob' } },
-        { type: 'user', subtype: 'walnut-injected', isSynthetic: true, timestamp: '2026-08-06T00:00:03Z', message: { content: 'user words via marker' } },
+        { type: 'user', isMeta: true, timestamp: '2026-01-01T00:00:01Z', message: { content: 'Base directory for this skill: /x' } },
+        { type: 'user', isCompactSummary: true, timestamp: '2026-01-01T00:00:02Z', message: { content: 'compaction summary blob' } },
+        { type: 'user', subtype: 'walnut-injected', isSynthetic: true, timestamp: '2026-01-01T00:00:03Z', message: { content: 'user words via marker' } },
       ]),
     })
     const t = await buildTranscriptViaBridge(SID)
@@ -113,9 +112,9 @@ describe('buildTranscriptViaBridge user-line filtering', () => {
   })
 })
 
-// M3: a line queued behind a turn whose CLI then crashed is resent to the next
-// process, and that delivery is marked again. One message id is one row: the
-// phone showed the message twice (the dead process's marker, then the resend's).
+// A line queued behind a turn whose CLI then crashes is resent to the next
+// process, and that delivery is marked again. One message id is one row, or the
+// message shows twice (the dead process's marker, then the resend's).
 describe('buildTranscriptViaBridge: one row per message id', () => {
   it('keeps only the last marker of a resent message, at the delivery that ran', async () => {
     const marker = (id: string, text: string, pid: number, at: string) => ({
@@ -125,13 +124,13 @@ describe('buildTranscriptViaBridge: one row per message id', () => {
     bridgeRequestMock.mockResolvedValue({
       ok: true,
       main: jsonl([
-        marker('qm-1', 'a long turn', 100, '2026-10-05T11:52:44Z'),
-        marker('qm-3', 'sent mid-turn', 100, '2026-10-05T11:52:45Z'),
+        marker('qm-1', 'a long turn', 100, '2026-01-02T00:00:44Z'),
+        marker('qm-3', 'sent mid-turn', 100, '2026-01-02T00:00:45Z'),
         // The CLI crashes here; the next process gets qm-3 again, then qm-5.
-        marker('qm-3', 'sent mid-turn', 200, '2026-10-05T11:52:47Z'),
-        { type: 'assistant', timestamp: '2026-10-05T11:52:48Z', message: { content: [{ type: 'text', text: 'answer to the mid-turn send' }] } },
-        marker('qm-5', 'probe', 200, '2026-10-05T11:52:49Z'),
-        { type: 'assistant', timestamp: '2026-10-05T11:52:50Z', message: { content: [{ type: 'text', text: 'answer to the probe' }] } },
+        marker('qm-3', 'sent mid-turn', 200, '2026-01-02T00:00:47Z'),
+        { type: 'assistant', timestamp: '2026-01-02T00:00:48Z', message: { content: [{ type: 'text', text: 'answer to the mid-turn send' }] } },
+        marker('qm-5', 'probe', 200, '2026-01-02T00:00:49Z'),
+        { type: 'assistant', timestamp: '2026-01-02T00:00:50Z', message: { content: [{ type: 'text', text: 'answer to the probe' }] } },
       ]),
     })
     const t = await buildTranscriptViaBridge(SID)
@@ -139,15 +138,15 @@ describe('buildTranscriptViaBridge: one row per message id', () => {
     expect(messages.map((m) => `${m.role}:${m.text}`)).toEqual([
       'user:a long turn', 'user:sent mid-turn', 'assistant:answer to the mid-turn send', 'user:probe', 'assistant:answer to the probe',
     ])
-    expect(messages[1].timestamp).toBe('2026-10-05T11:52:47Z')
+    expect(messages[1].timestamp).toBe('2026-01-02T00:00:47Z')
   })
 
   it('a user line with no message id is never folded', async () => {
     bridgeRequestMock.mockResolvedValue({
       ok: true,
       main: jsonl([
-        { type: 'user', timestamp: '2026-10-05T00:00:01Z', message: { content: 'same words' } },
-        { type: 'user', timestamp: '2026-10-05T00:00:02Z', message: { content: 'same words' } },
+        { type: 'user', timestamp: '2026-01-02T00:00:01Z', message: { content: 'same words' } },
+        { type: 'user', timestamp: '2026-01-02T00:00:02Z', message: { content: 'same words' } },
       ]),
     })
     const t = await buildTranscriptViaBridge(SID)
@@ -155,10 +154,9 @@ describe('buildTranscriptViaBridge: one row per message id', () => {
   })
 })
 
-// 2026-10-10: the phone showed a long reply whole while it streamed, then its
-// first 4,000 characters plus "…" once the turn ended. This read only ever answers
-// a phone reading right now (it is never pushed), so it clips at the live budget
-// the primary's rich read uses, not the pushed tail's 4K.
+// A long reply that streams whole must stay whole once the turn ends. This read
+// only ever answers a phone reading right now (it is never pushed), so it clips at
+// the live budget the primary's rich read uses, not the pushed tail's 4K.
 describe('buildTranscriptViaBridge: a long reply arrives whole', () => {
   it('keeps a 5,000-character reply and still clips past the live budget', async () => {
     const reply = '\u957f\u56de\u7b54\u3002'.repeat(1250) + 'END' // CJK prose, 5,003 chars
@@ -166,9 +164,9 @@ describe('buildTranscriptViaBridge: a long reply arrives whole', () => {
     bridgeRequestMock.mockResolvedValue({
       ok: true,
       main: jsonl([
-        { type: 'user', timestamp: '2026-10-10T00:00:01Z', message: { content: 'explain it' } },
-        { type: 'assistant', timestamp: '2026-10-10T00:00:02Z', message: { content: [{ type: 'text', text: reply }] } },
-        { type: 'assistant', timestamp: '2026-10-10T00:00:03Z', message: { content: [{ type: 'text', text: huge }] } },
+        { type: 'user', timestamp: '2026-01-03T00:00:01Z', message: { content: 'explain it' } },
+        { type: 'assistant', timestamp: '2026-01-03T00:00:02Z', message: { content: [{ type: 'text', text: reply }] } },
+        { type: 'assistant', timestamp: '2026-01-03T00:00:03Z', message: { content: [{ type: 'text', text: huge }] } },
       ]),
     })
     const t = await buildTranscriptViaBridge(SID)

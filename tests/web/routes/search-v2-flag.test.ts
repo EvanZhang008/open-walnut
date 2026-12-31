@@ -53,8 +53,8 @@ describe('GET /api/search over the hybrid index', () => {
       updatedAt: Date.now(),
     });
 
-    // "event operator" only matches via camelCase subwords — the exact shape
-    // the old engine lost (the query that motivated the whole rebuild).
+    // "operator" only matches the title via camelCase subwords, which
+    // whole-token matching would miss.
     const res = await request(createApp()).get('/api/search?q=event%20operator%20reconciler');
     expect(res.status).toBe(200);
     const hit = res.body.results.find((r: { taskId?: string }) => r.taskId === task.id);
@@ -95,9 +95,8 @@ describe('GET /api/search over the hybrid index', () => {
   });
 
   it('surfaces the owning task via a session hit when the task text misses the query', async () => {
-    // Production shape (2026-08-23): the user searches with words that appear
-    // ONLY in a session transcript — the owning task's title/note never say
-    // them. The session leg must return the session hit CARRYING taskId so
+    // Query words can appear ONLY in a session transcript, while the owning
+    // task's title/note never contain them. The session leg must return the session hit CARRYING taskId so
     // the frontend can associate it back to the owning task; a task-lane
     // miss alone must not make the work item unfindable.
     _resetSessionTrackerForTesting();
@@ -133,10 +132,9 @@ describe('GET /api/search over the hybrid index', () => {
   });
 
   it('finds transcript-only work when the task title is still a placeholder', async () => {
-    // Production shape (2026-08-23): a quick-start task keeps its placeholder
-    // title ("Session: <dir>") with an empty note, so the TASK doc contains
-    // zero query terms — every searchable word lives in the session
-    // transcript. The session leg must still surface the work item (carrying
+    // A quick-start task can keep its placeholder title ("Session: <dir>")
+    // with an empty note, so the TASK doc contains zero query terms and
+    // every searchable word lives in the session transcript. The session leg must still surface the work item (carrying
     // taskId for owner mapping), and between two sessions with identical
     // evidence the recently-active one must rank first (recency component).
     _resetSessionTrackerForTesting();

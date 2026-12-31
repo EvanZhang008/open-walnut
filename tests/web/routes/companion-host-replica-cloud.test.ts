@@ -101,7 +101,7 @@ beforeAll(async () => {
   ] }), { mode: 0o600 })
   await writeNote('Acme/launch-plan.md', '# Acme launch plan\n\nShip the beta on Friday.\n')
   await writeNote('Acme/vendors.md', '# Acme vendors\n\nCall the printer.\n')
-  await writeNote('journal/2026-10-21.md', '# Tuesday\n\nNotes from the standup: caf\u00e9 budget approved (non-ASCII text).\n')
+  await writeNote('journal/2026-10-21.md', '# Tuesday\n\nNotes from the garden: caf\u00e9 seed list ready (non-ASCII text).\n')
   await fs.mkdir(path.dirname(MEMORY_FILE), { recursive: true })
   await fs.writeFile(MEMORY_FILE, '# Memory\n\n- Acme launch is on Friday\n')
   _resetDeviceAuthForTesting()
@@ -149,7 +149,7 @@ describe('the Mac\'s rounds', () => {
     const list = r.list(HOME, 'notes')!
     expect(list.entries.map((e) => e.k).sort()).toEqual(['Acme/launch-plan.md', 'Acme/vendors.md', 'journal/2026-10-21.md'])
     expect(list.entries.find((e) => e.k === 'Acme/launch-plan.md')?.m).toMatchObject({ title: 'Acme launch plan' })
-    expect(r.read(HOME, 'notes', 'journal/2026-10-21.md')?.body).toContain('caf\u00e9 budget')
+    expect(r.read(HOME, 'notes', 'journal/2026-10-21.md')?.body).toContain('caf\u00e9 seed list')
     // The reads a host answers from its copy.
     const read = r.answer(HOME, 'note_read', { path: 'Acme/vendors.md' }, 'test')
     expect(read).toMatchObject({ ok: true })

@@ -1,7 +1,7 @@
 /**
- * Background (Task.background_at, 2026-11-11): the user puts long-running work (a CR review, a
- * recurring job) in the Background group at the foot of the home task list, where an open task
- * stays whatever its status. Real startServer({ port: 0, dev: true }) with an isolated temp home,
+ * Background (Task.background_at): long-running work (a slow build, a recurring job) can be put
+ * in the Background group at the foot of the home task list, where an open task stays whatever
+ * its status. Real startServer({ port: 0, dev: true }) with an isolated temp home,
  * so both write routes (the web's PATCH /api/tasks/:id, the phone's PATCH /api/v1/tasks/:id) and
  * the reads the web and the phone use are the real ones. Pins: set / clear / invalid on both
  * routes, that the mark moves no phase, pin or read marker, that Watching and Background hold a
