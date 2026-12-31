@@ -98,6 +98,8 @@ as it stays for a pod opened on such a claim. And what cron keeps up every
 minute inside the pod, such as a model proxy, starts with it (`entrypoint.sh`), not at the next full minute.
 While a pod wakes, its cluster is read about every second (`WAKE_POLL_MS` in `status.ts`), so Walnut links to
 it as soon as it is up; it is not dialled before, since a dial to a machine that is down hangs for half a minute.
+Until the link is there the cluster is asked again every 15 seconds: a pod that slept again, crashed or went
+meanwhile is woken or made again at once, never dialled to the end of the wait.
 
 ### Shared memory
 

@@ -13,7 +13,7 @@ const w = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   tasks: new Map<string, Record<string, unknown>>(),
   rows: new Map<string, { on: boolean }>(),
-  joins: true, runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
+  joins: true, dialled: [] as number[], dial: null as null | (() => boolean), runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
   beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropped: [] as string[], setup: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0, refused: [] as Error[],
   steps: [] as string[], dropFails: '', freeFails: false, unread: false, notices: [] as string[], beside: [] as string[], besideFails: false, asideFails: false, taken: [] as string[], enqueueFails: false,
@@ -28,7 +28,8 @@ vi.mock('../../../src/core/task-manager.js', () => ({
 vi.mock('../../../src/core/pods/host.js', () => ({
   expectPod: () => {}, describePod: async () => {}, learnPod: async () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => ({ brought: [], missing: [] }), claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
   podRowThere: async (n: string) => { if (w.joins && !w.rows.has(n)) w.rows.set(n, { on: true }); return w.rows.has(n) },
-  connectPod: async (n: string) => w.rows.get(n)?.on === true,
+  // A real one goes on for as long as it is let: one asked to wait minutes at once is a wait nobody can end.
+  connectPod: async (n: string, ms: number) => { w.dialled.push(ms); return w.dial ? w.dial() : w.rows.get(n)?.on === true },
   freePodName: async (n: string, invites: Array<{ id: string }>, gone: boolean) => { if (w.freeFails) throw new Error('its invite could not be called back'); w.steps.push(`free ${invites.length} ${gone}`); w.rows.delete(n) },
   setPodRowOn: async (n: string, on: boolean) => { const r = w.rows.get(n); if (r) r.on = on },
   removePodHost: async (n: string) => { w.rows.delete(n) },
@@ -96,7 +97,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 beforeEach(() => {
   fs.rmSync(KEPT, { force: true }); resetKeptBackendsForTest()
   cluster = new Cluster(); second = new Cluster(); second.backend = 'two'; forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { joins: true, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], setup: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false, notices: [], beside: [], besideFails: false, asideFails: false, taken: [], enqueueFails: false })
+  Object.assign(w, { joins: true, dialled: [], dial: null, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], setup: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false, notices: [], beside: [], besideFails: false, asideFails: false, taken: [], enqueueFails: false })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const [c1, c2] = [cluster, second].map((x) => new PodController(x, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 }))
@@ -283,6 +284,64 @@ describe('waking', () => {
     cluster.pods.get('pod-x')!.state = 'asleep'
     await sweepPods(); await driveWake('t1')
     expect(podOf().state).toBe('awake')
+  })
+  // Up once, and something else before Walnut was linked to it: every such change is seen after one turn of dialling.
+  it.each([
+    ['sleeps again', () => { cluster.pods.get('pod-t1')!.state = 'asleep' }, 'awake'],
+    ['crashes', () => { cluster.capabilities = ['recover']; cluster.pods.get('pod-t1')!.state = 'crashed' }, 'awake'],
+    ['is gone', () => { cluster.pods.delete('pod-t1') }, 'closed'],
+    ['is lost for good', () => { Object.assign(cluster.pods.get('pod-t1')!, { state: 'failed', lost: true }) }, 'failed'],
+  ])('one that %s before it is linked is not dialled to the end of the wait', async (_n, turn, ends) => {
+    w.dial = () => { if (w.dialled.length === 1) { turn(); forgetPolled('one'); return false } return cluster.pods.get('pod-t1')?.state === 'awake' }
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect(podOf().state).toBe(ends)
+    expect(Math.max(...w.dialled)).toBeLessThanOrEqual(15_000)
+    expect(w.dialled.length).toBeLessThanOrEqual(2)
+  })
+  // Neither says anything of the pod: not reached at all, and an answer that is a failure of the cluster's own.
+  const unread: Array<[string, () => void]> = [
+    ['is away', () => { w.away = 1 }],
+    ['cannot list its pods', () => { vi.spyOn(cluster, 'list').mockRejectedValueOnce(new PodsError(502, 'cluster', 'the api server is restarting')) }],
+  ]
+  it.each(unread)('one that is up and slow to link is dialled on, also while its controller %s', async (_n, fail) => {
+    w.dial = () => { if (w.dialled.length === 1) { forgetPolled('one'); fail() } return w.dialled.length === 3 }
+    const wake = vi.spyOn(cluster, 'wake')
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect(podOf().state).toBe('awake')
+    expect(w.dialled).toHaveLength(3)
+    expect(wake).toHaveBeenCalledTimes(1)
+  })
+  it.each(unread)('a new pod that is slow to link is not given up and deleted as its controller %s', async (_n, fail) => {
+    cluster.pods.clear(); w.rows.clear(); put({ state: 'wanted', wants: 'open' })
+    w.dial = () => { if (w.dialled.length === 1) { forgetPolled('one'); fail() } return w.dialled.length >= 2 }
+    await driveOpen('t1', ASK)
+    expect(podOf().state).toBe('awake')
+    expect(w.dialled.length).toBeGreaterThanOrEqual(2)
+    expect(w.dropped).toEqual([])
+  })
+  it('one deleted as it starts again is not waited for', async () => {
+    let wakes = 0
+    vi.spyOn(cluster, 'wake').mockImplementation(async (n) => { cluster.pods.get(n)!.state = wakes++ ? 'waking' : 'awake'; if (wakes === 2) setTimeout(() => cluster.pods.delete(n), 50) })
+    w.dial = () => { cluster.pods.get('pod-t1')!.state = 'asleep'; forgetPolled('one'); return false }
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect([wakes, podOf().state]).toEqual([2, 'closed'])
+  }, 15_000)
+  it('one asleep again with no place left holds the next message, and is woken once there is one', async () => {
+    put({ state: 'awake', ready_at: 'T' }, 'x'); w.rows.set('pod-x', { on: true }); w.runs = ['make']
+    w.dial = () => { if (w.dialled.length > 1) return true; cluster.pods.get('pod-t1')!.state = 'asleep'; cluster.pods.set('pod-x', { name: 'pod-x', taskId: 'x', state: 'awake' }); forgetPolled('one'); return false }
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect(podOf()).toMatchObject({ state: 'wanted', wants: 'wake', message: expect.stringContaining('Waiting for a free place') })
+    expect(w.rows.get('pod-t1')!.on).toBe(false)
+    cluster.pods.get('pod-x')!.state = 'asleep'
+    await sweepPods(); await driveWake('t1')
+    expect(podOf().state).toBe('awake')
+  })
+  it('one nobody asks for any more is not woken again', async () => {
+    const wake = vi.spyOn(cluster, 'wake')
+    w.dial = () => { cluster.pods.get('pod-t1')!.state = 'asleep'; forgetPolled('one'); put({ state: 'asleep', ready_at: 'T' }); return false }
+    await wakeForHost('pod-t1', 'm'); await driveWake('t1')
+    expect(wake).toHaveBeenCalledTimes(1)
+    expect([podOf().state, podOf().wants]).toEqual(['asleep', undefined])
   })
   it('a pod that failed to open and could not be dropped then is dropped later', async () => {
     w.tasks.get('t1')!.pod = { ...podOf(), state: 'failed', ready_at: undefined }

@@ -24,7 +24,7 @@ import { keepBackends, noteBackendPods } from './kept-backends.js'
 import { patience, patienceSignal, type Patience } from './patience.js'
 import { isTestPod } from './test-pod-name.js'
 import { keepMonths, monthReached, monthTogether, tellMonth } from './spend.js'
-import { forgetPolled, polledStatus, pollView, statusOf, WAKE_POLL_MS } from './status.js'
+import { forgetPolled, polledStatus, statusOf, WAKE_POLL_MS } from './status.js'
 import { bringFiles, claudeNotReady, connectPod, describePod, expectPod, learnPod, makeCopy, markPodRow, podRowThere, removePodHost, setPodRowOn, startSetup, unlistPodInPlugins, whatRunsIn, type CopyPlace } from './host.js'
 
 export { removePodHost }
@@ -43,6 +43,8 @@ const COMMITS_MS = 10 * 60_000
 const BRING_MS = 2 * 60_000
 /** At least this long for the link of a pod that is up, however late it came, and for Claude Code in it. */
 const LINK_MS = 60_000
+/** One turn of dialling a pod that is up; then its cluster is asked again whether it still is. */
+const LINK_TURN_MS = 15_000
 /** A dropped link is waited for this long inside a file copy; longer, and the step begins again. */
 const DROP_MS = 2 * 60_000
 /** Pods asked of one controller at once: it answers a call after another, and a call that waits too long there is asked again. */
@@ -255,8 +257,8 @@ async function inviteFor(name: string, by: Asker, until: Patience): Promise<{ ti
 }
 
 /** Its state as a pod on its way sees it: undefined when the cluster no longer has it. A cluster that does not answer now says nothing new. */
-async function viewNow(b: PodBackendConfig, name: string, was: PodView | undefined): Promise<PodView | undefined> {
-  return polledStatus(b).then((s) => s.pods.find((p) => p.name === name), () => was)
+async function viewNow(b: PodBackendConfig, name: string, was: PodView | undefined, maxAgeMs?: number): Promise<PodView | undefined> {
+  return polledStatus(b, maxAgeMs).then((s) => s.pods.find((p) => p.name === name), () => was)
 }
 /** One its controller put to sleep, or that crashed, while nobody here could say it was still wanted (`leaderGoneMinutes`): up again. */
 async function rouse(b: PodBackendConfig, view: PodView, by: Asker, until: Patience): Promise<PodView> {
@@ -324,18 +326,52 @@ export async function bringUp(b: PodBackendConfig, name: string, id: string, lin
   return until
 }
 
-/** Linked to a pod that was up, waking it when its controller put it to sleep meanwhile. False: not in time, or nobody wants it any more. It throws once the cluster has it no more. */
+type NotUp = 'full' | 'gone' | 'lost' | 'copy'
+
+/**
+ * A pod that was up a moment ago, until Walnut is linked to it; 'late': not in time, or nobody wants it any more.
+ *
+ * That it was up says nothing of now: it may sleep, crash or go before the link is there, and nobody else
+ * looks while this runs (the sweep leaves it alone). So its cluster is asked after each turn of dialling
+ * (2026-12-31: a pod asleep again was dialled for the whole deadline, and its messages waited). One that
+ * is up or on its way, or a cluster that does not say, only means one more turn: a slow link harms no pod.
+ */
+async function linked(b: PodBackendConfig, name: string, until: Patience, by: Asker, as: 'opening' | 'waking'): Promise<'up' | 'late' | NotUp> {
+  for (let turns = 1; ; turns++) {
+    await setPodRowOn(name, true)
+    if (await connectPod(name, Math.min(LINK_TURN_MS, Math.max(10_000, until.leftMs())))) return 'up'
+    if (until.over() || !await by.wanted()) return 'late'
+    if (turns === 1) log.session.info('pods: up, and not linked yet; its cluster is asked again after each try', { pod: name, backend: b.id })
+    await by.say({ state: as, message: 'It is up; Walnut is linking to it.' })
+    const seen = await polledStatus(b, WAKE_POLL_MS).then((s) => s.pods.find((p) => p.name === name), () => 'unread' as const)
+    if (!seen) return 'gone'
+    // On its way up counts too: turned off, a link that came during the look would be cut.
+    if (seen === 'unread' || (!seen.lost && (seen.state === 'awake' || seen.state === 'waking'))) {
+      await new Promise((r) => setTimeout(r, WAKE_POLL_MS))
+      continue
+    }
+    // The look took a while: nobody may ask for it any more.
+    if (!await by.wanted()) return 'late'
+    log.session.info('pods: no longer up before Walnut was linked to it', { pod: name, backend: b.id, state: seen.state })
+    // Off as for any pod that is not up: a message is held and wakes it, not sent to nobody.
+    await setPodRowOn(name, false)
+    const up = await rise(b, name, until, by, seen)
+    if (up !== 'awake') return up
+  }
+}
+
+/** `linked`, for a pod on its way. False: not in time, or nobody wants it any more. It throws once the cluster has it no more. */
 async function linkUp(b: PodBackendConfig, name: string, until: Patience, by: Asker): Promise<boolean> {
   for (;;) {
-    await setPodRowOn(name, true)
-    if (await connectPod(name, Math.min(15_000, Math.max(1_000, until.leftMs())))) return true
-    if (until.over() || !await by.wanted()) return false
-    const up = await wakeUp(b, name, until, by).catch((err: unknown) => {
-      if (err instanceof ControllerAwayError) return 'away'
+    const up = await linked(b, name, until, by, 'opening').catch((err: unknown) => {
+      // The cluster failed to answer: no word on the pod, and one given up now is deleted with its disk.
+      if (err instanceof PodsError && err.status >= 500) return 'away' as const
       throw err
     })
     if (up === 'up') return true
+    if (up === 'late') return false
     if (up === 'gone' || up === 'lost') throw new Error('Its pod is gone from the cluster')
+    if (until.over() || !await by.wanted()) return false
     await new Promise((r) => setTimeout(r, POLL_MS))
   }
 }
@@ -357,9 +393,19 @@ async function overLinks<T>(b: PodBackendConfig, name: string, until: Patience, 
 }
 
 /** One asleep or crashed, until Walnut is linked to it again; 'full' while no place is free, 'gone' when the cluster has none, 'lost' when what it lists of it is of no use, 'copy' when it is to be made again from its copy outside the cluster. */
-export async function wakeUp(b: PodBackendConfig, name: string, until: Patience, by: Asker): Promise<'up' | 'full' | 'gone' | 'lost' | 'copy'> {
-  let view = await viewOf(b, name)
+export async function wakeUp(b: PodBackendConfig, name: string, until: Patience, by: Asker): Promise<'up' | NotUp> {
+  const view = await viewOf(b, name)
   if (!view) return 'gone'
+  const up = await rise(b, name, until, by, view)
+  if (up !== 'awake') return up
+  const link = await linked(b, name, until, by, 'waking')
+  if (link === 'late') throw new Error('Its pod is awake, but Walnut could not link to it')
+  return link
+}
+
+/** Up, as its cluster says, brought there when `view` says it is not. */
+async function rise(b: PodBackendConfig, name: string, until: Patience, by: Asker, seen: PodView): Promise<'awake' | NotUp> {
+  let view: PodView = seen
   if (view.state === 'closing') throw new Error('What was left of it is still being cleared away')
   let recovered = false
   // Asleep it is whole, whatever the times say: its programs go on. Only one that was lost is compared.
@@ -380,25 +426,26 @@ export async function wakeUp(b: PodBackendConfig, name: string, until: Patience,
   let next = await begin(view)
   if (typeof next === 'string') return next
   view = next
-  while (view?.state !== 'awake') {
-    if (view?.lost) return 'lost'
+  for (let missing = 0; view.state !== 'awake';) {
+    if (view.lost) return 'lost'
     // The machine its newest snapshot was on is gone: the wake is what finds that out.
-    if (view?.state === 'crashed') {
+    if (view.state === 'crashed') {
       if (recovered) throw new Error(view.message ?? 'Its pod was lost again as it woke')
       next = await begin(view)
       if (typeof next === 'string') return next
       view = next
       continue
     }
-    await by.say({ state: 'waking', message: view?.message ?? 'It is starting.' })
-    if (view?.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
+    await by.say({ state: 'waking', message: view.message ?? 'It is starting.' })
+    if (view.state === 'failed') throw new Error(view.message ?? 'Its pod could not start')
     if (until.over()) throw new Error('Its pod did not wake in time')
     await new Promise((r) => setTimeout(r, WAKE_POLL_MS))
-    view = await pollView(b, name, view, WAKE_POLL_MS)
+    const cur = await viewNow(b, name, view, WAKE_POLL_MS)
+    // Its list may be a moment behind the wake.
+    if (!cur && ++missing > 3) return 'gone'
+    if (cur) { missing = 0; view = cur }
   }
-  await setPodRowOn(name, true)
-  if (!await connectPod(name, Math.max(10_000, until.leftMs()))) throw new Error('Its pod is awake, but Walnut could not link to it')
-  return 'up'
+  return 'awake'
 }
 
 /** Nothing ran in it yet: a test pod is its own record's, any other one a task's (closing.ts checks that). */
@@ -605,7 +652,8 @@ export function driveWake(taskId: string): Promise<void> {
     const message = err instanceof Error ? err.message : String(err)
     // A wake is tried again by the sweep until it holds: messages wait for it.
     log.session.warn('pods: a pod did not wake; it is tried again', { taskId, error: message })
-    await say(taskId, { state: 'wanted', message: message.slice(0, 400) })
+    // Nobody asks for it any more (closing.ts let it sleep): its record stays as it is.
+    await editTaskPod(taskId, (p) => (p?.wants === 'wake' ? { ...p, state: 'wanted', message: message.slice(0, 400) } : undefined))
   }).finally(() => { driving.delete(taskId) })
     // Lost with a message waiting: made again now, not at the next pass.
     .then(async () => { if ((await taskOf(taskId))?.pod?.wants === 'open') void driveOpen(taskId) })
@@ -678,7 +726,7 @@ async function wakeNow(taskId: string): Promise<void> {
   if (!task || !pod || pod.wants !== 'wake') return
   const b = podBackend(await configNow(), pod.backend)
   if (!b) throw new Error(`The ${pod.backend} pods are no longer set up`)
-  const up = await wakeUp(b, pod.name, patience(OPEN_DEADLINE_MS), { say: (p) => say(taskId, p), wanted: async () => true, goBackTo: (view) => goBackTo(b, taskId, view) })
+  const up = await wakeUp(b, pod.name, patience(OPEN_DEADLINE_MS), { say: (p) => say(taskId, p), wanted: async () => (await taskOf(taskId))?.pod?.wants === 'wake', goBackTo: (view) => goBackTo(b, taskId, view) })
   if (up === 'gone') await lostPod(taskId, pod.name)
   if (up === 'lost') await lostForGood(b, taskId, pod)
   if (up === 'copy') {

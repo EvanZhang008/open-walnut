@@ -1,5 +1,5 @@
 /** What a cluster says of its pods: read fresh, or once for everybody who polls at the same time. */
-import type { PodsStatus, PodView } from '../../pods/protocol.js'
+import type { PodsStatus } from '../../pods/protocol.js'
 import type { PodBackendConfig } from './types.js'
 import { podsClient } from './client.js'
 import { loadMonths, monthOf, noteMonth } from './spend.js'
@@ -27,10 +27,6 @@ export function polledStatus(b: PodBackendConfig, maxAgeMs = POLL_MS): Promise<P
   polled.set(b.id, mine)
   void mine.status.then(() => { mine.readAt = Date.now() }, () => { mine.readAt = -Infinity })
   return mine.status
-}
-/** As the pod stood within the last `maxAgeMs`; `was` when that read is older than the pod or failed. */
-export async function pollView(b: PodBackendConfig, name: string, was: PodView | undefined, maxAgeMs = POLL_MS): Promise<PodView | undefined> {
-  return polledStatus(b, maxAgeMs).then((s) => s.pods.find((p) => p.name === name) ?? was, () => was)
 }
 /** After a change this Walnut made there: what was polled before is older than it. */
 export function forgetPolled(backend: string): void { polled.delete(backend) }
