@@ -40,7 +40,8 @@ describe('the sentences of the default instructions', () => {
     const text = `${first!.text.slice(0, -1)}, as ever.`;
     const changed = new Map([...sentences].filter(([k]) => k !== first!.hash));
     changed.set(sentenceHash(text), { hash: sentenceHash(text), text, blocks: new Set(['how-we-work']) });
-    const report = changesReport(changed, snapshot, '2026-01-02');
+    // Against the sentences as they are now, not the committed file: one behind (a hint above, never a failure) is another change.
+    const report = changesReport(changed, snapshotOf(sentences), '2026-01-02');
     expect(report).toContain(`{ on: '2026-01-02', wording: ['${first!.hash}', '${sentenceHash(text)}'] },`);
     expect(report).toContain(`{ on: '2026-01-02', meaning: '${sentenceHash(text)}', why: '' },`);
     expect(report).not.toContain('gone:');
@@ -53,7 +54,7 @@ describe('the sentences of the default instructions', () => {
     const two = [...sentences.values()].filter((s) => s.blocks.has('how-we-work') && s.text.length > 60).slice(0, 2);
     const changed = new Map([...sentences].filter(([k]) => !two.some((s) => s.hash === k)));
     for (const s of two) { const text = `${s.text.slice(0, -1)}, as ever.`; changed.set(sentenceHash(text), { hash: sentenceHash(text), text, blocks: new Set(['how-we-work']) }); }
-    expect(changesReport(changed, snapshot)).toContain('may be the wrong one');
+    expect(changesReport(changed, snapshotOf(sentences))).toContain('may be the wrong one');
   });
 
   it('are read under every experiment the prompt builder reads', () => {

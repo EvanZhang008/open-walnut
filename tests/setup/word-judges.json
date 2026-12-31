@@ -47,6 +47,7 @@
     "src/core/sessions/own-work-open.ts#admitOwnWorkEnded floor",
     "src/core/sessions/task-start.ts#checkUserRequest floor",
     "src/core/sessions/user-spoke.ts#wordsNotPassedBack floor",
+    "src/core/transfer/private-consent.ts#refusePrivateMove floor",
     "src/core/user-status.ts#cardAnswerWordsOn same",
     "src/core/vault/hint.ts#hintProblem floor",
     "src/core/vault/hint.ts#hintProblem same",

@@ -105,13 +105,6 @@ const HOLDERS: Record<string, How> = {
   'src/core/org/thread-reply.ts#changedOwners': { 'no-text': 'owners whose Threads changed in the last 250 ms, for one viewers event' },
   'src/core/topics/topic-replies.ts#waiting': { 'no-text': 'which sessions have a topic turn in flight; rebuilt from the topic files at start' },
   'src/core/topics/topic-replies.ts#sessionChains': { 'no-text': 'per-session promise chains of work in flight' },
-  'src/core/pods/manager.ts#driving': { 'no-text': 'the open or wake of each task\'s pod under way; after a restart the minute\'s pass drives it again from task.pod.wants' },
-  'src/core/pods/manager.ts#asks': { 'no-text': 'the repository and files a pod on its way gets; after a restart start.ts askAgain works them out from its task' },
-  'src/core/pods/manager.ts#openTurns': { 'no-text': 'each cluster\'s turns for the opens under way' },
-  'src/core/pods/manager.ts#quiet': { 'no-text': 'when each awake pod was last seen at work; after a restart its quiet is counted anew' },
-  'src/core/pods/manager.ts#dozing': { 'no-text': 'pods on their way to sleep in this process' },
-  'src/core/pods/manager.ts#savedTry': { 'no-text': 'when each pod\'s copy was last tried, to space the tries' },
-  'src/core/pods/sessions-back.ts#writing': { 'no-text': 'the write under way to a session\'s sent file, so the next one waits for it: the words are in that file' },
 };
 
 function srcFiles(dir: string): string[] {
