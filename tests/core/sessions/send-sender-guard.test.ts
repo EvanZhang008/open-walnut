@@ -270,7 +270,7 @@ const PASSED_ON: Record<string, { files: string[]; why: string }> = {
   "pending.source ?? 'workspace'": { files: ['src/core/workspaces/manager.ts'], why: 'a workspace launch keeps its start\'s source' },
   "programSource ?? startRouteSource('api-v1', req)": { files: ['src/web/routes/task-v1.ts'], why: 'task_start: a program\'s own source, else the route\'s (api-agent for a session)' },
   'req.source': { files: ['src/core/sessions/engine-switch.ts', 'src/core/transfer/in-task.ts'], why: FORWARDS },
-  source: { files: ['src/core/sessions/mobile-launch.ts', 'src/core/sessions/quick-start.ts', 'src/core/sessions/session-extras.ts', 'src/core/sessions/session-lifecycle.ts', 'src/core/sessions/session-send-core.ts', 'src/core/sessions/side-thread-manager.ts', 'src/core/task-news.ts', 'src/web/routes/quick-input-v1.ts', 'src/web/routes/session-chat.ts'], why: FORWARDS },
+  source: { files: ['src/core/sessions/mobile-launch.ts', 'src/core/sessions/quick-start.ts', 'src/core/sessions/session-extras.ts', 'src/core/sessions/session-lifecycle.ts', 'src/core/sessions/session-send-core.ts', 'src/core/sessions/side-thread-manager.ts', 'src/core/task-news.ts', 'src/web/routes/quick-input-v1.ts', 'src/web/routes/session-chat.ts', 'src/web/routes/session-send-v1.ts'], why: FORWARDS },
 };
 
 const CONSTS = sourceConstants();

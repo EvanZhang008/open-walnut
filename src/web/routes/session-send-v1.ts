@@ -14,7 +14,7 @@
 import type { Request, Response, NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
 import { prepareHintedSend } from '../../core/hints/hint-send.js'
-import { routeIsPerson, routeSource } from '../../core/sessions/send-sent-by.js'
+import { routeSource } from '../../core/sessions/send-sent-by.js'
 import { applyVoiceReply } from '../../core/sessions/voice-reply.js'
 import { requestSentFrom, sendInputOf, sentFromArg } from '../../core/sessions/sent-from.js'
 import { withImagePaths, type SessionImage } from '../../core/sessions/cloud-images.js'
@@ -57,7 +57,9 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
   // Where this send's time went, logged when it ends, refused or failed too (core/sessions/send-steps.ts).
   let clock: import('../../core/sessions/send-steps.js').SendSteps | undefined
   try {
+    // Read before anything is waited for: a stand-in's mark ends with its connection.
     const asker = relayAskerOf(req, 'mobile')
+    const source = routeSource('mobile', req)
     const sessionId = String(req.params.id ?? '')
     if (!SID_RE.test(sessionId)) {
       sendError(res, 400, 'bad_request', 'Invalid session id')
@@ -71,7 +73,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt, req.body?.threadReplies, req.body?.threadReply, req.body?.threadDrewTo) : undefined
     const namedPress = namedThread ? pressOfWire(req.body) : undefined
     // Named with no thread: the box of a thing a close left him, which no card holds (core/sessions/hold-box.ts).
-    const holdBox = !namedThread && routeIsPerson(req) ? pressOfWire(req.body) : undefined
+    const holdBox = !namedThread && asker.person ? pressOfWire(req.body) : undefined
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
     // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the
     // phone can never leave it both sent and saved (core/sessions/saved-messages.ts).
@@ -108,10 +110,10 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const voice = rawVoice === true
     // Additive: `dictationIds` = the phone's recordings its box was dictated in (the `recordingId` each transcript came
     // with): the learning and Voice Accuracy pair the words with them (core/stt/dictation-ids.ts).
-    const dictation = routeIsPerson(req) ? dictationOf({ dictationIds: req.body?.dictationIds, dictationText: text }) : undefined
+    const dictation = asker.person ? dictationOf({ dictationIds: req.body?.dictationIds, dictationText: text }) : undefined
     // Additive: `input` = how the composer's words were entered ('typed' or 'dictated'); with the app the
     // request came from, a person's send says where it came from (core/sessions/sent-from.ts).
-    const sentFrom = routeIsPerson(req) ? requestSentFrom(await sendInputOf({ voice, input: req.body?.input ?? (dictation ? 'dictated' : undefined), text })) : null
+    const sentFrom = asker.person ? requestSentFrom(await sendInputOf({ voice, input: req.body?.input ?? (dictation ? 'dictated' : undefined), text })) : null
     // Additive: `interrupt: true` = stop the running turn and deliver this message in a
     // fresh one (the console's "Interrupt & send"); without it a message sent mid-turn
     // joins the turn or waits behind it.
@@ -246,7 +248,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const clientMessageId = typeof rawMid === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(rawMid)
       ? rawMid : undefined
     // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`, additive) closes nothing: refused, as the console's.
-    if (namedPress?.saw && routeIsPerson(req) && await (await import('../../core/org/held-send.js')).acksUnreadThere({ taskId: record.taskId, threadId: namedThread, text, press: namedPress, key: clientMessageId })) {
+    if (namedPress?.saw && asker.person && await (await import('../../core/org/held-send.js')).acksUnreadThere({ taskId: record.taskId, threadId: namedThread, text, press: namedPress, key: clientMessageId })) {
       sendError(res, 409, 'question_changed', QUESTION_REWORDED)
       return
     }
@@ -259,7 +261,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // The 202 is an ordinary accepted send to an older app: its thread Follow up keeps no chat bubble.
     const answer = record.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
-        taskId: record.taskId, text, person: routeIsPerson(req), ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
+        taskId: record.taskId, text, person: asker.person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(clientMessageId ? { clientId: clientMessageId } : {}),
       })
       : null
@@ -278,7 +280,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       return
     }
     const outputMode = await prepareHintedSend(sessionId, record, enqueueText ?? text, {
-      sentBy: routeIsPerson(req) ? 'person' : 'agent', sentFrom, ...(voice ? { requested: { 'voice-reply': {} } } : {}),
+      sentBy: asker.person ? 'person' : 'agent', sentFrom, ...(voice ? { requested: { 'voice-reply': {} } } : {}),
       // A retry reuses its qm- id: an Org node's Threads file it once (core/org/thread-capture.ts).
       ...(clientMessageId ? { threadKey: clientMessageId } : {}),
       // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId),
@@ -307,7 +309,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       && ((await findQueuedMessage(clientMessageId)) || settledLine))
     steps.mark('repeat')
     const msg = await sendMessageToSession(sessionId, text, {
-      source: routeSource('mobile', req),
+      source,
       taskId: record.taskId,
       ...(cliText !== text ? { enqueueMessage: cliText } : {}),
       // The send's own id, else the one his message was filed under (hint-send.ts rowId): the row is that message.
@@ -321,7 +323,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     steps.mark('enqueue')
     await outputMode.commit()
     steps.mark('commit')
-    if (!namedThread && routeIsPerson(req)) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId, text, images: savedPaths }, holdBox)
+    if (!namedThread && asker.person) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId, text, images: savedPaths }, holdBox)
     const { isAfterTurnHold } = await import('../../core/sessions/queue-after-turn.js')
     const heldForTurn = afterTurn && isAfterTurnHold(msg)
     log.web.info('mobile session send accepted', { sessionId, messageId: msg.id, imageCount: images.length, voice, interrupt, afterTurn: heldForTurn })

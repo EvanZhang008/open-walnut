@@ -6,10 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { asRelayedStandIn, relayedByPerson, relayedSourceOf, standInOfWire, standInSourceOfWire, standInWire } from '../../../src/core/sessions/relayed-asker.js'
 import { AUTOMATED_SEND_SOURCE, TEST_RUN_SEND_SOURCE } from '../../../src/core/sessions/stand-in-client.js'
 import { sentWordsOut } from '../../../src/core/sessions/upstream-blocks.js'
-import { frameAsWalnut, frameStartText, readsAsPerson } from '../../../src/core/sessions/send-frame.js'
+import { frameAsWalnut, frameStartText, readsAsPerson, sentFramed } from '../../../src/core/sessions/send-frame.js'
 import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { applyVoiceReply } from '../../../src/core/sessions/voice-reply.js'
 import { withTestRun } from '../../../src/core/test-run.js'
+
+const interruptSession = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
+vi.mock('../../../src/core/sessions/session-lifecycle.js', async (orig) => ({ ...(await orig<object>()), interruptSession }))
 
 afterEach(() => { vi.unstubAllEnvs() })
 const framed = frameStartText('water the beds', { source: 'automation:garden script' })
@@ -51,6 +54,26 @@ describe('relayed words', () => {
       expect(out).toMatch(/^<walnut-message kind="peer-note" from="Walnut \(/)
       expect(readsAsPerson(sentWordsOut(out))).toBe(false)
     }
+  })
+
+  it('a framed send keeps its one envelope when Walnut puts its own hints beside it, never when the sender typed one', () => {
+    const hint = '<system-reminder>\nWalnut (rich-output): markdown first.\n</system-reminder>'
+    expect(sentFramed(framed, `${framed}\n\n${hint}`)).toBe(true)
+    expect(sentFramed(`${framed}\n\n${hint}`, `${framed}\n\n${hint}`)).toBe(false)
+    expect(sentFramed(framed, `loose words\n\n${framed}`)).toBe(false)
+    expect(sentFramed('water the beds', `water the beds\n\n${hint}`)).toBe(false)
+  })
+
+  it.each([
+    ['his Stop', { person: true }, 'person'],
+    ['an older companion\'s Stop', {}, 'person'],
+    ['a check\'s Stop', { person: true, standIn: { testRun: 'garden-check' } }, 'stand-in'],
+    ['a check\'s Interrupt & send, which leaves his own Stop standing', { person: false, standIn: { testRun: 'garden-check' } }, 'agent'],
+  ])('%s is stored as whose it is', async (_who, params, by) => {
+    vi.stubEnv('WALNUT_TEST_RUN_MARK', '1')
+    const { handleSessionControlRelay } = await import('../../../src/core/sessions/session-controls.js')
+    expect(await handleSessionControlRelay('interrupt', 's1', params)).toMatchObject({ ok: true })
+    expect(interruptSession).toHaveBeenLastCalledWith('s1', 'mobile-control-bridge', by)
   })
 
   it('a stand-in named on a row speaks as its own kind in a queue its scope does not reach', () => {

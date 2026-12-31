@@ -75,16 +75,12 @@ describe('a relay to the leader carries who asked', () => {
   })
 
   it('a route reads who asks before it waits for anything: a stand-in\'s mark ends with its connection', () => {
-    for (const [file, read] of [['session-send-v1', 'relayAskerOf(req'], ['session-launch-v1', 'relayAskerOf(req'], ['session-lifecycle-v1', 'const stopper = routeStopper(req)']] as const) {
+    for (const [file, read] of [['session-send-v1', 'relayAskerOf(req'], ['session-launch-v1', 'relayAskerOf(req'], ['session-lifecycle-v1', 'const stopper = routeStopper(req)'], ['session-lifecycle-v1', 'const byPerson = isPersonWriting(req)']] as const) {
       const text = fs.readFileSync(path.join(ROOT, `src/web/routes/${file}.ts`), 'utf8')
       const at = text.indexOf(read)
       expect(at, file).toBeGreaterThan(0)
       expect(text.slice(text.lastIndexOf('Router.post(', at), at), file).not.toContain('await ')
     }
-  })
-
-  it('a stand-in\'s Stop is its own on the leader: named his, its next message would not end it', () => {
-    expect(fs.readFileSync(path.join(ROOT, 'src/core/sessions/session-controls.ts'), 'utf8')).toMatch(/interruptSession\(sessionId, 'mobile-control-bridge',[^;]*ambientStandIn\(\) \? 'stand-in'/)
   })
 
   it('a queue on another host is told whose words it takes', () => {

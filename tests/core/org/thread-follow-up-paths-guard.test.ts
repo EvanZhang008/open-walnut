@@ -233,7 +233,7 @@ function checkSkips(table: Record<string, Skip>, found: Record<string, number>, 
  */
 const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
   // The leader's route: the answer is the delivery (through the letter or the Board).
-  'src/web/routes/session-send-v1.ts': { n: 1, must: /answerFollowUp\(\{[^}]*person: routeIsPerson\(req\)/ },
+  'src/web/routes/session-send-v1.ts': { n: 1, must: /answerFollowUp\(\{[^}]*person: asker\.person/ },
   'src/web/routes/session-chat.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,/ },
   // No arrival: that route asks here whether a late send already answered (confirmOnly settles nothing), before it takes it for one to another question.
   'src/core/org/held-send.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,[^}]*confirmOnly: true/ },
@@ -274,9 +274,10 @@ const PERSON_ENQUEUES: Record<string, { n: number; arrival: true } | { n: number
   'src/web/routes/task-v1.ts': { n: 1, why: 'a task start: its first message, before any thread' },
   'src/web/routes/sessions.ts': { n: 2, why: 'a quick start, and one whose pod is opened first: its first message, before any thread' },
   'src/core/session-message-queue.ts': { n: 2, why: 'the queue itself, under every send' },
+  'src/web/routes/session-launch-v1.ts': { n: 2, why: 'the same as mobile-launch.ts, on the leader\'s own route' },
   'src/core/sessions/mobile-launch.ts': { n: 2, why: 'a session opened from the phone: its first message, before any thread' },
 }
-const JUDGES_PERSON = /\b(routeIsPerson|relayedByPerson|socketIsPerson|rpcCallerIsPerson|isPersonSendSource|noSessionIsPerson)\(/
+const JUDGES_PERSON = /\b(routeIsPerson|relayAskerOf|relayedByPerson|socketIsPerson|rpcCallerIsPerson|isPersonSendSource|noSessionIsPerson)\(/
 function personEnqueues(): Record<string, number> {
   const judging = new Set(CODE.filter((c) => JUDGES_PERSON.test(c.code)).map((c) => c.file))
   const out: Record<string, number> = {}

@@ -47,6 +47,7 @@ import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 import { isPersonWriting } from './person-caller.js'
 import { routeIsPerson, routeSource, routeStopper } from '../../core/sessions/send-sent-by.js'
 import { keepsStopped } from '../../core/sessions/person-stop.js'
+import { standInWire } from '../../core/sessions/relayed-asker.js'
 
 export const sessionLifecycleV1Router = Router()
 
@@ -532,6 +533,7 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
   try {
     // Read before anything is waited for: a stand-in's mark ends with its connection.
     const stopper = routeStopper(req)
+    const asked = standInWire()
     const sessionId = validSid(req, res)
     if (!sessionId) return
     if (await refuseSessionControl(req, res, sessionId, 'stop')) return
@@ -557,7 +559,7 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
         res.status(a.status).json(a.body)
         return
       }
-      await relayControlAction(res, 'interrupt', sessionId, { person: keepsStopped(stopper) }, 200)
+      await relayControlAction(res, 'interrupt', sessionId, { person: keepsStopped(stopper), ...asked }, 200)
       return
     }
     const { interruptSession } = await import('../../core/sessions/session-lifecycle.js')
@@ -572,6 +574,8 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
 // a chat picture) ride the answers' tool result (core/answer-pictures.ts withAnswerPictures).
 sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Whose answer it is, judged here, where the caller is seen, before anything is waited for: only the user's own is kept as his words.
+    const byPerson = isPersonWriting(req)
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const body = (req.body ?? {}) as Record<string, unknown>
@@ -600,8 +604,7 @@ sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, r
         ...(body.message !== undefined ? { message: body.message } : {}),
         ...(body.optionId !== undefined ? { optionId: body.optionId } : {}),
         ...(body.answers !== undefined ? { answers: body.answers } : {}),
-        // Whose answer it is, judged here, where the caller is seen: only the user's own is kept as his words.
-        person: isPersonWriting(req),
+        person: byPerson,
         ...(await relayedPictures(body)),
       }, 200)
       return
@@ -609,7 +612,7 @@ sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, r
     const { respondSessionPermission } = await import('../../core/sessions/session-lifecycle.js')
     await runLocal(res, next, 200, () => respondSessionPermission(
       sessionId, body.requestId, body.allow, body.message, body.optionId, body.answers,
-      { images: body.images, imageRefs: body.imageRefs, person: isPersonWriting(req) },
+      { images: body.images, imageRefs: body.imageRefs, person: byPerson },
     ))
   } catch (err) {
     // A picture that cannot go (answer-pictures.ts): the prompt stays open, the reason is said.

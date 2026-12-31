@@ -51,7 +51,7 @@ import type { PendingInstructionNotice } from './sessions/instruction-notice.js'
 import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPersonSendSource, queueSentBy, releasedRowSource, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
 import { standInSourceOf } from './sessions/stand-in-client.js';
-import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
+import { frameAsWalnut, frameForSource, frameLooseText, sentFramed } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
 import { spokenStop } from './sessions/person-stop.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
@@ -604,7 +604,7 @@ export async function sendMessageToSession(
     const withdrawn = await pendingWithdrawnNote(sessionId);
     // Whatever a person did not type is framed here, so the transcript says who sent it (sessions/send-frame.ts).
     opts?.clock?.mark('enqueue.notes');
-    const framedBody = frameForSource(rawBody, opts?.source);
+    const framedBody = opts?.hinted && sentFramed(message, rawBody) ? rawBody : frameForSource(rawBody, opts?.source);
     const outputMode = opts?.hinted ? null : await prepareQueuedHintedSend(sessionId, opts?.source, framedBody, opts?.clock);
     const composed = outputMode?.enqueueText ?? framedBody;
     // Every line of a person's words says which app it came from (sessions/sent-from.ts), whichever path sent it.

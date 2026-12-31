@@ -55,6 +55,14 @@ export function wordsReadAsPerson(text: string): boolean {
 }
 
 /**
+ * Whether a send came framed and Walnut only put its hint blocks beside the envelope (hint-send.ts). Judged
+ * by the words as they were `sent`: a block a sender typed beside an envelope makes those read as typed.
+ */
+export function sentFramed(sent: string, composed: string): boolean {
+  return !wordsReadAsPerson(sent) && !readsAsPerson(hintBlocksIn(composed).reduce((rest, b) => rest.replace(b, ''), composed));
+}
+
+/**
  * Wrap text that would read as a person's in a Walnut envelope naming `source`. Text an envelope
  * already frames (a peer note, a trigger, a notice) and empty text come back as they are.
  */
