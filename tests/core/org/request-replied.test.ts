@@ -20,7 +20,7 @@ import { readByHisWords } from '../../../src/core/org/thread-goes-on.js'
 import { cardView, exchangesOf, summaryUnread } from '../../../src/core/org/thread-view.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { DECISION_KEY, status5Of } from '../../../src/core/org/thread-status5.js'
-import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { closeThreadsDb, threadsDbPath } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads, rewriteThreads } from '../../../src/core/org/threads-store.js'
 import { drawnTo } from '../../../src/core/org/request-replied.js'
@@ -55,6 +55,8 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
   const put = async (messages: Raw[], over: Raw = {}) => {
     const t = { id: T, title: 'Quince beds', titled: true, tno: 1, createdAt: at(0), updatedAt: at(40), state: 'answered', messages, ...over }
     closeThreadsDb(); _resetThreadsBackendForTesting(false)
+    // The database starts from this file: one left from an earlier put of the same test knows the file's earlier texts as its own writes.
+    await Promise.all(['', '-wal', '-shm'].map((x) => fsp.rm(`${threadsDbPath()}${x}`, { force: true })))
     await rewriteThreads(N, () => ({ file: { version: 1, taskId: N, threads: [t] }, ids: new Set([T]) }) as never)
     _resetThreadsBackendForTesting(onDb)
   }

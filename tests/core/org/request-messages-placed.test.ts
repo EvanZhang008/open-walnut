@@ -26,6 +26,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { withoutRequests } from '../../helpers/without-requests.js'
 
 let n = 0, node = '', id = '', clock = 0, lastEnd = ''
 const START = Date.now() - 5 * 3600_000
@@ -60,7 +61,8 @@ const requests = (t: OrgThread): Array<[string | undefined, number[]]> => {
   return drawnRequests(t as never).map((r) => [r.title, r.ids.flatMap((x) => (at.has(x) ? [at.get(x)!] : []))])
 }
 /** All of the card but where his messages stand and what the Requests are called. */
-const rest = (t: OrgThread) => ({ ...t, updatedAt: 0, messages: t.messages.map((m) => ({ ...m, sameAs: 0, asksAgain: 0, apartFrom: 0, asks: 0, asksAbout: 0 })) })
+// What places a message in a Request is left out, the records of the Requests (`reqs`, `in`) too.
+const rest = (t: OrgThread) => withoutRequests({ ...t, updatedAt: 0, messages: t.messages.map((m) => ({ ...m, sameAs: 0, asksAgain: 0, apartFrom: 0, asks: 0, asksAbout: 0 })) })
 const counts = (t: OrgThread) => { const { thread, unanswered, ...more } = status5Of(t as never, Date.now()); return { thread, unanswered, unread: (more as { unread?: unknown }).unread } }
 const no = async (place: number): Promise<string> => `#${(await kept()).messages[place - 1]!.req}`
 const place = async (...calls: object[]) => writeRequestCalls(node, id, requestCallOf(calls)!)
