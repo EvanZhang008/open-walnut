@@ -431,7 +431,7 @@ export type CronJobState = {
    * Check jobs only, for telling people a check keeps failing (trigger-health.ts):
    * when the current run of failed checks began, when the target task's session was
    * last told a check failed, and the run (named by its start) the owning task or its
-   * lead was told keeps failing (the name is older: the user once heard it as a bell).
+   * lead was told keeps failing ("User" in the field name is historical: that task gets the notice).
    */
   checkErrorSinceMs?: number;
   checkErrorNoticeAtMs?: number;

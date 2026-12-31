@@ -63,7 +63,7 @@ export const MIA: Seed[] = [
 ]
 export const MIA_PINS = ['fb-mia-h1', 'fb-mia-g1']
 
-/** Owner: 400 tasks over Walnut, iOS App and Project 01..28; Local + Microsoft To-Do; 80 tags. */
+/** Dense synthetic board: 400 generated tasks over 30 projects, two sources and 80 tags, to test the Filter bar with long lists. */
 export function ownerSeeds(withInbox = false): Seed[] {
   const names = ['Walnut', 'iOS App', ...Array.from({ length: 28 }, (_, i) => `Project ${String(i + 1).padStart(2, '0')}`)]
   const out: Seed[] = []

@@ -1,7 +1,7 @@
 /**
  * The calendar's new-item popover, laid out like a desktop calendar's new-event popover
- * (2026-11-16: the calendar UI looked poor and should follow Apple's style; a new entry
- * defaults to an event instead of a task, and the last chosen type is remembered).
+ * so that adding an entry works the familiar way. A new entry defaults to an event, since
+ * that is what a calendar slot usually holds, and the last chosen type is remembered.
  *
  *  - It opens on Event; the side picked last (Event or Task) is kept across a reload.
  *  - A placeholder block appears in the grid at the slot at once, and the popover opens

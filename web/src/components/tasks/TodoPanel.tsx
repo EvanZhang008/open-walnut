@@ -6301,15 +6301,15 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     }
   }, [taskGroupMap, childParentMap, clearDropIntent, tasks]);
 
-  // Auto-switch to manual sort when the user performs a manual action (drag
-  // reorder / Move up / Move left). If a priority/date/updated sort is active,
-  // the manual change would immediately be overridden by re-sort — instead we
-  // silently switch to manual and toast the user so they understand why.
+  // Auto-switch to manual sort on a manual action (drag reorder / Move up /
+  // Move left). If a priority/date/updated sort is active, the manual change
+  // would immediately be overridden by re-sort, so switch to manual and show a
+  // toast that explains the change.
   //
   // Before switching, bake the current displayed `sortOrder` into the tasks
-  // store so manual mode renders the SAME order the user was looking at. Without
+  // store so manual mode renders the SAME order that was on screen. Without
   // this step the entire list re-shuffles from priority/date order to raw store
-  // order — which is the "flash + I lost my task" feeling.
+  // order, so rows visibly jump and the moved task is hard to find.
   //
   // In the By-project list only the project the action happened in switches: every
   // project keeps its own order.

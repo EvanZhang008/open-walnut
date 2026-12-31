@@ -1,9 +1,9 @@
 /**
- * The grouping fixture reproduces the measured shapes (spec 14.1, C84), checked by the classifier
- * itself: every named row gets the built-in verdict the table says (the fallback for mail no model has
- * labeled), and the dense set holds the real proportions (within 3 points), the Outlook recipients
- * pattern (about 56% of the newest 100, almost none older), the prolific non-person names (names with
- * 3 or more mails cover about 90%), and at least 1,200 unread automated mails for the bulk cases.
+ * The synthetic grouping fixture keeps its configured shape, checked by the classifier itself: every
+ * named row gets the built-in verdict the table says (the fallback for mail no model has labeled), and
+ * the dense set matches its configured shares within tolerance, carries recipients mostly on the newest
+ * Outlook rows (so missing recipients are covered), repeats non-person sender names (so grouping by
+ * name is covered), and holds enough unread automated mails for the bulk cases.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { BUILTIN_RULES, classify } from '../../src/integrations/mail/sort-classify.js'
@@ -99,8 +99,8 @@ describe('PW_MAIL_GROUPS: the named rows and the small set', () => {
   })
 })
 
-describe('PW_MAIL_GROUPS_DENSE: the measured proportions (C84)', () => {
-  it('ferry: 49 / 23 / 23 / 5 within 3 points, recipients only on the newest rows, names concentrated', async () => {
+describe('PW_MAIL_GROUPS_DENSE: the configured synthetic proportions', () => {
+  it('ferry: kinds match the configured shares, recipients mostly on the newest rows, names concentrated', async () => {
     const { set, dense } = await load({ PW_MAIL_GROUPS: '0', PW_MAIL_GROUPS_DENSE: '1' })
     const rows = (set.groupsMessages().get(set.FERRY) as FixtureRow[]).filter((one) => one.kind)
     expect(rows).toHaveLength(1_500)
@@ -119,7 +119,7 @@ describe('PW_MAIL_GROUPS_DENSE: the measured proportions (C84)', () => {
     expect(top.every((count) => count >= 150)).toBe(true)
   })
 
-  it('marina: 49 / 16 / 22 / 12 within 3 points, 1.5% list headers, 90% To Robin', async () => {
+  it('marina: kinds, list headers and direct recipients match the configured shares', async () => {
     const { set, dense } = await load({ PW_MAIL_GROUPS: '0', PW_MAIL_GROUPS_DENSE: '1' })
     const rows = (set.groupsMessages().get(set.MARINA) as FixtureRow[]).filter((one) => one.kind)
     expect(rows).toHaveLength(1_500)

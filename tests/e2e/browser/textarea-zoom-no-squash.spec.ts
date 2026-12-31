@@ -1,16 +1,14 @@
 /**
  * A multi-line input keeps its full height under page zoom (Cmd + / Cmd -).
  *
- * The user's report (2026-10-26, Mac app and Chrome): zoomed in, the Ask here
- * card's reply box showed a sliver of its placeholder, cut top and bottom, over
- * a grey horizontal scrollbar, with a small vertical thumb on the right; the
- * inbox letter's reply box and decision note showed the same bar. Cause: WebKit
- * lays an EMPTY textarea's placeholder out at the box width times the zoom, so
- * the box overflows sideways and the UA default `overflow: auto` shows a
- * horizontal bar. The app's WebKit scrollbar is always visible and takes room,
- * so the bar clips a one-line box and overflows it vertically too. The fix
- * is shared (web/src/styles/globals.css): the placeholder is held to the box
- * width, and a textarea never scrolls sideways (it wraps its text).
+ * An empty box must show its whole placeholder line, with no scrollbar, at every
+ * zoom. WebKit lays an EMPTY textarea's placeholder out at the box width times
+ * the zoom, so without a guard the box overflows sideways and the UA default
+ * `overflow: auto` shows a horizontal bar. The app's WebKit scrollbar is always
+ * visible and takes room, so the bar clips a one-line box and overflows it
+ * vertically too. The guard is shared (web/src/styles/globals.css): the
+ * placeholder is held to the box width, and a textarea never scrolls sideways
+ * (it wraps its text).
  *
  * The zoom is CSS `zoom` on the root, changed in place: WebKit's page zoom (what
  * the Mac app's WKWebView does on Cmd +) is the same effective zoom on the root,
@@ -30,8 +28,8 @@ import { filler, TAGGED_READY, TAGGED_SESSION, TAGGED_TASK } from './threads-fix
 const ZOOMS = [0.8, 0.9, 1, 1.1, 1.25, 1.5]
 /** The first answer of the tagged session opens with these words, in no question. */
 const PHRASE = filler(201, 60).slice(0, 40)
-const LONG = 'The rollout finishes when every host has drained its queue and the second copy '
-  + 'of the index has been checked against the first one, word for word, twice. '
+const LONG = 'The planting finishes when every garden bed has had its water and the second copy '
+  + 'of the seed list has been checked against the first one, word for word, twice. '
 
 interface Fit {
   cw: number; sw: number; ch: number; sh: number; oh: number
@@ -97,7 +95,7 @@ async function sendLetter(request: APIRequestContext): Promise<string> {
   const res = await request.post('/api/v1/human-inbox', {
     data: {
       subject, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes',
-      markdown: 'Which cache should we keep? Option A halves cold reads. Option B keeps memory flat.',
+      markdown: 'Which shed colour should we keep? Option A is a pale green. Option B is a dark blue.',
       actions: [{ id: 'a', label: 'Keep A' }, { id: 'b', label: 'Keep B' }],
     },
   })

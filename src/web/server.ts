@@ -7269,17 +7269,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // Record session cost (external Claude Code CLI process).
       // Bill the per-result INCREMENT (costDelta), never the cumulative totalCost:
       // the CLI's total_cost_usd is a running total for the current process, so
-      // recording it every turn re-charged the entire history each turn (the 13×
-      // inflated "$222K" session cost). costDelta is already net of the per-process
+      // recording it every turn would charge the entire history again each turn and
+      // inflate the session cost many times over. costDelta is already net of the per-process
       // watermark and is 0 for replayed events. If costDelta is absent (legacy
       // daemon payload), skip billing rather than fall back to totalCost and
-      // reintroduce the bug — a missed increment is far cheaper than a 13× overcount.
+      // overcount: a missed increment is a far smaller error than a repeated total.
       if (costDelta != null && costDelta > 0) {
         try {
           // Attribution fork (Personal AI lane): a lane-bound session IS the Personal AI's
           // own turn, not an external coding session. Recording it as
-          // source:'session' parked the Personal AI's whole spend in the dashboard's
-          // pass-through session_cost bucket and zeroed its per-agent row. The
+          // source:'session' would put all of the Personal AI's cost in the dashboard's
+          // pass-through session_cost bucket and leave its per-agent row at zero. The
           // event payload carries no lane, so read it off the record — one cheap
           // indexed sqlite read, and only on results that actually cost money.
           const { getSessionByClaudeId } = await import('../core/session-tracker.js')

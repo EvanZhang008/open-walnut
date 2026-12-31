@@ -1,20 +1,18 @@
 /**
- * His Acknowledge sends a card to Acknowledged while the AI decides where it goes (experiment
+ * Acknowledge marks a card as read while the AI decides where it goes (experiment
  * ack_means_known, src/core/org/thread-known.ts, src/core/org/thread-ack.ts,
- * web/src/components/org/OrgThreads.tsx; decided 2026-11-20: the AI chooses between Closed, Waiting
- * and Working, and Acknowledged is kept because that is simpler).
+ * web/src/components/org/OrgThreads.tsx): the AI chooses between Closed, Waiting and Working.
  *
- * With the Brief off (his Threads in their groups, experiment brief_off):
+ * With the Brief off (Threads in their groups, experiment brief_off):
  *  1. Needs you and Done open, the other groups folded with their counts (an empty one not drawn);
  *     a click on Working's head opens it.
- *  2. A card still on its way (Working) has Follow up and no Acknowledge (2026-12-01: the button was
- *     shown there although the work was already in progress). Acknowledge on a result whose task still
- *     works: the card waits at once in Pending triage, reading Acknowledged and "AI is deciding where
- *     this goes." (2026-12-01: an acknowledged card was listed as in progress; it belongs in triage,
- *     marked as acknowledged); no Acknowledge on it any more.
+ *  2. A card still on its way (Working) has Follow up and no Acknowledge, because there is no result
+ *     to acknowledge yet. Acknowledge on a result whose task still works: the card moves at once to
+ *     the folded Done, not to Working or Pending triage, and shows that it was acknowledged; no
+ *     Acknowledge on it any more.
  *  3. The lead's AI places it (thread_update place, place_why): the card moves to Waiting,
  *     saying "Moved to Snoozed: <why>" over what it waits on (the task chip, what it is to finish).
- *  4. Acknowledge on another result card: in Pending triage too; the AI closes it, and the Closed card says why.
+ *  4. Acknowledge on another result card: in Done too; the AI closes it, and the Closed card says why.
  *  (Walnut placing it itself after 10 minutes runs on a fake clock: tests/e2e/thread-ack-means-known.test.ts.)
  * With the Brief on (the list as before): the placed thread is in the quiet "in progress" list.
  * The fixture is shared: this file makes its own project and tasks, and puts the flags back.
@@ -140,7 +138,7 @@ async function leadPlaces(request: APIRequestContext, id: string, place: 'closed
   expect(res.ok(), await res.text()).toBe(true)
 }
 
-test('Acknowledge: a result he read is Done at once; placed by the AI, the card shows where it went and why', async ({ page, request }) => {
+test('Acknowledge: an acknowledged result is Done at once; placed by the AI, the card shows where it went and why', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await openLead(page)
@@ -162,7 +160,7 @@ test('Acknowledge: a result he read is Done at once; placed by the AI, the card 
   await expect(card(page, 'working', ids.wip).getByTestId('org-thread-follow')).toBeVisible()
   await shot(page, '1-working')
 
-  // Acknowledge on a result whose task still works: over for him at once, in the folded Done; no Pending triage.
+  // Acknowledge on a result whose task still works: over at once, in the folded Done; no Pending triage.
   await card(page, 'needs', ids.work).getByTestId('org-thread-ack').click()
   await openFold(page, 'finished')
   const over = card(page, 'finished', ids.work)
@@ -201,12 +199,12 @@ test('Acknowledge: a result he read is Done at once; placed by the AI, the card 
   expect(look.blue, 'its Acknowledge is blue').toBe(1)
   await card(page, 'needs', ids.result).getByTestId('org-thread-ack').click()
   await expect(card(page, 'finished', ids.result)).toBeVisible({ timeout: 15_000 })
-  await leadPlaces(request, ids.result, 'closed', 'the test results are in and he read them')
+  await leadPlaces(request, ids.result, 'closed', 'the test results are in and were read')
   await expect.poll(async () => (await threadOf(request, ids.result))?.closed).toMatchObject({ how: 'acked', by: `task:${ids.lead}` })
   await openFold(page, 'done')
   const shut = card(page, 'done', ids.result)
   await expect(shut.getByTestId('org-thread-state')).toHaveText('Closed', { timeout: 15_000 })
-  await expect(shut.getByTestId('org-thread-ack-line')).toHaveText('Moved to Closed: the test results are in and he read them')
+  await expect(shut.getByTestId('org-thread-ack-line')).toHaveText('Moved to Closed: the test results are in and were read')
   await shot(page, '4-result-closed')
   expect(pageErrors).toEqual([])
 })
@@ -216,7 +214,7 @@ test('with the Brief on, the placed thread is in the quiet snoozed list, saying 
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await openLead(page)
-  // Since 2026-12-24 a wait the lead's AI sets is a snooze with a time (thread-wait-time.ts), so the card stands with the
+  // A wait the lead's AI sets is a snooze with a time (thread-wait-time.ts), so the card stands with the
   // snoozed ones; what is at work stays in the in-progress list beside it.
   const toggle = page.getByTestId('org-threads-snoozed')
   await expect(toggle).toHaveText('1 snoozed', { timeout: 20_000 })

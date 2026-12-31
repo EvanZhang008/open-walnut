@@ -482,17 +482,17 @@ breaking changes).
 - A recorded '__local__' folder moves by the machine that wrote it
 - Send the recorded host from the console, stamp this machine's places, keep a lead's asked folder
 - Bind the recorded host to its folder, and swap it on a leader switch
-- Paths and links in the user's rule files make no profile phrases
+- Paths and links in personal rule files make no profile phrases
 - A box that shows what it saved is not "Unsent text" in the restart dialog
 - A view switch drops the old view instead of hiding it beside the loading bar
 - Walnut-net 0.4.1 keeps its links moving while a worker is held in a blocking call
 - The export guard joins the hook lists its tests pin, and names no API address in launch arguments
-- The user's rules are caught from five words in a row, his other rule files join the profile; a test that reworded his rules uses invented ones
+- The export guard catches text from personal rule files from five words in a row, and every rule file joins the profile
 - A chat in the window whose messages are not is current when its rows stand still
 - A restore waits for the read held while Home was away, and an open is the shown panel's
 - The chat-current clocks stop where the person stopped waiting
 - A chat open is timed until its rows stop changing, and an open left before that is counted
-- Review fixes for the spelling verdicts: confirmed ones are written once at the close, and the guard ages them, not the clock
+- Confirmed spelling verdicts are written once at the close, and the guard ages them, not the clock
 - A spelling verdict looked at again and found the same is not written back, and the memory sample names each kind's index writes
 - A Tree row lands on its own record, says needs you as its card does, and keeps the keyboard focus
 - A read sent again under its readId replaces the one before, and a caller gone before the first read takes no place

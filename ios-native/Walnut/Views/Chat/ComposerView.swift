@@ -1401,24 +1401,23 @@ struct ComposerBar: View {
     // MARK: - Buttons
 
     /// A POPOVER, not a `Menu`, and that is the F1 fix. MEASURED on the iPhone 16 Pro
-    /// simulator (iOS 26) on 2026-09-14: a SwiftUI `Menu` is a UIKit context-menu
+    /// simulator (iOS 26): a SwiftUI `Menu` is a UIKit context-menu
     /// interaction, which REPARENTS this button into a `_UIReparentingView` under the
     /// hosting controller's view for as long as the menu is open. With the keyboard
     /// UP, a tap on an item made the interaction resign the first responder (the
     /// keyboard hides, so this composer's `safeAreaInset` relayouts underneath the
-    /// open menu) and, in 7 of 21 trials, THE ITEM'S ACTION WAS NEVER INVOKED at all:
+    /// open menu) and, intermittently, THE ITEM'S ACTION IS NEVER INVOKED at all:
     /// no action log, the items still in the accessibility tree, the menu's snapshot
     /// stranded where the composer used to be, and the `+` missing from the control
-    /// row because it was still inside the reparenting view. Keyboard DOWN was 6/6
-    /// fine, which is why the report read as "over the keyboard it does nothing".
+    /// row because it was still inside the reparenting view. With the keyboard DOWN
+    /// the action runs reliably, so the failure is specific to an open keyboard.
     ///
-    /// The mechanism matters because it rules out the two obvious suspects, both of
-    /// which were tried and measured at 0 for 1: raising the presentation flag on a
-    /// later run-loop turn, and lowering focus before raising it. Neither can help
-    /// when the action never runs. Making the menu's content constant did not help
-    /// either (5/6, same as the baseline). A popover is a REAL presentation whose rows
+    /// The mechanism matters because it rules out the two obvious fixes: raising the
+    /// presentation flag on a later run-loop turn, and lowering focus before raising
+    /// it. Neither can help when the action never runs. Making the menu's content
+    /// constant does not help either. A popover is a REAL presentation whose rows
     /// are ordinary Buttons in a view this file owns, so nothing reparents this button
-    /// and the action is a plain closure call: 12/12 with the keyboard up and down.
+    /// and the action is a plain closure call that runs with the keyboard up or down.
     ///
     /// Everything else about the `+` is unchanged, deliberately: the same
     /// `chat.plus` / `chat.photo` / `chat.camera` identifiers automation already taps,

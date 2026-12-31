@@ -70,43 +70,43 @@ describe('experimental choices', () => {
     // would start copying the data folder and downloading the whole backup without being asked.
     // Each computer running its own sessions changes which machine runs and watches them; a second
     // service on a computer another Walnut serves changes which service runs this Walnut's sessions there.
-    // The five parts of the Threads plan (2026-11-25): each changes what agents write or runs a model
+    // The five parts of the Threads plan: each changes what agents write or runs a model
     // on a schedule, and each is measured alone, so none comes on with the rest.
     const own = EXPERIMENTAL_FEATURES.filter((f) => keepsOwnSwitch(f.id)).map((f) => f.id);
     // Macs running one Walnut service changes what runs on machines that may be other people's.
-    // The Antigravity engine (2026-11-29): a breach of its terms can cost the person their Antigravity access.
-    // A new card checked by a model's verdict (2026-11-30): it changes his cards by a model.
-    // A card that fades as it leaves (2026-12-02): its motion is judged alone.
-    // The reply as the card (2026-12-02): it changes what every agent writes and every card shows.
-    // Sessions read on after a restart (2026-12-04): turned on by hand and watched over one restart first.
-    // Work handed on with his quoted words takes their thread (2026-12-04): it moves his cards, measured alone.
-    // Quiet thread cards start folded (2026-12-04): it changes how every card first shows, judged alone.
-    // An acknowledged card that stays greyed in place (2026-12-06): it changes how every card leaves, judged alone.
-    // A Follow up field in each box of a card (2026-12-07): it changes what a card reads as read and what agents hear, judged alone.
-    // The new Threads screen (2026-12-09): it changes the whole Threads view, turned on by hand once he approved it.
-    // An agent's own word on each reply's kind and request (2026-12-10): it changes what every card-line agent writes, turned on with the new screen after QA.
-    // The companion keeping a led host's approvals (2026-12-11): it changes which machine judges an approval.
-    // A restart by handover (2026-12-11): it changes how the production server is replaced, turned on by hand.
-    // A card with open work under it stays open (2026-12-12): it changes which cards close, turned on after QA.
-    // A card closes as read only for his words on or about it (2026-12-13): it changes which cards close, turned on after QA.
-    // Host links kept through a restart (2026-12-13): a process that outlives the server, turned on by hand.
-    // The sweep of the Threads view (2026-12-14): it adds a bar and keys to every Threads view, turned on by hand once it is live.
-    // Several unread replies combined into one card (2026-12-14): it changes what a card shows and runs a model, turned on by hand once it is live.
-    // The Organize key (2026-12-14): it closes threads, proposes merges and sends a request to agents, turned on by hand once it is live.
-    // An agent told when the work of one of its threads ended (2026-12-17): it sends agents a note that starts a turn, turned on by hand.
-    // An agent asked how its unread replies on one thread are shown (2026-12-17): it sends agents a note that starts a turn, turned on by hand.
-    // Task lists showing rows only (2026-12-17): it changes how the lists he uses every day look, turned on by hand once walked on his data.
-    // List or Tree on the Threads list (2026-12-18): it changes how his Threads look, turned on by hand once walked on his data.
-    // A tab back with the agent once his passkey is given (2026-12-21): it gives a tab to an agent without his Done, turned on by hand.
-    // The voice that dips when it hears something (2026-12-22): it changes how every answer read aloud sounds, turned on by hand once heard on a real speaker.
-    // The waiting sound that repeats (2026-12-23): the other choice of what a wait in voice mode sounds like, turned on by hand by whoever prefers it.
-    // A lone "stop" heard over the voice (2026-12-22): it opens a second microphone stream and sends short clips to his own speech engine, turned on by hand once measured.
-    // A request to a stopped session goes to the task above (2026-12-22): it changes where agents' requests go, turned on by hand once replayed.
-    // Telling the task that gives way when two places ask him one decision (2026-12-23): it wakes sessions over cards that already stand, turned on by hand once the pairs it finds were read in the log.
-    // His messages with different numbers read as one question (2026-12-23): it regroups what he already sees, turned on by hand once he has seen its look.
-    // The lighter card (2026-12-27) changes how every card looks: turned on by hand once it is whole.
-    // A host's update that hands over to the next version (2026-12-27): it changes how the Walnut server on another machine is replaced, turned on by hand.
-    // The parts of Threads in the Threads set (2026-12-19) come with Threads and keep no switch of
+    // The Antigravity engine: a breach of its terms can cost the person their Antigravity access.
+    // A new card checked by a model's verdict: it lets a model change cards.
+    // A card that fades as it leaves: its motion is judged alone.
+    // The reply as the card: it changes what every agent writes and every card shows.
+    // Sessions read on after a restart: it changes how running sessions are picked up, turned on by hand.
+    // Work handed on with quoted words takes their thread: it moves cards, measured alone.
+    // Quiet thread cards start folded: it changes how every card first shows, judged alone.
+    // An acknowledged card that stays greyed in place: it changes how every card leaves, judged alone.
+    // A Follow up field in each box of a card: it changes what a card reads as read and what agents hear, judged alone.
+    // The new Threads screen: it changes the whole Threads view, turned on by hand.
+    // An agent's own word on each reply's kind and request: it changes what every card-line agent writes, turned on with the new screen.
+    // The companion keeping a led host's approvals: it changes which machine judges an approval.
+    // A restart by handover: it changes how the production server is replaced, turned on by hand.
+    // A card with open work under it stays open: it changes which cards close, turned on by hand.
+    // A card closes as read only for a person's words on or about it: it changes which cards close, turned on by hand.
+    // Host links kept through a restart: a process that outlives the server, turned on by hand.
+    // The sweep of the Threads view: it adds a bar and keys to every Threads view, turned on by hand.
+    // Several unread replies combined into one card: it changes what a card shows and runs a model, turned on by hand.
+    // The Organize key: it closes threads, proposes merges and sends a request to agents, turned on by hand.
+    // An agent told when the work of one of its threads ended: it sends agents a note that starts a turn, turned on by hand.
+    // An agent asked how its unread replies on one thread are shown: it sends agents a note that starts a turn, turned on by hand.
+    // Task lists showing rows only: it changes how every task list looks, turned on by hand.
+    // List or Tree on the Threads list: it changes how the Threads list looks, turned on by hand.
+    // A tab back with the agent once a passkey is given: it gives a tab to an agent without a press of Done, turned on by hand.
+    // The voice that dips when it hears something: it changes how every answer read aloud sounds, turned on by hand.
+    // The waiting sound that repeats: the other choice of what a wait in voice mode sounds like, turned on by hand.
+    // A lone "stop" heard over the voice: it opens a second microphone stream and sends short clips to the configured speech engine, turned on by hand.
+    // A request to a stopped session goes to the task above: it changes where agents' requests go, turned on by hand.
+    // Telling the task that gives way when two places ask for one decision: it wakes sessions over cards that already stand, turned on by hand.
+    // Messages with different numbers read as one question: it regroups messages already on screen, turned on by hand.
+    // The lighter card changes how every card looks: turned on by hand.
+    // A host's update that hands over to the next version: it changes how the Walnut server on another machine is replaced, turned on by hand.
+    // The parts of Threads in the Threads set come with Threads and keep no switch of
     // their own; the three measured alone were retired on 2026-12-20 (RETIRED_THREADS_EXPERIMENTS).
     // The lighter Threads page of the iPhone app (2026-12-27): it changes the whole page he reads, turned on by hand once his own cards were compared.
     // The Chat voice key that opens the CEO's session (2026-12-29): it changes which session the key opens, so it has its own switch.

@@ -2,18 +2,18 @@
  * pending-markup — where a streamed reply ends inside an UNFINISHED markup
  * construct, so no surface ever renders half of one.
  *
- * Why this exists (reported 2026-08-31, inc-1788209680147): the CLI emitted a
- * `commands_changed` system line in the middle of an assistant message. Every
- * mirror of the streaming accumulator handles an interruption the same way —
- * flush what we have into a block, then RESET the accumulator so the text that
- * follows starts a new block after the card. The model happened to be one
- * character into an attribute at that moment, so the flushed block ended with
+ * Why this exists: the CLI can emit a `commands_changed` system line in the
+ * middle of an assistant message. Every mirror of the streaming accumulator
+ * handles an interruption the same way: flush what we have into a block, then
+ * RESET the accumulator so the text that follows starts a new block after the
+ * card. If the interruption lands inside an attribute, the flushed block ends
+ * with, for example,
  *
  *     …<div style="border-left:3px solid #dc2626;padding:8
  *
- * and the next block began with `px">全部降级为基线…`. The first rendered as an
+ * and the next block begins with `px">Water the beds…`. The first renders as an
  * empty coloured pill (the sanitizer closes the tag it was handed), the second
- * rendered the rest of the attribute as visible prose. One sentence, cut in half,
+ * renders the rest of the attribute as visible prose. One sentence, cut in half,
  * permanently.
  *
  * The fix is to treat an unfinished construct as belonging to the text that

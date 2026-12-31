@@ -2,13 +2,11 @@
  * A trigger never tells its session again about an item it already told, however long the script
  * keeps reporting it.
  *
- * 2026-11-16: a pipeline watch reported three open issues on every run, as items the daemon had
- * delivered days before. Two holes let them come back:
- *  1. A seen id was stamped only when first delivered, so an id the script kept reporting aged out
- *     after SEEN_TTL_MS (or fell out of the SEEN_MAX newest) and was delivered again as new.
- *  2. The fire's `input` dropped a line about a seen item only when the line held the item's id;
- *     the script wrote "[clear] <short id> <title>", so the old issues' lines rode along in the
- *     text of every fire and read as delivered again.
+ * A script may report standing items on every run. Two rules keep them from coming back:
+ *  1. A seen id is stamped on every run that reports it, not only when first delivered. Otherwise
+ *     it ages out after SEEN_TTL_MS (or falls out of the SEEN_MAX newest) and is delivered as new.
+ *  2. The fire's `input` drops the line of a seen item by the item's id, never by its wording: a new
+ *     item may be worded like an old one, and its line must stay.
  * Pure: the rules both daemon twins run (the source twin loads them as its sidecar).
  */
 import fs from 'node:fs';
@@ -22,7 +20,7 @@ import {
 
 const NOW = Date.parse('2026-10-16T21:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
-const def: TriggerDef = { id: 'watch-1', name: 'pipeline watch', everyMs: 15 * 60_000, check: { run: 'true' } };
+const def: TriggerDef = { id: 'watch-1', name: 'garden watch', everyMs: 15 * 60_000, check: { run: 'true' } };
 
 function parsed(out: unknown) {
   const p = parseCheckStdout(JSON.stringify(out));
@@ -41,11 +39,11 @@ function run(state: TriggerHostState, out: unknown, at: number) {
 describe('an id the script keeps reporting stays seen', () => {
   it('a standing item reported every run for 45 days is delivered once, never again', () => {
     const state = emptyHostState(NOW);
-    const standing = { id: 'clear|web-app|build|macos|abc123@2026-10-16T21:00:00Z', title: '[clear] web-app build on macos failed' };
+    const standing = { id: 'clear|bakery|oven|rye|abc123@2026-10-16T21:00:00Z', title: '[clear] bakery oven timer for rye stopped' };
     const first = run(state, { fire: true, items: [standing] }, NOW);
     expect(first.fire?.items.map((i) => i.id)).toEqual([standing.id]);
     // Every 6 hours for 45 days the script reports it again; sometimes beside a new item, so the
-    // trigger fires and prunes. The old code dropped the id at day 30 and fired it again.
+    // trigger fires and prunes. An id dropped at day 30 would fire again.
     let fires = 1;
     for (let at = NOW + 6 * 3600_000, n = 0; at <= NOW + 45 * DAY; at += 6 * 3600_000, n++) {
       const items = n % 7 === 0 ? [{ id: `change-${n}`, title: `[change] new thing ${n}` }, standing] : [standing];
@@ -61,7 +59,7 @@ describe('an id the script keeps reporting stays seen', () => {
 
   it('a standing item is not pushed out of the SEEN_MAX newest by newer ones', () => {
     const state = emptyHostState(NOW);
-    const standing = { id: 'open|docs-site|outage|xyz' };
+    const standing = { id: 'open|library|returns-box|xyz' };
     run(state, { fire: true, items: [standing] }, NOW);
     // SEEN_MAX newer ids, each delivered later, while the script still reports the standing one.
     let at = NOW;

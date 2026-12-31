@@ -3,10 +3,9 @@ import SwiftUI
 /// The filter sheet behind the calendar's funnel button. Projects are a
 /// multi-select (empty = all), plus the tasks/events and hide-overdue switches.
 ///
-/// Dogfood R18: the store here holds 2,719 open tasks across 23 projects and
-/// every dated one landed in the same band with no way to narrow — "not able to
-/// filter". The project list is scoped to projects that actually own a dated
-/// task, so it stays a short list instead of all 23.
+/// A large store puts every dated task in the same band, so the calendar needs
+/// a way to narrow it. The project list is scoped to projects that actually own
+/// a dated task, so it stays short instead of listing every project.
 struct CalendarFilterSheet: View {
     @Binding var filter: CalendarFilter
     /// The store's task list, for deriving the selectable projects.
@@ -117,7 +116,7 @@ struct CalendarFilterSheet: View {
 }
 
 /// The funnel button in the calendar header, badged with how many narrowings
-/// are in effect so "where did my task go?" is answerable without opening it.
+/// are in effect, so a hidden task can be explained without opening the sheet.
 struct CalendarFilterButton: View {
     let activeCount: Int
     let action: () -> Void

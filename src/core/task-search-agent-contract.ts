@@ -3,9 +3,9 @@
  * extraction, id validation/enrichment, and ranking. No I/O, no heavy imports;
  * everything here is unit-testable without a model or a server.
  *
- * The failure this feature exists for (2026-08-23): a session-created task had
- * a placeholder title and an empty note — all intent lived only in the session
- * transcript, so task-lane search could never find it. The agent searches the
+ * The failure this feature exists for: a session-created task can have a
+ * placeholder title and an empty note, with all intent only in the session
+ * transcript, so task-lane search can never find it. The agent searches the
  * session lane too, and a session hit carries taskId = the OWNING task.
  */
 
@@ -30,12 +30,12 @@ export const AGENT_SEARCH_PROMPT_V = 'v5';
 // session's transcript, so building and parsing them must have ONE owner.
 export { AGENT_SEARCH_MAX_RESULTS };
 
-// v5 (2026-09-05): the answer is a RESULTS LIST, not one pick. A live query
-// with a misspelled word had two genuine matches in the seed; v4's
-// "Usually ONE result" made the model return only the one whose title shared
-// the user's misspelling, and the IN_PROGRESS task the user actually wanted
-// (a plain "side question" in its title) never showed. Rows now carry
-// phase + updated so recency is a real signal instead of a wish.
+// v5: the answer is a RESULTS LIST, not one pick. A misspelled query can have
+// several genuine matches in the seed; asking for "Usually ONE result" makes
+// the model return only the title that shares the misspelling and hide an
+// IN_PROGRESS task with the correct spelling (query "seed lsit", title
+// "Update the seed list"). Rows carry phase + updated so recency is a real
+// signal.
 const PROMPT_HEADER = `You produce the ranked results list of the user's Walnut task search: WHICH tasks match a search phrase. You are a search tool, not a chat assistant. Reply with JSON only.
 
 ## The failure you exist to prevent
@@ -64,8 +64,8 @@ Do NOT output titles, phases, or projects — those are attached from the databa
  * System prompt for the claude -p child (the default engine; slim shell,
  * Bash-only). With `apiBase` (the running server's own 127.0.0.1 address)
  * the child searches via curl against the local HTTP API — tens of ms per
- * search vs spawning a whole `walnut` CLI process per query (~0.5s quiet,
- * ~10s under machine load; a 70s hard query was mostly these spawns).
+ * search vs spawning a whole `walnut` CLI process per query, which is much
+ * slower, above all under machine load.
  * Each curl carries the helper credential from the child's env (HELPER_CALL_CURL_AUTH,
  * lib/self-api-root.ts): a host replica and the companion trust no loopback caller.
  * Without apiBase (tests, pre-listen callers) it falls back to the walnut
@@ -73,10 +73,10 @@ Do NOT output titles, phases, or projects — those are attached from the databa
  *
  * slim=1 + tight limits are LOAD-BEARING, not politeness: the CLI persists
  * any Bash output over ~10k chars to a file (`<persisted-output>`) instead
- * of showing it, and verbose rows at limit=15 x 5 variants hit 25KB — the
- * child then burned its whole 80s budget cat/grep/python-ing a file it
- * could never inline (2026-08-29 transcripts). Slim rows (~350 chars) at 4
- * variants x limit=5 stay ~7KB, safely inline.
+ * of showing it, and verbose rows at limit=15 x 5 variants exceed that. The
+ * child can then spend its whole time budget on cat/grep/python over a file
+ * it can never inline. Slim rows (~350 chars) at 4 variants x limit=5 stay
+ * ~7KB, safely inline.
  */
 export function buildCliSystemPrompt(apiBase?: string): string {
   const single = apiBase

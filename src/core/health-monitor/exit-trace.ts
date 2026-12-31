@@ -37,8 +37,8 @@ export async function shutdownBailsSince(file: string, events: readonly ServerEv
 /**
  * A boot on the same build as the boot before it is a start nobody deployed: a
  * crash and its respawn, a launchd relaunch, a reboot. A deploy, an update and a
- * rollback all start a different build. (2026-11-10: every one of 16 boots in a
- * day was a queued deploy, and the alarm counting all boots asked for a fix.)
+ * rollback all start a different build. Queued deploys can cause many boots in a
+ * day, so an alarm that counts all boots would report a fault where there is none.
  * A boot an older Walnut recorded has no build, so it never matches.
  */
 export function bootOnSameBuild(events: readonly ServerEvent[], build: string | null): boolean {
@@ -53,9 +53,8 @@ export function bootOnSameBuild(events: readonly ServerEvent[], build: string | 
 /**
  * Whether the machine itself started between the boot before this one and now: the boot before it
  * came earlier than the machine's own start (a restart, a shutdown, a power loss from a flat
- * battery). Such a boot is the machine's, not a crash of the server, and is counted apart
- * (2026-12-17: the Mac's battery ran flat overnight and it was restarted in the morning; both
- * boots read as the server restarting on its own). A first boot has no boot before it.
+ * battery). Such a boot is the machine's, not a crash of the server, and is counted apart, so it
+ * does not read as the server restarting on its own. A first boot has no boot before it.
  */
 export function bootAfterReboot(events: readonly ServerEvent[], machineBootAt: number | null | undefined): boolean {
   if (typeof machineBootAt !== 'number' || !Number.isFinite(machineBootAt)) return false
@@ -95,13 +94,13 @@ function sameCommit(build: string | null | undefined, commit: string): boolean {
 /**
  * A boot on the build that already ran that nothing planned to come back on it: a crash and
  * its respawn, a relaunch, a reboot. A Mac app update ends the server so it starts again under
- * the new app, on the same build (2026-11-20: two app installs counted as restarts on their own).
+ * the new app, on the same build, so an app install must not count as a restart on its own.
  *
  * A deploy's stop that came back on the old build is a deploy that did not take, and counts,
  * unless that deploy's own build booted within DEPLOY_TAKES_MS after it: then another stop (a Mac
  * app restart) ended the server inside the deploy's window and took its marker, and the deploy
- * went on (2026-11-24: the app restarted 13 s before the deploy's switch, and the boot between
- * read as a restart on its own). Until that window is over the boot is not judged yet.
+ * went on. The boot between the app restart and the deploy's switch is then not a restart on its
+ * own. Until that window is over the boot is not judged yet.
  * `events` and `now`: the monitor's boots and clock (without them, the boot is judged alone).
  */
 export function unplannedRestart(e: ServerEvent, events: readonly ServerEvent[] = [], now = Number.POSITIVE_INFINITY): boolean {

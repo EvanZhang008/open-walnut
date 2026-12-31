@@ -1,7 +1,7 @@
 /**
- * No sound from a browser or a Simulator that a test or an agent drives (2026-11-08: a
- * Playwright WebKit run on someone else's Mac, with a person at it, woke its built-in
- * speaker at every first click of a page, through the reminder chime's audio unlock).
+ * No sound from a browser or a Simulator that a test or an agent drives. Without this, an
+ * automated WebKit page opens the audio device at its first click, through the reminder
+ * chime's audio unlock.
  *
  *   - the page silencer mutes media, routes Web Audio to the speakers through a gain of
  *     zero and speaks at volume zero, only under automation, in the page and as the

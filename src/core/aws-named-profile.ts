@@ -2,10 +2,9 @@
  * The credentials of a setting that says "sign in with a named profile of ~/.aws". A setting of
  * that kind with no profile name still signs in as it always did (the SDK's default profile:
  * AWS_PROFILE, else [default]), so a setup that works keeps working; but a failure then says
- * that the setting names no profile and where to name one (2026-11-19: Backup was set to
- * `method: profile` with no name, the SDK read [default], whose static session token went stale
- * on 11-16, and every run failed with "The provided token is malformed", which named neither the
- * setting nor the fix).
+ * that the setting names no profile and where to name one. Without that, a stale static session
+ * token in [default] fails with only "The provided token is malformed", which names neither the
+ * setting nor the fix.
  */
 import { fromIni } from '@aws-sdk/credential-providers'
 import type { AwsCredentialIdentityProvider } from '@aws-sdk/types'

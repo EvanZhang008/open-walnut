@@ -2953,10 +2953,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     };
     // A finger moving DOWN the screen pans the transcript UP, the touch twin of
     // wheel-up: honor it synchronously for the same reason. Lifting the quiet
-    // window alone was not enough on a phone (2026-10-13, iOS Safari): while a
-    // turn streamed, each content tick re-armed it between two touchmoves, the
-    // pan's scroll events were swallowed, follow-bottom stayed on, and every
-    // follow path pulled the view back under the finger ("it won't scroll").
+    // window alone is not enough on touch screens: while a turn streams, each
+    // content tick re-arms it between two touchmoves, the pan's scroll events
+    // are swallowed, follow-bottom stays on, and every follow path pulls the
+    // view back under the finger.
     let touchY: number | null = null;
     const onTouchStart = (e: TouchEvent) => {
       markUserInput();

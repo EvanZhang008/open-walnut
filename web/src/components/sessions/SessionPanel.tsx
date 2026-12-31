@@ -3746,14 +3746,14 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                       drawn, a later "no task" keeps their places as spacers. A chip only
                       some sessions have (Plan) goes after the ones all have, and is the
                       first host chip to fold into "..." (useSessionHeaderFit.ts).
-                      2026-10-11: Fork appeared 60-130 ms after Files was painted, pushed
-                      Changed onto Files' spot, and a click aimed at Files opened Changed
+                      A Fork chip that appears after Files is painted would push
+                      Changed onto Files' spot, so a click aimed at Files would open Changed
                       (tests/e2e/browser/session-header-chips-hold-place.spec.ts).
               ROW 2 = the TITLE on its own full-width line. Only two things may
                       share it: the folded labels control and the ⋮ kebab.
-              Before this the title shared one row with 5 icon buttons and the
-              status pill, so in a normal 3-column layout it collapsed to ~105px
-              ("Fork of ek…"). Anything new belongs in row 1 or the kebab — never
+              If the title shared one row with the icon buttons and the
+              status pill, a normal 3-column layout would collapse it to ~105px
+              (a few characters). Anything new belongs in row 1 or the kebab, never
               next to the title. Open-in-VS-Code lives in the kebab only. */}
           {/* ROW 1 — tool chips + time on the left, window controls pinned right.
               Session id / SSH host / Open-in-VS-Code all live in the ⋮ kebab. */}

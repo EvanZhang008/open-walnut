@@ -1,9 +1,9 @@
 /**
- * Every plugin that syncs tasks says what its service is and who can see it (2026-11-01: the
- * service picker of a new project showed bare plugin names, so neither the user nor an agent
- * could tell a personal list from a tracker the user's team reads, and private tasks were filed
- * into the tracker). The manifest's `description` says what the service is, `syncAudience` who reads
- * it; the picker and agents show both. A new sync plugin without both fails here.
+ * Every plugin that syncs tasks says what its service is and who can see it. A bare plugin name
+ * in the service picker of a new project does not tell a personal list from a shared tracker, so
+ * a task could sync to a place with the wrong audience. The manifest's `description` says what the
+ * service is, `syncAudience` who reads it; the picker and agents show both. A new sync plugin
+ * without both fails here.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -42,7 +42,7 @@ describe('every task sync plugin says what it is and who can see it', () => {
 
   for (const { file, m } of sync) {
     it(`${m.id} (${file})`, () => {
-      expect(m.syncAudience, 'syncAudience: "self" (only the user reads it) or "shared"').toMatch(/^(self|shared)$/)
+      expect(m.syncAudience, 'syncAudience: "self" (only the account holder reads it) or "shared"').toMatch(/^(self|shared)$/)
       expect(m.description?.trim(), 'description: what the service is').toBeTruthy()
     })
   }

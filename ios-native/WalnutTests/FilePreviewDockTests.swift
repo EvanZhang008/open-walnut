@@ -2,11 +2,11 @@ import XCTest
 import UIKit
 @testable import Walnut
 
-/// The collapsed HTML preview's seat (T81).
+/// The collapsed HTML preview's seat.
 ///
-/// The reported flow: read a long generated report on the phone, scroll down,
-/// leave to ask the AI something, come back. Dismissing the preview used to
-/// DESTROY it, so coming back started at the top of the document.
+/// Collapsing a long document to use the chat and then reopening it must keep
+/// the scroll position. Destroying the preview on dismissal would reopen it at
+/// the top of the document.
 ///
 /// What is pinned here is the whole rule set, driven against the REAL
 /// `FilePreviewDock` with no web view, no network, and no running app. That is
@@ -934,16 +934,14 @@ final class FilePreviewDockTests: XCTestCase {
 
     /// The bar is an overlay on the tab view, whose bounds include the tab bar, and
     /// it must clear the WHOLE composer: a seat that covers the send button breaks
-    /// the very thing he collapses the report to do.
+    /// sending a message while the preview is collapsed.
     ///
-    /// These assertions used to pin the ARITHMETIC (`tabBar + 32 + 6 + 8 + gap`) and
-    /// were green while the shipped bar sat ON the text field — measured,
-    /// `file.dock.bar` [12,694][390,739] fully CONTAINED `chat.composer`
-    /// [28,714][374,736]. A test that restates the implementation's sum can only
-    /// ever prove the sum was copied correctly, which is exactly what happened: the
-    /// sum counted the composer's bottom control row, and the composer is a STACK
+    /// Pinning the ARITHMETIC (`tabBar + 32 + 6 + 8 + gap`) is not enough: a test
+    /// that restates the implementation's sum can only prove the sum was copied
+    /// correctly, and passes even when `file.dock.bar` covers `chat.composer`. That
+    /// sum counts only the composer's bottom control row, but the composer is a STACK
     /// (notices, voice-retry row, thumbnail strip, a field that grows to six lines,
-    /// then that row). So what is pinned now is the RULE the geometry has to satisfy,
+    /// then that row). So what is pinned is the RULE the geometry has to satisfy,
     /// stated without reference to any composer constant.
     func testDockClearanceIsTheWholePublishedComposerHeight() {
         // 46 is the OLD hand-derived control-row height. A composer that is really

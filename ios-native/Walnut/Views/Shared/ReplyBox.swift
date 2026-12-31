@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// The words box of a card that asks the user something (an ask card under a task's row, a
-/// thread's Follow up on its card), the phone's twin of the web's `ReplyComposer`. Since
-/// 2026-11-20 every box of this kind is a full input box, where `@` works as well as `/`.
+/// thread's Follow up on its card), the phone's twin of the web's `ReplyComposer`. Every
+/// box of this kind is a full input box, where `@` works as well as `/`.
 /// The letter reply's own field (`LetterReplyField`, which reads and clears the words
 /// on screen), with the same `@` and `/` lists as every composer (`ComposerSuggestController`),
 /// pictures from Photos, the camera or a paste (`ReplyPictureButton`), Walnut's mic when the
@@ -410,17 +410,17 @@ struct ReplyBox: View {
     private func leaves(_ words: String, _ images: [SelectedImage]) {
         suggest.attach(draftKey: draftKey)
         onItsWay = OnItsWay(words: words, pictures: images.map(\.id))
-        // At the receipt where the send can say so, before its owner reads anything again.
+        // At the receipt where the send can say so, before the card reads anything again.
         drafts.sends(draftKey) { settles(words, images) }
         list?.hold(field: fieldRow)
         field.clear(sent: words)
         if field.committedComposition { field.endEditing() }
     }
-    /// What the draft keeps once the owner took `sent`: what he wrote after it, never the part
-    /// that went out (2026-11-08 review, round 3: "Approve" sent, " and ship it" added on the
-    /// way, and the next Send sent "Approve" a second time). Words that do not start with the
-    /// sent ones are newer words of his and stay whole; the pictures that went out leave the
-    /// draft. `remainder`: the draft kept only what came after the sent words.
+    /// What the draft keeps once `sent` was taken: the words typed after it, never the part
+    /// that went out. Words can be added while a send is on its way, and keeping the sent part
+    /// would make the next Send send it a second time. Words that do not start with the sent
+    /// ones are newer and stay whole; the pictures that went out leave the draft.
+    /// `remainder`: the draft kept only what came after the sent words.
     nonisolated static func afterReceipt(sent: String, sentPictures: [UUID], draft: String, draftPictures: [UUID])
         -> (words: String, pictures: [UUID], remainder: Bool) {
         let pictures = draftPictures.filter { !sentPictures.contains($0) }

@@ -391,9 +391,9 @@ export function isRejectOption(o: NotificationAcpOption): boolean {
 
 /**
  * The choice of a permission prompt filled as its main action (`btn-primary`): the first yes that
- * is not a standing rule, else the first yes. Always one, whatever the list names (the team's
- * rule, 2026-11-26: when a set of keys is made one look, the main action and the recommended
- * choice stay filled in the main colour). The phone's twin is `PendingPermission.strongChoiceID`.
+ * is not a standing rule, else the first yes. Always one, whatever the list names: when a
+ * set of keys shares one look, the main action and the recommended choice stay filled in the main
+ * colour, so they remain easy to find. The phone's twin is `PendingPermission.strongChoiceID`.
  */
 export function strongChoiceId(options: readonly NotificationAcpOption[]): string | undefined {
   const yes = options.filter((o) => !isRejectOption(o));

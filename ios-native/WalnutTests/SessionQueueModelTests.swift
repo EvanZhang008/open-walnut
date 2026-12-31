@@ -619,8 +619,8 @@ final class SessionQueueModelTests: XCTestCase {
 
     /// A send of this page reads Queued while its row waits, Delivered for a moment once the
     /// session has it, then nothing; and never Queued or Delivering after the server says it
-    /// was handed over, whatever stage it reports (2026-11-09: the owner's phone said
-    /// "Delivering" while the session was already thinking).
+    /// was handed over, whatever stage it reports: a "Delivering" label is wrong once the
+    /// session is already thinking.
     func testASendReadsQueuedThenDeliveredThenNothing() async {
         let transport = Transport()
         let queue = model(transport)

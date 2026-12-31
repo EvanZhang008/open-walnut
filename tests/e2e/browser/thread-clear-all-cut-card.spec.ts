@@ -2,25 +2,25 @@
  * "Clear all" on a card cut by the top edge of the Threads list (experiments threads_ack_stays,
  * threads_ack_clear and threads_sweep, on a formal card: threads_conversation_status). Invented garden
  * data: one long list whose first card is taller than the list's view and holds five unread replies.
- * First he acknowledges a card of one reply further down (BED: it greys whole and offers Clear all,
- * stay-label.tsx CardStayTools). He scrolls by the wheel until the tall card's first unread box starts
+ * First a card of one reply further down is acknowledged (BED: it greys whole and offers Clear all,
+ * stay-label.tsx CardStayTools). The wheel scrolls the list until the tall card's first unread box starts
  * just under the bar row kept at the list's top, where that row stands in the page (its height
- * follows the pane's width: thread-list-bar.css), so the card's top is cut from his view by 40 px or
- * more: by the list's top edge, or by the bar row over it. He presses that box's Acknowledge (the box
+ * follows the pane's width: thread-list-bar.css), so the card's top is cut from view by 40 px or
+ * more: by the list's top edge, or by the bar row over it. That box's Acknowledge is pressed (the box
  * greys where it is, the card stays), then Clear all. A greyed box offers no Clear all of its own and
- * the bar row holds none, so the key he presses is BED's, out of his view below: by the keys, the
+ * the bar row holds none, so the key pressed is BED's, out of view below: by the keys, the
  * focus put on it without a scroll and Enter. The greyed box goes behind the card's Earlier line, a
- * row drawn where the boxes start: the card gets shorter by the box in the commit of his press and
+ * row drawn where the boxes start: the card gets shorter by the box in the commit of the press and
  * taller by that line in a second layout step of the same frame (the line is a child's own render).
  *
- * The message he reads past the cleared one stays where it was on every painted frame, and the list's
- * scroll takes the cleared one's room in one step (keep-past-clear.ts; 2026-12-23: a fold above him took
- * the message in his view 2200 px up). Till then the card's top stayed and that message rose. On a real list
- * at 1256 x 775 (2026-12-21) the scroll keeper read the second step as news and held another part:
- * what he read moved by the Earlier line's height (web/src/hooks/scroll-anchor-changes.ts watchHisAct,
+ * The message in view past the cleared one stays where it was on every painted frame, and the list's
+ * scroll takes the cleared one's room in one step (keep-past-clear.ts): holding the card's top instead
+ * would let a fold above the view pull that message up. The scroll keeper must not read the second
+ * layout step as news and hold another part, which would move the message by the Earlier line's
+ * height (web/src/hooks/scroll-anchor-changes.ts watchHisAct,
  * useScrollAnchor.ts). Read on every frame for at least 3 s after the press, in the frame's own callback and
  * again in a task after it: a read in the callback sees the layout before that frame's resize
- * observers ran, the read after it what the frame painted. His Acknowledge by the mouse and by the
+ * observers ran, the read after it what the frame painted. Acknowledge by the mouse and by the
  * keys, at the Org rail's width (its list pane 442 px wide beside the chat) and at a phone's (its
  * Threads opened full screen), with the app's motion off (WALKS).
  */
@@ -260,15 +260,15 @@ async function pressOn(page: Page, way: Way, sel: string, before?: () => Promise
 }
 
 for (const { shape, way, motion } of WALKS) {
-  test(`${shape.name}, his Acknowledge by the ${way}, motion ${motion}: Hide all on the first card, cut by the list's top with its cleared box under the bar row, leaves the message he reads past it where it was`, async ({ page }) => {
+  test(`${shape.name}, Acknowledge by the ${way}, motion ${motion}: Hide all on the first card, cut by the list's top with its cleared box under the bar row, leaves the message in view past it where it was`, async ({ page }) => {
     // At 390 px the page opens wide (its sidebar leads to the node), then narrows, as a phone's would.
     await preparePage(page, { width: shape.width < 500 ? 1440 : shape.width, height: shape.height < 800 ? shape.height : 775, theme: 'light' }, ON, ['threads_organize'])
     await page.addInitScript((motion) => { try { localStorage.setItem('walnut.motion', motion) } catch { /* storage blocked */ } }, motion)
-    // His own widths, as he dragged them: the Org list narrow enough that the node keeps its Threads beside its chat, the list pane 442 px wide.
+    // Stored pane widths: the Org list must be narrow enough that the node keeps its Threads beside its chat, with the list pane 442 px wide.
     if (shape.width >= 500) await page.addInitScript(([list, pane]) => { try { localStorage.setItem('open-walnut-org-list-w', list!); localStorage.setItem('open-walnut-org-rail-w-vp', pane!) } catch { /* storage blocked */ } }, [String((300 / shape.width) * 100), String((442 / shape.width) * 100)])
     await openLead(page, PROJECT(shape.width, way, motion), TALL)
     if (shape.width < 500) {
-      // A phone stacks the Threads above the chat, half a screen: he opens them full screen to read a tall card.
+      // A phone stacks the Threads above the chat, half a screen: full screen gives a tall card enough room.
       await page.setViewportSize({ width: shape.width, height: shape.height })
       await framesDrawn(page, 30)
       await page.locator(`${RAIL} [data-testid="org-rail-fullscreen"]`).click()

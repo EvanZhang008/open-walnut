@@ -239,8 +239,8 @@ describe('a never-rewound session is served byte-for-byte (the P0-A regressions)
 
     const texts = textsOf(await read('s-apierr'));
     expect(texts).toEqual(unfiltered(t));
-    expect(texts).toContain('Found bug #1 visually');
-    expect(texts).toContain('Root cause found in the logs. Let me confirm the config.');
+    expect(texts).toContain('Found tray #1 unlabelled');
+    expect(texts).toContain('The oven timer is set too short. Let me confirm the rye order.');
     expect(texts.some((x) => x.startsWith('API error:'))).toBe(true);
   });
 
@@ -269,8 +269,8 @@ describe('a never-rewound session is served byte-for-byte (the P0-A regressions)
 
     const texts = textsOf(await read('s-apierr-rw'));
     expect(texts.some((x) => x.includes('ABANDONED'))).toBe(false);
-    expect(texts).toContain('Found bug #1 visually');
-    expect(texts).toContain('Root cause found in the logs. Let me confirm the config.');
+    expect(texts).toContain('Found tray #1 unlabelled');
+    expect(texts).toContain('The oven timer is set too short. Let me confirm the rye order.');
     expect(texts.some((x) => x.startsWith('API error:'))).toBe(true);
     expect(texts).toContain('the live take');
     // Exactly one row gone: the recorded region held one line.

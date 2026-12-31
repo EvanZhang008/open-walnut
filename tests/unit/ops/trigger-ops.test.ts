@@ -152,7 +152,7 @@ describe('trigger_list finds a scheduled routine by name', () => {
   it('lists a routine that starts a session turn when named, with its time and, in full, its prompt', async () => {
     const op = getOp('trigger_list')!
     const jobs = [
-      { id: 'r', name: 'Lighthouse model daily reflection', enabled: true, state: {},
+      { id: 'r', name: 'Lighthouse model daily inventory', enabled: true, state: {},
         schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'Etc/UTC' },
         executor: { type: 'session', config: { target: 'session-1', prompt: 'Reflect on the day.' } } },
       { id: 'a', name: 'PR comments', enabled: true, schedule: { kind: 'every', everyMs: 300_000 }, check: { run: 'bash a.sh' }, state: {} },
@@ -160,9 +160,9 @@ describe('trigger_list finds a scheduled routine by name', () => {
     const call = async () => ({ jobs })
     // Unnamed: triggers only, as before.
     expect(((await op.handler!({}, call)) as { count: number }).count).toBe(1)
-    const named = await op.handler!({ name: 'reflection' }, call) as { triggers: Array<Record<string, unknown>> }
+    const named = await op.handler!({ name: 'inventory' }, call) as { triggers: Array<Record<string, unknown>> }
     expect(named.triggers).toEqual([expect.objectContaining({ id: 'r', kind: 'routine', at: '0 20 * * * (Etc/UTC)' })])
-    const full = await op.handler!({ name: 'reflection', full: true }, call) as { triggers: Array<Record<string, unknown>> }
+    const full = await op.handler!({ name: 'inventory', full: true }, call) as { triggers: Array<Record<string, unknown>> }
     expect(full.triggers[0]).toMatchObject({ id: 'r', prompt: 'Reflect on the day.' })
   })
 })
@@ -206,8 +206,8 @@ describe('trigger_list filters, limit and compact rows', () => {
   const checkLog = (n: number, atMs: number) => Array.from({ length: n }, (_, i) => ({
     atMs: atMs - i * 300_000, outcome: 'quiet', reason: 'all-seen', injected: { chars: 4000, preview: 'p'.repeat(4000) },
   }))
-  // A registry the size of the 2026-11-06 one: about a hundred triggers, each with a long script and history.
-  const many = Array.from({ length: 120 }, (_, i) => job(`t${i}`, i === 77 ? 'VP Ops daily reflection' : `Watch ${i}`,
+  // A large registry: over a hundred triggers, each with a long script and history.
+  const many = Array.from({ length: 120 }, (_, i) => job(`t${i}`, i === 77 ? 'Seed list daily inventory' : `Watch ${i}`,
     { description: `Watches thing ${i}. ${'d'.repeat(600)}`, enabled: i % 4 !== 0 },
     { lastCheck: { atMs: T0 + i * 1000, outcome: 'quiet', reason: 'all-seen' }, checkLog: checkLog(6, T0 + i * 1000),
       fireLog: [{ atMs: T0 - 3_600_000, outcome: 'fired', items: 2, delivery: { status: 'ok' } }], fireCount: 3,
@@ -269,7 +269,7 @@ describe('trigger_list filters, limit and compact rows', () => {
     expect(row.lastCheck).toMatchObject({ outcome: 'quiet' })
     expect((row.recentChecks as unknown[]).length).toBe(6)
     expect(JSON.stringify(row.recentChecks)).not.toContain('preview')
-    const one = await list({ name: 'reflection', full: true })
+    const one = await list({ name: 'inventory', full: true })
     expect(one.triggers.map((t) => t.id)).toEqual(['t77'])
   })
 
@@ -281,9 +281,9 @@ describe('trigger_list filters, limit and compact rows', () => {
       return id ? one(id) : routines(path, many)
     }
     const whole = (id: string) => ({ job: many.find((j) => (j as { id: string }).id === id) })
-    const one = await op().handler!({ name: 'reflection', full: true, limit: 500 }, by(whole)) as Out
+    const one = await op().handler!({ name: 'inventory', full: true, limit: 500 }, by(whole)) as Out
     expect(calls).toEqual(['/routines?includeDisabled=true&view=row', '/routines/t77'])
-    expect(one).toEqual(await list({ name: 'reflection', full: true, limit: 500 }))
+    expect(one).toEqual(await list({ name: 'inventory', full: true, limit: 500 }))
     expect(String(one.triggers[0].run)).toContain('check.sh')
 
     // Many at once, or one that cannot be read by itself: one read of the whole list, the same rows.
@@ -292,8 +292,8 @@ describe('trigger_list filters, limit and compact rows', () => {
     expect(calls).toEqual(['/routines?includeDisabled=true&view=row', '/routines?includeDisabled=true'])
     expect(all.triggers).toHaveLength(120)
     calls.length = 0
-    const gone = await op().handler!({ name: 'reflection', full: true }, by(() => { throw new Error('not found') })) as Out
-    expect(gone).toEqual(await list({ name: 'reflection', full: true }))
+    const gone = await op().handler!({ name: 'inventory', full: true }, by(() => { throw new Error('not found') })) as Out
+    expect(gone).toEqual(await list({ name: 'inventory', full: true }))
     expect(calls.at(-1)).toBe('/routines?includeDisabled=true')
   })
 

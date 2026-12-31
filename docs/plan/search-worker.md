@@ -1,11 +1,11 @@
 # A search worker: the keyword search off the event loop
 
-Status: built (2026-12-15), with the changes from this plan listed under "As built" at the end.
+Status: built, with the changes from this plan listed under "As built" at the end.
 
 ## Why
 
 A search runs its keyword lanes as synchronous SQLite on the server's event loop, and every route
-waits while it runs. On a search index of a heavy user's size (22,000 docs, about 157 MB of FTS
+waits while it runs. On a large search index (22,000 docs, about 157 MB of FTS
 pages), the loop budget guard (`tests/core/loop-sqlite-budget.test.ts`) measured one search's calls:
 
 | call (`src/lib/hybrid-search/query.ts`) | what it does | worst call |
@@ -15,7 +15,7 @@ pages), the loop budget guard (`tests/core/loop-sqlite-budget.test.ts`) measured
 | `searchKeyword` | the df gate: a bounded MATCH count per word | 34 ms |
 | `vocabCounts` | exact doc counts of the query words and their forms | 4.7 MB read |
 
-A whole search holds the loop 50 to 420 ms (bench on a 300 MB index, load 70). The budget is 25 ms
+A whole search holds the loop 50 to 420 ms (bench on a 300 MB index, on a loaded machine). The budget is 25 ms
 a call. No statement shape fixes this: the lanes are the search.
 
 ## What moves, what stays
@@ -42,14 +42,14 @@ runtime tree (`dist/lib/hybrid-search/...`), as the plugin database worker loads
 
 Writes stay synchronous on the loop. Each query opens its own read transaction in the worker, and
 the loop posts the query after any write it made has committed, so a search sees every write that
-committed before it was asked (he searches for what he just typed). A query never keeps a snapshot
+committed before it was asked (text just saved must be findable at once). A query never keeps a snapshot
 past its answer. Test: upsert a doc, search at once, find it.
 
 ## Busy, cancelled, late, dead
 
 - **One query at a time per worker.** A newer query from the same caller replaces a waiting one;
   a running one is cancelled through a shared flag the worker checks between statements, and its
-  answer is dropped (he typed past it).
+  answer is dropped (the newer query supersedes it).
 - **Deadline:** 1.5 s a query (the slowest measured search is about 0.5 s). Late: the answer is
   degraded, not empty: one bounded title lane on the loop (`{title tsub}` MATCH, LIMIT 60), labelled
   so the caller can tell.
@@ -63,7 +63,7 @@ code) and every host use it alike; older clients and hosts see the same answers.
 
 ## Checks
 
-- The guard drives searches on the real-size index: the four `query.ts` entries leave BASELINE.
+- The guard drives searches on the large index: the four `query.ts` entries leave BASELINE.
 - A test per point above: read-your-write, cancellation, deadline with the degraded answer, a
   dead worker and the fallback, the thread index.
 - `walnut __selftest` in the compiled file runs one keyword search through the worker.
@@ -74,7 +74,7 @@ Loop time per search from 50 to 420 ms down to under 5 ms (posting the query, th
 blend). Added latency about 1 to 2 ms a query (one message each way). The worker's CPU is what the
 loop spends today.
 
-## As built (2026-12-15)
+## As built
 
 - **What runs there:** `keywordHits` whole (the lanes, df gate, word forms, identifier reads, cards
   and the coverage probes, which no longer go to the kept reader), the scope's ids, the recall docs'
@@ -86,7 +86,7 @@ loop spends today.
   server warms it a few seconds after the open); after 10 minutes without a request
   (`searchWorkerIdleMs`) it gives back its page cache and stays, since a start costs the next search
   about 100 ms; a second only while a request waits
-  behind a busy one (he typed past a search still running), ended after a minute idle. Before, the
+  behind a busy one (a newer query arrives while a search still runs), ended after a minute idle. Before, the
   loop ran one search while the kept reader read another's probes, so one worker alone made three
   requests 600 ms apart slower than before. The kept reader stays only for a follower copy's
   stamps; a leader's index never starts it.

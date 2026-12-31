@@ -852,8 +852,8 @@ describe('health monitor engine', () => {
     expect(h.fixes.map((f) => f.alarmId)).toContain('server.restarts')
   })
 
-  // 2026-12-17: the Mac's battery ran flat overnight (power off, then a boot), and in the morning the
-  // Mac was restarted; both boots came back on the build that ran and read as two crashes.
+  // A machine reboot or power loss brings the server back on the same build, which looks like a crash
+  // unless the machine's own boot time is checked, so such a boot must not count as an unplanned restart.
   it('a boot after the machine itself started again is a reboot, counted apart; a crash on the same machine run still counts', async () => {
     let pid = 500
     let now = START

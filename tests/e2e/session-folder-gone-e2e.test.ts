@@ -202,9 +202,9 @@ describe('the folder and the history are both gone', () => {
   }, 60_000)
 })
 
-describe('a working folder that is a link to another place (2026-11-20, the notes moved into one tree)', () => {
+describe('a working folder that is a link to another place', () => {
   it('delivers into a link, and what waited goes on the Retry once the folder answers again', async () => {
-    // The old place is a link into the tree, as the move leaves notes/<folder>.
+    // The session's cwd is a symlink, so the path it records differs from the real folder.
     const real = path.join(scratch, 'artifacts', 'projects', 'Cove', 'notes')
     await fs.mkdir(real, { recursive: true })
     const oldCwd = path.join(scratch, 'notes', 'cove')

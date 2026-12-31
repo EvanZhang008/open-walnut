@@ -1,15 +1,15 @@
 /**
  * The saved rows of a chat whose card no fold takes (kept-cards.ts): a turn's newest card of each thread, and every older one
- * but those the server says he is through with and copies of a later one. What is not known stays: the threads not read yet, a
- * thread that lives in another task, words no reply of it keeps. Known to be over with no word of the reply itself (2026-12-26
- * review: cards he was through with came out for good): a thread no task holds any more (a closed one goes after a week), and
- * a thread served with no statuses (the experiment off, an older server), whose older cards fold as they always did.
- * A card that holds what he said, his Reply or his pick, stays: only his Acknowledge folds a card (2026-12-26: his Reply on the
- * oldest of three reads it, and a chat opened again had put that card, his words on it, under "Sent 1 message").
+ * but those the server says are handled and copies of a later one. What is not known stays: the threads not read yet, a
+ * thread that lives in another task, words no reply of it keeps. Known to be over with no word of the reply itself, so that
+ * handled cards do not stay out for good: a thread no task holds any more (a closed one goes after a week), and a thread
+ * served with no statuses (the experiment off, an older server), whose older cards fold.
+ * A card that holds a Reply or a pick stays: only Acknowledge folds a card. A Reply also marks the card as read, so read
+ * alone must not fold it under "Sent 1 message" with the reply's words on it when the chat is opened again.
  *
- * Nothing folds under his eyes. The page is drawn before the threads are read, never held for them, so what they then say he is
- * through with folds only out of his sight, the line he reads staying where it is (reader-anchor.ts); what he sees, and one he
- * reads here, stays where it is until the chat is opened again.
+ * Nothing folds while in view. The page is drawn before the threads are read, never held for them, so a card they then say is
+ * handled folds only out of view, the line being read staying where it is (reader-anchor.ts); a card in view, and one read
+ * here, stays where it is until the chat is opened again.
  */
 import { useMemo, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
@@ -32,8 +32,8 @@ const replyIdOf = (m: SessionHistoryMessage | undefined) => m?.msgId?.split('~')
 
 type Cards = ReturnType<typeof cardRowsOf>;
 /**
- * Of the older cards (cardRowsOf), the rows of those a fold takes: `copies` of a later card, one reply of the node, and those he
- * is through with (`handled`). `away`: those whose thread this chat's list does not hold, with its id: gone, or another task's.
+ * Of the older cards (cardRowsOf), the rows of those a fold takes: `copies` of a later card, one reply of the node, and those
+ * already handled (`handled`). `away`: those whose thread this chat's list does not hold, with its id: gone, or another task's.
  * `read`: the threads were.
  */
 export interface OlderFolded { read: boolean; copies: number[]; handled: number[]; away: Array<{ row: number; id: string }> }
@@ -61,7 +61,7 @@ export interface CardView {
   idOf: (row: number) => string | undefined;
   /** The replies whose card stays out of the fold until the chat is opened again, and those whose card was out as last drawn: both kept up here. */
   stay: Set<string>; out: Set<string>;
-  /** Whether he sees the row, as the page stands. */
+  /** Whether the row is in view, as the page stands. */
   inView: (row: number) => boolean;
   /** The row's turn goes on: its end opens and files its threads, so one not found is not one that is gone. */
   running: (row: number) => boolean;
@@ -73,7 +73,7 @@ export interface CardView {
 export function cardsOut(cards: Cards, folded: OlderFolded, v: CardView): ReadonlySet<number> {
   const copies = new Set(folded.copies), handled = new Set(folded.handled), unsaid = new Set<number>();
   for (const { row, id } of folded.away) if (!v.running(row)) { const gone = v.gone(id); if (gone) handled.add(row); else if (gone === undefined) unsaid.add(row); }
-  /** One that was out and that he sees is his to keep, from the moment the threads are read. */
+  /** One that was out and is in view stays out, from the moment the threads are read. */
   const stays = (row: number): boolean => {
     const id = v.idOf(row);
     if (!id) return false;

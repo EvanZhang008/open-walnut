@@ -3,15 +3,13 @@
  *
  * Why this exists. Two deliberate decisions meet badly:
  *   1. `task_create` puts new work on the board (`newTaskPinDefault` → pinned).
- *   2. Completing a task does NOT unpin it (2026-08-26, user request) so the
- *      board shows recently-finished work in its tier.
- * Neither is wrong, but nothing ever RETIRED an old done pin, so the pinned set
- * only ever grew. Measured on the live box 2026-08-31: 1,237 pinned tasks, 91 of
- * them open — 1,146 finished pins, the oldest completed in MARCH, including
- * auto-created probe tasks from a dogfood run a week earlier. Per tier the Focus
- * board held 703 rows for 16 real open tasks, which is what the phone reported.
+ *   2. Completing a task does NOT unpin it, so the board shows
+ *      recently-finished work in its tier.
+ * Neither is wrong, but without a retirement step the pinned set only ever
+ * grows: finished pins, including those of auto-created tasks, come to outnumber
+ * the open ones, and each tier of the board fills with rows that need no work.
  *
- * The fix is a clock, not a policy change: a pin survives completion, then
+ * The rule is a clock, not a policy change: a pin survives completion, then
  * retires `tasks.pin_retirement_days` (default 3) after the work finished. The
  * first sweep on a long-running box IS the one-time cleanup — no migration
  * script, because "retire everything already past the window" is exactly what

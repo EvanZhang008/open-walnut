@@ -1,6 +1,6 @@
 /**
  * The sweep of a Threads list (experiment threads_sweep): the count at its top, the jump to the next
- * card that needs him, to read or to decide, in the list's own order, and the keys on
+ * card that needs attention, to read or to decide, in the list's own order, and the keys on
  * the card that has the sweep's focus. One hook for the list
  * (OrgThreads.tsx), so its three hosts read the same; the bar that shows it is ThreadSweepBar.tsx,
  * the rules are thread-sweep-page-model.ts and src/core/org/thread-sweep.ts.
@@ -16,9 +16,9 @@
  * Keys are read on the list's root, and only when the frame itself is the target: a key pressed in a
  * button, a field or an option inside the card keeps its own meaning. Enter clicks the Acknowledge
  * the card drew, a number clicks that option, and either moves the focus to the next card that
- * needs him (one rule: `press`); Escape hands the focus to the bar's key; Space is the
+ * needs attention (one rule: `press`); Escape hands the focus to the bar's key; Space is the
  * browser's. Neither Enter nor a number acts on
- * a card he has not had time to look at: not while the key is held (a repeat), not before the card
+ * a card there has been no time to look at: not while the key is held (a repeat), not before the card
  * was drawn with the sweep on it and a moment more (SWEEP_SETTLE_MS, by the time the key was pressed:
  * utils/input-time.ts; the card says when that is over, thread-sweep-frame.tsx SWEEP_KEYS),
  * not before the card's end was in view once, and a number only while the option it presses is in view.
@@ -464,8 +464,8 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // On a lighter card one answer is read to its own end, where its key stands, in the view now.
     const own = target && at.frame.classList.contains(LIGHT_CARD) ? target.keys[0]! : null;
     if (own && !inViewNow(own, floor)) { setNote(READ_FIRST); return; }
-    // The end he has not seen may hold what he would act on unread. On the lighter card a question's options stand whole under what explains
-    // it, and what comes after them is another message: with all of them in the view a number picks (2026-12-28: it said to read on with every option there).
+    // An end not yet seen may hold what the key would act on unread. On the lighter card a question's options stand whole under what explains
+    // it, and what comes after them is another message: with all of them in the view a number picks, since a note to read on would be wrong there.
     const chooses = !!option && at.frame.classList.contains(LIGHT_CARD) && allInView(sweepOptionsOf(at.frame), floor);
     if (!own && !chooses && !at.endSeen && end && !inViewNow(end, floor)) { setNote(READ_FIRST); return; }
     if (option && !inViewNow(option, floor)) { setNote(OPTIONS_FIRST); return; }

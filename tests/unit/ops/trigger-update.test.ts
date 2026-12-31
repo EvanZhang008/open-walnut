@@ -1,8 +1,8 @@
 /**
  * trigger_update (src/ops/triggers.ts): a trigger is changed in place, keeping its id
- * and what it has seen. 2026-11-04: a check whose slow pipeline API call ran past the
- * 30 s default limit was stopped after five failures, and the only way to give it more
- * time was trigger_delete and trigger_create again, under a new id.
+ * and what it has seen. A check that runs past the 30 s default limit is stopped after
+ * five failures, so its time limit must be changeable here: trigger_delete and
+ * trigger_create again would give it a new id and lose its seen items.
  *
  * Two class guards: every field trigger_create sets is either changeable here or named
  * with the reason it is not, and no agent-facing trigger text (op descriptions, the
@@ -33,11 +33,11 @@ function server(job: Record<string, unknown> | null) {
 }
 
 const trigger = (over: Record<string, unknown> = {}) => ({
-  id: 't1', name: 'Pipeline watch', enabled: true, state: {},
-  description: 'Checks the pipeline every 5 minutes.',
+  id: 't1', name: 'Oven watch', enabled: true, state: {},
+  description: 'Checks the oven timer every 5 minutes.',
   schedule: { kind: 'every', everyMs: 300_000 },
-  check: { run: 'bash ~/.open-walnut/triggers/pipe/check.sh', host: 'devbox', cwd: '/work', maxFiresPerDay: 288 },
-  executor: { type: 'session', config: { target: 'task-1', prompt: 'Look at the pipeline.' } },
+  check: { run: 'bash ~/.open-walnut/triggers/oven/check.sh', host: 'box-one', cwd: '/work', maxFiresPerDay: 288 },
+  executor: { type: 'session', config: { target: 'task-1', prompt: 'Look at the oven timer.' } },
   ...over,
 })
 
@@ -45,8 +45,8 @@ const update = (args: Record<string, unknown>, s: ReturnType<typeof server>) =>
   getOp('trigger_update')!.handler!(args, s.call) as Promise<Record<string, unknown>>
 
 describe('trigger_update', () => {
-  it('a patch it refuses is a bad argument (bad_input), never a thrown error: real use counts it against the caller', async () => {
-    // 2026-11-26: the checks of buildTriggerUpdatePatch threw bare Errors, read as the tool's own fault.
+  it('a patch it refuses is a bad argument (bad_input), never a plain thrown error, so it counts against the caller', async () => {
+    // A bare Error from the checks of buildTriggerUpdatePatch would read as the tool's own fault.
     const { OwnRefusalError, BAD_INPUT_CODE } = await import('../../../src/ops/own-refusal.js')
     for (const args of [{ id: 't1' }, { id: 't1', every: 'soon' }, { id: 't1', name: ' ' }, { id: 't1', run: ' ' }, { id: 't1', prompt: '' }]) {
       const err = await update(args, server(trigger())).then(() => null, (e: unknown) => e)
@@ -60,24 +60,24 @@ describe('trigger_update', () => {
     const out = await update({ id: 't1', timeoutSeconds: 120 }, s)
     expect(s.calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /routines/t1', 'PATCH /routines/t1'])
     expect(s.calls[1].body).toEqual({
-      check: { run: 'bash ~/.open-walnut/triggers/pipe/check.sh', host: 'devbox', cwd: '/work', maxFiresPerDay: 288, timeoutSeconds: 120 },
+      check: { run: 'bash ~/.open-walnut/triggers/oven/check.sh', host: 'box-one', cwd: '/work', maxFiresPerDay: 288, timeoutSeconds: 120 },
     })
     expect(out).toMatchObject({ id: 't1', state: 'armed', changed: ['timeoutSeconds'], timeLimit: 120 })
     expect(String(out.outcome)).toMatch(/in place \(time limit\)\. Same id; it keeps the items it has seen/)
     expect(String(out.next)).toContain('trigger_test')
     expect(String(out.next)).toContain('"timeoutSeconds":120')
     // Tried on its own host and in its own directory, not the caller's.
-    expect(String(out.next)).toContain('"host":"devbox","cwd":"/work"')
+    expect(String(out.next)).toContain('"host":"box-one","cwd":"/work"')
   })
 
   it('changes interval, prompt, description and name without touching the check', async () => {
     const s = server(trigger())
-    const out = await update({ id: 't1', every: '10m', prompt: 'Retry the failed stage.', description: '  Checks   it every 10 minutes. ', name: 'Pipe' }, s)
+    const out = await update({ id: 't1', every: '10m', prompt: 'Reset the oven timer.', description: '  Checks   it every 10 minutes. ', name: 'Oven' }, s)
     expect(s.calls[1].body).toEqual({
       schedule: { kind: 'every', everyMs: 600_000 },
       description: 'Checks it every 10 minutes.',
-      name: 'Pipe',
-      executor: { type: 'session', config: { target: 'task-1', prompt: 'Retry the failed stage.' } },
+      name: 'Oven',
+      executor: { type: 'session', config: { target: 'task-1', prompt: 'Reset the oven timer.' } },
     })
     expect(out).toMatchObject({ every: '10m', changed: ['every', 'prompt', 'description', 'name'] })
     expect(String(out.next)).not.toContain('trigger_test')
@@ -86,16 +86,16 @@ describe('trigger_update', () => {
   it('a new command keeps host and directory; cwd "" clears the directory', async () => {
     const s = server(trigger())
     await update({ id: 't1', run: ' bash new.sh ', cwd: '' }, s)
-    expect(s.calls[1].body).toEqual({ check: { run: 'bash new.sh', host: 'devbox', maxFiresPerDay: 288 } })
+    expect(s.calls[1].body).toEqual({ check: { run: 'bash new.sh', host: 'box-one', maxFiresPerDay: 288 } })
   })
 
   it('a new host alone moves a trigger with no directory; one with a directory needs its new one', async () => {
-    const plain = trigger({ check: { run: 'mail --new', host: 'devbox' } })
+    const plain = trigger({ check: { run: 'mail --new', host: 'box-one' } })
     const s = server(plain)
-    expect(await update({ id: 't1', host: 'cloud' }, s)).toMatchObject({ outcome: expect.stringContaining('it keeps the items it has seen') })
-    expect(s.calls[1].body).toEqual({ check: { run: 'mail --new', host: 'cloud' } })
+    expect(await update({ id: 't1', host: 'box-two' }, s)).toMatchObject({ outcome: expect.stringContaining('it keeps the items it has seen') })
+    expect(s.calls[1].body).toEqual({ check: { run: 'mail --new', host: 'box-two' } })
 
-    await expect(update({ id: 't1', host: 'cloud' }, server(trigger()))).rejects.toThrow(/pass cwd too/)
+    await expect(update({ id: 't1', host: 'box-two' }, server(trigger()))).rejects.toThrow(/pass cwd too/)
     const t = server(trigger())
     await update({ id: 't1', host: 'local', cwd: '/here' }, t)
     expect(t.calls[1].body).toMatchObject({ check: { host: '__local__', cwd: '/here' } })
@@ -103,9 +103,9 @@ describe('trigger_update', () => {
 
   it('a new host that did not get what it had seen says so, and never that it kept it', async () => {
     for (const [memory, says] of [['lost', /may report old items once more/], ['later', /still on its way/]] as const) {
-      const s = server(trigger({ check: { run: 'mail --new', host: 'devbox' } }))
+      const s = server(trigger({ check: { run: 'mail --new', host: 'box-one' } }))
       const call = async (m: string, p: string, b?: unknown) => ({ ...(await s.call(m, p, b)), ...(m === 'PATCH' ? { memory } : {}) })
-      const out = await update({ id: 't1', host: 'cloud' }, { ...s, call })
+      const out = await update({ id: 't1', host: 'box-two' }, { ...s, call })
       expect(String(out.outcome)).toMatch(says)
       expect(String(out.outcome)).not.toContain('it keeps the items it has seen')
     }
@@ -118,15 +118,15 @@ describe('trigger_update', () => {
     expect(String(out.outcome)).toContain('It is still stopped: trigger_resume \'{"id":"t1"}\' starts it again.')
   })
 
-  it('changes the words of a scheduled routine that starts a session turn, never its schedule (a VP\'s nightly reflection)', async () => {
+  it('changes the words of a scheduled routine that starts a session turn, never its schedule', async () => {
     const routine = () => server({
-      id: 'r2', name: 'Marina VP daily reflection', enabled: true, state: {},
-      schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'America/Los_Angeles' },
-      executor: { type: 'session', config: { target: 'vp-1', prompt: 'Reflect on the day.' } },
+      id: 'r2', name: 'Garden daily summary', enabled: true, state: {},
+      schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'UTC' },
+      executor: { type: 'session', config: { target: 'task-2', prompt: 'List the beds to water.' } },
     })
     const s = routine()
-    const out = await update({ id: 'r2', prompt: 'Reflect on the day; read today\'s reflection record first.' }, s)
-    expect(s.calls[1]).toMatchObject({ method: 'PATCH', path: '/routines/r2', body: { executor: { type: 'session', config: { target: 'vp-1', prompt: 'Reflect on the day; read today\'s reflection record first.' } } } })
+    const out = await update({ id: 'r2', prompt: 'List the beds to water; read today\'s seed list first.' }, s)
+    expect(s.calls[1]).toMatchObject({ method: 'PATCH', path: '/routines/r2', body: { executor: { type: 'session', config: { target: 'task-2', prompt: 'List the beds to water; read today\'s seed list first.' } } } })
     expect(out).toMatchObject({ id: 'r2', changed: ['prompt'] })
     const t = routine()
     await expect(update({ id: 'r2', every: '5m' }, t)).rejects.toThrow(/only prompt, description, name change here, not every/)
@@ -162,7 +162,7 @@ describe('trigger_update replayed by the Mac (a change a host made while it was 
     const s = server(trigger({ name: 'Renamed on the Mac', executor: { type: 'session', config: { target: 'task-1', prompt: 'New words from the Mac.' } } }))
     await update({ id: 't1', timeoutSeconds: 120 }, s)
     const once = (await s.call('GET', '/routines/t1')).job
-    expect(once).toMatchObject({ name: 'Renamed on the Mac', executor: { config: { prompt: 'New words from the Mac.' } }, check: { run: 'bash ~/.open-walnut/triggers/pipe/check.sh', host: 'devbox', timeoutSeconds: 120 } })
+    expect(once).toMatchObject({ name: 'Renamed on the Mac', executor: { config: { prompt: 'New words from the Mac.' } }, check: { run: 'bash ~/.open-walnut/triggers/oven/check.sh', host: 'box-one', timeoutSeconds: 120 } })
     await update({ id: 't1', timeoutSeconds: 120 }, s)
     expect((await s.call('GET', '/routines/t1')).job).toEqual(once)
   })
@@ -184,10 +184,10 @@ describe('class guard: no trigger text says delete and arm again to change one',
   const DELETE_AND_REARM = /trigger_delete[^\n]{0,80}\b(then|and)\b[^\n]{0,20}\b(arm|re-?arm|trigger_create)\b|arm the fixed one|\bre-?create (it|the trigger)\b/i
 
   const event = (over: Partial<TriggerCheckedEvent> = {}) => ({
-    id: 't1', atMs: Date.parse('2026-11-04T10:00:00Z'), outcome: 'error', error: 'timed out', durationMs: 30_000, ...over,
+    id: 't1', atMs: Date.parse('2026-01-01T10:00:00Z'), outcome: 'error', error: 'timed out', durationMs: 30_000, ...over,
   }) as TriggerCheckedEvent
   const applied = (over: Partial<TriggerCheckedApplied> = {}) => ({
-    found: true, disabled: true, jobName: 'Pipeline watch', host: 'devbox', consecutiveErrors: 5,
+    found: true, disabled: true, jobName: 'Oven watch', host: 'box-one', consecutiveErrors: 5,
     checkRun: 'bash check.sh', ...over,
   }) as TriggerCheckedApplied & { found: true }
 
@@ -212,8 +212,8 @@ describe('class guard: no trigger text says delete and arm again to change one',
   })
 
   it('holds for every source file and shipped skill, with string concatenations joined', () => {
-    // 2026-11-15: the wait-until wake (src/core/task-wait-wake.ts) still said "trigger_delete,
-    // then trigger_create" after the ops, skill and notices were fixed: any text Walnut sends counts.
+    // Any text Walnut sends counts, not only the ops, skill and notices: the wait-until wake
+    // (src/core/task-wait-wake.ts) must not say "trigger_delete, then trigger_create" either.
     const root = path.resolve(__dirname, '../../../src')
     const files: string[] = []
     const walk = (dir: string): void => {
@@ -235,7 +235,7 @@ describe('class guard: no trigger text says delete and arm again to change one',
 
   it('a trigger stopped at its time limit is told the trigger_update call with a larger limit', () => {
     const owner = buildCheckFailureNotice(event(), applied({ killedAtLimit: true, timeLimitSeconds: 30 }), 'disabled')
-    expect(owner).toContain('Walnut stopped your trigger "Pipeline watch" (t1)')
+    expect(owner).toContain('Walnut stopped your trigger "Oven watch" (t1)')
     expect(owner).toContain('walnut tools call trigger_update \'{"id":"t1","timeoutSeconds":60}\'')
     expect(owner).toContain('trigger_resume')
     const big = buildCheckFailureNotice(event(), applied({ killedAtLimit: true, timeLimitSeconds: 200 }), 'disabled')

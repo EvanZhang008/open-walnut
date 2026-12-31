@@ -736,7 +736,7 @@ describe('with approvals off, an agent\'s send goes out with no letter', () => {
     const { _resetAskMeLatchForTesting } = await import('../../src/core/approvals/ask-me.js');
     _resetAskMeLatchForTesting();
     try {
-      const draft = await newDraft({ subject: 'Draft of my promotion doc', bodyMarkdown: 'Could you read it before Friday?' });
+      const draft = await newDraft({ subject: 'Oven calibration meeting', bodyMarkdown: 'The rye loaves come out too pale.' });
       const { listApprovals } = await import('../../src/core/approvals/store.js');
       const unaskedBefore = (await listApprovals({ status: 'all' })).filter((a) => a.unasked === 'mailSend').length;
       const asked = await requestSend(draft) as { status: number; body: { letterId?: string; sent?: SendShape; draft?: DraftShape } };
@@ -749,7 +749,7 @@ describe('with approvals off, an agent\'s send goes out with no letter', () => {
       expect((await listApprovals({ status: 'all' })).filter((a) => a.unasked === 'mailSend')).toHaveLength(unaskedBefore);
       expect(await draftOf(draft.draftId)).toMatchObject({ state: 'pending_approval', letterId: asked.body.letterId });
       const body = await letterBody(asked.body.letterId!);
-      expect(body.split('\n')[0]).toMatch(/^\*\*Held for you\*\*: .*promotion doc/);
+      expect(body.split('\n')[0]).toMatch(/^\*\*Held for you\*\*: .*calibration meeting/);
       expect(body).toContain('Answering Send sends exactly this');
 
       // Send on the letter sends it once, as any approval does.

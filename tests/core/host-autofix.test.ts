@@ -207,7 +207,7 @@ describe('the autofix round', () => {
   })
 
   it('a server restart does not run a failed fix again for a day; Check again and a fix that worked clear it', async () => {
-    // A home PC, 2026-11-03: every prod restart of the day downloaded the Claude Code installer again.
+    // The failed-fix memory must survive a restart, or every server restart downloads the Claude Code installer again.
     const restart = async () => { await reloadHostFixMemoryForTest(); clearHostReadiness(undefined, { keepFixMemory: true }) }
     let works = false
     const h = fakeHost({ compiler: { found: true }, dtach: { found: true } }, {

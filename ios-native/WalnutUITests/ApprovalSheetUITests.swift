@@ -179,7 +179,7 @@ final class ApprovalSheetUITests: XCTestCase {
         XCTAssertGreaterThan(done.frame.width, app.windows.firstMatch.frame.width * 0.75, "Done is a small box", file: file, line: line)
     }
 
-    /// A Git push, the request of 2026-11-21: the summary leads, the envelope folds, and Approve answers it
+    /// A Git push request: the summary leads, the envelope folds, and Approve answers it
     /// with one tap that carries the request's digest and no key or signature.
     func testAPushLeadsWithItsSummaryAndApprovesWithATap() throws {
         let app = try openSheet(serving: Self.gitPush())

@@ -1,8 +1,8 @@
 /**
- * A host whose link keeps dropping reads as unstable, not "Connected" (2026-11-08: a laptop on
- * the host network dropped every 30 s for hours and read Connected between drops in Hosts, the
- * notification pane and host_list). The drop record (daemon-link-drops.ts), the rule
- * (host-problem.ts hostFlapOf), the dot, and the fleet card.
+ * A host whose link keeps dropping reads as unstable, not "Connected": between drops the link is
+ * up, so the current state alone would hide the problem in Hosts, the notification pane and
+ * host_list. Covers the drop record (daemon-link-drops.ts), the rule (host-problem.ts hostFlapOf),
+ * the dot, and the fleet card.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -95,7 +95,7 @@ describe('DaemonConnection records a drop only when the link fell by itself', ()
     } finally { setPooledConnectionForTest('flap-real', null) }
   })
 
-  it("a drop right after this Mac woke or changed network does not count", async () => {
+  it("a drop right after this machine woke or changed network does not count", async () => {
     const { noteHostSignal, resetHostSignalForTest } = await import('../../../src/providers/daemon-reconnect-cause.js')
     const conn = new DaemonConnection('flap-wake', target)
     setPooledConnectionForTest('flap-wake', conn)

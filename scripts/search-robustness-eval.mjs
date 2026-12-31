@@ -192,12 +192,12 @@ const ABBREVIATIONS = [
   ['environment', 'env'], ['message', 'msg'], ['information', 'info'], ['javascript', 'js'],
   ['typescript', 'ts'], ['directory', 'dir'], ['calendar', 'cal'], ['description', 'desc'],
 ];
-// English → Chinese for common product words (the user mixes both freely).
+// English → Chinese for common product words: a query in one language must find a title in the other.
 const EN_ZH = {
   search: '\u641c\u7d22', notification: '\u901a\u77e5', notifications: '\u901a\u77e5', file: '\u6587\u4ef6', files: '\u6587\u4ef6', session: '\u4f1a\u8bdd',
   sessions: '\u4f1a\u8bdd', task: '\u4efb\u52a1', tasks: '\u4efb\u52a1', design: '\u8bbe\u8ba1', test: '\u6d4b\u8bd5', tests: '\u6d4b\u8bd5', deploy: '\u90e8\u7f72',
   fix: '\u4fee\u590d', error: '\u9519\u8bef', errors: '\u9519\u8bef', investigate: '\u8c03\u67e5', permission: '\u6743\u9650', sync: '\u540c\u6b65',
-  highlight: '\u9ad8\u4eae', preview: '\u9884\u89c8', drag: '\u62d6\u52a8', pin: '\u7f6e\u9876', tax: '\u62a5\u7a0e', insurance: '\u4fdd\u9669',
+  highlight: '\u9ad8\u4eae', preview: '\u9884\u89c8', drag: '\u62d6\u52a8', pin: '\u7f6e\u9876', garden: '\u82b1\u56ed', bakery: '\u9762\u5305\u5e97',
   calendar: '\u65e5\u5386', mail: '\u90ae\u4ef6', email: '\u90ae\u4ef6', report: '\u62a5\u544a', meeting: '\u4f1a\u8bae', review: '\u8bc4\u5ba1',
   plan: '\u8ba1\u5212', memory: '\u8bb0\u5fc6', note: '\u7b14\u8bb0', notes: '\u7b14\u8bb0', upload: '\u4e0a\u4f20', download: '\u4e0b\u8f7d',
   login: '\u767b\u5f55', slow: '\u6162', crash: '\u5d29\u6e83', install: '\u5b89\u88c5', update: '\u66f4\u65b0', delete: '\u5220\u9664', image: '\u56fe\u7247',

@@ -1,18 +1,18 @@
 /**
  * The sweep beside the layers it writes through, on a real server (experiment threads_sweep,
- * src/web/routes/org-threads-sweep-v1.ts; the first review of its server half):
+ * src/web/routes/org-threads-sweep-v1.ts):
  *
  *   1. the moment follows the switch (src/core/org/thread-sweep-moment.ts): the write that turns it
  *      on records it, before any page asks; the write that turns it off takes it off; on again, a new
  *      moment; a moment the operator sets in the write that turns it on is kept; a switch on with no
  *      moment (turned on by hand in the file) gets one from `start`;
- *   2. with threads_requests on, `ack-older` gives the replies it read his Acknowledge's mark, so a
+ *   2. with threads_requests on, `ack-older` gives the replies it read the Acknowledge mark, so a
  *      request reads done as its read marks say, and `undo` takes exactly that back: on a node no
  *      write had numbered yet, too (its first write numbers it, the batch reads in the next);
  *   3. the node's next settle pass closes a card whose every answer
  *      the batch read and that asks nothing; `undo` opens that card again and brings it back unread
  *      with the ones still open (`reopened`), and the next settle pass leaves it open;
- *   4. a card he closed himself after the batch, and one its node closed, stay closed and read:
+ *   4. a card closed by hand after the batch, and one its node closed, stay closed and read:
  *      `undo` counts them in `gone` and opens neither.
  * Invented garden data.
  */
@@ -115,7 +115,7 @@ beforeAll(async () => {
   await fs.writeFile(path.join(dir, `${vineyard}.json`), JSON.stringify({ version: 1, taskId: vineyard, threads: vineyardThreads() }))
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  // As he runs it: the requests layer on, the sweep still off.
+  // Starting state: the requests layer on, the sweep still off, so each test turns the sweep on itself.
   await experiments({ threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_requests: true })
   await vi.waitFor(() => { }, { timeout: 10_000 })
   // The sweep Threads start when they come on is over before any test reads a card.

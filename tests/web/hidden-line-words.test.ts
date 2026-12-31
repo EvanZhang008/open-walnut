@@ -2,17 +2,17 @@
  * Every hidden line a chat shows names who wrote it and says what it is
  * (web/src/components/sessions/hidden-line-words.ts, experiment chat_hidden_parts).
  *
- * Until 2026-12-09 a fold read "Engine: 59 state lines · queue-operation:remove ×55, last-prompt,
- * mode, atis-latch". The label said "Engine", which is no one's name, so it did not tell Walnut's
- * lines from Claude Code's, and a line such as atis-latch had no words at all.
+ * A label such as "Engine: 3 state lines" is not enough: "Engine" is no one's name, so it does not
+ * tell Walnut's lines from Claude Code's. Every line, one such as atis-latch included, needs words
+ * of its own.
  *
  * The class: a hidden line whose writer or meaning is left to be guessed. These fail when a new
  * member appears, read from the parser's own source (src/core/history-parse.ts): a transcript line
  * type it learns (KNOWN_TRANSCRIPT_LINE_TYPES), a kind of aside it makes (noteAside, noteDropped),
  * a tag of the engine's it hides, each with no sentence of its own; and from the web's source: a
  * label that does not start with a writer's name, a fold of hidden parts whose label names none.
- * Attachment types and system subtypes have no list in the source: those seen in real transcripts
- * are listed here, and one met later still names its writer (the last tests).
+ * Attachment types and system subtypes have no list in the source: the known ones are listed
+ * here, and an unknown one still names its writer (the last tests).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -142,8 +142,8 @@ describe('every kind of bookkeeping line has a sentence', () => {
     for (const tag of tags) expect(cliLineWords(tag, E).about, tag).not.toBe(generic)
   })
 
-  it('the system lines and attachments read in real transcripts have sentences of their own', () => {
-    // 150 session files, 2026-12-09: the subtypes that reach a chat as a hidden line, and the attachment types.
+  it('the known system lines and attachments have sentences of their own', () => {
+    // The subtypes that reach a chat as a hidden line, and the attachment types.
     for (const sub of ['stop_hook_summary', 'turn_duration', 'local_command', 'away_summary', 'model_refusal_no_fallback']) {
       expect(GENERIC_ABOUT.has(asideAbout('engine', `system:${sub}`, E)), sub).toBe(false)
     }
@@ -156,7 +156,7 @@ describe('every kind of bookkeeping line has a sentence', () => {
     }
   })
 
-  it('the lines of the user\'s screenshot each say what they are', () => {
+  it('queue, last-prompt, mode and atis-latch lines each say what they are', () => {
     expect(stateLineWords('queue-operation:remove', E)).toBe('Claude Code took a waiting message out of its queue: handed to the model in the middle of a turn, or dropped. The message is in "content" when it has text. This line is only the record of it.')
     expect(stateLineWords('queue-operation:dequeue', E)).toMatch(/^Claude Code took the next waiting message/)
     expect(stateLineWords('last-prompt', E)).toMatch(/^Claude Code's bookmark/)
@@ -194,7 +194,7 @@ describe('every kind of bookkeeping line has a sentence', () => {
   })
 
   it('an engine\'s name goes into a sentence as text', () => {
-    expect(stateLineWords('mode', 'Pay$&Go')).toBe('Which mode Pay$&Go is working in, noted again each turn (for example normal).')
+    expect(stateLineWords('mode', 'Oven$&Timer')).toBe('Which mode Oven$&Timer is working in, noted again each turn (for example normal).')
   })
 
   it('a line named as a built-in of the language is a line like any other', () => {

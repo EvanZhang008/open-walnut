@@ -2,11 +2,11 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// The queue tray lists only what the person sent and still waits, says how far each
-/// line got, and never prints an attachment header; a sent bubble gives way to its own
-/// transcript row even when a Walnut notice sits in front of its words (2026-11-06, the
-/// user's phone: a row stuck on "Delivering…", other tasks' rows in his tray, a photo
-/// shown as "[Images attached …]", one message drawn twice).
+/// The queue tray lists only what was sent from this session and still waits, says how far
+/// each line got, and never prints an attachment header; a sent bubble gives way to its own
+/// transcript row even when a Walnut notice sits in front of its words. Otherwise a row can
+/// stay on "Delivering…", rows of other tasks can enter the tray, a photo can show as
+/// "[Images attached …]", and one message can be drawn twice.
 @MainActor
 final class SessionQueueTrayTests: XCTestCase {
     private static let imageHeader = "[Images attached \u{2014} use the Read tool to view them]"
@@ -17,7 +17,7 @@ final class SessionQueueTrayTests: XCTestCase {
 
     private func row(_ id: String, _ text: String = "words", status: String = "pending",
                      stage: String? = nil, delivered: Bool? = nil, sentBy: String? = nil) -> SessionQueuedMessage {
-        var row = SessionQueuedMessage(id: id, message: text, status: status, enqueuedAt: "2026-11-06T00:00:00Z")
+        var row = SessionQueuedMessage(id: id, message: text, status: status, enqueuedAt: "2026-01-01T00:00:00Z")
         row.stage = stage
         row.delivered = delivered
         row.sentBy = sentBy

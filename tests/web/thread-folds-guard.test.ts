@@ -1,17 +1,17 @@
 /**
- * Threads are folded groups, not a row of filter chips (2026-11-21): Needs you and then Done are
- * open on arrival, and every other group starts folded. A filter row whose default was All (commit
- * 9f73d8e161) drew every group's cards at once.
+ * Threads are folded groups, not a row of filter chips: Needs you and then Done are open on
+ * arrival, and every other group starts folded. A filter row that defaults to All would draw every
+ * group's cards at once.
  *
  * Fails when:
  *  - a new group of src/core/org/thread-groups.ts has no place: every group is either open
  *    (FOR_HIM_GROUPS: Needs you, Done) or folded (FOLDED_GROUPS), in the view's order;
  *  - the web view draws its groups in another order, brings back a filter row, or (with
  *    threads_fold_by_state off) keeps an opened fold through utils/view-memory.ts (an opened fold is
- *    plain state, folded again next time). With the switch on every group folds and his choice is
- *    kept per node (2026-12-06: tests/web/thread-group-folds.test.ts);
- *  - a fold head is not the shared DisclosureButton, or a folded group's head no longer sticks to
- *    the pane's bottom (three reviews on his data: under the Done cards the folds were out of sight);
+ *    plain state, folded again next time). With the switch on every group folds and the choice is
+ *    kept per node (tests/web/thread-group-folds.test.ts);
+ *  - a fold head is not the shared DisclosureButton, or a group's head is pinned to the pane
+ *    instead of scrolling with the list;
  *  - the phone keeps its folds in @AppStorage, misses a fold for a folded group, or brings back its
  *    row of jump chips over the list.
  * The browser flow is tests/e2e/browser/thread-groups-folds.spec.ts.
@@ -43,10 +43,10 @@ describe('every Threads group has its place: open or folded', () => {
 
   it('the web draws the open groups, then the folded ones, with no filter row', () => {
     const view = read(BY_STATE)
-    // Pending triage sits between them (2026-12-03): after Needs you and before In progress.
+    // Pending triage sits between them: after Needs you and before In progress.
     expect(view).toMatch(/\{FOR_HIM_GROUPS\.map\(\(g\) => section\(g\)\)\}\s*\{triage\}\s*\{FOLDED_GROUPS\.map\(\(g\) => section\(g\)\)\}/)
     // Each fold head is the shared Disclosure (ThreadGroupHead.tsx), in the list after Done: it scrolls
-    // with the list and is never pinned to the pane, so it shows only once scrolled to (2026-11-23).
+    // with the list and is never pinned to the pane, so it shows only once scrolled to.
     expect(view).toContain('<ThreadGroupHead open={open}')
     expect(read('web/src/components/org/ThreadGroupHead.tsx')).toContain('<DisclosureButton block={!light} expanded={open}')
     expect(view).not.toContain('--org-thread-fold-from-end')
@@ -80,7 +80,7 @@ describe('every Threads group has its place: open or folded', () => {
   it('the phone folds each folded group in view state, never @AppStorage, with no jump bar', () => {
     const ios = read(IOS_VIEW)
     expect(ios).not.toMatch(/@AppStorage\([^)]*[Ff]old/)
-    // Kept by the page that hosts the list, for as long as he is on it (`OrgListVisit`).
+    // Kept by the page that hosts the list, for as long as that page is open (`OrgListVisit`).
     expect(ios).toMatch(/private var openFolds: Set<String> \{\s*get \{ stay\.folds \}/)
     // Its open groups, then one fold per folded group, in the server's order (Closed is `closed`
     // there, the group id `done`).

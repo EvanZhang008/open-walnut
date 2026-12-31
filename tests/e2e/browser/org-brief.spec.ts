@@ -259,8 +259,8 @@ test('a task the Brief names moves: its line shows it now, the head counts it, a
   expect(back.ok(), await back.text()).toBe(true)
 })
 
-// 2026-11-10, the CEO's reflection: Walnut's lines in a Chinese Brief led with English words, and a
-// task the writer then named itself read twice (Walnut's line and the writer's).
+// Walnut's own lines follow the language of the Brief, so a Chinese letter has no lines led by English
+// words. A task the writer names replaces Walnut's line for it, so the task is not listed twice.
 test('in a Chinese Brief Walnut writes its line in Chinese, and a task the writer names reads once', async ({ page, request }) => {
   await isolateUiPrefs(page)
   const asker = await createTask(request, `Asker ${STAMP}`, LED)

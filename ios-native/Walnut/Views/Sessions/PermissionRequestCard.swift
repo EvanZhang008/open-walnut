@@ -748,7 +748,7 @@ struct AskUserQuestionCard: View {
     private func optionRow(question: AskQuestion, option: AskQuestionOption) -> some View {
         let picked = (selections[question.question] ?? []).contains(option.label)
         // The agent's recommended choice ("On-disk (Recommended)") is filled in the accent, as the
-        // Threads card's is: the recommended choice always stands out (the team's rule, 11-26).
+        // Threads card's is, so the recommended choice stands out at a glance in both places.
         let recommended = WalnutOptionLabel.shown(option.label).marked
         Button {
             selections[question.question] = AskUserQuestion.toggleSelection(

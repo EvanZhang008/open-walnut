@@ -2,12 +2,11 @@
  * A routine run whose session never starts is retried once, then recorded
  * failed (src/core/routines/run-start.ts).
  *
- * 2026-10-26: this Mac's session daemon was down from 08:00 to 09:16 PT. The
- * 08:00 run of a twice-daily routine was caught up at 09:17, its task was made,
- * the spawn failed, and the run still read "OK": no session record, no error,
- * nothing on the routine or the task. These tests drive the starter on a virtual
- * clock with fake records, so each path (confirmed, failed then retried, never
- * started, the daemon coming back late, a restart in the middle) runs exactly.
+ * When the session daemon is down, a caught-up run can make its task and then
+ * fail to spawn. Such a run must not read "OK": the failure has to show on the
+ * routine and the task. These tests drive the starter on a virtual clock with
+ * fake records, so each path (confirmed, failed then retried, never started,
+ * the daemon coming back late, a restart in the middle) runs exactly.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -16,7 +15,7 @@ import type { RunStartDeps } from '../../../src/core/routines/run-start-deps.js'
 import { triggerRunSessionIds } from '../../../src/core/routines/routine-run-ids.js';
 import type { RoutineLaunch, RoutineStart, SessionRecord, Task } from '../../../src/core/types.js';
 
-const T0 = Date.parse('2026-10-26T16:17:36.000Z');
+const T0 = Date.parse('2030-01-01T12:00:00.000Z');
 
 const TIMINGS: RunStartTimings = {
   inlineWaitMs: 15_000, attemptDeadlineMs: 120_000, retryDelayMs: 60_000, hostWaitMs: 10 * 60_000, staleAfterMs: 6 * 3_600_000, pollMs: 1_000,
@@ -347,7 +346,7 @@ describe('a routine run is a run once its session is up', () => {
   });
 
   it('a start that missed its deadline is cancelled on its host before the retry, so the two never both run', async () => {
-    // The daemon would run attempt 1 at 400s, after its deadline (inc-1787511363340's shape).
+    // The daemon would run attempt 1 at 400s, after its deadline.
     const w = new World();
     w.plan = [{ at: 400_000, then: 'up' }, 'up'];
     await run(w);

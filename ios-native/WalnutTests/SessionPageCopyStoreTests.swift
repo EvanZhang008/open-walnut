@@ -5,11 +5,11 @@ import UIKit
 /// A session page opens on the rows it held when last left (`SessionPageCopy`), before the
 /// server answers, and the server's read then takes over without drawing the page again.
 ///
-/// 2026-12-18, the owner's phone on build 292: a large session page waited 0.5 to 2 s for the
-/// network before it drew a row. The copy's first review found the classes tested here: ids an
-/// earlier run kept would make every row new to the first read (the page redrawn), the first
-/// read pulled a reader who had scrolled up in the copy back to the end, and a copy outlived
-/// the session it came from. Every row here is made up.
+/// Without the copy, a large session page draws no row until the network answers. The copy must
+/// not cause new faults, which are tested here: ids kept from an earlier run must not make every
+/// row new to the first read (the page would be redrawn), the first read must not pull a reader
+/// who has scrolled up in the copy back to the end, and a copy must not outlive the session it
+/// came from. All rows are invented.
 @MainActor
 final class SessionPageCopyStoreTests: XCTestCase {
     typealias Message = SessionTranscript.Message

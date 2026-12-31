@@ -274,9 +274,9 @@ computeSessionGitDiff(sid, base, cwd, host)
 - **`git-diff-core.ts`** holds the whole algorithm, dependency-free, parameterized by `exec`/`readText`. Local injects node `child_process`/`fs`; the compiled daemon (`daemon-standalone.ts`) imports it; the embedded-string daemon (`daemon-source.ts`) inlines an equivalent (it can't import — and must contain **no backticks**, since it is itself a template literal).
 - Because git now runs host-local in every path, there are **no per-file round trips** — a plain per-file loop is fine; all the `sh -c`/NUL-separator/concurrency machinery was **deleted**.
 - `DaemonConnection.execCommand` (the raw-SSH method added in the first attempt) was **removed** — git-diff was its only caller. Raw SSH now remains only for what genuinely needs it: daemon bootstrap/lifecycle (`sshExec`), the WebSocket tunnel, and the interactive terminal PTY.
-- `git.diff` added to `daemon-capabilities.ts` (forces redeploy if a stale daemon lacks it). Editing the daemon sources bumped the version hash -> auto-redeploy on next connect (verified: remote upgraded to `walnut-daemon-080ae010c7b0`).
+- `git.diff` added to `daemon-capabilities.ts` (forces redeploy if a stale daemon lacks it). Editing the daemon sources bumped the version hash -> auto-redeploy on next connect.
 
-**Result: 48s/68s (SSH) -> 4-6s (daemon RPC)** — uncommitted 4.1s, previous 4.4s, remote 5.9s on the same 50/54/227-file remote monorepo. Local unchanged (in-process). Verified live in the browser on the remote session: "50 files changed", real split diff rendered, served by the daemon.
+**Result:** a remote diff over daemon RPC takes a few seconds, about ten times faster than per-file SSH round trips, for every `base` choice (uncommitted, previous, remote). Local is unchanged (in-process). A remote session renders the same split diff in the browser, served by the daemon.
 
 **Tests:** `tests/providers/git-diff-core.test.ts` (10 tests) drives the shared core with mock exec/readText primitives — proving base-rev resolution, name-status parsing, untracked union, rename/added/deleted handling, and the {repoRoot,files} contract the daemon returns. The 6 route tests still pass (local path now runs the in-process core).
 

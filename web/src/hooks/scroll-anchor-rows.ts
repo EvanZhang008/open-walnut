@@ -225,8 +225,8 @@ export interface PartLook {
   asked?: boolean;
   /** The field his caret is in (scroll-anchor-field.ts caretHold). */
   field?: Element | null;
-  /** The part he looks at holds wherever the row's top is, and with no row of his the row across the middle of the view is his (2026-12-28,
-   *  the user's own page: news drawn into the card he read, over his line and under the card's head, moved that line 166 px and 54 px). */
+  /** The part he looks at holds wherever the row's top is, and with no row of his the row across the middle of the view is his:
+   *  content drawn into a card above the line being read and under the card's head would move that line otherwise. */
   middle?: boolean;
 }
 
@@ -333,12 +333,12 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     // above it first, never the empty field, which the whole answer pushes down.
     for (let k = words - 1; k >= 0; k--) add(k);
     for (let k = words + 1; k < list.length; k++) add(k);
-    // None of them in view, or all drawn anew: the row's own words over his field hold, the nearest first (2026-12-25, a card at
-    // 390 px with its messages folded: its summary, cut by the top edge, got a line longer and pushed all he read down 20 px).
+    // None of them in view, or all drawn anew: the row's own words over the field hold, the nearest first: in a narrow
+    // card with its messages folded, a summary cut by the top edge that gets a line longer would push all below it down.
     holds.push(...linesOver(row, edge, Math.min(over, edge + view), r.top, look.parts));
     // The field itself alone comes before the words, never the parts around it: sent, it is gone, and the top of the message it stood
-    // in held then, so what his Send brought into that message moved the line he read by its height (2026-12-29, his page: 202 px).
-    // Nor what stands in it under his words, its mic: that goes up by the lines it gives up (2026-12-30, 390 px: 69 px).
+    // in held then, so what a send brings into that message would move the line being read by its height.
+    // Nor what stands in it under the typed words, its mic: that goes up by the lines the field gives up.
     const own = typed.filter((h) => h.typed && fieldOf(part, look.parts)!.value);
     holds.unshift(...own);
     holds.push(...typed.filter((h) => !own.includes(h)));

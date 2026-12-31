@@ -1,17 +1,17 @@
 /**
  * Snapshot preparation for `web --ephemeral`: the copy must not act as the
- * user's real Walnut.
+ * Walnut it was copied from (the source instance).
  *
- *   - pauseSnapshotCronJobs: the copied cron jobs are the user's live
- *     automations (Slack monitor, digests, pipeline watches); a test server that
- *     runs them repeats their real-world effects.
- *   - stripSnapshotPushTokens: the copied config lists the user's real phones;
- *     a test turn finishing with no browser attached pushed to them.
- *   - stopSnapshotTunnels: the copied config runs the user's tunnel; a tunnel
- *     service gives the name to whoever connected last, so the test server took
- *     the user's real address and left it dead when it stopped.
- *   - ephemeralChildEnv: the launcher usually runs inside a session of the real
- *     Walnut, whose env names that Walnut's daemon, socket and API URL.
+ *   - pauseSnapshotCronJobs: the copied cron jobs are still active in the
+ *     source instance; a test server that also runs them repeats their external
+ *     effects.
+ *   - stripSnapshotPushTokens: the copied config holds registered push tokens; a
+ *     test turn that finishes with no browser attached would push to them.
+ *   - stopSnapshotTunnels: the copied config enables the same tunnel; a tunnel
+ *     service gives the name to the latest connection, so a test server would
+ *     take over the source address and leave it dead on exit.
+ *   - ephemeralChildEnv: the launcher can run inside a session of the source
+ *     instance, whose env names that instance's daemon, socket and API URL.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -33,7 +33,7 @@ describe('pauseSnapshotCronJobs', () => {
     fs.writeFileSync(cronFile(), JSON.stringify({
       version: 1,
       jobs: [
-        { id: 'a', name: 'Slack monitor', enabled: true, schedule: { kind: 'every', everyMs: 60000 } },
+        { id: 'a', name: 'Water the beds', enabled: true, schedule: { kind: 'every', everyMs: 60000 } },
         { id: 'b', name: 'Already off', enabled: false },
         { id: 'c', name: 'Digest', enabled: true, payload: { message: 'hi' } },
       ],

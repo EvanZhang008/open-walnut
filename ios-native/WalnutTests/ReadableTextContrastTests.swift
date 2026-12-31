@@ -4,11 +4,11 @@ import UIKit
 
 /// The live region's ink, held to the TEXT bar.
 ///
-/// Measured on the phone before this: the activity row — the tool name the user
-/// asked to be able to see — shimmered between **1.85:1 and 3.39:1** and never
-/// reached 4.5:1, because the whole row (text included) was faded to 0.35 on a
-/// forever-repeating animation; and the expanded tool card's INPUT / RESULT
-/// labels came out at **1.70:1 light / 2.48:1 dark** from `.tertiary`.
+/// The activity row carries the running tool's name, so its text must stay at
+/// 4.5:1 or better at every point of the animation. Fading the whole row (text
+/// included) to 0.35 keeps it between **1.85:1 and 3.39:1**, and `.tertiary` puts
+/// the expanded tool card's INPUT / RESULT labels at **1.70:1 light / 2.48:1
+/// dark**, so neither is usable for text.
 ///
 /// Every ratio here is COMPUTED from the colour the app actually draws. The
 /// surfaces are the three these rows really sit on, because measuring an inset
@@ -103,9 +103,9 @@ final class ReadableTextContrastTests: XCTestCase {
 
     /// The tool row's two quiet roles, on the CAPSULE they are drawn on.
     ///
-    /// Both were `.tertiary` (1.69:1 light / 2.34:1 dark on the phone) and neither
-    /// could afford it: the subtitle is the only thing telling eight stacked
-    /// `Bash` rows apart, so it is TEXT and owes 4.5:1, and the chevron is the
+    /// `.tertiary` (1.69:1 light / 2.34:1 dark when rendered) is too faint for
+    /// either: the subtitle is the only thing telling stacked `Bash` rows
+    /// apart, so it is TEXT and owes 4.5:1, and the chevron is the
     /// affordance that says the row opens at all, so it owes the 3:1 non-text
     /// minimum. This pins the ink they are given; `ToolChipInkContrastTests`
     /// measures the pixels the row actually draws with it.

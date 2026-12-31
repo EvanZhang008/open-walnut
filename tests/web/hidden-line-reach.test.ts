@@ -2,9 +2,9 @@
  * Every hidden line a chat shows says whether the model sees it
  * (web/src/components/sessions/hidden-line-reach.ts, experiment chat_hidden_parts).
  *
- * Until 2026-12-18 a fold read "Claude Code: 3 bookkeeping lines · attachment:output_style,
- * api-request-blob, api-request". The first of the three goes to the model each turn; the other
- * two are the engine's own records, and nothing on the screen told them apart.
+ * A fold such as "Claude Code: 3 bookkeeping lines" can mix attachment:output_style, which goes to
+ * the model each turn, with api-request-blob and api-request, which are the engine's own records.
+ * The names alone do not tell them apart, so the fold has to say it.
  *
  * The class: a hidden line whose reach is left to be guessed. These fail when a new member
  * appears: a transcript line type the parser learns, an attachment type or a system subtype
@@ -34,7 +34,7 @@ function tableKeys(name: string): string[] {
   return [...body.matchAll(/^ {2}(?:'([^']+)'|([\w]+)):/gm)].map((m) => m[1] ?? m[2]!)
 }
 
-describe('the lines of the user\'s screenshot are told apart', () => {
+describe('lines the model sees and lines it does not see are told apart in one fold', () => {
   it('the reply style goes to the model; the request and its copy do not', () => {
     expect(stateLineReach('attachment:output_style')).toBe('seen')
     expect(stateLineReach('api-request-blob')).toBe('unseen')
@@ -97,7 +97,7 @@ describe('every kind of bookkeeping line has a reach', () => {
     const hook = (event: string, content = '"content":"ok",') => `{"attachment":{"type":"hook_success","hookName":"${event}:x","toolUseID":"t","hookEvent":"${event}",${content}"stdout":""}}`
     for (const event of HOOK_SUCCESS_EVENTS_SEEN) expect(stateLineReach('attachment:hook_success', hook(event)), event).toBe('seen')
     for (const event of ['PreToolUse', 'PostToolUse', 'Stop']) expect(stateLineReach('attachment:hook_success', hook(event)), event).toBe('unseen')
-    // A hook that printed nothing sends nothing, whenever it ran: 70 of the 86 session-start hooks of one real session.
+    // A hook that printed nothing sends nothing, whenever it ran, a session start included.
     expect(stateLineReach('attachment:hook_success', hook('SessionStart', '"content":"",'))).toBe('unseen')
     // Its fields were not kept, or were cut before its output: not guessed.
     expect(stateLineReach('attachment:hook_success')).toBe('unknown')

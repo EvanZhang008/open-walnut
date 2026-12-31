@@ -1749,7 +1749,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     const becameVisible = priorityVisible === true && wasVisible !== true;
     const tiersLoaded = focusBar.customTiersLoaded && !tiersWereLoaded;
     if (priorityVisible === false && wasVisible === true) {
-      // Hidden now: an AI priority must not ride a Start unseen. A user's stays.
+      // Hidden now: an AI priority must not ride a Start unseen. A manual one stays.
       setDraftColumns(prev => mapDrafts(prev, (d) => revertAiTaskFields(d, ['priority'])));
     }
     if (becameVisible || tiersLoaded) {
@@ -1758,8 +1758,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     }
   }, [priorityVisible, focusBar.customTiersLoaded, tierKnown, draftProjectDefault]);
 
-  // The composer "+" switch turned quick-parse off: the user just said "don't
-  // decide for me", so earlier AI task decisions must not ride the Start. User
+  // Turning quick-parse off with the composer "+" switch opts out of automatic
+  // decisions, so earlier AI task fields must not ride the Start. Manually set
   // and seed values stay; project/cwd stay (the text that justified them is
   // still there, and no parse will change them now).
   const quickParseOn = useQuickParseEnabled();

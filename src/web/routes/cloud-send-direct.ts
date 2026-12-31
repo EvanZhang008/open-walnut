@@ -3,14 +3,14 @@
  * daemon answered with "no primary server connected" (it forwarded nothing;
  * the Mac is offline, or its link to the host is down).
  *
- * Three rules, each from a gate finding (r2):
+ * Three rules:
  *  - a relay of an earlier try may sit in the Mac's queue: only the Mac may
  *    free it, so the send is held and the sweep asks (send-queue-sweep.ts);
- *  - ORDER (B2, G3): nothing starts a delivery while an earlier message of the
+ *  - ORDER: nothing starts a delivery while an earlier message of the
  *    session may still wait anywhere; the Mac answers 'behind', or, when it
  *    cannot be asked, the session's own unconfirmed relays hold it
  *    (send-direct-gate.ts);
- *  - the 8 s answer DEADLINE holds on this path too (G11): a direct delivery
+ *  - the 8 s answer DEADLINE holds on this path too: a direct delivery
  *    still out by then is held, the delivery keeps running, and its end settles
  *    the held row. The sweep leaves a row alone while its delivery runs here.
  */
@@ -202,9 +202,9 @@ async function settleDirect(ctx: DirectContext, outcome: DirectSendOutcome, answ
   if (!answer) return
   if (outcome.offline || outcome.notSent) {
     // Nothing was sent: the host's bridge went away between the relay and the direct path,
-    // or the host answered that the line never went in (2026-11-25: with the Mac asleep, the
-    // dev box refused a CEO chat send as "a session of another Walnut", and the 503 lost the
-    // phone's words). Held like any send with no way through now; the Mac's relay, or the
+    // or the host answered that the line never went in (with the Mac unreachable, a host can
+    // refuse a send as "a session of another Walnut"; a bare 503 would lose the phone's
+    // words). Held like any send with no way through now; the Mac's relay, or the
     // host once it takes it, delivers it (send-queue-sweep.ts).
     // The host answered here, after saying no Mac is behind it: the Mac is the hop it waits on.
     const why = outcome.offline ? 'no bridge to the host' : `the host did not take it (${outcome.message})`

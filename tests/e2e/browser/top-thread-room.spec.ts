@@ -197,11 +197,11 @@ test('the top keeps to a third of the panel: the long summary scrolls in its car
   await measure(page, panel)
   await video.hold(1000)
 
-  // 3. Shorter windows: a share of the new height (a half at most, for the summary's lines). At his
+  // 3. Shorter windows: a share of the new height (a half at most, for the summary's lines). At
   // 1550 px the strip, the card's message rows and three lines of its words no longer fit a third.
   await page.setViewportSize({ width: 1280, height: 1550 })
   await measure(page, panel, 2)
-  // "Earlier" there opens his own long question: the list scrolls inside the card, the top still within a half.
+  // "Earlier" there opens the long question that started the thread: the list scrolls inside the card, the top still within a half.
   await card.getByTestId('org-thread-history').click()
   const list = card.getByTestId('org-thread-messages')
   await expect(list).toBeVisible()

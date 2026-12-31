@@ -2370,10 +2370,9 @@ export class ClaudeCodeSession {
   }
 
   /** Backgrounded (is_backgrounded:true) tasks still non-terminal — real work in
-   *  flight that deliberately does NOT gate turn-over (incident ab0132cd: the CLI's
-   *  own turn-end doesn't wait for them, so the reply must still deliver). But the
-   *  SESSION is not idle while one runs (user decision 2026-08-28,
-   *  inc-1787893885321: an idle badge over a live 40-min background STT bench):
+   *  flight that deliberately does NOT gate turn-over (the CLI's own turn-end
+   *  doesn't wait for them, so the reply must still deliver). But the SESSION is
+   *  not idle while one runs (an idle badge would hide work still in progress):
    *  the result boundary keeps process_status 'running', and SESSION_RESULT
    *  carries `detachedBgActive` so server.ts skips the NEED_ACTION phase flip
    *  until the followup-closure drains the last one. */
@@ -2708,9 +2707,9 @@ export class ClaudeCodeSession {
     const outcome = this._deferredOutcome
     this._deferredOutcome = undefined
     // Detached (run_in_background) commands may outlive the gating drain — the
-    // session stays 'running' for them (user decision 2026-08-28); the
+    // session stays 'running' for them because work is still in progress; the
     // followup-closure branch settles to idle when the last one drains. An
-    // armed ScheduleWakeup is the same shape (2026-09-01): the timer will
+    // armed ScheduleWakeup is the same shape: the timer will
     // re-invoke the CLI, so the session is still on the job.
     const detachedBgActive = this._detachedBgCount() > 0
     const wakeupPending = this._wakeupArmed()

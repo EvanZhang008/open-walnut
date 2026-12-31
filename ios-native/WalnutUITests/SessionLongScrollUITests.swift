@@ -3,14 +3,13 @@ import UIKit
 
 /// A LONG SESSION, READ ON THE PHONE WHILE THE MAC IS AWAY: SCROLLING UP REACHES ITS START.
 ///
-/// Field report (2026-12-11, the owner's phone, a 355 MB session on a dev host): scrolling up
-/// went a little way and the conversation ended. There was no Load earlier row, and scrolling
-/// up loaded nothing. The companion answered the newest page from a fixed 512 KB tail that
-/// said it was neither cut nor pageable, and older history loaded only on a tap.
+/// When the companion answers the newest page from a fixed-size tail of a large transcript, it
+/// must say that the page is cut and pageable. Otherwise the conversation seems to end at the
+/// tail, with no Load earlier row. Older history must also load on scroll, not only on a tap.
 ///
 /// The box is `tests/ui/mid-turn-stub-server.mjs` in its session-replica mode with `&whale=1`
 /// (a session whose transcript pages as the route does; WALNUT_STUB_WHALE_ROWS points it at a
-/// local copy of a real session's rows) and the leader away, so every page says what the
+/// local file of session rows) and the leader away, so every page says what the
 /// companion reading the session's host says: `rich: false, pageable: true`. The test only
 /// scrolls (ListScroll.swift's `scrollList`, up toward the session's first row): it never taps the
 /// Load earlier row. What it checks is what a person sees and what
@@ -67,7 +66,7 @@ final class SessionLongScrollUITests: XCTestCase {
 
     /// At the start stands the message that started the session, in its own words whoever sent it:
     /// a dozen lines of them, and "Show more" opens the rest in place. One received later folds
-    /// with its work. Seen 2026-12-22: the message that started the session was missing.
+    /// with its work. The message that started the session must never be missing.
     @MainActor
     func testTheMessageThatStartedTheSessionShowsItsWords() async throws {
         let stub = try await stubUnderTest()

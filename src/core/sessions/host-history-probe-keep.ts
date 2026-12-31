@@ -1,9 +1,9 @@
 /**
- * A host session's size probe, kept fresh while its reader pages back (2026-12-12). An older page
+ * A host session's size probe, kept fresh while its reader pages back. An older page
  * serves the windows it holds `final` from this side's copy only while a size probe of the file is
- * at most RANGE_PROBE_FRESH_MS (60 s) old (host-history-final-range.ts), so a reader who read one
- * page for a minute and clicked the next paid one host round trip for the probe (200 to 400 ms on the
- * user's relay) on a page whose every window was already here.
+ * at most RANGE_PROBE_FRESH_MS (60 s) old (host-history-final-range.ts). Without a keep, an older
+ * page asked for after that time costs one host round trip for the probe, which is slow over a
+ * high-latency link, even when every window of the page is already here.
  *
  * An older page of a host session answered with more before it starts or restarts its keep (the
  * history route): the probe is asked again once it is PROBE_KEEP_EVERY_MS old (a probe a click asked
@@ -57,7 +57,7 @@ const keeps = new Map<string, Keep>()
  * The window each session's newest held row is in while that window is still being written (it
  * reaches the file's end, so it is never final): a round asks it again after the probe, so the
  * first older page after a pause finds it "moments ago" (session-history-pages.ts) instead of
- * asking for it over the link (2026-12-12). Forgotten once it is inside the file (final), or with its keep.
+ * asking for it over the link. Forgotten once it is inside the file (final), or with its keep.
  */
 const heldWindows = new Map<string, { start: number; end: number }>()
 
