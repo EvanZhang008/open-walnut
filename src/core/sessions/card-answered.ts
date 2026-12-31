@@ -323,7 +323,9 @@ export async function tellCardFollowers(node: string, threadId?: string): Promis
 /**
  * The clock's pass: every task whose pointer to a card reads answered and was not told (a send that
  * failed, a session that was not there, or a restart between the status and the mark), or whose own ask
- * came back on him, since a card that moved or was merged first took his answer along; then his later
+ * came back on him, since a card that moved or was merged first took his answer along, or whose status shows
+ * no question at all (he wrote to it since, and that turn ended with no report: the ask reads as over while its pointer
+ * stands, and his answer on the card reached nobody, 2026-12-31); then his later
  * words on the cards tasks follow, and the ends of those cards. The tasks told now. Exported for the
  * clock and tests.
  */
@@ -332,7 +334,7 @@ export async function runCardAnswers(): Promise<string[]> {
   const due = (await taskStoreSnapshot()).filter((t) => {
     const ref = t.status_report?.decision_owner;
     const s = t.user_status;
-    return !!ref?.thread && !ref.told_at && (s?.state === 'needs' || (!!s?.sameAsk?.answered && s.sameAsk.id === ref.taskId));
+    return !!ref?.thread && !ref.told_at && (s?.state === 'needs' || (s?.state !== 'working' && !s?.sameAsk) || (!!s?.sameAsk?.answered && s.sameAsk.id === ref.taskId));
   });
   const told: string[] = [];
   for (const task of due) if (await tellCardAnswered(task.id)) told.push(task.id);

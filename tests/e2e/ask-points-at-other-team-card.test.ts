@@ -40,6 +40,7 @@ import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
+import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { saidInHoldBox } from '../../src/core/sessions/hold-box.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 
@@ -259,6 +260,28 @@ describe('a task leaves its decision to a card of another team', () => {
       expect((await pointAt(s, id)).status).toBe(409)
     } finally { await updateTaskRaw(other, { sync_hold: null } as never, { source: 'test' }) }
     expect((await pointAt(s, id)).status).toBe(200)
+  })
+
+  it('its last turn ended with nothing said of how it stands, and he answers there after: the task is told, on another team\'s card and on its own lead\'s', async () => {
+    for (const [n, node] of [other, lead].entries()) {
+      const s = await subtask(`Lupin seed ${n}`), id = `th-0c0d00e${n}`, askId = `ask-lupi000${n}`
+      const its = { ...card(id, askId, `Save the lupin seed ${n}?`, [s.id]), by: `task:${node}`, reply_by: `task:${node}` } as OrgThread
+      await writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: [...cur.threads, its] }, out: null, changed: { kind: 'updated', threadId: id } }))
+      expect((await pointAt(s, id)).status).toBe(200)
+      await settle()
+      expect((await getTask(s.id)).user_status?.sameAsk?.id).toBe(node)
+      // He wrote to it since, and that turn's status question got no answer: the report is an older turn's, and its ask reads as over.
+      const r = (await getTask(s.id)).status_report!
+      await updateTaskRaw(s.id, { phase: 'NEED_ACTION', phase_changed_at: new Date().toISOString(), status_report: { ...r, at: ago(5), turn_ended_at: ago(5), own_move: undefined } } as never, { source: 'test' })
+      await updateSessionRecord(s.sid, { humanInputAt: ago(3) } as never)
+      await settle()
+      expect((await getTask(s.id)).user_status?.sameAsk).toBeUndefined()
+      await replyOnThread({ viewer: node, node, threadId: id, text: 'Save half of it.', askId, by: 'human', at: new Date().toISOString() })
+      await vi.waitFor(async () => { await runCardAnswers(); expect(sentTo(s.sid)).toHaveLength(1) }, { timeout: 10_000 })
+      expect(sentTo(s.sid)[0]!.text).toContain('Save half of it.')
+      await runCardAnswers()
+      expect(sentTo(s.sid)).toHaveLength(1)
+    }
   })
 
   it('he asks back there and that lead asks the same question again: a task the card does not list may leave it there again', async () => {

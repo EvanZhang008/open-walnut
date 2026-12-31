@@ -65,6 +65,10 @@ function reachOf(task: Task, all: readonly Task[]): Set<string> {
   return ids;
 }
 
+/** `id` is a task above the asker, or a lead of its project. */
+const isAbove = (task: Task, id: string, all: readonly Task[]): boolean =>
+  leadsOver(task, all, tasksByIdOf(all)).some((t) => t.id === id) || treeAround(task.id, all, { allOpen: true }).some((r) => r.relation === 'ancestor' && r.task.id === id);
+
 /** A pointer to a place no task tree reaches: another team's, or a letter. */
 const leftOutside = (ref: Ref | undefined): boolean => !!ref?.standing || !!ref?.letter;
 const outsidePointed = (task: Task, owner: Task | undefined, ref: Ref, lettersOf: LettersOf | undefined, toldPlaces?: ReadonlySet<string>): PointedAsk | undefined =>
@@ -275,9 +279,9 @@ async function cardInReach(task: Task, threadId: string, all: readonly Task[]): 
   return card && on ? { owner, card, goesOn: askedOnThrough(rows, threadId, card), far: true } : null;
 }
 
-/** `card` of `owner` (no card: any it has) is kept from the asker: by its private task (org/thread-kept-from.ts), and it is none its own team may tell it of (card-end.ts mayBeTold). That there is such a card is not said then. */
+/** `card` of `owner` (no card: any it has) is kept from the asker: by its private task (org/thread-kept-from.ts), and it is none its own team may tell it of (card-end.ts mayBeTold), nor one of a task above it, which it knows by its id and where the decisions it hands up are asked. That there is such a card is not said then. */
 const hiddenFrom = async (task: Task, owner: Task, card: OrgThread | undefined, all: readonly Task[]): Promise<boolean> =>
-  await keptFromTask(task.id, owner.id, card) && !(await mayBeTold(task, owner.id, card?.tasks, all));
+  await keptFromTask(task.id, owner.id, card) && !isAbove(task, owner.id, all) && !(await mayBeTold(task, owner.id, card?.tasks, all));
 
 /** The threads of the tasks a pointer walks, Org nodes' and finished tasks' too. */
 const pointedThreads = (tasks: readonly Task[]) => holderThreadsOf(tasks, undefined, new Set(tasks.map((t) => t.id)));
