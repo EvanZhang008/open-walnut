@@ -22,6 +22,7 @@ final class ViewMemoryGuardTests: XCTestCase {
         "Views/Calendar/CalendarTabView.swift:filter": "kept by CalendarFilterPreference, restored on appear",
         "Views/Chat/ComposerView.swift:mode": "the composer's mode model, not a choice",
         "Views/Sessions/SessionConversationView.swift:showRename": "the rename alert's flag, passed to the menu by binding",
+        "Views/Sessions/SessionConversationView.swift:showTransfer": "the transfer sheet's flag, passed to its strip by binding",
         "Views/Calendar/CalendarTimelineView.swift:page": "the timeline's paging position, not a choice",
         "Views/Inbox/InboxView.swift:editMode": "select mode, a gesture in progress, not a view choice",
     ]
