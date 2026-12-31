@@ -1,12 +1,12 @@
 /**
  * The rows of the Tree of a Threads list (experiment threads_cards_tree; web/src/components/org/
  * thread-fold.tsx ThreadFoldedItem, stay-label.tsx, useAckStay.tsx useCardOpen) at a desk and on a
- * phone, after a first-use walk of 2026-12-23 found five faults. Each is held here as its class, on
- * made-up garden threads, with another task (its own session) as the second writer:
+ * phone. Five rules are held here, each as its class, on made-up garden threads, with another task
+ * (its own session) as the second writer:
  *
  *  1. a greyed row (closed, snoozed, merged, moved by another's write) names its thread, says what
  *     happened inside the row, and its Show is on screen and takes the press, at 1280, 390 and 359 px;
- *  2. a thread another task closes, snoozes, merges or moves WHILE he reads the Tree keeps its row,
+ *  2. a thread another task closes, snoozes, merges or moves WHILE the user reads the Tree keeps its row,
  *     greyed, with the words its card says in the List; the row is exactly as tall as it was and no row
  *     under it moves, at every width (the page stays still): a narrow row says the one word of what
  *     happened, the sentence being its label's hover and name;
@@ -15,7 +15,7 @@
  *  4. a row has one key named Show, its own: a moved or merged row says where the thread went in words;
  *     a key of another name (Reopen, Unsnooze) stays on the row;
  *  5. a row has one dot, its state mark's: red when its word is Needs you, quiet on every other row, one
- *     he put aside with a reply unread too; no second dot beside it.
+ *     the user snoozed with a reply unread too; no second dot beside it.
  * Stills go to TREE_FIT_SHOTS when set.
  */
 import fs from 'node:fs'
@@ -377,7 +377,7 @@ test('a row of a task below gives its title the room, and every row has one dot,
       expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread: one red dot`).toEqual({ state: 1, red: true, other: 0 })
       await expect(rowOf(page, id).getByTestId('org-thread-folded-unread'), 'said once for a screen reader').toHaveText('A reply you have not read')
     }
-    // He put this one aside himself: its row says Snoozed and nothing beside that word, its unread reply too (672c2372bd, 2026-12-25).
+    // A thread the user snoozed: its row says Snoozed and nothing beside that word, even with a reply unread.
     await expect(rowOf(page, T.asideUnread).getByTestId('org-thread-state')).toHaveText('Snoozed')
     await expect(rowOf(page, T.asideUnread).getByTestId('org-thread-folded-unread')).toHaveCount(0)
     for (const id of [T.seen, T.wait, T.asideUnread]) {

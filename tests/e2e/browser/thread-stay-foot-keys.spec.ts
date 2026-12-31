@@ -2,9 +2,9 @@
  * A greyed card's stay row ("Acknowledged", Undo, Clear all: web/src/components/org/stay-label.tsx) covers none
  * of the foot's own keys, and the card keeps its height, on every surface that greys a card with keys of its
  * own: the row stands over the keys the grey turns off, their room kept (web/src/styles/thread-ack-stay.css),
- * never in a new line of the foot (QA on the deployed build, 2026-12-16: on the Threads list, after
- * "Acknowledge 2 replies", Clear all covered Snooze, 47x27 px at 1440, and Snooze and Watch at 390; his rule,
- * 2026-12-08: a card does not jump on a press). Each card is read live at 1440, 800 and 390 px, light and
+ * never in a new line of the foot (a row laid over the foot's live keys lets Clear all
+ * cover Snooze at wide widths, and Snooze and Watch at narrow ones; a new line makes the card jump on a
+ * press, which it must not do). Each card is read live at 1440, 800 and 390 px, light and
  * dark, then greyed once with a real click and read again at each: no two keys drawn on the card overlap
  * (thread-leave-stay-helpers.ts keyClashes, every key the card draws, so a new key or row is read too) and
  * its height is the live one there, so a fix for one rule cannot break the other.
@@ -55,16 +55,16 @@ test.beforeAll(async ({ request }) => {
   const threadsOf = async (task: string) => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads ?? []
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
-  // The Threads list's lead: cards of one box (his question and its one answer: a box's own press greys the
+  // The Threads list's lead: cards of one box (a user's question and its one answer: a box's own press greys the
   // whole card only when it reads the card's last unread word, useAckStay.tsx `last`), and a card of two
-  // questions of his, each answered and unread, read by its "Acknowledge 2 replies".
+  // questions of the user's, each answered and unread, read by its "Acknowledge 2 replies".
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Dig the beds ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   fs.writeFileSync(fileOf(lead.task), JSON.stringify({ version: 1, taskId: lead.task, threads: [answered(ids.filler, 'Compost heap', 20, ['The compost heap is turned and covered.']), answered(ids.one, 'Bed one', 18, ['Bed one is dug over and raked.']), answered(ids.two, 'Bed two', 16, ['Bed two is dug over.', 'Bed two is raked too.'])] }))
   await expect.poll(async () => (await threadsOf(lead.task)).filter((t) => t.id === ids.filler || t.id === ids.one || t.id === ids.two).length === 3, { timeout: 30_000 }).toBe(true)
   // A task below the lead, whose card the lead's list holds (thread-popup.ts): two follow-ups answered and
-  // unread, then his newest message still on its way, so his press reads the two and the card stays.
+  // unread, then the user's newest message still on its way, so a press reads the two and the card stays.
   const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Graft the rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(below)
   await send(request, 'patch', `/api/tasks/${below}`, { threads_on: true })
@@ -82,7 +82,7 @@ test.afterAll(async ({ request }) => {
 
 type Size = (typeof SIZES)[number]
 type Theme = (typeof THEMES)[number]
-/** Each card's height at each size and theme, keyed `<width> <theme>`, read before his press. */
+/** Each card's height at each size and theme, keyed `<width> <theme>`, read before the press. */
 type Heights = Map<string, number>
 const sized = (size: Size, theme: Theme) => `${size.width} ${theme}`
 
@@ -101,8 +101,8 @@ async function eachLook(page: Page, read: (size: Size, theme: Theme) => Promise<
 }
 
 /**
- * The cards' heights at every size and theme, live, before his press; the page is put back at WIDE
- * after it. The greyed card keeps each (his rule, 2026-12-08: a card does not jump on a press, the grey
+ * The cards' heights at every size and theme, live, before the press; the page is put back at WIDE
+ * after it. The greyed card keeps each (a card must not jump on a press, so the grey
  * is a layer over it): the same walk as expectFootClear's, so a stay row moved into the foot's flow to
  * clear its keys, or one drawn over them, fails one check or the other.
  */
@@ -141,7 +141,7 @@ async function expectFootClear(page: Page, card: Locator, name: string, live: He
 
 /** The Threads list, opened wide (its sidebar leads to the node). */
 async function openList(page: Page, first: string): Promise<void> {
-  // His live config holds threads_ack_every_card since 2026-12-16 15:45Z: a one-box card's Acknowledge greys it for its stay.
+  // threads_ack_every_card is on so that a one-box card's Acknowledge greys it for its stay.
   await preparePage(page, WIDE, [...PROD, CLEAR_ID, 'threads_ack_every_card'], [SWEEP_ID])
   await openLead(page, PROJECT, first)
 }

@@ -74,8 +74,8 @@ export function buildReviewSession(nowMs: number): ThreadsFixtureSession & { ids
 
 /**
  * Asks only on the first turn, then twelve more turns, so that turn opens behind
- * "Load earlier turns" (2026-10-31, the user: the folded bar showed "1" for an ask
- * above the loaded turns).
+ * "Load earlier turns": the folded bar must not count only an ask above the
+ * loaded turns.
  */
 export const REVIEW_OLD_SESSION = 'pw-threads-askold-session'
 export const REVIEW_OLD_TASK = 'pw-task-threads-askold'
@@ -117,9 +117,8 @@ export const REVIEW_MIXED_PASSAGES = ['The mixed seal step runs before the flush
 
 /**
  * Two asks on an early answer, a dozen turns, then one ask on a recent answer:
- * on open only the recent one is in the rendered window (2026-11-09: full
- * screen showed 1 of 4 cards after a reload, the rest only after "Load earlier
- * turns").
+ * on open only the recent one is in the rendered window, and full screen must
+ * still show every card after a reload, without "Load earlier turns".
  */
 export function buildReviewMixedSession(nowMs: number): ThreadsFixtureSession {
   const P = '0199fc'
@@ -165,8 +164,8 @@ export const REVIEW_FOLLOW_OLD_MAIN = 210
 
 /**
  * A dozen main turns, then one question on the last answer followed up a
- * dozen times from its card (2026-11-11 review: the reopened session showed
- * no main message, only "Load earlier turns" and the folded question).
+ * dozen times from its card. The reopened session must still show main
+ * messages, not only "Load earlier turns" and the folded question.
  */
 export function buildReviewFollowSession(nowMs: number, old = false): ThreadsFixtureSession {
   const P = old ? '0199d3' : '0199e7'

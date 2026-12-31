@@ -53,14 +53,14 @@ const CAPTIONS = {
 type CaptionKey = keyof typeof CAPTIONS
 const DATA: PlayData | null = process.env.TOP_ASK_DATA ? JSON.parse(fs.readFileSync(process.env.TOP_ASK_DATA, 'utf8')) as PlayData : null
 const caption = (k: CaptionKey): string => DATA?.captions?.[k] ?? CAPTIONS[k]
-/** The flags of his that this view reads; the rest of his config stays the fixture's. */
+/** The flags that this view reads; the rest of the config stays the fixture's. */
 const HIS_FLAGS = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_threads', 'reply_thread_line', 'quiet_rail', 'ack_means_known', 'brief_off', 'change_status', 'org_leaders']
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots/top-thread-one-ask`
 const ASK = DATA?.ask ?? `Which rate limiter do you put in front of the API ${STAMP}?`
-// Two choices, as the user's own card had: the card reaches the height where its lines crowded.
+// Two choices: the card needs both to reach the height where its lines can crowd each other.
 const OPTIONS: PlayOption[] = DATA?.options ?? [{ label: 'A token bucket per client', recommended: true }, { label: 'A fixed window per route' }]
 const made: string[] = []
 // Every flag it sets is put back exactly as it was, unset included (server-flags.ts).

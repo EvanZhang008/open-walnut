@@ -55,9 +55,9 @@ export const peekState = (row: Locator) => row.evaluate(withCssColor((toRgba) =>
 const near = (a: number, b: number) => Math.abs(a - b) <= EXACT
 
 /**
- * Where a widened row of width `width` sits (2026-11-15, the user picked design 01 with 02's
- * fallback): its left edge stays and it grows to the right; when the window has no room for that,
- * it grows to the left from its own right edge instead, and never past the window's left margin.
+ * Where a widened row of width `width` sits: its left edge stays, so the text does not shift, and
+ * it grows to the right; when the window has no room for that, it grows to the left from its own
+ * right edge instead, and never past the window's left margin.
  */
 export function expectedLeft(before: Box, width: number, viewport: number): number {
   const left = Math.max(before.x, PEEK_MARGIN)

@@ -18,7 +18,7 @@ export async function call<T>(request: APIRequestContext, method: 'post' | 'patc
   return (await res.json()) as T
 }
 
-/** One task's threads, written as his messages and its session's answers. */
+/** One task's threads, written as the user's messages and its session's answers. */
 export function threadsOf(ids: { task: string; sid: string }) {
   const url = () => `/api/v1/tasks/${ids.task}/threads`
   /** A thread from his message, answered with a short summary: a card with Acknowledge. */
@@ -414,8 +414,8 @@ export const MEASURE_TRIES = 3
  * Where frames are judged. Each spec file measures once, in its beforeAll, the same click with the
  * motion switch off (the card leaves at once) and the longest the page then went without a frame
  * (frameControl); every sample prints that beside its own. Frames are judged in Chromium and in
- * macOS WebKit, the engine of the Mac app he uses (dense there: 19 to 43 ms on, 22 to 40 ms off,
- * 2026-12-02). Linux WebKit's build paints in software (about 200 ms a repaint after a click, the
+ * macOS WebKit, the engine of the product's Mac app (frames are dense there with the motion on and
+ * off). Linux WebKit's build paints in software (about 200 ms a repaint after a click, the
  * main thread idle), so its frames are reported and never judged; a page whose own control is not
  * dense is not judged either. End checks run everywhere.
  */

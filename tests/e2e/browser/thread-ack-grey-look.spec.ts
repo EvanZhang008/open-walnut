@@ -1,8 +1,8 @@
 /**
- * The look of a thread card his Acknowledge takes away, through the built page, on a node's Threads in
- * their groups. The solid striped grey box drawn over a leaving card (ack-box.ts, picked 2026-12-05)
- * is retired (2026-12-07, the user: a card went to Needs you under his eyes as that box, looking
- * acknowledged): no `.thread-leaving-fill` is ever in the page. What his Acknowledge draws now:
+ * The look of a thread card that Acknowledge takes away, through the built page, on a node's Threads in
+ * their groups. No solid striped grey box is drawn over a leaving card (ack-box.ts): a card that only
+ * moves to another group, such as Needs you, would look acknowledged under it. So no
+ * `.thread-leaving-fill` is ever in the page. What Acknowledge draws:
  *  - with the stays on (threads_ack_stays): the card (or one box of a boxed card) greys in place,
  *    exactly its rectangle (its height too, within 1 px: the label is drawn in the room its controls
  *    had), "Acknowledged" on one line inside it, its words and its label read at 4.5:1 or more on its
@@ -11,7 +11,7 @@
  *    Hide all lets go, an act of the reader's own, still fades and goes;
  *  - with the stays off: the card fades at once where it stands, no grey layer over it, then goes.
  * Cases: a whole card light and dark at 1440 and 800, one box light and dark at 1440 and light at 800.
- * Stills under test-results/ackgrey-shots/ (`<case>-before.png` at his click, `<case>.png` greyed). Invented garden data, written into each node's file before
+ * Stills under test-results/ackgrey-shots/ (`<case>-before.png` at the click, `<case>.png` greyed). Invented garden data, written into each node's file before
  * its first read.
  */
 import fs from 'node:fs'

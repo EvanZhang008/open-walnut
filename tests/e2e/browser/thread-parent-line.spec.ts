@@ -1,18 +1,18 @@
 /**
- * A card's parent line reads "Parent: <title>" and the title is always a button (2026-12-08, the user,
- * paraphrased: the parent line named a parent that could not be clicked, and "Part of" read wrong),
+ * A card's parent line reads "Parent: <title>" and the title is always a button, so a named parent can
+ * be reached from the line and the label says plainly what the title is. Checked
  * through the built page, with invented garden data. The page draws with production's switches (pinned
  * on the page only); the shared fixture server holds only threads_layers, the one switch its readers
  * need, inside the test that needs it (a spec beside it never sees it for longer):
  *
- *  1. on a lead's Threads in the Org rail: a parent thread (an open one, and one he acknowledged, in a
- *     folded group) takes him to its card, in view and marked; a named parent takes him to the other
+ *  1. on a lead's Threads in the Org rail: a parent thread (an open one, and an acknowledged one, in a
+ *     folded group) leads to its card, in view and marked; a named parent leads to the other
  *     cards under it, one per click; with none it is disabled and says so;
  *  2. the same on Home's Threads pane beside a task's chat (a task's own threads: the same button in
  *     both kinds, each click on a marked card in the pane).
  * On both surfaces a title that can be pressed is drawn in the theme's link colour and a disabled one in
- * the standard's off key colour with the default cursor (2026-12-09: inside a chat the pane's chat palette greyed
- * the link, so an enabled and a disabled title looked alike).
+ * the standard's off key colour with the default cursor (inside a chat the pane's chat palette must not grey
+ * the link, or an enabled and a disabled title look alike).
  * PARENTLINE_OUT=<dir>: two stills of the rail at 1280 wide, the line before its click and the parent's
  * marked card after it.
  */

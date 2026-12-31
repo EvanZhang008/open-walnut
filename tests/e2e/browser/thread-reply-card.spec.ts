@@ -1,14 +1,14 @@
 /**
  * A thread card with the experiment threads_reply_is_card on (web/src/components/org/thread-reply-card.tsx,
- * thread-reply-card-model.ts): the user's pick of two titles (option A, 2026-12-01) with the node's
- * reply as the card's description (2026-12-02).
+ * thread-reply-card-model.ts): the card has one bold subject with a grey latest line, and the node's
+ * reply is the card's description, so the result can be read without opening the conversation.
  *
  *  1. The head: the subject in bold, the grey latest line under it; with no `latest` of its own (or
  *     one older than the description) no grey line at all, since the description starts with it.
- *  2. You asked: his first message and its date (when no entry draws it, phase 2); a click opens the conversation at that message. A
- *     thread the node opened (no message of his) has none.
+ *  2. You asked: the user's first message and its date (when no entry draws it, phase 2); a click opens the conversation at that message. A
+ *     thread the node opened (no message of the user's) has none.
  *  3. The description: the reply as markdown (its table drawn), whole at its natural height, with no
- *     fade, no Show all and nothing scrolling inside it (since 2026-12-04 the description never
+ *     fade, no Show all and nothing scrolling inside it (the description never
  *     folds, so all of it is visible without a click). A short one shows whole too.
  *  4. A thread with no reply after its answer: the answer is the description, whole, and is not
  *     listed again under "N new answers"; in the conversation it is one line, not the words again.
@@ -19,7 +19,7 @@
  *     description with Show all and Show less in place, nothing cut that no control reveals, and
  *     the chat under it never moving when the box opens or closes.
  *  8. Dark: the open card and the folded rows, the grey line's contrast measured.
- *  9. The earlier note (the result the reply replaced while he had not read it): under the
+ *  9. The earlier note (the result the reply replaced while it was still unread): under the
  *     description, outside it, once, behind its own Previous summary line.
  *
  * The switches are pinned on the page only (page-flags.ts); the threads are written into the node's

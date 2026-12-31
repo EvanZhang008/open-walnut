@@ -1,7 +1,7 @@
 /**
- * The four words of a thread's status, as he listed them on 2026-12-24 (src/core/org/status-words.ts): Needs you,
+ * The four words of a thread's status (src/core/org/status-words.ts): Needs you,
  * WIP, Snoozed and Done, on the cards and on the heads of the groups they stand under, at 1440 in the light theme.
- * What he decides and what he reads have one word and one red dot; the buttons say which it is. Real server,
+ * A thread to decide on and a thread to read share one word and one red dot; the buttons say which it is. Real server,
  * invented orchard threads, the switches as production has them. Still: test-results/status-words/list-1440.png.
  */
 import fs from 'node:fs'
@@ -46,7 +46,7 @@ function card(which: Card, title: string, minAgo: number, ask: string, say: { ki
     }],
   }
 }
-/** Unread words an old read mark or the thread's state said were read: his act alone says so (2026-12-24, QA on his threads: 41 heads that said another word than their group). `told`: words that only tell ask nothing. */
+/** Unread words that an old read mark or the thread's state says are read: only the user's own act marks them read, so a head never says another word than its group. `told`: words that only tell ask nothing. */
 const UNREAD = { way: 'th-0000000f0110', news: 'th-0000000f0060', later: 'th-0000000f0070', told: 'th-0000000f0080', both: 'th-0000000f0090', pick: 'th-0000000f0100' } as const
 function unread(which: keyof typeof UNREAD, title: string, minAgo: number, says: Array<{ kind: 'told' | 'update' | 'answer'; text: string; acted?: true }>, more: Record<string, unknown>) {
   const n = UNREAD[which].slice(-4)

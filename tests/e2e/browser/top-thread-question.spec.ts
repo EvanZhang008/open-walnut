@@ -1,7 +1,6 @@
 /**
- * A decision above a chat always says what he decides (2026-12-23, his own card and a walk on made-up
- * data: five buttons, none of the question, and half the window empty below; on a phone neither the
- * question, the choices nor the arrows, only an empty frame). In every room the card's question is in
+ * A decision above a chat always says what is being decided: buttons without their question cannot be
+ * answered, and an empty frame on a phone says nothing. At every window size the card's question is in
  * sight and the arrows page; the decision's own words scroll in the room left before they go; where the
  * choices do not fit the bar's key says how many there are and opens them; no empty frame is drawn.
  * Two decisions of one lead: one whose title does not say its question, with older messages and a long
@@ -195,7 +194,7 @@ test('an answer the server refuses brings its card back and says so, though he w
   await expect(top.getByTestId('org-answer-option').filter({ hasText: 'Tomorrow at nine' })).toBeEnabled()
 })
 
-test('his answer brings the next card at once, the bar says what he chose, and a press on it goes back', async ({ page }) => {
+test('an answer brings the next card at once, the bar says what was chosen, and a press on it goes back', async ({ page }) => {
   await pinPageFlags(page, FLAGS)
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   const hist = await open(page)

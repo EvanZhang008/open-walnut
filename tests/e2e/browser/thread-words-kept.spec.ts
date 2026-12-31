@@ -1,9 +1,9 @@
 /**
- * Nothing the node wrote is lost and each answer is under the message of his it answers
- * (src/core/org/thread-requests-replies.ts, 2026-12-23), used as he uses it: two updates of a session a
+ * Nothing the node wrote is lost and each answer is under the user message it answers
+ * (src/core/org/thread-requests-replies.ts), checked through the page: two updates of a session a
  * moment apart are both in the thread; two messages typed in the card's field in a row, the second while
  * the first is worked on, share a number, and each holds its own answer; a decision asked again in other
- * words asks him once. The mock CLI answers. Made-up garden data. WORDS_KEPT_SHOTS=<dir> keeps the stills.
+ * words is asked once. The mock CLI answers. Made-up garden data. WORDS_KEPT_SHOTS=<dir> keeps the stills.
  */
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -119,7 +119,7 @@ test('a decision asked again in other words asks once, the old asking kept', asy
   await openLead(page, PROJECT, thread)
   const card = await openCard(page, thread)
   // Asked once: the decision's own box says it, and nothing else on the card, seen or unseen. The card has no field at its end while it
-  // waits on his decision (bee29425ec), so no line under one names what it answers.
+  // waits on a decision, so no line under one names what it answers.
   const again = card.getByText('The shop has no larger washer')
   await expect(again).toHaveCount(1)
   await expect(again).toBeVisible()

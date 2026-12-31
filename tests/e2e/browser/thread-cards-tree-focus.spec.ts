@@ -1,13 +1,13 @@
 /**
  * A Tree row lands in its card, whatever the thread's state and however the row is picked
  * (experiment threads_cards_tree; web/src/components/org/thread-cards-tree.tsx focusCardWhenDrawn).
- * QA on real data found the members of one class one at a time: Enter on a closed thread's row left
- * the focus on the page (its card starts folded to one line and opens for the jump, so what took the
- * focus left the page); a mouse press in WebKit moved no focus at all (WebKit leaves none on a pressed
- * button, and the jump read the list from the focused element); a card of a task below showed no mark.
+ * The ways a jump can miss its card: Enter on a closed thread's row can leave the focus on the page
+ * (its card starts folded to one line and opens for the jump, so what took the focus leaves the page);
+ * a mouse press in WebKit moves no focus (WebKit leaves none on a pressed button, so the jump cannot
+ * read the list from the focused element); a card of a task below can lack the mark.
  *
  * The guard is the table ROWS: one row of the Tree for every state a thread can be drawn in (waiting
- * on him, answered, in progress, pending, closed alone, closed with a sub-thread, a sub-thread, moved
+ * on the user, answered, in progress, pending, closed alone, closed with a sub-thread, a sub-thread, moved
  * away, merged away, a task below's, a task below's with the pointer its move left here, a closed one
  * of a task below, one of a task below that completed). Each is picked with Enter AND with a mouse
  * press, and after each the focus is inside the card that opened, still there once the list settled,
@@ -224,7 +224,7 @@ test('the Tree keeps the threads that are over in the List\'s folded groups, and
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
   // The live ones are rows; the closed one is in a group the List folds, as in the List. The completed task's holds an
-  // answer he has not read: since 2026-12-24 (a thread's group goes by what he did with each message) that is Needs you.
+  // unread answer: a thread's group goes by the read state of each message, so that is Needs you.
   for (const id of [T.belowNeeds, T.belowMoved, T.belowDone]) await expect(rowOf(page, id)).toBeVisible()
   for (const id of [T.belowDone]) await expect(tree(page).locator('[data-testid="org-thread-group"][data-group="needs"]').locator(`li[data-thread-id="${id}"]`), 'under Needs you').toHaveCount(1)
   await expect(rowOf(page, T.belowClosed)).toHaveCount(0)
@@ -240,8 +240,8 @@ test('the Tree keeps the threads that are over in the List\'s folded groups, and
   if (!(await pointer.count())) await page.locator('[data-testid="org-threads"] [data-testid="org-thread-group-head"]', { hasText: 'Closed' }).first().click()
   await expect(pointer, 'the pointer card is in the list').toHaveCount(1, { timeout: 20_000 })
   // Not walked here: the pointer's own Show. A card's fold is kept by thread id alone (thread-fold.tsx
-  // useThreadFold), which the pointer shares with the record from below, and its Show did not open it
-  // while that record was drawn (seen 2026-12-21 in this walk; no list of the user's holds such a pair).
+  // useThreadFold), which the pointer shares with the record from below, and its Show does not open it
+  // while that record is drawn.
   // With the pointer card drawn: the jump again marks the record from below, never the pointer under the same id.
   await showTree(page)
   await rowOf(page, T.belowMoved).getByTestId('org-thread-show').first().click()

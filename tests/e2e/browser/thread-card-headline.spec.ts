@@ -23,7 +23,7 @@
  *     their name): a merge's record and the pointer a move leaves, each of a thread the user opened, draw the
  *     line of the thread they went into (`went`, src/core/org/thread-went-words.ts), folded and open.
  *  6. threads a task opened whose first post starts with the title (a bold line, a heading, the title in capitals
- *     with a mark), answered, pending and closed (2026-12-18, QA on his data): the title is one leaf on the card,
+ *     with a mark), answered, pending and closed: the title is one leaf on the card,
  *     the head's, and the post's other words are drawn (thread-tldr.ts bodyWithoutTitle).
  * The chat card is covered by tests/web/card-headline-guard.test.ts and tests/web/reply-body-title-guard.test.ts. Invented garden data.
  *
@@ -45,14 +45,14 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Berry garden ${STAMP}`
 const SHOTS = process.env.HEADLINE_SHOTS ?? 'test-results/headline'
 const LABEL = process.env.HEADLINE_LABEL ?? 'after'
-/** Production's switches with every experiment on, as his Settings hold them. */
+/** The production switches with every experiment on, in the form Settings stores them. */
 const FLAGS = [
   'every_experiment', 'threads_conversation_status', 'threads_ack_stays', 'threads_box_input', 'threads_card_boxes',
   'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
   'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card',
 ]
 const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
-// own, latest, below: task-opened, waiting on his decision; his*: threads he opened (his first message), with latest, with a summary, with neither.
+// own, latest, below: task-opened, waiting on a decision; his*: threads the user opened (a user's first message), with latest, with a summary, with neither.
 const T = { opened: 'th-00000000e10b', openedWait: 'th-00000000e10c', openedClosed: 'th-00000000e10d', bare: 'th-00000000e10a', closed: 'th-00000000e109', own: 'th-00000000e101', latest: 'th-00000000e102', below: 'th-00000000e103', hisLatest: 'th-00000000e104', hisSummary: 'th-00000000e105', hisBare: 'th-00000000e106', hisStale: 'th-00000000e107', hisSame: 'th-00000000e108' }
 /** The same threads on the task whose own Threads tab is checked. */
 const T2 = { opened: 'th-00000000e20b', openedWait: 'th-00000000e20c', openedClosed: 'th-00000000e20d', bare: 'th-00000000e20a', closed: 'th-00000000e209', own: 'th-00000000e201', latest: 'th-00000000e202', below: 'th-00000000e203', hisLatest: 'th-00000000e204', hisSummary: 'th-00000000e205', hisBare: 'th-00000000e206', hisStale: 'th-00000000e207', hisSame: 'th-00000000e208' }
@@ -73,16 +73,16 @@ const HIS = {
   latest: { title: `Do the tomato seedlings need more light ${STAMP}?`, more: 'They look leggy on the kitchen sill.', latest: 'Moved them under the grow lamp' },
   summary: { title: `When do the leeks go out ${STAMP}?`, more: 'The tray is full.', reply: 'Plant the leeks out in early May, once they are pencil thick. Water them in well.', answer: 'Early May, when they are as thick as a pencil.' },
   bare: { title: `Is the hose by the shed still split ${STAMP}?`, more: 'It sprayed the path on Sunday.' },
-  // Its latest was written 20 minutes before the summary it no longer describes (review r1, 1).
+  // Its latest was written 20 minutes before the summary it no longer describes.
   stale: { title: `Are the apple trees ready for pruning ${STAMP}?`, more: 'The leaves are all down.', reply: 'Prune them in late January, on a dry day. Start with the crossing branches.', answer: 'Yes, from late January.', latest: 'Checking the frost forecast first', latestAgo: 20 },
-  // Its latest says its title word for word (review r1, 3).
-  // Closed after its answer, its summary that answer filed again (QA 12-19: 10 such closed cards read the reply under the title): no line.
+  // Its latest says its title word for word.
+  // Closed after its answer, its summary that answer filed again: no line, so the card does not repeat the reply under the title.
   closed: { title: `Did the garlic go in ${STAMP}?`, more: 'Before the frost, I hope.', reply: 'The garlic is in, two rows by the gate. It went in on Tuesday.' },
   same: { title: `Where should the compost bin go ${STAMP}?`, more: 'The old spot floods.', reply: 'Put it behind the shed, on the higher ground. It drains there.', answer: 'Behind the shed, where the ground is higher.', latest: `Where should the compost bin go ${STAMP}?` },
 }
 /**
- * Threads a task opened whose first post starts with the title (2026-12-18, QA on his data: three such cards, answered,
- * pending and closed, drew the title in the head and again as the reply's first paragraph): a bold line, a heading, and
+ * Threads a task opened whose first post starts with the title (answered, pending and closed: the title must be drawn
+ * in the head only, not again as the reply's first paragraph): a bold line, a heading, and
  * the title reworded only in case and punctuation. `more` is the rest of the post, drawn under the head.
  */
 const OPENED = {

@@ -1,24 +1,23 @@
 /**
- * The top of a chat keeps to a third of its panel (experiment top_thread, web/src/styles/top-thread.css;
- * seen 2026-11-20: a top thread card with its long summary unfolded, and two strips above it,
- * pushed the whole chat away and left only the box. No single element may fill the chat's space;
- * the limit is about a third to a half of it).
+ * The top of a chat keeps to a third of its panel (experiment top_thread, web/src/styles/top-thread.css).
+ * Without a limit, a top thread card with its long summary unfolded, and two strips above it,
+ * push the whole chat away and leave only the box. No single element may fill the chat's space;
+ * the limit is about a third to a half of it.
  *
- * A task with Threads on in a Home column of a narrow, tall window (his was about 930 x 1550): two
- * letters with long words in the strip, then three threads, the first waiting on him with a long
- * summary and two choices.
+ * A task with Threads on in a Home column of a narrow, tall window: two letters with long words in
+ * the strip, then three threads, the first waiting on the user with a long summary and two choices.
  *   1. The top block (.session-top: the strip and the card) is at most a third of the panel's body;
  *      the chat history keeps the rest, in sight. The stepper, the card's choices, its box and its
  *      Snooze are inside the window and inside the top block (never pushed out or covered).
  *   2. The long summary scrolls inside the card (its own scroll, not the page's).
  *   3. A shorter window: still a third of the new height (a share of the body, never a fixed size).
  *   4. The × makes the top one line; Show brings the card back, held to the same third.
- *   6. A 1280 x 800 window (2026-11-20, the proof recording: the stepper, head, box and buttons
- *      filled the third and the summary got 0 px): with the card's boxes, what the card asks reads in
- *      its own scroll above its choices and its field, and the chat keeps its share.
- *   5. A phone with its keyboard up (2026-11-20 review: the body shrinks to a few lines while the
- *      stepper, the choices and the box kept their size and ran over the chat): the strip and the
- *      card's words fold away, the box he types in stays in sight, and nothing runs over the chat.
+ *   6. A 1280 x 800 window (the stepper, head, box and buttons can fill the third and leave the
+ *      summary 0 px): with the card's boxes, what the card asks reads in its own scroll above its
+ *      choices and its field, and the chat keeps its share.
+ *   5. A phone with its keyboard up (the body shrinks to a few lines, so a stepper, choices and box
+ *      that keep their size would run over the chat): the strip and the card's words fold away, the
+ *      box the user types in stays in sight, and nothing runs over the chat.
  * Real: the fixture server, a mock CLI session, the threads and inbox routes, the status sync.
  * PROOF_VIDEO_DIR=<dir> records it (proof-video.ts).
  */
@@ -349,7 +348,7 @@ test.describe('a phone with its keyboard up', () => {
       await expect.poll(async () => (await box(body)).height).toBeLessThan(400)
       await expect(top).toHaveAttribute('data-room', /min|box/)
       await expect(panel.getByTestId('session-action-needed')).toBeHidden()
-      // The old talk gives way first (2026-12-23, the user): the arrows and what he decides stay, and in the smallest room the chat keeps one line.
+      // The old talk gives way first: the arrows and the choices stay usable, and in the smallest room the chat keeps one line.
       await fits(inset === 380 ? 18 : 40)
       // Its × stays, a finger's size, clear of the box (the bar's other keys go at this size).
       const x = card.getByTestId('top-thread-hide')

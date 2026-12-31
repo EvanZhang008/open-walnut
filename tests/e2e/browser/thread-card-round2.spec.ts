@@ -1,22 +1,22 @@
 /**
- * QA round 2 of 2026-12-20 on the boxed thread card (his rules: an action greys the card in place and
- * never moves it; after Send he sees his reply), through the built page on a node's Threads-only view,
- * on invented garden cards, the page's switches pinned as production has them:
+ * The boxed thread card, round 2 (an action greys the card in place and never moves it; after Send the
+ * reply shows on the card), through the built page on a node's Threads-only view, on invented garden
+ * cards, the page's switches pinned as production has them:
  *
  *  3. A card taller than its list: "Acknowledge n replies" has its own row at the card's end and never
  *     lies over the card's words: scrolled so the last line of the card's last box sits just above the
- *     card's one field (which stays at the list's bottom edge while the card's body is in view: QA round 3,
+ *     card's one field (which stays at the list's bottom edge while the card's body is in view:
  *     thread-card-qa3.spec.ts Q1), the point on that line is that box's words (elementFromPoint).
- *  4. His press on a box's own Acknowledge: the box he pressed stays in the list's view (the list does
+ *  4. A press on a box's own Acknowledge: the pressed box stays in the list's view (the list does
  *     not scroll it away) and the focus stays in the card, on its next control, never the page's body;
  *     for the first box of two and then for the last one.
  *  5. (unit: tests/web/thread-card-face-round2.test.ts)
- *  6. Send on an old answered card (every answer read), at 390 and 800 px: his reply is on the card at
- *     once, marked as sending, in the field's note slot (the line that said where his words go), while
+ *  6. Send on an old answered card (every answer read), at 390 and 800 px: the reply is on the card at
+ *     once, marked as sending, in the field's note slot (the line that said where the reply goes), while
  *     the send is held; "Sent" once it is taken; then the stored message, and the line is gone. Every
- *     frame from his Send to the stored message, the card's bottom and the next card's top stay where
- *     they were (review r1 of round 2, finding 1). A send that fails says so in the same slot, his words
- *     back in the field, and nothing moves either.
+ *     frame from Send to the stored message, the card's bottom and the next card's top stay where
+ *     they were. A send that fails says so in the same slot, the typed text is back in the field, and
+ *     nothing moves either.
  * Condition waits only; never production.
  */
 import fs from 'node:fs'

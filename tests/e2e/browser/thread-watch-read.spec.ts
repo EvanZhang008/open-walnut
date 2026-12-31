@@ -1,7 +1,7 @@
 /**
- * What he sees when he opens a watched thread, and when its red dot goes (experiment threads_watch_bar; ThreadWatchBar.tsx,
- * WatchedCard.tsx, land-on-decision.ts). A long thread opens at the new words, clear of what is pinned over and under them; what he
- * does on the card in the list, or reads while it is open, puts the dot out; a merged thread leaves the bar.
+ * What a watched thread shows when it is opened, and when its red dot goes (experiment threads_watch_bar; ThreadWatchBar.tsx,
+ * WatchedCard.tsx, land-on-decision.ts). A long thread opens at the new words, clear of what is pinned over and under them; an
+ * action on the card in the list, or reading while it is open, puts the dot out; a merged thread leaves the bar.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -430,7 +430,7 @@ const lit = async (page: Page, id: string) => {
   return !!w.newsAt && w.newsAt > (w.seenAt ?? '')
 }
 
-// 2026-12-29: opened again within a minute, it stood at words he had read there, the newest below its end, and its dot was out.
+// A thread reopened soon after it was last open must land on the newest reply, not on words already read: otherwise the new reply sits below the card's end while its dot goes out unseen.
 for (const light of [false, true]) test(`each new reply is in sight as he opens it, however soon after the last${light ? ', lighter cards' : ''}`, async ({ page, request }) => {
   await open(page, 1568, ...(light ? ['threads_light_card'] : []))
   const float = page.getByTestId('thread-watch-card')

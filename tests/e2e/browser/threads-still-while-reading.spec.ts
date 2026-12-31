@@ -1,11 +1,11 @@
 /**
- * He reads a card of his Threads list and touches nothing: whatever comes in, the line at the middle of the list stays where it
- * is on the screen in every painted frame (2026-12-28, the user, for the sixth time: whatever is new may not disturb what he
- * reads; his own page's log that day: news drawn into the card he read, under its head and over his line, moved it 166 and 54 px).
+ * The user reads a card of the Threads list and touches nothing: whatever comes in, the line at the middle of the list stays
+ * where it is on the screen in every painted frame. New content may not disturb what is being read: news drawn into the card
+ * being read, under its head and above the line being read, would otherwise push that line down.
  * The chat's half of the same rule: chat-still-while-reading.spec.ts.
  *
- * With the pointer on the card, with it in the chat beside the list, and while he writes in the chat's composer, each kind of
- * update is sent once: to the card he reads, to those around it, and room that opens inside his card with no name at all,
+ * With the pointer on the card, with it in the chat beside the list, and while the user writes in the chat's composer, each kind
+ * of update is sent once: to the card being read, to those around it, and room that opens inside that card with no name at all,
  * so an update made later is held to the rule without an entry here.
  */
 import { expect, test, type APIRequestContext, type Page, type Locator } from '@playwright/test'
@@ -176,20 +176,20 @@ for (const where of ['his pointer on the card', 'his pointer in the chat', 'writ
     expect(await over(41), 'the list itself went down').toBe(was + 41)
     await stood(page, 'a line comes over the list')
     await over(0); await stood(page, 'and goes')
-    // A Request over his line opens and all of his card is drawn anew in one go (2026-12-29, his page: 3,913 px down).
+    // A Request over the line being read opens and the whole card is drawn anew in one go: the line must not be pushed down by its height.
     await page.evaluate(() => {
       const card = (window as unknown as { __ts: Watch }).__ts.line.closest('[data-thread-id]')!
       for (const part of [...card.children]) part.replaceWith(part.cloneNode(true))
       card.prepend(Object.assign(document.createElement('div'), { style: 'height:3900px' }))
     })
-    await stood(page, 'a Request over his line opens as his card is drawn anew')
+    await stood(page, 'a Request over the line being read opens as its card is drawn anew')
   })
 }
 
-// His own press on a group's head, with no card under his pointer (a tap leaves none there): what it opens or shuts is laid out from the
-// head, which stays in his sight. Held by the line at the middle, it went 750 px up or 650 px down (review, 2026-12-29).
-// 2026-12-29: at the very top nothing is over what he reads, so another width leaves him there: held by the line at the middle, the list went down
-// by all its rows grew over it, and what stands first in it went from his sight.
+// A press on a group's head, with no card under the pointer (a tap leaves none there): what it opens or shuts is laid out from the
+// head, which stays in sight. Holding the line at the middle instead would move the head out of view.
+// At the very top nothing is over what is being read, so another width keeps the list at the top: holding the line at the middle would
+// scroll the list down by all its rows grew over that line, and what stands first in it would go out of sight.
 test('the window gets narrower as he is at the top of the list: he stays at the top', async ({ page }) => {
   await open(page)
   const list = page.locator(BOX())
@@ -267,8 +267,8 @@ test('he presses a group head with his pointer off the list: the head stays in h
   }
 })
 
-// 2026-12-28, the user: a card of a subtask went to its one line 2 to 4 s after he wrote on it, and he lost what he read.
-test('he writes at the foot of a card a subtask works on: it stands open as its work begins, goes on and is answered', async ({ page, request }) => {
+// A card of a subtask must not fold to its one line after a message is written on it: folding would take away the text being read.
+test('a message written at the foot of a card a subtask works on: the card stands open as its work begins, goes on and is answered', async ({ page, request }) => {
   const id = await thread(request)
   ids.threads.push(id)
   const { task: child } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Netting ${STAMP}`, source: 'local', parent_task_id: ids.task })
@@ -409,7 +409,7 @@ for (const way of ['Time and the List again', 'the Threads key off and on', 'ano
   })
 }
 
-// 2026-12-29: his field stood in a Request he was done with, another row was held for it, and what he wrote in was 2,502 px away.
+// A field with a draft can stand in a Request that is done with: the field itself is held, since holding another row for it would put the draft far out of view.
 for (const what of ['a Request', 'a Request he wrote on again'] as const) {
 test(`he leaves half a sentence in ${what} he is done with: its field stands where it was as he comes back`, async ({ page, request }) => {
   const again = what === 'a Request' ? null : await thread(request)
@@ -517,8 +517,8 @@ test('he stands at the end of the chat as the card above it changes: the newest 
   expect(await page.evaluate(() => (window as unknown as { __end: { far: number } }).__end.far), 'the farthest the chat stood from its end (px)').toBeLessThanOrEqual(3)
 })
 
-// 2026-12-29: he answered in the first card of the list, and it left for WIP as he pressed the next one: every card under it went up
-// 200 px. It stays where he wrote, whatever he does in the list, until he leaves the page; then it stands in its own group.
+// A card answered in the list stays in its place, whatever is pressed in the list next, until the page is left; then it stands in its
+// own group. Leaving for WIP at the next press would move every card under it up.
 for (const where of ['at the very top', 'down the list'] as const) {
   test(`he writes in a card ${where} and sends, then presses another, scrolls and types on: nothing moves but by his own words, and the card goes to its group as he leaves`, async ({ page, request }) => {
     // Each of one short answer, so his words are all that is new on his and it is no longer his to act on: it would leave the group.
@@ -576,7 +576,7 @@ for (const where of ['at the very top', 'down the list'] as const) {
   })
 }
 
-// 2026-12-29, his page: his Reply under an answer sent the words over the field 202 px down, and 2.4 s later, as the server answered, back.
+// A Reply under an answer may not move the words over the field, neither as it is sent nor as the server answers and the room it took is gone.
 test('he replies under an answer whose Request has had news since: the words over his field make room for his own message as he sends, and for nothing else', async ({ page, request }) => {
   const id = await thread(request), k = n
   for (let i = 1; i <= 5; i++) await agent(request, id, { latest: `Bed ${k} news ${i}: the hose is moved`, reply: `News ${i} of bed ${k}: the hose is moved and the next row is being watered.`, state: 'working' })
@@ -618,8 +618,8 @@ test('he replies under an answer whose Request has had news since: the words ove
   expect(Math.abs((await below()) - at), 'his field (px)').toBeLessThanOrEqual(24)
 })
 
-// 2026-12-30, his page: he sent four lines from the foot of a card with answers he had not read. The field went back to one line, 82 px
-// shorter, and the words over it went down by that.
+// Sending several lines from the foot of a card with unread answers takes the field back to one line: the words over it may not go down
+// by the height it loses.
 test('he sends several lines from the foot of a card with answers on it: the words over the field never go down, and up by no more than his message is taller than what the field gives up', async ({ page, request }) => {
   const id = await thread(request)
   await open(page)
@@ -641,8 +641,8 @@ test('he sends several lines from the foot of a card with answers on it: the wor
   expect(-far, 'it went up for his message alone (px)').toBeLessThanOrEqual(Math.max(1, his - gave))
 })
 
-// 2026-12-30: the list came back in another order, the card he read a title still, and he was put where another card had been. His
-// press before the rest was drawn left him there.
+// The list can come back in another order with the card being read still only a title: the place is found by that card, not by where
+// another card had been, and a press before the rest is drawn may not end the search for it.
 for (const on of ['the page', 'List in its bar'] as const) test(`he loads the page again after the order of the list has changed, and presses ${on} before it is all drawn: the line he reads is where it was`, async ({ page, request }) => {
   for (let k = 0; k < 6; k++) ids.threads.push(await thread(request, []))
   await open(page)

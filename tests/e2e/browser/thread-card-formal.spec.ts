@@ -41,7 +41,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Cold frame ${STAMP}`
 const SHOTS = process.env.FORMAL_SHOTS ?? 'test-results/formal'
 const LABEL = process.env.FORMAL_LABEL ?? 'after'
-/** Production's switches with every experiment on, as his Settings hold them. */
+/** The thread switches with every experiment on, so the card draws with all of them combined. */
 const FLAGS = [
   'every_experiment', 'threads_conversation_status', 'threads_ack_stays', 'threads_box_input', 'threads_card_boxes',
   'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
@@ -50,7 +50,7 @@ const FLAGS = [
 const ON = Object.fromEntries(FLAGS.map((f) => [f, true]))
 const T = { fyi: 'th-00000000f101', decide: 'th-00000000f102', below: 'th-00000000f103', closed: 'th-00000000f104', mixed: 'th-00000000f105', explicit: 'th-00000000f106' }
 const T2 = { fyi: 'th-00000000f201', decide: 'th-00000000f202', below: 'th-00000000f203', closed: 'th-00000000f204', mixed: 'th-00000000f205', explicit: 'th-00000000f206' }
-/** Read and unread across times: he acknowledged the newest reply alone, an older one he has not read. */
+/** Read and unread across times: the newest reply alone is acknowledged, an older one is still unread. */
 const MIXED = { title: `Where the rhubarb goes ${STAMP}`, latest: 'The rhubarb moves to the shady corner', summary: 'The rhubarb crown moves to the shady corner by the shed in March.' }
 const FYI = {
   title: `Which tomatoes go in the cold frame ${STAMP}?`,
@@ -383,9 +383,9 @@ async function checkAll(page: Page, root: Locator, x: typeof T, suffix: string, 
   // Opened explicitly, its description its read opener: the row (folded), and that opener no box of the conversations.
   await formalOf(cardIn(root, x.explicit), EXPLICIT.title, { description: EXPLICIT.description })
   await expect(cardIn(root, x.explicit).locator('[data-testid="org-thread-entry"][data-entry="opener"]'), 'the read opener says the Description again').toHaveCount(0)
-  // Read 120 min ago (hidden), unread 100 min ago, read 80 min ago (he acknowledged the newest alone): 100 above 80.
+  // Read 120 min ago (hidden), unread 100 min ago, read 80 min ago (only the newest reply is acknowledged): 100 above 80.
   const k = (c: string) => `tm-0000000${n}${c}`
-  // Its summary he read (70 min ago) is its newest box, in its place on the line.
+  // Its read summary (70 min ago) is its newest box, in its place on the line.
   await formalOf(cardIn(root, x.mixed), MIXED.title, { description: false, once: MIXED.summary, earlier: true, order: { shown: [k('m2'), k('m3'), 'description'], loaded: [k('m1'), k('m2'), k('m3'), 'description'] } })
 }
 

@@ -1,7 +1,7 @@
 /**
- * QA round 3 of 2026-12-21 on the boxed thread card (his rules: one place to reply on a card, always at
- * hand; an action greys the card in place and he sees what it did), through the built page on a node's
- * Threads-only view, on invented garden cards, the page's switches pinned as production has them:
+ * The boxed thread card has one place to reply, always within reach, so a long card can be answered from
+ * any scroll position. Checked through the built page on a node's Threads-only view, on invented garden
+ * cards, the page's switches pinned as production has them:
  *
  *  Q1. A card three windows tall, at 1256x775, 390x844 and 2504x1363: scrolled to its middle, its one
  *      reply field is in the list's view and takes the focus (sticky at the view's bottom inside its card,

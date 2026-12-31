@@ -1,11 +1,10 @@
 /**
- * All he wrote is there to read where he sent it from (2026-12-26, a check of the page he uses): nine lines sent from a
- * Request's Reply stood six lines tall, the sixth cut in half, with nothing that opened the rest; and his own answer to a
- * decision has to stand in that decision, at full size. The room his field had stays as it is at his press, so nothing on
- * the page moves; words longer than it end in "Show all", which draws them whole in their place. In every view, at both widths of
- * daily use, and after a reload. The page drawn anew keeps the question, its greyed options and his answer in one box, whoever
- * asked it, while he waits and once the agent replied (2026-12-26: his answer was a "Message" of its own, the question a line
- * above it). Real server, real keys, invented garden words.
+ * A sent message can be read in full where it was sent from: a text taller than a Request's Reply field must not be cut off
+ * with nothing that opens the rest, and the answer to a decision stands in that decision, at full size. The field keeps its
+ * height on send, so nothing on the page moves; a text longer than the field ends in "Show all", which draws it whole in its
+ * place. This holds in every view, at both tested widths, and after a reload. A reloaded page keeps the question, its greyed
+ * options and the answer in one box, whoever asked it, both while the reply is pending and once the agent replied, because an
+ * answer drawn as a separate "Message" loses its link to the question. Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'

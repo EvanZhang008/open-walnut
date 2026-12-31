@@ -1,8 +1,8 @@
 /**
  * The update notice sits in the rail (covers nothing), its buttons take the click where
  * they are drawn, and its × keeps it away for 30 minutes through reloads, new windows and
- * newer updates (2026-10-27 user report: the pill covered the page, came back after every
- * deploy, and only a strip below "Reload" was clickable).
+ * newer updates. A notice must not cover the page, return after every deploy, or take
+ * clicks only on a strip below "Reload".
  */
 import fs from 'node:fs'
 import { test, expect, type Locator, type Page } from '@playwright/test'
@@ -93,9 +93,9 @@ test('the collapsed rail says in words what the click does, inside its own colum
   await expect(action(page)).toHaveText('Restart')
   await expectDockedInRail(page)
   await expect(page.locator('.sidebar.collapsed')).toHaveCount(1)
-  // A step to click says what the click does (2026-12-28, the user kept working in an old page:
-  // the bare grey glyph was never noticed): the glyph on the accent fill, two lines of words
-  // under it, on the bell's column, no frame and no corner ×.
+  // A step to click says what the click does, because a bare grey glyph is easy to miss and
+  // leaves an old page in use: the glyph on the accent fill, two lines of words under it,
+  // on the bell's column, no frame and no corner ×.
   expect(await railWords(page)).toEqual({ word: 'Restart', why: 'to update', lines: 2, cut: false })
   const tile = (await action(page).boundingBox())!
   const bell = (await page.locator('.sidebar-notification-btn').boundingBox())!

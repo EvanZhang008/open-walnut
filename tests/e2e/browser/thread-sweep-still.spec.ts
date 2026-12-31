@@ -1,6 +1,6 @@
 /**
- * Nothing he sees moves when he presses a key of the sweep, or a card beside the one it stands on
- * (experiment threads_sweep; 2026-12-23, the user: the page is static, a thing he pressed only greys).
+ * Nothing on screen moves when the user presses a key of the sweep, or a card beside the one it stands on
+ * (experiment threads_sweep): the page is static, and a pressed item only greys, so the next target stays put.
  *
  * Every card on screen is read each frame from just before the press until the page is at rest, at a
  * phone's width and at a wide one, from the very top of the list (where no scroll can make up for a
@@ -104,7 +104,7 @@ async function watch(p: Page): Promise<(what: string) => Promise<void>> {
 }
 
 for (const l of leads) {
-  test(`at ${l.v.width} px: no press of the sweep, nor of a card beside it, moves a card he sees`, async ({ page: p, request }) => {
+  test(`at ${l.v.width} px: no press of the sweep, nor of a card beside it, moves a card on screen`, async ({ page: p, request }) => {
     // The end of the Undo's time comes when the test says so: the one timer that long is held.
     await p.addInitScript(() => {
       const real = window.setTimeout.bind(window)
@@ -169,7 +169,7 @@ for (const l of leads) {
     await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(l.need)
     await framesDrawn(p, 60)
     await shot('2-on-decision')
-    // On a phone the card he decides on fills the pane: he scrolls to the next one's key.
+    // On a phone the card being decided fills the pane: the next one's key is reached by a scroll.
     const inView = () => p.evaluate((ids) => ids.find((id) => { const k = document.querySelector(`[data-testid="org-rail"] [data-thread-id="${id}"] [data-testid="org-thread-entry-ack"]`)?.getBoundingClientRect(); return !!k && document.elementFromPoint(k.x + k.width / 2, k.y + k.height / 2)?.closest('[data-testid="org-thread-entry-ack"]') !== null && k.top > 0 && k.bottom < innerHeight }) ?? null, l.beds)
     const pane = (await r.locator('.org-rail-body').boundingBox())!
     await p.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2)
@@ -188,7 +188,7 @@ for (const l of leads) {
     await p.mouse.move(over.x + over.width / 2, over.y + over.height / 2)
     for (let i = 0; i < 8 && (await list.evaluate((el) => el.scrollTop)) > 0; i++) { await p.mouse.wheel(0, -3000); await framesDrawn(p, 6) }
     await framesDrawn(p, 60)
-    // He presses what he sees: under the field that stays at the pane's end, the press itself would first scroll the list.
+    // The press must land on a visible choice: under the field that stays at the pane's end, the press itself would first scroll the list.
     const option = card(p, l.need).getByTestId('org-answer-option').nth(1)
     expect(await list.evaluate((el) => el.scrollTop), 'the very top of the list').toBe(0)
     expect(await option.evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) }), 'the choice is in his view').toBe(true)

@@ -262,7 +262,7 @@ for (const { where, phone } of FOCUS_WINDOWS) {
 
 test('a view picked in a focus space on the computer is the one the phone shows there, and an app hidden there is not on the phone', async ({ page, browser }) => {
   const view = (at: Page, name: string) => at.getByTestId(`time-app-view-${name}`)
-  const { space } = await spaces(page, 'POST', '', { name: 'Travelling', projects: ['Console'] })
+  const { space } = await spaces(page, 'POST', '', { name: 'Greenhouse', projects: ['Console'] })
   const context = await browser.newContext({ viewport: { width: 390, height: 780 } })
   try {
     await spaces(page, 'PUT', '/active', { spaceId: space!.id })

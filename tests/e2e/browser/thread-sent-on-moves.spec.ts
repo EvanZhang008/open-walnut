@@ -1,10 +1,10 @@
 /**
- * A card he sent on himself goes where it goes now, also from under his pointer (2026-12-24: after a Send from the
- * card at the list's top it stayed under "Needs you" with the word "Working"). His Send goes over the chat's socket,
- * so the list knows it from his words on the thread (web/src/components/org/sent-on.ts), whichever page sent them.
+ * A card the user sent on moves to its new group, also from under the pointer: a card with the word "Working" must not
+ * stay under "Needs you", even at the list's top. A Send goes over the chat's socket, so the list knows it from the
+ * user's words on the thread (web/src/components/org/sent-on.ts), whichever page sent them.
  *
- * Real server, invented garden threads, the switches as production has them (grey stays on): his Send from the card's
- * own field, from a message's Reply and from another tab, and his Acknowledge. With a grey stay the card keeps its
+ * Real server, invented garden threads, the switches as production has them (grey stays on): a Send from the card's
+ * own field, from a message's Reply and from another tab, and an Acknowledge. With a grey stay the card keeps its
  * place until "Clear all greyed", then stands under Working (acknowledged: is gone from Needs you).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -21,9 +21,9 @@ import { PROD } from './thread-leave-stay-helpers'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_node_closes_finished', 'threads_ack_clear', 'threads_organize']
-// `threads_answer_before_ask`: as production has it, his own words on a decision end it and read the words it was asked with.
-// Since 2026-12-24 (b7c4eda9e1, a card's word and group go by what he did with each message) a card whose decision his
-// words did not end stays under Needs you, so the walk needs it.
+// `threads_answer_before_ask`: as production has it, the user's own words on a decision end it and read the words it was
+// asked with. A card's word and group follow how each message was handled, so a card whose decision is still open stays
+// under Needs you: the walk needs this switch.
 const SERVER_ON = Object.fromEntries(['threads_answer_before_ask', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_pop_up', 'threads_ack_stays', 'threads_done_group', 'threads_node_closes_finished', 'threads_one_card', 'threads_layers'].map((k) => [k, true]))
 const shot = shotTo(process.env.SENT_STILLS ?? 'test-results/sent-on')
 /** Longer than a write of this page's own is remembered (own-thread-writes.ts OWN_MOVE_MS, read off Date.now, which the page's clock moves). */
@@ -89,7 +89,7 @@ async function openList(page: Page, w: Walk): Promise<Locator> {
 const group = (view: Locator, key: string) => view.locator(`[data-testid="org-thread-group"][data-group="${key}"]`)
 const cardIn = (root: Locator, w: Walk, c: Card) => root.locator(`[data-testid="org-thread"][data-thread-id="${threadId(w, c)}"]:not([data-copy])`)
 
-/** The card `c` in the middle of his view, under Needs you. */
+/** The card `c` in the middle of the view, under Needs you. */
 async function bring(view: Locator, w: Walk, c: Card): Promise<Locator> {
   const it = cardIn(group(view, 'needs'), w, c)
   await expect(it).toHaveCount(1, { timeout: 15_000 })
@@ -104,7 +104,7 @@ async function typeAndSend(field: Locator, words: string): Promise<void> {
   await field.pressSequentially(words, { delay: 5 })
   await field.press('Enter')
 }
-/** It greyed where it stands, and after "Clear all greyed", his pointer still on it, it is no more under Needs you. */
+/** It greys where it stands, and after "Clear all greyed", the pointer still on it, it is no more under Needs you. */
 async function clears(page: Page, view: Locator, w: Walk, c: Card, it: Locator): Promise<void> {
   const label = it.getByTestId('thread-ack-stay-label').first()
   await expect(label, 'greyed in its place').toBeVisible({ timeout: 15_000 })
@@ -148,10 +148,10 @@ for (const w of WIDTHS) {
       const same = await bring(there, w, 'tab')
       if (w.width > 640) await it.getByText('Step 3:').first().hover()
       await typeAndSend(cardField(same), 'Use the old tap')
-      // The page here has read it: the card shows his words, or has left already.
+      // The page here has read it: the card shows the sent words, or has left already.
       await expect.poll(async () => (await it.count()) === 0 || (await it.getByText('Use the old tap').count()) > 0, { timeout: 20_000 }).toBe(true)
-      // He reads this page beside the other one: the card stands where he sees it, whatever he presses in the list, till he
-      // leaves the page (turn-groups.ts). It is in its own group as he comes back.
+      // With both pages open side by side, the card keeps its visible place, whatever is pressed in the list, until the
+      // page is left (turn-groups.ts). It is in its own group on return.
       await cardIn(view, w, 'rest').evaluate((el) => {
         for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true }))
       })

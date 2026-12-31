@@ -1058,7 +1058,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([first, last])
   })
 
-  // 2026-12-28, the user: he heard the first sentence and could not find it in the chat. The chat folded it with the steps.
+  // A sentence that was read aloud must be findable in the chat, so the chat does not fold it with the steps.
   test('every sentence read aloud stays in the chat, outside the fold of the steps', async ({ page }, testInfo) => {
     const captured = await setup(page, { serverVoice: true })
     const column = await openVoice(page)
@@ -1186,7 +1186,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
-  // 2026-12-29, his first real use: words beside the step that came while a sound had the floor were dropped, and after the noise nobody answered.
+  // Words beside the step that come while a sound has the floor are held, not dropped: otherwise nothing answers after the noise.
   test('words beside a running step that come under a noise are read once it gives way; ones they talk past are let go, and the next answer covers that message too', async ({ page }) => {
     const captured = await setup(page, { serverVoice: true, beside: true })
     const asked: Array<{ userUuid: string; unsaid?: string }> = []

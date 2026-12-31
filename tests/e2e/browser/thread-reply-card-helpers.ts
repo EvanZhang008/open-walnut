@@ -18,7 +18,7 @@ export const FIXTURE_SEEN_SINCE = '2000-01-01T00:00:00.000Z'
  * The store's marks are kept; written only while its `since` is not that old yet.
  */
 export function writeLeadThreads(walnutHome: string, task: string, threads: unknown[]): void {
-  // Two threads with one id draw a second card at the next render, which pushes what a walk measures (2026-12-24).
+  // Two threads with one id draw a second card at the next render, which pushes what a walk measures.
   const ids = threads.map((t) => (t as { id: string }).id), twice = ids.filter((id, i) => ids.indexOf(id) !== i)
   if (twice.length) throw new Error(`fixture threads share an id: ${twice.join(', ')}`)
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -32,8 +32,8 @@ export function writeLeadThreads(walnutHome: string, task: string, threads: unkn
 
 /**
  * Threads a spec wrote into the file by hand, kept as the store keeps them: the first write of a file numbers every message
- * of it, and only then does each box draw its own status line, 22 px. Done here, a walk that measures his press meets cards
- * that stood so from the start (2026-12-26). The write itself changes nothing: watched, and back.
+ * of it, and only then does each box draw its own status line, 22 px. Done here, a walk that measures a press meets cards
+ * that stood so from the start. The write itself changes nothing: watched, and back.
  */
 export async function numberThreads(request: APIRequestContext, task: string, id: string): Promise<void> {
   for (const watch of [true, false]) await send(request, 'patch', `/api/v1/tasks/${task}/threads/${id}`, { watch })
@@ -52,7 +52,7 @@ export async function sessionOf(request: APIRequestContext, node: string, timeou
   return sid
 }
 
-/** A session of its own for a task that has none, its first turn over: what it writes on its threads is its words, never his (nodeSays). */
+/** A session of its own for a task that has none, its first turn over: what it writes on its threads is its words, never the user's (nodeSays). */
 export async function startNode(request: APIRequestContext, node: string): Promise<string> {
   const { fixtureRoot } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: node })
@@ -63,7 +63,7 @@ export async function startNode(request: APIRequestContext, node: string): Promi
 
 /**
  * `node`'s first turn over, with all that Walnut does at a turn's end done, before a spec writes its threads file: a lead starts
- * by itself once its page is opened, and that end closes every thread he has read all of and takes the "not placed yet" mark
+ * by itself once its page is opened, and that end closes every thread the user has read all of and takes the "not placed yet" mark
  * off (thread-settle-run.ts settleAtTurnEnd, thread-for-now.ts settleForNow). A read thread stands in the file meanwhile: it is
  * closed by the last step of the end.
  */
@@ -81,8 +81,8 @@ export async function firstTurnOver(request: APIRequestContext, walnutHome: stri
 }
 
 /**
- * The node's own words on its thread, from its session. A PATCH that names no session is his own words, which are never
- * his to read (since 2026-12-24, 1635c3c5bb, thread-view.ts summaryUnread): the card is then in no open list.
+ * The node's own words on its thread, from its session. A PATCH that names no session is the user's own words, which never
+ * count as unread (thread-view.ts summaryUnread): the card is then in no open list.
  * Guard: tests/core/browser-node-words-guard.test.ts.
  */
 export async function nodeSays(request: APIRequestContext, node: string, thread: string, patch: Record<string, unknown>): Promise<void> {
@@ -92,7 +92,7 @@ export async function nodeSays(request: APIRequestContext, node: string, thread:
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
 }
 
-/** A thread the node opens itself, its first words its own: opened with no session they are his, and the same words written again by the session stay his. */
+/** A thread the node opens itself, its first words its own: opened with no session they are the user's, and the same words written again by the session stay the user's. */
 export async function nodeOpens(request: APIRequestContext, node: string, data: Record<string, unknown>): Promise<string> {
   const url = `/api/v1/tasks/${node}/threads/open`
   const res = await request.post(url, { data: { from: 'node', ...data }, headers: { 'x-walnut-caller-sid': await sessionOf(request, node) } })
@@ -101,7 +101,7 @@ export async function nodeOpens(request: APIRequestContext, node: string, data: 
 }
 
 /**
- * What he types into a chat is chat until a thread takes it, and only the turn that reads it can take it. `words` as a
+ * What the user types into a chat is chat until a thread takes it, and only the turn that reads it can take it. `words` as a
  * message whose turn runs until `take` has the node's session open a thread for it; `take` answers that thread's id.
  */
 export function chatForThread(fixtureRoot: string, words: string): { message: string; take: (request: APIRequestContext, node: string, title: string) => Promise<string> } {
@@ -111,7 +111,7 @@ export function chatForThread(fixtureRoot: string, words: string): { message: st
     take: async (request, node, title) => {
       const url = `/api/v1/tasks/${node}/threads`, sid = await sessionOf(request, node)
       let id = ''
-      // Named by its number, so a call that comes before the session read his message opens nothing.
+      // Named by its number, so a call that comes before the session read the message opens nothing.
       await expect.poll(async () => {
         const held = ((await (await request.get(url)).json()) as { threads: Array<{ messages: Array<{ text: string; req?: number }> }> }).threads.flatMap((t) => t.messages).find((m) => m.text.includes(words))
         if (!held?.req) return ''
@@ -135,8 +135,8 @@ export async function removeTask(request: APIRequestContext, id: string): Promis
 }
 
 /**
- * A screenshot of `target` alone into `dir`, at most 1280 wide (the user's rule for pictures): the
- * part of it in the viewport, so a list taller than the page is cut at the page's edges.
+ * A screenshot of `target` alone into `dir`, at most 1280 wide: the part of it in the viewport,
+ * so a list taller than the page is cut at the page's edges.
  */
 export function shotTo(dir: string) {
   return async (target: Locator, name: string): Promise<void> => {
@@ -194,7 +194,7 @@ export async function contrastOf(el: Locator, opts: { placeholder?: boolean } = 
 /**
  * How far a field's box stands out from the ground it is drawn on: its fill composited over the first
  * opaque ancestor, the largest channel step from that ground, and its edge's width and alpha. A box whose
- * fill is its ground's colour and whose edge is transparent does not read as a box (2026-12-21).
+ * fill is its ground's colour and whose edge is transparent does not read as a box.
  */
 export async function fieldBoxOnGround(input: Locator): Promise<{ step: number; edgeWidth: number; edgeAlpha: number }> {
   return input.evaluate(withCssColor((toRgba) => (node: Element) => {

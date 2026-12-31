@@ -1,21 +1,20 @@
 /**
- * A Tree row's press shows its card at once, on a list of the size he has (experiment
+ * A Tree row's press shows its card at once, on a long list of long cards (experiment
  * threads_cards_tree; web/src/components/org/thread-cards-tree.tsx, cards-soon.tsx `reopen`).
  *
- * 2026-12-22, on a list of about 90 threads with long cards: the card he pressed a row for was
- * marked 0.4 to 3.6 s after the press (median about 1.4 s) and the focus came a second later. The
- * list had left the page while its Tree stood there, and coming back drew every card it had once
- * drawn in the one commit of his press, before anything showed.
+ * The list leaves the page while its Tree stands there. If coming back draws every card it once drew
+ * in the one commit of the press, nothing shows until all of them are drawn: on a long list the mark
+ * and the focus then come visibly late. So the asked card is drawn first and the rest follow.
  *
  * Held here, for a row of a card near the top, in the middle and at the end of the list, in the side
  * pane and at a phone's width, by what each frame shows (never by a clock: this runs on loaded machines):
- *  - the first frame that shows the List shows the card he asked for as a real card (not its title
+ *  - the first frame that shows the List shows the asked card as a real card (not its title
  *    standing in), marked and in view;
- *  - that frame draws a part of the list, never every card of it (the cost that made him wait);
+ *  - that frame draws a part of the list, never every card of it (the cost that delays the press);
  *  - from that frame until the whole list is drawn, the card stands where it stood: the cards drawn
  *    above it afterwards never push it;
  *  - the focus is in the card within two frames of it.
- * The same by the switch (Tree, then List): the List comes back at the card he left. The first frame
+ * The same by the switch (Tree, then List): the List comes back at the card it was left at. The first frame
  * shows that card as a real card where it stood (within 1 px), draws a part of the list, and the card
  * stays there until the whole list is drawn.
  * Made-up threads only (thread-look-helpers.ts).
@@ -28,7 +27,7 @@ import { cleanLook, listKey, note, openLook, rowOf, scroller, seedLook, setScrol
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
 
-/** A card as long as his: several follow-ups, each answered with a list, a paragraph and a table. */
+/** A long card: several follow-ups, each answered with a list, a paragraph and a table. */
 const words = (i: number, k: number) => [
   `Plot ${i + 1}, round ${k + 1}: the soil test came back and here is where it stands.`,
   '',
@@ -44,7 +43,7 @@ const words = (i: number, k: number) => [
   '| 2 | leeks | no |',
 ].join('\n')
 const plot = (i: number) => `th-0f9${i.toString(16).padStart(2, '0')}`.padEnd(15, '0')
-/** 48 long cards after the fixture's 45: a list of about 90, as his. */
+/** 48 long cards after the fixture's 45: a list of about 90. */
 const plots = ({ q, thread }: SeedParts) => Array.from({ length: 48 }, (_, i) => thread(plot(i), `Plot ${i + 1}: soil test and the planting plan`,
   Array.from({ length: 2 + (i % 4) }, (_, k) => q(190 - i - k, `What about plot ${i + 1}, part ${k + 1}? Please check the soil and say what is left.`, words(i, k))), 20 + i))
 
@@ -85,7 +84,7 @@ async function watchPress(page: Page, id: string, key = ROW_KEY): Promise<void> 
     // older one of that frame (the list's scroll keeper, a jump's hold), and nothing runs between it and
     // the paint. Read in a task after the frame instead, the page was sometimes read after a sight
     // observer's task of the frame AFTER the paint and before the layout that answers it: a place no
-    // frame painted (2026-12-22: the card read 3963 px down for one such read).
+    // frame painted, which can be thousands of pixels off.
     const frame = () => {
       if (rec.stop) return
       const ro = new ResizeObserver(() => { ro.disconnect(); read() })
@@ -106,7 +105,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
   test(`a Tree row's press shows its card at once, in ${name}: a real card, marked and in view in the first frame of the List, and it stays there`, async ({ page }) => {
     await openLook(page, look!, view, phone)
     const list = page.locator(LIST)
-    // The list as he has it: every card drawn.
+    // The list at rest: every card drawn.
     await expect(list.locator('.is-soon')).toHaveCount(0, { timeout: 120_000 })
     const order = await list.locator(CARDS).evaluateAll((cs) => cs.map((c) => c.getAttribute('data-thread-id')!))
     expect(order.length, 'a list of his size').toBeGreaterThanOrEqual(85)
@@ -134,7 +133,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       note('tree row press', JSON.parse(facts) as Record<string, unknown>)
       expect(first, `the List is drawn: ${facts}`).toBeGreaterThanOrEqual(0)
       expect(f!.real && f!.marked && f!.inView, `the first frame of the List shows the asked card: a real card, marked, in view: ${facts}`).toBe(true)
-      // The cost he waited on: every card of the list drawn in the frame of his press.
+      // The cost that delays the press: every card of the list drawn in its one frame.
       expect(f!.cards, `the press draws a part of the list, never every card of it: ${facts}`).toBeLessThan(order.length / 2)
       expect(tops.every((y) => y !== null && Math.abs(y - f!.top!) <= 1), `the card stands where it first stood in every frame after: ${facts}`).toBe(true)
       expect(focus >= 0 && focus <= first + 2, `the focus is in the card within two frames: ${facts}`).toBe(true)
@@ -148,16 +147,16 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     const total = await list.locator(CARDS).count()
     const width = await scroller(page).evaluate((el) => el.clientWidth)
     for (const part of [0.4, 1] as const) {
-      // Scrolled as he scrolls it, to the middle of the list and to its end.
+      // Scrolled to near the middle of the list and to its end.
       await setScroll(page, Math.round((await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight)) * part))
-      // The switch in view, as he must have it to press it: a short view keeps no bar at its top
-      // (thread-list-bar-model.ts barKeptAtTop), so there the list is at its start when he leaves it.
+      // The switch in view, as a press needs it: a short view keeps no bar at its top
+      // (thread-list-bar-model.ts barKeptAtTop), so there the list is at its start when it is left.
       await treeKey(page).scrollIntoViewIfNeeded()
       // That scroll can take the box to its start (a phone), and the rows then glide to their place for
-      // about 0.3 s (web/src/hooks/room-glide.ts; 2026-12-23: the card read at 411 px mid-glide, at rest
-      // at 202): read once they are there.
+      // about 0.3 s (web/src/hooks/room-glide.ts). A read mid-glide gives a place the card does not rest
+      // at: read once they are there.
       await afterRest(page, 8)
-      // The card he reads: the first that shows below the list's bar, and where its top stands in the box.
+      // The card being read: the first that shows below the list's bar, and where its top stands in the box.
       const left = await page.evaluate(({ rail, list, cards }) => {
         const box = document.querySelector(`${rail} .org-rail-body`)!.getBoundingClientRect()
         const bar = document.querySelector(`${list} [data-thread-list-bar]`)?.getBoundingClientRect().bottom ?? box.top

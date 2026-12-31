@@ -1,15 +1,15 @@
 /**
- * The Threads list with production's flags: his
- * Follow up and his Snooze grey the card in place for the whole stay, its height and the card below it
+ * The Threads list with production's flags: a
+ * Follow up and a Snooze grey the card in place for the whole stay, its height and the card below it
  * unmoved every frame for 4 s, while the server files the press (the node's turn; put aside till later);
- * only the stay's end lets the card go, as his Acknowledge does, with no line where it stood and nothing
- * below moving a second time (main b46159a8a1) (the user, 2026-12-10: every card he
- * acted on stays where it is, greyed, the list not jumping; web/src/components/org/OrgThreads.tsx passes
+ * only the stay's end lets the card go, as an Acknowledge does, with no line where it stood and nothing
+ * below moving a second time. Every card the user acts on stays where it is, greyed, so the list
+ * does not jump under the pointer (web/src/components/org/OrgThreads.tsx passes
  * useAckStay `every`). Snooze's Undo brings the card back live in its place, its keys taking a press; on
- * a card snoozed already, the Undo of a new time puts the old time back. His Approve greys only that
- * approval while another one on the card waits, the card's Follow up still his; when it was the last
- * thing waiting on him the card greys whole and the stay's end lets it go (one rule with the new
- * screen, the lead 2026-12-10 15:00Z). A Follow up that does not go leaves the
+ * a card snoozed already, the Undo of a new time puts the old time back. An Approve greys only that
+ * approval while another one on the card waits, the card's Follow up still usable; when it was the last
+ * thing waiting on the user the card greys whole and the stay's end lets it go (the same rule as the new
+ * screen). A Follow up that does not go leaves the
  * card live, its words back, no height held; sent again, it greys. Walked with real
  * clicks at 800 and 390 px on invented garden threads of a lead, every write to the real test server
  * (the approval alone answered in the page). The guard over the option is
@@ -309,18 +309,18 @@ async function watchWindow(page: Page, card: string, next: string, reads: string
     const inSight = (r: DOMRect) => r.bottom > view.top && r.top < view.bottom
     const all = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', '[data-thread-id]'))]
     const tops = new Map(all.filter((el) => el.dataset.threadId !== card && inSight(el.getBoundingClientRect())).map((el) => [el.dataset.threadId!, el.getBoundingClientRect().top]))
-    // The spot is the edge of it he sees: its top, or, where the list's view cut its top (a card taller than the phone's
-    // view, read at its foot), what he reads in it over his field (`reads`): once he sent, his message and its answer grow
-    // below that (since 2026-12-23 a send must not shift what he reads; before it the card's bottom was held here, which
-    // pushed the words he read up). `edge` reads it every frame.
+    // The spot is the visible edge of the card: its top, or, where the list's view cut its top (a card taller than the
+    // phone's view, read at its foot), the text in view above the reply field (`reads`): after a send, the message and its
+    // answer grow below that. A send must not shift the text being read; holding the card's bottom instead would push
+    // that text up. `edge` reads it every frame.
     const cut = spotEl()!.getBoundingClientRect().top < view.top
     const read = (el: HTMLElement) => el.querySelector(reads)?.getBoundingClientRect()
     const seen = read(spotEl()!)
     if (cut && !(seen && seen.top >= view.top && seen.bottom <= view.bottom)) throw new Error('what he reads is not in view as the watch starts')
     const edge = (el: HTMLElement) => (cut ? read(el)?.top ?? NaN : el.getBoundingClientRect().top)
     const spot0 = edge(spotEl()!)
-    // The copy is one line in the old place (D2, 2026-12-11): the cards below it rise as it shrinks, once;
-    // nothing he looks at jumps: the cards above and the spot hold, and no card below ever goes down.
+    // The copy is one line in the old place: the cards below it rise as it shrinks, once;
+    // nothing in view jumps: the cards above and the spot hold, and no card below ever goes down.
     const above = new Set([...tops].filter(([, t]) => t < spotEl()!.getBoundingClientRect().top).map(([id]) => id))
     const content = () => live(next)!.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
     const c0 = content()
@@ -471,8 +471,8 @@ for (const width of WIDTHS) {
         }
       }
       await expect(inFrom, key ? 'it leaves its group at his Hide all' : 'it leaves its group once the stay ends').toHaveCount(0, { timeout: 10_000 })
-      // No line where it stood (main b46159a8a1, the task owner's rule of 2026-12-11: the greyed card said
-      // what he did while it stood): no "Moved to", "Replied, now in" or "Snoozed until", and once its
+      // No line where it stood, because the greyed card already says what the user did while it
+      // stands: no "Moved to", "Replied, now in" or "Snoozed until", and once its
       // leave is over nothing below moves again for a line's time (the line's own leave was that second move).
       const line = page.getByTestId('org-rail').locator(`[data-testid="org-thread-move-note"][data-moved-id="${pressed}"]`)
       expect(await line.count(), 'no line where it stood').toBe(0)
@@ -658,13 +658,12 @@ for (const width of WIDTHS) {
   })
   }
 
-  // Main's rule (7897c4848f, the lead 2026-12-12): news on a card he pressed ends its grey and never
-  // moves it; the card holds its group and place, drawn live, past the stay's timer, till his next input
-  // elsewhere in the list. This case checked the rule before it (a greyed copy "Moved to" and the live card
-  // in its new group) and now checks main's, every frame in the window as before.
-  // Where he has the Clear all key his input elsewhere lets no held card go (2026-12-23): the held card
-  // goes to its new group at his Clear all. Without the key his next input elsewhere moves it, as before.
-  for (const key of keysAt(width)) test(`${width} px${key ? '' : ', no Hide all key'}: news on a card greyed by his Follow up ends its grey and holds its place, past the stay's timer, till ${key ? 'his Hide all' : 'his next input elsewhere'} moves it to its new group (main 7897c4848f; QA 2026-12-10: 17,797 px)`, async ({ page, request }) => {
+  // News on a pressed card ends its grey and never moves it, so the list does not jump under the pointer:
+  // the card holds its group and place, drawn live, past the stay's timer, with no greyed "Moved to" copy.
+  // This is checked every frame in the window.
+  // With the Clear all key present, input elsewhere in the list lets no held card go: the held card
+  // goes to its new group at Clear all. Without the key, the next input elsewhere moves it.
+  for (const key of keysAt(width)) test(`${width} px${key ? '' : ', no Hide all key'}: news on a card greyed by his Follow up ends its grey and holds its place, past the stay's timer, till ${key ? 'his Hide all' : 'his next input elsewhere'} moves it to its new group`, async ({ page, request }) => {
     const { ids: [, pressed, next], lead } = await open(page, width, 'news', key ? [] : KEY_OFF, seedOf('news', key))
     const card = await openCard(page, pressed)
     const groupOf = () => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? '')
@@ -776,16 +775,16 @@ for (const width of WIDTHS) {
     await still(page, `${width}-news-5-let-go`)
   })
 
-  // His Follow up from the card's one field (thread-card-field.tsx, 2026-12-20: one field per card, filed under
-  // its newest box): main's rule (review C2, thread-box-input.spec.ts), by the task owner's decision
-  // 2026-12-13 (round y), which takes back the 2026-12-10 hold of his words (+155 px): his words are a new box
+  // A Follow up from the card's one field (thread-card-field.tsx: one field per card, filed under
+  // its newest box) follows the same rule as thread-box-input.spec.ts: the sent words are not held
+  // back until the stay ends, they are a new box
   // at the card's end at once, the focus kept in the card's field; nothing above the box it filed under moves, that box
   // keeps its place and height, and the card may grow below it. `long`: words that wrap to three lines or
-  // more in the field at every width, so the field is taller at his Send than when it is empty: the pressed
-  // box keeps that height from his Send while its stay is drawn (2026-12-12: at 390 px two lines of words
-  // shrank 20 px for four frames).
-  // `keys`: the same with every message's keys at its foot (threads_keys_below), where a message he acknowledged is one line.
-  // At 1440 only: in a narrower list that look pins no field (70482891cf), and the field he typed in holds its place instead of the card.
+  // more in the field at every width, so the field is taller at Send than when it is empty: the pressed
+  // box keeps that height from Send while its stay is drawn, or it would shrink for a few frames
+  // as the field empties.
+  // `keys`: the same with every message's keys at its foot (threads_keys_below), where an acknowledged message is one line.
+  // At 1440 only: in a narrower list that look pins no field, and the field typed in holds its place instead of the card.
   for (const [how, more] of [['box-follow', ''], ['box-follow-long', ', words of three lines or more'], ...(width === 1440 ? [['box-follow-keys', ', its keys at the bottom'] as const] : [])] as const) test(`${width} px: his Follow up from the card's field greys the box it files under and stands under the field at once, the focus kept, nothing moving${more}`, async ({ page }) => {
     // Each its own card (`box-follow-long`): the short case's words stay on its card as a new box waiting for
     // an answer, so a second press there joined that question (2026-12-13, round z: red in the whole file only).
@@ -843,9 +842,9 @@ for (const width of WIDTHS) {
     await still(page, `${width}-${how}-2-after`)
   })
 
-  // His words from the card's one field, then more while that question of his still waits: each line stands under the
-  // field, once, with no new box (b3099a93ac), and the focus stays in the card's field, so he goes on typing there (the task owner's decision
-  // 2026-12-13, round zz; 2026-12-20, one field per card, filed under its newest box). By a click on Send and by Enter.
+  // Words sent from the card's one field, then more while that question still waits: each line stands under the
+  // field, once, with no new box, and the focus stays in the card's field, so the user can go on typing there
+  // (one field per card, filed under its newest box). By a click on Send and by Enter.
   test(`${width} px: his words from the card's field that join his question still waiting keep the focus in that field, by a click and by Enter`, async ({ page, request }) => {
     const { ids: [, pressed], lead } = await open(page, width, 'box-follow-join')
     const card = await openCard(page, pressed)

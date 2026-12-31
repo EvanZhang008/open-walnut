@@ -208,9 +208,9 @@ export const CHANGES: Change[] = [
     name: 'a card above moves to another group', on: ['rail'], target: true,
     run: (c) => toOtherGroup(c),
   },
-  // 2026-11-25, a review: the card he reads leaves its group, and with it
-  // the hold let go with no correction, so every card he saw moved by its new height. At the end of
-  // the range the list gets shorter below the place he read: the box keeps room at its bottom.
+  // When the card being read leaves its group, the hold must still correct the scroll position:
+  // letting go without a correction moves every visible card by the change in height. At the end of
+  // the range the list gets shorter below the reading place, so the box keeps room at its bottom.
   {
     name: 'the card he reads moves to another group', on: ['rail'], self: true, readIn: 'needs',
     run: (c) => toOtherGroup(c),

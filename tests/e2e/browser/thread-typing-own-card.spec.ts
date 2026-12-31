@@ -1,7 +1,7 @@
 /**
- * The agent answers the card he types in: the field he types in stays where it is (2026-12-25, the user, again and
- * again: the answer is drawn above the field at the card's foot, and the field went down by its height, 73 px at 1440
- * and 52 at 390, as the card's top was what the list held; web/src/hooks/scroll-anchor-field.ts fieldMoved). Half a
+ * The agent answers the card the user types in: the field being typed in stays where it is. The answer is drawn above
+ * the field at the card's foot, so holding the card's top would push the field down by the answer's height; the list
+ * holds the field instead (web/src/hooks/scroll-anchor-field.ts fieldMoved). Half a
  * sentence is typed, the answer is written, and every frame until 1.5 s after it is drawn is read: at 1440 and 390,
  * the field at its own place, pinned at the list's bottom (it stands still by itself), or its card cut by the top
  * edge; an answer taller than the room under the field; a message's own Reply field; and a list shorter than its box.
@@ -23,7 +23,7 @@ const AFTER_MS = 1_500
 let n = 0
 
 test.setTimeout(2 * 60_000)
-/** A step that finds nothing to act on says so soon: nine cases once waited out five minutes each. */
+/** A step that finds nothing to act on fails soon, so a missing element does not use up the whole test timeout. */
 test.use({ actionTimeout: 15_000 })
 
 let yard: TypingYard
@@ -42,7 +42,7 @@ const framesRead = (page: Page, from: number, ms: number) => page.waitForFunctio
   return f.length > 0 && f.at(-1)!.t - (from || f[0]!.t) >= ms
 }, { from, ms })
 
-/** He types half a sentence in a card, the agent writes an answer to that card: the field's top on every frame. */
+/** Half a sentence is typed in a card, the agent writes an answer to that card: the field's top on every frame. */
 async function ownCardGrows(page: Page, request: APIRequestContext, shape: Grown): Promise<void> {
   await page.setViewportSize(shape.size)
   await isolateUiPrefs(page)

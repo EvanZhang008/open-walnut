@@ -1,10 +1,10 @@
 /**
  * The cards a Threads view's search found (experiment threads_search, the cards list:
- * web/src/components/org/threads-found.tsx, useThreadsViewSearch.ts), after their review. A task keeps
+ * web/src/components/org/threads-found.tsx, useThreadsViewSearch.ts). A task keeps
  * 12 threads and a lead 14; in each a few replies hold this run's word, a few another word, and one
  * thread is found only by an older message its card does not show.
  *
- *  1. The list stays his until the first answer: with the answer seconds away, after the first
+ *  1. The list stays usable until the first answer: with the answer seconds away, after the first
  *     keystroke the list is on screen, not inert and not covered, no "Searching threads" stands over
  *     it, the field's ring turns, and the list's host box has not moved. From the answer on the found
  *     cards cover it, and more typing does not move their layer. Search A, clear, type B: while B's
@@ -15,7 +15,7 @@
  *     the Org rail. The hits are one ordered list, each item its line (if any) and its card.
  *  3. A jump to a thread from outside the search (a found card's parent link) ends the search, and
  *     the card it asked for is in view in the list, where the jump put it.
- *  4. Under the user's own switches (all on): the field is there, typing shows the cards in rank
+ *  4. With all the threads flags below on together: the field is there, typing shows the cards in rank
  *     order, Acknowledge on a found card leaves every hit with its card or with nothing (never a
  *     lone line) and the count true, and clearing the words gives the list back at its place with
  *     that card as the server has it.
@@ -40,7 +40,7 @@ const WORD = `damsonplum${STAMP}`
 const OTHER = `greengage${STAMP}`
 /** The highlight the searched words are painted under (web/src/components/org/threads-found-marks.ts). */
 const MARKS = 'walnut-threads-found'
-/** The user's own switches, all on (2026-12-16), and the cards list. */
+/** The threads flags this test pins on together, the cards list (threads_search) among them. */
 const HIS = ['threads_search', 'threads_modes', 'threads_one_card', 'brief_off', 'top_thread', 'threads_reply_is_card', 'threads_card_boxes', 'threads_box_input', 'threads_holding_ack', 'threads_ack_stays', 'threads_close_motion', 'threads_feed_stable', 'threads_fold_by_state', 'threads_done_group', 'threads_layers', 'threads_card_stream', 'threads_card_check', 'threads_close_settled']
 const HIS_PAGE = { ...Object.fromEntries(HIS.map((f) => [f, true])) }
 const made: string[] = []

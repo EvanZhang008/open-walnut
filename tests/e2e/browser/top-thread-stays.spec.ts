@@ -1,13 +1,13 @@
 /**
- * The card above a chat stays where it is once the user answered or acknowledged it (since
- * 2026-12-23): the page keeps its layout and the pressed item greys in place. With his Clear all key on
+ * The card above a chat stays where it is once the user answered or acknowledged it: the page keeps
+ * its layout and the pressed item greys in place. With the Clear all key on
  * (threads_ack_clear) the top never goes on by itself (top-thread-model.ts onwardOnceAnswered): the card
- * greys in place, the same DOM node, with its stay label and its Clear all; only his Clear all or the
- * bar's arrows change which card is drawn.
+ * greys in place, the same DOM node, with its stay label and its Clear all; only a press on Clear all or
+ * the bar's arrows changes which card is drawn.
  *
- * One lead with three threads for him: a decision with two choices, and two answers he has not read.
+ * One lead with three threads for the user: a decision with two choices, and two unread answers.
  * A second lead with a decision, for news the node writes on a card that stands greyed.
- * A third with an answer newer than its decision, for a newer card that comes in while he types. Invented
+ * A third with an answer newer than its decision, for a newer card that comes in while the user types. Invented
  * orchard data; the chat's rows and stream are mocked (mock-session-harness.ts).
  */
 import fs from 'node:fs'
@@ -175,7 +175,7 @@ test('his answer and his Acknowledge grey the card above the chat where it stand
   await expect(t.pos).toHaveText('1 / 3')
   await shot(page, 'top-a-after')
 
-  // b. The arrows are his own move, and going back finds it as he left it.
+  // b. The arrows are the user's own move, and going back finds the card unchanged.
   await t.top.getByTestId('top-thread-next').click()
   await expect(t.top).toHaveAttribute('data-thread-id', B)
   await expect(t.pos).toHaveText('2 / 3')
@@ -184,7 +184,7 @@ test('his answer and his Acknowledge grey the card above the chat where it stand
   await expect(t.card(A)).toHaveAttribute('data-ack-stay', '')
   await expect(t.pos).toHaveText('1 / 3')
 
-  // c. A plain Acknowledge of an answer he had not read (what he reported: the card was swapped and flashed).
+  // c. A plain Acknowledge of an unread answer: the card must not be swapped or flash.
   await t.top.getByTestId('top-thread-next').click()
   await expect(t.top).toHaveAttribute('data-thread-id', B)
   await page.locator('.session-history, [data-testid="session-history"]').first().dispatchEvent('wheel').catch(() => undefined)

@@ -1,28 +1,28 @@
 /**
- * His choice on a decision box ends the way his Acknowledge does (experiment threads_ack_stays;
- * web/src/components/org/useAckStay.tsx `leave`, ack-stay.ts stayChose): nothing moves, the card he
- * acted on greys in place at once, says what he chose where the choices were, keeps its place and
- * its height for the stay, and leaves only at the stay's end. Before, his click took the card away
- * in the frame of his action (threads_leave_at_once) and the close motion played it out.
+ * A choice on a decision box ends the way an Acknowledge does (experiment threads_ack_stays;
+ * web/src/components/org/useAckStay.tsx `leave`, ack-stay.ts stayChose): nothing moves, the card
+ * acted on greys in place at once, says what was chosen where the choices were, keeps its place and
+ * its height for the stay, and leaves only at the stay's end. Without the stay, a click takes the card
+ * away in the frame of the action (threads_leave_at_once) and the close motion plays it out.
  *
  * On the Org page's rail of a lead, on an invented garden card: a thread of the lead's own waiting on
- * his decision (two choices, the first recommended), one earlier exchange of his read. Only the
+ * a decision (two choices, the first recommended), one earlier exchange already read. Only the
  * switches the walk needs are pinned on the page, each one production has on; the shared fixture
  * server holds only the flags its reads need, inside the test. Every wait is for an end value.
  * Never production.
  *
  * The same on the cards of a task below the lead (threads_pop_up) and on a card of the lead's own
- * with another box still waiting for him: after his choice or his typed answer, with the server's write
+ * with another box still waiting: after a choice or a typed answer, with the server's write
  * landed, the card's top and height are read on every frame for two seconds and once more after the
  * page's next read of the list: nothing leaves the card, nothing new is drawn on it, and its height is
- * the one it had at his press to the pixel: a press only greys the card.
+ * the one it had at the press to the pixel: a press only greys the card.
  *
- * A press greys its own part alone (2026-12-24; useAckStay.tsx hold, ack-stay.ts elseWaits, stay-seen.ts):
- * the card greys whole, every box of it, only when nothing else on it waits for him. While another answer
- * (or the opening post) is unread, his choice greys the decision's box alone, says there what he chose, and
+ * A press greys its own part alone (useAckStay.tsx hold, ack-stay.ts elseWaits, stay-seen.ts):
+ * the card greys whole, every box of it, only when nothing else on it waits. While another answer
+ * (or the opening post) is unread, a choice greys the decision's box alone, says there what was chosen, and
  * reads that box alone: every other box keeps its place and its Acknowledge, unread on the server too, the
- * card's header keeps the word it had until he read the last of them, and past the stay the card is still
- * his to read. Before (2026-12-11), his choice read and greyed every box his card showed.
+ * card's header keeps its word until the last of them is read, and past the stay the card is still
+ * unread. A choice must not read or grey the other boxes, or an unread answer would be lost from view.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'

@@ -1,10 +1,10 @@
 /**
- * His reply under a card of a task below, in the lead's Threads, says where it goes (2026-12-22: he
- * replied under a child's card, the lead's chat showed nothing, and he asked the lead three times
- * whether it got his message; web/src/components/org/thread-card-answer.tsx GoesTo, PoppedThreadCard.tsx).
+ * A reply under a card of a task below, in the lead's Threads, says where it goes: it is sent to that
+ * task and does not show in the lead's chat, so the card must name the task that receives it
+ * (web/src/components/org/thread-card-answer.tsx GoesTo, PoppedThreadCard.tsx).
  *
- *  1. The task's card on the lead's Threads: under its box, "Goes to <the task>" before he types.
- *  2. He sends a reply: his words on the card, with the line naming the task they went to.
+ *  1. The task's card on the lead's Threads: under its box, "Goes to <the task>" before the user types.
+ *  2. The user sends a reply: the sent words on the card, with the line naming the task they went to.
  * The fixture is shared: this file makes its own project and tasks, and puts the flags back.
  */
 import fs from 'node:fs'
@@ -46,13 +46,13 @@ test.beforeAll(async ({ request }) => {
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   ids.leadSid = await startSession(request, ids.lead, fixtureRoot)
   ids.ownerSid = await startSession(request, ids.owner, fixtureRoot)
-  // His ask to the lead, handed to the task, set aside while the task works.
+  // The user's ask to the lead, handed to the task, set aside while the task works.
   const handed = 'The task prunes the tall trees.'
   ids.his = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, {
     title: `Prune the tall apple trees ${STAMP}`, text: handed, reply: handed, state: 'answered', from: 'node', tasks: [ids.owner],
   }, ids.leadSid)).thread.id
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.his}`, { state: 'pending' }, ids.leadSid)
-  // The task's own card with a result for him, on that subject: it is listed on the lead's Threads.
+  // The task's own card with a result for the user, on that subject: it is listed on the lead's Threads.
   ids.card = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.owner}/threads/open`, {
     title: `Tall apple trees pruned up to the ladder's reach ${STAMP}`, text: 'Pruning the tall trees.', state: 'answered', from: 'node',
     reply: 'The six tall trees are pruned as far as the short ladder reaches; the tops still need the long ladder.',
@@ -66,12 +66,12 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-test('the box under a task\'s card on the lead says where his reply goes, and his sent words name it', async ({ page }) => {
+test('the box under a task\'s card on the lead says where the reply goes, and the sent words name it', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await isolateUiPrefs(page)
-  // A card he sends from stays where it is, greyed, only with these on. Off, it goes to "in progress" half a second after his send, his
-  // words with it, and the picture below was taken before or after that by chance (2026-12-25, a red once in a few runs).
+  // A card the user sends from stays where it is, greyed, only with these on. Off, it goes to "in progress" half a second after the send,
+  // the words with it, and the picture below would be taken before or after that by chance, which makes the test flaky.
   await pinPageFlags(page, ['threads_ack_stays', 'threads_ack_clear'])
   await loadHome(page)
   await openLead(page, PROJECT)
@@ -79,26 +79,26 @@ test('the box under a task\'s card on the lead says where his reply goes, and hi
   await expect(theirs).toBeVisible({ timeout: 20_000 })
   await expect(theirs).toHaveAttribute('data-owner', ids.owner)
 
-  // 1. Before he types: the box says its words go to that task.
+  // 1. Before the user types: the box says its words go to that task.
   const goesTo = theirs.getByTestId('org-thread-goes-to')
   await expect(goesTo).toHaveText(`Goes to ${TASK}`)
   await expect(goesTo).toHaveAttribute('data-task-id', ids.owner)
-  // The lead's own cards say nothing of the kind: his words there go to the lead.
+  // The lead's own cards say nothing of the kind: words sent there go to the lead.
   await expect(page.getByTestId('org-rail').getByTestId('org-thread-goes-to')).toHaveCount(1)
   fs.mkdirSync(SHOTS, { recursive: true })
   await theirs.screenshot({ path: `${SHOTS}/thread-reply-goes-to-1-before-${test.info().project.name}.png` })
 
-  // 2. He sends a reply: his words stay on the card, with the line naming the task.
+  // 2. The user sends a reply: the words stay on the card, with the line naming the task.
   const words = `Use the long ladder from the shed for the tops ${STAMP}`
   await theirs.getByTestId('org-thread-popped-input').click()
   await page.keyboard.type(words, { delay: 2 })
   await theirs.getByTestId('org-thread-popped-send').click()
-  // Once, wherever the card says them: in the line under the field he sent from, or as a message of the card (2026-12-26,
-  // sent-in-place.ts: the line under the card gives them up to the place he sent them from).
+  // Once, wherever the card says them: in the line under the field they were sent from, or as a message of the card
+  // (sent-in-place.ts: the line under the card gives them up to the place they were sent from).
   await expect(theirs.getByText(words).filter({ visible: true })).toHaveCount(1, { timeout: 20_000 })
-  // The line drawn is not the server's write: poll the server until it holds his words.
+  // The line drawn is not the server's write: poll the server until it holds the words.
   await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${ids.owner}/threads/${ids.card}`)).json()).thread as { messages: Array<{ text: string }> }).messages.map((m) => m.text), { timeout: 20_000 }).toContain(words)
-  // The server has them and the list read it: the card stands greyed where he sent from, his words and the task's name on it.
+  // The server has them and the list read it: the card stands greyed where the reply was sent from, the words and the task's name on it.
   await expect(theirs).toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
   await expect(theirs).toContainText(words)
   await expect(theirs).toContainText(TASK)

@@ -1,8 +1,8 @@
 /**
  * A thread id written in a reply is a link that opens that thread (experiment thread_id_links;
  * web/src/utils/id-links.ts, utils/thread-link-open.ts, components/org/ThreadLinkOpener.tsx, route
- * GET /api/v1/threads/:id/holder). The user saw an agent's reply name a task (a pill) and then the
- * id of a thread on that task as plain text, and asked for the thread to be clickable too.
+ * GET /api/v1/threads/:id/holder). A reply can name a task (a pill) and
+ * then the id of a thread on that task; both must be clickable, so the id is not left as plain text.
  *
  *  1. On: an agent reply names a thread of its own task, a closed thread of it, a thread of another
  *     task and an id no thread has. Each id is a link (role link); a click on the own task's opens
@@ -18,7 +18,7 @@
  *     window (the pop-out has no Threads view of its own).
  *  4. A link in a card of a task in Threads only, to another task's thread whose column is not open
  *     here but whose place keeps its Threads view (another tab has them open): that column opens with
- *     its Threads on screen, at the card (2026-12-16: the chat opened and no card).
+ *     its Threads on screen, at the card, not only the chat with no card.
  * The fixture is shared: this file makes its own tasks and threads, and pins the flag on its own
  * pages (page-flags.ts), never on the server. Pictures are written only when THREAD_LINK_SHOTS
  * names a directory.

@@ -1,8 +1,8 @@
 /**
- * A task's Threads view at the weight a person keeps it, for the specs that scroll it, type in it and
+ * A task's Threads view under a heavy load, for the specs that scroll it, type in it and
  * leave it open: 42 threads that wait on him, each with long answers (paragraphs, lists, code, a table),
  * 60 closed ones, beside four long working chats and about 1,200 tasks (click-draws-page.ts), every
- * switch of a page in daily use pinned by name.
+ * feature switch of the page pinned by name.
  *
  * `record` reads one step of it from Chrome's own trace: each task of the page's main thread by the CPU
  * time it took (a shared machine's wait for a core is not in it) and by the wall, the frames it made,
@@ -19,7 +19,7 @@ import { removeTask, send, startNode } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 
-/** The switches of a page in daily use (2026-12-28), on and off, by name. */
+/** The page's feature switches, on and off, pinned by name so a changed default cannot alter the test. */
 const ON = `
   ack_means_known action_needed_everywhere agent_window_hides_while_sharing antigravity_engine apps_home apps_stay_open ask_threads
   asks_once_across_org asks_same_by_meaning asks_standing_tell brief_off browser_opens_itself camera_capture change_status chat_glass_edges

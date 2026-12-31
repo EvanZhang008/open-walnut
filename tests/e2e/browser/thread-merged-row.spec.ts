@@ -1,17 +1,17 @@
 /**
  * A merged thread as the user sees it in a lead's Threads (web/src/components/org/MergedThreadRow.tsx,
- * closed-reason.ts; 2026-11-29, the user, paraphrased: a merged thread is closed, archived with a
- * clear reason, and links to where it went), and the card's summary note with a reply as its
- * thread's reply:
+ * closed-reason.ts): it is closed and archived with a clear reason, and links to the thread it went
+ * into, so its content stays findable. Also the card's summary note with a reply as its thread's
+ * reply:
  *
- *  1. two of his threads, one merged into the other: the merged one leaves the open list; in the
+ *  1. two of the user's threads, one merged into the other: the merged one leaves the open list; in the
  *     closed ones it is one quiet line, its title then "Merged into" the other's title as a link, who
  *     and when, with no Acknowledge, reply box, Snooze or Reopen; the link opens the thread it went
- *     into, marked; a thread he acknowledged says so in words; the same after a reload; in a 320 px
+ *     into, marked; a thread the user acknowledged says so in words; the same after a reload; in a 320 px
  *     pane the line wraps inside the pane, a target title of about 110 characters too; at a 390 px
  *     phone width the link, underlined at rest, is at least 44 px tall;
  *  2. a card whose summary is Walnut's stand-in: from the node's latest answer it has no note (the
- *     reply is the card's text); from his ask in the node's words it says "What you asked, in <node>'s
+ *     reply is the card's text); from the user's ask in the node's words it says "What you asked, in <node>'s
  *     words"; the node's own post stands as the message it is, no stand-in;
  *  3. the merged row's \u00d7 folds it to one line like every card's, and Show brings it back.
  * The fixture is shared, so this file makes its own project and removes what it made; the

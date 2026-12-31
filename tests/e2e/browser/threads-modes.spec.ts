@@ -467,15 +467,15 @@ test('Threads only: his words stay in Pending triage until a thread takes them o
   const chat = panel.locator('.session-panel-body')
   await expect(chat.getByText(words).first()).toBeVisible({ timeout: 15_000 })
   await expect(chat.getByText(/Long turn \d+ ran to completion\./).last()).toBeVisible()
-  await expect(pending, 'he has the chat before him').toHaveCount(0)
+  await expect(pending, 'the chat is already in view').toHaveCount(0)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-13-show-chat.png` })
   expect(pageErrors).toEqual([])
 })
 
 /*
  * With every group folding (experiment threads_fold_by_state; web/src/components/org/thread-group-folds.ts):
- * the list is grouped by state as on the Org page (thread-list-place.ts), and Pending triage is the last group, folded. A message he sends opens it for this visit, his card in
- * view at once (his rule of 2026-12-01: what he types shows up immediately), and his kept choice of
+ * the list is grouped by state as on the Org page (thread-list-place.ts), and Pending triage is the last group, folded. A message the user sends opens it for this visit, with its card in
+ * view at once (a sent message must be visible immediately), and the stored choice of
  * the fold is not written: the next visit starts folded.
  */
 test('Threads only with every group folding: Pending triage last, a send opens it for the visit', async ({ page }) => {

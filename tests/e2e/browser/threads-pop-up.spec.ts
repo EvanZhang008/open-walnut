@@ -1,19 +1,19 @@
 /**
- * A task's thread pops up to its lead, and his reply there wakes the task (experiment
+ * A task's thread pops up to its lead, and a reply there wakes the task (experiment
  * threads_pop_up, src/core/org/thread-popup.ts, thread-reply.ts, web/src/components/org/
  * PoppedThreadCard.tsx). The reply goes straight to the task's own thread, and the lead gets a
  * buffer message about it.
  *
- *  1. A subtask of a lead opens a thread that waits on him. On the lead's Threads (Org page) the
+ *  1. A subtask of a lead opens a thread that waits on the user. On the lead's Threads (Org page) the
  *     same thread shows as the ask card, naming the subtask; the lead's own Threads hold no copy.
- *  2. He answers in the card's reply box: the card says the task has not read it yet, then the
+ *  2. An answer in the card's reply box: the card says the task has not read it yet, then the
  *     words reach the subtask's own chat (its session runs a turn on them), and the subtask's
- *     thread holds his message.
+ *     thread holds the message.
  *  3. Off (the flag's default), the lead lists only its own threads.
- *  4. A thread below asking him to pick carries its options: the card shows them as buttons (the
+ *  4. A thread below asking for a pick carries its options: the card shows them as buttons (the
  *     recommended one first, marked), no Acknowledge; a click sends its label to the subtask's
- *     thread as his reply, so taking the recommended option needs no typing.
- *  5. Threads by state: his reply moves a card below to Working, leaving a line in Needs you;
+ *     thread as the user's reply, so taking the recommended option needs no typing.
+ *  5. Threads by state: a reply moves a card below to Working, leaving a line in Needs you;
  *     snoozed there with the keyboard it leaves a line holding the focus; in Waiting it
  *     says until when, its box follows the task up, and its menu's Unsnooze brings it back to
  *     Working, so a snooze can always be undone from the card.
@@ -373,9 +373,9 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
     const inGroup = (g: string) => group(g).locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
     await expect(inGroup('needs')).toBeVisible({ timeout: 20_000 })
     await expect(inGroup('needs').getByTestId('org-thread-state')).toHaveText('Needs you')
-    // On his data a read of the lead's Threads takes seconds (2026-11-20, on a copy of it: 2 to 4 s,
-    // and a read started before his reply could draw the card back): the reads are held 6 s from
-    // here, so only the card's own answer can move it.
+    // With a lot of data a read of the lead's Threads can take seconds, and a read started before
+    // the reply could draw the card back: the reads are held 6 s from here, so only the card's own
+    // answer can move it.
     await page.route(`**/api/v1/tasks/${ids.lead}/threads*`, async (route) => {
       if (route.request().method() !== 'GET') return route.continue()
       await new Promise((r) => setTimeout(r, 6_000))
@@ -383,12 +383,12 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
     })
     await inGroup('needs').getByTestId('org-thread-follow-input').click()
     await page.keyboard.type(WORDS, { delay: 10 })
-    // The held reads are when the page's guess of his words met the server's record on the card (watchSaidOnce).
+    // The held reads are when the page's guess of the sent words meets the server's record on the card (watchSaidOnce).
     const mostSaid = await watchSaidOnce(page, id, WORDS)
     await inGroup('needs').getByTestId('org-thread-follow-send').click()
-    // Out of Needs you at once; in Working, with his words and that the task has not read them.
+    // Out of Needs you at once; in Working, with the sent words and that the task has not read them.
     await expect(inGroup('needs')).toHaveCount(0, { timeout: 1_500 })
-    // A clicked Send leaves the focus in his field (since 2026-12-24, 8a3805a041), so he may be typing on: it goes to
+    // A clicked Send leaves the focus in the reply field, so more typing may follow. When the card moves, focus goes to
     // the head of the group the card left, where a key presses nothing, never to the line's Show, another group or the page.
     await expect(group('needs').getByTestId('org-thread-group-head')).toBeFocused()
     await page.keyboard.press('Space')
@@ -422,9 +422,9 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
   }
 })
 
-// 2026-11-21, a review on his data: a snoozed card below said neither when it comes back nor how to
-// bring it back, and a keyboard pick left the focus on the page. A card below stays on the lead
-// while his reply on it is on its way (thread-popup.ts), so that is when it is snoozed there.
+// A snoozed card below must say when it comes back and how to bring it back, and a keyboard pick
+// must not drop the focus to the page. A card below stays on the lead while the user's reply on it
+// is on its way (thread-popup.ts), so that is when it is snoozed there.
 test('on, Threads by state: a card below snoozed says until when, and its Unsnooze brings it back', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
@@ -572,8 +572,8 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
   }
 })
 
-// 2026-11-29, his data in a 1280 x 800 window: a decision of a task below, at the top of the chat,
-// showed its buttons and its reply box and no question. A short room keeps a card's title line, its
+// In a short window (such as 1280 x 800), a decision of a task below at the top of the chat must show
+// its question with its buttons and its reply box. A short room keeps a card's title line, its
 // choices and its box (lean, SessionActionStrip ROOM_LEVELS), and a card of a task below has no
 // title of its own: its question is that line.
 test('on, top of the chat in a short window: a decision of a task below keeps its question above its choices', async ({ page, request }) => {
@@ -641,7 +641,7 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
     // A window where half the chat holds the card's rows and a few lines of its summary, not all of
     // it: the summary is the part that gives way, never the part that goes. It keeps a few lines and
     // scrolls inside itself, above the three choices and the box, and the card stays inside the top
-    // (2026-11-30, his data in a 1280 x 800 window: such a card showed its question and choices only).
+    // (a card with only its question and choices would hide what the choice is based on).
     await page.setViewportSize({ width: 1280, height: 1000 })
     await expect.poll(() => room.getAttribute('data-room'), { timeout: 5_000 }).toMatch(/^(full|snug)$/)
     // It settles there: a level that came and went would show as a card flashing.

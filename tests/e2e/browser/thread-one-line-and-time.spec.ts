@@ -1,11 +1,10 @@
 /**
- * What he is done with is one line in its place, and Time draws only what needs him (2026-12-25). Cut from the walk an
- * agent made who did not write the feature:
- *  - a decision asked through the server is drawn whole, and his pick leaves it where it is, whole;
- *  - in Time a reply he sent stays, once, also as he presses Reply again, and once all is handled a visit of Time says
+ * A handled Request is one line in its place, and Time draws only what needs the user:
+ *  - a decision asked through the server is drawn whole, and picking an option leaves it where it is, whole;
+ *  - in Time a sent reply stays, once, also when Reply is pressed again, and once all is handled a visit of Time says
  *    so over the one line of the rest;
- *  - in the List the key he presses stays under his pointer: the line of handled Requests, one Request in it, Expand all
- *    and Collapse all, and the line closed over words he has not sent, which stay.
+ *  - in the List the pressed key stays under the pointer: the line of handled Requests, one Request in it, Expand all
+ *    and Collapse all, and the line closed over unsent words, which stay.
  * Real server, real clicks and wheel, invented garden threads.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -104,8 +103,8 @@ const wordsStored = (request: APIRequestContext, task: string, id: string, words
   return threads.find((t) => t.id === id)?.messages.some((m) => m.text === words)
 }, { timeout: 20_000 }).toBe(true)
 /**
- * His pick is on the thread, by whatever route the page sent it: the option in his words, and the thread waits on him no more.
- * The walk waited for a PATCH, and a pick goes to the session as his words do (2026-12-26): what must hold is that it is kept.
+ * A picked option is stored on the thread as a user message, and the thread no longer waits for the user.
+ * This reads the stored thread and waits for no PATCH, because a pick goes to the session as typed words do.
  */
 const pickStored = (request: APIRequestContext, task: string, id: string, label: string) => expect.poll(async () => {
   const { threads } = (await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }
@@ -134,15 +133,15 @@ const rest = (root: Locator, sel: string) => root.evaluate((el, [sel]) => new Pr
   tick()
 }), [sel])
 
-for (const s of SIZES) test(`a decision asked through the server stays whole and still at his pick, ${s.w}`, async ({ page, request }) => {
+for (const s of SIZES) test(`a decision asked through the server stays whole and still when an option is picked, ${s.w}`, async ({ page, request }) => {
   const lead = leads.get(`E${s.w}`)!, id = hex(s, 1, 0)
   await nodeSays(request, lead.task, id, OAK)
   const pane = await openPane(page, s, lead)
   await pane.getByTestId('org-threads-view-list').first().click()
   const card = cardOf(pane, id), pine = card.getByTestId('org-answer-option').filter({ hasText: 'Pine' }).first()
   await expect(pine).toBeVisible()
-  // The question stands in a box of its own, and the Request it is the reply in waits for him with it: both say so, and that Request
-  // is no line (2026-12-26, the user: a question he has not decided is never "Acknowledged").
+  // The question stands in a box of its own, and the Request it is the reply in waits with it: both say so, and that Request
+  // is no line, because an undecided question still needs an answer and must never read "Acknowledged".
   const box = '[data-kind="decision"]'
   await expect(card.locator(box)).toContainText('Needs you')
   await expect(card.locator('[data-request][data-n="1"] .org-request-title')).toContainText('Needs you')
@@ -158,7 +157,7 @@ for (const s of SIZES) test(`a decision asked through the server stays whole and
   expect([pressed.folds, pressed.entries.filter((e) => e.n === '1')], 'its Request folds or opens nothing at his pick').toEqual([[], before.entries.filter((e) => e.n === '1')])
 })
 
-for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${way}: his words stay once, and once all is handled it says so, ${s.w}`, async ({ page, request }) => {
+for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${way}: sent words stay once, and once all is handled it says so, ${s.w}`, async ({ page, request }) => {
   const lead = leads.get(`G${way}${s.w}`)!, id = (n: number) => hex(s, 2 + g, n)
   const pane = await openPane(page, s, lead)
   const items = pane.locator(`[data-testid="${way === 'thread' ? 'org-thread' : 'thread-time-item'}"]:not([data-copy])`).filter({ visible: true })
@@ -173,7 +172,7 @@ for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${wa
   for (const words of [one, two]) {
     await reply.click()
     await expect(page.locator('textarea:focus')).toBeVisible()
-    // Reply again leaves the words he sent before where they are, once.
+    // Reply again leaves the words sent before where they are, once.
     if (words === two) await expect(said(one), 'his sent words stay').toHaveCount(1)
     await page.keyboard.type(words)
     await page.keyboard.press('Enter')
@@ -185,8 +184,8 @@ for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${wa
   await expect(item(0)).toContainText('Acknowledged')
   await item(2).getByTestId('org-answer-option').filter({ hasText: 'Slate' }).first().click()
   await pickStored(request, lead.task, id(2), 'Slate')
-  // No Clear all: the next visit of Time starts without what he handled. The card he typed in keeps its place for 2 s after his caret
-  // left it (thread-reply-held.ts), and the walk is back sooner than that: a visit after it.
+  // No Clear all: the next visit of Time starts without what is handled. A card that was typed in keeps its place for 2 s after the
+  // caret left it (thread-reply-held.ts), and this test can be back sooner than that, so it retries the visit.
   await expect(async () => {
     await pane.getByTestId('org-threads-view-list').first().click()
     await expect(pane.getByTestId('org-threads-view-list').first()).toHaveAttribute('aria-checked', 'true')
@@ -197,14 +196,14 @@ for (const s of SIZES) for (const [g, way] of WAYS.entries()) test(`Time by ${wa
   await expect(pane.getByRole('button', { name: /^\d+ WIP and Done$/ }).first()).toBeVisible()
 })
 
-for (const s of SIZES) test(`the key he presses stays under his pointer as lines open and fold, ${s.w}`, async ({ page }) => {
+for (const s of SIZES) test(`the pressed key stays under the pointer as lines open and fold, ${s.w}`, async ({ page }) => {
   const lead = leads.get(`H${s.w}`)!, id = hex(s, 0, 0)
   const pane = await openPane(page, s, lead)
   await pane.getByTestId('org-threads-view-list').first().click()
   const card = cardOf(pane, id)
   const LINE = '[data-testid="org-request-read"]', ALL = '[data-testid="org-request-all"]', THREE = '[data-testid="org-thread-entry"][data-n="3"]'
   await expect(card.locator(ALL).first()).toBeVisible()
-  /** By his own wheel, till `sel` stands near `y`. */
+  /** By real wheel events, till `sel` stands near `y`. */
   const wheelTo = async (sel: string, y: number) => {
     const b = (await pane.boundingBox())!
     await page.mouse.move(b.x + b.width / 2, Math.min(s.h - 60, b.y + b.height / 2))
@@ -243,7 +242,7 @@ for (const s of SIZES) test(`the key he presses stays under his pointer as lines
   await pressStays(LINE, 'the line folds')
   expect(await open()).toEqual([false])
 
-  // Words he has not sent in one of them, then the line closed over it: they stay in sight.
+  // Unsent words in one of them, then the line closed over it: they stay in sight.
   await pressStays(LINE, 'the line opens again')
   if (await card.locator(THREE).evaluate((e) => e.classList.contains('is-line'))) { await wheelTo(`${THREE} button`, 420); await pressStays(`${THREE} button`, 'the Request opens again') }
   const field = card.locator(`${THREE} textarea`).filter({ visible: true }).first()

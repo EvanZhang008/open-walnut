@@ -1,12 +1,12 @@
 /**
- * A boxed card's ONE reply field, the card's own at its end (2026-12-20, the task owner after review r1:
- * the field never moves into a box; experiment threads_box_input; web/src/components/org/thread-card-field.tsx),
- * filing his words under the open decision, else the newest box that takes words, read at his send. Through
+ * A boxed card's ONE reply field, the card's own at its end (the field never moves into a box, so it keeps
+ * its place and focus; experiment threads_box_input; web/src/components/org/thread-card-field.tsx),
+ * filing the user's words under the open decision, else the newest box that takes words, read at send. Through
  * the built page on a node's Threads-only view, on invented bakery content:
  *
  *  1. a two-box card draws one field, the card's, after its boxes, and none in a box; it files under the
- *     newest box; his words typed there and sent: that box greys in place with "Replied"
- *     (threads_ack_stays), the first keeps its Acknowledge, his words stand in the line under the field, no box
+ *     newest box; words typed there and sent: that box greys in place with "Replied"
+ *     (threads_ack_stays), the first keeps its Acknowledge, the sent words stand in the line under the field, no box
  *     comes for them, the same field keeps the focus, and nothing moved (0 px); the server filed the
  *     message with that box (`re`) and read that box alone;
  *  2. words typed in it wait under the card's one key over a reload; words an earlier version left under a
@@ -15,12 +15,12 @@
  *     it takes a box (/api/config sendCapabilities) gets nothing, and the line says why ("Not sent: Walnut
  *     is updating. Try again in a minute."). After the send the focus stays in the field, never on a
  *     button: Enter once more acknowledges nothing. The card keeps its one field while a box is greyed,
- *     and he can still type in it (2026-12-18: after his Acknowledge he can still reply); so does a card
+ *     and it still takes typing (an Acknowledge does not end the conversation); so does a card
  *     greyed whole by the Acknowledge of its last box;
  *  4. switch off: the card's own field as today, in its actions row, and no field in a box;
  *  5. at 800 and in the dark a box's time and its Acknowledge never overlap, and the field sits under the
  *     last box, inside the card;
- *  6. a card waiting on his decision drawn with threads_one_card off: one field, the card's, none in a box;
+ *  6. a card waiting on the user's decision drawn with threads_one_card off: one field, the card's, none in a box;
  *  7. his words from a card's LAST unread box (2026-12-07, found by the phone port): that box greys
  *     "Replied", the card is never greyed whole nor says "Acknowledged", his question stands under the field
  *     within a second, the focus still in it, the card's top and group do not change; at the one
@@ -194,8 +194,8 @@ test('a two-box card: one field, the card\'s after its boxes, none in a box; a s
   await expect(second.getByTestId('thread-ack-stay-label')).toHaveText('Replied')
   await expect(first).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(first.getByTestId('org-thread-entry-ack')).toBeVisible()
-  // His words stand in the line under the field, once, and no box comes for them while the greyed one stands (351bc05e0c:
-  // drawn at once as a new box, they took every card below 117 px down): the field goes on filing under the newest box drawn.
+  // The sent words stand in the line under the field, once, and no box comes for them while the greyed one stands (a new box
+  // drawn at once would push every card below down): the field goes on filing under the newest box drawn.
   await expect(sentLineOf(a)).toContainText('Can it prove in a basket?')
   await expect(boxesOf(a)).toHaveCount(2)
   await expect(a.getByText('Can it prove in a basket?')).toHaveCount(1)
@@ -203,7 +203,7 @@ test('a two-box card: one field, the card\'s after its boxes, none in a box; a s
   await expect(fieldOf(a)).toHaveValue('')
   const now = await topsAbove(view, a)
   for (const [k, y] of Object.entries(before)) expect(now[k], `${k} stays where it was`).toBe(y)
-  // Still one field, the same element, never drawn anew; he can type in it (the task owner, 2026-12-18: after he acknowledges he can still reply).
+  // Still one field, the same element, never drawn anew; it stays editable, since a reply is still possible after an Acknowledge.
   await expect(a.getByTestId('org-thread-follow')).toHaveCount(1)
   await expect(boxFields(a)).toHaveCount(0)
   expect(await fieldOf(a).evaluate((el, was) => el === was, field), 'the same field').toBe(true)

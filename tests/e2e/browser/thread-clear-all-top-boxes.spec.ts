@@ -1,17 +1,15 @@
 /**
  * "Clear all" of the Threads list (experiment threads_ack_clear) on a long list of cards with several
- * unread boxes each, as a QA walk read a copy of real data on 2026-12-17: his Acknowledge on one box
- * (the card does not grey whole), then Clear all, each pressed by the mouse where the key stands, with
- * no scroll of the test's own between the presses but his wheel to the Clear all where the view is too
- * short to hold both keys (800 px). A greyed box offers no Clear all of its own and the
- * list's bar row holds none, so a card of one box he greyed whole first offers it (stay-label.tsx
- * CardStayTools), in his view beside the box. Read every frame for 4 s after each press: at the
- * Acknowledge the list's scroll stays where it was and no card in his view moves; at the Clear all the
+ * unread boxes each: Acknowledge on one box (the card does not grey whole), then Clear all, each
+ * pressed by the mouse where the key stands, with no scroll of the test's own between the presses but
+ * a turn of the wheel to the Clear all where the view is too short to hold both keys (800 px). The
+ * list's bar row holds no Clear all, so a card of one box, greyed whole first, offers it (stay-label.tsx
+ * CardStayTools), in view beside the box. Read every frame for 4 s after each press: at the
+ * Acknowledge the list's scroll stays where it was and no card in view moves; at the Clear all the
  * box folds and the greyed card goes, and nothing moves by more than the room of what left: the scroll
- * and every card in his view stay within the box's and the greyed card's heights and gaps (the walk saw
- * the list jump 1,487 px after Clear all at 800 px, to the list's first card: the focus rule scrolled
- * to a card out of his view). Which side takes the room is the leave motion's rule (leave-motion-
- * parts.ts readsBelow). Invented garden data. Never production.
+ * and every card in view stay within the box's and the greyed card's heights and gaps (the focus rule
+ * must not scroll the list to a card out of view, such as its first card). Which side takes the room
+ * is the leave motion's rule (leave-motion-parts.ts readsBelow). Invented garden data. Never production.
  */
 import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
@@ -34,7 +32,7 @@ const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOStrin
  * Eighteen beds; two of every three with three unread replies (three boxes), the third with one. Each
  * answer runs to several lines, so a card of three boxes is taller than the list's view with its head
  * 60 px above it (633 px at 1440 x 775): with one reply field per card, at its end, three boxes of
- * two lines made a card of 659 px, 34 px short of that (2026-12-21).
+ * two lines each make a card too short for that.
  */
 const IDS = Array.from({ length: 18 }, (_, i) => `th-${hx(0xd1a0 + i + 1)}`)
 const bed = (id: string, i: number) => ({
@@ -42,7 +40,7 @@ const bed = (id: string, i: number) => ({
   messages: (i % 3 === 2 ? [0] : [0, 1, 2]).map((k) => ({ id: `tm-${hx(0xe000 + i * 4 + k)}`, at: at(60 - i - k * 3), text: `Is row ${k + 1} of bed ${i + 1} weeded?`, via: 'chat', readsNothing: true, answer: { text: `Yes: row ${k + 1} is weeded, the hoe run through twice and the weeds barrowed off. The path beside it is swept, the edging clipped back to the board and the stones picked out.`, at: at(59 - i - k * 3), part: true } })),
 })
 
-/** The card of one box he greys whole first, in the middle of the list: its Clear all is the one he presses. */
+/** The card of one box that is greyed whole first, in the middle of the list: its Clear all is the one pressed. */
 const ONE_BOX = IDS[8]!
 
 const made: string[] = []
@@ -69,7 +67,7 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-/** From now, every frame: the list's scroll, and how far each card in his view at the start strayed from its place in the window (px). */
+/** From now, every frame: the list's scroll, and how far each card in view at the start strayed from its place in the window (px). */
 async function watch(page: Page): Promise<void> {
   await page.evaluate(() => {
     const box = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!
@@ -123,12 +121,12 @@ for (const width of WIDTHS) {
     await expect(key, 'the greyed card offers Hide all').toHaveCount(1, { timeout: 15_000 })
     // A box's own Acknowledge on a card with more boxes (only that box greys), its key whole in the
     // list's view below the bar row and not under a row drawn over it, with the greyed card's Clear all
-    // whole in the view too, the list scrolled to find them, as he scrolls to them.
+    // whole in the view too, the list scrolled to find them.
     // In a view too short to hold both (at 800 px the list's view is shorter than a box), the box's key
-    // alone is found, and he turns the wheel to the greyed card's Clear all after his Acknowledge.
+    // alone is found, and the wheel is turned to the greyed card's Clear all after the Acknowledge.
     let pick: { id: string; x: number; y: number; h: number; one: number } | null = null
     // Where the list stands with the greyed card in the middle of the view: a box found alone is the
-    // nearest below it (the card after the greyed one), so both stand in his view once he wheels back.
+    // nearest below it (the card after the greyed one), so both stand in view once the wheel is turned back.
     const centre = await scroller(page).evaluate((el) => Math.round(el.scrollTop))
     const from = Math.max(0, centre - 1_200)
     const steps = Array.from({ length: 40 }, (_, i) => from + i * 60)
@@ -154,7 +152,7 @@ for (const width of WIDTHS) {
         return null
       }, [ONE_BOX, both] as const)
     }
-    expect(pick, 'a box\'s Acknowledge in his view (and the greyed card\'s Hide all, where the view holds both)').not.toBeNull()
+    expect(pick, 'a box\'s Acknowledge in view (and the greyed card\'s Hide all, where the view holds both)').not.toBeNull()
     const card = page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${pick!.id}"]:not([data-copy])`)
     await pressAt(page, pick!.x, pick!.y)
     const ack = await watched(page)
@@ -164,11 +162,11 @@ for (const width of WIDTHS) {
     // A greyed box offers Clear all in its own label, as every stay does (thread-box-clear.spec.ts), and the bar row holds none.
     await expect(card.locator('[data-ack-stay-box] [data-testid="thread-ack-stay-clear"]')).toHaveCount(1)
     await noBarClear(page)
-    expect(ack.tracked, 'cards in his view were read').toBeGreaterThan(0)
+    expect(ack.tracked, 'cards in view were read').toBeGreaterThan(0)
     expect(ack.scrolls, 'the list\'s scroll at the Acknowledge, every change (px)').toHaveLength(1)
-    expect(ack.moved, `the cards in his view at the Acknowledge (px, every frame for 4 s; worst: ${ack.who})`).toBeLessThanOrEqual(1)
-    // The greyed card's Clear all, pressed where it stands in his view: out of it (a view too short for
-    // both), he turns the wheel until the key is whole in the view below the bar row, nothing drawn over it.
+    expect(ack.moved, `the cards in view at the Acknowledge (px, every frame for 4 s; worst: ${ack.who})`).toBeLessThanOrEqual(1)
+    // The greyed card's Clear all, pressed where it stands in view: out of it (a view too short for
+    // both), the wheel is turned until the key is whole in the view below the bar row, nothing drawn over it.
     const inReach = () => key.evaluate((k) => {
       const box = k.closest<HTMLElement>('.org-rail-body')!
       const v = box.getBoundingClientRect(), r = k.getBoundingClientRect()
@@ -186,9 +184,9 @@ for (const width of WIDTHS) {
     // The wheel has stopped: the list's scroll reads the same ten frames apart.
     const scrollNow = () => scroller(page).evaluate((el) => Math.round(el.scrollTop))
     await expect.poll(async () => { const was = await scrollNow(); await framesDrawn(page, 10); return (await scrollNow()) === was }, { timeout: 15_000, message: 'the list stands still before the press' }).toBe(true)
-    expect((await inReach()).whole, 'the greyed card\'s Hide all is whole in his view, nothing drawn over it').toBe(true)
-    // The card whose box he greyed is in his view at the press: its place is among those read as the box folds.
-    expect(await card.evaluate((el) => { const v = el.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom }), 'the card of the greyed box is in his view at the Hide all').toBe(true)
+    expect((await inReach()).whole, 'the greyed card\'s Hide all is whole in view, nothing drawn over it').toBe(true)
+    // The card of the greyed box is in view at the press: its place is among those read as the box folds.
+    expect(await card.evaluate((el) => { const v = el.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom }), 'the card of the greyed box is in view at the Hide all').toBe(true)
     const kb = (await key.boundingBox())!
     await pressAt(page, kb.x + kb.width / 2, kb.y + kb.height / 2)
     const clear = await watched(page)
@@ -198,6 +196,6 @@ for (const width of WIDTHS) {
     // What left: the box and the greyed card, each with a gap.
     const room = pick!.h + pick!.one + 48
     expect(Math.max(...clear.scrolls.map((s) => Math.abs(s - clear.scrolls[0]!))), `the list's scroll at the Hide all, every change ${JSON.stringify(clear.scrolls)} (px; the box ${pick!.h} px, the greyed card ${pick!.one} px)`).toBeLessThanOrEqual(room)
-    expect(clear.moved, `the cards in his view at the Hide all (px, every frame for 4 s; worst: ${clear.who}; the box ${pick!.h} px, the greyed card ${pick!.one} px)`).toBeLessThanOrEqual(room)
+    expect(clear.moved, `the cards in view at the Hide all (px, every frame for 4 s; worst: ${clear.who}; the box ${pick!.h} px, the greyed card ${pick!.one} px)`).toBeLessThanOrEqual(room)
   })
 }

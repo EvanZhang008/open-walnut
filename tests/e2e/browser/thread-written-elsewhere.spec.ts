@@ -1,12 +1,12 @@
 /**
- * Another task writes, by the API, on a thread the user has open (QA 2026-12-23, two raters): a node's
+ * Another task writes, by the API, on a thread that is open in the browser: a node's
  * Threads-only view stays open while a task beside it writes a title, a summary, a reply, moves, merges,
  * splits, snoozes, closes and reopens. The switches as production has them. Real server, invented garden
  * threads; every write goes through the other task's own session.
  *
  *  1. A title, a line, a reply and a state land on the open card, which names the task that wrote.
  *  2. A decision card stored before the rule on what follows a pick takes a title alone.
- *  3. Snoozed with an unread answer, the card stays live, his to read. Snoozed with all of it read, moved, closed, split or merged away, the card stays where it is, greyed, saying what happened.
+ *  3. Snoozed with an unread answer, the card stays live, still to be read. Snoozed with all of it read, moved, closed, split or merged away, the card stays where it is, greyed, saying what happened.
  *  4. Its one key takes it back, or goes to the thread it went into; refused, the card stays as it was. Taken again, it greys again.
  *  5. The same for a card of a task below, which leaves the lead's list with its row: its own read says why.
  *  6. The same for the card above a chat, a decision with little room included: its words, its key and its height.
@@ -72,12 +72,12 @@ function message(id: string, req: number, minAgo: number, text: string, answer: 
   }
 }
 /**
- * The decision card holds nothing he has not read, its question alone: since 2026-12-24 (900176bcba) a task's
- * snooze puts aside only what he has read, so a card with an unread answer would stay his to read, and since 2026-12-28 no
- * question that still asks him: the other task takes it back in the same write. Nor does a split take
- * a card away while a message left on it is unread (28527c3bc8, 2026-12-25), so he has read the one that stays.
+ * The decision card holds nothing unread, its question alone: a task's snooze puts aside only what has been
+ * read, so a card with an unread answer would stay live. Nor does it put aside a question that is still
+ * open: the other task takes it back in the same write. A split does not take a card away while a message
+ * left on it is unread, so the message that stays is seeded as read.
  */
-/** The card another task closes: he has read both answers, for over one he has not read no task closes a card (4877ff083c). What is left to read is news of the work, which holds no close. */
+/** The card another task closes: both answers are read, because no task may close a card over an unread answer. What is left to read is news of the work, which holds no close. */
 const NEWS = 'The barrel and its tap are here.'
 function cardOf(w: Walk, c: Card) {
   const min = 60 - CARDS.indexOf(c) * 5

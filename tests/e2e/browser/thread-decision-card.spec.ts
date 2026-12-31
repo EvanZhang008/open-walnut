@@ -1,5 +1,5 @@
 /**
- * A card waiting on his decision, under production's switches (all of them on), seeded through the
+ * A card waiting on the user's decision, under production's switches (all of them on), seeded through the
  * real routes (a task, its session, its report) with the stored threads written as a node's file:
  *
  * Every decision is one box (round 2, B1): its question where the title does not say it, its
@@ -10,7 +10,7 @@
  *     box above the options, nothing under its field, Snooze in the foot;
  *  Y. a task's ask with a detail and two follow-ups he typed in its field, the first read, the second
  *     unread: no flat text, the read answer behind Earlier, the unread one a box with no field (one
- *     field per card, 2026-12-19), then the decision box with the ask's detail (B2) and the card's one
+ *     field per card), then the decision box with the ask's detail (B2) and the card's one
  *     field, his bubble without the frame; his words in that field keep it, its words and the focus
  *     while the held ask goes a step behind and back, and over a reload; a question typed in the decision's own field is
  *     his reply (greyed in place saying "Replied" for the stay while the server holds it as
@@ -468,18 +468,18 @@ test('Y: the card\'s one field is the decision\'s; his words in it stay, with th
     .find((t) => t.id === cards.y.id)!.messages.find((m) => m.id === 'tm-00000000d2a2')?.readAt ?? '', { timeout: 30_000 }).not.toBe('')
 })
 
-test('a question typed in the decision\'s own field is his reply: greyed in place for the stay, kept in its group while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
+test('a question typed in the decision\'s own field is a reply: greyed in place for the stay, kept in its group while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
   test.skip(!WALK, 'stills only')
   test.setTimeout(900_000)
-  // The rule his words of 2026-11-20 set: what he types in the decision's own field is his reply to it,
-  // and the session he replied to judges answer or question. The card leaves Needs you while it answers
-  // and comes back when the task's report asks again. Review C2's hold is for a follow-up box only.
-  // Every act of his on a card leaves it the same way (ack-stay.ts stayChose): greyed in its place for
-  // the stay, saying "Replied", then it goes where it belongs; news for him on it ends the grey at once.
+  // Text typed in the decision's own field is a reply to that decision, and the session that gets it
+  // judges answer or question. The card leaves Needs you while the session answers and comes back when
+  // the task's report asks again. The hold that keeps a card in place is for a follow-up box only.
+  // Every user action on a card leaves it the same way (ack-stay.ts stayChose): greyed in its place for
+  // the stay, saying "Replied", then it goes where it belongs; unread news on it ends the grey at once.
   await ask(request, cards.y.task, Y_ASK, Y_OPTIONS, Y_MORE)
   await heldOn(request, cards.y.task, cards.y.id)
   const gate = await gates.make('decision-field')
-  // His question, in the words the mock session reads: it answers on the thread, held at the gate until the card is looked at.
+  // The typed question, in the words the mock session reads: it answers on the thread, held at the gate until the card is looked at.
   const question = sayDirective(['<walnut-card open="{thread}"/>', `${FROST_HEAD} [[gate]]${FROST_TAIL}`, `<walnut-card thread="{thread}" state="answered" latest="${Y_LATEST}"/>`], gate)
   // His bubble draws the gate's path as a short link: it is matched by the words before it.
   const asked = question.slice(0, 60)
@@ -791,8 +791,8 @@ test('a letter decision and a Board choice: one decision box each, its buttons a
         new MutationObserver(scan).observe(document.body, { subtree: true, childList: true, characterData: true })
       }, id)
       await pick.click()
-      // It greys where it stands, saying what he picked, its options in sight; since 2026-12-23 (only he clears) no clock
-      // takes it: it leaves Needs you at his Clear all.
+      // It greys where it stands, naming the picked option, its options in sight. No timer removes it, because only an
+      // explicit clear may: it leaves Needs you on Clear all.
       const view = panelOf(page, asker.sid).getByTestId('threads-only-view')
       const greyed = view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
       await expect(greyed).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })

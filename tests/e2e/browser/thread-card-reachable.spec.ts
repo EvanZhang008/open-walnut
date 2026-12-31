@@ -1,15 +1,15 @@
 /**
  * Every word of an open thread card is shown and can be reached: the card has no fold and no inner
- * scroll. On 2026-12-04 a long card had its answer behind "Show all (36 more lines)", the opened
- * answer scrolled inside a box that kept the wheel, and the card's third message at the list's edge
- * was out of reach. A lead whose Threads are taller than the room above its box: several open cards, the
- * last one with three exchanges, a long answer and a long message of his, a note in the box. In
+ * scroll. A folded answer hides words, an inner scroll box keeps the wheel, and either can leave the
+ * card's last message at the list's edge out of reach.
+ * Setup: a lead whose Threads are taller than the room above its box: several open cards, the
+ * last one with three exchanges, a long answer and a long user message, a note in the box. In
  * Threads only and in the node's Threads beside its chat, at 1440x900 and 800 wide:
  *
  *  1. The card shows every word whole: no Show all, no Show more, nothing inside it that cuts or
  *     scrolls its words.
- *  2. The wheel with the pointer on the long answer scrolls the list (before: the opened answer box
- *     kept the wheel, overscroll-behavior: contain), to its end; End from the keys too; the last
+ *  2. The wheel with the pointer on the long answer scrolls the list to its end (an inner box with
+ *     overscroll-behavior: contain would keep the wheel); End from the keys too; the last
  *     card ends above the box, and the box and its note keep their place and size.
  *  3. The card above the chat keeps its compact fold: one card by design.
  * Stills under scratch/cardfold/stills/scroll/. Invented garden data.
@@ -41,7 +41,7 @@ const LONG_ANSWER = [
   '',
   `The last line of the long answer. ${PARA}`,
 ].join('\n')
-const LONG_HIS = Array.from({ length: 8 }, () => 'I think the pump can wait, but I am not sure the spring holds up when the weather turns dry for a month, ').join('') + 'so tell me what you would do.'
+const LONG_MESSAGE = Array.from({ length: 8 }, () => 'Sample filler for a long message: the red paper boat passes the model lighthouse and the blue one follows, ').join('') + 'and the green paper boat ends the sample.'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -57,7 +57,7 @@ test.beforeAll(async ({ request }) => {
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   const answered = (n: number) => ({
-    // Newer than the long card, so the long card is the list's last (as in his report).
+    // Newer than the long card, so the long card is the list's last and its end sits at the list's edge.
     id: `th-00000000e0${10 + n}`, title: `Fence post ${n} ${STAMP}`, titled: true, state: 'answered', createdAt: at(2), updatedAt: at(1),
     messages: [{ id: `tm-00000000e0${10 + n}1`, at: at(2), text: `Is fence post ${n} straight again?`, via: 'chat', answer: { at: at(1), text: `${PARA.repeat(3)}Post ${n} is straight.`, part: true } }],
   })
@@ -67,9 +67,9 @@ test.beforeAll(async ({ request }) => {
       latest: 'Asked where the trough water comes from', latest_at: at(5),
       messages: [
         { id: 'tm-00000000e0011', at: at(120), text: 'How do the troughs get water this summer?', via: 'chat', readAt: at(100), answer: { at: at(110), text: `${PARA.repeat(2)}The spring is enough for now.`, part: true } },
-        { id: 'tm-00000000e0012', at: at(60), text: LONG_HIS, via: 'follow-up', answer: { at: at(50), text: LONG_ANSWER, part: true } },
-        // His last question, not answered yet, filed late (not sent live from the card), so it reads nothing
-        // before it: the long answer above stays unread and the card is drawn for him with both entries, at work.
+        { id: 'tm-00000000e0012', at: at(60), text: LONG_MESSAGE, via: 'follow-up', answer: { at: at(50), text: LONG_ANSWER, part: true } },
+        // The last question, not answered yet, filed late (not sent live from the card), so it reads nothing
+        // before it: the long answer above stays unread and the card is drawn with both entries, at work.
         { id: 'tm-00000000e0013', at: at(5), text: `${LAST_WORDS}? Tell me in detail.`, via: 'follow-up', readsNothing: true, notLive: true },
       ],
     },
@@ -79,7 +79,7 @@ test.beforeAll(async ({ request }) => {
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
   await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  // A note in the box, as his.
+  // A note in the box, written as the user's.
   await send(request, 'patch', `/api/sessions/${lead.sid}`, { human_note: 'Ask about the well pump.\nThe spring may run dry in August.\nCheck the trough float valves.' })
 })
 
@@ -135,12 +135,12 @@ async function wheelOver(page: Page, at: Locator, list: Locator): Promise<number
 /** The long card whole, and every word of it brought into view by the wheel over its answer and by End. */
 async function checkReach(page: Page, card: Locator, name: string, bottomOf: () => Promise<number>): Promise<void> {
   await expect(card).toBeVisible({ timeout: 30_000 })
-  // 1. Whole: no fold, nothing cut or scrolling inside it, the long answer and his long message to their last words.
+  // 1. Whole: no fold, nothing cut or scrolling inside it, the long answer and the long user message to their last words.
   expect(await cutsIn(card), 'nothing on the card cuts its words').toEqual([])
   await expect(card.locator('[data-testid$="-more"]')).toHaveCount(0)
   await expect(card.getByText('Show all', { exact: false })).toHaveCount(0)
   await expect(card.getByText('The last line of the long answer.', { exact: false })).toBeVisible()
-  await expect(card.getByText('so tell me what you would do.', { exact: false })).toBeVisible()
+  await expect(card.getByText('and the green paper boat ends the sample.', { exact: false })).toBeVisible()
   const list = await scrollerOf(page, card)
   await list.evaluate((n) => { n.scrollTop = 0 })
   await shot(list, `${name}-top`)
@@ -225,7 +225,7 @@ test('the card above the chat keeps its compact fold (its one card by design)', 
   await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 30_000 })
   for (let i = 0; i < 6 && (await top.getAttribute('data-thread-id')) !== LONG; i++) await top.getByTestId('top-thread-next').click()
   await expect(top).toHaveAttribute('data-thread-id', LONG)
-  // Its newest answer in the folding box (shown or given way to the room's level): the compact card as it was.
+  // Its newest answer in the folding box (shown or given way to the room's level): the compact card keeps its fold.
   await expect(top.locator('[data-testid="org-thread-desc"]').first()).toBeAttached()
   await expect(top.locator('[data-testid="org-thread-desc"]:not([data-text-fold])')).toHaveCount(0)
   await shot(top, 'top-compact')

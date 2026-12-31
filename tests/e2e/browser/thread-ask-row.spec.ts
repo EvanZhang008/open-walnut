@@ -1,13 +1,13 @@
 /**
  * A task's Needs you that is its own thread's is drawn as that thread's card in a node's Needs you
- * list (2026-11-30: the user, on a VP's Tasks list with Watching above it, found such a row read
- * 'Answer the thread "<title>"' with a box and nothing else, while the task's Threads drew the same
- * ask as a full card; web/src/components/org/ThreadAskCard.tsx). The rail is 320 px wide throughout.
+ * list (web/src/components/org/ThreadAskCard.tsx). A pointer line such as 'Answer the thread
+ * "<title>"' with only a box hides the summary and choices that the task's Threads show for the same
+ * ask, so both places draw the full card. The rail is 320 px wide throughout.
  *
  *   1. Home: the task's row holds the same thread card under it (RowAsks).
  *   2. The lead's Tasks > Needs you: the row is the thread's card, the task named on it, its summary
  *      and both choices as buttons, never the pointer line.
- *   3. A click on a choice is his answer filed in the thread: the card and its section's "Needs you 1"
+ *   3. A click on a choice files the answer in the thread: the card and its section's "Needs you 1"
  *      leave in the same render (one prediction), no Needs you pill or dot lights up, the thread
  *      is the task's move, and Home's row holds no card either.
  *   4. Two of its threads wait: the card is the one the status names, and "1 more" opens the task's

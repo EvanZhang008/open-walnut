@@ -1,7 +1,7 @@
 /**
- * An answer of his the server took and the agent never got (2026-12-23: the card had moved on, so he would
- * think it was answered; only a bubble far down the chat offered Retry). Its thread is above the chat again
- * though it waits on him no more, the row says it, and its card says so first, with Retry and Discard.
+ * An answer the server took but the agent never got must not look delivered: once the card moves on, only a
+ * bubble far down the chat would offer Retry. So its thread is listed above the chat again though it no longer
+ * waits on an answer, the row says it, and its card says so first, with Retry and Discard.
  * Invented harbour data; the session's queue is mocked over a real lead task's threads.
  */
 import fs from 'node:fs'
@@ -109,13 +109,13 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
 
   test(`${width} x ${height}: thrown away, its card goes`, async ({ page }) => {
     const { top, notice, left } = await onShow(page, width, height)
-    // Thrown away: its card goes, and the one that waits on him is on show.
+    // Thrown away: its card goes, and the one that waits on an answer is on show.
     await setMockRpc(page, 'session:get-queue', { messages: [] })
     await notice.getByTestId('top-undelivered-discard').click()
     await expect(notice).toHaveCount(0)
     await expect(top).toHaveAttribute('data-thread-id', NEXT)
     await expect(top).toHaveAttribute('data-count', '1')
-    // It fills its place, half of what he sees of the chat (actions/top-half.ts): a longer one scrolls, with no room laid under it.
+    // It fills its place, half of the visible chat (actions/top-half.ts): a longer one scrolls, with no room laid under it.
     await expect.poll(async () => { const l = await left(); return l.left < 12 && (l.scroll <= l.client + 1 || !parseFloat(l.margin || '0')) ? 'filled' : JSON.stringify(l) }).toBe('filled')
   })
 }

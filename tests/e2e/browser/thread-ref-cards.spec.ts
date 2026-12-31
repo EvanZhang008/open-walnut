@@ -1,17 +1,17 @@
 /**
  * A reply that names another task's thread shows it as a card in the chat (experiment
- * threads_ref_cards; web/src/components/sessions/ChatThreadRefs.tsx, ChatThreadRef.tsx; 2026-12-16
- * and 2026-12-22, the user: a leader that answers "it is on card th-..." must show that thread in the
- * conversation with its latest update, and a click on it opens it there, not in the subtask).
+ * threads_ref_cards; web/src/components/sessions/ChatThreadRefs.tsx, ChatThreadRef.tsx). A thread id
+ * alone tells the reader nothing, so the conversation shows the named thread with its latest update,
+ * and a click on it opens it there, not in the subtask.
  *
  *  1. Off: no card, and a thread link asks where the thread lives, as before.
  *  2. A reply already written (its text holds only the ids) shows the subtask's thread as its own
  *     card, "From <subtask>", with the newest answer; an older reply naming it is one row that opens
  *     in place. A link click opens the card where it is: the chat stays, nothing asks to open the subtask.
  *  3. The subtask writes again: the card shows the new words, no reload.
- *  4. His reply typed on the card goes to the subtask's thread, never this chat; Acknowledge keeps
+ *  4. A reply typed on the card goes to the subtask's thread, never this chat; Acknowledge keeps
  *     the card in its place.
- *  5. A thread that waits on his decision carries its choices; one pressed there reaches the subtask.
+ *  5. A thread that waits on the user's decision carries its choices; one pressed there reaches the subtask.
  *  6. In the leader's Threads list a link to a subtask's thread opens it over the list, and Escape closes it.
  *  7. At phone width the card and the floating card stay inside the window.
  *  8. The task name on the card is the one control that opens the subtask.
@@ -159,7 +159,7 @@ test('a written reply shows the subtask thread as its card, and every act on it 
   await expect(card).toContainText(`Bed plan review ${STAMP}`)
   await expect(card.getByTestId('thread-ref-from')).toContainText(CHILD)
   await expect(card).toContainText('REFANSWER')
-  // Only mentioned: one row with its title and the task it is from, never its whole card (2026-12-23, his chat).
+  // Only mentioned: one row with its title and the task it is from, never its whole card, so the chat stays short.
   const mentioned = refOf(newer, B)
   await expect(mentioned).toHaveAttribute('data-open', 'false')
   await expect(mentioned.getByTestId('chat-thread-ref-row')).toContainText(`Seed order ${STAMP}`)

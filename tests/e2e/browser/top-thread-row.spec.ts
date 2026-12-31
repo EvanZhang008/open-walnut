@@ -1,9 +1,9 @@
 /**
  * The top of a chat in its cards mode is one row (web/src/components/org/TopThreadRow.tsx,
- * top-thread-model.ts topForm). 2026-12-14: with the chat drawing each thread's card, the big card
- * above the chat repeated them and took most of the window; the user picked the one row.
+ * top-thread-model.ts topForm). The chat already draws each thread's card in this mode, so a big card
+ * above it would repeat them and take most of the window.
  *
- *  A. Cards mode on, 1280 x 900: one row (pager, the title of the thread that needs him, Show all),
+ *  A. Cards mode on, 1280 x 900: one row (pager, the title of the thread that needs the user, Show all),
  *     no card above the chat. A click on the title floats the card over the chat: the chat's
  *     scrollTop and the row's height stay; Escape (focus back on the title), a press outside and a
  *     second click close it; Enter on the title opens it from the keys. Paging names the next thread

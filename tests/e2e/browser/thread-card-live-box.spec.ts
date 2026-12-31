@@ -1,15 +1,15 @@
 /**
- * The boxed card's live words go to the box of the question the running turn answers, never to his
+ * The boxed card's live words go to the box of the question the running turn answers, never to the
  * next question still waiting in the queue behind it (threads_card_boxes + threads_card_stream;
  * src/core/org/turn-queued.ts, web/src/components/org/card-stream-model.ts answeredByLive).
  *
- * 2026-12-06, found by the builder of the per-message fence: he asked, and while the reply was being
- * written he typed a second question on the same card. The words being written moved to the second
- * question's box until the turn ended, then the stored answer landed under the first.
+ * A second question can be sent on the same card while the reply to the first is being written. The
+ * words being written must not move to the second question's box, because the stored answer lands
+ * under the first when the turn ends.
  *
  * The built page, a real session on the stand-in CLI (tests/providers/mock-claude.mjs): the first
- * reply stops half way at a gate, his second question goes from the card's Follow up and waits in
- * the queue; every frame from his send on, the words are in the first question's box or in none,
+ * reply stops half way at a gate, the second question goes from the card's Follow up and waits in
+ * the queue; every frame from that send on, the words are in the first question's box or in none,
  * never in the second's nor in a box of their own. A second test runs a turn of two messages on the thread (its Stop hook sent it on):
  * the box being answered shows both messages' words joined (lib/card-turn.ts joinTurnWords), the
  * queued question's box none of them. Invented garden data.
@@ -80,7 +80,7 @@ async function openPane(page: Page, request: APIRequestContext, title: string, f
 /** How many frames the watcher (watchBoxes) has recorded so far. */
 const framesSoFar = (page: Page) => () => page.evaluate(() => (window as unknown as { __in?: string[] }).__in?.length ?? 0)
 
-/** From now on, every frame: the boxes whose live words hold `words` (his message's id, `live` for a box of their own), `-` for none. */
+/** From now on, every frame: the boxes whose live words hold `words` (the user message's id, `live` for a box of their own), `-` for none. */
 async function watchBoxes(pane: Locator, words: string): Promise<void> {
   await pane.evaluate((root, w) => {
     const win = window as unknown as { __in: string[] }
@@ -94,7 +94,7 @@ async function watchBoxes(pane: Locator, words: string): Promise<void> {
   }, words)
 }
 
-test('his second question waits in the queue: the words being written stay in the first question\'s box', async ({ page, request }) => {
+test('a second question waits in the queue: the words being written stay in the first question\'s box', async ({ page, request }) => {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -105,7 +105,7 @@ test('his second question waits in the queue: the words being written stay in th
   try {
     const { task, sid, pane, panel } = await openPane(page, request, `Seed frames ${STAMP}`, fixtureRoot)
 
-    // He asks in the chat; the reply opens its thread's words and stops half way.
+    // A question is sent in the chat; the reply opens its thread's words and stops half way.
     const composer = mainComposer(panel)
     await composer.fill(firstAsk(gate))
     await composer.press('Enter')
@@ -117,9 +117,9 @@ test('his second question waits in the queue: the words being written stay in th
     const q1 = (await read()).messages[0]!.id
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q1}"] [data-testid="org-thread-live"]`)).toContainText(FIRST)
 
-    // From his second send on, every frame: in which of his boxes the words being written are.
+    // From the second send on, every frame: in which question's box the words being written are.
     await watchBoxes(pane, FIRST)
-    // His second question on the same card's Follow up, while the first turn is still being written.
+    // The second question on the same card's Follow up, while the first turn is still being written.
     const own = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
     const input = own.getByTestId('org-thread-follow-input')
     await input.fill(secondAsk)
@@ -128,7 +128,7 @@ test('his second question waits in the queue: the words being written stay in th
     let q2 = ''
     // The server names it as still waiting in the session's queue, and only it.
     await expect.poll(async () => { const t = await read(); q2 = t.messages.find((m) => m.text === secondAsk)?.id ?? ''; return !!q2 && JSON.stringify(t.queued?.[sid]) === JSON.stringify([q2]) }, { timeout: 30_000 }).toBe(true)
-    // His second question is drawn as its own box, waiting; the words stay in the first's box.
+    // The second question is drawn as its own box, waiting; the words stay in the first's box.
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q2}"]`)).toBeVisible({ timeout: 30_000 })
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q2}"] [data-testid="org-thread-live"]`)).toHaveCount(0)
     await expect(pane.locator(`[data-testid="org-thread-entry"][data-entry="${q1}"] [data-testid="org-thread-live"]`)).toContainText(FIRST)
@@ -154,9 +154,9 @@ test('his second question waits in the queue: the words being written stay in th
 })
 
 // The join rule on the live card (lib/card-turn.ts joinTurnWords): a turn of two messages for the
-// thread, his next question queued behind it. Both messages' words are in the first question's box,
+// thread, the next question queued behind it. Both messages' words are in the first question's box,
 // joined; the queued question's box holds none of them, every frame.
-test('a turn of two messages while his next question is queued: both messages\' words joined in the box being answered, none in the queued one', async ({ page, request }) => {
+test('a turn of two messages while the next question is queued: both messages\' words joined in the box being answered, none in the queued one', async ({ page, request }) => {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))

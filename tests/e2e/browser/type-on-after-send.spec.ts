@@ -1,10 +1,10 @@
 /**
- * He sends from a box and types on, clicking nothing: every letter of the second sentence is in a box he can see
- * (2026-12-25: he replied under a decision, the card greyed, the focus went to its label, and his next sentence was
- * gone; its spaces scrolled the list away). Each box he can write in on a thread, at once and after a pause longer than
+ * After a send from a box, typing goes on without a click: every letter of the second sentence is in a visible box.
+ * If a sent reply greys its card and the focus moves to the card's label, the next sentence is lost and its spaces
+ * scroll the list away. Covers each writable box on a thread, at once and after a pause longer than
  * the send takes, by each way words come (WAYS): keys, an input method that composes its first letter, and words put
  * into the focused box with no key at all (goes-on-helpers.ts). So the focus itself stays in the box, also between
- * the send and his next word. A new kind of box joins BOXES. Then the card in a chat and the one that floats over it
+ * the send and the next word. A new kind of box joins BOXES. Then the card in a chat and the one that floats over it
  * (their chat's rows are mocked over real threads), and the same outside a card: the chat's own box, a
  * letter's, and words the app's own microphone wrote. Real server, invented garden words.
  */
@@ -92,16 +92,16 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
 /**
- * The second sentence, typed with no click: all of it is in one box, on the screen, and the page did not scroll away under him.
- * `right`: what that box stands in or is. Any box will not do: his second sentence on a decision once stood whole in the chat
- * box under the list, another conversation (2026-12-26).
+ * The second sentence, typed with no click: all of it is in one box, on the screen, and the page did not scroll away.
+ * `right`: what that box stands in or is. Any box will not do: a second sentence that lands whole in the chat box under
+ * the list goes to another conversation, so the box itself is checked too.
  */
 async function typesOn(page: Page, pause: number, name: string, way: Way, right: string, before?: () => Promise<void>) {
   // A second Enter with nothing written sends nothing and leaves the focus where it is.
   if (way === 'put in') await page.keyboard.press('Enter')
-  if (pause) await page.waitForTimeout(pause) // eslint-disable-line playwright/no-wait-for-timeout -- his pause is the case
+  if (pause) await page.waitForTimeout(pause) // eslint-disable-line playwright/no-wait-for-timeout -- the pause is the case
   const at = await page.evaluate((q) => [document.activeElement?.tagName, (document.activeElement as HTMLTextAreaElement | null)?.value, !!document.activeElement?.closest(q)], right)
-  expect(at, `${name}: the focus before his next word, in ${right}`).toEqual(['TEXTAREA', '', true])
+  expect(at, `${name}: the focus before the next word, in ${right}`).toEqual(['TEXTAREA', '', true])
   await before?.()
   await goesOn(page, way, NEXT)
   const boxes = () => page.evaluate(([next, q]) => [...document.querySelectorAll('textarea')].filter((b) => b.value.includes(next!)).map((b) => { const r = b.getBoundingClientRect(); return { focused: b === document.activeElement, seen: r.height > 0 && r.bottom > 0 && r.top < innerHeight, right: !!b.closest(q!), words: b.value } }), [NEXT, right])

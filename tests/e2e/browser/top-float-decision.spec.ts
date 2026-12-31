@@ -1,10 +1,10 @@
 /**
- * The card the one row above a chat floats (cards mode, top-thread-row.spec.ts) shows what he decides
- * first (2026-12-23, his own data at 1440 x 900: it opened on his old messages, the question and its
- * choices past its end). A decision over four long unread answers: opened, paged to and at a phone's
- * width, its question and first choice are in sight; the old talk is a scroll up, and stays where he
- * scrolled. Show all opens the same card in the Threads view: it starts at the question there too, its name
- * pinned over it (2026-12-23), and stays where he scrolls. Invented harbour data.
+ * The card the one row above a chat floats (cards mode, top-thread-row.spec.ts) shows the decision
+ * first: long older messages must not push the question and its choices past the card's end.
+ * A decision over four long unread answers: opened, paged to and at a phone's width, its question and
+ * first choice are in sight; the old talk is a scroll up, and stays where the user scrolled.
+ * Show all opens the same card in the Threads view: it starts at the question there too, its name
+ * pinned over it, and stays where the user scrolls. Invented harbour data.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -80,7 +80,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
-  test(`${width} x ${height}: the floating card opens at its question and choices, also when he pages to it`, async ({ page, request }) => {
+  test(`${width} x ${height}: the floating card opens at its question and choices, also when paged to`, async ({ page, request }) => {
     await pinPageFlags(page, dailyPageFlags(FLAGS))
     await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
     await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
@@ -145,7 +145,7 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
       return { cut: over.length, gap: box.top - head.bottom < 16 }
     })).toEqual({ cut: 0, gap: true })
     await startsAtHead()
-    // The keys start at what he decides: the first Tabs move nothing (2026-12-30: the second took the card to its top).
+    // The keys start at the decision: the first Tabs must not scroll the card, not even to its top.
     const stood = await float.evaluate((el) => el.scrollTop)
     for (const press of ['Tab', 'Tab', 'Shift+Tab']) {
       await page.keyboard.press(press)
@@ -155,7 +155,7 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     // The chat's composer says whose it is while the card's own field is there, and steps back.
     if (width > 390) {
       await expect(panel.locator('.session-panel-input textarea').first()).toHaveAttribute('placeholder', 'Message the chat')
-      // What is in it is faded, its ground is solid: no words of the chat show through (2026-12-23).
+      // What is in it is faded, its ground is solid: no words of the chat show through.
       const ground = await panel.locator('.session-panel-input').evaluate((el) => ({ own: getComputedStyle(el).opacity, inside: Number(getComputedStyle(el.querySelector('.chat-input-container')!).opacity), color: getComputedStyle(el).backgroundColor }))
       expect(ground.inside).toBeLessThan(0.7)
       expect(ground.own).toBe('1')
@@ -165,8 +165,8 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await asked(ASK2)
     // A short card is as tall as its place too, its keys at the bottom: the chat never shows cut under it.
     await expect.poll(() => float.evaluate((el) => el.getBoundingClientRect().bottom)).toBeCloseTo(end, 0)
-    // Whole in its place or not, his field is in sight, and what stands over the decision is whole or gone: the old question he has read is
-    // one line, so the card may fit and start at its own top (2026-12-30), and no message ends cut under its name.
+    // Whole in its place or not, the answer field is in sight, and what stands over the decision is whole or gone: an old question already read is
+    // one line, so the card may fit and start at its own top, and no message ends cut under its name.
     await onTop(float.locator('textarea').last())
     await expect.poll(() => float.evaluate((el) => {
       const name = el.querySelector('.org-thread-head')!.getBoundingClientRect().bottom

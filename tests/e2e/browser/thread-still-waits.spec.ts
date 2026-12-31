@@ -1,7 +1,7 @@
 /**
- * A card says a message still waits only while it does (2026-12-08, the user, paraphrased: a box said
- * "Still working" a day after the work came back, and a line at the card's top said his answer was still
- * awaited though the node had answered there minutes before). One fact decides it
+ * A card says a message still waits only while it does: once the work came back, no box may say
+ * "Still working" and no line at the card's top may say an answer is awaited, because both would
+ * contradict the answer already on the card. One fact decides it
  * (core/org/thread-answer-facts.ts stillWaits: no result of the node's on the thread since), through the
  * built page, on a lead's Threads, with invented garden data. The page draws with production's switches
  * (pinned on the page only); the shared fixture server holds only the five its holding-words readers
@@ -11,10 +11,10 @@
  *     hand-off settled when its work came back, the result filed under a later message minutes ago): no
  *     box says "Still working", "Still waiting" or "No answer yet", and no line at its top says an
  *     answer is awaited;
- *  2. the opposite cards: holding words with nothing after them, under a question he asked after the
- *     node's last summary, are his to read ("Needs you", their time, never "No answer yet": a second
- *     word beside the status said two things, boxFootOf `word`) and the card carries the line that his
- *     question still waits; his newest message with no answer says "No answer yet" and carries a line.
+ *  2. the opposite cards: holding words with nothing after them, under a question the user asked after the
+ *     node's last summary, are the user's to read ("Needs you", their time, never "No answer yet": a second
+ *     word beside the status said two things, boxFootOf `word`) and the card carries the line that the
+ *     question still waits; the newest message with no answer says "No answer yet" and carries a line.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test'
@@ -31,7 +31,7 @@ const PROJECT = `Allotment waits ${STAMP}`
 const OUT = process.env.STILLWAITS_OUT ?? 'test-results/still-waits'
 /** What the page draws with: production's switches and the holding-words one, pinned on the page only. */
 const ON = [...PROD, 'threads_holding_ack']
-/** What the server itself acts on for holding words he can read (holding-ack-switch.ts). */
+/** What the server itself acts on for holding words the user can read (holding-ack-switch.ts). */
 const SERVER_ACK = ['threads_holding_ack', 'threads_card_boxes']
 const T = { came: 'th-00000000f901', holding: 'th-00000000f902', noAnswer: 'th-00000000f903' }
 const RQ = 'rq-f90100000001'
@@ -70,15 +70,15 @@ test.beforeAll(async ({ request }) => {
         answer: held('The pump question went to the pump task.', 25 * 60 - 2, { handedTo: [pump], handedAsks: [RQ], handedSettledAt: at(60) }) },
       { id: 'tm-00000000f9a6', at: at(3 * 60), text: 'What about the compost?', via: 'chat', readsNothing: true, answer: { text: RESULT, at: at(5), part: true, resultOfAsks: [RQ] } },
     ] },
-    // 2a. The opposite: an answered card he asked again on, and that question got holding words with
-    // nothing after them, for hours. The node's summary is older than his question, so it answers
-    // nothing of it (answered-since.ts: a summary written after his last message would, and then no
+    // 2a. The opposite: an answered card with a later question on it, and that question got holding words with
+    // nothing after them, for hours. The node's summary is older than that question, so it answers
+    // nothing of it (answered-since.ts: a summary written after the last message would, and then no
     // line says it waits).
     { ...base(T.holding, 'The far bed', 'answered', 4 * 60, { reply: RESULT, replyAt: at(6 * 60) }), messages: [
       { id: 'tm-00000000f9b0', at: at(6 * 60 + 1), text: 'Is there compost for the far bed?', via: 'chat', readsNothing: true, answer: { text: RESULT, at: at(6 * 60), part: true } },
       { id: 'tm-00000000f9b1', at: at(4 * 60 + 1), text: 'Is the hose long enough for the far bed?', via: 'chat', readsNothing: true, answer: held(LONG, 4 * 60) },
     ] },
-    // 2b. The opposite: his newest message has no answer, an older one has its result.
+    // 2b. The opposite: the newest message has no answer, an older one has its result.
     { ...base(T.noAnswer, 'The shed door', 'working', 3 * 60, { reply: RESULT, replyAt: at(5 * 60) }), messages: [
       { id: 'tm-00000000f9c1', at: at(5 * 60 + 1), text: 'Which green for the shed door?', via: 'chat', readsNothing: true, answer: { text: RESULT, at: at(5 * 60), part: true } },
       { id: 'tm-00000000f9c2', at: at(3 * 60), text: 'And the gate?', via: 'chat', readsNothing: true },

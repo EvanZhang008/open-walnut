@@ -6,22 +6,22 @@
  * A card enters its list by the list's order, newest change first (core/org/thread-view.ts
  * orderedForHim): a new card is first of its list, an older one that comes into it stands by its age.
  *
- *  - R1, the review's list: a task's Threads pane with three answered cards and "2 in progress" open,
+ *  - R1: a task's Threads pane with three answered cards and "2 in progress" open,
  *    the in-progress list starting mid-view; a new card in progress arrives and waits behind ONE dot
  *    at its place (before the list's first card), no card he sees moves, the dot adds no layout; a
  *    click lands it there, first of its list, and Enter on the next one does too;
  *  - R2: an open card is put aside from another screen until later than the one snoozed card: its
  *    place is last of the snoozed list, in view with nothing below it: it lands at once, no dot;
- *  - what he sees is his anchor wherever he is (on 2026-12-23 a new card at the very top pushed away
- *    the card being written in: a new card may not move a thread that is in view, so it waits behind
- *    a dot until a click, and is drawn at once only where its place is out of view; the
+ *  - what is in view is the anchor at every scroll position (a new card drawn at the very top would
+ *    push away a card being written in: a new card may not move a thread that is in view, so it waits
+ *    behind a dot until a click, and is drawn at once only where its place is out of view; the
  *    rule that drew a new card in view at the very top, web/src/components/org/shows-new-at-top.ts,
  *    is off). So R3, a Needs you card arrives in a grouped list, moves nothing he sees and shows a
  *    dot. Where its place is above every row he sees (no Needs you group yet; the list scrolled
  *    down; the plain list) it is drawn above the view and the top dot shows, whose click goes to
- *    it. Where Needs you stands at the top (one group for what he decides and what he reads,
- *    2026-12-23) its place is under that group's head, among the rows he sees: it waits behind a dot
- *    there until his click. The cases: at the very top, typing in no field (the first card for him,
+ *    it. Where Needs you stands at the top (one group for cards to decide and cards to read)
+ *    its place is under that group's head, among the rows in view: it waits behind a dot
+ *    there until a click. The cases: at the very top, typing in no field (the first card for him,
  *    then a second one); scrolled down; at the very top while he types in a card's field; after he
  *    typed in a card and clicked in the chat beside the list; after his Send in the card he wrote
  *    in; at the very top with the pointer on the second card, where the first card growing as it is
@@ -868,14 +868,14 @@ async function middleHeld(page: Page, box: string, ids: string[], at: number, t0
   return grew
 }
 
-// The tester's finding on the live build (2026-12-23): while he is away the node answers a card in
-// his view that waited on his decision; at his return the card vanished from its place and the next
-// card moved up into it. With his switches on (threads_feed_stable, threads_ack_stays,
+// The node can answer a card in view that waits on a decision while the page is hidden or unfocused.
+// The card may not vanish from its place at the return, since the next card would move up into it.
+// With the switches on (threads_feed_stable, threads_ack_stays,
 // threads_ack_clear) the card keeps its place through the node's write, whether the page is shown,
-// hidden or its window unfocused: it is drawn there with the node's answer, which he is to read,
-// in the group it stood in. Its own height follows its words (the decision's keys went, the answer
-// came), the line at the middle of his view held (middleHeld); and from
-// then on nothing moves: not at his return, not seven minutes of the page's clock later.
+// hidden or its window unfocused: it is drawn there with the node's answer, still to be read,
+// in the group it stood in. Its own height follows its words (the decision's keys go, the answer
+// comes), the line at the middle of the view held (middleHeld); and from
+// then on nothing moves: not at the return, not seven minutes of the page's clock later.
 for (const where of ['mid-list', 'at the very top'] as const) {
   for (const away of ['the page hidden then shown', 'the window unfocused then focused'] as const) {
     test(`while he is away (${away}) the node answers a card he sees that waited on his decision, ${where}: the card keeps its place, and at his return and seven minutes on no card he sees moves`, async ({ page, request }) => {
@@ -1130,12 +1130,11 @@ for (const away of ['he looks at the list', 'the window unfocused then focused']
   })
 }
 
-// QA on the live build (2026-12-24), a decision card the node moves to Working while he looks at it: the
-// greyed card got shorter (its choices and its Reply row were no longer drawn), so its neighbours moved
-// (1440 wide: 54 px; 390 wide: 94 and 117 px); and his Clear all, pressed with the pointer resting on the
-// card, did not take it: it turned white again in Needs you and asked him to read. The greyed card is
-// drawn as it stood (0 px until his Clear all), and his Clear all is his own removal: the card he cleared
-// leaves at once, wherever his pointer rests, with every other greyed card of the list.
+// A decision card in view that the node moves to Working is greyed and drawn as it stood, with its
+// choices and its Reply row: without them it would get shorter and its neighbours would move (0 px is
+// allowed until Clear all). Clear all is an explicit removal: a cleared card leaves at once, wherever
+// the pointer rests, with every other greyed card of the list. A pointer resting on the card may not
+// keep it, or it would turn white again in Needs you and ask to be read.
 for (const w of [{ width: 1440, height: 900 }, { width: 390, height: 844 }] as const) {
   test(`${w.width} wide, the node moves a decision card he looks at to Working: its height and its neighbours' places hold, and his Hide all with the pointer resting on it takes it and the other greyed card away`, async ({ page, request }) => {
     for (const id of needsMade.splice(0)) await ackHim(request, lead, id)

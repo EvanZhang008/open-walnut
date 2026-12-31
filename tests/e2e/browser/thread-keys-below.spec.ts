@@ -1,21 +1,21 @@
 /**
- * A thread card with the keys of each message at its bottom (experiment threads_keys_below; the design he
- * picked on 2026-12-22; web/src/components/org/keys-below.ts, styles/thread-keys-below.css), on a node's
+ * A thread card with the keys of each message at its bottom (experiment threads_keys_below;
+ * web/src/components/org/keys-below.ts, styles/thread-keys-below.css), on a node's
  * Threads-only view at 1280 and 390 px, the switches as production has them plus this one. Real server,
- * his real clicks, invented garden threads. A node's own card holds every status a message can have (an
- * answer he acknowledged, a short and a long one he has not read, a snoozed one, his ask with no answer
- * yet, an open decision with three choices), and a card of a task below waits on his decision:
+ * real clicks, invented garden threads. A node's own card holds every status a message can have (an
+ * acknowledged answer, a short and a long unread one, a snoozed one, an ask with no answer
+ * yet, an open decision with three choices), and a card of a task below waits on a decision:
  *
  *  1. Every message ends with one row of its status and keys; the choices are above that row, and no key
  *     is anywhere else in it. In the middle of the long answer that row and the card's name are both in
  *     sight, neither over the other. The card ends with its field, then "Acknowledge n replies" at its
  *     right (under it at 390).
- *  2. "Acknowledge n replies" counts only the answers he had on screen to their end; its press greys
+ *  2. "Acknowledge n replies" counts only the answers shown on screen to their end; its press greys
  *     those in place, and the decision stays open.
- *  3. Reply on every status opens one field there; his words outlive an Acknowledge of another message;
- *     sent, they are filed under that message and stand on the card, the decision still open.
+ *  3. Reply on every status opens one field there; its draft outlives an Acknowledge of another message;
+ *     sent, it is filed under that message and stands on the card, the decision still open.
  *  4. The card of a task below: the same rows, field and Reply.
- *  5. A card he acknowledged whole (one message or two) is one line at once with its Undo, and
+ *  5. A card acknowledged whole (one message or two) is one line at once with its Undo, and
  *     after a reload; what is under it stays where it was; Show opens it and Reply works.
  *  6. The switch off: today's card.
  *
@@ -139,7 +139,7 @@ const headCard = (w: Width) => ({
     message(msg(w, HEAD, 'mine'), 4, 30, 'And the old poles?', 'Stacked behind the shed.'),
   ],
 })
-/** His decision card of 2026-12-24: a first post another thread brought, older questions he acknowledged from before and after it, his decision asked among them, and an update a newer one took the place of. */
+/** A decision card with a mixed history: a first post another thread brought, older acknowledged questions from before and after it, a decision asked among them, and an update a newer one took the place of. */
 const DONE = 21, DONE_ASKS = 12, ANEW = 22
 const doneMsg = (w: Width, n: number) => `tm-0000000d${TAG[w]}21${String(n).padStart(2, '0')}`
 const doneCard = (w: Width) => ({
@@ -681,7 +681,7 @@ for (const width of WIDTHS) {
     await bring(decisionBox(card), 'end')
     await ownAnswerIn(card)
 
-    // A Reply he opened, wrote in and emptied stays open where he left it, out of sight: the card's own field is there (2026-12-24, his report).
+    // A Reply opened, written in and emptied stays open in place, out of sight: the card's own field must still be there, so the card can be replied to.
     const short0 = boxOf(card, msg(width, REPLY, 'short'))
     await bring(short0, 'end')
     await replyKey(short0).click()

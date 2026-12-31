@@ -257,7 +257,7 @@ test('a task opens to what it cost each day, week or month, and its amount still
   page.on('pageerror', (e) => { if (!/due to access control checks|Load failed/.test(e.message)) errors.push(e.message) })
   await page.goto('about:blank')
   await page.addInitScript(() => { localStorage.removeItem('walnut-usage-task-grain') })
-  // The experiment on, as the person who asked for it runs it.
+  // The per-task breakdown is behind an experimental flag, so the config read turns it on.
   await page.route((url) => url.pathname === '/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const res = await route.fetch()
