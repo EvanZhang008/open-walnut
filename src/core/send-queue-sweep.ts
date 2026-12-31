@@ -33,6 +33,7 @@ import {
   markRelayIntent, clearRelayIntent,
 } from './send-outcomes.js';
 import { macCannotTake, macGoneMeanwhile } from './leader/mac-heard.js';
+import { rowHand } from './send-queue-change.js';
 import { directDeliveryGate, macSaysOfSend, mayPassMac, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
 
 /** Delivery attempts per pass (rows that only wait behind a held one do not count). */
@@ -123,6 +124,12 @@ function isTimeoutReason(reason: string): boolean {
  * so the caller drains again soon (send-queue.ts scheduleSoonFlush).
  */
 export async function flushOnce(onlyHost?: string): Promise<{ sent: number; waitingSoon: boolean }> {
+  // A row stays in hand from its read to its end, so a person's change never crosses its delivery.
+  const hand = rowHand();
+  try { return await sweepRows(onlyHost, hand); } finally { hand.release(); }
+}
+
+async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof rowHand>): Promise<{ sent: number; waitingSoon: boolean }> {
   let names: string[];
   try {
     names = (await fsp.readdir(SEND_QUEUE_DIR)).filter((n) => n.endsWith('.json')).sort();
@@ -154,13 +161,18 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
     if (attempts >= FLUSH_ATTEMPTS_MAX) break;
     const file = path.join(SEND_QUEUE_DIR, name);
     let op: QueuedSessionSend;
+    const mark = hand.mark();
     try {
       op = JSON.parse(await fsp.readFile(file, 'utf-8')) as QueuedSessionSend;
       if (!op?.opId || !op.sessionId || !op.host || !op.message || !op.messageId) throw new Error('malformed op');
     } catch (err) {
+      // Its person removed it since the names were read.
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
       await settleUnreadable(file, err);
       continue;
     }
+    // Its person is changing it, or changed it while it was read: read again on the next pass, in its place.
+    if (!hand.take(op.messageId, mark)) { heldSessions.add(op.sessionId); waitingSoon = true; continue; }
     if (onlyHost !== undefined && op.host !== onlyHost) continue;
     const host = op.hostName ?? op.host;
     if (Date.now() - new Date(op.at).getTime() > SEND_HORIZON_MS) {

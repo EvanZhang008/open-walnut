@@ -6,6 +6,12 @@
  *   permission  answer the prompt the session waits on
  *   mode        change its permission mode (the host keeps it for the Mac)
  *   stop        the user stop the Mac's terminate sends
+ *   interrupt   end the running turn, the process stays ('leader-control-v2')
+ *   queue       remove or reword a message the Mac still queues for it ('leader-control-v2')
+ *
+ * The last two are asked of a host whose process manager says it has them (`takesActs`); for an older
+ * one the caller relays to the Mac as before. The Mac does each act once itself when it takes the host
+ * back (core/offline-merge/apply-session-act.ts).
  *
  * The host's daemon applies each one (`leader.control`, 'leader-control-v1') at
  * the lead's epoch, for a session of that Walnut, the way `leader.settings`
@@ -14,6 +20,7 @@
  * Code's: the caller relays to the Mac as before.
  */
 
+import { randomUUID } from 'node:crypto'
 import type { ProjectedSession, SessionProjection } from '../session-projection.js'
 
 export interface HostControlAnswer { status: number; body: Record<string, unknown> }
@@ -32,11 +39,14 @@ export interface HostControlDeps {
   /** The lead this companion holds on a host now, if any. */
   leadFor: (host: string) => Promise<{ walnutId: string; epoch: number } | null>
   request: (host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>
+  /** What the host's bridge hello said it can do. */
+  hasCapability?: (host: string, capability: string) => boolean
   /** The lead was refused as stale: let it go (backup-leader lostHost). */
   lostHost?: (host: string, why: string) => void
 }
 
 const CONTROL_TIMEOUT_MS = 20_000
+const ACTS_CAPABILITY = 'leader-control-v2'
 /** An answer takes the chat's limit (core/answer-pictures.ts). */
 const MAX_ANSWER_PICTURES = 5
 
@@ -51,6 +61,9 @@ const REFUSAL_STATUS: Record<string, [number, string]> = {
   not_live: [404, 'not_found'],
   cron_owner: [409, 'cron_owner'],
   refused: [409, 'conflict'],
+  // The host asked and has no answer yet: nobody is told it is done.
+  not_confirmed: [503, 'stop_pending'],
+  primary_too_old: [503, 'bridge_offline'],
 }
 
 /**
@@ -198,14 +211,65 @@ export function createHostSessionControl(deps: HostControlDeps) {
     }
   }
 
-  return { target, permission, mode, currentMode, stop }
+  /** The host's process manager takes an interrupt and a queue change. */
+  function takesActs(t: LeadHost): boolean {
+    return deps.hasCapability?.(t.host, ACTS_CAPABILITY) === true
+  }
+
+  /** The interrupts on their way, by session and kind: a second press meanwhile is the same press. */
+  const interrupting = new Map<string, Promise<HostControlAnswer>>()
+
+  /**
+   * POST /sessions/:id/interrupt, and the stop of the turn before an "Interrupt and send". Same result
+   * shape as the Mac's. `person`: his Stop, after which the session waits for his next word; false: it
+   * makes room for the message that follows, and what waits in the CLI keeps its place.
+   */
+  function interrupt(t: LeadHost, person: boolean): Promise<HostControlAnswer> {
+    const key = `${t.row.id}\n${person}`
+    const out = interrupting.get(key)
+    if (out) return out
+    const mine = interruptOnce(t, person).finally(() => { interrupting.delete(key) })
+    interrupting.set(key, mine)
+    return mine
+  }
+
+  async function interruptOnce(t: LeadHost, person: boolean): Promise<HostControlAnswer> {
+    const r = await control(t, 'interrupt', { actId: randomUUID(), requestedAt: new Date().toISOString(), ...(person ? { person: true } : {}) })
+    if (!r.ok) return r.answer
+    const name = t.row.host_label || t.host
+    if (r.reply.wasRunning !== true && r.reply.leftRunning === true && person) {
+      return answer(409, 'conflict', `The turn is over. What it left running on ${name} goes on; stop the session to end that too.`)
+    }
+    const cancelled = Array.isArray(r.reply.cancelled) ? r.reply.cancelled.filter((id): id is string => typeof id === 'string') : []
+    if (cancelled.length > 0) {
+      const { noteCancelledUnread } = await import('../send-queue-change.js')
+      await noteCancelledUnread(t.row.id, cancelled)
+    }
+    return { status: 200, body: { status: 'interrupted', sessionId: t.row.id, wasRunning: r.reply.wasRunning === true, viaCompanion: true, ...(cancelled.length > 0 ? { cancelled } : {}) } }
+  }
+
+  /** A message the Mac still queues for the session: gone, or in new words, before the Mac can send it. */
+  async function queue(t: LeadHost, messageId: string, change: { remove: true } | { text: string }): Promise<HostControlAnswer> {
+    const r = await control(t, 'queue', {
+      actId: randomUUID(), requestedAt: new Date().toISOString(), messageId,
+      ...('text' in change ? { change: 'edit', text: change.text } : { change: 'remove' }),
+    })
+    if (r.ok) return { status: 200, body: { ok: true, viaCompanion: true } }
+    const error = r.answer.body.error as { code?: unknown } | undefined
+    if (error?.code === 'stop_pending') return answer(503, 'bridge_offline', `${t.row.host_label || t.host} could not say whether this message went in yet. Try again.`)
+    if (r.answer.status === 409) return answer(409, 'conflict', 'Message not changed: it already went into the session')
+    return r.answer
+  }
+
+  return { target, permission, mode, currentMode, stop, takesActs, interrupt, queue }
 }
 
 let instance: ReturnType<typeof createHostSessionControl> | null = null
 
 /** The cloud box's one instance. */
-export function getHostSessionControl(): ReturnType<typeof createHostSessionControl> {
+export async function getHostSessionControl(): Promise<ReturnType<typeof createHostSessionControl>> {
   if (instance) return instance
+  const { bridgeHasCapability } = await import('../../web/ws/bridge-registry.js')
   instance = createHostSessionControl({
     projection: async () => (await import('../session-projection.js')).readSessionProjection(),
     leadFor: async (host) => {
@@ -213,6 +277,7 @@ export function getHostSessionControl(): ReturnType<typeof createHostSessionCont
       return (await getBackupLeader())?.leadFor(host) ?? null
     },
     request: async (host, cmd, params, timeoutMs) => (await import('../../web/ws/bridge-registry.js')).bridgeRequest(host, cmd, params, timeoutMs),
+    hasCapability: bridgeHasCapability,
     lostHost: (host, why) => {
       void import('./backup-leader.js').then(async ({ getBackupLeader }) => (await getBackupLeader())?.lostHost(host, why))
     },

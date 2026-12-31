@@ -145,6 +145,8 @@ export async function deliverDirectToHost(input: DirectSendInput): Promise<Direc
 }
 
 async function deliverOnce(input: DirectSendInput, text: string): Promise<DirectSendOutcome> {
+  // His own words end the wait his interrupt left (providers/session-act-core.ts spoke); an agent's do not.
+  const person = input.card?.person === true ? { person: true } : {};
   const { host, sessionId, messageId, stopFence } = input;
   const { bridgeRequest, BridgeOfflineError } = await import('../../web/ws/bridge-registry.js');
   const { markDirectIntent, clearDirectIntent } = await import('../send-outcomes.js');
@@ -208,6 +210,7 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
         // The line's uuid is the one the Mac gives a line of this message (providers/batch-uuid.ts), so the host and
         // the CLI both know a second copy. `dedupe`: the running CLI may have it from the Mac already; nothing is written then.
         uuid: lineUuidFor([{ id: messageId }]),
+        ...person,
         ...(ordered ? { markers: [{ message: text, messageId }], dedupe: true } : {}),
       });
       if (sent.ok !== true) {
@@ -242,7 +245,7 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
     // line, same as the Mac's --resume spawn path in session-runner.
     await startDelivering();
     const resumed = await bridgeRequest(host, 'bridgeResume', {
-      sid: sessionId, message: text, cwd: input.cwd, model: input.model, stopFence,
+      sid: sessionId, message: text, cwd: input.cwd, model: input.model, stopFence, ...person,
     }, 30_000);
     if (resumed.reason === 'session_stopped') {
       return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_stopped', message: 'Message predates the latest stop; send a new message to continue' });

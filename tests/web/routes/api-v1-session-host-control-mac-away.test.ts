@@ -18,6 +18,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-hostctl-away', { CLOUD_MODE: true }))
 
 const bridgeRequestMock = vi.fn()
+const hostCaps = new Set<string>()
 class BridgeOfflineError extends Error {
   constructor(hostAlias: string) { super(`No live bridge for host: ${hostAlias}`) }
 }
@@ -27,6 +28,7 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   bridgeForHost: () => ({ connected: true }),
   bridgeHosts: () => [{ hostAlias: '__local__', since: 0 }],
   lastBridgeLossAt: () => null,
+  bridgeHasCapability: (_host: string, name: string) => hostCaps.has(name),
   bridgeAttachSession: async () => {},
   bridgeDetachSession: () => {},
   attachBridge: () => {},
@@ -102,6 +104,8 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   bridgeRequestMock.mockReset()
+  hostCaps.clear()
+  hostCaps.add('leader-control-v2')
   leader.lastSeenAt = Date.now() - 120_000
   leader.leads.clear()
   leader.leads.set('devbox', { walnutId: 'wtest', epoch: 3 })
@@ -266,7 +270,87 @@ describe('a stop while the companion leads the session\'s host', () => {
   })
 })
 
+describe('an interrupt while the companion leads the session\'s host', () => {
+  it('goes to that host for the session named, as his own act, and reads as the Mac\'s answer', async () => {
+    hostAnswers({ 'control:interrupt': () => ({ ok: true, interrupted: true, wasRunning: true }) })
+    const res = await request(createApp()).post(`/api/v1/sessions/${B}/interrupt`).send({})
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ status: 'interrupted', sessionId: B, wasRunning: true, viaCompanion: true })
+    expect(hostCalls('devbox')).toEqual([[
+      'devbox', 'leader.control', { walnutId: 'wtest', epoch: 3, sid: B, action: 'interrupt', actId: expect.stringMatching(UUID_RE), requestedAt: expect.any(String), person: true }, 20_000,
+    ]])
+    expect(macCalls()).toHaveLength(0)
+  })
+
+  it('two presses while one is on its way are one interrupt', async () => {
+    hostAnswers({ 'control:interrupt': () => ({ ok: true, interrupted: true, wasRunning: true }) })
+    const answered = bridgeRequestMock.getMockImplementation()!
+    let release = () => {}
+    const gate = new Promise<void>((done) => { release = done })
+    bridgeRequestMock.mockImplementation(async (...args: unknown[]) => { await gate; return answered(...args) })
+    const app = createApp()
+    const both = Promise.all([0, 1].map(() => request(app).post(`/api/v1/sessions/${B}/interrupt`).send({}).then((r) => r)))
+    await vi.waitFor(() => expect(hostCalls('devbox')).toHaveLength(1))
+    release()
+    expect((await both).map((r) => r.status)).toEqual([200, 200])
+    expect(hostCalls('devbox')).toHaveLength(1)
+  })
+
+  it('one the host has no end of is never said as done', async () => {
+    hostAnswers({ 'control:interrupt': () => ({ ok: false, error: 'not yet', errorKind: 'not_confirmed' }) })
+    const res = await request(createApp()).post(`/api/v1/sessions/${B}/interrupt`).send({})
+    expect(res.status).toBe(503)
+    expect(res.body.error.code).toBe('stop_pending')
+  })
+
+  it('a host too old for it is not asked: the Mac is, as before', async () => {
+    hostCaps.clear()
+    hostAnswers({})
+    const res = await request(createApp()).post(`/api/v1/sessions/${B}/interrupt`).send({})
+    expect(res.status).toBe(503)
+    expect(res.body.error.code).toBe('bridge_offline')
+    expect(hostCalls('devbox')).toHaveLength(0)
+  })
+})
+
+describe('a queued message the Mac holds, while the companion leads the session\'s host', () => {
+  it('is removed and reworded through that host', async () => {
+    hostAnswers({ 'control:queue': () => ({ ok: true }) })
+    const app = createApp()
+    const gone = await request(app).delete(`/api/v1/sessions/${B}/queue/qm-1`)
+    expect([gone.status, gone.body]).toEqual([200, { ok: true, viaCompanion: true }])
+    const reworded = await request(app).patch(`/api/v1/sessions/${B}/queue/qm-2`).send({ text: 'New words' })
+    expect([reworded.status, reworded.body]).toEqual([200, { ok: true, viaCompanion: true }])
+    expect(hostCalls('devbox').map((c) => c[2])).toEqual([
+      { walnutId: 'wtest', epoch: 3, sid: B, action: 'queue', actId: expect.stringMatching(UUID_RE), requestedAt: expect.any(String), messageId: 'qm-1', change: 'remove' },
+      { walnutId: 'wtest', epoch: 3, sid: B, action: 'queue', actId: expect.stringMatching(UUID_RE), requestedAt: expect.any(String), messageId: 'qm-2', change: 'edit', text: 'New words' },
+    ])
+  })
+
+  it('one already in the session is the Mac\'s conflict; one the host cannot judge yet is said so', async () => {
+    hostAnswers({ 'control:queue': () => ({ ok: false, error: 'it went in', errorKind: 'refused' }) })
+    const gone = await request(createApp()).delete(`/api/v1/sessions/${B}/queue/qm-1`)
+    expect([gone.status, gone.body.error.code]).toEqual([409, 'conflict'])
+    hostAnswers({ 'control:queue': () => ({ ok: false, error: 'no whole search', errorKind: 'not_confirmed' }) })
+    const unsure = await request(createApp()).delete(`/api/v1/sessions/${B}/queue/qm-1`)
+    expect([unsure.status, unsure.body.error.code]).toEqual([503, 'bridge_offline'])
+  })
+})
+
 describe('what stays the Mac\'s', () => {
+  it('an interrupt and a queue change with nothing leading, or of a session this door does not take', async () => {
+    hostAnswers({})
+    const press = async (sid: string) => {
+      expect((await request(createApp()).post(`/api/v1/sessions/${sid}/interrupt`).send({})).status).toBe(503)
+      expect((await request(createApp()).delete(`/api/v1/sessions/${sid}/queue/qm-1`)).status).toBe(503)
+    }
+    await press(M)
+    await press(X)
+    leader.leads.clear()
+    await press(B)
+    expect(hostCalls('devbox')).toHaveLength(0)
+  })
+
   it('nothing leads the host: relayed to the Mac as before', async () => {
     leader.leads.clear()
     bridgeRequestMock.mockResolvedValue({ ok: true, result: { status: 'resolved', requestId: 'perm-1', allow: true } })

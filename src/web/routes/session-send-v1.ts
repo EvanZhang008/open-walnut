@@ -175,10 +175,18 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
         // A session its host judges, the Mac away: the host stops the turn (session-channel/companion-host-ops.ts).
         const ops = await import('../../core/session-channel/companion-host-ops.js')
         const route = await ops.hostRoute(sessionId)
+        // Led by this companion: that host ends the turn, and the words go to it after (cloud-session-send.ts).
+        const lead = route.kind === 'none' ? await (await import('./session-stop-v1.js')).leadHostOf(sessionId) : null
+        const asRelay = (a: { status: number; body: Record<string, unknown> }) => {
+          const e = a.body.error as { code?: unknown; message?: unknown } | undefined
+          return a.status === 200 ? { ok: true as const } : { ok: false as const, failure: { kind: 'error' as const, status: a.status, code: String(e?.code ?? 'bridge_offline'), message: String(e?.message ?? '') } }
+        }
         const stopped = route.kind === 'refuse'
           ? { ok: false as const, failure: { kind: 'error' as const, status: route.status, code: route.code, message: route.message } }
           : route.kind === 'operated'
-          ? await ops.interruptViaHost(route.t, 'walnut', INTERRUPT_RELAY_TIMEOUT_MS).then((a) => (a.status === 200 ? { ok: true as const } : { ok: false as const, failure: { kind: 'error' as const, status: a.status, code: String((a.body.error as { code?: unknown } | undefined)?.code ?? 'bridge_offline'), message: String((a.body.error as { message?: unknown } | undefined)?.message ?? '') } }))
+          ? asRelay(await ops.interruptViaHost(route.t, 'walnut', INTERRUPT_RELAY_TIMEOUT_MS))
+          : lead?.control.takesActs(lead.target)
+          ? asRelay(await lead.control.interrupt(lead.target, false))
           : await (await import('./v1-control-relay.js')).callPrimaryControl('interrupt', sessionId, { person: false }, INTERRUPT_RELAY_TIMEOUT_MS)
         if (!stopped.ok) {
           const f = stopped.failure

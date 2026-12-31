@@ -47,6 +47,12 @@ export async function sendStopPending(res: Response, sessionId: string): Promise
     + 'The session may still be running. Retry to check.')
 }
 
+/** An interrupt its host asked for and has no end of yet: never said as done, and a Stop of the session still ends it. */
+export async function sendInterruptPending(res: Response, sessionId: string): Promise<void> {
+  const name = await sessionHostName(sessionId)
+  sendError(res, 503, 'stop_pending', `${name ?? "The session's host"} asked the session to end its turn, and it has not ended yet. Try again, or stop the session.`)
+}
+
 /**
  * Answers a stop the session did not end by (its host refused it, or has not confirmed it) and says
  * so; false: it ended, the caller answers 200.
@@ -138,7 +144,7 @@ export async function leadHostOf(sessionId: string) {
   if (!hasCapability('backup-leader')) return null
   try {
     const { getHostSessionControl } = await import('../../core/leader/host-session-control.js')
-    const control = getHostSessionControl()
+    const control = await getHostSessionControl()
     const target = await control.target(sessionId)
     return target ? { control, target } : null
   } catch {

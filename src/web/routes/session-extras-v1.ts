@@ -593,6 +593,16 @@ async function rowCallerOf(req: Request): Promise<RowCaller> {
   return await automatedRowCaller('api') ?? { by: wordsCallerSid(req) === undefined ? 'human' : await changedBy(req), door: 'api' }
 }
 
+/**
+ * The companion's own answer to a change of a queued message: one it holds, or one the Mac queues while
+ * this box leads the session's host (core/send-queue-change.ts). Null: the Mac's, as before.
+ */
+async function queueChangeHere(sessionId: string, messageId: string, change: { remove: true } | { text: string }, caller: RowCaller) {
+  const { leadHostOf } = await import('./session-stop-v1.js')
+  const { changeQueuedHere } = await import('../../core/send-queue-change.js')
+  return changeQueuedHere(sessionId, messageId, change, caller, await leadHostOf(sessionId))
+}
+
 // PATCH /api/v1/sessions/:id/queue/:messageId { text } — edit a queued message.
 // 409 conflict when the message already started processing / is gone; 409 person_words_kept when
 // it is words the user typed and the caller is not the user (it stays and goes as his message).
@@ -607,6 +617,10 @@ sessionExtrasV1Router.patch('/sessions/:id/queue/:messageId', async (req: Reques
       // A host-run session, the Mac away: refused as the Mac refuses an edit of a host's row (companion-host-rows.ts).
       const onHost = await (await import('../../core/session-channel/companion-host-rows.js')).editViaHost(sessionId)
       if (onHost) { res.status(onHost.status).json(onHost.body); return }
+      if (typeof text === 'string' && text.trim()) {
+        const here = await queueChangeHere(sessionId, messageId, { text }, caller)
+        if (here) { res.status(here.status).json(here.body); return }
+      }
       await relayControlAction(res, 'queue.edit', sessionId, { messageId, text, by: caller.by }, 200)
       return
     }
@@ -628,6 +642,8 @@ sessionExtrasV1Router.delete('/sessions/:id/queue/:messageId', async (req: Reque
       // A host-run session, the Mac away: its host removes its row (companion-host-rows.ts discardViaHost).
       const onHost = await (await import('../../core/session-channel/companion-host-rows.js')).discardViaHost(sessionId, messageId, caller)
       if (onHost) { res.status(onHost.status).json(onHost.body); return }
+      const here = await queueChangeHere(sessionId, messageId, { remove: true }, caller)
+      if (here) { res.status(here.status).json(here.body); return }
       await relayControlAction(res, 'queue.delete', sessionId, { messageId, by: caller.by }, 200)
       return
     }

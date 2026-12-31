@@ -397,11 +397,33 @@ phone ──► companion ──(leads the host)──► host daemon: leader.co
    stop {stopRequestId, requestedAt, force?}
         scheduled jobs need force, the stop names this Walnut (owner-home-v1),
         journaled as a `stop` record, then the user stop the Mac's terminate sends
+   interrupt {actId, requestedAt, person?}                      (leader-control-v2)
+        the CLI's own interrupt line, answered once the turn is over; the process
+        stays. A person's is journaled as `session-act` first
+   queue {actId, requestedAt, messageId, change, text?}         (leader-control-v2)
+        a message the Mac still queues, removed or reworded: refused when the
+        session has it, else journaled as `session-act`
 Mac wakes ──► offline.drain ──► mode: the Mac's own mode write (plan and exec slots follow)
                                stop: its own pending stop request, same id and time,
                                      run through its stop path (queued messages
                                      parked, the process found gone, confirmed)
+                               session-act: interrupt: the session waits for the
+                                     person's next word; a removed message leaves the
+                                     queue unsent; a reworded one goes in its new words
 ```
+
+- **One door for every host**: the routes ask `leadHostOf`, and where the session
+  runs decides; the companion's own machine is a host like the others.
+- **Each press once**: `actId` names it, and the host answers it again without
+  making it again (`src/providers/session-act-core.ts`).
+- **The old words never pass the change**: until the Mac has drained the record,
+  the host answers the Mac's writes into that session with "send again"
+  (`budget_checking`), for a minute at most.
+- **A message the companion itself still holds** is changed there
+  (`src/core/send-queue-change.ts`); one the Mac may hold a copy of asks the host too.
+- **An older side**: a host without `leader-control-v2` is not asked, the call goes
+  to the Mac as before; a Mac that does not drain `session-act` gets no queue
+  change (it would send the old words), and an interrupt it hears nothing of.
 
 - **Seeing the prompt**: the session detail the companion answers while the Mac
   is away (`degraded: true`) lists the prompt the host's daemon keeps, from the
@@ -417,7 +439,7 @@ Mac wakes ──► offline.drain ──► mode: the Mac's own mode write (plan
   nothing leads. The refusals read as the Mac's own (`not_found`, `cron_owner`,
   `stop_pending`, `conflict`); an older daemon answers "not permitted over
   bridge" (`session_control_needs_upgrade`).
-- **Not here**: interrupting a turn (the phone's Stop is the terminate above),
+- **Not here**: a card's seen mark, a thread's marks and a Board choice (the Mac's own records), and
   restart, retry and fork, which spawn a CLI: only the Mac validates a spawn.
 
 ## Search while the Mac is away
@@ -652,8 +674,11 @@ Auto asks for.
   `tests/providers/leader-twins.test.ts` (both twins: the fence, the order of a
   stop's checks), and `tests/integration/leader-takeover-twins.test.ts` (real
   daemon processes: a prompt answered once, a mode that answers a waiting
-  prompt, a stop with the companion's id, the journal the Mac drains, an old
-  epoch refused).
+  prompt, a stop with the companion's id, an interrupt once per press, a queued
+  message removed and reworded, the journal the Mac drains, an old epoch refused).
+  The interrupt and the queue also: `tests/providers/session-act-core.test.ts`,
+  `tests/core/send-queue-change.test.ts`, `tests/core/offline-merge/apply-session-act.test.ts`
+  and `tests/e2e/companion-own-machine-controls-e2e.test.ts` (the companion's own machine).
 - Search while the Mac is away: `tests/providers/offline-search-core.test.ts`
   (the ranking), `tests/providers/offline-host-core.test.ts` (the host's op),
   `tests/providers/leader-twins.test.ts` (both twins: the companion first),
