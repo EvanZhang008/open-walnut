@@ -199,7 +199,9 @@ for nothing would delete it after.
 A program a plugin installs on every machine, or the newest commits of the repository, is the same for
 every pod. With a bucket (`save` above) such a file of 1 MB or more goes up once, under its SHA-256
 (`<prefix>files/<sha256>`), from the machine that holds it; each pod fetches it with an address its
-controller signs, and checks it (`src/core/pods/shared-file.ts`). Without one, or when the bucket refuses,
+controller signs, and checks it (`src/core/pods/shared-file.ts`). What the leader itself uploads goes in
+parts of 2 MB, each a file under its own SHA-256, which the pod joins: some networks cut a long encrypted
+upload at random, and only the part that was cut is sent again. Without one, or when the bucket refuses,
 the leader sends it over its own link, two at a time.
 
 A pod's own Walnut server (about 90 MB packed, a new one with each release) comes from the bucket as well,
