@@ -164,7 +164,7 @@ async function existsBody(taskId: string, sid: string | undefined): Promise<Reco
 }
 
 /** The fresh start as a host's own server builds it from the same copies: the primary's settings, not this server's own. */
-const freshStart: StartCoreDeps<CompanionWrite>['freshStart'] = async ({ host, cwd, task, meta }) => {
+export const companionFreshStart: StartCoreDeps<CompanionWrite>['freshStart'] = async ({ host, cwd, task, meta }) => {
   const [{ replicaConfig, withLeaderConfig }, { freshClaudeStart }, { readProjectLaunchDefaults }, { refreshPromptInputs }] = await Promise.all([
     import('../config-manager.js'), import('../sessions/fresh-claude-start.js'), import('../sessions/project-launch-defaults.js'), import('../sessions/prompt-inputs.js'),
   ])
@@ -181,7 +181,7 @@ const freshStart: StartCoreDeps<CompanionWrite>['freshStart'] = async ({ host, c
 }
 
 const core = awayStartCore<CompanionWrite>({
-  send, freshStart, sessionsOfTask,
+  send, freshStart: companionFreshStart, sessionsOfTask,
   task: findTask,
   hostKey: CLOUD_BOX_HOST_ALIAS,
   // Asked of its link at the start itself (askStart).
