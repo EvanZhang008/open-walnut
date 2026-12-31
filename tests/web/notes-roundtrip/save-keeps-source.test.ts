@@ -15,7 +15,7 @@ import { Editor } from '@tiptap/core';
 import { Fragment, type Node as Doc } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { buildNotesExtensions } from './editor-harness';
-import { layOut, makeNote, pick, rng, type Note, type Rng } from './keep-source-notes';
+import { layOut, makeNote, noteOf, pick, rng, SORTS, type Note, type Rng } from './keep-source-notes';
 import { EmptyAwareTaskItem } from '@/components/notes/extensions/empty-task-item';
 import { ListAutoJoin } from '@/components/notes/extensions/list-auto-join';
 import { normalizeForEditor } from '@/components/notes/notes-content-preprocess';
@@ -131,6 +131,26 @@ describe('text that was removed stays removed, text that is there is there once'
     expect(saved('<img src="a.png" width="200" alt="A">\n\nMiddle.\n\nThe end.\n', (ed) => type(ed, after(ed, 'Middle.'), ' x'))).toBe('<img src="a.png" width="200" alt="A">\n\nMiddle. x\n\nThe end.\n');
   });
   it('everything deleted', () => { expect(saved(note, (ed) => { ed.commands.clearContent(); })).toBe(''); });
+});
+
+it('a word typed on a line that starts and ends with a comment keeps both comments', () => {
+  for (const line of ['<!-- a --> w1 w2 <!-- b -->', '<!-- a -->w1 w2<!-- b -->', '<!-- a --> w1 <!-- b --> w2 <!-- c -->']) {
+    expect(saved(`${line}\n\n* end\n`, (ed) => type(ed, after(ed, 'w1'), ' x'))).toBe(`${line.replace('w1', 'w1 x')}\n\n* end\n`);
+  }
+});
+
+describe('code with a line of backticks in it is written in a longer fence, so what stands below it stays what it is', () => {
+  const below = '\n\n***\n\n* end\n';
+  const join = (words: string) => (ed: Editor): void => { caret(ed, ed.state.doc.resolve(after(ed, words)).start()); ed.commands.joinBackward(); };
+  const cases: Array<[string, string, (ed: Editor) => void, string]> = [
+    ['two code blocks joined', '```js\nlet  w1 = 1\n\tw2   \n\n\nw3\n```\n\n````md\n```js\nw4\n```\n````', join('w4'), '````js\nlet  w1 = 1\n\tw2   \n\n\nw3```js\nw4\n```\n````'],
+    ['a line of backticks typed', '```\nw1\n```', (ed) => type(ed, after(ed, 'w1'), '\n```\nw2'), '````\nw1\n```\nw2\n````'],
+    ['a longer line of backticks typed', '```\nw1\n```', (ed) => type(ed, after(ed, 'w1'), '\n  `````'), '``````\nw1\n  `````\n``````'],
+    ['a word typed in code with a fence of its own length', '````md\n```js\nw4\n```\n````', (ed) => type(ed, after(ed, 'w4'), ' x'), '````md\n```js\nw4 x\n```\n````'],
+    ['a word typed in a tilde fence with backticks in it', '~~~\n```\nw1\n```\n~~~', (ed) => type(ed, after(ed, 'w1'), ' x'), '~~~\n```\nw1 x\n```\n~~~'],
+    ['a word typed in plain code', '```\nw1 `` w2\n```', (ed) => type(ed, after(ed, 'w1'), ' x'), '```\nw1 x `` w2\n```'],
+  ];
+  for (const [what, note, edit, want] of cases) it(what, () => { expect(saved(note + below, edit)).toBe(want + below); });
 });
 
 it('a word added in the raw view, which shows the editor\'s spelling, changes that line only', () => {
@@ -322,5 +342,90 @@ describe('random notes, one random edit each', () => {
     process.stdout.write(`random notes: ${CASES}, not placed ${seen.skipped}, built another way ${seen.laterWay}\n`);
     expect(seen.skipped, 'nearly every note is one the test can judge').toBeLessThan(CASES / 20);
     expect(bad, `${bad} of ${CASES} went wrong (${[...kinds].map(([k, n]) => `${k}: ${n}`).join('; ')})\n${failed.join('\n')}`).toBe(0);
+  }, 60_000);
+});
+
+describe('a note saved again and again', () => {
+  const SAVES = 5;
+  /**
+   * One letter is typed before each of the next saves of `first`, at the words in turn. What else those
+   * saves changed; '' when nothing. `reopened`: the note is opened again each time.
+   */
+  function drifts(ed: Editor, first: string, at: string[], reopened: boolean): string {
+    let file = first, on = ed;
+    const typedIn = new Set<string>();
+    try {
+      for (let n = 1; n <= SAVES; n++) {
+        if (reopened) { if (on !== ed) on.destroy(); on = open(file); }
+        const word = at[n % at.length]!, own: string[] = leavesOf(on.state.doc).find((l) => l.text.match(SHOWN)?.includes(word))?.text.match(SHOWN) ?? [];
+        type(on, after(on, word), 'Z');
+        const next = markdownKeepingSource(on, file);
+        let p = 0; while (p < file.length && file[p] === next[p]) p++;
+        if (next !== `${file.slice(0, p)}Z${file.slice(p)}`) {
+          // The first time, the block typed in may come out in the editor's spelling; after that nothing is left to respell.
+          const [was, now] = [file, next].map((t) => t.split('\n')) as [string[], string[]];
+          let a = 0; while (a < was.length && was[a] === now[a]) a++;
+          let b = 0; while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
+          const others = was.slice(a, was.length - b).filter((l) => l.trim() && !(l.match(SHOWN) ?? []).some((w) => own.includes(w)));
+          if (typedIn.has(word) || now.length > was.length || others.length) return `save ${n} of ${SAVES}, typing at ${word}, changed more than the letter typed\n  was ${JSON.stringify(was.slice(Math.max(0, a - 2), was.length - b + 1).join('\n'))}\n  now ${JSON.stringify(now.slice(Math.max(0, a - 2), now.length - b + 1).join('\n'))}`;
+        }
+        typedIn.add(word);
+        file = next;
+      }
+      return '';
+    } finally { if (on !== ed) on.destroy(); }
+  }
+  /** An item with nothing but a list in it: the editor shows it as two lists, see the random notes above. */
+  const hollow = (file: string): boolean => /^(?![ \t>]*(?:\*[ \t]*){3,}$)[ \t>]*(?:[-*+]|\d+[.)])[ \t]*(?:\r?\n[ \t>]+)?(?:[-*+]|\d+[.)])[ \t]/m.test(file);
+  /** The drift of `body` after `edit` at the block with `target`, while typing goes on there and at a word elsewhere. */
+  function drift(body: string, target: string, edit: (ed: Editor, leaf: Leaf) => void, other: (words: string[]) => string, reopened: boolean): string | null {
+    const ed = open(body);
+    try {
+      const leaf = leavesOf(ed.state.doc).find((l) => l.text.match(SHOWN)?.includes(target));
+      if (!leaf) return null;
+      edit(ed, leaf);
+      const first = markdownKeepingSource(ed, body);
+      const words = leavesOf(reopened ? loadDocument(ed, first) : ed.state.doc).flatMap((l) => l.text.match(/w\d+/g) ?? []);
+      if (!words.length || hollow(first)) return null;
+      const why = drifts(ed, first, [other(words), leaf.text.match(SHOWN)!.find((w) => words.includes(w)) ?? words[0]!], reopened);
+      return why && `${why}\n  the first save ${JSON.stringify(first)}`;
+    } catch (err) { return `threw ${String(err)}`; } finally { ed.destroy(); }
+  }
+  const report = (failed: string[], ran: number): void => { expect(failed.length, `${failed.length} of ${ran} went wrong\n${failed.slice(0, 200).join('\n')}`).toBe(0); };
+
+  it(`random notes, one random edit, then ${SAVES} saves with a letter typed before each: only the letters come in`, () => {
+    const failed: string[] = [];
+    let ran = 0;
+    for (let seed = FIRST_SEED; seed < FIRST_SEED + CASES / 4; seed++) {
+      const r = rng(seed), note = layOut(makeNote(r)), how = pick(r, Object.keys(EDITS));
+      const why = drift(note.body, pick(r, note.leaves.flatMap(([from, to]) => note.lines.slice(from, to).join(' ').match(/w\d+/g) ?? [])), (ed, leaf) => EDITS[how]!(ed, leaf, r), (words) => pick(r, words), r() < 0.5);
+      if (why !== null) ran++;
+      if (why) failed.push(`seed ${seed}, ${how}: ${why}`);
+    }
+    expect(ran).toBeGreaterThan(CASES / 4 * 0.9);
+    report(failed, ran);
+  }, 60_000);
+
+  // Left by saves before the fence was longer than what is in it: opened as it is, and it stays as it is.
+  it('code that ends too early in the file, typed in', () => {
+    const file = '```js\nw1```js\nw4\n```\n```\n\n***\n\nw5\n';
+    for (const at of [['w1'], ['w5'], ['w1', 'w5']]) for (const reopened of [false, true]) {
+      const ed = open(file);
+      try { expect(drifts(ed, file, at, reopened)).toBe(''); } finally { ed.destroy(); }
+    }
+  });
+
+  it('any block joined with any block above it, then typed in', () => {
+    const failed: string[] = [];
+    let ran = 0;
+    for (const above of SORTS) for (const below of SORTS) {
+      const note = noteOf(rng(7), [above, below, 'rule', 'paragraph']), target = /w\d+/.exec(note.blocks[1]!.lines.join(' '))?.[0];
+      if (!target) continue;
+      const why = drift(layOut(note).body, target, (ed, leaf) => EDITS['joined with the block above']!(ed, leaf, rng(1)), (words) => words.at(-1)!, false);
+      if (why !== null) ran++;
+      if (why) failed.push(`${below} into ${above}: ${why}`);
+    }
+    expect(ran).toBeGreaterThan(300);
+    report(failed, ran);
   }, 60_000);
 });

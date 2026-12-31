@@ -45,7 +45,8 @@ interface Marker { lead: string; sign: string; number: number | null; pad: strin
 
 const LISTS = new Set(['bulletList', 'orderedList', 'taskList']);
 const ITEM = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]*)/;
-const NO_TEXT_HTML = /^(?:\s|<!--[\s\S]*?-->|<\/[\w-]+\s*>)*$/;
+/** Nothing but comments and closing tags. A comment ends at its first `-->`, so words between two comments are words. */
+const NO_TEXT_HTML = /^(?:\s|<!--(?:(?!-->)[\s\S])*-->|<\/[\w-]+\s*>)*$/;
 const DIFF_STEPS = 4_000;
 
 /** What two spellings of one text share. An entity typed as text (`&amp;`) is left out: Markdown reads it as the character. */
@@ -620,6 +621,8 @@ export function sourceWithEdits(md: Markdown, source: string, was: Doc, now: Doc
           const u = units[g.units[0]!]!;
           if (u.list) walk(inItem(view, g).inner, g.src[0]!.kids, unitsOf(u.node));
           if (u.node.type.name === 'blockquote' && g.src[0]!.kind === 'blockquote') walk(inQuote(view, g).inner, g.src[0]!.kids, unitsOf(u.node));
+          // Code told by its indent alone is code only where it stands: below a list it reads as the item's text.
+          if (g.src[0]!.kind === 'codeBlock' && !/^[ \t]*(?:```|~~~)/.test(view.text[g.from]!)) return;
           known!.set(keyOf(u), { text: view.text.slice(g.from, g.to).join('\n'), lines: view.lines.slice(g.from, g.to), home: view, at, above });
         });
       };

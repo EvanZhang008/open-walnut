@@ -109,6 +109,15 @@ const KINDS: Record<string, (w: Writer) => void> = {
   reference: (w) => { w.leaf([`${w.w()} [${w.w()}][r${w.id.n}] ${w.w()}`]); w.lines.push('', `[r${w.id.n - 1}]: https://example.com/${w.h()} "Ref"`); },
 };
 
+/** One kind for each sort of block there is, for tests that take every two of them. */
+export const SORTS = ['paragraph', 'wrapped', 'heading', 'star', 'dash', 'dot', 'tasks', 'tableTight', 'fence', 'tilde', 'indented', 'longFence', 'quote', 'quoteList', 'callout', 'math', 'details', 'div', 'htmlImage', 'comment'];
+/** A note with one block of each of `kinds`, in order. */
+export function noteOf(r: Rng, kinds: string[]): Note {
+  const id = { n: 0 };
+  const blocks = kinds.map((kind) => { const w = new Writer(r, id); KINDS[kind]!(w); return { kind, lines: w.lines, leaves: w.leaves, gap: 1 }; });
+  return { blocks, eol: '\n', tail: '\n', front: '' };
+}
+
 export function makeNote(r: Rng): Note {
   const id = { n: 0 }, blocks: Block[] = [];
   const kinds = Object.keys(KINDS), n = 3 + Math.floor(r() * 7);
