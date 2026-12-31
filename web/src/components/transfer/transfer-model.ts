@@ -14,7 +14,8 @@ export interface TransferForm {
   /** null = follow the host: "Let Walnut choose" on a new host, else "Same directory". */
   dir: DirChoice | null;
   customPath: string;
-  mode: TransferMode;
+  /** null = the person picked no way: the server's default, shown as picked (effectiveMode). */
+  mode: TransferMode | null;
   /** The new session's model; undefined = the engine's default. */
   model?: string;
   /** Claude Code reasoning effort; undefined = the CLI's default. */
@@ -55,7 +56,7 @@ export function launchDefaults(source: TransferSource, engine: string): Pick<Tra
 
 export function initialForm(source: TransferSource): TransferForm {
   return {
-    engine: source.engine, host: source.host, dir: null, customPath: '', mode: 'carry',
+    engine: source.engine, host: source.host, dir: null, customPath: '', mode: null,
     ...launchDefaults(source, source.engine),
     permissionMode: source.permissionMode ?? undefined,
     message: '',
@@ -69,6 +70,11 @@ export function withEngine(form: TransferForm, source: TransferSource, engine: s
 
 export function effectiveDir(form: TransferForm, source: TransferSource): DirChoice {
   return form.dir ?? (form.host !== source.host ? 'auto' : 'same');
+}
+
+/** How the conversation goes as the form stands: the person's pick, else the server's default. */
+export function effectiveMode(form: TransferForm, opts: Pick<TransferOptions, 'defaultMode'>): TransferMode {
+  return form.mode ?? opts.defaultMode ?? 'carry';
 }
 
 /** Why this engine cannot run on this host, or null. */
@@ -97,7 +103,7 @@ export function submitBlocker(opts: TransferOptions, form: TransferForm): string
   const sameModel = (form.model ?? '') === (defaults.model ?? '');
   const sameEffort = !form.effort || form.effort === defaults.effort;
   const sameMode = !form.permissionMode || form.permissionMode === (source.permissionMode ?? undefined);
-  if (form.engine === source.engine && form.host === source.host && sameDir && sameModel && sameEffort && sameMode && form.mode === 'carry') {
+  if (form.engine === source.engine && form.host === source.host && sameDir && sameModel && sameEffort && sameMode && form.mode !== 'brief') {
     return 'Nothing would change. Pick another harness, host, directory, model, effort or mode.';
   }
   return null;
@@ -114,7 +120,8 @@ export function buildTransferBody(source: TransferSource, form: TransferForm): T
     engine: form.engine,
     host: form.host,
     ...(cwd ? { cwd } : {}),
-    mode: form.mode,
+    // Left alone, the server's default applies: it takes the conversation whole when no summary could be written.
+    ...(form.mode ? { mode: form.mode } : {}),
     // 'default' says "the engine's default", which is not the same as saying nothing
     // when the default would have been the source session's model.
     ...((form.model ?? '') !== (defaults.model ?? '') ? { model: form.model || 'default' } : {}),

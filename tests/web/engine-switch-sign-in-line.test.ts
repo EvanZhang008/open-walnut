@@ -41,6 +41,15 @@ describe('the failed engine switch line', () => {
     expect(text(html)).toContain('Dismiss')
   })
 
+  it('while the summary is written it says so, names the host, and can be called off', () => {
+    const at = (to: Record<string, unknown>, move?: true) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EngineSwitchLine, {
+      pick: null, catalog: CATALOG, taskId: 't-1', onUndo: () => {},
+      server: { id: 'es-2', state: 'switching', step: 'writing_summary', at: '2026-12-31T00:00:00.000Z', from_session_id: 'sid-old', to, by: 'human', ...(move ? { move } : {}) } as never,
+    })))
+    expect(text(at({ engine: 'claude', host: 'devbox' }, true))).toBe('Writing a summary of this conversation. Then this task moves to devbox and goes on from it.Cancel move')
+    expect(text(at({ engine: 'antigravity' }))).toBe('Writing a summary of this conversation. Then Antigravity goes on from it.Cancel')
+  })
+
   it('any other failure reads its own error, with no sign-in way', () => {
     const html = line('engine would not start')
     expect(text(html)).toContain('The switch to Antigravity did not start: engine would not start. The task stays on this session.')

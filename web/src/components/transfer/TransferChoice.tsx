@@ -27,6 +27,8 @@ export function TransferChoice({ group, checked, disabled, onPick, name, now, ta
       checked={checked}
       disabled={disabled}
       onChange={onPick}
+      // A choice shown as picked by default is a pick of the person's own once clicked; a radio already on fires no change.
+      onClick={checked ? onPick : undefined}
       title={title}
       data-testid={testId}
       label={(

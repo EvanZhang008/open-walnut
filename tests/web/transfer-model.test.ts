@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { TransferOptions, TransferSource } from '../../web/src/api/transfer';
-import { buildTransferBody, initialForm, submitBlocker, withEngine } from '../../web/src/components/transfer/transfer-model';
+import { buildTransferBody, effectiveMode, initialForm, submitBlocker, withEngine } from '../../web/src/components/transfer/transfer-model';
 
 const source: TransferSource = {
   sessionId: 's-1', engine: 'claude', host: '__local__', cwd: '/work/repo',
@@ -70,6 +70,17 @@ describe('transfer launch defaults', () => {
     expect(submitBlocker(options, { ...form, effort: form.effort === 'low' ? 'high' : 'low' })).toBeNull();
     expect(submitBlocker(options, { ...form, permissionMode: form.permissionMode === 'plan' ? 'accept' : 'plan' })).toBeNull();
     expect(submitBlocker(options, { ...form, mode: 'brief' })).toBeNull();
+  });
+
+  it('how the conversation goes follows the server until the person picks, and an unpicked way is not sent', () => {
+    const form = { ...initialForm(source), host: 'devbox' };
+    expect(effectiveMode(form, {})).toBe('carry');
+    expect(effectiveMode(form, { defaultMode: 'brief' })).toBe('brief');
+    expect(effectiveMode({ ...form, mode: 'carry' }, { defaultMode: 'brief' })).toBe('carry');
+    expect(buildTransferBody(source, form)).not.toHaveProperty('mode');
+    expect(buildTransferBody(source, { ...form, mode: 'carry' })).toMatchObject({ mode: 'carry' });
+    // The default alone changes nothing: the dialog still asks for a change.
+    expect(submitBlocker({ ...options, defaultMode: 'brief' }, initialForm(source))).toMatch(/Nothing would change/);
   });
 
   it('"Let Walnut choose" on the same host, or the same folder with a trailing slash, is no change', () => {

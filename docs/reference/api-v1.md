@@ -2753,7 +2753,9 @@ are applied to the running session. A new task carrying the conversation is
 
 - `GET /api/v1/tasks/:id/transfer-options` → `200 { taskId, source: { sessionId,
   engine, host, cwd } | null, engines: [{ id, displayName }], hosts: [{ alias,
-  kind, probedAt }], options: [{ engine, host, blockedReason? }] }`. Engines other
+  kind, probedAt }], options: [{ engine, host, blockedReason? }], defaultMode?:
+  "carry" | "brief" }` (`defaultMode`, additive: how the conversation goes when `mode`
+  is left out, `brief` with the experiment `move_summary_first`). Engines other
   than Claude run on `__local__` only; those pairs carry `blockedReason`.
 - `POST /api/v1/tasks/:id/transfer { engine?, host?, cwd? | "auto", mode?:
   "carry" | "brief", model?, effort?, permission_mode?, message?, wait_ms? }` runs as
@@ -3388,6 +3390,10 @@ a session id or from a paired device). A host's own secret the Mac never sent is
 
 A move is an engine switch with another host: the task keeps its id, its
 conversation (carried as in a switch), its open requests and queued messages.
+`carry` (additive) picks how the conversation goes: `summary` (its session writes one
+first, `engine_switch.step: "writing_summary"` meanwhile) or `whole` (all of it, else
+`409 conversation_too_long`). Left out: whole when it fits, else a summary; with the
+experiment `move_summary_first` a summary first, and whole when none could be written.
 The old session is stopped first; then what the task works in is packed on the
 old host and set up under the task's directory on the new one: every git
 repository in the old task directory that holds something a remote lacks

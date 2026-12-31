@@ -186,6 +186,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     const { resolveEngine, isKnownEngine } = await import('../../core/agents/engine-registry.js')
     const engine = typeof body.engine === 'string' && isKnownEngine(body.engine) ? body.engine as SessionEngine : resolveEngine(conversation?.engine)
     const { requestEngineSwitch } = await import('../../core/sessions/engine-switch.js')
+    const { defaultCarry } = await import('../../core/sessions/engine-switch-loss.js')
     const caller = callerSid(req)
     const userWords = typeof body.user_request === 'string' ? body.user_request : undefined
     const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason : undefined
@@ -199,7 +200,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
     if (body.carry !== undefined && body.carry !== 'whole' && body.carry !== 'summary') {
       res.status(400).json({ error: 'carry is whole or summary', code: 'bad_carry' }); return
     }
-    const carry = body.carry === 'summary' ? { brief: true } : body.carry === 'whole' ? { carry: 'whole' as const } : {}
+    const carry = body.carry === 'summary' ? { brief: true } : body.carry === 'whole' ? { carry: 'whole' as const } : body.same_conversation === true ? {} : await defaultCarry()
     const ask = () => requestEngineSwitch({
       ...override, taskId: task.id, engine, host, message: textFor(task), ...carry, ...(userWords ? { userWords } : {}), ...(reason ? { reason } : {}), ...(waitFor === 0 ? { detach: true } : {}), ...(when ? { when } : {}), ...same, ...(leave.length ? { leave } : {}),
       ...(typeof body.model === 'string' && body.model ? { model: body.model } : {}),

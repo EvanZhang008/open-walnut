@@ -56,6 +56,7 @@ transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Re
     const engines = [...ENGINE_REGISTRY.values()].map((c) => ({ id: c.id, displayName: c.displayName }))
     const { readHostProfile } = await import('../../core/hosts/host-profile.js')
     const { getConfig } = await import('../../core/config-manager.js')
+    const { defaultCarry } = await import('../../core/sessions/engine-switch-loss.js')
     const { hostDisplayName } = await import('../../core/hosts/host-display-name.js')
     const hostRows = (await getConfig()).hosts ?? {}
     const profiles = await Promise.all([LOCAL_HOST, ...hosts].map(async (alias) => {
@@ -81,6 +82,8 @@ transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Re
       engines,
       hosts: profiles,
       options: transferOptions(engines.map((e) => e.id), hosts),
+      // How the conversation goes when the person picks no way (POST with no `mode`).
+      defaultMode: (await defaultCarry()).carry ? 'brief' : 'carry',
     })
   } catch (err) { next(err) }
 })

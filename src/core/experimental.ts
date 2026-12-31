@@ -766,6 +766,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: true,
   },
   {
+    id: 'move_summary_first',
+    category: 'chats',
+    name: 'Moves start from a summary',
+    description: 'When a task moves to another machine or another AI and nobody picked how its conversation goes, its session writes a summary first and the new session starts from that, the newest messages and the whole transcript as a file. The Transfer window starts on the same pick, and "Carry the conversation" stays one click away. When no summary could be written, or the old machine is gone, the conversation goes along as before. Needs "A long conversation moves as a summary". Off: a conversation that fits goes whole.',
+    summary: 'A task moved to another machine or AI starts there from a summary its session writes, unless you pick otherwise.',
+    default: false,
+  },
+  {
     id: 'move_resumes_transcript',
     category: 'chats',
     name: 'Moves continue the conversation itself',

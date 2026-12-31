@@ -647,6 +647,74 @@ describe('task_move', () => {
         expect((await getTask(taskId)).engine_switch?.carried).toEqual({ as: 'whole' });
       }, 120_000);
 
+      describe('with the summary as the default (move_summary_first)', () => {
+        const on = { move_summary_first: true };
+        beforeEach(() => { W.experimental = on; });
+        const byDefault = async (taskId: string) => move(taskId, await (await import('../../../src/core/sessions/engine-switch-loss.js')).defaultCarry());
+
+        it('a conversation that fits is summarised by its own session too, and the new one starts from that', async () => {
+          const { taskId, sid } = await taskInSharedCheckout();
+          W.history[sid] = rounds(5, 1_000);
+          await summaryDeps({ ask: async (_o, q) => { asked.push(q); return SUMMARY; }, own: async () => { throw new Error('not asked'); } });
+          expect(await byDefault(taskId)).toMatchObject({ state: 'done', summary: true });
+          expect(asked[0]).toContain('starts from a summary instead of this conversation');
+          expect(String(W.starts[0].message)).toContain('SUMMARY-MARK');
+          expect((await getTask(taskId)).engine_switch?.carried).toEqual({ as: 'summary', by: 'session' });
+        }, 120_000);
+
+        it('one Walnut can read only in part is never summarised from that part: it goes along as before', async () => {
+          const { taskId, sid } = await taskInSharedCheckout();
+          W.history[sid] = rounds(5, 1_000);
+          const { writeHandoffSummary } = await import('../../../src/core/sessions/handoff-summary.js');
+          const own = vi.fn(async () => SUMMARY);
+          await summaryDeps({ ask: async () => { throw new Error('no answer'); }, own });
+          const o = { task: { id: taskId, title: 'T' }, old: { claudeSessionId: sid } as never, where: 'to cloud', messages: async () => { throw new Error('only part of the conversation could be read'); } };
+          expect(await writeHandoffSummary(o)).toBeNull();
+          expect(own).not.toHaveBeenCalled();
+        }, 60_000);
+
+        const nobodyWrites = () => summaryDeps({ ask: async () => { throw new Error('the CLI is gone'); }, own: async () => null });
+        it('one nobody could summarise goes whole when it fits', async () => {
+          await nobodyWrites();
+          const { taskId, sid } = await taskInSharedCheckout();
+          W.history[sid] = rounds(5, 1_000);
+          expect((await byDefault(taskId)).state).toBe('done');
+          expect(String(W.starts[0].message)).toContain('Round 1 done.');
+          expect((await getTask(taskId)).engine_switch?.carried).toEqual({ as: 'whole' });
+        }, 120_000);
+
+        it('one nobody could summarise stays when it does not fit', async () => {
+          await nobodyWrites();
+          const { taskId, sid } = await taskInSharedCheckout();
+          W.history[sid] = rounds(40, 4_000);
+          await expect(byDefault(taskId)).rejects.toMatchObject({ status: 409, code: 'conversation_too_long' });
+          expect(W.stops).toEqual([]);
+        }, 120_000);
+
+        it('the plan says so, a lost host keeps the text Walnut holds, and either flag off is as before', async () => {
+          const { carryPlan } = await import('../../../src/core/sessions/engine-switch.js');
+          const { defaultCarry, sameCarry, summaryFirst } = await import('../../../src/core/sessions/engine-switch-loss.js');
+          const { sid } = await taskInSharedCheckout();
+          W.history[sid] = rounds(5, 1_000);
+          expect(await carryPlan((await getSessionByClaudeId(sid))!, { host: 'cloud' })).toEqual({ carries: 'summary' });
+          expect(summaryFirst({ carry: 'summary', from_host_lost: { at: '', error: '' } })).toBe(false);
+          for (const [ask, waiting, same] of [
+            [{ carry: 'whole' }, { carry: 'summary' }, false], [{ carry: 'whole' }, {}, false], [{ carry: 'whole' }, { carry: 'whole' }, true],
+            [{ carry: 'summary' }, { carry: 'whole' }, true], [{ brief: true }, { carry: 'summary' }, true], [{ brief: true }, {}, false],
+          ] as const) expect(sameCarry(ask, waiting)).toBe(same);
+          for (const flags of [{}, { ...on, move_writes_summary: false }]) { W.experimental = flags; expect(await defaultCarry()).toEqual({}); }
+        }, 60_000);
+
+        it.each([['picks no way: a summary', undefined, 'brief', 2], ['picks "carry": the whole text', 'carry', 'carried', 0]] as const)('a transfer that %s', async (_name, mode, history, questions) => {
+          const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
+          await summaryDeps({ ask: async (_o, q) => { asked.push(q); return SUMMARY; } });
+          const { taskId, sid } = await taskInSharedCheckout();
+          W.history[sid] = rounds(5, 1_000);
+          expect(await transferInTask({ taskId, host: 'cloud', ...(mode ? { mode } : {}) })).toMatchObject({ history });
+          expect(asked).toHaveLength(questions);
+        }, 120_000);
+      });
+
       it('when the session cannot write it, Walnut does, from all of the conversation', async () => {
         const { taskId, sid } = await taskInSharedCheckout();
         W.history[sid] = rounds(40, 4_000);

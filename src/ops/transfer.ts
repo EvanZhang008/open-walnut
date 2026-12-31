@@ -13,8 +13,8 @@ defineOp({
     'Move a task\'s work in ONE pick of engine, host, directory and how the conversation goes, keeping the task: same task id, conversation, requests, queue and Board. '
     + 'Another host is a move (as task_move: its own work, an isolated workspace included, rides, and a new session starts there); '
     + 'another engine is a switch (as task_switch_engine); another directory, or mode=brief, starts a new session of the same engine in the same task; '
-    + 'only model, effort or permission_mode changes the running session in place. A new session carries the conversation (mode=carry, the default) '
-    + 'or starts from a handoff brief Walnut writes (mode=brief), with the task\'s whole transcript as a file. '
+    + 'only model, effort or permission_mode changes the running session in place. A new session carries the conversation (mode=carry) '
+    + 'or starts from a summary its session writes (mode=brief), with the task\'s whole transcript as a file. '
     + 'While its session is in a turn, an agent\'s transfer waits for the turn to end (state pending); a person\'s stops the turn. '
     + 'cwd="auto" (the default on a host change) lets the move place the work under the task directory there. '
     + 'For a NEW task carrying the conversation, fork the session instead (POST /api/v1/sessions/:id/fork). Only transfer when the user asked for it.',
@@ -23,7 +23,7 @@ defineOp({
     engine: z.enum(SESSION_ENGINE_IDS).optional().describe('Target coding engine; omit to keep the current one'),
     host: z.string().min(1).optional().describe('Target host alias ("__local__" = the primary machine); omit to keep the current one'),
     cwd: z.string().min(1).optional().describe('Absolute directory on the target host the session runs in, or "auto" (the default on a host change)'),
-    mode: z.enum(['carry', 'brief']).optional().describe('carry (default): bring the conversation; brief: start the new session from a handoff brief'),
+    mode: z.enum(['carry', 'brief']).optional().describe('carry: bring the conversation; brief: start the new session from a summary. Leave it out for the user\'s default'),
     model: z.string().min(1).optional().describe('Model; omit for the current model (same engine) or the engine default'),
     effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe('Reasoning effort (Claude Code); omit to keep the current one (same engine)'),
     permission_mode: z.enum(['plan', 'default', 'dontAsk', 'accept', 'auto', 'bypass']).optional().describe('Permission mode; omit to keep the current one'),
@@ -67,7 +67,7 @@ function transferOutcome(body: unknown): unknown {
   }
   return withOutcome({ ...b, ref },
     `Task ${id} goes on in the same task: ${target.engine} on ${target.host} in ${target.cwd}${b.sessionId ? `, session ${String(b.sessionId)}` : ''}`
-      + `${b.switchState === 'switching' ? ' (still starting)' : ''}; the conversation came ${b.history === 'brief' ? 'as a handoff brief' : b.history === 'resumed' ? 'back to its earlier session there' : 'along'}.`,
+      + `${b.switchState === 'switching' ? ' (still starting)' : ''}; the conversation came ${b.history === 'brief' ? 'as a summary' : b.history === 'resumed' ? 'back to its earlier session there' : 'along'}.`,
     `Talk to it with task_send to task ${id}, as before.`);
 }
 

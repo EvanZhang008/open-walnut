@@ -79,13 +79,14 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     }
   }
   const { requestEngineSwitch, EngineSwitchError } = await import('../sessions/engine-switch.js');
+  const { defaultCarry } = await import('../sessions/engine-switch-loss.js');
   const message = req.message?.trim() ? req.message : plan.changesHost && task.phase !== 'COMPLETE' ? MOVE_TEXT : undefined;
   try {
     const r = await requestEngineSwitch({
       taskId: task.id, engine: plan.target.engine,
       ...(plan.changesHost ? { host: plan.target.host } : {}),
       ...(cwd && (newFolder || plan.changesHost) ? { cwd } : {}),
-      ...(brief ? { brief: true } : {}),
+      ...(brief ? { brief: true } : req.mode ? {} : await defaultCarry()),
       ...(req.model ? { model: req.model } : {}),
       ...(req.effort ? { effort: req.effort } : {}),
       ...(req.permissionMode ? { permissionMode: req.permissionMode } : {}),
@@ -103,7 +104,7 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     return {
       ...base, switchState: r.state, switchId: r.switchId,
       ...(r.sessionId ? { sessionId: r.sessionId } : {}),
-      ...(waits ? {} : { history: brief ? 'brief' as const : r.resumed ? 'resumed' as const : 'carried' as const }),
+      ...(waits ? {} : { history: brief || r.summary ? 'brief' as const : r.resumed ? 'resumed' as const : 'carried' as const }),
       target: {
         engine: r.engine, host: r.host, ...(landed ? { cwd: landed } : {}),
         ...(req.model ? { model: req.model } : {}), ...(req.effort ? { effort: req.effort } : {}),

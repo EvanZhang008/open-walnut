@@ -29,6 +29,8 @@ export interface TransferOptions {
   engines: { id: string; displayName: string }[];
   hosts: { alias: string; label?: string; kind: HostKind | string; probedAt: string | null }[];
   options: { engine: string; host: string; blockedReason?: string }[];
+  /** How the conversation goes when the person picks no way; absent on an older server: carry. */
+  defaultMode?: TransferMode;
 }
 
 export interface TransferBody {

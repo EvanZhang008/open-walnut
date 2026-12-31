@@ -68,7 +68,7 @@ import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, t
 import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
-import { carryShortfall, fellThrough, guardsConversation, lossRefusal, moveShortfall, writesSummary, type Shortfall } from './engine-switch-loss.js';
+import { carryShortfall, defaultCarry, fellThrough, guardsConversation, lossRefusal, moveShortfall, sameCarry, summaryFirst, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, notContinuedText, continuesOn, continuesTranscript, hostTookStart, stopInDoubtStart } from './engine-switch-records.js';
 import { jobWaitsForHost } from './host-history-reads.js';
@@ -138,8 +138,9 @@ export interface EngineSwitchRequest {
   overrideReadiness?: boolean;
   /** Start the new session from a handoff brief instead of the carried conversation (a transfer's brief mode). */
   brief?: boolean;
-  /** `whole`: all of the conversation or no move; unset: a summary when it does not fit (a summary asked for is `brief`). */
-  carry?: 'whole';
+  /** `whole`: all of the conversation or no move; `summary`: the default of an asker who picked nothing (defaultCarry);
+   *  unset: a summary when it does not fit (a summary asked for is `brief`). */
+  carry?: 'whole' | 'summary';
   /** The text the new session receives after the carried context (image refs and reference cards included).
    *  Empty: the new session starts with the carried context alone and answers one ready line. */
   message?: string;
@@ -191,6 +192,8 @@ export interface EngineSwitchResult {
   transcriptPath?: string;
   /** The task's earlier session on that engine was resumed with the turns it missed. */
   resumed?: boolean;
+  /** The new session started from a summary, picked or by default. */
+  summary?: true;
   /** A move: the host it left, and what of the work came along (one line per piece). */
   fromHost?: string;
   moved?: string[];
@@ -529,7 +532,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   }
   // "Now" on a move that already waits: that one runs, with its own message, unless this one brings words of its own.
   if (move && now && waiting?.move && waiting.from_session_id === old.claudeSessionId && normalizeHost(waiting.to.host) === host
-    && resolveEngine(waiting.to.engine) === engine && (!req.model || req.model === waiting.to.model) && !(message && req.source !== 'task-move')) {
+    && resolveEngine(waiting.to.engine) === engine && (!req.model || req.model === waiting.to.model) && sameCarry(req, waiting) && !(message && req.source !== 'task-move')) {
     const run = runEngineSwitch(task.id, { ...waiting, in_line: undefined }, { now });
     if (!req.detach) return run;
     void run.catch((err: unknown) => tellSwitchFailed(task.id, waiting, err));
@@ -990,10 +993,15 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       const label = (h: string) => (h === LOCAL_HOST ? thisMachine() : h);
       if (mine) {
         summary = await writeHandoffSummary({
-          task, old, away: !!state.from_host_lost, chosen: !!state.brief, signal: cancelled.signal, ...(old.switchContext?.text ? { unread: old.switchContext.text } : {}),
+          task, old, away: !!state.from_host_lost, chosen: !!state.brief || summaryFirst(state), signal: cancelled.signal, ...(old.switchContext?.text ? { unread: old.switchContext.text } : {}),
           // Walnut reads what can be read: of a file whose start cannot, its summary would leave out what the move must not lose.
           sessionOnly: guardsConversation(state) && plan.short?.why === 'start_unreadable',
-          messages: async () => (state.from_host_lost ? await readCachedContext(old) : await readActiveContext(old)).messages,
+          messages: async () => {
+            const held = state.from_host_lost ? await readCachedContext(old) : await readActiveContext(old);
+            // By default only: a conversation Walnut reads in part goes along as it is, never as a summary of that part.
+            if (held.missing && summaryFirst(state)) throw new Error('only part of the conversation could be read');
+            return held.messages;
+          },
           where: state.move ? `from ${label(normalizeHost(old.host))} to ${label(host)}` : 'to a new session',
         }) ?? undefined;
         mine = await noteStep(taskId, state, undefined);
@@ -1326,6 +1334,7 @@ async function handOver(
   return {
     state: 'done', taskId, switchId: state.id, fromSessionId: old.claudeSessionId, sessionId, engine, host,
     carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns,
+    ...(prepared.carry.as === 'summary' ? { summary: true as const } : {}),
     ...(prepared.transcriptPath ? { transcriptPath: prepared.transcriptPath } : {}),
     ...(state.move ? { fromHost: normalizeHost(old.host), moved: prepared.moved ?? [] } : {}),
   };
@@ -1344,6 +1353,7 @@ async function planCarry(old: SessionRecord, state: EngineSwitchState, engine: S
     log.session.warn('task move: whether the conversation fits could not be worked out yet', { switchId: state.id, error: err instanceof Error ? err.message : String(err) });
     return null;
   });
+  if (summaries && summaryFirst(state) && short?.why !== 'no_copy') return { short, summarise: true };
   if (!short) return { short, summarise: false };
   if (summaries && state.carry !== 'whole' && short.why !== 'no_copy') return { short, summarise: true };
   return { short, summarise: false, ...(guardsConversation(state) ? { refusal: lossRefusal(short, host, switchError) } : {}) };
@@ -1378,6 +1388,7 @@ export async function carryPlan(old: SessionRecord, to: { host: string; engine?:
   const lost = await lostHostOf(old, host);
   const state = { move: true, ...(lost ? { from_host_lost: lost } : {}), to: { engine, host, ...(to.model ? { model: to.model } : {}) }, ...(carry_records ? { carry_records } : {}) };
   const short = await moveShortfall(old, state, { engine, host }, async () => (await keptSettings(old, state, engine, host)).model);
+  if (!lost && (await defaultCarry()).carry) return { carries: 'summary', ...(short ? { why: short.why === 'start_unreadable' ? short.why : 'too_long' as const } : {}) };
   if (!short) return { carries: 'whole' };
   // Walnut holds no copy of a lost host's conversation: what it recorded of the task is all that goes.
   if (short.why === 'no_copy') return { carries: 'part' };
@@ -1571,7 +1582,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const window = await targetWindowTokens(engine, kept.model, host, rows);
   // Back to an engine the task used before: resume that session when its history is still a
   // prefix. Never on a move: the work was set up anew in another place.
-  const planned = state.move ? { reason: 'a move starts a new session' } : state.brief ? { reason: 'a brief starts a new session' } : await planResume({
+  const planned = state.move ? { reason: 'a move starts a new session' } : state.brief || summary ? { reason: 'a summary starts a new session' } : await planResume({
     active: old, activeCtx: ctx, rows, engine, host, cwd, model: kept.model, windowTokens: window,
     ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps,
   }).catch((err: unknown) => ({ reason: `the check failed: ${err instanceof Error ? err.message : String(err)}` }));

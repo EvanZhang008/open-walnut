@@ -21,7 +21,7 @@ import type { TransferOptions } from '@/api/transfer';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { offeredEngines } from '@/utils/engines';
 import {
-  blockedReason, effectiveDir, hostKindLabel, hostLabel, sourceLine, submitBlocker, withEngine,
+  blockedReason, effectiveDir, effectiveMode, hostKindLabel, hostLabel, sourceLine, submitBlocker, withEngine,
   type DirChoice, type TransferForm,
 } from './transfer-model';
 import { TransferLaunchRows } from './TransferLaunchRows';
@@ -65,6 +65,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
   // The harnesses Settings, Sessions shows in the model picker, and the one the task runs on or picked.
   const engineCatalog = useEngineCatalog();
   const dir: DirChoice | null = form && source ? effectiveDir(form, source) : null;
+  const mode = form && options ? effectiveMode(form, options) : null;
   useEffect(() => { if (form?.dir === 'custom') customRef.current?.focus(); }, [form?.dir]);
 
   const taskId = options?.taskId ?? null;
@@ -178,8 +179,8 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
           )}
         </Group>
         <Group label="Start">
-          <TransferChoice group="Start" checked={form.mode === 'carry'} onPick={() => onChange({ mode: 'carry' })} name="Carry the conversation" sub="The task's next session picks up the whole conversation." testId="xfer-mode-carry" />
-          <TransferChoice group="Start" checked={form.mode === 'brief'} onPick={() => onChange({ mode: 'brief' })} name="Start from a brief" sub="Walnut writes a short handoff, and the task's next session starts from it." testId="xfer-mode-brief" />
+          <TransferChoice group="Start" checked={mode === 'brief'} onPick={() => onChange({ mode: 'brief' })} name="Start from a summary" sub="This session writes one first: what is done, what is left, what matters. The whole transcript goes along as a file." testId="xfer-mode-brief" />
+          <TransferChoice group="Start" checked={mode === 'carry'} onPick={() => onChange({ mode: 'carry' })} name="Carry the conversation" sub="The new session gets the whole text. One too long to fit goes as a summary." testId="xfer-mode-carry" />
         </Group>
         <label className="xfer-label xfer-label-field" htmlFor="xfer-message">First instruction (optional)</label>
         <MicField boxRef={messageBox} text={form.message} setText={setMessage} handleRef={messageMic} disabled={busy}>
@@ -221,7 +222,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} aria-label="Close">{ICON_CLOSE}</button>
         </div>
         <div className="xfer-intro wn-dialog-lede">
-          Same task, same conversation: only where and how it runs changes.{options?.source ? ` ${sourceLine(options)}.` : ''}
+          Same task: only where and how it runs changes.{options?.source ? ` ${sourceLine(options)}.` : ''}
         </div>
         <div className="xfer-body">{body}</div>
         {error && <div className="wn-form-error xfer-error" role="alert" data-testid="xfer-error">{error}</div>}

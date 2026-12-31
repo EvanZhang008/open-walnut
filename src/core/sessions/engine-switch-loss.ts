@@ -44,6 +44,29 @@ export async function writesSummary(): Promise<boolean> {
   } catch { return false; }
 }
 
+/**
+ * How a move or transfer whose asker picked no way takes the conversation (the `move_summary_first` experiment):
+ * `summary`, as a pick of its own (never `brief`, someone's own choice), so a summary nobody could write leaves it whole.
+ */
+export async function defaultCarry(): Promise<{ carry?: 'summary' }> {
+  try {
+    const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
+    const flags = (await getConfig()).experimental;
+    return experimentalEnabled(flags, 'move_summary_first') && experimentalEnabled(flags, 'move_writes_summary') ? { carry: 'summary' } : {};
+  } catch { return {}; }
+}
+
+/** Whether this run's session writes a summary though the conversation may fit: a lost host's cannot, so what Walnut holds goes as it is. */
+export function summaryFirst(state: Pick<EngineSwitchState, 'carry' | 'from_host_lost'>): boolean {
+  return state.carry === 'summary' && !state.from_host_lost;
+}
+
+/** Whether a waiting move takes the conversation the way this ask picks; one that picked nothing takes the waiting one's. */
+export function sameCarry(ask: { brief?: boolean; carry?: EngineSwitchState['carry'] }, waiting: Pick<EngineSwitchState, 'brief' | 'carry'>): boolean {
+  if (ask.brief) return !!waiting.brief || waiting.carry === 'summary';
+  return ask.carry !== 'whole' || waiting.carry === 'whole';
+}
+
 const k = (tokens: number): string => `${Math.max(1, Math.round(tokens / 1000))}K`;
 
 /**

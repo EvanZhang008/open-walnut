@@ -76,8 +76,12 @@ async function openSourcePanel(page: Page) {
 }
 
 async function openTransferFromPanel(page: Page) {
-  const panel = await openSourcePanel(page)
-  await panel.locator('.session-panel-title-meta .task-kebab-btn').click()
+  await openSourcePanel(page)
+  return openTransferRow(page)
+}
+
+async function openTransferRow(page: Page) {
+  await panelOf(page, SESSION_ID).locator('.session-panel-title-meta .task-kebab-btn').click()
   // Transfer is a row of the session menu's Move & team group.
   await openKebabGroup(page.locator('.task-kebab-menu:visible'), 'kebab-group-move')
   const item = page.locator('.task-kebab-menu:visible [data-testid="task-kebab-transfer"]')
@@ -136,7 +140,7 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
 
   const dialog = await openTransferFromPanel(page)
   await expect(dialog).toContainText('Now: Claude Code on This Mac')
-  await expect(dialog).toContainText('Same task, same conversation')
+  await expect(dialog).toContainText('Same task: only where and how it runs changes')
   await expect(dialog).not.toContainText('new task')
   await expect(dialog.getByTestId('xfer-keep-source')).toHaveCount(0)
   // Pre-selected: the current engine and host.
@@ -175,7 +179,7 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
   release()
 
   await expect.poll(() => sent).not.toBeNull()
-  expect(sent).toEqual({ engine: 'claude', host: 'devbox', cwd: 'auto', mode: 'carry', message: 'Run the tests first', wait_ms: 8000 })
+  expect(sent).toEqual({ engine: 'claude', host: 'devbox', cwd: 'auto', message: 'Run the tests first', wait_ms: 8000 })
 
   const newPanel = panelOf(page, NEW_SESSION_ID)
   await expect(newPanel).toBeVisible({ timeout: 30_000 })
@@ -252,6 +256,31 @@ test('a source on the CLI default model reads "Auto (<the model it runs>)"', asy
   await expect(pill).toContainText('Now')
   await dialog.getByTestId('xfer-engine-codex').click()
   await expect(pill.locator('.xfer-opt-name')).toHaveText('Auto')
+})
+
+test('where the summary is the default it is picked on open, and the whole conversation is one click away', async ({ page }) => {
+  await page.route(`**/api/v1/tasks/${TASK_ID}/transfer-options`, (route) => route.fulfill({ json: { ...OPTIONS, defaultMode: 'brief' } }))
+  let sent: Record<string, unknown> | null = null
+  await page.route(`**/api/v1/tasks/${TASK_ID}/transfer`, async (route: Route) => {
+    sent = route.request().postDataJSON() as Record<string, unknown>
+    await route.fulfill({ status: 409, json: { error: 'Not now', code: 'switch_pending' } })
+  })
+  const dialog = await openTransferFromPanel(page)
+  await expect(dialog.getByTestId('xfer-mode-brief')).toBeChecked()
+  await expect(dialog.getByTestId('xfer-submit')).toBeDisabled()
+  // Clicked, the default is the person's own pick: a new start from a summary, in place.
+  await dialog.getByTestId('xfer-mode-brief').click()
+  await expect(dialog.getByTestId('xfer-submit')).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await openTransferRow(page)
+  await dialog.getByTestId('xfer-host-devbox').click()
+  await dialog.screenshot({ path: `${SHOTS}/5-summary-default.png` })
+  await dialog.getByTestId('xfer-submit').click()
+  await expect(dialog.getByTestId('xfer-error')).toHaveText('Not now')
+  expect(sent).not.toHaveProperty('mode')
+  await dialog.getByTestId('xfer-mode-carry').click()
+  await dialog.getByTestId('xfer-submit').click()
+  await expect.poll(() => sent?.mode).toBe('carry')
 })
 
 test('a refused transfer shows the server error inline and keeps the choices', async ({ page }) => {

@@ -262,6 +262,18 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
       </div>
     );
   }
+  if (server?.state === 'switching' && server.step === 'writing_summary') {
+    // The longest step, minutes on a long conversation: it says what is written and why, and nothing has moved yet, so it can be called off.
+    return (
+      <div className="engine-switch-line" role="status" data-testid="engine-switch-line" data-state="summary">
+        <span className="wn-spinner wn-spinner-sm" aria-hidden="true" />
+        <span className="engine-switch-text">Writing a summary of this conversation. {moveTo
+          ? <>Then this task moves to <strong>{moveTo}</strong> and goes on from it.</>
+          : <>Then <strong>{toName}</strong> goes on from it.</>}</span>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(false)}>{moveTo ? 'Cancel move' : 'Cancel'}</button>
+      </div>
+    );
+  }
   if (server?.state === 'switching' || (sending && !pick)) {
     return (
       <div className="engine-switch-line" role="status" data-testid="engine-switch-line" data-state="switching">
