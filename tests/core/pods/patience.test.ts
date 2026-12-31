@@ -90,4 +90,9 @@ describe('every wait on a pod', () => {
     const bad = files.flatMap(({ f, text }) => text.split('\n').filter((l) => /\brelayFile\(/.test(l) && !/signal/.test(l)).map((l) => `${f}: ${l.trim()}`))
     expect(bad).toEqual([])
   })
+  it('and one a pod waits for while it opens passes the bulk uploads when it is small', () => {
+    const lines = files.filter(({ f }) => f === 'host.ts' || f === 'manager.ts').flatMap(({ text }) => text.split('\n').filter((l) => /\brelayFile\(/.test(l)))
+    expect(lines.length).toBeGreaterThan(2)
+    expect(lines.filter((l) => !/smallFirst: true/.test(l))).toEqual([])
+  })
 })

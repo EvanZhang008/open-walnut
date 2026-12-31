@@ -380,6 +380,8 @@ export interface WriteInPartsOptions {
   finalPartTimeoutMs?: number
   /** Called after each part the receiver acknowledged. */
   onProgress?: (p: { sent: number; total: number }) => void
+  /** As WritePartOptions.smallFirst. */
+  smallFirst?: boolean
 }
 
 /**
@@ -407,7 +409,7 @@ export async function writeFileInParts(host: string, path: string, data: Buffer 
     if (bytes.length !== end - offset) throw new TransferCommandError(`${path}: read ${bytes.length} of ${end - offset} bytes at ${offset} here`, '__local__', 'read', 'source_changed')
     try {
       const reply = await writePart(host, {
-        path, offset, data: bytes,
+        path, offset, data: bytes, ...(opts.smallFirst ? { smallFirst: true } : {}),
         ...(final ? { final: true, size, sha256, ...(opts.finalPartTimeoutMs !== undefined ? { timeoutMs: opts.finalPartTimeoutMs } : {}) } : {}),
       })
       opts.onProgress?.({ sent: end, total: size })

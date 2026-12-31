@@ -51,8 +51,8 @@ machine (that for at most 12 hours, or 1 when it was linked to fewer than two), 
 to come back. A step whose link went under it begins again; a pod its controller put to sleep meanwhile
 (`leaderGoneMinutes`) is woken and the open goes on. One cluster or one machine away while others answer does
 count, and is acted on. Setting the pod up has bounds of its own (`manager.ts`): 10 minutes for the newest
-commits (then its copy starts from the remote's main, and its session is told), 5 for the files the task
-names (those that did not come are named to it), 45 in all. A new wait here uses `patience`, never
+commits (then its copy starts from the remote's main, and its session is told), 2 for the files the task
+names (those that did not come are named to it), 45 in all. The task says which of them it waits for. A new wait here uses `patience`, never
 `Date.now()`: `tests/core/pods/patience.test.ts` fails otherwise, and `away.test.ts` puts the leader to sleep
 under every step.
 

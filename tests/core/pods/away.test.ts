@@ -14,7 +14,7 @@ const MIN = 60_000
 const realTimeout = setTimeout
 const w = vi.hoisted(() => ({
   config: {} as Record<string, unknown>, tasks: new Map<string, Record<string, unknown>>(), rows: new Map<string, boolean>(), linked: false, linkable: true,
-  sleeps: [] as Array<{ start: number; end: number }>, pending: [] as string[], sent: [] as string[], askAways: 0, opens: [] as string[], poked: 0,
+  sleeps: [] as Array<{ start: number; end: number }>, pending: [] as string[], sent: [] as string[], askAways: 0, claudeWaits: 0, said: [] as string[], opens: [] as string[], poked: 0,
   /** What happens the next time a step is reached. */
   at: {} as Record<string, () => void>, done: [] as string[],
 }))
@@ -23,7 +23,7 @@ vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...await orig<obj
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ ...w.config, hosts: Object.fromEntries([...w.rows].map(([n, on]) => [n, { enabled: on, pod: { backend: 'one', task: n.slice(4) } }])) }) }))
 vi.mock('../../../src/core/task-manager.js', () => ({
   getTask: async (id: string) => structuredClone(w.tasks.get(id)), taskStoreSnapshot: async () => [...w.tasks.values()],
-  updateTaskRaw: async (id: string, edit: (t: unknown) => object | null) => { const t = w.tasks.get(id)!; const p = edit(t); if (p) w.tasks.set(id, { ...t, ...structuredClone(p) }) },
+  updateTaskRaw: async (id: string, edit: (t: unknown) => object | null) => { const t = w.tasks.get(id)!; const p = edit(t); if (p) { w.tasks.set(id, { ...t, ...structuredClone(p) }); const m = (p as { pod?: { message?: string } }).pod?.message; if (m && m !== w.said.at(-1)) w.said.push(m) } },
 }))
 const need = () => { if (!w.linked) throw markLinkFailure(new Error('no link to it'), 'no-link') }
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ isDaemonConnected: () => w.linked }))
@@ -33,7 +33,7 @@ vi.mock('../../../src/core/pods/host.js', () => ({
   whatRunsIn: async () => (w.linked ? [] : null),
   podRowThere: async (n: string) => { if (!w.rows.has(n)) { step('join'); w.rows.set(n, true) } return true },
   connectPod: async (n: string) => { step('link'); w.linked = w.linkable && w.rows.get(n) === true && [...one.pods.values(), ...two.pods.values()].some((p) => p.name === n && p.state === 'awake'); return w.linked },
-  claudeNotReady: async () => { step('claude'); return w.linked ? null : 'no answer' },
+  claudeNotReady: async () => { step('claude'); if (w.claudeWaits > 0) { w.claudeWaits--; return 'not signed in' } return w.linked ? null : 'no answer' },
   makeCopy: async () => { need(); step('copy'); need(); return { cwd: '/home/w/t/marina', sha: 'abc' } },
   bringFiles: async () => { need(); step('files'); need(); return { brought: [{ from: '/a', to: '/b' }], missing: ['/too/big'] } },
   freePodName: async (n: string) => { w.rows.delete(n) }, removePodHost: async (n: string) => { w.rows.delete(n) },
@@ -95,7 +95,7 @@ async function within(min: number, job: Promise<unknown>): Promise<void> {
 beforeEach(() => {
   vi.useFakeTimers()
   one = new Cluster('one'); two = new Cluster('two'); forgetPolled('one'); forgetPolled('two'); awayUntil = 0
-  Object.assign(w, { linked: false, linkable: true, sleeps: [], pending: [], sent: [], askAways: 0, opens: [], poked: 0, at: {}, done: [] })
+  Object.assign(w, { linked: false, linkable: true, sleeps: [], pending: [], sent: [], askAways: 0, claudeWaits: 0, said: [], opens: [], poked: 0, at: {}, done: [] })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { repos: [{ name: 'marina', url: 'u' }], backends: [{ id: 'one', host: 'c1' }, { id: 'two', host: 'c2' }] } }
   const c = { c1: new PodController(one, { maxAwake: 5, monthUsd: 100, awakeUsdPerHour: 0, keptUsdPerGbMonth: 0 }), c2: new PodController(two, { maxAwake: 5, monthUsd: 100, awakeUsdPerHour: 0, keptUsdPerGbMonth: 0 }) }
@@ -112,6 +112,14 @@ beforeEach(() => {
   } })
 })
 afterEach(() => { vi.useRealTimers(); setPodsTransportForTest(null) })
+
+describe('what the task says while its pod opens', () => {
+  it('names what it waits for now: its copy, Claude Code in it, or the files its task names', async () => {
+    put({}); w.claudeWaits = 5
+    await within(5, driveOpen('t1', ASK))
+    expect(w.said.slice(-3)).toEqual(['Setting up its copy of marina.', 'Its copy of marina is ready; waiting for Claude Code in it.', 'Copying the files its task names.'])
+  })
+})
 
 describe('this machine sleeps while a pod opens', () => {
   const STEPS = ['list', 'invite', 'open', 'join', 'link', 'claude', 'copy', 'files']

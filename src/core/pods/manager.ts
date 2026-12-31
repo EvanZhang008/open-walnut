@@ -38,8 +38,8 @@ export const AWAY_MS = 3 * 60_000
 const SETUP_MS = 45 * 60_000
 /** The newest commits onto it, over this machine's own link when need be; then its copy starts from the remote's main. */
 const COMMITS_MS = 10 * 60_000
-/** The files its task names; what is not there by then is said to its session. */
-const BRING_MS = 5 * 60_000
+/** The files its task names; what is not there by then is said to its session, which can copy it itself: a video holds no start for long. */
+const BRING_MS = 2 * 60_000
 /** At least this long for the link of a pod that is up, however late it came, and for Claude Code in it. */
 const LINK_MS = 60_000
 /** A dropped link is waited for this long inside a file copy; longer, and the step begins again. */
@@ -407,11 +407,12 @@ async function openNow(taskId: string): Promise<void> {
   const setup = patience(SETUP_MS)
   const commits = patience(COMMITS_MS)
   const ready = patience(Math.max(LINK_MS, until.leftMs()))
+  let copied = false
   const relays = patienceSignal(commits, 'it took too long over this machine\'s own link')
   // Both have ended before anything else happens: a copy still under way would go on in the pod another cluster opens under this name.
   const [made, claude] = await Promise.allSettled([
-    overLinks(b, pod.name, setup, by, () => makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}), signal: relays.signal, sourceBack: () => !patience(0, t0).over() })),
-    waitForClaude(taskId, pod.name, ready, async () => { if (!await linkUp(b, pod.name, ready, by) && !await by.wanted()) throw new Error('Nobody waits for this pod any more') }).catch((err: unknown) => { relays.stop('its pod is not used'); throw err }),
+    overLinks(b, pod.name, setup, by, () => makeCopy({ pod: pod.name, taskId, repo: ask.repo, ...(ask.from ? { from: ask.from } : {}), signal: relays.signal, sourceBack: () => !patience(0, t0).over() })).then((c) => { copied = true; return c }),
+    waitForClaude(taskId, pod.name, ready, async () => { if (!await linkUp(b, pod.name, ready, by) && !await by.wanted()) throw new Error('Nobody waits for this pod any more') }, async () => { if (copied) await say(taskId, { state: 'opening', message: `Its copy of ${ask.repo.name} is ready; waiting for Claude Code in it.` }) }).catch((err: unknown) => { relays.stop('its pod is not used'); throw err }),
   ]).finally(() => relays.clear())
   if (claude.status === 'rejected') throw claude.reason
   if (made.status === 'rejected') throw made.reason
@@ -420,7 +421,7 @@ async function openNow(taskId: string): Promise<void> {
     const { restoreSaved } = await import('./saved.js')
     const { relayFile } = await import('../transfer/daemon-transfer-client.js')
     const kept = patienceSignal(setup, 'what was kept took too long to put back')
-    const files = await overLinks(b, pod.name, setup, by, () => restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, { signal: kept.signal }))).finally(() => kept.clear())
+    const files = await overLinks(b, pod.name, setup, by, () => restoreSaved(pod.name, copy.cwd, (from, to) => relayFile('__local__', from, pod.name, to, { smallFirst: true, signal: kept.signal }))).finally(() => kept.clear())
     // Nothing kept here (its disk was lost, not deleted): the copy outside the cluster.
     if (!files && pod.bucket) {
       const { restoreCopy } = await import('./bucket.js')
@@ -429,6 +430,7 @@ async function openNow(taskId: string): Promise<void> {
     }
     log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, fromBucket: !files && !!pod.bucket })
   }
+  if (ask.from && ask.paths?.length) await say(taskId, { state: 'opening', message: 'Copying the files its task names.' })
   const bring = patienceSignal(patience(BRING_MS), 'it took too long')
   const { brought, missing: notBrought } = ask.from && ask.paths?.length
     ? await overLinks(b, pod.name, setup, by, () => bringFiles({ pod: pod.name, taskId, from: ask.pathsHost ?? (ask.from!.host || '__local__'), paths: ask.paths!, signal: bring.signal })).finally(() => bring.clear())
@@ -495,13 +497,14 @@ async function waitForRow(name: string, until: Patience): Promise<void> {
   }
 }
 
-/** `relink`: what to do when the pod is not linked; absent: the link comes back by itself, or it does not. */
-async function waitForClaude(taskId: string, name: string, until: Patience, relink?: () => Promise<unknown>): Promise<void> {
+/** `relink`: what to do when the pod is not linked; absent: the link comes back by itself, or it does not. `waiting`: told at each look that found it not ready. */
+async function waitForClaude(taskId: string, name: string, until: Patience, relink?: () => Promise<unknown>, waiting?: () => Promise<unknown>): Promise<void> {
   for (;;) {
     const why = await claudeNotReady(name)
     if (!why) return
     if (until.over()) throw new Error(`Claude Code is not ready in its pod: ${why}`)
     log.session.debug('pods: Claude Code is not ready yet', { taskId, pod: name, why })
+    await waiting?.()
     if (relink && !await isDaemonLinked(name)) await relink()
     await new Promise((r) => setTimeout(r, 2_000))
   }

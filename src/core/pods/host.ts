@@ -186,7 +186,7 @@ export async function makeCopy(input: { pod: string; taskId: string; repo: PodRe
           const { relayShared } = await import('./shared-file.js')
           if (!await relayShared({ host: p.host, path: out.pack }, pod, to)) {
             const { relayFile } = await import('../transfer/daemon-transfer-client.js')
-            await relayFile(p.host, out.pack, pod, to, input.signal ? { signal: input.signal } : {})
+            await relayFile(p.host, out.pack, pod, to, { smallFirst: true, ...(input.signal ? { signal: input.signal } : {}) })
           }
           pack = to
         }
@@ -227,7 +227,7 @@ export async function bringFiles(input: { pod: string; taskId: string; from: str
     if (input.signal?.aborted) { missing.push(from); continue }
     try {
       await run(input.pod, 'mkdir -p "$1"', [`${dir}/brought`], 10_000)
-      await relayFile(input.from, from, input.pod, to, input.signal ? { signal: input.signal } : {})
+      await relayFile(input.from, from, input.pod, to, { smallFirst: true, ...(input.signal ? { signal: input.signal } : {}) })
       out.push({ from, to })
     } catch (err) {
       if (!input.signal?.aborted && linkIsDown(err) && !await podLinked(input.pod)) throw err
