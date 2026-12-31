@@ -7,8 +7,8 @@
  *
  *   1. the reply's under="..." on his second question's line places it under the open thread, its
  *      own state kept, its mark gone;
- *   2. the parent waits on his decision: a merge into it is refused with the branch offered, and the
- *      line's under places it there; the decision stays on its card;
+ *   2. the parent waits on his decision: a merge into it that says nothing of one decision is refused, and
+ *      the line's under places it there; the decision stays on its card, asked once;
  *   3. an under the store refuses (no such thread) holds the turn with the store's own words;
  *   4. a node's merge_into carries the moving card's summary (the carry threads_merge_lossless had,
  *      kept for everyone), and its merged record keeps who opened it;
@@ -93,20 +93,25 @@ describe('his second question about an open thread\'s matter', () => {
     expect(placedRows().filter((r) => r.provisional === id)).toEqual([expect.objectContaining({ by: 'session', how: 'branch', parent: hull, writer: `task:${flow.taskId}` })])
   }, 90_000)
 
-  it('2. the parent waits on his decision: a merge is refused with the branch offered, and under places it; the decision stays', async () => {
+  it('2. the parent waits on his decision: a merge with no word that they are one is refused, and under places it; the decision stays, once', async () => {
     await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === hull ? { ...t, state: 'needs' as const, ask: 'White or blue for the hull?', options: [{ label: 'White' }, { label: 'Blue' }] } : t)) }, out: undefined }))
     const { rows, id } = await asks('Does the primer need a full day to dry?')
-    // A join is a call (a card line's merge= merges nothing): the session's thread_update is refused, the branch offered.
+    // A join is a call (a card line's merge= merges nothing): the session's thread_update says nothing of one decision, so it is
+    // refused, naming the call that would make them one (thread-one-matter.ts oneMatterWords); nothing moves.
     const merged = await nodeUpdate(flow.taskId, id, { merge_into: hull })
     expect(merged.status, JSON.stringify(merged.json)).toBe(409)
-    expect(merged.json.error?.message).toContain(`hang ${id} under it (under="${hull}" on its line, or branch_of)`)
+    expect(merged.json.error?.message).toContain(`"merge_into":"${hull}","decision":"same"`)
+    expect((await thread(id)).mergedInto).toBeUndefined()
     const placed = `A full day in this cold.\n\n${line(id, ` title="Primer drying" under="${hull}"`)}`
     await turnEnds(rows, placed)
     await vi.waitFor(async () => expect((await thread(id)).branchOf?.id).toBe(hull), { timeout: 20_000, interval: 200 })
     const parent = await thread(hull)
     expect(parent.state).toBe('needs')
     expect(parent.ask).toBe('White or blue for the hull?')
+    expect(parent.options?.map((o) => o.label)).toEqual(['White', 'Blue'])
     expect(parent.messages).toHaveLength(1)
+    // Asked once: the card it hangs under is the one that waits on it.
+    expect((await threadsOf()).filter((t) => !t.closed && !t.mergedInto && !t.movedTo && t.state === 'needs').map((t) => t.id)).toEqual([hull])
     await settled(id)
   }, 90_000)
 
