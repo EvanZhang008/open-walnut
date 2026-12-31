@@ -50,6 +50,8 @@ SHAPES.push(
   ['an opening written inline after words', `The beds are dug. ${cardOpenLine(BEDS)}`],
   // Not here (review rawline r1 L4): an opening started mid-line and closed on the next line is text by the shared
   // rule (card-open-inline.ts reads a one-line tag only), drawn as the reply's words, so it never reaches hidden text.
+  ['an emoji for his message, with no thread', tag('react="\u{1F44D}"')],
+  ['an emoji for his message that still waits for words', tag(`thread="${BEDS}" state="wip" react="\u{1F44D}" owed="yes"`)],
   ['a merge line', tag(`thread="${SOIL}" merge="${BEDS}"`)],
   ['an opening with a made-up id', `${HEAD} open="th-1"/>`],
   ['a state line with a made-up id', tag('thread="th-1" state="answered"')],

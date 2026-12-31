@@ -133,8 +133,10 @@ describe('the task\'s ask lives on its thread', () => {
 
     const threads = await threadsRead()
     const held = threads.find((t) => t.id === SEEDS)!
-    expect(held).toMatchObject({ state: 'needs', askId: id, heldAsk: { id, ask: ASK, reply: 'Three packets picked.' } })
-    expect(held.reply?.startsWith(ASK)).toBe(true)
+    expect(held).toMatchObject({ state: 'needs', askId: id, heldAsk: { id, ask: ASK } })
+    // What the card said before the question was put is no part of it (held-ask-view.ts saidBefore): it stands as its own message there.
+    expect([held.reply, held.heldAsk?.reply]).toEqual([ASK, undefined])
+    expect(held.messages.flatMap((m) => m.replies ?? []).map((r) => r.text)).toEqual(['Three packets picked.'])
     // The other thread reads as stored: no Done, no second ask.
     expect(threads.find((t) => t.id === LABELS)).toMatchObject({ state: 'answered' })
     expect(threads.find((t) => t.id === LABELS)?.heldAsk).toBeUndefined()
