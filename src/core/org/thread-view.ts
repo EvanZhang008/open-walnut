@@ -609,8 +609,8 @@ export interface SummaryLine<M extends ViewMessage = ViewMessage> {
   earlier?: string;
 }
 
-/** How a card reads. `reply`: the reply is the card (thread-reply-view.ts). */
-export interface CardViewOptions { reply?: boolean }
+/** How a card reads. `reply`: the reply is the card (thread-reply-view.ts). `now`: when it is read, by the caller's clock (else this moment's): which joined messages it shows by then. */
+export interface CardViewOptions { reply?: boolean; now?: number }
 
 /** How much of an answer Walnut's stand-in line keeps: its first sentence of at least STAND_IN_MIN characters, at most STAND_IN_MAX. */
 export const STAND_IN_MAX = 160;
@@ -623,7 +623,7 @@ export const cardsWorkedOut = (): number => cardsWorked;
 export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: ReadonlySet<string> = NONE, opts: CardViewOptions = {}): CardView<M> {
   cardsWorked++;
   // A message joined only for its timing is not on the card until the node checked it is this subject.
-  const shown = cardMessages(whole);
+  const shown = cardMessages(whole, opts.now);
   const t = shown === whole.messages ? whole : { ...whole, messages: shown };
   const exchanges = exchangesOf(t);
   // With the reply option a holding part is no reply yet, whatever the thread's state: his message

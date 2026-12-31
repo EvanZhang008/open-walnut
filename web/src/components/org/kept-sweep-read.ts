@@ -11,8 +11,7 @@
  * tests/web/kept-sweep-read.test.ts holds it to a fresh reading, kept-sweep-read-work.test.ts counts the work.
  */
 import { cardMessages, switchesRead } from '@open-walnut/thread-view';
-import { workingByTaskOn } from '@open-walnut/thread-groups';
-import { choiceReadsRead, statusReads } from '../../../../src/core/org/reads-nothing';
+import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 import { freezeKept, isReadOnlyThread } from '../../../../src/core/org/thread-kept';
 import { sweepRead, type SweepRead } from '../../../../src/core/org/thread-sweep';
 
@@ -20,7 +19,7 @@ const kept = new WeakMap<object, { of: string; out: SweepRead }>();
 
 export const keptSweepRead: typeof sweepRead = (t, now, shared) => {
   if (!isReadOnlyThread(t)) return sweepRead(t, now, shared);
-  const of = [switchesRead(), choiceReadsRead(), statusReads(), workingByTaskOn(), cardMessages(t, now).length, ...(shared.size ? t.messages.filter((m) => shared.has(m.id)).map((m) => m.id) : [])].join('|');
+  const of = [switchesRead(), choiceReadsRead(), cardMessages(t, now).length, ...(shared.size ? t.messages.filter((m) => shared.has(m.id)).map((m) => m.id) : [])].join('|');
   const was = kept.get(t);
   if (was?.of === of) return was.out;
   const out = freezeKept(sweepRead(t, now, shared));

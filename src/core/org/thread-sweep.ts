@@ -89,7 +89,8 @@ export function sweepRead(t: SweepThread, now: number, shared: ReadonlySet<strin
     const live = cardMessages(t, now);
     const on = live === t.messages ? t : { ...t, messages: live };
     const exchanges = exchangesOf(on);
-    const card = cardView(on, shared, { reply: true });
+    // By the one `now` it is given: cut again by the machine's own clock, a card kept for the messages of `now` could be one without them.
+    const card = cardView(on, shared, { reply: true, now });
     // A card waiting on his decision: its decision's own box is answered, never acknowledged.
     const decision = decisionOwn(on, card);
     const out: SweepUnseen[] = [];
