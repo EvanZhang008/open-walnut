@@ -20,7 +20,7 @@ import {
   addTask,
   addTaskFull,
   getTask,
-  markPushInflightForTesting,
+  autoPushIfConfigured,
   updateTask,
   updateTaskRaw,
   updateTasksBulk,
@@ -28,6 +28,8 @@ import {
   _setSourceForTesting,
 } from '../../src/core/task-manager.js';
 import { closeDb } from '../../src/core/task-db.js';
+import { registry } from '../../src/core/integration-registry.js';
+import { createMockPlugin, createNoopSync } from './plugin-test-utils.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 
 beforeEach(async () => {
@@ -131,18 +133,27 @@ describe('addTaskFull dedup merge (pull-create path)', () => {
     expect((await addTaskFull({ ...pulled('r-1'), title: 'Water the beds' })).id).toBe(first.id);
   });
 
-  it('waits for the first push of a task made here, then joins the item by the id it brought', async () => {
-    const { task } = await addTask({ title: 'Water the garden', project: 'Marina' });
-    await _setSourceForTesting(task.id, 'acme' as never, {});
-    let arrived!: () => void;
-    const push = new Promise<void>((resolve) => { arrived = resolve; })
-      .then(() => _setSourceForTesting(task.id, 'acme' as never, { acme: { id: 'r-9' } }))
-      .then(() => ({ success: true }));
-    const done = markPushInflightForTesting(task.id, push);
-    const joined = addTaskFull(pulled('r-9'));
-    arrived();
-    expect((await joined).id).toBe(task.id);
-    done();
+  // The pull listed the item before the push had stored its id, so what it carries is what was sent then.
+  it('waits for the first push of a task made here, joins the item by the id it brought, and keeps what changed here meanwhile', async () => {
+    let made!: () => void;
+    const sync = createNoopSync();
+    sync.createTask = () => new Promise((resolve) => { made = () => resolve({ acme: { id: 'r-9' } }); });
+    registry.register('acme', createMockPlugin({ id: 'acme', sync }));
+    try {
+      const { task } = await addTask({ title: 'Water the garden', project: 'Marina' });
+      await _setSourceForTesting(task.id, 'acme' as never, {});
+      const push = autoPushIfConfigured(await getTask(task.id));
+      await vi.waitFor(() => expect(made).toBeTypeOf('function'));
+      const joined = addTaskFull({ ...pulled('r-9'), external_url: 'https://tracker.example/r-9' });
+      await updateTaskRaw(task.id, { title: 'Water the garden twice', description: 'The back beds first.' });
+      made();
+      await push;
+      expect((await joined).id).toBe(task.id);
+      const after = await getTask(task.id);
+      expect(after).toMatchObject({ title: 'Water the garden twice', description: 'The back beds first.', ext: { acme: { id: 'r-9' } }, external_url: 'https://tracker.example/r-9' });
+    } finally {
+      registry.unregister('acme');
+    }
   });
 });
 

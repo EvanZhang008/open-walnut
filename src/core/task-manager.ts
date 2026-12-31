@@ -79,7 +79,7 @@ import { getExtIndexSpec } from './ext-index-registry.js';
 import { isDerivedTag, namesDerivedTag, normalizeTags } from './tag-model.js';
 import { linkTargetOfTag, newLinkTags, relabelLinkTags, mergeLinkNames, MAX_AUTO_LINKS } from './link-tags.js';
 import { forgetLinks, recordLinks, type LinkRecord } from './link-record.js';
-import { recordRemoteLink, findLiveClaimants, isRemoteIdBlocked } from './task-remote-links.js';
+import { recordRemoteLink, findLiveClaimants, getRemoteLink, isRemoteIdBlocked } from './task-remote-links.js';
 import { decideBirth } from './private-tasks/birth.js';
 import { holdWhenProjectLocal, ownHold, projectOwnsHold, projectOwnsTaskHold, PARENT_KEPT_LOCAL_REASON, PARENT_MADE_LOCAL_REASON } from './private-tasks/hold-owner.js';
 import { syncRulesFor } from './private-tasks/provider-rules.js';
@@ -4203,8 +4203,8 @@ export function isPushInflight(taskId: string): boolean {
  *  push. Returns a release function. The reconciler's mid-push guards (skip
  *  update / skip adopt / skip removal) key on this map, and the window is
  *  otherwise impossible to hold open deterministically in a test. */
-export function markPushInflightForTesting(taskId: string, push: Promise<SyncResult> = Promise.resolve({ success: true })): () => void {
-  pushInflight.set(taskId, push);
+export function markPushInflightForTesting(taskId: string): () => void {
+  pushInflight.set(taskId, Promise.resolve({ success: true }));
   return () => { pushInflight.delete(taskId); };
 }
 
@@ -4229,6 +4229,20 @@ async function firstPushesSettled(source: Task['source']): Promise<void> {
   const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, FIRST_PUSH_WAIT_MS); timer.unref?.(); });
   await Promise.race([Promise.allSettled(first.map(([, push]) => push)), limit]).finally(() => clearTimeout(timer));
   for (const [, push] of first) waitedOut.add(push);
+}
+
+/** An item met this soon after our own push stored its id was read from the service before that push ended. */
+const PULLED_BEFORE_PUSH_MS = 5 * 60_000;
+
+/**
+ * Whether a pulled item is what this task's own push just made. The pull listed it before it could know the
+ * task, so its fields are what was sent then: anything changed here meanwhile is newer.
+ */
+function pulledBeforeOwnPush(task: Pick<Task, 'id' | 'source'>, pulledIds: readonly string[]): boolean {
+  return pulledIds.some((id) => {
+    const link = getRemoteLink(task.source, id);
+    return link?.state === 'owned' && link.task_id === task.id && Date.now() - Date.parse(link.updated_at) < PULLED_BEFORE_PUSH_MS;
+  });
 }
 
 /** Pushes nobody awaits (asyncPush, trailing re-pushes, raw-update pushes), until they settle. */
@@ -10680,6 +10694,12 @@ export async function addTaskFull(taskData: Omit<Task, 'id'>): Promise<Task> {
       }
       return false;
     });
+    if (existing && pulledBeforeOwnPush(existing, pulledIds)) {
+      existing.ext = { ...existing.ext, ...taskData.ext };
+      if (taskData.external_url) existing.external_url = taskData.external_url;
+      await writeStore(store);
+      return existing;
+    }
     if (existing) {
       const priorPhase = existing.phase;
       existing.title = taskData.title;
