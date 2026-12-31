@@ -25,7 +25,7 @@ import { requestNotSent } from '../session-channel/leader-links.js'
 import { DoorOnlyHostError } from '../hosts/host-transports.js'
 import { DIAL_WAIT_MS, awaitLink, awakeStopwatch, currentLinkWait, linkPollMs } from './link-wait.js'
 import { partRetry } from './part-retry.js'
-import { SMALL_FIRST } from '../../providers/link-upload-pace.js'
+import { PART_GUARD, SMALL_FIRST } from '../../providers/link-upload-pace.js'
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js'
 
 export type { PackReply, PackMeta, PackFile, PackUntracked, ScanReply, ApplyReply, ClearReply, PackedFile, WritePartReply, ReachReply, FetchReply, FetchFileResult, HostFacts, HostLoad, HostSetup, ModelEndpointProbe }
@@ -331,6 +331,8 @@ export interface WritePartOptions {
   timeoutMs?: number
   /** Someone waits for this file: a small one goes before the bulk uploads on the shared pace (link-upload-pace.ts). */
   smallFirst?: boolean
+  /** Ends a wait at the uplink's pace too; nothing of the part goes after it. */
+  signal?: AbortSignal
 }
 
 /**
@@ -339,7 +341,7 @@ export interface WritePartOptions {
  * one only, so no frame outlasts a daemon's keepalive on the paced bulk link.
  */
 export async function writePart(host: string, opts: WritePartOptions, gate?: SendGate): Promise<WritePartReply> {
-  const { attempt, timeoutMs, final, sha256, smallFirst, data: _data, ...rest } = opts
+  const { attempt, timeoutMs, final, sha256, smallFirst, signal, data: _data, ...rest } = opts
   const bytes = typeof opts.data === 'string' ? Buffer.from(opts.data, 'base64') : opts.data
   const wait = timeoutMs ?? PART_RPC_MS
   let reply: WritePartReply | null = null
@@ -349,6 +351,7 @@ export async function writePart(host: string, opts: WritePartOptions, gate?: Sen
       ...rest, offset: opts.offset + at, data: bytes.subarray(at, at + MAX_UPLOAD_FRAME_BYTES).toString('base64'),
       ...(last && final !== undefined ? { final } : {}), ...(last && sha256 ? { sha256 } : {}),
       ...(smallFirst ? { [SMALL_FIRST]: true } : {}),
+      ...(signal || gate ? { [PART_GUARD]: { ...(signal ? { signal } : {}), ...(gate ? { check: () => gate(host, 'fs.writePart') } : {}) } } : {}),
     }
     reply = attempt !== undefined
       ? await call<WritePartReply>(host, PRIVATE_STAGE_CAPABILITY, 'fs.writePart', { ...params, private: true, attempt }, wait, gate)
@@ -667,7 +670,7 @@ export async function relayFile(fromHost: string, fromPath: string, toHost: stri
       sent = { final, end: offset + bytes.length, jump: !hasher && !opts.onBytes }
       const reply = await writePart(toHost, {
         path: toPath, offset, data: bytes, ...(final ? { final: true, size: total, sha256 } : {}),
-        ...(opts.privateAttempt !== undefined ? { attempt: opts.privateAttempt } : {}), ...(opts.smallFirst ? { smallFirst: true } : {}),
+        ...(opts.privateAttempt !== undefined ? { attempt: opts.privateAttempt } : {}), ...(opts.smallFirst ? { smallFirst: true } : {}), ...(opts.signal ? { signal: opts.signal } : {}),
         ...(final && opts.finalPartTimeoutMs !== undefined ? { timeoutMs: opts.finalPartTimeoutMs } : {}),
       }, gate)
       chunks++

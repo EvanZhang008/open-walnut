@@ -36,6 +36,26 @@ export const LINK_SLICE_MAX_BYTES = 1024 * 1024
 export const SMALL_FILE_BYTES = 64 * 1024
 /** Marks a part of a file someone waits for (host_copy). A symbol: JSON never carries it to the host. */
 export const SMALL_FIRST: unique symbol = Symbol('small-file-first')
+/**
+ * What its sender still says of a part that waits at the pace. `signal` ends the wait with its reason and
+ * nothing more is sent; `check` runs right before each slice goes and throws when it may not (a revoked
+ * grant). 2026-12-31: a copy of a few KB waited here for 16 minutes, and two for 2 hours: its caller's
+ * deadline was read only between two parts. A symbol, as SMALL_FIRST.
+ */
+export const PART_GUARD: unique symbol = Symbol('part-guard')
+export interface PartGuard { signal?: AbortSignal; check?: () => void }
+
+/** `wait`, or the signal's reason once it aborts. */
+async function unlessAborted(wait: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (!signal) return wait
+  let onAbort: () => void = () => {}
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason instanceof Error ? signal.reason : new Error('the upload was stopped'))
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try { await Promise.race([aborted, wait]) } finally { signal.removeEventListener('abort', onAbort) }
+}
 /** A slice is about this much time at the pace: what a frame written after it waits at most. */
 export const LINK_SLICE_MS = 250
 /** How long the shared pace stays up after the last slice. */
@@ -183,7 +203,13 @@ export async function sendWritePartPaced(
   const data = partBytes(params)
   const offset = params.offset
   const small = (params as { [SMALL_FIRST]?: unknown })[SMALL_FIRST] === true && offset === 0 && data !== null && data.length <= SMALL_FILE_BYTES && shape.ends(params, data.length)
-  const take = (n: number) => pace.pacer.take(Math.max(1, Math.ceil(n * wireFactor())), small)
+  const guard = (params as { [PART_GUARD]?: PartGuard })[PART_GUARD]
+  const take = async (n: number): Promise<void> => {
+    const turn = pace.pacer.take(Math.max(1, Math.ceil(n * wireFactor())), small)
+    turn.catch(() => {}) // a wait given up on may still be refused later, when the pace ends
+    await unlessAborted(turn, guard?.signal)
+    guard?.check?.()
+  }
   if (!data || data.length === 0 || params.private === true || typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
     await take(data?.length ?? (typeof params.data === 'string' ? params.data.length : 1))
     return send(params)

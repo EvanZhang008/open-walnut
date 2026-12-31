@@ -16,7 +16,7 @@ import * as path from 'node:path'
 import { z } from 'zod'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { fakeCopyHost, type FakeCopyHost } from '../../helpers/fake-copy-host.js'
-import { SMALL_FIRST } from '../../../src/providers/link-upload-pace.js'
+import { PART_GUARD, SMALL_FIRST, type PartGuard } from '../../../src/providers/link-upload-pace.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-copy-unit'))
 
@@ -749,6 +749,33 @@ describe('host_copy', () => {
     expect(late).toMatchObject({ status: 504, code: 'copy_deadline', message: expect.stringContaining('1-second deadline after') })
     expect(fs.existsSync(path.join(hosts.macbox!.home, 'r.bin'))).toBe(false)
     expect(fs.existsSync(path.join(hosts.macbox!.home, 'r.bin.walnut-part'))).toBe(false)
+  })
+
+  it('a copy no part of which arrives ends itself and says so, and one that keeps moving does not', async () => {
+    setHostCopyTuningForTest({ chunkBytes: 1024, stallMs: 400 })
+    put('devbox', 's.bin', crypto.randomBytes(8 * 1024))
+    // As a part that waits at the uplink's pace: nothing answers until the copy's own signal ends the wait.
+    const { send } = hosts.macbox!.conn
+    let held = 0
+    hosts.macbox!.conn.send = async (cmd, params, ms) => {
+      const guard = (params as { [PART_GUARD]?: PartGuard })[PART_GUARD]
+      if (cmd !== 'fs.writePart' || Number(params.offset) < 2 * 1024) return send(cmd, params, ms)
+      held++
+      return new Promise((_, reject) => { guard!.signal!.addEventListener('abort', () => reject(guard!.signal!.reason)) })
+    }
+    const stuck = await refusal(copyBetweenHosts({ from: '~/s.bin', to_host: 'macbox', to: '~/s.bin' }, SID))
+    expect(stuck).toMatchObject({ status: 504, code: 'copy_stalled', message: expect.stringContaining('nothing of it went for') })
+    expect(stuck.message).toContain('after 2.0 KB of 8.0 KB')
+    expect(held).toBe(1)
+    expect(fs.existsSync(path.join(hosts.macbox!.home, 's.bin'))).toBe(false)
+    // One part whose slices go one by one, each well under the limit, all together over it.
+    hosts.macbox!.conn.send = async (cmd, params, ms) => {
+      const guard = (params as { [PART_GUARD]?: PartGuard })[PART_GUARD]
+      for (let i = 0; cmd === 'fs.writePart' && i < 6; i++) { await new Promise((r) => setTimeout(r, 120)); guard!.signal!.throwIfAborted(); guard!.check!() }
+      return send(cmd, params, ms)
+    }
+    setHostCopyTuningForTest({ chunkBytes: 8 * 1024, stallMs: 400 })
+    expect(await copyBetweenHosts({ from: '~/s.bin', to_host: 'macbox', to: '~/s.bin' }, SID)).toMatchObject({ running: false })
   })
 
   it('tells a lost link from any other failure', async () => {

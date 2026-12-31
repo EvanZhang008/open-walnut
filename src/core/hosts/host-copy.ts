@@ -26,7 +26,7 @@
  *     one (BIG_COPY_BYTES) leaves those places once its size is read and waits its turn for one of
  *     the 3 big places, as a job that answers `running`, so it never holds up a small one. Any
  *     other that still runs after SLOW_COPY_MS gives its place back too and goes on. A copy is
- *     stopped at its 1-hour deadline (counted from its turn), or when a grant it uses is revoked or the user closes a
+ *     stopped at its 1-hour deadline (counted from its turn), after 10 minutes in which nothing of it went, or when a grant it uses is revoked or the user closes a
  *     host it uses, read right before every part it sends either way. The call waits
  *     up to a minute, or what the caller's own deadline leaves (src/lib/answer-by.ts: a
  *     session on another host, whose gateway gives up at 20 s), then answers `running`
@@ -49,6 +49,7 @@ import { noteFinalAnswer, noteRuleRefusal, RULE_WARNS_PER_HOUR } from './repeat-
 import { durationSaid, ownerSaid, placeOwner } from './host-exec-slots.js'
 import { placeLine, waitedSaid } from './place-line.js'
 import { clause } from '../../utils/format.js'
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 
 export const MAX_COPY_BYTES = 2 * 1024 ** 3
 export const MAX_COPIES_PER_TASK = 2
@@ -74,6 +75,8 @@ export const MAX_SLOW_COPIES = 16
 /** Of those, one caller's: a batch to one stalled host leaves room for the others' slow copies. */
 export const MAX_SLOW_PER_CALLER = 4
 const COPY_MAX_MS = 60 * 60_000
+/** A copy of which nothing went for this long (no slice of a part, link-upload-pace.ts) ends itself and says so. Awake time only. */
+const COPY_STALL_MS = 10 * 60_000
 /** A copy's answer stays readable this long after it ended. */
 const KEEP_ENDED_MS = 30 * 60_000
 /** The longest one call waits for its copy: under the 2-minute default of an agent's Bash tool. */
@@ -95,7 +98,7 @@ const FINAL_PART_BYTES_PER_S = 25 * 1024 * 1024
 const COPY_ID_RE = /^hc-[A-Za-z0-9_-]{4,64}$/
 const LOCAL = '__local__'
 
-const DEFAULT_TUNING = { deadlineMs: COPY_MAX_MS, chunkBytes: CHUNK_BYTES, bigBytes: BIG_COPY_BYTES, slowMs: SLOW_COPY_MS }
+const DEFAULT_TUNING = { deadlineMs: COPY_MAX_MS, chunkBytes: CHUNK_BYTES, bigBytes: BIG_COPY_BYTES, slowMs: SLOW_COPY_MS, stallMs: COPY_STALL_MS }
 let tuning = { ...DEFAULT_TUNING }
 
 /** Tests: a short deadline, a frequent grant check, small chunks (null = back to the defaults). */
@@ -301,7 +304,7 @@ function durationText(ms: number): string {
 }
 
 class CopyStopped extends Error {
-  constructor(public why: 'deadline' | 'revoked' | 'missing' | 'closed', public host?: string) {
+  constructor(public why: 'deadline' | 'stalled' | 'revoked' | 'missing' | 'closed', public host?: string) {
     super(why)
     this.name = 'CopyStopped'
   }
@@ -320,6 +323,7 @@ export async function copyFailure(err: unknown, job: Pick<CopyJob, 'fromHost' | 
   const progress = job.total !== null ? ` after ${sizeText(job.sent)} of ${sizeText(job.total)}` : ''
   if (err instanceof CopyStopped) {
     if (err.why === 'deadline') return new HostExecError(`The copy stopped at its ${durationText(tuning.deadlineMs)} deadline${progress}. ${untouched} Copy a smaller file (split it), or ask the user.`, 504, 'copy_deadline')
+    if (err.why === 'stalled') return new HostExecError(`The copy stopped: nothing of it went for ${durationText(tuning.stallMs).replace('-', ' ')}s${progress}, the link to one of the hosts is most likely very slow (host_get shows its round trip). ${untouched} Try again later.`, 504, 'copy_stalled')
     if (err.why === 'closed') {
       const [grants, { hostClosedError }] = await Promise.all([import('./exec-grants.js'), import('./host-exec-grant.js')])
       const name = await hostName(err.host ?? '')
@@ -417,10 +421,18 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
   const grants = await import('./exec-grants.js')
   const abort = new AbortController()
   let deadline: ReturnType<typeof setTimeout> | undefined
+  let stall: AwakeTimer | undefined
+  /** The copy moved: its stall clock starts again. */
+  const moved = (): void => {
+    stall?.clear()
+    stall = setAwakeTimeout(() => abort.abort(new CopyStopped('stalled')), tuning.stallMs)
+    stall.unref()
+  }
   const startClock = (): void => {
     clearTimeout(deadline)
     deadline = setTimeout(() => abort.abort(new CopyStopped('deadline')), tuning.deadlineMs)
     deadline.unref?.()
+    moved()
   }
   // Right before every read or write leaves for either host (the probes that size the source and
   // plan the target too): a revoke or the user closing a host since the grant sends nothing more.
@@ -430,7 +442,8 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
       if (grants.isHostClosed(h)) throw new CopyStopped('closed', h)
       if (!grants.findGrant(job.taskId, h)) throw new CopyStopped(grants.wasRevoked(job.taskId, h) && !grants.grantVanished(job.taskId, h) ? 'revoked' : 'missing', h)
     }
-    if (command === 'fs.writePart') job.wroteAny = true
+    // Asked again right before each slice of a part goes: the copy moves.
+    if (command === 'fs.writePart') { job.wroteAny = true; moved() }
   }
   const name = path.posix.basename(trimSlashes(job.from))
   const askedTo = job.to
@@ -472,6 +485,7 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     if (ends.size > tuning.bigBytes) {
       // The wait has its own limit; a clock left running would stop the copy the moment its turn came.
       clearTimeout(deadline)
+      stall?.clear()
       await takeBigPlace(job)
       startClock()
       // Its turn may come long after its ends were read: what goes, and where, is read again.
@@ -486,7 +500,7 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     const r = await relayFile(job.fromHost, job.from, job.toHost, job.to, {
       size, smallFirst: true, chunkBytes: tuning.chunkBytes, signal: abort.signal, gate,
       finalPartTimeoutMs: FINAL_PART_BASE_MS + Math.ceil(size / FINAL_PART_BYTES_PER_S) * 1000,
-      onProgress: (p) => { job.sent = p.sent },
+      onProgress: (p) => { job.sent = p.sent; moved() },
     })
     job.answer = {
       copyId: job.id, running: false, from_host: job.fromHost, to_host: job.toHost, from: job.from, to: job.to,
@@ -546,6 +560,7 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
     })
   } finally {
     clearTimeout(deadline)
+    stall?.clear()
     clearTimeout(slowLook)
     if (job.lockKey && targets.get(job.lockKey) === job) targets.delete(job.lockKey)
     job.endedAt = Date.now()

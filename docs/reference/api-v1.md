@@ -3346,7 +3346,7 @@ revoke stops it.
   is refused only after an hour of that; any copy still running after 5 s gives its place back and goes on, up to 16 of them, 4 of one task),
   `502 checksum_mismatch | size_mismatch | read_failed | write_failed | copy_failed`, `503
   host_offline`, `504 prompt_timeout` (with `allow_prompts`, a host that gave no answer about a
-  guarded place: most likely waiting at that dialog), `504 copy_deadline` (1 hour), `403 exec_grant_revoked` (the grant was
+  guarded place: most likely waiting at that dialog), `504 copy_deadline` (1 hour), `504 copy_stalled` (nothing of it went for 10 minutes), `403 exec_grant_revoked` (the grant was
   revoked during the copy), and host_exec's grant refusals. `target_busy`: another copy
   writes that file on that host right now. A refusal after the copy started carries its
   `copyId`. A failed copy removes the receiver's partial `<to>.walnut-part` when the

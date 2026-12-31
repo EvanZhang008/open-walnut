@@ -74,7 +74,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/core/agents/engine-sign-in.ts': { 'withDeadline timer': 'call' },
   'src/core/daemon-file-reader.ts': { 'readSessionCost dial': 'link', 'readCodexOutside dial': 'link' },
   // runCopy #2 only gives a slow copy's place back; the call that takes it starts in its own context (place-line.ts).
-  'src/core/hosts/host-copy.ts': { 'dropStaging timer': 'call', 'runCopy timer': 'call', 'runCopy timer #2': 'call', 'waitFor timer': 'call' },
+  'src/core/hosts/host-copy.ts': { 'dropStaging timer': 'call', 'runCopy timer': 'call', 'runCopy timer #2': 'call', 'runCopy timer #3': 'call', 'waitFor timer': 'call' },
   'src/core/hosts/host-exec.ts': { 'dialOnce timer': 'call', 'sameCallAgain timer': 'call' },
   'src/core/hosts/host-mcp-images.ts': { 'saveCallImages timer': 'call' },
   'src/core/hosts/host-script.ts': { 'runScriptOnHost timer': 'call' },

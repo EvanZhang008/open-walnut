@@ -18,7 +18,7 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { DaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
 import { createTransferCore, type TransferCoreDeps } from '../../src/providers/transfer-core.js'
-import { LINK_PART_SHAPES, LINK_SLICE_MAX_BYTES, LINK_SLICE_MIN_BYTES, SMALL_FIRST, linkSliceBytes, sendWholePaced, sendWritePartPaced, type LinkPace } from '../../src/providers/link-upload-pace.js'
+import { LINK_PART_SHAPES, LINK_SLICE_MAX_BYTES, LINK_SLICE_MIN_BYTES, PART_GUARD, SMALL_FIRST, linkSliceBytes, sendWholePaced, sendWritePartPaced, type LinkPace } from '../../src/providers/link-upload-pace.js'
 import { createUploadPacer, type UploadPacer } from '../../src/lib/upload-pacer.js'
 import type { UploadYield } from '../../src/providers/upload-yield.js'
 
@@ -106,6 +106,30 @@ describe('a file part written over a host link goes as paced slices', () => {
     expect(order.indexOf('small')).toBeLessThanOrEqual(2)
     pacer.drop('the test ended')
     await Promise.all(bulk)
+  })
+
+  it('a part that waits at the pace ends with its signal, and one its sender may no longer send is not sent', async () => {
+    const data = crypto.randomBytes(3 * LINK_SLICE_MIN_BYTES)
+    const part = { path: path.join(root, 'x'), offset: 0, data, final: true, size: data.length, sha256: sha(data) }
+    const frames: unknown[] = []
+    const send = async (p: Record<string, unknown>) => { frames.push(p); return { ok: true, done: p.final === true } }
+    const g = heldPace(64 * 1024)
+    const stop = new AbortController()
+    const waiting = sendWritePartPaced({ ...part, [PART_GUARD]: { signal: stop.signal } }, send, g.pace)
+    await g.reached(1)
+    stop.abort(new Error('no longer wanted'))
+    await expect(waiting).rejects.toThrow('no longer wanted')
+    g.allow(10 * data.length)
+    await nextLoopTurn()
+    expect(frames).toHaveLength(0)
+
+    const open = heldPace(64 * 1024)
+    let asked = 0
+    const check = () => { if (++asked > 1) throw new Error('revoked') }
+    const revoked = sendWritePartPaced({ ...part, [PART_GUARD]: { check } }, send, open.pace)
+    open.allow(10 * data.length)
+    await expect(revoked).rejects.toThrow('revoked')
+    expect(frames).toHaveLength(1)
   })
 
   it('a base64 part of a middle offset is sliced the same way and keeps its own final', async () => {
