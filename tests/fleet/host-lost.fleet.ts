@@ -15,6 +15,9 @@
  *       Walnut knew of the conversation; nothing waits for laptop
  *   L4  laptop comes back: its daemon ends the old CLI before anything else, the record
  *       says so, and the one CLI of the task is box's
+ *   L4b the memory laptop kept for the repository (the session ran in a subfolder of it) is
+ *       then in the memory of the folder the task runs in on box: a note the new session wrote
+ *       there meanwhile stays as it is, with laptop's beside it, and laptop's own files too
  *   L5  a second task on laptop, link down again: task_start on box moves it there
  *       (no refusal), and laptop's CLI of it ends when the link heals
  */
@@ -38,6 +41,15 @@ describe.skipIf(!!unavailable)('the fleet: a session host that goes away', () =>
   const clisOf = async (host: string, sid: string) => (await f.hostExec(host, 'ps -eo pid,args')).split('\n')
     .filter((l) => l.includes(sid) && /claude/.test(l) && !/\bps -eo\b/.test(l))
   const record = async (sid: string) => (await f.mac.call('GET', `/api/sessions/${sid}`)).json?.session as Record<string, any>
+  const REPO = '/home/walnut/parser'
+  const APP = `${REPO}/packages/app`
+  /** The memory folder Claude Code keeps on a container for a repository's (or a plain) folder. */
+  const memoryOf = (folder: string) => `/home/walnut/.claude/projects/${folder.replace(/[^a-zA-Z0-9]/g, '-')}/memory`
+  const plant = (host: string, dir: string, files: Record<string, string>) => f.hostExec(host, [`mkdir -p ${dir}`,
+    ...Object.entries(files).map(([name, text]) => `printf '%s\\n' '${text}' > ${dir}/${name}`)].join(' && '), undefined, 'walnut')
+  const notes = async (host: string, dir: string) => (await f.hostExec(host, `cd ${dir} && sha256sum *`)).trim().split('\n').sort()
+  let before: { laptop: string[]; box: string[] }
+  let boxMemory: string
   let droppedAt = 0
   const takeDown = async (host: string) => {
     f.cutLink(host, 'drop')
@@ -68,7 +80,9 @@ describe.skipIf(!!unavailable)('the fleet: a session host that goes away', () =>
   it('L1: both hosts connect and a session on laptop answers', async () => {
     times.laptop = await f.addHost('laptop')
     times.box = await f.addHost('box')
-    s = await startHostSession(f, 'laptop', 'Parser on the laptop', 'hello laptop')
+    await f.hostExec('laptop', `mkdir -p ${APP} && git -C ${REPO} init -q`, undefined, 'walnut')
+    await plant('laptop', memoryOf(REPO), { 'MEMORY.md': '- [Tokens](tokens.md)', 'tokens.md': 'The parser reads tokens in pairs.', 'style.md': 'Tabs on the laptop.' })
+    s = await startHostSession(f, 'laptop', 'Parser on the laptop', 'hello laptop', APP)
     expect(await clisOf('laptop', s.sid)).toHaveLength(1)
   }, 420_000)
 
@@ -103,6 +117,10 @@ describe.skipIf(!!unavailable)('the fleet: a session host that goes away', () =>
   }, 420_000)
 
   it('L4: laptop comes back; its daemon ends the old CLI first, and the task\'s one CLI is box\'s', async () => {
+    // What the session on box wrote of its own while laptop was away.
+    boxMemory = memoryOf((await record(moved.sid)).cwd)
+    await plant('box', boxMemory, { 'MEMORY.md': '- [Style](style.md)', 'style.md': 'Spaces on the box.' })
+    before = { laptop: await notes('laptop', memoryOf(REPO)), box: await notes('box', boxMemory) }
     const took = t0()
     f.healLink('laptop')
     await waitFor(() => f.hostConnected('laptop'), 180_000, 'the Mac to reconnect to laptop')
@@ -114,6 +132,20 @@ describe.skipIf(!!unavailable)('the fleet: a session host that goes away', () =>
     expect(await clisOf('box', moved.sid)).toHaveLength(1)
     expect(await clisOf('box', s.sid)).toHaveLength(0)
   }, 300_000)
+
+  it('L4b: the memory left on laptop comes to the folder the task runs in now; what was there and laptop\'s own did not change', async () => {
+    const engineSwitch = async () => ((await f.mac.call('GET', `/api/tasks/${s.taskId}`)).json?.task as Record<string, any>)?.engine_switch
+    await waitFor(async () => !!(await engineSwitch())?.records?.memoryLate, 120_000, "the move's record to say laptop's memory was looked for")
+    const now = await notes('box', boxMemory)
+    process.stdout.write(`[fleet] memory once laptop was back: ${JSON.stringify({ before, box: now, records: (await engineSwitch()).records })}\n`)
+    const sum = (lines: string[], name: string) => lines.find((l) => l.endsWith(`  ${name}`))?.split(' ')[0]
+    const beside = (stem: string) => now.find((l) => l.includes(`  ${stem}.from-`))?.split(' ')[0]
+    expect(now).toEqual(expect.arrayContaining(before.box))
+    expect(sum(now, 'tokens.md')).toBe(sum(before.laptop, 'tokens.md'))
+    expect(beside('style')).toBe(sum(before.laptop, 'style.md'))
+    expect(beside('MEMORY')).toBe(sum(before.laptop, 'MEMORY.md'))
+    expect(await notes('laptop', memoryOf(REPO))).toEqual(before.laptop)
+  }, 180_000)
 
   it('L5: a start on box for a task whose laptop is gone moves it there', async () => {
     // Right after L4's reconnect the host's copy may take longer than startHostSession's 10 s.
