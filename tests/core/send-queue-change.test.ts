@@ -21,7 +21,8 @@ vi.mock('../../src/web/ws/bridge-registry.js', () => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { changeQueuedHere, noteCancelledUnread, REMOVED_BEFORE_SENT, rowHand, type LeadQueue } from '../../src/core/send-queue-change.js'
+import { changeQueuedHere, noteCancelledUnread, REMOVED_BEFORE_SENT, type LeadQueue } from '../../src/core/send-queue-change.js'
+import { rowHand } from '../../src/core/send-queue-hand.js'
 import { bankedSendFor, enqueueSessionSend, flushSendQueue, listBankedSends } from '../../src/core/send-queue.js'
 import { markSendOutcome, readSendOutcome } from '../../src/core/send-outcomes.js'
 

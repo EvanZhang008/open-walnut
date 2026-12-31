@@ -33,7 +33,7 @@ import {
   markRelayIntent, clearRelayIntent,
 } from './send-outcomes.js';
 import { macCannotTake, macGoneMeanwhile } from './leader/mac-heard.js';
-import { rowHand } from './send-queue-change.js';
+import { rowHand } from './send-queue-hand.js';
 import { directDeliveryGate, macSaysOfSend, mayPassMac, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
 
 /** Delivery attempts per pass (rows that only wait behind a held one do not count). */

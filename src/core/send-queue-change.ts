@@ -20,41 +20,13 @@ import { log } from '../logging/index.js';
 import { writeJsonFile } from '../utils/fs.js';
 import type { HostControlAnswer, LeadHost } from './leader/host-session-control.js';
 import { bankedSendFor, type QueuedSessionSend } from './send-queue.js';
+import { beginRowChange } from './send-queue-hand.js';
 import { markSendOutcome, readSendOutcome } from './send-outcomes.js';
 import { keptFor, callerIsPerson, PERSON_WORDS_KEPT, type RowCaller } from './sessions/person-row-guard.js';
 
 /** What the phone is told for a message it removed here before it ran. */
 export const REMOVED_BEFORE_SENT = 'Not sent: you removed it before it ran.';
 const CANCELLED_UNREAD = 'Not sent: the turn it waited behind was stopped before the session read it. Send it again.';
-
-/** Rows a delivery pass holds now, rows being changed now, and how many changes began. */
-const inHand = new Map<string, number>();
-const changing = new Set<string>();
-let changes = 0;
-
-/** One delivery pass's hold on the row it is working on: one at a time. */
-export function rowHand(): { mark: () => number; take: (messageId: string, mark: number) => boolean; release: () => void } {
-  let held: string | null = null;
-  const release = (): void => {
-    if (held === null) return;
-    const left = (inHand.get(held) ?? 1) - 1;
-    if (left > 0) inHand.set(held, left); else inHand.delete(held);
-    held = null;
-  };
-  return {
-    /** Asked right before the row is read. */
-    mark: () => { release(); return changes; },
-    /** False: the row is being changed, or was since `mark`: what was read may be the old words. */
-    take: (messageId, mark) => {
-      release();
-      if (changing.has(messageId) || changes !== mark) return false;
-      held = messageId;
-      inHand.set(messageId, (inHand.get(messageId) ?? 0) + 1);
-      return true;
-    },
-    release,
-  };
-}
 
 export interface LeadQueue {
   target: LeadHost;
@@ -86,11 +58,10 @@ async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: R
   if (kept) return refuse(409, PERSON_WORDS_KEPT, kept);
   const { directSendRunning } = await import('./sessions/direct-host-send.js');
   const { relayStillOut } = await import('./send-order.js');
-  if (inHand.has(messageId) || changing.has(messageId) || directSendRunning(messageId)) {
+  const changed = directSendRunning(messageId) ? null : beginRowChange(messageId);
+  if (!changed) {
     return refuse(409, 'conflict', 'This message is being handed to the session right now. Try again in a moment.');
   }
-  changing.add(messageId);
-  changes++;
   try {
     const prior = await readSendOutcome(sessionId, messageId);
     if (prior && prior.state !== 'maybe-relayed' && prior.state !== 'withdrawn') return inTheSession();
@@ -114,7 +85,7 @@ async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: R
     log.session.info('send-queue: a held send was changed by its person', { opId: row.opId, sessionId, messageId, change: 'remove' in change ? 'removed' : 'edited', elsewhere });
     return { status: 200, body: { ok: true, viaCompanion: true } };
   } finally {
-    changing.delete(messageId);
+    changed();
   }
 }
 
