@@ -138,11 +138,16 @@ export function SentStands({ s, there, height, taller, lead }: { lead?: ReactNod
   return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{!there && lead}{there ?? s.words}</div>{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
 }
 
+/** `to`, with each send the answer to the question of `box`. */
+function answering(to: BoxReplyTo, box: ThreadBox): BoxReplyTo {
+  return { ...to, send: (at: Box & AsBegun, text, images) => to.answer({ ...box, ...(at.drewTo ? { drewTo: at.drewTo } : {}) }, text, images) };
+}
+
 /** One more field under a box: words he began elsewhere, while the box's own field has some. `gone`: for a question no longer asked, which is said under it, and keeps its room once they went; `waits`: for one that waits still and this card does not draw, which they answer. */
 export function MoreReply({ t, b, to, run, draft, gone, waits }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean; waits?: OrgThread | undefined }) {
   const box = waits && keptQuestionOf(waits)?.box;
   // By that question's own name, as from its own field (KeptAnswer.tsx): the one the card draws waits on.
-  const door = useMemo(() => (box ? { ...to, send: (at: Box & AsBegun, text: string, images?: ImageAttachment[]) => to.answer({ ...box, ...(at.drewTo ? { drewTo: at.drewTo } : {}) }, text, images) } : to), [to, box]);
+  const door = useMemo(() => (box ? answering(to, box) : to), [to, box]);
   return <>{useBoxReply(t, b, door, run, undefined, draft).field}{gone && <FieldNote note={{ text: waits ? answersLine(waits.ask ?? '') : GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
 }
 

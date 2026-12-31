@@ -7,8 +7,9 @@
  * nothing: his words stand under the new one, his caret with them (thread-box-reply.tsx WordsAtEnd).
  * The Threads page needs none of it: its cards draw every question that waits, each with its own field.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { draftHolds } from '@/utils/drafts';
 import { decisionOf } from './card-field-target';
 import { asAsked, besideBox } from './kept-question';
@@ -58,7 +59,7 @@ export function useAnswerHeld(state: OrgThreadsState): { state: OrgThreadsState;
     const id = setInterval(look, LOOK_MS);
     return () => clearInterval(id);
   }, [holds]);
-  const stepOn = useCallback(() => { on.current = true; look(); }, []);
-  const live = useCallback((id: string) => (out === rows ? undefined : rows?.find((t) => t.id === id && !out?.includes(t))), [out, rows]);
+  const stepOn = useLeanCallback(() => { on.current = true; look(); }, []);
+  const live = useLeanCallback((id: string) => (out === rows ? undefined : rows?.find((t) => t.id === id && !out?.includes(t))), [out, rows]);
   return { state: useMemo(() => (out === rows ? state : { ...state, threads: out }), [state, out, rows]), live, stepOn };
 }
