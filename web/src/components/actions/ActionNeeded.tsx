@@ -46,7 +46,7 @@ import { AskFoldLine, FOLD_WORDS, asksNothingNew, foldIds, useAskFold } from './
 import { AskPager, usePageGestures } from './AskPager';
 import { AckedWord } from '@/components/org/decision-ack-key';
 import { isDecisionAck } from '../../../../src/core/org/decision-ack';
-import { anyOpen, useAskPages, type AnsweredAsk } from './ask-pages';
+import { anyOpen, openPageFrom, useAskPages, type AnsweredAsk } from './ask-pages';
 import './action-needed.css';
 import { MenuCaret } from '@/components/controls';
 import { ICON_ARROW_DOWN, ICON_CHECK } from '@/components/common/Icons';
@@ -343,7 +343,14 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
   const item = pages[index]!;
   // A send that failed on a page he left: the place says so until he goes back to it.
   const unsent = pages.filter((p) => p.id !== item.id && failures[p.id] && !book.answered[p.id]).length;
-  const pager = count > 1 ? <AskPager index={index} count={count} unsent={unsent} onGo={go} /> : undefined;
+  // On a page answered here the others that wait on him are said in words, one press away.
+  const awake = (p: ActionItem): boolean => !p.snoozedUntil;
+  const onward = book.answered[item.id] ? pages[openPageFrom(pages, book.answered, index, awake)] : undefined;
+  const waiting = onward && {
+    count: pages.filter((p) => !book.answered[p.id] && awake(p)).length, title: onward.summary,
+    onShow: () => { refocus.current = 'next'; book.show(onward.id); },
+  };
+  const pager = count > 1 ? <AskPager index={index} count={count} unsent={unsent} {...(waiting ? { waiting } : {})} onGo={go} /> : undefined;
   return (
     // On a row a click, a key or a drag inside answers here: it never opens or drags the row.
     // Escape still goes on, to the file viewer a path in its words opened (keepKeysInside).

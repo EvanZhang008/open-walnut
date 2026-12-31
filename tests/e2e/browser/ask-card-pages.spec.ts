@@ -186,6 +186,11 @@ test('each page is answered on its own: an answered page stays marked, paging aw
   await expect(pageOf(block, CODE).getByTestId('action-answered')).toBeVisible()
   await expect(at).toHaveText(codeAt!)
   await expect(block).toHaveAttribute('data-pages', '3')
+  // "2/3" alone reads as done: the page he answered says how many others wait on him, one press away.
+  await expect(block.getByTestId('action-page-waits')).toHaveText('2 more wait on you')
+  await block.getByTestId('action-page-waits').click()
+  await expect(pageOf(block, CODE)).toHaveCount(0)
+  await expect(block.getByTestId('action-page-waits'), 'a page that waits itself says nothing of the others').toHaveCount(0)
 
   // The pick of three plans: its first send is refused late (a server that fails is asked again by itself, kept-writes.ts), while he is on another page. He stays
   // there, the place says "1 not sent", and the page shows its reason when he goes back.
@@ -219,6 +224,7 @@ test('each page is answered on its own: an answered page stays marked, paging aw
   await expect.poll(async () => (await actionsOf(request)).some((a) => a.summary.includes(`watering plan for the summer ${STAMP}`)), { timeout: 30_000 }).toBe(false)
   await expect(at).toHaveText(planAt)
   await expect(block).toHaveAttribute('data-pages', '3')
+  await expect(block.getByTestId('action-page-waits')).toHaveText('1 more waits on you')
   await pageToAsk(block, pageOf(block, CODE))
   await expect(pageOf(block, CODE).getByTestId('action-answered')).toContainText(words)
   await pageToAsk(block, pageOf(block, PLAN))
