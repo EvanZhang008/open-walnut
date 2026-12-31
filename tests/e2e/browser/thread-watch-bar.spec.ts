@@ -196,8 +196,10 @@ test('over the lighter cards a narrow bar keeps the eye beside its counts, and a
   const was = await names()
   expect(was.length, 'more than one name fits').toBeGreaterThan(1)
   await card(page, IDS[6]!).hover()
-  await page.mouse.wheel(0, 900)
-  await expect(at(page, 'thread-light-where')).toHaveAttribute('data-on', '')
+  // Step by step until a card's own name has left the top: one long turn of the wheel could stop between two cards, where none is being read.
+  const where = at(page, 'thread-light-where')
+  for (let i = 0; i < 60 && await where.getAttribute('data-on') === null; i++) { await page.mouse.wheel(0, 40); await framesDrawn(page, 4) }
+  await expect(where).toHaveAttribute('data-on', '')
   await framesDrawn(page, 8)
   expect(await names()).toEqual(was)
   await everyKeyIsClear(page, 'a wide row, lighter cards, scrolled')
