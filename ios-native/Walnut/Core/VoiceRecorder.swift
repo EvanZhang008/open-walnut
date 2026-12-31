@@ -646,6 +646,26 @@ final class VoiceRecorder: NSObject {
         refreshPending()
     }
 
+    /// The take that runs was started by the page, not by a press: thrown away while nothing was said in it.
+    @ObservationIgnored var openedItself = false
+    /// Below this no one speaks near the phone: well under a quiet voice, a little over a still room.
+    nonisolated static let saidLevel: Float = -45
+
+    /// No sound of the take that runs is as loud as a voice.
+    func nothingSaid() -> Bool {
+        guard state == .recording, let fileURL, let wav = try? VoiceLiveWords.wav(ofTakeAt: fileURL) else { return false }
+        return VoiceHearAhead.isStill(wav, from: 0, under: Self.saidLevel)
+    }
+    /// A take that started by itself and holds no voice.
+    var isIdleTake: Bool { openedItself && nothingSaid() }
+    /// Such a take is no recording of his: nothing is kept of it.
+    @discardableResult
+    func dropsIdleTake() -> Bool {
+        guard isIdleTake else { return false }
+        cancel()
+        return true
+    }
+
     /// Loudness of the live take in dBFS (-160 silence, 0 loudest), for Talk to
     /// Walnut's pause detection. Nil while nothing records.
     func liveLevel() -> Float? {

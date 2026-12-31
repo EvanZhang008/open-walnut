@@ -25,6 +25,9 @@ final class OrgCardPage {
     private(set) var forward = true
     /// His words are still being made as he presses: what gives them, for the send that press makes (`ReplyBox.handsOver`).
     @ObservationIgnored var speech: ReplyBox.Spoken?
+    /// He spoke in the one before: the mic of the next is on as it comes. Off once he turns it off with nothing said, and
+    /// whenever the page is opened again.
+    @ObservationIgnored var speaks = false
     /// The fields on the screen: what stands in one goes with his press, and keeps its thing in front.
     @ObservationIgnored let fields = AnswerFields()
     /// His press on what stands in front that is still being done, and the one that brought the next one there; none once he steps himself.
@@ -66,7 +69,7 @@ final class OrgCardPage {
     }
 
     /// The page is opened again.
-    func opensAgain() { moves { $0.opensAgain { if case .held(let key) = $0.way { OrgDecisionAcks.shared.stages[key] != nil } else { false } } } }
+    func opensAgain() { speaks = false; moves { $0.opensAgain { if case .held(let key) = $0.way { OrgDecisionAcks.shared.stages[key] != nil } else { false } } } }
 
     /// It did not go, and no one said why.
     static let notSent = "Not sent. It still waits for you."

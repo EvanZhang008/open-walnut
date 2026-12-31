@@ -102,6 +102,26 @@ final class DictationSendGateTests: XCTestCase {
         XCTFail("timed out waiting for \(what)")
     }
 
+    // MARK: - A take that started by itself
+
+    /// While nothing is said in it a press goes on as if it had never run, and nothing of it is kept; a take he started
+    /// himself is never thrown away.
+    func testATakeThatStartedByItselfIsThrownAwayWhileNothingWasSaidInIt() throws {
+        let r = rig()
+        for itself in [true, false] {
+            let id = UUID().uuidString, url = store.newRecordingURL(id: id)
+            let capture = try XCTUnwrap(SilentVoiceCapture(url: url))
+            r.voice._testBeginTake(capture: capture, url: url, id: id)
+            r.voice.openedItself = itself
+            XCTAssertTrue(r.voice.nothingSaid())
+            XCTAssertEqual(r.gate.isSpeaking, !itself)
+            r.gate.dropsIdleTakes()
+            XCTAssertEqual(r.voice.state, itself ? .idle : .recording)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: url.path), !itself)
+        }
+        r.voice.cancel()
+    }
+
     // MARK: - Nothing to wait for
 
     func testSendWithNothingDictatedSendsAtOnce() {

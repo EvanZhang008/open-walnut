@@ -99,6 +99,13 @@ final class DictationSendGate {
         boxes.values.contains { $0.voice.state != .idle }
     }
 
+    /// `isDictating`, but for a take that started by itself and in which nothing was said yet.
+    var isSpeaking: Bool {
+        boxes.values.contains { $0.voice.state != .idle && !$0.voice.isIdleTake }
+    }
+    /// A press goes on without such a take, as if it had never run.
+    func dropsIdleTakes() { for b in boxes.values { b.voice.dropsIdleTake() } }
+
     /// Send, or wait for the words first. `action` gets `waited`: true when it runs
     /// after a wait (its box was redrawn meanwhile, so it reads the stored text).
     /// Never runs `action` twice for one tap, and never after a cancel.

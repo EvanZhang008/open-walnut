@@ -81,11 +81,11 @@ class ThreadStagesUITestCase: XCTestCase {
     }
 
     /// The invented threads (`WalkData`). `push`: the thread the tapped notification names.
-    func launch(_ data: WalkData, push: String = WalkData.long) throws {
+    func launch(_ data: WalkData, push: String = WalkData.long, _ more: [String] = []) throws {
         fixture = try data.serve()
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
-                                   "-walnut.debugThreadPush", "\(WalkData.taskID) \(push)"])
+                                   "-walnut.debugThreadPush", "\(WalkData.taskID) \(push)"] + more)
         app.pairIfAsked(token)
         XCTAssertTrue(el("session.menu").waitForExistence(timeout: 45), "the task's chat did not open")
     }

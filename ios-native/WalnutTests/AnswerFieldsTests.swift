@@ -26,6 +26,15 @@ final class AnswerFieldsTests: XCTestCase {
         XCTAssertEqual(got.draft, "reply")
     }
 
+    func testABoxWithNothingToSendIsToldOfThePressAndTheOptionGoesAlone() async {
+        let fields = AnswerFields(), box = Box()
+        var passed = 0
+        fields.add("card", owner: box, .init(holds: { false }, press: { _ in XCTFail("nothing to send") }, passes: { passed += 1 }))
+        let got = await press(fields, ["card"])
+        XCTAssertEqual(got.words, "")
+        XCTAssertEqual(passed, 1)
+    }
+
     func testWordsBegunForSomethingElseStayAndTheOptionGoesAlone() async {
         let fields = AnswerFields(), other = Box()
         fields.add("other", owner: other, field(other))

@@ -17,6 +17,8 @@ final class AnswerFields {
         /// It has something to send: words, a picture, a dictation still coming in.
         let holds: @MainActor () -> Bool
         let press: @MainActor (@escaping Send) -> Void
+        /// It has nothing to send, and he pressed: what it does with a take that only listens.
+        var passes: @MainActor () -> Void = {}
     }
 
     /// The boxes on screen, by draft key, each under the box that put it there: one drawn anew under
@@ -39,7 +41,8 @@ final class AnswerFields {
     /// gets the words, the pictures and the draft they are in (nil: none typed).
     func press(_ keys: [String], send: @escaping @MainActor (String, [SelectedImage], String?) async -> Bool) {
         for key in keys {
-            guard let field = fields[key]?.field, field.holds() else { continue }
+            guard let field = fields[key]?.field else { continue }
+            guard field.holds() else { field.passes(); continue }
             return field.press { words, images in await send(words, images, key) }
         }
         Task { _ = await send("", [], nil) }

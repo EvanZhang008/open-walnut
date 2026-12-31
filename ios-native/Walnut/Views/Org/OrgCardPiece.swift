@@ -31,6 +31,7 @@ struct OrgCardPiece: View {
     /// It was closed or handled elsewhere: it stands greyed and takes no press, and what he writes on it stays his.
     private var over: Bool { page.flow.isOver(part.id) || (part.unsent != nil && done == nil) }
     @State private var wrote = false
+    @State private var mic = 0
     private var follows: Bool { OrgCardPaging.follows(words: tall.words, options: tall.options, rest: tall.rest + 44, room: room) }
 
     var body: some View {
@@ -47,6 +48,11 @@ struct OrgCardPiece: View {
         .padding(.vertical, 10)
         .frame(maxHeight: fills ? .infinity : nil, alignment: .top)
         .onAppear { acts.opens(part) }
+        .onChange(of: page.flow.front.first?.id, initial: true) { _, first in
+            guard first == part.id, page.speaks, visited == nil, done == nil, !over else { return }
+            // Once its field is drawn.
+            Task { @MainActor in mic += 1 }
+        }
         .panel(isPresented: $whole) { OrgCardWhole(part: part, now: now, acts: acts).presentationDragIndicator(.visible) }
         .modifier(OrgWholeWords(thread: part.thread, wants: part.rows.contains(where: \.box.cut), onWhole: { await acts.whole(part) }))
         .accessibilityElement(children: .contain)
@@ -157,7 +163,8 @@ struct OrgCardPiece: View {
     private func field(_ draft: String) -> some View {
         let hint = part.decides ? OrgLight.ownAnswer : "Reply"
         return ReplyBox(placeholder: hint, draftKey: draft, idPrefix: "org.card.reply", scope: acts.scope, fieldLabel: "\(hint): \(part.name)", voiceBox: "thread-card",
-                        draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept), requiresWords: false, onEnter: { wrote = true; onEnter() }, answers: page.fields,
+                        draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept), requiresWords: false,
+                        micRequest: mic, micItself: true, onEnter: { wrote = true; onEnter() }, onMic: { page.speaks = $0 }, answers: page.fields,
                         drew: { part.thread.drawn_to }, handsOver: { page.speech = $0 }) { words, images in
             acts.words(part, words, images)
             // They left the draft with the press, or do once what he said is words too: the next card is there already.

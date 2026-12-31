@@ -57,8 +57,11 @@ struct ReplyBox: View {
     var focusRequest = 0
     /// A new value turns its mic on (`VoiceDictationField.starts`), with no keyboard until the words are in.
     var micRequest = 0
+    var micItself = false
     /// He is in the field.
     var onEnter: (() -> Void)? = nil
+    /// Its mic was turned on, or off with nothing said (`VoiceDictationField.onMic`).
+    var onMic: ((Bool) -> Void)? = nil
     /// He left the field (the keyboard went).
     var onLeave: (() -> Void)? = nil
     /// He left it with nothing in it, and nothing of its own (its picker, a take) had him leave: the owner may put it away.
@@ -153,15 +156,17 @@ struct ReplyBox: View {
     /// Its words go with an option pressed beside it, by this box's own send.
     private func joinAnswers(_ key: String) {
         answers?.add(key, owner: gate, .init(
-            holds: { gate.isDictating || gate.isWaiting || !drafts.images(key).isEmpty
+            holds: { gate.isSpeaking || gate.isWaiting || !drafts.images(key).isEmpty
                 || !drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
             press: { option in
                 if handsOver != nil, gate.isDictating { return goesOn(option) }
                 gate.sendInstead { waited in send(waited: waited, option: option) }
-            }))
+            },
+            passes: { gate.dropsIdleTakes() }))
     }
 
     private func pressSend() {
+        gate.dropsIdleTakes()
         if handsOver != nil, gate.isDictating { return goesOn() }
         gate.send { waited in send(waited: waited) }
     }
@@ -349,7 +354,7 @@ struct ReplyBox: View {
             VoiceDictationField(
                 text: draft, surface: draftKey, box: voiceBox, placement: .beside,
                 blocked: blocked, refocus: { if !letsGo { focused = true } }, away: letsGo, micShown: !inert,
-                onCancel: { if !focused { leftEmpty() } }, starts: micRequest
+                onCancel: { if !focused { leftEmpty() } }, starts: micRequest, startsItself: micItself, onMic: onMic
             ) { replyField }
         } else {
             replyField

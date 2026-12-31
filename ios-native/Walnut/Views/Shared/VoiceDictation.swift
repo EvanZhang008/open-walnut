@@ -56,7 +56,7 @@ private struct VoiceDictationLifecycle: ViewModifier {
                 // PRESERVED and comes back as the saved-recording notice (and is
                 // recovered into this box when it shows again).
                 voice.leavesStart()
-                if voice.state == .recording { voice.preserveAndStop(reason: "view-dismissed") }
+                if !voice.dropsIdleTake(), voice.state == .recording { voice.preserveAndStop(reason: "view-dismissed") }
             }
     }
 
@@ -168,13 +168,17 @@ struct VoiceDictationField<Field: View>: View {
     var onCancel: (() -> Void)? = nil
     /// A new value turns its mic on: he pressed the one of the box that stood here before it (`OrgBoxFieldStand`).
     var starts = 0
+    /// The page turns it on, by no press of his: `VoiceRecorder.openedItself`.
+    var startsItself = false
+    /// True as a take starts; false once he turns the mic off with nothing said, or throws the take away.
+    var onMic: ((Bool) -> Void)? = nil
     @ViewBuilder var field: () -> Field
 
     var body: some View {
         VoiceDictationBody(
             text: $text, surface: surface, box: box, placement: placement,
             blocked: blocked, recorder: recorder, refocus: refocus,
-            revealID: revealID, away: away, micShown: micShown, keys: keys, onCancel: onCancel, starts: starts, field: field
+            revealID: revealID, away: away, micShown: micShown, keys: keys, onCancel: onCancel, starts: starts, startsItself: startsItself, onMic: onMic, field: field
         )
         // Recorder and callback identity follow the object, not the view seat.
         // A late take retains the old binding instead of writing to the next box.
@@ -196,10 +200,13 @@ private struct VoiceDictationBody<Field: View>: View {
     let keys: ((AnyView) -> AnyView)?
     let onCancel: (() -> Void)?
     let starts: Int
+    let startsItself: Bool
+    let onMic: ((Bool) -> Void)?
     @ViewBuilder var field: () -> Field
     @State private var ownRecorder = VoiceRecorder()
     @FocusState private var focused: Bool
     @Environment(\.dictationSendGate) private var sendGate
+    @Environment(\.scenePhase) private var scenePhase
 
     private var voice: VoiceRecorder { recorder ?? ownRecorder }
     private var idPrefix: String { "voice.\(box)" }
@@ -265,8 +272,13 @@ private struct VoiceDictationBody<Field: View>: View {
         .joinsSendGate(sendGate, voice: voice, key: surface) { insert($0, focus: false) }
         .onChange(of: starts) { _, _ in
             guard !blocked else { return }
-            Task { _ = await voice.start() }
+            Task { if await voice.start() { voice.openedItself = startsItself } }
         }
+        .onChange(of: voice.state) { _, now in
+            if now == .recording { onMic?(true) } else if now == .idle { voice.openedItself = false }
+        }
+        // A mic the page opened does not listen on in a pocket.
+        .onChange(of: scenePhase) { _, now in if now == .background, voice.dropsIdleTake() { onMic?(false) } }
         .onChange(of: away) { _, now in
             if now, voice.state == .recording { voice.preserveAndStop(reason: "box-put-away") }
         }
@@ -292,9 +304,11 @@ private struct VoiceDictationBody<Field: View>: View {
         VoiceRecordingBar(voice: voice, idPrefix: idPrefix, onCancel: cancel, onStop: stop)
     }
 
-    private func cancel() { voice.cancel(); onCancel?() }
+    private func cancel() { voice.cancel(); onMic?(false); onCancel?() }
 
     private func stop() {
+        if voice.nothingSaid() { onMic?(false) }
+        if voice.dropsIdleTake() { return }
         Task { if let words = await voice.stopAndTranscribe() { insert(words) } }
     }
 

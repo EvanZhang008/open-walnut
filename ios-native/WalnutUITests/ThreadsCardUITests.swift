@@ -8,7 +8,7 @@ final class ThreadsCardUITests: ThreadStagesUITestCase {
 
     func testHeDecidesOneAfterAnotherAndTakesOneBack() throws {
         let data = WalkData(keeps: [D.counter, D.boat, D.bike])
-        try launch(data, push: D.counter)
+        try launch(data, push: D.counter, ["-walnut.debug.dictationText", "Count me in"])
         XCTAssertTrue(element(D.counter).waitForExistence(timeout: 30), "the page did not open on its list")
         band = listBand(app)
         // The push that opened the page has its card at the top for a moment.
@@ -62,8 +62,14 @@ final class ThreadsCardUITests: ThreadStagesUITestCase {
         app.segmentedControls.buttons["Thread"].firstMatch.tap()
         fronts("Boat trip in June", left: 2)
         shot("04-the-whole-thread")
-        press("org.card.ack")
+        // He speaks his reply: the next one comes with its mic on, and Acknowledge there is as if it were not.
+        XCTAssertFalse(el("voice.thread-card.voiceStop").exists, "a mic is on that he never pressed")
+        press("voice-mic.thread-card")
+        XCTAssertTrue(el("voice.thread-card.voiceStop").waitForExistence(timeout: 8), "the mic did not come on")
+        press("org.card.reply.send")
         fronts("Bike repair", left: 1)
+        XCTAssertTrue(el("voice.thread-card.voiceStop").waitForExistence(timeout: 8), "the next one's mic is off")
+        shot("04b-the-next-listens")
         press("org.card.ack")
         XCTAssertTrue(says("org.card.empty", "Nothing needs you"), "the last one left no word that he is through")
         shot("05-nothing-left")
