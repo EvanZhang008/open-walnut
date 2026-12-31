@@ -20,6 +20,7 @@ function world(over: { drains?: boolean; answers?: boolean; settles?: boolean; c
   const journal: SessionActRecord[] = []
   const markers = new Set<string>()
   let onRead: (() => Promise<void>) | null = null
+  let lost: { errorKind: string; error: string } | null = null
   const acts = createSessionActs({
     now: () => clock,
     sleep: async (ms) => { clock += ms },
@@ -35,9 +36,10 @@ function world(over: { drains?: boolean; answers?: boolean; settles?: boolean; c
     taken: () => over.drains !== false,
     journal: (_home, record) => { journal.push(record); return true },
     pending: () => journal,
+    lost: () => lost,
     log: () => {},
   })
-  return { acts, turns, asked, journal, markers, pass: (ms: number) => { clock += ms }, whileRead: (f: () => Promise<void>) => { onRead = f } }
+  return { acts, turns, asked, journal, markers, pass: (ms: number) => { clock += ms }, whileRead: (f: () => Promise<void>) => { onRead = f }, primaryLeads: () => { lost = { errorKind: 'not_leader', error: 'the primary leads this Walnut' } } }
 }
 
 describe('an interrupt', () => {
@@ -94,6 +96,18 @@ describe('an interrupt', () => {
     expect(await w.acts.interrupt(HOME, S, { actId: id(1), requestedAt: AT })).toMatchObject({ ok: false, errorKind: 'not_confirmed' })
   })
 
+  it('that waited behind another act is not made once the primary leads again', async () => {
+    const w = world({ settles: false })
+    const first = w.acts.interrupt(HOME, S, { actId: id(1), requestedAt: AT })
+    const second = w.acts.interrupt(HOME, S, { actId: id(2), requestedAt: AT, person: true })
+    while (w.asked.length === 0) await Promise.resolve()
+    w.primaryLeads()
+    expect(await first).toMatchObject({ ok: false, errorKind: 'not_confirmed' })
+    expect(await second).toMatchObject({ ok: false, errorKind: 'not_leader' })
+    expect(w.asked).toHaveLength(1)
+    expect(w.journal).toEqual([])
+  })
+
   it('needs its press named', async () => {
     const w = world()
     expect(await w.acts.interrupt(HOME, S, { requestedAt: AT })).toMatchObject({ ok: false, errorKind: 'bad_request' })
@@ -107,10 +121,12 @@ describe('a queued message', () => {
   it('is removed, or reworded, by a record for the primary', async () => {
     const w = world()
     expect(await w.acts.queue(HOME, S, change(1))).toMatchObject({ ok: true })
-    expect(await w.acts.queue(HOME, S, change(2, { change: 'edit', text: 'New words' }))).toMatchObject({ ok: true })
+    expect(await w.acts.queue(HOME, S, change(2, { messageId: 'qm-2', change: 'edit', text: 'New words' }))).toMatchObject({ ok: true })
+    // One he removed takes no edit after it: nothing would go out in those words.
+    expect(await w.acts.queue(HOME, S, change(3, { change: 'edit', text: 'New words' }))).toMatchObject({ ok: false, errorKind: 'not_found' })
     expect(w.journal).toEqual([
       { act: 'queue-remove', sid: S, actId: id(1), requestedAt: AT, rowId: 'qm-1' },
-      { act: 'queue-edit', sid: S, actId: id(2), requestedAt: AT, rowId: 'qm-1', text: 'New words' },
+      { act: 'queue-edit', sid: S, actId: id(2), requestedAt: AT, rowId: 'qm-2', text: 'New words' },
     ])
   })
 
@@ -131,6 +147,13 @@ describe('a queued message', () => {
     expect(w.journal).toEqual([])
   })
 
+  it('is not changed once the primary leads again, also when that came while the stream was read', async () => {
+    const w = world()
+    w.whileRead(async () => { w.primaryLeads() })
+    expect(await w.acts.queue(HOME, S, change(1))).toMatchObject({ ok: false, errorKind: 'not_leader' })
+    expect(w.journal).toEqual([])
+  })
+
   it('is left to a primary that would not take the change: it would send the old words', async () => {
     const w = world({ drains: false })
     expect(await w.acts.queue(HOME, S, change(1))).toMatchObject({ ok: false, errorKind: 'primary_too_old' })
@@ -139,16 +162,25 @@ describe('a queued message', () => {
 })
 
 describe('the primary back before it has taken the act', () => {
-  it('its words for that session wait, no other session\'s, and no longer than a minute', async () => {
+  it.each([['removed', { change: 'remove' }], ['reworded', { change: 'edit', text: 'New words' }]])('a message that was %s waits as long as its record does; any other of the session a minute at most', async (_what, change) => {
     const w = world()
-    expect(w.acts.holds(HOME, S)).toBe(false)
-    await w.acts.queue(HOME, S, { actId: id(1), requestedAt: AT, messageId: 'qm-1', change: 'remove' })
-    expect(w.acts.holds(HOME, S)).toBe(true)
-    expect(w.acts.holds(HOME, T)).toBe(false)
+    expect(w.acts.holds(HOME, S, ['qm-1'])).toBe(false)
+    await w.acts.queue(HOME, S, { actId: id(1), requestedAt: AT, messageId: 'qm-1', ...change })
+    for (const ids of [['qm-1'], ['qm-2'], []]) expect(w.acts.holds(HOME, S, ids)).toBe(true)
+    expect(w.acts.holds(HOME, T, ['qm-9'])).toBe(false)
     w.pass(61_000)
-    expect(w.acts.holds(HOME, S)).toBe(false)
+    expect(w.acts.holds(HOME, S, ['qm-2'])).toBe(false)
+    expect(w.acts.holds(HOME, S, [])).toBe(false)
+    expect(w.acts.holds(HOME, S, ['qm-1'])).toBe(true)
+    // Also in a line with others, hours later, and behind a newer act of the session.
+    w.pass(6 * 3_600_000)
+    await w.acts.interrupt(HOME, S, { actId: id(2), requestedAt: AT, person: true })
+    expect(w.acts.holds(HOME, S, ['qm-2'])).toBe(true)
+    w.pass(61_000)
+    expect(w.acts.holds(HOME, S, ['qm-2'])).toBe(false)
+    expect(w.acts.holds(HOME, S, ['qm-2', 'qm-1'])).toBe(true)
     w.journal.length = 0
-    expect(w.acts.holds(HOME, S)).toBe(false)
+    expect(w.acts.holds(HOME, S, ['qm-1'])).toBe(false)
   })
 
   it('his next words after an interrupt say the wait is over, once', async () => {

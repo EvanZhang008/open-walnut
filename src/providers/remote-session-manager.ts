@@ -551,7 +551,7 @@ export class RemoteSessionManager implements SessionManager {
     if (!result.ok) {
       this._startRefused = startRunsNothing(result)
       if (result.reason === 'budget_paused' || result.errorKind === 'budget_paused') throw new BudgetPausedError()
-      if (result.reason === 'budget_checking' || result.errorKind === 'budget_checking') throw new BudgetCheckingError()
+      if (result.reason === 'budget_checking' || result.errorKind === 'budget_checking') throw new BudgetCheckingError(result.why)
       if (result.reason === 'session_stopped') {
         // The host holds an older settled stop than this record's fence (one of ours it never took):
         // adopted, the same start goes once more under it (session-stop.ts adoptHostFence). A refused
@@ -1103,7 +1103,7 @@ export class RemoteSessionManager implements SessionManager {
 
       const reason = String(result.reason || result.error || '')
       if (reason === 'budget_paused') throw new BudgetPausedError()
-      if (reason === 'budget_checking') throw new BudgetCheckingError()
+      if (reason === 'budget_checking') throw new BudgetCheckingError(result.why)
       if (reason === 'session_stopped') {
         // The host holds an older settled stop than this record's fence (one of ours it never took):
         // adopted, the same line goes once more under it (session-stop.ts adoptHostFence).

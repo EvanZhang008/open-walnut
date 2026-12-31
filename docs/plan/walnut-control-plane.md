@@ -415,10 +415,16 @@ Mac wakes ──► offline.drain ──► mode: the Mac's own mode write (plan
 - **One door for every host**: the routes ask `leadHostOf`, and where the session
   runs decides; the companion's own machine is a host like the others.
 - **Each press once**: `actId` names it, and the host answers it again without
-  making it again (`src/providers/session-act-core.ts`).
+  making it again (`src/providers/session-act-core.ts`). A client that sends
+  `x-walnut-op-id` gives its press the same `actId` when it asks again; without
+  one, each call is a press of its own. The lead's epoch is asked for again where
+  the act is made, for it may have waited behind another one.
 - **The old words never pass the change**: until the Mac has drained the record,
-  the host answers the Mac's writes into that session with "send again"
-  (`budget_checking`), for a minute at most.
+  the host answers a write of the Mac's that carries the removed or reworded
+  message with "send again" (`budget_checking`, `why: session_act`), however long
+  that takes; its other writes into that session, for a minute at most. A copy of
+  the message that reaches the Mac after the record is not taken, or goes in the
+  new words (`src/core/relay-fates.ts` settleAbsent).
 - **A message the companion itself still holds** is changed there
   (`src/core/send-queue-change.ts`); one the Mac may hold a copy of asks the host too.
 - **An older side**: a host without `leader-control-v2` is not asked, the call goes

@@ -61,7 +61,7 @@ describe('the primary sends through its companion without SSH', () => {
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ ok: true })
     expect(h.request.mock.calls).toEqual([['devbox', 'send', {
-      sid: payload.sessionId, message: payload.message, uuid: payload.uuid, markers: payload.markers, stopFence: null, dedupe: true,
+      sid: payload.sessionId, message: payload.message, uuid: payload.uuid, markers: payload.markers, stopFence: null, dedupe: true, primary: true,
     }, expect.any(Number)]])
     // What is left of the request's own time (a slow first load takes from it), at most 20 s.
     expect(h.request.mock.calls[0]![3]).toBeLessThanOrEqual(20_000)
@@ -104,7 +104,7 @@ describe('the primary sends through its companion without SSH', () => {
     expect(h.request).not.toHaveBeenCalled()
     expect((await send({ ...payload, id: 700, cmd: 'stop', markers: [{ ...payload.markers[0], cmd: 'start' }] })).status).toBe(200)
     expect(h.request.mock.calls[0][2]).toEqual({
-      sid: payload.sessionId, message: payload.message, uuid: payload.uuid, markers: payload.markers, stopFence: null, dedupe: true,
+      sid: payload.sessionId, message: payload.message, uuid: payload.uuid, markers: payload.markers, stopFence: null, dedupe: true, primary: true,
     })
   })
 

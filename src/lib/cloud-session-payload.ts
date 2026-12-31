@@ -44,7 +44,7 @@ parentPort.on('message', ({ kind, input }) => {
     const paramsJson = JSON.stringify({
       sid: sessionId, message, uuid,
       markers: markers.map(({ message, messageId }) => ({ message, messageId })),
-      stopFence, dedupe: true, ...(lostPid !== undefined ? { lostPid } : {}),
+      stopFence, dedupe: true, primary: true, ...(lostPid !== undefined ? { lostPid } : {}),
     });
     parentPort.postMessage({ ok: true, value: { host, sessionId, uuid, paramsJson, ...(lostPid !== undefined ? { lostPid } : {}) } });
   } catch {

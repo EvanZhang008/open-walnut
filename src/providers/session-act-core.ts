@@ -9,7 +9,8 @@
  * The primary does the same act once when it takes this host back: each is journaled as a `session-act`
  * record under the id its press was given. Until that record is taken the primary's queue still holds
  * the old words, and a primary that just woke may write them before it hears of the act. So this host
- * writes nothing for it into that session meanwhile (`holds`), and it sends again (SEND_AGAIN).
+ * writes nothing for it into that session meanwhile (`holds`), and it sends again (SEND_AGAIN): the very
+ * message that was removed or reworded waits as long as its record does, any other one a minute at most.
  *
  * A message whose delivery marker is in the session's stream is in the CLI already: it is no longer
  * queued, and a change of it is refused, as the primary refuses one.
@@ -53,6 +54,8 @@ export interface SessionActDeps {
   taken: (home: string) => boolean
   /** Append one record; false when the journal did not take it. */
   journal: (home: string, record: SessionActRecord) => boolean
+  /** Why the companion that asked `cmd` leads no more (its walnutId and epoch); null: it still does. */
+  lost: (cmd: Record<string, unknown>) => { errorKind: string; error: string } | null
   /** The `session-act` records of `home` its primary has not taken yet, oldest first. */
   pending: (home: string) => SessionActRecord[]
   log: (level: 'info' | 'warn', msg: string, fields?: Record<string, unknown>) => void
@@ -70,7 +73,7 @@ export function createSessionActs(deps: SessionActDeps) {
   const SETTLE_MS = 6_000
   const POLL_MS = 50
   const KEPT = 200
-  /** A primary that names the kind and never takes the record does not lose the session: its write goes after this. */
+  /** A primary that names the kind and never takes the record does not lose the session: its other messages go after this. */
   const HOLD_MS = 60_000
   const BOOT_MS = 120_000
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -117,7 +120,11 @@ export function createSessionActs(deps: SessionActDeps) {
     return turn.lineWaits || (!!b && b.lastResultAt === turn.lastResultAt && deps.now() - b.at < BOOT_MS)
   }
 
-  async function interruptNow(home: string, sid: string, actId: string, requestedAt: string, person: boolean): Promise<SessionActAnswer> {
+  async function interruptNow(home: string, sid: string, actId: string, requestedAt: string, cmd: Record<string, unknown>): Promise<SessionActAnswer> {
+    // It may have waited behind another act of the session: the lead is asked for again where it acts.
+    const lost = deps.lost(cmd)
+    if (lost) return no(lost.errorKind, lost.error)
+    const person = cmd.person === true
     // Noted before it runs, as a stop is: a person's word that the session waits for his next one.
     if (person && deps.taken(home) && !deps.journal(home, { act: 'interrupt', sid, actId, requestedAt })) {
       deps.log('warn', 'leader.control: the interrupt could not be noted for the primary; it is made all the same', { sid, actId })
@@ -150,14 +157,14 @@ export function createSessionActs(deps: SessionActDeps) {
     const actId = typeof cmd.actId === 'string' && UUID_RE.test(cmd.actId) ? cmd.actId : ''
     const requestedAt = timeOf(cmd.requestedAt)
     if (!actId || !requestedAt) return Promise.resolve(no('bad_request', 'an interrupt needs actId and requestedAt'))
-    return once(sid, actId, () => interruptNow(home, sid, actId, requestedAt, cmd.person === true))
+    return once(sid, actId, () => interruptNow(home, sid, actId, requestedAt, cmd))
   }
 
   function timeOf(v: unknown): string {
     return typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v)) ? v : ''
   }
 
-  async function queueNow(home: string, record: SessionActRecord & { rowId: string }): Promise<SessionActAnswer> {
+  async function queueNow(home: string, record: SessionActRecord & { rowId: string }, cmd: Record<string, unknown>): Promise<SessionActAnswer> {
     const key = keyOf(record.sid, record.rowId)
     const gone = no('refused', 'the message is no longer queued: it went into the session')
     let seen: { found: string[]; complete: boolean }
@@ -170,6 +177,12 @@ export function createSessionActs(deps: SessionActDeps) {
       if ((lastWrite.get(key) ?? 0) <= before) break
     }
     if (!seen.complete) return no('not_confirmed', 'queue: the session is too long to say whether the message went in')
+    // Asked again after every wait: the primary may lead by now, and its own queue decides then.
+    const lost = deps.lost(cmd)
+    if (lost) return no(lost.errorKind, lost.error)
+    if (record.act === 'queue-edit' && deps.pending(home).some((r) => r.act === 'queue-remove' && r.sid === record.sid && r.rowId === record.rowId)) {
+      return no('not_found', 'the message was removed before this edit')
+    }
     if (!deps.journal(home, record)) return no('not_confirmed', 'queue: the change could not be saved on this host')
     deps.log('info', 'leader.control: a queued message was changed for the companion', { sid: record.sid, actId: record.actId, act: record.act, messageId: record.rowId })
     return { ok: true, fields: { changed: true, messageId: record.rowId } }
@@ -190,14 +203,16 @@ export function createSessionActs(deps: SessionActDeps) {
     if (!deps.taken(home)) return Promise.resolve(no('primary_too_old', 'the primary does not take this change later'))
     return once(sid, actId, () => queueNow(home, {
       act: edit ? 'queue-edit' : 'queue-remove', sid, actId, requestedAt, rowId: messageId, ...(edit ? { text: cmd.text as string } : {}),
-    }))
+    }, cmd))
   }
 
   /**
-   * Must a write of the primary into `sid` wait? True while an act of this session is still in the
-   * journal its primary drains. The primary is told to send again, and by then it knows of the act.
+   * Must a write of the primary into `sid`, carrying the messages `ids`, wait? True while an act of this
+   * session is still in the journal its primary drains. The primary is told to send again, and by then it
+   * knows of the act. A line with a message that was removed or reworded waits for as long as that record
+   * does: the primary still holds the old words, and they are never written here.
    */
-  function holds(home: string | undefined, sid: string): boolean {
+  function holds(home: string | undefined, sid: string, ids: readonly string[]): boolean {
     if (!home || !deps.taken(home)) return false
     const waiting = deps.pending(home).filter((r) => r.sid === sid)
     if (waiting.length === 0) return false
@@ -205,8 +220,9 @@ export function createSessionActs(deps: SessionActDeps) {
     const key = sid + '\n' + last
     const since = heldSince.get(key) ?? deps.now()
     keep(heldSince, key, since)
-    if (deps.now() - since > HOLD_MS) return false
-    deps.log('info', 'send: held until the primary has taken what a person did here meanwhile', { sid, actId: last, waiting: waiting.length })
+    const changed = waiting.some((r) => r.rowId !== undefined && ids.includes(r.rowId))
+    if (!changed && deps.now() - since > HOLD_MS) return false
+    deps.log('info', 'send: held until the primary has taken what a person did here meanwhile', { sid, actId: last, waiting: waiting.length, changed })
     return true
   }
 

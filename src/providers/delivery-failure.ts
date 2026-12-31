@@ -418,8 +418,11 @@ export class SendHeldError extends Error {
  */
 export class BudgetCheckingError extends SendHeldError {
   override readonly code = 'BUDGET_CHECKING';
-  constructor() {
-    super('Not sent yet: the session budget is still being checked. Retry in a moment.');
+  /** `why` 'session_act': the host waits for this server to take what a person did there meanwhile (session-act-core.ts holds). */
+  constructor(why?: unknown) {
+    super(why === 'session_act'
+      ? 'Not sent yet: a change made to this session while this server was away is still being applied here. Retry in a moment.'
+      : 'Not sent yet: the session budget is still being checked. Retry in a moment.');
     this.name = 'BudgetCheckingError';
   }
 }

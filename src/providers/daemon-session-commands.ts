@@ -218,6 +218,8 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
     // `written`: how much of the line went in before the write failed (daemon-core.ts SendResult).
     if ('error' in result) return sendError(ws, id, result.error, result.written ? { written: result.written } : undefined)
     sendOk(ws, id, result as unknown as Record<string, unknown>)
+    // True: the line is in the CLI (daemon-standalone.ts aroundWrite).
+    return result.ok
   }
 
   // ── Send raw (permission-prompt-tool control_response passthrough) ──

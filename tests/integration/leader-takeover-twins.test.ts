@@ -595,6 +595,8 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     expect(interrupts()).toHaveLength(1)
     expect(await press(2, { action: 'interrupt' })).toMatchObject({ ok: true, wasRunning: true })
     expect(interrupts()).toHaveLength(2)
+    // His next words that were refused did not go in: no record says he spoke (the drain below lists every one).
+    expect(await request('oldbox', 'send', { sid: B, message: 'Never written', person: true, markers: [{ message: 'Never written' }] })).toMatchObject({ ok: false })
     // Not a session of this Walnut, and none of the other host's sessions heard anything.
     expect(await press(3, { action: 'interrupt', sid: 'eeeeeeee-9999-4999-8999-999999999999' })).toMatchObject({ ok: false })
     expect(ctrlOf(devbox, A).filter((c) => c.request.subtype === 'interrupt')).toHaveLength(0)
@@ -609,7 +611,9 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     // A server of this Walnut that has not drained yet: its old words are told to come again, and nothing is written.
     const ws = await connectWs(oldbox.port)
     const old = await cmd(ws, { cmd: 'send', sid: B, message: 'Old words', markers: [{ message: 'Old words', messageId: 'qm-mobile-new' }] })
-    expect(old).toMatchObject({ ok: false, reason: 'budget_checking' })
+    expect(old).toMatchObject({ ok: false, reason: 'budget_checking', why: 'session_act' })
+    // The same words by the companion's door, for a server whose own link here is down (web/routes/bridge-send.ts).
+    expect(await request('oldbox', 'send', { sid: B, message: 'Old words', primary: true, markers: [{ message: 'Old words', messageId: 'qm-mobile-new' }] })).toMatchObject({ ok: false, reason: 'budget_checking', why: 'session_act' })
     expect(await cmd(ws, { cmd: 'send', sid: C, message: 'x' })).not.toMatchObject({ reason: 'budget_checking' })
     ws.close()
     await sleep(300)

@@ -23,7 +23,7 @@ describe('off-loop session payload worker', () => {
     expect(decoded).toMatchObject({ host: input.host, sessionId: input.sessionId, uuid: input.uuid, lostPid: 4242 })
     expect(Object.keys(decoded).sort()).toEqual(['host', 'lostPid', 'paramsJson', 'sessionId', 'uuid'])
     expect(JSON.parse(decoded.paramsJson)).toEqual({
-      sid: input.sessionId, message, markers, uuid: input.uuid, stopFence: 'stop-a', lostPid: 4242, dedupe: true,
+      sid: input.sessionId, message, markers, uuid: input.uuid, stopFence: 'stop-a', lostPid: 4242, dedupe: true, primary: true,
     })
   })
 
@@ -33,7 +33,7 @@ describe('off-loop session payload worker', () => {
       markers: [{ ...input.markers[0], cmd: 'start', id: 9 }],
     })))
     expect(JSON.parse(decoded.paramsJson)).toEqual({
-      sid: input.sessionId, message: input.message, uuid: input.uuid, markers: input.markers, stopFence: null, dedupe: true,
+      sid: input.sessionId, message: input.message, uuid: input.uuid, markers: input.markers, stopFence: null, dedupe: true, primary: true,
     })
   })
 

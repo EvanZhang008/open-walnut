@@ -3241,25 +3241,33 @@ const sessionActs = createSessionActs({
   idsOfLines: (sid, uuids) => core.idsOfLines(sid, uuids),
   taken: (home) => offlineHost.takesSessionActs(home),
   journal: (home, record) => offlineHost.noteSessionAct(home, record),
+  lost: (cmd) => { const f = leaderBook.fence(cmd.walnutId, cmd.epoch); return f.ok ? null : { errorKind: f.code, error: f.message } },
   pending: (home) => offlineHost.sessionActs(home),
   log: (level, msg, data) => logMsg(level, msg, data),
 })
 
-/** The primary's words for a session wait while it has not taken what a person did there meanwhile: answered, nothing written. */
+/** The ids of the messages a write carries. */
+function messageIdsOf(cmd: Record<string, unknown>): string[] {
+  return (Array.isArray(cmd.markers) ? cmd.markers : []).map((m) => (m as { messageId?: unknown } | null)?.messageId).filter((m): m is string => typeof m === 'string')
+}
+
+/**
+ * The primary's words for a session wait while it has not taken what a person did there meanwhile:
+ * answered, nothing written. `primary`: its line came through the companion, its own link here being down.
+ */
 function primaryHeldByAct(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>): boolean {
-  if (!isServerClient(ws) || typeof cmd.sid !== 'string' || typeof cmd.message !== 'string' || !cmd.message) return false
-  if (!sessionActs.holds(offlineHost.ownerOf(cmd.sid) ?? undefined, cmd.sid)) return false
-  if (cmd.cmd === 'start') sendError(ws, id, 'start: what a person did to this session meanwhile is not taken yet', { errorKind: SEND_AGAIN })
+  if ((!isServerClient(ws) && cmd.primary !== true) || typeof cmd.sid !== 'string' || typeof cmd.message !== 'string' || !cmd.message) return false
+  if (!sessionActs.holds(offlineHost.ownerOf(cmd.sid) ?? undefined, cmd.sid, messageIdsOf(cmd))) return false
+  if (cmd.cmd === 'start') sendError(ws, id, 'start: what a person did to this session meanwhile is not taken yet', { errorKind: SEND_AGAIN, why: 'session_act' }, 'info')
   else sendOk(ws, id, { ok: false, reason: SEND_AGAIN, why: 'session_act' })
   return true
 }
 
-/** A message's write into a CLI, known to the queue changes while it runs; the companion's own is the person's next word. */
+/** A message's write into a CLI, known to the queue changes while it runs; the companion's own, once it went in, is the person's next word. */
 async function aroundWrite(ws: ServerWebSocket<WsData>, cmd: Record<string, unknown>, write: () => unknown): Promise<void> {
   const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
-  const ids = (Array.isArray(cmd.markers) ? cmd.markers : []).map((m) => (m as { messageId?: unknown } | null)?.messageId).filter((m): m is string => typeof m === 'string')
-  await sessionActs.around(sid, ids, async () => { await write() }, cmd.cmd === 'bridgeResume' && typeof cmd.message === 'string' && !!cmd.message)
-  if (sid && ws.data?.origin === 'bridge' && cmd.person === true) sessionActs.spoke(offlineHost.ownerOf(sid) ?? undefined, sid)
+  const written = await sessionActs.around(sid, messageIdsOf(cmd), async () => await write(), cmd.cmd === 'bridgeResume' && typeof cmd.message === 'string' && !!cmd.message)
+  if (written === true && sid && ws.data?.origin === 'bridge' && cmd.person === true) sessionActs.spoke(offlineHost.ownerOf(sid) ?? undefined, sid)
 }
 
 /** This host's own answer: the write names fields only a leader takes (offline-host-core.ts, `why: 'fields'`). */

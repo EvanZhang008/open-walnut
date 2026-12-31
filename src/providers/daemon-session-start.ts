@@ -198,7 +198,9 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     // waits on a replay read off the event loop, nor holds a daemon swap's drain for one.
     const subscribed = addSubscriber(ws, sid, result.offset)
     void Promise.resolve(subscribed).catch(() => { /* logged by the replay */ })
-    return sendOk(ws, id, result)
+    sendOk(ws, id, result)
+    // True: the CLI runs, with the message it was given (daemon-standalone.ts aroundWrite).
+    return true
   }
 
   async function startSessionProcess(cmd: Record<string, unknown>, isCurrent?: () => boolean, canStart?: () => boolean) {

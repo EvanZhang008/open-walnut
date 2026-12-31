@@ -289,7 +289,9 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
     )
     const command = { sid: 'sid', args: ['fixture-cli'], cwd: '/fixture', resume: true, message: '' }
     const result = await run({}, 1, { ...command, deferMessage: true })
-    expect(result).toEqual({ pid: 4242, outputFile: existing.jsonlPath, offset: 100, adopted: true })
+    // True says the CLI runs with what it was given (daemon-standalone.ts aroundWrite); the client's answer is sendOk's.
+    expect(result).toBe(true)
+    expect(sendOk.mock.calls[0][2]).toEqual({ pid: 4242, outputFile: existing.jsonlPath, offset: 100, adopted: true })
     expect(kill.mock.calls).toEqual([[4242, 0]])
     expect(send).not.toHaveBeenCalled()
     expect(fifo).not.toHaveBeenCalled()
