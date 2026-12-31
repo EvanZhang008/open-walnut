@@ -142,6 +142,10 @@ describe('every thrower of WaitsApart says whether its input is not here yet', (
       notYet: 0, plain: 1,
       why: 'the session a message went to is not known here: its record comes with a drain of the same reconnect or not at all, and nothing says a host is away; a best-effort record, given up quietly',
     },
+    'src/core/offline-merge/apply-session-act.ts': {
+      notYet: 0, plain: 1,
+      why: 'a queued message he changed is in a delivery, or the queue cannot be written: each wait takes a try, and past them the row is set aside and the record waits on (untilDone), never given up',
+    },
     'src/core/sessions/host-delivery.ts': {
       notYet: 0, plain: 1,
       why: 'the message\'s task changed under every try to make it the input: nothing is missing, so each wait takes a try; its session read the message already, so past them it is given up quietly, its leader told and its thread handed on',

@@ -46,6 +46,8 @@ const DOORS: Record<string, string> = { discardQueued: 'src/core/sessions/host-q
 type Why = 'door' | 'discard' | 'went-another-way' | 'walnut-own' | 'keeps-words' | 'primitive'
 /** `calls`: how many calls of a primitive the function holds (default 1): a second one added to a listed function fails too. */
 const SITES: Record<string, { why: Why; how: string; calls?: number }> = {
+  'src/core/offline-merge/apply-session-act.ts removeRow': { why: 'discard', how: 'his own Delete of that row, pressed through the companion while this server was away' },
+  'src/core/offline-merge/apply-session-act.ts editRow': { why: 'discard', how: 'his own Edit of that row, made through the companion: it goes in his new words' },
   'src/core/org/handover-close.ts cancelHandovers': { why: 'walnut-own', how: 'an unread handover notice of a project that changed again' },
   'src/core/org/handover-close.ts keepOpen': { why: 'walnut-own', how: 'the unread handover notice of a lead kept open' },
   'src/core/org/thread-reply-rows.ts withdrawOnHost': { why: 'primitive', how: 'asks the host that runs the session' },
