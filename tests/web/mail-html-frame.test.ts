@@ -427,12 +427,12 @@ describe('countRemoteImages', () => {
 });
 
 describe('a blocked remote image is its alt text, not a broken frame', () => {
-  // Reported 2026-09-25: WebKit lays a blocked `<img>` out at its declared size and paints a bordered
-  // empty box with the alt text in a corner, so a newsletter read as a column of torn boxes.
+  // WebKit lays a blocked `<img>` out at its declared size and paints a bordered empty box with the
+  // alt text in a corner, so a mail with many images would read as a column of torn boxes.
   it('puts the sender\'s alt text where the picture was, inside its link', () => {
-    const body = '<a href="https://example.invalid/devday"><img src="https://cdn.example.invalid/hero.png" width="600" height="200" alt="DevDay 2026" style="border:0"></a>';
+    const body = '<a href="https://example.invalid/boats"><img src="https://cdn.example.invalid/hero.png" width="600" height="200" alt="Paper Boats" style="border:0"></a>';
     const held = holdRemoteImages(body);
-    expect(held).toBe('<a href="https://example.invalid/devday"><span class="walnut-held-image">DevDay 2026</span></a>');
+    expect(held).toBe('<a href="https://example.invalid/boats"><span class="walnut-held-image">Paper Boats</span></a>');
     expect(held).not.toContain('<img');
   });
 
@@ -473,7 +473,7 @@ describe('breakLongWords: a word breaks only when it is too long for any line', 
   });
 
   it('gives a long link break points after its punctuation and every 16 characters', () => {
-    const link = 'https://tracking.example.invalid/c/eJyNkMFuwyAQRL_GdzBgEsXHqrfeKvXSa4XNGqMaEwFp1L8vjtM2laqqnFaa2Z3dNz3RMG2ECWi5ZrUSWsNqS6oN6qjZZCEjTbaYnThHK3Q2jZYL6t9X91';
+    const link = 'https://tracking.example.invalid/c/AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl';
     const out = breakLongWords(`<td>${link} to read it</td>`);
     expect(out.replace(/<wbr>/g, '')).toBe(`<td>${link} to read it</td>`);
     expect(out).toContain('https:<wbr>/<wbr>/<wbr>tracking.<wbr>');

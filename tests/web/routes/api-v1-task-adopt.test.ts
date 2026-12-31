@@ -114,13 +114,13 @@ beforeEach(() => {
 
 describe('the human adopts and releases', () => {
   it('adopts an existing task from another project: linked, placement, project kept', async () => {
-    const leader = await task('Close the quarter')
-    const imported = await task('Imported invoice', { project: 'acme' })
+    const leader = await task('Repaint the shed')
+    const imported = await task('Imported seed list', { project: 'acme' })
     const { status, json } = await patch(imported, { parent_task_id: leader })
     expect(status).toBe(200)
     expect(json.task.id).toBe(imported)
     expect(json.task.project).toBe('acme')
-    expect(json.placement).toEqual({ parent_task_id: leader, parent_title: 'Close the quarter' })
+    expect(json.placement).toEqual({ parent_task_id: leader, parent_title: 'Repaint the shed' })
     const stored = await getTask(imported)
     expect(stored.parent_task_id).toBe(leader)
     expect(stored.project).toBe('acme')
@@ -250,9 +250,9 @@ describe('the depth brake holds for a session, never for the human', () => {
 
 describe('the adopted task\'s session is told', () => {
   it('its session hears "adopted" mid-turn; the leader\'s session hears nothing', async () => {
-    const leader = await task('Quarter close')
+    const leader = await task('Shelf labels')
     const leaderSid = await sessionFor(leader)
-    const worker = await task('Invoice import')
+    const worker = await task('Label import')
     const workerSid = await sessionFor(worker, 'running')
     const before = noticeResults.length
 
@@ -267,7 +267,7 @@ describe('the adopted task\'s session is told', () => {
     expect(d.text).toMatch(/^<walnut-message kind="notification" from="Walnut"/)
     expect(d.text).toContain(`about-task="${leader}"`)
     expect(d.text).toContain('outcome="adopted"')
-    expect(d.text).toContain(`Your task is now a worker of "Quarter close" (${leader}). A message from that task ending in `
+    expect(d.text).toContain(`Your task is now a worker of "Shelf labels" (${leader}). A message from that task ending in `
       + '"Reply when done" is its session\'s; the reply it names is how your result gets back. Walnut tells it when you '
       + 'stop, complete, hit an error or wait on the user.')
     expect(delivered.some((x) => x.sid === leaderSid)).toBe(false)

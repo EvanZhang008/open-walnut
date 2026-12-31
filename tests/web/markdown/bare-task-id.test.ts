@@ -17,18 +17,17 @@ import { growth } from '../../helpers/wall-clock-cures';
 /**
  * A bare task id in a session's output renders as a task pill.
  *
- * Reported 2026-09-29 with a screenshot of a Chinese reply: a session opened a
- * sentence with one task id in backticks ("<id> confirmed it") and later cited
- * another bare inside the prose ("written into task <id>'s report"). Both showed
- * as dead text, so the user could not tell which task either one was, or open
- * it. Ids here are invented, in the real `<base36>-<hex4>` shape; the CJK test
- * data below is the reply's shape, as escapes.
+ * An id can appear in backticks at the start of a sentence or bare inside the
+ * prose, including directly next to CJK text. Both forms must become pills,
+ * because an id shown as dead text does not tell the reader which task it is and
+ * cannot be opened. Ids here are invented, in the `<base36>-<hex4>` shape the
+ * linker matches; the CJK test data below is written as escapes.
  */
 
 const A = 'mpwidref-7c2e';
 const B = 'mpwidrf2-9b10';
-const TITLE_A = 'Quarterly invoice reconciliation';
-const TITLE_B = 'Rotate the staging API keys';
+const TITLE_A = 'Repaint the garden shed';
+const TITLE_B = 'Print the library shelf labels';
 
 const pills = (html: string, id: string) =>
   html.match(new RegExp(`<a [^>]*data-task-id="${id}"[^>]*>[^<]*</a>`, 'g')) ?? [];

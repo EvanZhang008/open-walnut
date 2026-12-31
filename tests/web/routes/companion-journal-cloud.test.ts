@@ -270,18 +270,18 @@ describe('the Mac drained once: away writes go into the journal', () => {
   })
 
   it('an appended note of a journaled task waits in the queue behind its record', async () => {
-    const r = await call(`/api/v1/tasks/${B}/notes`, { method: 'POST', body: JSON.stringify({ content: 'Called the vendor' }) })
+    const r = await call(`/api/v1/tasks/${B}/notes`, { method: 'POST', body: JSON.stringify({ content: 'Watered the beds' }) })
     expect(r.status).toBeLessThan(300)
     const [op] = await waitFor(async () => { const q = await queuedFor(B); return q.length ? q : null }, 'the note of B to be queued')
-    expect(op).toMatchObject({ type: 'update', append: { note: expect.stringContaining('Called the vendor') } })
+    expect(op).toMatchObject({ type: 'update', append: { note: expect.stringContaining('Watered the beds') } })
     expect(recordsFor(B)).toHaveLength(1)
   })
 
   it('a session change (slice 3b) is a session-meta record; a session with a queued patch keeps to the queue', async () => {
-    const r = await patchSession(S2, { title: 'Acme two, renamed away', human_note: 'Ask about the invoice', expectedHash: sha('').slice(0, 12) })
+    const r = await patchSession(S2, { title: 'Acme two, renamed away', human_note: 'Ask about the seed list', expectedHash: sha('').slice(0, 12) })
     expect(r.status).toBe(200)
     expect(r.body).toMatchObject({ queued: true, session: { title: 'Acme two, renamed away' } })
-    expect(sessionRecords(S2).map((x) => x.patch)).toEqual([{ title: 'Acme two, renamed away', human_note: 'Ask about the invoice' }])
+    expect(sessionRecords(S2).map((x) => x.patch)).toEqual([{ title: 'Acme two, renamed away', human_note: 'Ask about the seed list' }])
     // The note it was made from goes beside the patch (an older Mac refuses a patch with a field it does not know).
     expect(sessionRecords(S2)[0]).toMatchObject({ noteFrom: { text: '', hash: sha('').slice(0, 12) } })
     expect(await queuedPatches(S2)).toEqual([])

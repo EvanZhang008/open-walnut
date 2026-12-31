@@ -1,12 +1,12 @@
 /**
- * Derived "Waiting" display state (incident ab0045cd, 2026-08-03).
+ * Derived "Waiting" display state.
  *
  * The CLI is THREE-state (running / idle / requires_action) but ProcessStatus
  * only surfaces two of them: on requires_action (paused on a permission /
  * ExitPlanMode approval prompt) process_status deliberately stays 'running',
- * so the badge showed a green "Running" for 15h while the CLI sat blocked on
- * a human click. The fix derives a display-only 'waiting' state from
- * process_status + pendingPermission — the /api/v1 ProcessStatus enum stays
+ * so a badge based on it alone would show a green "Running" while the CLI is
+ * blocked on a human click. A display-only 'waiting' state is derived from
+ * process_status + pendingPermission; the /api/v1 ProcessStatus enum stays
  * frozen (iOS parses it).
  */
 
@@ -14,14 +14,14 @@ import { describe, it, expect } from 'vitest';
 import { deriveDisplayStatus, waitingBadgeTitle, taskNeedsAction } from '../../web/src/utils/session-status';
 
 describe('deriveDisplayStatus', () => {
-  it('INCIDENT SHAPE: running + pendingPermission → waiting (not a fake Running)', () => {
+  it('running + pendingPermission → waiting (not a fake Running)', () => {
     expect(deriveDisplayStatus('running', { requestId: 'r1' })).toBe('waiting');
   });
 
-  it('INCIDENT SHAPE ab0205cd: idle + pendingPermission → waiting (not a calm Idle)', () => {
-    // Turn-lifecycle races routinely leave the record 'idle' while an
-    // AskUserQuestion sits unanswered — the user saw a 2h-pending question
-    // behind an amber "Idle" badge. Staleness is now cleared at the source
+  it('idle + pendingPermission → waiting (not a calm Idle)', () => {
+    // Turn-lifecycle races can leave the record 'idle' while an
+    // AskUserQuestion sits unanswered, and an amber "Idle" badge would hide
+    // the pending question. Staleness is cleared at the source
     // (control_cancel_request handler + attach cross-check + startup heal),
     // so a prompt on a live record is trustworthy and must surface.
     expect(deriveDisplayStatus('idle', { requestId: 'r1' })).toBe('waiting');
@@ -35,7 +35,7 @@ describe('deriveDisplayStatus', () => {
   });
 
   it('a prompt on a dead (stopped/error) record does NOT mask that state', () => {
-    // A permission prompt cannot outlive its CLI process — on a terminal
+    // A permission prompt cannot outlive its CLI process: on a terminal
     // record it is stale by definition and must not hide the real state.
     expect(deriveDisplayStatus('error', { requestId: 'r1' })).toBe('error');
     expect(deriveDisplayStatus('stopped', { requestId: 'r1' })).toBe('stopped');
@@ -44,11 +44,11 @@ describe('deriveDisplayStatus', () => {
 
 describe('waitingBadgeTitle', () => {
   it('names the tool and the wait duration', () => {
-    const now = Date.parse('2026-08-03T20:00:00Z');
-    const receivedAt = '2026-08-03T04:29:12Z'; // the incident's real prompt time
+    const now = Date.parse('2026-01-01T12:00:00Z');
+    const receivedAt = '2026-01-01T01:30:00Z';
     const title = waitingBadgeTitle({ toolName: 'ExitPlanMode', receivedAt }, now);
     expect(title).toContain('ExitPlanMode');
-    expect(title).toMatch(/15h \d+m/); // ~15.5h — the incident's real wait
+    expect(title).toMatch(/10h \d+m/); // 10.5h between receivedAt and now
   });
 
   it('degrades gracefully without a timestamp or tool name', () => {
@@ -56,20 +56,19 @@ describe('waitingBadgeTitle', () => {
   });
 });
 
-describe('taskNeedsAction (2026-08-14 red-tint regression)', () => {
-  // The whole-row red tint used to be phase-driven; the unread rework moved it
-  // onto task.unread, which clears the moment the task is OPENED — so a task
-  // still sitting at NEED_ACTION went visually quiet after one glance.
-  // taskNeedsAction pins the tint back to the PHASE: it must ignore the
-  // unread marker entirely.
+describe('taskNeedsAction (whole-row red tint)', () => {
+  // The whole-row red tint is driven by the PHASE, not by task.unread. The
+  // unread marker clears the moment the task is OPENED, so a tint based on it
+  // would go quiet while the task is still at NEED_ACTION. taskNeedsAction
+  // must ignore the unread marker entirely.
   const base = { id: 't1', title: 'x', status: 'in_progress', created_at: '', updated_at: '' } as never;
 
-  it('NEED_ACTION needs action even when already read (the regression shape)', () => {
+  it('NEED_ACTION needs action even when already read', () => {
     expect(taskNeedsAction({ ...(base as object), phase: 'NEED_ACTION', unread: false } as never)).toBe(true);
   });
 
-  // (WAIT removed 2026-08-18 — NEED_ACTION is the ONE handed-back phase that
-  // tints the row; a retired value must not sneak the tint back in.)
+  // NEED_ACTION is the ONE handed-back phase that tints the row; the retired
+  // WAIT value must not bring the tint back.
   it('a retired WAIT value no longer needs action', () => {
     expect(taskNeedsAction({ ...(base as object), phase: 'WAIT' } as never)).toBe(false);
   });

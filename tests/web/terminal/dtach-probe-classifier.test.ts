@@ -120,8 +120,8 @@ describe('decideTerminalMode', () => {
     const yum = decideTerminalMode({ kind: 'no_compiler', os: 'linux', packageManager: 'yum' }, 'devbox');
     expect(yum).toMatchObject({ ok: true, mode: { persistent: false, reason: 'no_compiler', host: 'devbox', installCommand: 'sudo yum install -y gcc glibc-devel' } });
     expect((yum as { mode: { installHint: string } }).mode.installHint).not.toMatch(/apt-get|xcode-select/);
-    // 2026-11-03: an Ubuntu machine (WSL) was told to run yum.
-    const apt = decideTerminalMode({ kind: 'no_compiler', os: 'linux', packageManager: 'apt-get' }, 'home-pc') as { mode: { installCommand: string; installHint: string } };
+    // An apt-based host must never be told to run yum: the command would not exist there.
+    const apt = decideTerminalMode({ kind: 'no_compiler', os: 'linux', packageManager: 'apt-get' }, 'box-one') as { mode: { installCommand: string; installHint: string } };
     expect(apt.mode.installCommand).toBe('sudo apt-get update && sudo apt-get install -y gcc libc6-dev');
     expect(apt.mode.installHint).not.toMatch(/yum|dnf/);
   });

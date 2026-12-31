@@ -1,6 +1,6 @@
 /**
- * Phone sends through the companion, round 4 of the 2026-10-01 hop fix: the gate's r3 probes
- * and r4 matrix findings, pinned. The model (the gate's): the host daemon answers the relay
+ * Phone sends through the companion: each message reaches the CLI once, and a held message
+ * names the link that is down. The model: the host daemon answers the relay
  * "no primary" when the Mac's link to it is quiet, else forwards the frame to the Mac, whose
  * queue is the real relay-fates.ts. `cli` = every message the CLI got, by either path;
  * `hostStream` = the host's delivery markers (written inside a send by a send-markers-v1 host,
@@ -53,7 +53,7 @@ vi.mock('../../../src/core/session-projection.js', async (importOriginal) => {
     readSessionProjection: async () => ({
       version: 1 as const, exportedAt: new Date().toISOString(),
       sessions: [{
-        id: 'hop-r4-sid', host: 'devbox', host_label: 'Marina devbox', process_status: 'idle',
+        id: 'hop-r4-sid', host: 'devbox', host_label: 'Garden devbox', process_status: 'idle',
         started_at: new Date().toISOString(), last_active_at: new Date().toISOString(),
         message_count: 1, cwd: '/home/user/repo', model: 'opus', stopRequest: H.stopRequest,
       }],
@@ -464,7 +464,7 @@ describe('D2 the held sentence after the host daemon restarted', () => {
   /** Held while the host is away; it comes back with no Mac behind it yet, and takes the direct send slowly. */
   async function heldThenHostBack(sinceOffsetMs: number): Promise<Record<string, unknown>> {
     hostUp = false
-    expect((await post({ text: 'd2-first', messageId: 'qm-mobile-r4d2000000001' })).body.heldNote).toBe("Can't reach Marina devbox right now.")
+    expect((await post({ text: 'd2-first', messageId: 'qm-mobile-r4d2000000001' })).body.heldNote).toBe("Can't reach Garden devbox right now.")
     hostUp = true
     H.since.set('devbox', Date.now() + sinceOffsetMs)
     mac.link = 'quiet'
@@ -480,18 +480,18 @@ describe('D2 the held sentence after the host daemon restarted', () => {
 
   it('the host came back after the message was held: the host is named, not the Mac', async () => {
     const held = await heldThenHostBack(0)
-    expect(held).toMatchObject({ queued: true, waitingFor: 'devbox', waitingForName: 'Marina devbox', heldNote: 'Marina devbox is reconnecting.' })
+    expect(held).toMatchObject({ queued: true, waitingFor: 'devbox', waitingForName: 'Garden devbox', heldNote: 'Garden devbox is reconnecting.' })
   }, 40_000)
 
   it('a host link older than the message: the Mac\'s link to it is what is down', async () => {
     const held = await heldThenHostBack(-5_000)
-    expect(held).toMatchObject({ queued: true, waitingFor: '', heldNote: "Your Mac can't reach Marina devbox right now." })
+    expect(held).toMatchObject({ queued: true, waitingFor: '', heldNote: "Your Mac can't reach Garden devbox right now." })
   }, 40_000)
 })
 
 describe('W2 a message held behind one that waits on the Mac', () => {
   it('still names the Mac once that one has gone (the probe at the clear)', async () => {
-    const mac0 = "Your Mac can't reach Marina devbox right now."
+    const mac0 = "Your Mac can't reach Garden devbox right now."
     mac.hangNextRelay = true // the Mac is frozen: the relay is out, unanswered
     expect((await post({ text: 'w2-a', messageId: 'qm-mobile-r4w2000000001' })).body.heldNote).toBe(mac0)
     expect((await post({ text: 'w2-b', messageId: 'qm-mobile-r4w2000000002' })).body.heldNote).toBe(mac0)

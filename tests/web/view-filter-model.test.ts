@@ -100,7 +100,7 @@ describe('searchFilterOptions', () => {
   const lists = {
     projectOptions: ['', 'Walnut', 'iOS App'],
     sourceOptions: ['local', 'ms-todo'],
-    sprintOptions: ['Nov 10 \u2013 Nov 21'],
+    sprintOptions: ['Jan 1 \u2013 Jan 14'],
   };
 
   it('empty query returns nothing (detail pane shows the section instead)', () => {

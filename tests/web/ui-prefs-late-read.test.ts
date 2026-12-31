@@ -1,9 +1,9 @@
 /**
- * The first GET /api/ui-prefs has 2.5 s before the app renders. Under load (a deploy, a busy
- * Mac) it timed out, the page gave up for its whole life and opened on the default layout, and
- * the defaults components saved after render were stamped newer and PUT over the user's prefs.
+ * The first GET /api/ui-prefs has 2.5 s before the app renders and can time out under load.
+ * A page that gives up then stays on the default layout, and the defaults that components save
+ * after render are stamped newer and PUT over the user's prefs.
  *
- * Now a failed first read is retried in the background with longer deadlines, writes made
+ * So a failed first read is retried in the background with longer deadlines, writes made
  * before it answers are held (never sent, stamped weakest), and when it answers the server's
  * values win, the keys it lacks are sent up, and the app mounts again once (when the person
  * has not touched the page and has no unsaved text).

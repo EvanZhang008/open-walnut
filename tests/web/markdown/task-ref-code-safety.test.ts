@@ -7,7 +7,7 @@ import { resetEntityLabelsForTesting, setTaskLabelFetcher, syncTasks } from '@/s
 import { growth } from '../../helpers/wall-clock-cures';
 
 const id = 'mpwidref-7c2e';
-const title = 'Quarterly invoice reconciliation';
+const title = 'Library shelf labels';
 const ref = `<task-ref id="${id}" label="Old title"/>`;
 const anchor = `<a href="/tasks/${id}" class="task-link" data-task-id="${id}">Old title</a>`;
 

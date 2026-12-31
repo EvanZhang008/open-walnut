@@ -1,11 +1,11 @@
 /**
  * Guard: the label of a switch or checkbox holds only that toggle's own words.
  *
- * 2026-11-02: in Settings › Task providers the card head's provider name and icon were the
- * <label> of the sync check's switch, so a click on "Microsoft To-Do" turned its check on, and
- * Walnut then kept nine of the user's tasks out of To Do. Settings › Remote Hosts had the same
- * trap: a click on a host's name started or stopped a Walnut server on it. A click meant for a
- * name, an icon, a badge or a summary must never flip a setting.
+ * A click meant for a name, an icon, a badge or a summary must never flip a setting. If a
+ * provider's name and icon in Settings › Task providers are the <label> of the sync check's
+ * switch, a click on the name turns the check on, which can keep tasks from syncing. If a host's
+ * name in Settings › Remote Hosts labels its server's switch, a click on the name starts or
+ * stops a Walnut server on that host.
  *
  * The class: every <label> that wraps a toggle (ToggleSwitch, a checkbox, a role=switch or
  * role=checkbox control), every row whose `label` names a toggle through `htmlFor` (SettingsRow
@@ -206,15 +206,15 @@ describe('a toggle\'s label holds only its own words', () => {
     expect(bad.join('\n')).toBe('');
   });
 
-  it('catches the two traps it was written for', () => {
-    // Settings › Task providers before the fix: the provider's icon and name labelled the check.
+  it('catches a provider name or a host name used as a toggle label', () => {
+    // Settings › Task providers: the provider's icon and name must not label the check.
     const providers = scan('components/settings/sections/TaskProvidersSection.tsx', `
       const x = <SettingsRow
         label={<span className="tp-name"><PluginIcon name={p.name} />{p.name}</span>}
         htmlFor={id('check')}
         control={<ToggleSwitch id={id('check')} checked={on} onChange={check.set} />} />`);
     expect(providers.map((m) => m.extras)).toEqual([['<PluginIcon>', 'words from data: {p.name}']]);
-    // Settings › Remote Hosts before the fix: the host's name labelled its server's switch.
+    // Settings › Remote Hosts: the host's name must not label its server's switch.
     const hosts = scan('components/settings/sections/HostServersGroup.tsx', `
       const x = <SettingsRow label={host.label} htmlFor={\`host-server-enabled-\${host.hostKey}\`}
         control={<span><ToggleSwitch id={\`host-server-enabled-\${host.hostKey}\`} checked={on} onChange={set} /></span>} />`);

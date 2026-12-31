@@ -1,17 +1,16 @@
 /**
- * Reply language (`config.session.reply_language`): since 2026-11-06 a line of every
+ * Reply language (`config.session.reply_language`): a line of every
  * session's SYSTEM PROMPT (src/core/sessions/reply-language-context.ts, placed by
- * composePrompt in session-context.ts), never a message hint (until 2026-11-06 it
- * rode messages as the `reply-language` hint, on every message for a while, with a
- * correction line of Walnut's own; that hint was removed). A change reaches
+ * composePrompt in session-context.ts), never a message hint (older versions sent it
+ * with messages as the `reply-language` hint, with a correction line of Walnut's own;
+ * that hint no longer exists). A change reaches
  * a running session as a changed default instruction (instruction-notice.ts). Unset or
  * empty says nothing about language, so a fresh install's prompt has no such line.
  *
  * What this file pins: the prompt line (and its absence), and that no message a person,
  * another task or Walnut sends carries a reply-language block, in either output mode,
- * after a change or a compaction. Nothing corrects a reply for its language either (the
- * correction after a drift, 2026-11-14, was removed 2026-11-20): a record's old drift mark
- * and a config's old override of that hint add nothing. Old history rows still hold the
+ * after a change or a compaction. Nothing corrects a reply for its language either:
+ * a record's old drift mark and a config's old override of that hint add nothing. Old history rows still hold the
  * block, so both display paths still strip it.
  *
  * Same harness as session-output-mode.test.ts: the RPC handler is captured by
@@ -63,9 +62,9 @@ import { getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 import { frameForSource } from '../../../src/core/sessions/send-frame.js'
 import { stripOutputModeWrappers as stripOutputModeWrappersClient } from '../../../web/src/hooks/useSessionSend'
 
-const TEXT = 'why did the deploy guard refuse?'
-const RULE = 'Talk to the user in Chinese; code, commits, UI strings and repo docs stay English.'
-// The block old history rows hold (the hint as it was sent before 2026-11-06).
+const TEXT = 'why did the oven timer stop?'
+const RULE = 'Talk to the user in Esperanto; code, seed lists and shelf labels stay English.'
+// The block old history rows hold (the hint as older versions sent it).
 const LANG = renderHintBlock('reply-language', `${RULE} This covers every line the user reads, the short progress lines between your tool calls included.`)
 // The system prompt line that replaced it.
 // A versioned block (instruction-diff.ts), so a running session hears a change, a restore and a clear.
@@ -176,8 +175,8 @@ describe('the system prompt carries it', () => {
   })
 })
 
-// Its other direction (lib/outward-language.ts): 2026-11-22, a session wrote a ticket's closing note
-// in the user's language, the only language its prompt named.
+// Its other direction (lib/outward-language.ts): when the prompt names only the reply language, a
+// session also uses it for text other people read, so the prompt names that language separately.
 describe('the system prompt names the language for other people', () => {
   it('a block of its own while set, said again in new words, gone when cleared', async () => {
     await setSession({ reply_language: RULE, outward_language: { language: 'English' } })

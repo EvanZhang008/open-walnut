@@ -28,7 +28,7 @@ export const withSession = (p: Partial<Task> = {}) => mkTask({ session_id: `s-${
 export function vm(task: Task | null, live: KanbanLive | null = null, extra: Partial<KanbanCardInput> = {}) {
   return buildCardVM({
     taskId: task?.id ?? 'missing-task-id', task, lanes: LANES, live, ownerId: 'owner-task-id',
-    titleOf: (id) => (id === 'owner-task-id' ? 'Payments queue triage' : `Task ${id.slice(0, 4)}`),
+    titleOf: (id) => (id === 'owner-task-id' ? 'Garden seed list' : `Task ${id.slice(0, 4)}`),
     hasBaseline: false, now: NOW, formatWaitUntil: () => 'Fri 9:00', ...extra,
   });
 }

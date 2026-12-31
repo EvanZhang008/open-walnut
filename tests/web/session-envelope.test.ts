@@ -10,7 +10,7 @@
  *    tests/core/session-envelope-render-contract.test.ts.
  *  · legacy prose fixtures are FROZEN local copies of the pre-v2 wording. The
  *    server never emits those strings again, but transcript JSONL is immutable
- *    history: a 2026-08 session bubble must still card in 2027. Frozen copies are
+ *    history: an old session bubble must still card years later. Frozen copies are
  *    the honest fixture for that (importing today's builders would only ever
  *    prove today's format parses, which the v2 half already does).
  *
@@ -36,10 +36,10 @@ import {
 } from '@open-walnut/history-session-envelope';
 
 const SENDER_TITLE =
-  'Mac side: Fable 5.1 (CLI >= 2.1.255, config pull, proxy restart) — FIRST, confirm the daemon version';
+  'Garden shed: Paint 5.1 (coats >= 2.1.255, seed list, water the beds) - FIRST, confirm the shelf labels';
 const SENDER_SID = 'ab0201cd-2222-4aaa-8bbb-000000000002';
 const SENDER_SHORT = 'ab0201cd';
-const ASKED = 'Good, and thanks for flagging both blockers';
+const ASKED = 'Good, and thanks for labeling both shelves';
 const RQ = 'rq-09cd2ef25e57';
 
 /** The 80-char clip + ellipsis the serializer applies before the id suffix. */

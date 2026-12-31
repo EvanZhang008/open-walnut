@@ -155,8 +155,8 @@ describe('mail rules panel sentences', () => {
   });
 
   it('says where a rule came from only when Walnut learned it, and its note whoever wrote it', () => {
-    expect(provenanceLine({ source: 'learned', created: '2025-09-28', note: 'Club newsletters; I read them on Sundays' }))
-      .toBe('Learned Sep 28, 2025 \u00b7 Club newsletters; I read them on Sundays');
+    expect(provenanceLine({ source: 'learned', created: '2025-09-28', note: 'Seed list updates; kept with the garden mail' }))
+      .toBe('Learned Sep 28, 2025 \u00b7 Seed list updates; kept with the garden mail');
     expect(provenanceLine({ source: 'learned', created: '2025-09-28' })).toBe('Learned Sep 28, 2025');
     // Every rule there is the user's unless it says otherwise: no line for one without a note.
     expect(provenanceLine({ source: 'user' })).toBe('');

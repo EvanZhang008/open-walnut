@@ -147,14 +147,14 @@ describe('the words around the drawer and the key', () => {
     const said = { ...passing, last_words: { text: 'Filled 6 fields.\nSubmit is yours.', at: '2026-11-06T00:01:00Z' } }
     expect(askRowDetail(said as never).line).toBe('Filled 6 fields. Submit is yours.')
     // Its own question to the person comes first; with neither, a Needs you row reads its category.
-    const asking = { ...said, user_status: { state: 'needs', kind: 'other', source: 'session', ask: 'Pick the 3 pm slot?' } }
-    expect(askRowDetail(asking as never)).toEqual({ line: 'Pick the 3 pm slot?', needs: true })
+    const asking = { ...said, user_status: { state: 'needs', kind: 'other', source: 'session', ask: 'Use the blue labels?' } }
+    expect(askRowDetail(asking as never)).toEqual({ line: 'Use the blue labels?', needs: true })
     const bare = { ...base, user_status: { state: 'needs', kind: 'other', source: 'session', toRead: 'answer' } }
     expect(askRowDetail(bare as never).line).not.toBe('')
     // A list's task has no last_words: a hand-back's status carries them (turnToReadLine), and the
     // row reads them from there, never the stock sentence around them.
-    const handedBack = { ...base, phase: 'NEED_ACTION', user_status: { state: 'read', toRead: 'turn', waitingOn: turnToReadLine('Zen 14 wins on battery.') } }
-    expect(askRowDetail(handedBack as never)).toEqual({ line: 'Zen 14 wins on battery.', needs: true })
+    const handedBack = { ...base, phase: 'NEED_ACTION', user_status: { state: 'read', toRead: 'turn', waitingOn: turnToReadLine('Boat 14 wins on speed.') } }
+    expect(askRowDetail(handedBack as never)).toEqual({ line: 'Boat 14 wins on speed.', needs: true })
     expect(lastWordsOfStatus({ toRead: 'turn', waitingOn: turnToReadLine(null) })).toBe('')
     expect(lastWordsOfStatus({ toRead: 'answer', waitingOn: turnToReadLine('x') })).toBe('')
   })

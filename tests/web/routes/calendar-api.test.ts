@@ -84,7 +84,7 @@ describe('GET /api/calendar/events', () => {
     // ev-outside (8/12) excluded; ev-canceled/ev-declined are in range and stay
     // in the payload — they are marked, not dropped.
     expect(ids).toEqual([
-      'ev-canceled', 'ev-declined', 'ev-gym#1770000000', 'ev-holiday', 'ev-standup',
+      'ev-canceled', 'ev-declined', 'ev-garden#1770000000', 'ev-holiday', 'ev-standup',
     ]);
     expect(body.sources[0]).toMatchObject({ id: 'eventkit', available: true, enabled: true });
     // tz-less local ISO contract
@@ -186,13 +186,13 @@ describe('PATCH /api/calendar/events/:id', () => {
   });
 
   it('resolves URL-encoded recurring-occurrence ids (# in id)', async () => {
-    const res = await fetch(apiUrl(`/api/calendar/events/${encodeURIComponent('ev-gym#1770000000')}`), {
+    const res = await fetch(apiUrl(`/api/calendar/events/${encodeURIComponent('ev-garden#1770000000')}`), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ start: '2026-08-05T19:00:00', end: '2026-08-05T20:00:00' }),
     });
     expect(res.status).toBe(200);
-    expect(state.calls.some((c) => c.method === 'updateEvent' && c.args[0] === 'ev-gym#1770000000')).toBe(true);
+    expect(state.calls.some((c) => c.method === 'updateEvent' && c.args[0] === 'ev-garden#1770000000')).toBe(true);
   });
 
   it('emits calendar:updated to web-ui after a write', async () => {
@@ -451,7 +451,7 @@ describe('PUT /api/calendar/sources/eventkit', () => {
 
 describe('PATCH /api/calendar/events/:id/visibility', () => {
   const RANGE = 'from=2026-08-03&to=2026-08-09';
-  const GYM = 'ev-gym#1770000000';
+  const GARDEN_EVENT = 'ev-garden#1770000000';
 
   function setVisibility(id: string, body: unknown, base = '/api/calendar'): Promise<Response> {
     return fetch(apiUrl(`${base}/events/${encodeURIComponent(id)}/visibility`), {
@@ -492,14 +492,14 @@ describe('PATCH /api/calendar/events/:id/visibility', () => {
     expect(await persistedHiddenIds()).toEqual(['ev-holiday']);
 
     // The recurring occurrence arrives percent-encoded and is matched exactly.
-    expect((await setVisibility(GYM, { hidden: true }, '/api/plugins/calendar')).status).toBe(200);
-    expect((await readEvents()).some((e) => e.id === GYM)).toBe(false);
-    expect(await persistedHiddenIds()).toEqual(['ev-holiday', GYM]);
+    expect((await setVisibility(GARDEN_EVENT, { hidden: true }, '/api/plugins/calendar')).status).toBe(200);
+    expect((await readEvents()).some((e) => e.id === GARDEN_EVENT)).toBe(false);
+    expect(await persistedHiddenIds()).toEqual(['ev-holiday', GARDEN_EVENT]);
 
     const shown = await setVisibility('ev-holiday', { hidden: false });
     expect(await shown.json()).toMatchObject({ id: 'ev-holiday', hidden: false, changed: true });
     expect((await readEvents()).some((e) => e.id === 'ev-holiday')).toBe(true);
-    expect(await persistedHiddenIds()).toEqual([GYM]);
+    expect(await persistedHiddenIds()).toEqual([GARDEN_EVENT]);
 
     expect(sourceWrites()).toEqual([]);
     expect(state.events.some((e) => e.id === 'ev-holiday')).toBe(true);

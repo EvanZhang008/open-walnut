@@ -12,17 +12,17 @@ import type { Names } from '../../web/src/components/settings/sections/leader/le
 import { SHOW_ENDED_MS, SWITCH_STEPS, switchEnded, switchShown, switchView } from '../../web/src/components/settings/sections/leader/switch-model';
 
 const ORIGINAL_TZ = process.env.TZ;
-beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
+beforeAll(() => { process.env.TZ = 'UTC'; });
 afterAll(() => { process.env.TZ = ORIGINAL_TZ; });
 
 const names: Names = { local: 'This Mac', localWords: 'this Mac', host: (a) => a };
-const AT = Date.parse('2026-12-02T05:43:00.000Z'); // 9:43 PM in Los Angeles
+const AT = Date.parse('2026-01-05T10:03:00.000Z'); // 10:03 AM in UTC
 
 function sw(over: Partial<WindowSwitch> = {}): WindowSwitch {
   return {
-    id: '20261202T054200-abc123', to: 'm-b', host: 'cloud-box', step: 'handover', running: true, cancellable: true, committed: false, cancelAsked: false,
-    startedAt: '2026-12-02T05:42:00.000Z', startedBy: { machine: 'm-a', via: 'window' }, rollbackWhy: null, refused: null,
-    last: { step: 'handover', at: '2026-12-02T05:42:20.000Z' }, ...over,
+    id: '20260105T100200-abc123', to: 'm-b', host: 'cloud-box', step: 'handover', running: true, cancellable: true, committed: false, cancelAsked: false,
+    startedAt: '2026-01-05T10:02:00.000Z', startedBy: { machine: 'm-a', via: 'window' }, rollbackWhy: null, refused: null,
+    last: { step: 'handover', at: '2026-01-05T10:02:20.000Z' }, ...over,
   };
 }
 const LEADING = { machine: 'm-a', name: 'home-mac', leads: true, permit: { state: 'leading', mayAct: true, remainingMs: 55_000 } };
@@ -32,12 +32,12 @@ function facts(s: WindowSwitch | null, over: Partial<LeaderHostsFacts> = {}): Le
 const view = (s: WindowSwitch | null, over: Partial<LeaderHostsFacts> = {}, o: { failedSince?: number } = {}) => switchView(facts(s, over), names, { now: AT, ...o });
 
 describe('the steps are listed in their order', () => {
-  // The head says "step N of 5": the Nth row is that step, at every step, running or stopped (a step now moved to the
-  // top read as step 1 still going while the two after it were done: the tour's recording, 2026-12-04).
+  // The head says "step N of 5": the Nth row is that step, at every step, running or stopped (a current step moved to
+  // the top would read as step 1 still going while the ones after it are done).
   for (const step of SWITCH_STEPS) {
     for (const running of [true, false]) {
       it(`${step}, ${running ? 'running' : 'stopped'}: the rows in step order, the one now at its number`, () => {
-        const v = view(sw({ step, running, cancellable: step === 'handover', committed: step === 'hand-off', last: { step, at: '2026-12-02T05:42:20.000Z' } }));
+        const v = view(sw({ step, running, cancellable: step === 'handover', committed: step === 'hand-off', last: { step, at: '2026-01-05T10:02:20.000Z' } }));
         expect(v?.steps.length).toBe(SWITCH_STEPS.length);
         expect(v!.steps.map((r) => r.key)).toEqual([...SWITCH_STEPS]);
         const n = SWITCH_STEPS.indexOf(step) + 1;
@@ -48,8 +48,8 @@ describe('the steps are listed in their order', () => {
 });
 
 describe('the help names only the keys the view offers', () => {
-  // A switch stopped past its handover said "Request cancellation rolls it back" with no such key (the tour's
-  // recording, 2026-12-04): every stopped or running view is checked, at the machine and elsewhere, the gate open or closed.
+  // A switch stopped past its handover must not say "Request cancellation rolls it back" with no such key: every
+  // stopped or running view is checked, at the machine and elsewhere, the gate open or closed.
   for (const step of SWITCH_STEPS) {
     for (const running of [true, false]) {
       for (const committed of [false, true]) {
@@ -57,7 +57,7 @@ describe('the help names only the keys the view offers', () => {
           for (const refusal of [null, { code: 'unchecked', why: 'no check found the way back' }]) {
             const label = `${step}, ${running ? 'running' : 'stopped'}${committed ? ', committed' : ''}, ${canAct ? 'here' : 'elsewhere'}, gate ${refusal ? 'closed' : 'open'}`;
             it(label, () => {
-              const v = view(sw({ step, running, committed, cancellable: step === 'handover' && !committed, last: { step, at: '2026-12-02T05:42:20.000Z' } }), { canAct, switchResume: { host: 'cloud-box', refusal } });
+              const v = view(sw({ step, running, committed, cancellable: step === 'handover' && !committed, last: { step, at: '2026-01-05T10:02:20.000Z' } }), { canAct, switchResume: { host: 'cloud-box', refusal } });
               if (!v) return;
               const help = v.help ?? '';
               if (help.includes('Request cancellation')) expect(v.cancel).toBe('offer');
@@ -124,23 +124,23 @@ describe('the switch as the window shows it', () => {
   });
 
   it('a cancel asked after the final mark: too late, said while it goes on and once it is done; never Cancelled or Requested', () => {
-    const late = '2026-12-02T05:42:30.000Z';
+    const late = '2026-01-05T10:02:30.000Z';
     expect(view(sw({ step: 'wait-target', cancellable: false, cancelAsked: true, cancelTooLate: late }))!)
       .toMatchObject({ phase: 'running', cancel: null, help: 'Not cancelled: the request came after this Mac had stopped for the switch, so the switch goes on to its end.' });
     expect(view(sw({ step: 'wait-target', running: false, cancellable: false, cancelTooLate: late }))!.help)
       .toBe('Not cancelled: the request came after this Mac had stopped for the switch, so the switch goes on to its end.');
-    expect(view(sw({ step: 'done', running: false, cancellable: false, committed: true, cancelTooLate: late, last: { step: 'done', at: '2026-12-02T05:43:00.000Z' } }))!)
-      .toMatchObject({ phase: 'not-cancelled', word: 'Not cancelled', tone: 'warn', text: 'cloud-box took over: the cancellation asked at 9:42 PM came after this Mac had stopped for the switch, so it went on.', help: 'Your main Walnut runs on cloud-box now.' });
+    expect(view(sw({ step: 'done', running: false, cancellable: false, committed: true, cancelTooLate: late, last: { step: 'done', at: '2026-01-05T10:03:00.000Z' } }))!)
+      .toMatchObject({ phase: 'not-cancelled', word: 'Not cancelled', tone: 'warn', text: 'cloud-box took over: the cancellation asked at 10:02 AM came after this Mac had stopped for the switch, so it went on.', help: 'Your main Walnut runs on cloud-box now.' });
     // Over an hour later, or a done switch with no late cancel: nothing.
     expect(view(sw({ step: 'done', running: false, committed: true, cancelTooLate: late, last: { step: 'done', at: new Date(AT - SHOW_ENDED_MS - 1).toISOString() } }))).toBeNull();
   });
 
   it('ended: cancelled, rolled back for another reason, or refused by its job as it wrote it', () => {
-    const at = '2026-12-02T05:43:00.000Z';
+    const at = '2026-01-05T10:03:00.000Z';
     expect(view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cancelled by hand', last: { step: 'rolled-back', at } }))!)
-      .toMatchObject({ phase: 'cancelled', word: 'Cancelled', text: 'The switch to cloud-box rolled back at 9:43 PM. Your main Walnut runs on this Mac again.', steps: [] });
+      .toMatchObject({ phase: 'cancelled', word: 'Cancelled', text: 'The switch to cloud-box rolled back at 10:03 AM. Your main Walnut runs on this Mac again.', steps: [] });
     expect(view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cloud-box gave up: its trial failed.', last: { step: 'rolled-back', at } }))!)
-      .toMatchObject({ phase: 'rolled-back', word: 'Rolled back', text: 'The switch to cloud-box rolled back at 9:43 PM: cloud-box gave up: its trial failed. Your main Walnut runs on this Mac again.' });
+      .toMatchObject({ phase: 'rolled-back', word: 'Rolled back', text: 'The switch to cloud-box rolled back at 10:03 AM: cloud-box gave up: its trial failed. Your main Walnut runs on this Mac again.' });
     // Rolled back by its record, but the witnesses name the new leader: not cancelled. Not yet leading again: said so.
     const lost = { here: { ...LEADING, permit: { state: 'lost', mayAct: false, remainingMs: 0, lostTo: 'm-b' } } };
     expect(view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cancelled by hand', last: { step: 'rolled-back', at } }), lost)!)
@@ -148,13 +148,13 @@ describe('the switch as the window shows it', () => {
     // Lost for another cause: another machine named, or none (another server of this Mac took its lock). Never "took over".
     const toOther = { here: { ...LEADING, permit: { state: 'lost', mayAct: false, remainingMs: 0, lostTo: 'm-c' } }, hosts: { 'spare-box': { machine: 'm-c', role: null, switchTarget: false } } };
     expect(view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cancelled by hand', last: { step: 'rolled-back', at } }), toOther)!)
-      .toMatchObject({ phase: 'cancelled', word: 'Cancelled', tone: 'warn', text: 'The switch to cloud-box rolled back at 9:43 PM, but this Mac no longer holds the write permission: the witnesses name spare-box.', help: 'On this Mac, walnut leader status says which Walnut leads.' });
+      .toMatchObject({ phase: 'cancelled', word: 'Cancelled', tone: 'warn', text: 'The switch to cloud-box rolled back at 10:03 AM, but this Mac no longer holds the write permission: the witnesses name spare-box.', help: 'On this Mac, walnut leader status says which Walnut leads.' });
     const lockTaken = { here: { ...LEADING, permit: { state: 'lost', mayAct: false, remainingMs: 0 } } };
     expect(view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cloud-box gave up: its trial failed.', last: { step: 'rolled-back', at } }), lockTaken)!)
-      .toMatchObject({ phase: 'rolled-back', tone: 'warn', text: 'The switch to cloud-box rolled back at 9:43 PM: cloud-box gave up: its trial failed, but this Mac no longer holds the write permission.' });
+      .toMatchObject({ phase: 'rolled-back', tone: 'warn', text: 'The switch to cloud-box rolled back at 10:03 AM: cloud-box gave up: its trial failed, but this Mac no longer holds the write permission.' });
     const waiting = { here: { ...LEADING, permit: { state: 'waiting', mayAct: false, remainingMs: 0 } } };
     expect(view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cancelled by hand', last: { step: 'rolled-back', at } }), waiting)!.text)
-      .toBe('The switch to cloud-box rolled back at 9:43 PM. This Mac takes the write permission back once its handover runs out (up to a minute).');
+      .toBe('The switch to cloud-box rolled back at 10:03 AM. This Mac takes the write permission back once its handover runs out (up to a minute).');
     expect(view(sw({ step: 'rolled-back', running: false, cancellable: false, refused: 'the standby copy is 9 min behind', last: null }))!)
       .toMatchObject({ phase: 'refused', word: 'Not ready', text: 'The switch to cloud-box was refused: the standby copy is 9 min behind. Nothing changed; this Mac runs as usual.' });
   });
@@ -167,13 +167,13 @@ describe('the switch as the window shows it', () => {
 
 describe('which switch the page shows (its row and the Hosts line, one rule)', () => {
   it('one under way always; one that ended until it is closed (Close, or a check of its row opened)', () => {
-    const ended = view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cancelled by hand', last: { step: 'rolled-back', at: '2026-12-02T05:43:00.000Z' } }))!;
+    const ended = view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cancelled by hand', last: { step: 'rolled-back', at: '2026-01-05T10:03:00.000Z' } }))!;
     const live = view(sw())!;
     expect([switchEnded(ended), switchEnded(live)]).toEqual([true, false]);
-    expect(switchShown(ended, '20261202T054200-abc123', null)).toBe(true);
-    expect(switchShown(ended, '20261202T054200-abc123', '20261202T054200-abc123')).toBe(false);
-    expect(switchShown(ended, '20261202T054200-abc123', 'an-older-one')).toBe(true);
-    expect(switchShown(live, '20261202T054200-abc123', '20261202T054200-abc123')).toBe(true);
+    expect(switchShown(ended, '20260105T100200-abc123', null)).toBe(true);
+    expect(switchShown(ended, '20260105T100200-abc123', '20260105T100200-abc123')).toBe(false);
+    expect(switchShown(ended, '20260105T100200-abc123', 'an-older-one')).toBe(true);
+    expect(switchShown(live, '20260105T100200-abc123', '20260105T100200-abc123')).toBe(true);
   });
 });
 
@@ -182,7 +182,7 @@ describe('how long Walnut has been down', () => {
   // answers: the page counts from its first failed read once the switch was at its stop (step 3 on), or from the
   // record's stop when a server says it.
   it('reads failing from step 3: counted from the first failed read, and the page ticks', () => {
-    const v = view(sw({ step: 'stop-source', cancellable: false, last: { step: 'stop-source', at: '2026-12-02T05:42:58.000Z' } }), { at: AT - 7_000 }, { failedSince: AT - 7_000 })!;
+    const v = view(sw({ step: 'stop-source', cancellable: false, last: { step: 'stop-source', at: '2026-01-05T10:02:58.000Z' } }), { at: AT - 7_000 }, { failedSince: AT - 7_000 })!;
     expect([v.phase, v.downSince]).toEqual(['no-update', AT - 7_000]);
     expect(v.text).toBe('Reconnecting. Last update 7 s ago: step 3 of 5. Walnut has been down 7 s. This page shows what it last heard.');
   });

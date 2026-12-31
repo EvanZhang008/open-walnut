@@ -124,10 +124,10 @@ describe('computeHiddenBlocks — absorption proof', () => {
   });
 
   it('LIVE TAIL: words history already holds in full show once while the turn runs on', () => {
-    // 2026-10-26, a lead's live turn: it wrote its words, then a long command
-    // ran in the background; the mid-turn refetch put the words in history and
-    // the streamed copy sat under them, twice on screen, for 20 s and more.
-    const words = 'Two things this round:\n\n- **Deploy:** prod is live.\n- **Inbox:** moved back to waiting.';
+    // A turn can write its words and then wait on a long background command. A
+    // mid-turn refetch puts the words in history, so the streamed copy must hide
+    // or the same words stay on screen twice until the turn ends.
+    const words = 'Two garden notes:\n\n- **Beds:** all are watered.\n- **Shed:** ready to be repainted.';
     const blocks = [toolCall('tu-1'), text(words, 'msg-w')];
     const messages = [
       msg({ msgId: 'msg-t', tools: [{ name: 'Bash', toolUseId: 'tu-1', input: {} }] } as Partial<SessionHistoryMessage>),

@@ -76,8 +76,8 @@ describe('the render filter hides a sent-back reply', () => {
   });
 });
 
-// Review 2026-12-02: a history read between the CLI writing the reply and writing the note has the
-// reply as a row: the chat must not draw it either.
+// A history read between the CLI writing the reply and writing the note has the reply as a row:
+// the chat must not draw it either.
 describe('history rows of a sent-back reply', () => {
   it('drops its row, keeps the steps of a row that has them, and leaves other rows as they are', () => {
     const rows = [
@@ -93,25 +93,25 @@ describe('history rows of a sent-back reply', () => {
   });
 });
 
-// 2026-12-02, Walnut's lead agent for the user: a reply the check may send back is not drawn while it streams
-// (src/lib/reply-language-live.ts), so he never reads it even for the seconds before the hold.
+// A reply the check may send back is not drawn while it streams (src/lib/reply-language-live.ts),
+// so it is never visible, not even for the seconds before the hold.
 describe('the streaming reply held for its language', () => {
-  const EN = 'The deploy went out and every check passed on production today.';
-  // "Deployed, every check passed." twice, in the user's script.
-  const ZH = '\u5df2\u7ecf\u4e0a\u7ebf\uff0c\u6bcf\u9879\u68c0\u67e5\u90fd\u901a\u8fc7\u4e86\u3002'.repeat(2);
+  const EN = 'The beds were watered and every label matched the seed list.';
+  // "Watered, every label matched." twice, in the script the tests set ('han').
+  const ZH = '\u5df2\u7ecf\u6d47\u6c34\uff0c\u6bcf\u4e2a\u6807\u7b7e\u90fd\u5bf9\u4e0a\u4e86\u3002'.repeat(2);
   const tool = { type: 'tool_call', toolUseId: 't1', name: 'Bash', input: {}, status: 'done', result: 'ok' } as unknown as StreamingBlock;
   const line = { type: 'user_line', text: 'one more thing' } as unknown as StreamingBlock;
   const thinking = { type: 'thinking', content: 'Translate it.' } as unknown as StreamingBlock;
 
-  it('holds the last main-lane text while the turn streams and it is not known to read in his language', () => {
+  it('holds the last main-lane text while the turn streams and it is not known to read in the set language', () => {
     expect(heldReplies([text(EN, 'm1')], true, 'han')).toEqual([{ index: 0, msgId: 'm1' }]);
     // A subagent's words or a line the person sent after it change nothing.
     expect(heldReplies([text(EN, 'm2'), text('sub words', 's1', 'tu-1'), line], true, 'han')).toEqual([{ index: 0, msgId: 'm2' }]);
     // Too few words to tell yet: held too.
-    expect(heldReplies([text('The deploy', 'm3')], true, 'han')).toEqual([{ index: 0, msgId: 'm3' }]);
+    expect(heldReplies([text('The beds', 'm3')], true, 'han')).toEqual([{ index: 0, msgId: 'm3' }]);
   });
 
-  it('draws it once it reads in his language, a tool follows it, the turn ends, or no script is set', () => {
+  it('draws it once it reads in the set language, a tool follows it, the turn ends, or no script is set', () => {
     expect(heldReplies([text(ZH, 'm4')], true, 'han')).toEqual([]);
     expect(heldReplies([text(ZH, 'm5'), tool], true, 'han')).toEqual([]);
     expect(heldReplies([text('Checking now.', 'm5b'), tool], true, 'han')).toEqual([]);
@@ -119,7 +119,7 @@ describe('the streaming reply held for its language', () => {
     expect(heldReplies([text(EN, 'm7')], true, null)).toEqual([]);
   });
 
-  // 2026-12-02: 97 English progress lines in one night; his setting names the progress lines too.
+  // The reply language setting covers progress lines too.
   it('a progress line in another language (a tool call follows it) is never drawn, live or in history', () => {
     for (const streaming of [true, false]) {
       expect(heldReplies([text(EN, 'm20'), thinking, tool, text(ZH, 'm21')], streaming, 'han')).toEqual([{ index: 0, msgId: 'm20' }]);
@@ -134,7 +134,7 @@ describe('the streaming reply held for its language', () => {
       { role: 'assistant', text: ZH, msgId: 'm25', tools: [{ name: 'Bash' }], timestamp: '' },
       { role: 'assistant', text: EN, msgId: 'm26', timestamp: '' },
     ] as unknown as SessionHistoryMessage[];
-    // Its words go, its steps stay; his language and a reply with no tools are left as they are.
+    // Its words go, its steps stay; a row in the set language and a reply with no tools are left as they are.
     expect(withoutSentBackRows(rows, new Set(), 'han').map((r) => r.text)).toEqual(['Q', '', ZH, EN]);
     expect(withoutSentBackRows(rows, new Set(), null)).toBe(rows);
     // Once its translation is here (stream/step-translate.ts) it is drawn translated, live and in history.
@@ -146,7 +146,7 @@ describe('the streaming reply held for its language', () => {
     expect(heldReplies(shown, false, 'han')).toEqual([]);
     expect(withTranslatedSteps(live, null)).toBe(live);
     // What a view asks for: the lines of its stream and rows with no translation here (read in an effect).
-    expect(stepLinesToAsk([text('Checking the deploy log on the host now.', 'm32'), tool], rows, 'han')).toEqual(['Checking the deploy log on the host now.']);
+    expect(stepLinesToAsk([text('Checking the seed list on the shelf now.', 'm32'), tool], rows, 'han')).toEqual(['Checking the seed list on the shelf now.']);
     resetStepTranslationsForTest();
     expect(stepLinesToAsk(live, rows, 'han')).toEqual([EN]);
     expect(stepLinesToAsk(live, rows, null)).toEqual([]);
@@ -156,7 +156,7 @@ describe('the streaming reply held for its language', () => {
     for (const streaming of [true, false]) {
       expect(heldReplies([text(EN, 'm8'), thinking, text(ZH, 'm9')], streaming, 'han')).toEqual([{ index: 0, msgId: 'm8' }]);
     }
-    // A line of the person's between: the next message answers him, the reply stays.
+    // A line of the person's between: the next message answers that line, the reply stays.
     expect(heldReplies([text(EN, 'm10'), line, text(ZH, 'm11')], false, 'han')).toEqual([]);
     // Too short to judge: it stays.
     expect(heldReplies([text('Checking now.', 'm12'), text(ZH, 'm13')], false, 'han')).toEqual([]);

@@ -44,7 +44,7 @@ afterEach(async () => {
 
 describe('GET /api/search over the hybrid index', () => {
   it('serves task results from the index, subword matching included', async () => {
-    const { task } = await addTask({ title: 'Fix AcmeEventOperator reconciler' });
+    const { task } = await addTask({ title: 'Fix AcmeSeedOperator reconciler' });
     getSearchV2Index().upsert({
       kind: 'task',
       ref: task.id,

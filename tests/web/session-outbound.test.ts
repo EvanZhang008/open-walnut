@@ -28,10 +28,10 @@ function mcp(input: Record<string, unknown>, name = 'mcp__walnut__session_send')
 const SEND_RESULT = JSON.stringify({
   delivery: 'queued',
   targetSessionId: 'ab12cd34-5678-4aaa-8bbb-000000000001',
-  targetTitle: 'Fable rollout on the Mac',
+  targetTitle: 'Shelf labels for the library',
   targetTaskId: 'task-9f1',
   target: {
-    handle: 'Fable rollout on the Mac [ab12cd34]',
+    handle: 'Shelf labels for the library [ab12cd34]',
     sessionId: 'ab12cd34-5678-4aaa-8bbb-000000000001',
     taskId: 'task-9f1',
   },
@@ -42,21 +42,21 @@ const SEND_RESULT = JSON.stringify({
 describe('detectOutboundSend — MCP transport', () => {
   it('cards an MCP send and folds the server answer into the card', () => {
     const send = detectOutboundSend(
-      mcp({ to: 'ab12cd34', text: 'Both blockers cleared on my side.', expect_reply: true }),
+      mcp({ to: 'ab12cd34', text: 'Both seed lists are sorted now.', expect_reply: true }),
       SEND_RESULT,
     );
     expect(send).not.toBeNull();
     expect(send!.via).toBe('mcp');
     expect(send!.kind).toBe('peer-note');
     expect(send!.to).toBe('ab12cd34');
-    expect(send!.body).toBe('Both blockers cleared on my side.');
+    expect(send!.body).toBe('Both seed lists are sorted now.');
     expect(send!.requestId).toBe('rq-09cd2ef25e57');
     expect(send!.delivery).toBe('queued');
     expect(send!.target).toEqual({
-      handle: 'Fable rollout on the Mac [ab12cd34]',
+      handle: 'Shelf labels for the library [ab12cd34]',
       sessionId: 'ab12cd34-5678-4aaa-8bbb-000000000001',
       taskId: 'task-9f1',
-      title: 'Fable rollout on the Mac',
+      title: 'Shelf labels for the library',
     });
     // The raw disclosure shows what the model actually called with.
     expect(send!.raw).toContain('"to": "ab12cd34"');
@@ -158,11 +158,11 @@ describe('detectOutboundSend — CLI transport', () => {
     );
     expect(send!.payloadFrom).toBe('file');
     expect(send!.body).toBeUndefined();
-    expect(send!.target?.title).toBe('Fable rollout on the Mac');
+    expect(send!.target?.title).toBe('Shelf labels for the library');
   });
 
-  // 2026-11-11: a loop's `@$f` showed the card "Sent from $f". A word the shell
-  // expands is a placeholder, never a path or words: every shape of it, every field.
+  // A word the shell expands (a loop's `@$f`) is a placeholder, never a path or
+  // words, so the card must not show it as the source: every shape, every field.
   for (const [name, command] of [
     ['an @$f file in a for loop', 'for f in /tmp/a.json /tmp/b.json; do walnut tools call task_send @$f; done'],
     ['an @"$f" file, quoted', 'for f in /tmp/a.json; do walnut tools call task_send @"$f"; done'],
@@ -310,7 +310,7 @@ describe('replyRequestToLookUp', () => {
   it('never asks when the server already named the target', () => {
     const full = JSON.stringify({
       delivery: 'queued', targetSessionId: 'ab12cd34-5678-4aaa-8bbb-000000000001',
-      target: { handle: 'Fable rollout on the Mac [ab12cd34]', sessionId: 'ab12cd34-5678-4aaa-8bbb-000000000001' },
+      target: { handle: 'Shelf labels for the library [ab12cd34]', sessionId: 'ab12cd34-5678-4aaa-8bbb-000000000001' },
       repliedTo: 'rq-023db702061f',
     });
     const send = detectOutboundSend(mcp({ in_reply_to: 'rq-023db702061f', text: 'done' }), full)!;

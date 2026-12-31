@@ -1,11 +1,10 @@
 /**
  * A long session on another host, read by the phone through the cloud companion while the Mac is
- * away (2026-12-11 field report: in a 355 MB session on a dev host the phone scrolled up a little
- * and the conversation ended; there was no Load earlier, and scrolling up loaded nothing).
+ * away. Scrolling up must keep loading older rows, however large the session's stream file is.
  *
- * The companion read the host's stream file as one 512 KB tail: 12 rows of a busy session, which
- * did not reach the rows the phone held from the synced copy, said `truncated: false` and no
- * `pageable`, and an older page was a 503 at once. Each case pins one member of that class:
+ * One fixed 512 KB tail of the host's stream file is not enough: in a busy session it holds only a
+ * few rows and may not reach the rows the phone holds from the synced copy. The answer must say
+ * that it is cut and that it pages. Each case pins one part of that contract:
  *
  *   newest   the window grows until the page holds `visible` text rows, and says it is cut
  *            (`truncated`) and that it pages
@@ -56,7 +55,7 @@ vi.mock('../../../src/web/ws/bridge-registry.js', async (orig) => {
 vi.mock('../../../src/core/leader/backup-leader.js', () => ({
   getBackupLeader: async () => ({
     status: () => ({
-      leading: [{ host: 'devbox', epoch: 3, since: 0 }], primaryLastSeenAt: Date.now() - 120_000, primaryHeard: true,
+      leading: [{ host: 'box-one', epoch: 3, since: 0 }], primaryLastSeenAt: Date.now() - 120_000, primaryHeard: true,
       backupAllowed: true, restartingUntil: null, lastDecision: null, takeoverMs: 60_000,
     }),
     leadFor: () => null,
@@ -75,12 +74,12 @@ import { TAIL_WINDOW_STEPS, _resetTailWindowForTesting } from '../../../src/core
 import { transcriptRowsFromJsonl } from '../../../src/core/sessions/transcript-from-jsonl.js'
 
 const SID = 'aaaaaaaa-9999-4999-8999-999999999999'
-const SAVED_AT = '2026-12-11T01:00:00.000Z'
+const SAVED_AT = '2026-12-01T01:00:00.000Z'
 /** The phone app's own prefix for "only the Mac reads this older page" (SessionConversationStore.pageNeedsMacPrefix; transcript-tail-window-ratchet pins the two). */
 const NEEDS_MAC_PREFIX = 'Older messages are read from the Mac'
 
 /** Turn i's time: one turn a minute from 02:00. */
-const at = (i: number, s: number) => new Date(Date.UTC(2026, 11, 11, 2, 0, 0) + i * 60_000 + s * 1000).toISOString()
+const at = (i: number, s: number) => new Date(Date.UTC(2026, 11, 1, 2, 0, 0) + i * 60_000 + s * 1000).toISOString()
 
 /** A busy session: each turn is a question, a tool call with a large output, and an answer. */
 function whale(turns: number, outputBytes: number): string {
@@ -115,7 +114,7 @@ beforeEach(async () => {
   k.file = whale(200, 100_000)
   await writeProjectionCache('sessions', {
     version: 1, exportedAt: SAVED_AT,
-    sessions: [{ id: SID, host: 'devbox', title: 'Focus big instance', process_status: 'running', started_at: SAVED_AT, last_active_at: SAVED_AT, message_count: 1600 }],
+    sessions: [{ id: SID, host: 'box-one', title: 'Water the beds', process_status: 'running', started_at: SAVED_AT, last_active_at: SAVED_AT, message_count: 1600 }],
   })
   // The synced copy, hours old: it ends long before the newest window starts.
   await writeTranscriptCache(SID, {
@@ -149,9 +148,9 @@ describe('a long session on a host, the Mac away', () => {
     expect(res.body.sinceReached).toBe(true)
   })
 
-  // 2026-12-16: a catch-up read whose `since` is older than the largest window reaches was
-  // answered pageable with the rows the windows held, and nothing said it stopped short: the
-  // phone replaced the rows it held with them.
+  // A catch-up read whose `since` is older than the largest window reaches must say it stopped
+  // short (`sinceReached: false`): otherwise the phone replaces the rows it holds with the rows
+  // of the window.
   it('a poll whose since the largest window does not reach says so', async () => {
     const since = at(100, 3)
     const res = await get(`?fresh=1&rich=1&since=${encodeURIComponent(since)}`)

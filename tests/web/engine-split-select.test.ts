@@ -118,11 +118,11 @@ describe('the projects the split shares', () => {
   const base = { defaults: { priority: 'none', engine_split: [{ engine: 'claude' }, { engine: 'codex' }] } } as unknown as Parameters<typeof engineSplitProjectsSave>[0];
   it('reads none as every project, and drops blanks and repeats', () => {
     expect(splitProjectsOf(base)).toEqual([]);
-    expect(splitProjectsOf({ defaults: { engine_split_projects: [' Walnut ', 'walnut', '', 'Walnut-Idea'] } } as never)).toEqual(['Walnut', 'Walnut-Idea']);
+    expect(splitProjectsOf({ defaults: { engine_split_projects: [' Walnut ', 'walnut', '', 'Walnut-Shed'] } } as never)).toEqual(['Walnut', 'Walnut-Shed']);
   });
   it('writes the list beside every other default, and removes the key when none is left', () => {
-    const on = engineSplitProjectsSave(base, 'Walnut\nWalnut-Idea') as { defaults: Record<string, unknown> };
-    expect(on.defaults).toEqual({ priority: 'none', engine_split: [{ engine: 'claude' }, { engine: 'codex' }], engine_split_projects: ['Walnut', 'Walnut-Idea'] });
+    const on = engineSplitProjectsSave(base, 'Walnut\nWalnut-Shed') as { defaults: Record<string, unknown> };
+    expect(on.defaults).toEqual({ priority: 'none', engine_split: [{ engine: 'claude' }, { engine: 'codex' }], engine_split_projects: ['Walnut', 'Walnut-Shed'] });
     const off = engineSplitProjectsSave(on as never, '') as { defaults: Record<string, unknown> };
     expect(off.defaults).toEqual({ priority: 'none', engine_split: [{ engine: 'claude' }, { engine: 'codex' }] });
   });

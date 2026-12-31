@@ -7,8 +7,8 @@
  * Each seed is one turn of an agent with short words it says often. The shapes in it:
  *   - the same short reply again within minutes ("ok", and the Chinese word for "continue"):
  *     the previous turn's row with those words lands past the watermark after this turn began;
- *   - a wake: the turns the agent wrote while the laptop slept, hours old, read back past the
- *     watermark mid-turn (2026-12-16, wake typing);
+ *   - a wake: the turns the agent wrote while the browser's machine slept, hours old, read back
+ *     past the watermark mid-turn;
  *   - a retry with the same words within 10 s: an id-less block sent again with the words of the
  *     row just written; the words show once;
  *   - a socket drop mid-stream: the chat adopts the server's snapshot of the blocks (no births);
@@ -52,7 +52,7 @@ function mulberry32(seed: number): () => number {
 }
 
 const T0 = 1_900_000_000_000
-// Test data: '\u7ee7\u7eed' is the Chinese word for "continue", a reply he sees often.
+// Test data: '\u7ee7\u7eed' is the Chinese word for "continue", a short non-ASCII reply that can repeat.
 const PHRASES = ['ok', '\u7ee7\u7eed', 'Done.', 'Looks good.']
 /** Parts of a reply written as several blocks with tool calls between. */
 const JOIN_PARTS = ['Running the tests.', 'All green.', 'Reading the config.']

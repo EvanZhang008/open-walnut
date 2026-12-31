@@ -1,24 +1,22 @@
 /**
  * A remote session's picture must show on its FIRST render, not after a remount.
  *
- * Reported shape (2026-09-29, an image pasted into a remote-host session): the
- * user bubble showed a broken-image icon above the path. The server log had it:
+ * The race, for an image pasted into a remote-host session:
  *
- *   18:03:48.327  GET /history            (the rewrite mints the mirror slot and
- *                                          starts its download, fire-and-forget)
- *   18:03:48.453  GET /api/local-image    → 404, "remote-image not found on host"
- *   18:03:48.380  (mtime) mirror bytes land on disk
+ *   1. GET /history            (the rewrite mints the mirror slot and
+ *                               starts its download, fire-and-forget)
+ *   2. GET /api/local-image    (can arrive before the download ends)
+ *   3. mirror bytes land on disk
  *
- * The <img> asked ~40ms before the bytes landed. The route found no file, then
- * asked the remote host for the MIRROR path itself (a hash-keyed local slot that
- * never exists on the host), got ENOENT, and answered 404. A browser never retries
- * a failed <img>, so the picture stayed broken until the panel remounted.
+ * A route that finds no file at step 2 must not ask the remote host for the MIRROR
+ * path itself (a hash-keyed local slot that never exists on the host): that gives
+ * ENOENT and a 404. A browser never retries a failed <img>, so the picture would
+ * stay broken until the panel remounts.
  *
- * Since 2026-12-11 a row a browser reads keeps the path its writer wrote, always (a slot put in
- * at once was a 404 for a path the host has no file for, and a read never waits for a host), and
- * the browser draws it by asking for that path on the session's host. The race is the same one,
- * a request ahead of its bytes, and so is the answer: the request waits for the fetch the read
- * started.
+ * A row a browser reads keeps the path its writer wrote, always (a slot put in at once is a 404
+ * for a path the host has no file for, and a read never waits for a host), and the browser draws
+ * it by asking for that path on the session's host. The race is the same one, a request ahead of
+ * its bytes, and so is the answer: the request waits for the fetch the read started.
  *
  * Scenarios pinned here, all through the real route over real HTTP:
  *  - history replay starts a slow fetch → the request for the path as written waits
@@ -405,22 +403,22 @@ describe('a picture of this machine named by a remote session\'s row', () => {
   })
 
   /**
-   * 2026-12-11, the same session: its agent copied two sent pictures on this machine and listed
-   * the folder. The listing's bare names were joined onto the host's cwd, given mirror slots and
-   * asked of the host (404); the tool's output read a slot path where it had printed a name.
+   * An agent can copy a sent picture on this machine and list the folder. The listing's bare names
+   * must not be joined onto the host's cwd, given mirror slots and asked of the host (404), and the
+   * tool's output must not read a slot path where it printed a name.
    */
   describe('named by its bare name or a relative path (a listing, a copy elsewhere)', () => {
     const CWD = '/home/dev/work'
-    const LISTING = `-rw-------@  1 dev  staff  214494 Dec  9 22:34 ${NAME}\n  pixelWidth: 1293`
-    const listed = (): string => `-rw-------@  1 dev  staff  214494 Dec  9 22:34 ${here()}\n  pixelWidth: 1293`
+    const LISTING = `-rw-------@  1 dev  staff  200000 Jan  1 12:00 ${NAME}\n  pixelWidth: 1000`
+    const listed = (): string => `-rw-------@  1 dev  staff  200000 Jan  1 12:00 ${here()}\n  pixelWidth: 1000`
     /** Every way a row's words name the picture without its store path: `write(what the row says)`. */
     const WAYS: Array<[string, (p: string) => string, string?]> = [
-      ['a listing line', (p) => `total 1\n-rw-r--r-- 1 dev staff 9 Dec 9 ${p}`],
+      ['a listing line', (p) => `total 1\n-rw-r--r-- 1 dev staff 9 Jan 1 ${p}`],
       ['backticks', (p) => `copied to \`${p}\` just now`],
       ['quotes', (p) => `{"file":"${p}"}`],
       ['after a colon', (p) => `file:${p}`],
       // The whole relative path is the name: all of it becomes the store's path.
-      ['a relative path', (p) => `saved ${p}`, `scratch/rawline-1210/${NAME}`],
+      ['a relative path', (p) => `saved ${p}`, `scratch/rawline-0000/${NAME}`],
     ]
     const toolRow = (result: string): SessionHistoryMessage[] => [{
       role: 'assistant', text: '', timestamp: '2026-12-10T06:34:21.000Z',
@@ -483,7 +481,7 @@ describe('a picture of this machine named by a remote session\'s row', () => {
     it('ownPictureNamed: only the name of a sent picture, and only when that file is here', async () => {
       await fsp.writeFile(path.join(IMAGES_DIR, 'chart.png'), PNG)
       expect(ownPictureNamed(NAME)).toBe(here())
-      expect(ownPictureNamed(`scratch/rawline-1210/${NAME}`)).toBe(here())
+      expect(ownPictureNamed(`scratch/rawline-0000/${NAME}`)).toBe(here())
       expect(ownPictureNamed('1796951018836-0123456789ab.jpg')).toBeNull()
       expect(ownPictureNamed('chart.png')).toBeNull()
       expect(ownPictureNamed(`x${NAME}`)).toBeNull()
@@ -518,7 +516,7 @@ describe('a relative image name: the row keeps its words, and its picture comes 
     [{ role: 'assistant', text, timestamp: 'x', msgId: 'a1', ...over } as SessionHistoryMessage]
   const listing = (...names: string[]): SessionHistoryMessage[] => [{
     role: 'assistant', text: '', timestamp: 'x', msgId: 'a2',
-    tools: [{ name: 'Bash', toolUseId: 'tu1', input: { command: 'ls -la shots' }, result: names.map((n) => `-rw-r--r-- 1 dev staff 9 Dec 9 ${n}`).join('\n') }],
+    tools: [{ name: 'Bash', toolUseId: 'tu1', input: { command: 'ls -la shots' }, result: names.map((n) => `-rw-r--r-- 1 dev staff 9 Jan 1 ${n}`).join('\n') }],
   } as unknown as SessionHistoryMessage]
   const read = (rows: SessionHistoryMessage[], sid = SID) => rewriteHistoryRemoteImages(rows, 'remotehost', sid, CWD)
   const linkDown = async () => ({ ok: false, error: 'link down' })

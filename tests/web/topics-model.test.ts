@@ -120,7 +120,7 @@ describe('mentionSpans: where each "@Name" is, for the chips', () => {
 
 describe('mentionCardFacts: what a chip\'s card says', () => {
   it('says what the member is and its place in the topic', () => {
-    expect(mentionCardFacts(VP, { leads: 'Leads Walnut, Walnut-Idea' })).toEqual({ kind: 'VP', line: 'Host · Leads Walnut, Walnut-Idea', opens: true });
+    expect(mentionCardFacts(VP, { leads: 'Leads Walnut, Walnut-Shed' })).toEqual({ kind: 'VP', line: 'Host · Leads Walnut, Walnut-Shed', opens: true });
     expect(mentionCardFacts(m('mb-ceo', 'CEO', { ref: { kind: 'org', node: 'main' } }))).toEqual({ kind: 'CEO', line: 'In this topic', opens: true });
     expect(mentionCardFacts(DOC, { phase: 'IN_PROGRESS' })).toEqual({ kind: 'Task', line: 'In this topic · In progress', opens: true });
     expect(mentionCardFacts(ANN)).toEqual({ kind: 'Email', line: 'In this topic · ann@example.com', opens: false });

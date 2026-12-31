@@ -271,11 +271,11 @@ describe('search: folder-name matching', () => {
   });
 
   it('a MULTI-WORD query matches folders token-wise (folder name + topic word)', async () => {
-    // The reported symptom (2026-08-27): "walnut promo" found nothing from the
-    // walnut/ folder because the folder leg required the WHOLE phrase as a path
-    // substring. One query token exactly equal to a folder segment must be
-    // enough to surface that folder's notes; a residual token appearing in the
-    // note body ranks that note above its folder siblings.
+    // The folder leg must not require the WHOLE phrase as a path substring, or a
+    // query such as "garden seeds" finds nothing from a garden/ folder. One query
+    // token exactly equal to a folder segment must be enough to surface that
+    // folder's notes; a residual token appearing in the note body ranks that
+    // note above its folder siblings.
     await writeNote('orchard/MarketingHook.md', '# Hooks\n\nCampaign hook ideas, promption plans.');
     await writeNote('orchard/Roadmap.md', '# Roadmap\n\nQuarterly campaign milestones.');
     await writeNote('unrelated.md', '# Unrelated\n\ncampaign word appears here too.');
@@ -399,7 +399,7 @@ describe('search: short-query substring noise stays below real matches', () => {
   it('a camelCase file name names its note by each of its words', async () => {
     // `LaunchHook.md` titled by an unrelated first heading: "hook" and
     // "launch hook" must find it by its FILE NAME's words, above body mentions.
-    await writeNote('ideas/LaunchHook.md', '# How I doubled my output in a week\n\nScreenshots to post.');
+    await writeNote('ideas/LaunchHook.md', '# Notes for the paper boat race\n\nPictures to print.');
     await writeNote('Fishing.md', '# Fishing\n\nBring a hook, a line and a launch permit.');
     await syncIndex();
 
@@ -541,7 +541,7 @@ describe('search: token-wise snippet window + highlight', () => {
   });
 
   it('a fuzzy-corrected hit highlights the CORRECTED spelling the note contains', async () => {
-    await writeNote('marina-notes.md', '# Marina Project\n\nThe marina berth fee doubled this year.');
+    await writeNote('marina-notes.md', '# Marina Project\n\nThe marina model needs a paper lighthouse.');
     await syncIndex();
 
     const app = createApp();

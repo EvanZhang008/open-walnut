@@ -52,7 +52,7 @@ let port = 0
 beforeAll(async () => {
   setConnectStatusSourceForTest(async () => ({
     running: true, protocol: 3,
-    node: { id: MAC_ID, relayMode: 'public', homeRelay: HOME_RELAY, addrs: ['127.0.0.1:4100', '[fe80::1]:4100', '192.168.1.20:4100', '[2601:600::5]:4100'] },
+    node: { id: MAC_ID, relayMode: 'public', homeRelay: HOME_RELAY, addrs: ['127.0.0.1:4100', '[fe80::1]:4100', '192.168.1.20:4100', '[2001:db8::5]:4100'] },
   }))
   const server = await startServer({ port: 0, dev: true })
   port = (server.address() as AddressInfo).port
@@ -142,7 +142,7 @@ describe('Walnut Connect on the primary', () => {
     const r = await call('GET', '/api/v1/routes', undefined, bearer(token))
     expect(r.body.routes.find((x: { kind: string }) => x.kind === 'connect')).toEqual({
       kind: 'connect', origin: `walnut-connect://${MAC_ID}`, label: 'Walnut Connect', instance: me,
-      connect: { id: MAC_ID, relayMode: 'public', relays: [HOME_RELAY], addrs: ['192.168.1.20:4100', '[2601:600::5]:4100'] },
+      connect: { id: MAC_ID, relayMode: 'public', relays: [HOME_RELAY], addrs: ['192.168.1.20:4100', '[2001:db8::5]:4100'] },
     })
     expect(r.body.connectEndpoint).toBeNull()
     expect(r.body).not.toHaveProperty('connectOff')
@@ -214,7 +214,7 @@ describe('Walnut Connect on the primary', () => {
     } finally {
       setConnectStatusSourceForTest(async () => ({
         running: true, protocol: 3,
-        node: { id: MAC_ID, relayMode: 'public', homeRelay: HOME_RELAY, addrs: ['127.0.0.1:4100', '[fe80::1]:4100', '192.168.1.20:4100', '[2601:600::5]:4100'] },
+        node: { id: MAC_ID, relayMode: 'public', homeRelay: HOME_RELAY, addrs: ['127.0.0.1:4100', '[fe80::1]:4100', '192.168.1.20:4100', '[2001:db8::5]:4100'] },
       }))
     }
   })

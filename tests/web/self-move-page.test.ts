@@ -54,7 +54,7 @@ describe('what keeps a hidden page from moving itself', () => {
     ['a note that could not be saved', '<span class="notes-save-status error"></span>', 'words not sent or not saved'],
     ['a picture with no words in a card\'s reply, a comment, an answer or the quick bar', '<li data-thread-id="t1"><textarea data-draft-key="draft:thread-reply:t1"></textarea><div class="chat-image-previews picture-strip"><div class="chat-image-preview"><button class="chat-image-remove"></button></div></div></li>', 'words not sent or not saved'],
     ['a login half filled in, the empty password field next', '<form><input value="Garden shop"><input type="text" value="fern" data-no-draft="secret"><input type="password" value="" data-no-draft="secret"></form>', 'words not sent or not saved'],
-    ['a person\'s name typed to add them, the empty address next', '<div class="topic-person"><input data-no-draft="picker" value="Fern Hill"><input data-no-draft="picker" type="email" value=""></div>', 'words not sent or not saved'],
+    ['a person\'s name typed to add them, the empty address next', '<div class="topic-person"><input data-no-draft="picker" value="Alice Example"><input data-no-draft="picker" type="email" value=""></div>', 'words not sent or not saved'],
     ['a page of a plugin', '<iframe class="plugin-app-iframe" src="/x"></iframe>', 'a page inside this one'],
     ['a session\'s Web view, kept behind another view', '<div data-gone><iframe class="session-web-iframe" src="/x"></iframe></div>', 'a page inside this one'],
     ['an HTML file', '<iframe class="fv-html-preview" src="/x"></iframe>', 'a page inside this one'],
@@ -108,7 +108,7 @@ describe('what counts as having come back', () => {
     ? `<li class="org-thread" data-thread-id="${c.id}" data-y="${c.y}" data-h="${c.h ?? 100}">${c.entry === undefined ? '' : `<div data-testid="org-thread-entry" data-entry="e-${c.id}" data-y="${c.entry}" data-h="300"></div>`}</li>`
     : `<p data-message-id="${c.id}" data-y="${c.y}" data-h="${c.h ?? 100}"></p>`)
   const THREADS = '<button data-header-id="threads" aria-pressed="true"></button>'
-  /** Home with one session: its chat and its Threads list, both read away from their ends. t1 is cut by the list's top edge; t2 is the card he reads. */
+  /** Home with one session: its chat and its Threads list, both read away from their ends. t1 is cut by the list's top edge; t2 is the card being read. */
   const home = (x: Shape = {}): Document => pageOf(`<div class="session-panel" data-session-id="${x.panel ?? 's1'}">${x.tools ?? THREADS}
     ${x.chat === null ? '' : `<div class="session-history" data-box data-h="500" data-top="${x.chat?.top ?? 900}" data-full="${x.chat?.full ?? 5000}">${(x.chat?.rows ?? [{ id: 'm4', y: -30 }, { id: 'm5', y: 120 }]).map(row('row')).join('')}</div>`}
     <div data-box data-h="500" data-top="${x.top ?? 3000}" data-full="${x.full ?? 5000}"><div data-testid="org-threads" data-threads-node="n1"><button data-testid="${x.view ?? 'org-threads-view-list'}" aria-pressed="true"></button>
@@ -129,7 +129,7 @@ describe('what counts as having come back', () => {
     expect(judged(before(), { chat: { rows: [{ id: 'm4', y: -30 + SAME_PX }] } })).toBeNull()
   })
 
-  // 2026-12-28, a review: each of these read as lost, and one was enough to turn the move off for good.
+  // None of these may read as lost: a single loss is enough to turn the move off for good.
   it.each<[string, Shape, Shape?]>([
     ['the cut card above it folded', { cards: [{ id: 't1', y: 8, h: 30 }, { id: 't2', y: 48 }] }],
     ['the cut card above it grew by a reply', { cards: [{ id: 't1', y: -400, h: 440 }, { id: 't2', y: 48 }] }],

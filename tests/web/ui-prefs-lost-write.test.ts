@@ -2,11 +2,11 @@
  * A write the browser's storage takes and then drops is still this page's value
  * (web/src/utils/ui-prefs-sync.ts, "What this page wrote").
  *
- * 2026-11-15, the Mac app: WebKit's storage database was locked for two days, every write failed
- * in the background ("SQLiteStorageArea::setItem failed ... database is locked"), and WebKit put
- * the page's storage back to what was on disk. The user closed the Org side bar and a panel, went
- * to Home and back, and both were open again: every reader (view memory, the layout record) read
- * the reverted storage. Here "WebKit puts it back" is a write straight into the storage's own map,
+ * When WebKit's storage database is locked (the Mac app), every write fails in the background
+ * ("SQLiteStorageArea::setItem failed ... database is locked"), and WebKit puts the page's storage
+ * back to what is on disk. A side bar or panel that was closed must still be closed after leaving
+ * the page and coming back, so no reader (view memory, the layout record) may take the reverted
+ * storage as the value. Here "WebKit puts it back" is a write straight into the storage's own map,
  * past the wrapped methods.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -96,12 +96,12 @@ describe('a write the storage drops', () => {
     // The session panel's view (panel-view.ts): never mirrored to the server, so storage is its only copy.
     const PANEL = 'open-walnut-view:panel.view'
     expect(mod.syncable(PANEL)).toBe(false)
-    local.m.set(PANEL, JSON.stringify([['home-column:s-interview', { view: null }]]))
+    local.m.set(PANEL, JSON.stringify([['home-column:s-seed-list', { view: null }]]))
     const disk = local.m.get(PANEL)!
-    viewMemory.writeView(PANEL, 'home-column:s-interview', { view: null, reader: { on: true, share: 0.6 } })
+    viewMemory.writeView(PANEL, 'home-column:s-seed-list', { view: null, reader: { on: true, share: 0.6 } })
     revert(PANEL, disk)
     // The column shows another session and comes back: the panel mounts again.
-    expect(viewMemory.storedView(viewMemory.shownText(PANEL), 'home-column:s-interview', (v): v is { reader?: { on: boolean } } => !!v && typeof v === 'object')?.reader?.on).toBe(true)
+    expect(viewMemory.storedView(viewMemory.shownText(PANEL), 'home-column:s-seed-list', (v): v is { reader?: { on: boolean } } => !!v && typeof v === 'object')?.reader?.on).toBe(true)
   })
 
   it('every reader gets the page\'s own value: the layout record and a removed key too', () => {

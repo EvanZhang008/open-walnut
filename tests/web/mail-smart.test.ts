@@ -1,6 +1,6 @@
 /**
  * The sidebar's arithmetic: which smart rows exist, what their badges say, and which folders stay in
- * view when one account has 64 of them.
+ * view when one account has a long list of them.
  *
  * Pure functions, graded at the density they were designed for. What each case is defending:
  *
@@ -38,7 +38,7 @@ import { pairKey } from '../../web/src/apps/mail/mail-store';
 const A = 'dense:harbour';
 const B = 'dense:marina';
 
-/** The 58 ordinary labels, named so the role folders sort between them, as the real account does. */
+/** The ordinary labels, named so the role folders sort between them and are not simply first or last. */
 const LABELS = Array.from({ length: 58 }, (_, index) => `Label ${String(index + 1).padStart(2, '0')}`);
 
 function account(accountId: string, extra: Partial<MailAccountDto> = {}): MailAccountDto {

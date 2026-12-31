@@ -111,7 +111,7 @@ function task(id: string, fields: Partial<Task> = {}): Task {
 }
 
 describe('the tier models offer Focus, Satellite and the custom tiers only', () => {
-  const custom = [{ id: 'ct_vt000001', label: 'Virtual Teammate' }];
+  const custom = [{ id: 'ct_vt000001', label: 'Library Returns' }];
 
   it('the built-ins and every list built from them', () => {
     expect([...BUILTIN_TIERS]).toEqual(['focus', 'satellite']);

@@ -10,11 +10,11 @@ import type { Names } from '../../web/src/components/settings/sections/leader/le
 import { confirmPlanRows, switchConfirm, switchedLine, switchedRows, switchedShown, switchedTitle } from '../../web/src/components/settings/sections/leader/switch-plan-model';
 
 const ORIGINAL_TZ = process.env.TZ;
-beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
+beforeAll(() => { process.env.TZ = 'UTC'; });
 afterAll(() => { process.env.TZ = ORIGINAL_TZ; });
 
 const names: Names = { local: 'This Mac', localWords: 'this Mac', host: (a) => ({ 'cloud-box': 'Cloud box', 'home-pc': 'Home PC', 'home-mac': 'Home Mac' } as Record<string, string>)[a] ?? a };
-const AT = Date.parse('2026-12-02T05:43:00.000Z'); // 9:43 PM in Los Angeles
+const AT = Date.parse('2026-12-02T21:31:00.000Z'); // 9:31 PM in UTC, the zone set above
 const check: ReadinessCheck = { id: 'c1', host: 'cloud-box', machine: 'm-b', startedAt: AT - 60_000, finishedAt: AT - 30_000, verdict: 'ready', rows: [{ key: 'sessions', state: 'ready', facts: { moves: 4, ends: [{ title: 'Scratch', why: 'its folder is outside the data folder.' }] } }] };
 const plan = {
   host: 'cloud-box', checkId: 'c1',
@@ -75,7 +75,7 @@ describe('the confirm before a start', () => {
 describe('after a switch: Switched', () => {
   const at: Names = { local: 'cloud-box', localWords: 'cloud-box', host: names.host };
   const switched: SwitchedFacts = {
-    id: 's1', from: 'm-a', fromHost: 'home-mac', ledAt: '2026-12-02T05:42:00.000Z', downtimeMs: 14_200,
+    id: 's1', from: 'm-a', fromHost: 'home-mac', ledAt: '2026-12-02T21:30:00.000Z', downtimeMs: 14_200,
     sessions: { moved: 4, ended: [{ title: 'Scratch', why: 'its folder is outside the data folder' }], hosts: ['home-pc'] },
     agents: { moved: 3, of: 3, waiting: 0, stayed: [] },
     plugins: [
@@ -87,9 +87,9 @@ describe('after a switch: Switched', () => {
   };
 
   it('the line under Hosts and the title', () => {
-    expect(switchedLine(switched, at)).toEqual({ word: 'Switched', tone: 'ok', text: 'Your main Walnut runs on cloud-box since 9:42 PM. Walnut was down 14 s.' });
-    expect(switchedLine({ ...switched, downtimeMs: null }, at).text).toBe('Your main Walnut runs on cloud-box since 9:42 PM.');
-    expect(switchedTitle(switched, at)).toBe('Switched to cloud-box at 9:42 PM');
+    expect(switchedLine(switched, at)).toEqual({ word: 'Switched', tone: 'ok', text: 'Your main Walnut runs on cloud-box since 9:30 PM. Walnut was down 14 s.' });
+    expect(switchedLine({ ...switched, downtimeMs: null }, at).text).toBe('Your main Walnut runs on cloud-box since 9:30 PM.');
+    expect(switchedTitle(switched, at)).toBe('Switched to cloud-box at 9:30 PM');
   });
 
   it('the four rows, as the design draws them', () => {

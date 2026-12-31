@@ -524,13 +524,13 @@ describe('By conversation, words he began for the thread', () => {
 })
 
 describe.each(VIEWS)('%s, the words of a decision', (v) => {
-  const REED = 'Hello Mrs. Reed, the boards came. Both kinds are dry.'
-  it.each(['Hello Mrs. Reed, the boards came.', 'Hello Mrs.', REED, 'Both kinds are in the shed'])('stand whole in its box where the head says "%s"', async (latest) => {
-    SHAPES.reed = { t: () => card({ ...DECIDES, latest, latest_at: at(20), reply: REED, messages: [his(1, 100, 'Which wood?', [asks(1, 20, { text: REED })])] }) }
-    try { await show(v, 'reed') } finally { delete SHAPES.reed }
-    expect(words(host.querySelector(v === 'in the chat' ? '.chat-thread-card-words' : '.org-thread-decision-words'))).toBe(REED)
+  const MRS_ALICE = 'Hello Mrs. Alice, the boards came. Both kinds are dry.'
+  it.each(['Hello Mrs. Alice, the boards came.', 'Hello Mrs.', MRS_ALICE, 'Both kinds are in the shed'])('stand whole in its box where the head says "%s"', async (latest) => {
+    SHAPES.mrs_alice = { t: () => card({ ...DECIDES, latest, latest_at: at(20), reply: MRS_ALICE, messages: [his(1, 100, 'Which wood?', [asks(1, 20, { text: MRS_ALICE })])] }) }
+    try { await show(v, 'mrs_alice') } finally { delete SHAPES.mrs_alice }
+    expect(words(host.querySelector(v === 'in the chat' ? '.chat-thread-card-words' : '.org-thread-decision-words'))).toBe(MRS_ALICE)
   })
-  // 2026-12-29: two questions put with one explanation were told apart by it, so each stood over the options of the last; and beside a decision that has his message, the others had none.
+  // Questions put with one explanation are not told apart by it, or each would stand over the options of the last; and each keeps its own options beside a decision that has his message.
   afterEach(() => { flags.threads_light_card = true })
   it.skipIf(v === 'in the chat').each([true, false].flatMap((light) => [[light ? 'the lighter card' : 'today\'s card', 'the words of the others', () => WHY, light], [light ? 'the lighter card' : 'today\'s card', 'words of its own', (n: number) => `${WHY} That is ${n}.`, light]] as const))('%s, of three put under one message of his: each has its own options, with %s', async (_, _how, why, light) => {
     flags.threads_light_card = light
