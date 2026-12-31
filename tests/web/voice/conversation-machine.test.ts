@@ -173,13 +173,13 @@ describe('voice conversation', () => {
     const waiting = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'do it' }]).state
     const taken = run([{ type: 'barge-in' }], waiting).state
 
-    it('are read when nobody spoke after all, the last line with them: nothing of the answer is lost', () => {
-      const ended = run([{ type: 'piece', spoken: 'First part.' }, { type: 'piece', spoken: 'Second part.' }, { type: 'reply', spoken: 'The rest is on screen.', streamed: true }], taken)
+    it('are read when nobody spoke after all: nothing of the answer is lost', () => {
+      const ended = run([{ type: 'piece', spoken: 'First part.' }, { type: 'piece', spoken: 'Second part.' }, { type: 'reply', spoken: null, streamed: true }], taken)
       expect(ended.effects).toEqual([])
-      expect(ended.state).toMatchObject({ phase: 'listening', turn: false, pending: 'First part. Second part. The rest is on screen.' })
+      expect(ended.state).toMatchObject({ phase: 'listening', turn: false, pending: 'First part. Second part.' })
       const read = run([{ type: 'take-quiet' }], ended.state)
       expect(read.effects).toEqual(['leave-take', 'speak'])
-      expect(read.state).toMatchObject({ phase: 'speaking', lastSpoken: 'First part. Second part. The rest is on screen.', pending: null })
+      expect(read.state).toMatchObject({ phase: 'speaking', lastSpoken: 'First part. Second part.', pending: null })
       // Then it listens, as after any answer.
       expect(run([{ type: 'speech-done' }], read.state).state.phase).toBe('listening')
     })
@@ -204,12 +204,6 @@ describe('voice conversation', () => {
       const stopped = run([{ type: 'piece', spoken: 'First part.' }, { type: 'run-stopped' }, { type: 'take-quiet' }], taken)
       expect(stopped.state).toMatchObject({ phase: 'listening', pending: null })
       expect(stopped.effects).not.toContain('speak')
-    })
-
-    it('a last line alone is not worth cutting in', () => {
-      const line = run([{ type: 'reply', spoken: 'The rest is on screen.', streamed: true }, { type: 'take-quiet' }], taken)
-      expect(line.state.phase).toBe('listening')
-      expect(line.effects).toEqual([])
     })
   })
 
@@ -294,26 +288,12 @@ describe('voice conversation: the answer read as it streams', () => {
     expect(again.state.lastSpoken).toBe('On it. The build passed.')
   })
 
-  it('the turn end while speaking adds its last line and the drain then listens', () => {
+  it('the turn end while speaking adds nothing, and the drain then listens', () => {
     const speaking = run([{ type: 'piece', spoken: 'All done.' }], sent()).state
-    const ended = reduceVoice(speaking, { type: 'reply', spoken: 'The rest is on screen.', streamed: true })
-    expect(ended.state.phase).toBe('speaking')
-    expect(ended.effects).toEqual([{ type: 'enqueue', text: 'The rest is on screen.' }])
-    expect(ended.state.turn).toBe(false)
-    expect(ended.state.lastSpoken).toBe('All done. The rest is on screen.')
+    const ended = run([{ type: 'reply', spoken: null, streamed: true }], speaking)
+    expect(ended.effects).toEqual([])
+    expect(ended.state).toMatchObject({ phase: 'speaking', turn: false, lastSpoken: 'All done.' })
     expect(run([{ type: 'speech-done' }], ended.state).state.phase).toBe('listening')
-    // Nothing to add: it keeps saying what it says, then listens.
-    const quiet = run([{ type: 'reply', spoken: null, streamed: true }], speaking)
-    expect(quiet.effects).toEqual([])
-    expect(run([{ type: 'speech-done' }], quiet.state).state.phase).toBe('listening')
-  })
-
-  it('the last line after a wait is said alone, then it listens', () => {
-    const waitingAgain = run([{ type: 'piece', spoken: 'Done.' }, { type: 'speech-done' }], sent()).state
-    const line = reduceVoice(waitingAgain, { type: 'reply', spoken: 'The rest is on screen.', streamed: true })
-    expect(line.state.phase).toBe('speaking')
-    expect(line.effects).toEqual([{ type: 'enqueue', text: 'The rest is on screen.' }])
-    expect(run([{ type: 'speech-done' }], line.state).state.phase).toBe('listening')
   })
 
   it('Chinese pieces join with no space', () => {
@@ -344,10 +324,10 @@ describe('voice conversation: the answer read as it streams', () => {
 
   it('paused keeps pieces for Replay only', () => {
     const paused = run([{ type: 'tap' }]).state
-    const { state, effects } = run([{ type: 'piece', spoken: 'One.' }, { type: 'piece', spoken: 'Two.' }, { type: 'reply', spoken: 'The rest is on screen.', streamed: true }], paused)
+    const { state, effects } = run([{ type: 'piece', spoken: 'One.' }, { type: 'piece', spoken: 'Two.' }, { type: 'reply', spoken: null, streamed: true }], paused)
     expect(state.phase).toBe('paused')
     expect(effects).toEqual([])
-    expect(state.lastSpoken).toBe('One. Two. The rest is on screen.')
+    expect(state.lastSpoken).toBe('One. Two.')
     expect(state.turn).toBe(false)
   })
 
@@ -801,18 +781,18 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     expect(reduceVoice(heard, { type: 'take-quiet' }).state).toBe(heard)
   })
 
-  it('pieces that came meanwhile wait, and are said after the held answer, in order; the last line too', () => {
+  it('pieces that came meanwhile wait, and are said after the held answer, in order, the turn over or not', () => {
     const waited = run([{ type: 'piece', spoken: 'Second part.' }, { type: 'piece', spoken: 'Third part.' }], heldTake)
     expect(waited.effects).toEqual([])
     expect(waited.state).toMatchObject({ phase: 'listening', hold: true, pending: 'Second part. Third part.' })
     const step = reduceVoice(waited.state, { type: 'take-quiet' })
     expect(step.effects).toEqual([{ type: 'leave-take' }, { type: 'resume-speaking', more: 'Second part. Third part.' }])
     expect(step.state).toMatchObject({ phase: 'speaking', pending: null, lastSpoken: 'First part. Second part. Third part.', streamed: true })
-    // The turn ended while the answer was held: its last line alone is kept too, since the answer goes on.
-    const ended = run([{ type: 'reply', spoken: 'The rest is on screen.', streamed: true }], heldTake)
-    expect(ended.state).toMatchObject({ hold: true, turn: false, pending: 'The rest is on screen.' })
+    // The turn ended meanwhile: they wait on, and the answer goes on with them.
+    const ended = run([{ type: 'reply', spoken: null, streamed: true }], waited.state)
+    expect(ended.state).toMatchObject({ hold: true, turn: false, pending: 'Second part. Third part.' })
     const read = reduceVoice(ended.state, { type: 'take-quiet' })
-    expect(read.effects).toEqual([{ type: 'leave-take' }, { type: 'resume-speaking', more: 'The rest is on screen.' }])
+    expect(read.effects).toEqual([{ type: 'leave-take' }, { type: 'resume-speaking', more: 'Second part. Third part.' }])
     expect(run([{ type: 'speech-done' }], read.state).state.phase).toBe('listening')
   })
 

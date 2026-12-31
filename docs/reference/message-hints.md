@@ -201,12 +201,14 @@ name no app. Not behind an experimental flag: nothing on screen changes (the hin
 Settings lists it with its switch). Guard: `tests/core/sessions/sent-from-every-send.test.ts`.
 
 `voice-reply` (on request, every voice send): tells the session that its words are read aloud and
-asks for the answer itself first, as one to three plain sentences, with everything else below a
+asks for the answer itself first, usually as one to three plain sentences, with everything else below a
 line that holds only `---` (`src/core/sessions/voice-reply.ts`). It also says the
 person hears only that part, so the answer has to be in it, not just a pointer to a page. When nothing above the
 line can be said (only a table, a picture, a widget or code), the reader reads from below it
 instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Size:
-964 bytes, 1023 as a block (its cap is 1024), on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
+965 bytes, 1024 as a block (its cap is 1024), on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
+How long that part is, the session judges from what was asked: usually one to three sentences, every word of a text
+the person wants read out. The web says all of it, with no length limit (`web/src/voice/stream-reader.ts`).
 It also asks for the first words at once, before any tool call: they are what the person hears while the
 session works. The session writes that first sentence itself, not a small model, since only the session
 knows what it will do. Older blocks that told the session not to write it (`arg: 'acked'`)
@@ -246,7 +248,7 @@ session never told one) and `on_change` (a cut after one it was told), the only 
 and the send that told it drops the cut. A host's own delivery never carries it (the host could
 not record it as told). What was heard is the client's text: it is put on one line, its double
 quotes become single ones so it cannot end the hint's quotation, and the block escapes its tags
-like any hint body. Measured 2026-12-20: 196 bytes plus what was heard (about 500 bytes with 300
+like any hint body. Measured 2026-12-31: 188 bytes plus what was heard (about 500 bytes with 300
 English characters, at most 1,100 with 300 Chinese ones), 68 bytes when nothing was heard, 65 more
 as a block, and only on the one message after a cut. On the cloud companion the cut is noted on both boxes under one
 id (`src/web/v1-forward/proxy.ts`), since either may prepare that next message. Known limit: the

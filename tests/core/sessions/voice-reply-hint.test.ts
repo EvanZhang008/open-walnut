@@ -19,10 +19,14 @@ describe('voice-reply hint', () => {
   })
 
   it('asks for the answer itself, says only that part is heard, and names the line the reader cuts at', () => {
-    expect(VOICE_REPLY_TEXT).toContain('answer what they asked')
-    expect(VOICE_REPLY_TEXT).toContain('They hear only this part')
-    expect(VOICE_REPLY_TEXT).toContain('never just say the answer is on screen or in a page')
+    expect(VOICE_REPLY_TEXT).toContain('They hear only this and may not see a screen')
+    expect(VOICE_REPLY_TEXT).toContain('put all they need in it, never a pointer to a page or screen')
     expect(VOICE_REPLY_TEXT).toContain('a line that holds only ---')
+  })
+
+  it('stays short by default, and has a text they ask to hear written whole in the part that is read', () => {
+    expect(VOICE_REPLY_TEXT).toContain('usually one to three short sentences')
+    expect(VOICE_REPLY_TEXT).toContain('Asked to read a text out, write it all there to its last word, without --- lines.')
   })
 
   it('asks for the first words at once, and before any tool call: nothing else says one while the session works', () => {
@@ -33,11 +37,14 @@ describe('voice-reply hint', () => {
 
   it('the block of the build before is still known as Walnut\'s: a companion or a host updated later sends it', () => {
     const before = voiceReplyBlocks()
-    expect(new Set(before).size).toBe(5)
-    expect(before[1]).toContain('first write one short sentence in the language they spoke, before any tool call')
-    expect(before[2]).toContain('do not write that sentence')
-    expect(before[3]).toContain('said the way you would say it to them in a conversation: one to three')
-    expect(before.slice(3).join()).not.toContain('voice_settings')
+    expect(new Set(before).size).toBe(6)
+    expect(before[1]).toContain('Write your first words at once')
+    expect(before[1]).toContain('Put everything else after it, below a line that holds only ---. ')
+    expect(before.slice(1).join()).not.toContain('Asked to read a text out')
+    expect(before[2]).toContain('first write one short sentence in the language they spoke, before any tool call')
+    expect(before[3]).toContain('do not write that sentence')
+    expect(before[4]).toContain('said the way you would say it to them in a conversation: one to three')
+    expect(before.slice(4).join()).not.toContain('voice_settings')
     for (const block of before) expect(trailingVoiceBlockAt(`Hello.\n\n${block}`)).toBe(8)
   })
 

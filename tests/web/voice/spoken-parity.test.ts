@@ -22,7 +22,7 @@ function streamed(raw: string, size: number): string | null {
   segments.push(...reader.finish())
   const said = segments.map((s) => prepareSpokenPiece(s)?.text).filter((s): s is string => !!s)
   // Only a page: the words in it, from the server.
-  if (reader.onlyPage) { const page = prepareSpokenText(raw)?.text; if (page) said.push(page) }
+  if (reader.onlyPage()) { const page = prepareSpokenText(raw)?.text; if (page) said.push(page) }
   return said.length ? said.reduce(joinSpoken) : null
 }
 

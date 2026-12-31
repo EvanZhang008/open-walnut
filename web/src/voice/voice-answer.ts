@@ -389,7 +389,7 @@ export class VoiceAnswer {
     if (next && turn) next.reader.takeOver(turn.reader);
     this.turn = next;
     this.ending = turn;
-    const onlyPage = !ev.isError && !!turn?.reader.onlyPage;
+    const onlyPage = !ev.isError && !!turn?.reader.onlyPage(index);
     const muteCount = turn?.reader.muteCount ?? 0;
     const muted = () => !!turn && turn.reader.muteCount !== muteCount;
     const gen = this.host.gen();
@@ -414,8 +414,15 @@ export class VoiceAnswer {
         if (gen !== this.host.gen()) return;
         if (muted()) reply = null;
         // A result with no turn of its own (nothing of it streamed, no send seen) is a turn all the same.
-        if (reply) reply = { ...reply, turn: turn?.id ?? nextTurnId() };
+        if (reply) reply = { ...reply, language: turn?.language ?? reply.language, turn: turn?.id ?? nextTurnId() };
         if (reply) { this.lastReply = reply; this.keep(reply); }
+        if (turn?.said.length) {
+          // A page after words already said: one more piece of the same answer.
+          if (reply) { turn.said.push(reply); this.host.dispatch({ type: 'piece', spoken: reply.text }); }
+          this.lastReply = joined(turn.said);
+          this.host.dispatch({ type: 'reply', spoken: null, streamed: true, ...more() });
+          return;
+        }
         this.host.dispatch({ type: 'reply', spoken: reply?.text ?? null, ...more() });
       } finally {
         if (this.ending === turn) this.ending = null;

@@ -29,7 +29,7 @@
  * The answer is read as it streams: each `piece` (a few sentences of a turn still
  * running) starts the voice or joins what it says, and when the voice runs out
  * while the turn still works it goes back to `waiting` (the waiting cue plays), not
- * to listening. The turn's end (`reply` with `streamed`) adds the last line, if any,
+ * to listening. The turn's end (`reply` with `streamed`) adds nothing,
  * and the voice then listens once it is done. Words said over it, "stop" or the bar's Stop
  * mute the rest of that turn (`mute-turn`). A tap with nothing said after it ends only the message
  * being read (`mute-begun`): the turn still works, and what it says next is read.
@@ -203,24 +203,10 @@ function nobodySpoke(state: VoiceState, anew = false): Step {
 /** What a dictation's steps are made of (conversation-dictation.ts). */
 const MOVES: Moves = { listen, hold, nobodySpoke };
 
-/** The turn ended with its answer already said as it streamed; `line` is added after it. */
-function streamedReply(state: VoiceState, line: string | null, continues: boolean): Step {
-  const ended: VoiceState = { ...state, turn: continues, cut: false };
-  switch (state.phase) {
-    case 'paused':
-      return same(line ? { ...ended, lastSpoken: said(state, line), streamed: false } : { ...ended, streamed: false });
-    case 'speaking':
-      // (Read behind a replay while a dictation records, it would be a new answer over the box: it waits like the default below.)
-      if (!state.dictating) return line ? { state: { ...ended, lastSpoken: said(state, line), streamed: false }, effects: [{ type: 'enqueue', text: line }] } : same({ ...ended, streamed: false });
-      break;
-    case 'waiting':
-      if (line) return enqueue(ended, line, { streamed: false });
-      return continues ? same({ ...ended, streamed: false }) : listen({ ...ended, streamed: false });
-  }
-  // The person is talking, or a take they asked for is open: the last line alone is not worth
-  // cutting in, but it ends an answer whose pieces were kept for when the take turns out quiet,
-  // and an answer held by a talk-over that goes on when the take holds no words.
-  return same({ ...ended, streamed: false, pending: line && (state.pending || state.hold) ? held(state, line) : state.pending });
+/** The turn ended with its answer already said as it streamed: nothing is added to it, and what still waits to be read goes on waiting. */
+function streamedReply(state: VoiceState, continues: boolean): Step {
+  const ended: VoiceState = { ...state, turn: continues, cut: false, streamed: false };
+  return state.phase === 'waiting' && !continues ? listen(ended) : same(ended);
 }
 
 /**
@@ -301,7 +287,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'reply': {
       const continues = !!event.continues;
-      if (event.streamed) return streamedReply(state, event.spoken, continues);
+      if (event.streamed) return streamedReply(state, continues);
       state = { ...state, turn: continues, streamed: false, cut: false };
       // Paused means the mic and the voice are off until a tap: keep it for Replay only.
       if (state.phase === 'paused') return event.spoken ? same({ ...state, lastSpoken: event.spoken }) : same(state);

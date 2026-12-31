@@ -298,9 +298,14 @@ export class StreamReader {
     return this.messages.length === 0;
   }
 
-  /** Nothing of it could be said as it streamed, and it holds a widget or a page: the words in that are its answer. */
-  get onlyPage(): boolean {
-    return this.released === 0 && this.messages.some((m) => !m.muted && m.skipped);
+  /**
+   * The answer (message `index`, else the turn) holds a widget or a page and nothing else that could be said as it
+   * streamed: the words in that are what it says, also after a first sentence of the turn in a message before it.
+   */
+  onlyPage(index = -1): boolean {
+    const page = (m: Message) => !m.muted && m.skipped && !m.spoke;
+    const answer = this.messages[index];
+    return answer ? page(answer) : this.released === 0 && this.messages.some(page);
   }
 
   /** Whether the turn's final text (`result`) was read as it streamed, muted, or never seen. */

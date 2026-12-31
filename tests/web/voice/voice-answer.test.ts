@@ -84,6 +84,18 @@ describe('every word written for the ear is said, and none of Walnut\'s own', ()
     await settle()
     expect(events).toEqual([{ type: 'reply', spoken: 'In the page.' }])
   })
+
+  it('a page after a first sentence and a tool call: its words too, once', async () => {
+    const { answer, events, delta, result } = setup()
+    const page = '<div>\n<b>In the page</b>\n</div>'
+    answer.sent()
+    delta('I will look at the build log. ', 'a')
+    delta(page, 'b')
+    result(page)
+    await settle()
+    expect(events).toEqual([{ type: 'piece', spoken: 'I will look at the build log.' }, { type: 'piece', spoken: 'In the page.' }, { type: 'reply', spoken: null, streamed: true }])
+    expect(answer.last()?.text).toBe('I will look at the build log. In the page.')
+  })
 })
 
 describe('the server is away while an answer streams', () => {

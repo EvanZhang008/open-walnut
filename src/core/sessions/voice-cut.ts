@@ -115,10 +115,10 @@ export function voiceCutText(cut: Pick<VoiceCut, 'heard' | 'unheard'>): string {
   // that for it, and the user's question would never be answered aloud.
   if (cut.unheard) {
     const upTo = cut.heard ? `heard your spoken words only up to: "${cut.heard}", and ` : ''
-    return `the user ${upTo}did not hear these words of yours: "${cut.unheard}". If they answer a question the user still has, say them again, briefly.`
+    return `the user ${upTo}did not hear these words of yours: "${cut.unheard}". If they answer a question the user still has, say them again, briefly; a text to read out, whole.${cut.heard ? ' Asked to go on with what they heard, read on from the sentence it stops in.' : ''}`
   }
   if (!cut.heard) return 'the user cut your last spoken answer short before hearing any of it.'
-  return `the user cut your last spoken answer short. Of that answer (your own words, as they were read aloud) they heard only up to: "${cut.heard}". They did not hear what came after it, so do not assume they know it.`
+  return `the user cut your last spoken answer short. Of the words read aloud they heard only up to: "${cut.heard}". The rest they do not know yet. Asked to go on, read on from the sentence those words stop in.`
 }
 
 /**

@@ -82,7 +82,7 @@ describe('POST /api/v1/sessions/:id/voice/cut', () => {
     expect(text.startsWith('wait, which two?')).toBe(true)
     expect(parseHinted(text).text).toBe('wait, which two?')
     expect(cutHints(text).map((h) => h.text)).toEqual([
-      'the user cut your last spoken answer short. Of that answer (your own words, as they were read aloud) they heard only up to: "The build passed. Two tests". They did not hear what came after it, so do not assume they know it.',
+      'the user cut your last spoken answer short. Of the words read aloud they heard only up to: "The build passed. Two tests". The rest they do not know yet. Asked to go on, read on from the sentence those words stop in.',
     ])
     // The record learned it, by the cut's id.
     expect((await getSessionByClaudeId(sid))?.hintState?.told[KIND]?.hash).toMatch(/^vc-[0-9a-f]{16}$/)
@@ -99,7 +99,7 @@ describe('POST /api/v1/sessions/:id/voice/cut', () => {
 
     // An answer that was not begun when they went on talking: its words are named.
     expect((await cut(sid, { heard: '', unheard: 'The keys are in the blue box.' })).status).toBe(200)
-    expect(cutHints(await sendAndRead(sid, 'and who is new?')).map((h) => h.text)).toEqual(['the user did not hear these words of yours: "The keys are in the blue box.". If they answer a question the user still has, say them again, briefly.'])
+    expect(cutHints(await sendAndRead(sid, 'and who is new?')).map((h) => h.text)).toEqual(['the user did not hear these words of yours: "The keys are in the blue box.". If they answer a question the user still has, say them again, briefly; a text to read out, whole.'])
   })
 
   it('a cut of one session says nothing to another', async () => {

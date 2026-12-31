@@ -158,16 +158,16 @@ describe('stream reader', () => {
     it('a turn that is nothing but a widget says so: the words in it are its answer', () => {
       const only = new StreamReader()
       expect([...feedChars(only, 'm', '<div style="color:green">The build passed.</div>'), ...only.finish()]).toEqual([])
-      expect(only.onlyPage).toBe(true)
+      expect(only.onlyPage()).toBe(true)
       // With words said, a skipped widget is not the answer.
       const withWords = new StreamReader()
       expect([...feedChars(withWords, 'm', 'Done now.\n<div>\n<b>1</b>\n</div>'), ...withWords.finish()]).toEqual(['Done now.'])
-      expect(withWords.onlyPage).toBe(false)
+      expect(withWords.onlyPage()).toBe(false)
       // A muted turn says nothing.
       const muted = new StreamReader()
       muted.feed('m', '<div>\n<b>1</b>\n</div>')
       muted.mute()
-      expect(muted.onlyPage).toBe(false)
+      expect(muted.onlyPage()).toBe(false)
     })
 
     it('a line that starts with a less-than sign and is no tag is read', () => {

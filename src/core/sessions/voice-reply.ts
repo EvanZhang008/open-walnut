@@ -27,6 +27,10 @@
  * question must be answered in what is read aloud, so a reply that only points to a page is no
  * answer. The person hears nothing below the `---` line.
  *
+ * How long the spoken part is, is the session's to judge from what was asked: usually one to three sentences,
+ * every word of a text they want read out. The web reads all of it, with no length limit of its own
+ * (web/src/voice/stream-reader.ts), so a text asked for in full is heard to its end.
+ *
  * The one clause about handing work to another task is what makes "tell me when it
  * is done" work for the Walnut agent: a reply request is what wakes it when the
  * other task finishes (session-request-watch), and that wake is a new turn the
@@ -39,14 +43,15 @@ const HEARD = 'the user is talking to you by voice and hears what you write read
 const FIRST_WORDS = 'Write your first words at once, before you think, for they fill the wait: '
   + 'the answer if you know it, else, before any tool call, one short sentence in their language on what you do first. ';
 const REST =
-  'Between tool calls write one short sentence or nothing. '
-  + 'Begin your final message with the answer itself, said as you would in a conversation: one to three short plain sentences in the language they spoke that answer what they asked, '
-  + 'or say what you did, and what you need from them next. '
-  + 'They hear only this part: never just say the answer is on screen or in a page. '
-  + 'No markdown, HTML, code, tables, links, file paths or ids in it. '
-  + 'Put everything else after it, below a line that holds only ---. '
-  + 'Asked to read faster or slower, call voice_settings. '
-  + 'When you hand work to another task, ask it for a reply so you can tell them when it is done. '
+  'Between tool calls, a short sentence or nothing. '
+  + 'Begin your final message with the answer itself: usually one to three short sentences, as in conversation, in their language, '
+  + 'or what you did and need from them next. '
+  + 'Asked to read a text out, write it all there to its last word, without --- lines. '
+  + 'They hear only this and may not see a screen: put all they need in it, never a pointer to a page or screen. '
+  + 'No markdown, HTML, code, tables, links, paths or ids in it. '
+  + 'The rest goes below a line that holds only ---. '
+  + 'To read faster or slower, call voice_settings. '
+  + 'Handing work to another task, ask it for a reply so you can tell them it is done. '
   + 'This overrides the output style for this reply.';
 
 /** The `voice-reply` hint's text (src/core/hints/hint-registry.ts). */
@@ -63,13 +68,24 @@ const FIRST_WORDS_BEFORE: [string, string?][] = [
   ['Walnut itself tells them aloud, in one short sentence, that you heard them and are on it: do not write that sentence. '
     + 'Start with the work, or with the answer. ', 'acked'],
 ];
-const REST_BEFORE = REST
+/** The rest as builds before 2026-12-31 wrote it: no word on a text they ask to hear whole. */
+const REST_SHORT_ONLY =
+  'Between tool calls write one short sentence or nothing. '
+  + 'Begin your final message with the answer itself, said as you would in a conversation: one to three short plain sentences in the language they spoke that answer what they asked, '
+  + 'or say what you did, and what you need from them next. '
+  + 'They hear only this part: never just say the answer is on screen or in a page. '
+  + 'No markdown, HTML, code, tables, links, file paths or ids in it. '
+  + 'Put everything else after it, below a line that holds only ---. '
+  + 'Asked to read faster or slower, call voice_settings. '
+  + 'When you hand work to another task, ask it for a reply so you can tell them when it is done. '
+  + 'This overrides the output style for this reply.';
+const REST_BEFORE = REST_SHORT_ONLY
   .replace('said as you would in a conversation:', 'said the way you would say it to them in a conversation:')
   .replace('Asked to read faster or slower, call voice_settings. ', '');
 
 /** Every block a voice send may carry: today's, then each as an older build wrote it. */
 export function voiceReplyBlocks(): string[] {
-  return [voiceReplyBlock(), ...[REST, REST_BEFORE].flatMap((rest) => FIRST_WORDS_BEFORE.map(([first, arg]) => renderHintBlock('voice-reply', HEARD + first + rest, arg)))];
+  return [voiceReplyBlock(), renderHintBlock('voice-reply', HEARD + FIRST_WORDS + REST_SHORT_ONLY), ...[REST_SHORT_ONLY, REST_BEFORE].flatMap((rest) => FIRST_WORDS_BEFORE.map(([first, arg]) => renderHintBlock('voice-reply', HEARD + first + rest, arg)))];
 }
 
 /** Where the voice block that ends `text` begins, or -1: what is added to a voice message goes before it. */

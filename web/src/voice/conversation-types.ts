@@ -87,8 +87,8 @@ export type VoiceEvent =
   | { type: 'send-failed'; error: string; turn?: boolean }
   /**
    * The session's turn ended; `spoken` is what to say (null: nothing speakable).
-   * `streamed`: the answer was already said as it streamed, and `spoken` is only a
-   * last line to add after it (the rest-on-screen line). `continues`: this ended an
+   * `streamed`: the answer was already said as it streamed, and `spoken` is null:
+   * nothing is added after it. `continues`: this ended an
    * older turn, and the turn of a message sent meanwhile still runs.
    */
   | { type: 'reply'; spoken: string | null; streamed?: boolean; continues?: boolean }

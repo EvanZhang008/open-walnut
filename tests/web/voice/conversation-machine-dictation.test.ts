@@ -158,15 +158,15 @@ describe('voice conversation while a dictation has the microphone', () => {
     expect(ended.state).toMatchObject({ phase: 'speaking', hold: false, dictating: false })
   })
 
-  it('a replay is read while it records, and no new answer behind it: pieces and a last line wait, and are read when it ends', () => {
+  it('a replay is read while it records, and no new answer behind it: pieces wait, and are read when it ends', () => {
     const replaying = run([on, { type: 'replay', spoken: 'An earlier answer.' }]).state
     expect(replaying).toMatchObject({ phase: 'speaking', dictating: true })
-    const more = run([{ type: 'piece', spoken: 'Something new.' }, { type: 'reply', spoken: 'Its last line.', streamed: true }], replaying)
+    const more = run([{ type: 'piece', spoken: 'Something new.' }, { type: 'reply', spoken: null, streamed: true }], replaying)
     expect(more.effects).toEqual([])
-    expect(more.state).toMatchObject({ phase: 'speaking', pending: 'Something new. Its last line.' })
+    expect(more.state).toMatchObject({ phase: 'speaking', pending: 'Something new.' })
     const done = run([{ type: 'speech-done' }], more.state)
     expect(done.effects).toEqual(['start-take'])
-    expect(done.state).toMatchObject({ phase: 'listening', dictating: true, pending: 'Something new. Its last line.' })
+    expect(done.state).toMatchObject({ phase: 'listening', dictating: true, pending: 'Something new.' })
     expect(run([off], done.state).effects).toEqual(['leave-take', 'speak'])
     // The whole reply of a turn that did not stream waits the same way.
     const whole = run([{ type: 'reply', spoken: 'The whole answer.' }, { type: 'speech-done' }], replaying)
