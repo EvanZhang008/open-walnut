@@ -565,6 +565,46 @@ for (const width of [1568, 390]) {
   })
 }
 
+for (const [width, height] of [[1568, 980], [390, 844]] as const) {
+  // Only the chat open: the card on its top says what else waits, in words beside a question, with a key beside a letter.
+  test(`the card on top of a chat, a question or a letter, says what else a close left him, ${width} wide`, async ({ page, request }) => {
+    test.setTimeout(480_000)
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_time_view', 'threads_choice_reads_box', 'threads_requests']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      const picks = ['The north bed', 'The south bed'], q = await refusedOver(request, `Fennel ${width} ${STAMP}`, `Which bed for the fennel ${width} ${STAMP}?`, picks)
+      expect((await request.patch(`/api/tasks/${q.task}`, { data: { threads_on: true } })).ok()).toBe(true)
+      const lt = await createTask(request, `Barley ${width} ${STAMP}`), ltSid = await startSession(request, lt, `Barley ready ${width} ${STAMP}`), headers = { 'x-walnut-caller-sid': ltSid }
+      await expect.poll(async () => (await (await request.get(`/api/tasks/${lt}`)).json()).task?.phase, { timeout: 90_000 }).toBe('NEED_ACTION')
+      expect((await request.patch(`/api/tasks/${lt}`, { data: { threads_on: true } })).ok()).toBe(true)
+      const sent = await request.post('/api/v1/human-inbox', { headers, data: { subject: `Sign the barley order ${width} ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: 'Pick one. Both were tested and cost the same; the work waits on this.', actions: [{ id: 'a', label: 'Sign it' }, { id: 'b', label: 'Not yet' }] } })
+      expect(sent.status(), await sent.text()).toBe(201)
+      expect((await request.put(`/api/tasks/${lt}/note`, { data: { content: '## Progress\n- [WAIT] You: order the netting by Friday\n- [WAIT] You: oil the hinge\n' } })).ok()).toBe(true)
+      expect((await request.post(`/api/v1/tasks/${lt}/complete`, { headers, data: {} })).status()).toBe(409)
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      const topOf = async (sid: string): Promise<Locator> => {
+        await page.setViewportSize({ width: 1568, height: 980 })
+        await seedColumns(page, [sid])
+        await loadHome(page)
+        await page.setViewportSize({ width, height })
+        return panelOf(page, sid).getByTestId('session-top')
+      }
+      const letter = await topOf(ltSid)
+      await expect(letter.getByTestId('action-strip-key')).toHaveText('2 more wait on you', { timeout: 90_000 })
+      await page.screenshot({ path: test.info().outputPath(`top-letter-${width}.png`) })
+      const question = await topOf(q.sid), left = question.getByTestId('action-left-too')
+      await expect(left).toHaveText('Also left for you when this task was closed: order the netting by Friday; oil the hinge', { timeout: 90_000 })
+      await expect(left).toBeInViewport()
+      await page.screenshot({ path: test.info().outputPath(`top-question-${width}.png`) })
+      await question.getByRole('button', { name: picks[0]! }).first().click()
+      await expect.poll(async () => (await q.owed()).length, { timeout: 60_000 }).toBe(2)
+      await expect(left).toHaveCount(0, { timeout: 60_000 })
+    } finally { await release(request) }
+  })
+}
+
 test('the switch off: no strip', async ({ page, request }) => {
   await setFlag(request, false)
   await openHome(page, ids.letterSid)

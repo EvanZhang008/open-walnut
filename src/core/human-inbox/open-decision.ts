@@ -32,10 +32,13 @@ export interface DecisionLetterShape {
 export const letterAcknowledged = (l: Pick<DecisionLetterShape, 'thread'>): boolean =>
   !!l.thread?.some((t) => t.from === 'human' && !t.by && t.delivery?.status !== 'failed' && isDecisionAck(t.text));
 
+/** Words written back can settle this letter: not one only a pick or a sign-in settles. */
+export const wordsSettle = (l: Pick<DecisionLetterShape, 'sender' | 'credentialAsk' | 'items'>): boolean => !(l.sender?.pluginId || l.credentialAsk || l.items?.length);
+
 /** The user wrote back in the letter's thread, and a written answer can settle this letter. */
 export function userAnsweredInThread(l: DecisionLetterShape): boolean {
   if (letterAcknowledged(l)) return true;
-  if (l.sender?.pluginId || l.credentialAsk || l.items?.length) return false;
+  if (!wordsSettle(l)) return false;
   return !!l.thread?.some((t) => t.from === 'human' && t.delivery?.status !== 'failed');
 }
 

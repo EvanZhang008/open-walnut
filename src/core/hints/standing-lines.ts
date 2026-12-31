@@ -41,6 +41,12 @@ type LineRecord = Pick<SessionRecord, 'hintState' | 'lastCompactUuid' | 'lastCom
 /** What a told line is recorded as: an in-place rewind may drop it from the model's view, so it counts. */
 const wholeIn = (record: Pick<SessionRecord, 'inPlaceRewinds'>): string => (record.inPlaceRewinds?.length ? `whole:r${record.inPlaceRewinds.length}` : 'whole');
 
+/** The conversation of `record` holds the sentence of `kind` whole, told as `hash`: a fork's hook statement never stands for it (hook-statement.ts). */
+function holdsWhole(record: LineRecord, kind: string, hash: string, every: number): boolean {
+  const state: SessionHintState | undefined = record.hintState, held = heldStatement(state?.told[kind], record);
+  return !!held && held.hash === hash && (held.compact ?? '') === (record.lastCompactUuid ?? '') && (state?.sends ?? 0) + 1 - held.send < every;
+}
+
 /**
  * Only where the sentence is a whole line (its note's closing tag may follow it): words that quote
  * it inside a line (a peer's message, a held note) stay as written.
@@ -62,17 +68,12 @@ export interface StandingSwap {
 export function swapStandingLines(message: string, record: LineRecord | null | undefined): StandingSwap {
   const told: Record<string, string> = {};
   if (!record || !lines.some((l) => hasLine(message, l.full))) return { text: message, told };
-  const state: SessionHintState | undefined = record.hintState;
-  const send = (state?.sends ?? 0) + 1;
   let text = message;
   const whole = new Set<string>();
   for (const l of lines) {
     if (!hasLine(text, l.full)) continue;
     const kind = KEY_PREFIX + l.key;
-    // What the conversation holds: a fork's hook statement never stands for it (hook-statement.ts).
-    const held = heldStatement(state?.told[kind], record);
-    const holds = !!held && held.hash === wholeIn(record) && (held.compact ?? '') === (record.lastCompactUuid ?? '') && send - held.send < l.every;
-    if (holds && !whole.has(l.key)) text = swapLines(text, l.full, l.short);
+    if (holdsWhole(record, kind, wholeIn(record), l.every) && !whole.has(l.key)) text = swapLines(text, l.full, l.short);
     else { whole.add(l.key); told[kind] = wholeIn(record); }
   }
   return { text, told };
@@ -119,6 +120,27 @@ export async function standingFor(sessionId: string): Promise<StandingRiders> {
   } catch {
     return none;
   }
+}
+
+/**
+ * A sentence in the answer of a call, which no message carries, so no swap reads it: `full` with the first answer the conversation
+ * reads it in, `short` after that, and whole again when any standing line is (a compaction, STANDING_FULL_EVERY messages, a new
+ * conversation). `about`: what it is said of; of something else it is said whole. Never throws: a record that cannot be read or is not
+ * this server's to keep leaves it whole.
+ */
+export async function saidOnce(sessionId: string | undefined, key: string, about: string, full: string, short: string): Promise<string> {
+  if (!sessionId || short.length >= full.length) return full;
+  try {
+    if ((await import('../server-role.js')).role() !== 'leader') return full;
+    const { getSessionByClaudeId } = await import('../session-tracker.js');
+    const { advanceHintState, writeHintState } = await import('./hint-send.js');
+    const kind = KEY_PREFIX + key, record = await getSessionByClaudeId(sessionId);
+    if (!record) return full;
+    const hash = `${wholeIn(record)}:${about}`;
+    if (holdsWhole(record, kind, hash, STANDING_FULL_EVERY)) return short;
+    await writeHintState(sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, { [kind]: hash }, { now: Date.now(), count: false }) }));
+  } catch { /* said whole */ }
+  return full;
 }
 
 /**

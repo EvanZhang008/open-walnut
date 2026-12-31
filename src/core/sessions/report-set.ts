@@ -20,7 +20,8 @@ import { ANSWERED_THERE, endHeld, heldAfterReport, heldAgain, heldItems, idBesid
 import { asksItAgain, askStamped, keepOpenQuestion } from '../open-ask-kept.js';
 import { placesAskOnThread } from './status-threads.js';
 import { SameAskError, sameAskReasonOf } from '../same-ask.js';
-import { askSnoozeCarried } from '../action-needed.js';
+import { askSnoozeCarried, wordsItemId } from '../action-needed.js';
+import { saidOnce } from '../hints/standing-lines.js';
 import { closeWhyOf } from '../org/thread-node-close.js';
 import { withFileLock } from '../../utils/file-lock.js';
 
@@ -271,6 +272,10 @@ const askHeldLine = (kept: { ask: string; id?: string }, own: boolean): string =
 const askBesideLine = (kept: { ask: string; id?: string }, own: boolean): string =>
   `${own ? 'Your' : 'Its'} question before this one still waits on the user beside it: "${kept.ask.slice(0, 120)}"${kept.id ? ` (${kept.id}). Is this one the same decision in other words? Send this report again with ask_id ${kept.id}, so he is asked once` : ''}.`;
 
+/** Each of those once the session read it whole of that question: that it waits still. */
+const keptShort = (kept: { id?: string }, own: boolean, beside: boolean): string =>
+  `${own ? 'Your' : 'Its'} question${beside ? ' before this one' : ''}${kept.id ? ` (${kept.id})` : ''} still waits on the user${beside ? ' beside it' : ''}.`;
+
 const asReportError = (err: unknown): never => { throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err; };
 
 async function saveTaskReport(
@@ -401,6 +406,8 @@ async function saveTaskReport(
   const now = (await getTask(task.id).catch(() => task)) ?? task, self = by === 'self';
   const waits = open.kept ? { ask: report.ask!, ...(report.ask_id ? { id: report.ask_id } : {}) } : beside.own || !report.ask ? keptQuestion(now.result_report, report) : undefined;
   const isHeld = !!waits && (!open.kept || heldItems(openOwed(now.result_report), waits).length > 0);
-  const keptLine = waits && (beside.own ? askBesideLine : isHeld ? askHeldLine : askKeptLine)(waits, self);
+  const [kind, line] = beside.own ? ['beside', askBesideLine] as const : isHeld ? ['held', askHeldLine] as const : ['kept', askKeptLine] as const;
+  // The same question waits through many reports: how to end it is said once (hints/standing-lines.ts).
+  const keptLine = waits && await saidOnce(sid, `ask-${kind}`, waits.id ?? wordsItemId(waits.ask), line(waits, self), keptShort(waits, self, kind === 'beside'));
   return { task: now, phase, ...(userSaid ? { userSaid } : {}), ...(keptLine ? { ask_kept: keptLine } : {}) };
 }

@@ -14,8 +14,8 @@ import { closedOnHisWord } from './thread-report-ask.js';
 import { namesAnother } from './same-question.js';
 import type { OrgThread } from './threads-model.js';
 
-/** The question `id` is over: when, by whom and why. `said`: his words on the card, for the card elsewhere that asks it too. */
-export interface HeldCardEnd { id: string; at: string; by: string; note: string; said?: { id: string; text: string; images?: string[] } }
+/** The question `id` is over: when, by whom and why. `said`: his words on the card, for the card elsewhere that asks it too. `closed`: by the close of that card, his or a session's. */
+export interface HeldCardEnd { id: string; at: string; by: string; note: string; closed?: true; said?: { id: string; text: string; images?: string[] } }
 
 export interface HeldOnCard {
   over: HeldCardEnd[];
@@ -46,7 +46,7 @@ export function heldOnCards(read: readonly OrgThread[], made: readonly OrgThread
     if (held) {
       const said = saidTo(held.id, held.at);
       const end = said ? { at: said.at, by: 'human', note: ASK_OVER.card, said: saying(said) } : was?.closed ? undefined : closeEnds(t);
-      if (end) over.push({ id: held.id, ...end });
+      if (end) over.push({ id: held.id, ...end, ...(said ? {} : { closed: true as const }) });
     }
     const said = own && own !== held?.id ? saidTo(own, was!.needsAt ?? was!.createdAt) : undefined;
     if (said) over.push({ id: own!, at: said.at, by: 'human', note: whyThere(answerOn(t, was!.ask, { chose: said.text, at: said.at })), said: saying(said) });

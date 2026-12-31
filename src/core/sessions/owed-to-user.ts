@@ -162,10 +162,10 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
   } catch { /* unread: nothing */ }
   try {
     const { listTasks } = await import('../task-manager.js');
-    const { readStatusFacts } = await import('../user-status-sync.js');
+    const { openChoices } = await import('../user-status-sync.js');
     const all = await listTasks();
-    const facts = await readStatusFacts([task], all.map((t) => t.id));
-    for (const c of facts.choices?.get(task.id) ?? []) {
+    // One a card holds is on no status of its own (brief_off), and he owes an answer to it all the same.
+    for (const c of (await openChoices(all.map((t) => t.id))).get(task.id) ?? []) {
       const place = { choice: c.id, board: c.board }, text = choiceItemText(c.title);
       standsFor('choice', c.title, place);
       if (!past(text, { place })) add('choice', text, undefined, place);

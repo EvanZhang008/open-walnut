@@ -129,15 +129,18 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
 /**
  * He took back the reply filed on `owner`'s threads as `key` (from a box that is no card's: sessions/hold-box.ts): out of the queue
  * while it waits there, the other replies of its row sent again, and the decision it ended is before him again unless
- * something came after it (thread-take-back.ts).
+ * something came after it (thread-take-back.ts). A task that read it by then, or is reading it now, is told (sessions/answer-taken-back.ts).
  */
 export async function takeBackReply(owner: string, key: string): Promise<void> {
   const store = await import('./threads-store.js');
   const at = new Date().toISOString();
   const waits: ThreadDelivery[] = [];
-  const back = await store.updateReplyDeliveries(owner, (_t, m) => {
+  let read: { card: string; words: string } | undefined, heard = false;
+  const back = await store.updateReplyDeliveries(owner, (t, m) => {
     if (m.key !== key || m.delivery!.withdrawn) return undefined;
+    read = { card: t.id, words: m.text };
     if (deliveryOpen(m)) waits.push(m.delivery!);
+    else if (m.delivery!.state === 'delivered') heard = true;
     return { ...m.delivery!, state: 'dropped', at, withdrawn: true };
   });
   if (!back.length) return;
@@ -148,8 +151,10 @@ export async function takeBackReply(owner: string, key: string): Promise<void> {
     const others = taken ? await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery!.state === 'claimed' && m.delivery!.queued === qm ? backToPending(m.delivery!, at) : undefined)) : [];
     if (others.length) wakeOwner(owner);
     else if (row && !taken) queuedRows.set(qm, owner);
+    if (!taken) heard = true;
   }
   await store.noteWordsTakenBack(owner, key);
+  if (heard && read) await (await import('../sessions/answer-taken-back.js')).tellTakenBack(owner, read.card, read.words);
 }
 
 /** The user's words in the viewer's line, at most this many characters. */

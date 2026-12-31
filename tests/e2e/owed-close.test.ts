@@ -550,6 +550,27 @@ describe('every way a task waits on the user holds a close', () => {
     expect(Object.keys(SOURCES).sort(), 'A new OwedSource: add a SOURCES case that sets it up').toEqual(members)
   })
 
+  it.each([['of its own', true], ['of its lead', false]])('a Board choice holds the close when a card %s has it, though no status lists it then', async (_whose, own) => {
+    expect((await json('PUT', '/api/config', { experimental: { brief_off: true } })).status).toBe(200)
+    try {
+      const { task, sid } = await worker('Owed by a card')
+      const lead = own ? null : await threadsLead('Owed by a card')
+      if (own) await updateTaskRaw(task.id, { threads_on: true } as never, { emitEvent: true })
+      const board = lead?.id ?? task.id
+      await setBoardHtml(board, `<html><body><walnut-choice id="mulch" title="Which mulch?" options="a:Straw,b:Bark" task="${task.id}"></walnut-choice></body></html>`, { by: `task:${board}` })
+      await vi.waitFor(async () => expect((await readThreads(board)).threads.filter((t) => t.choice?.id === 'mulch' && t.state === 'needs')).toHaveLength(1), { timeout: 10_000 })
+      await syncUserStatuses(new Set([task.id]))
+      const close = () => json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)
+      const first = await close()
+      expect(first.status, JSON.stringify(first.body)).toBe(409)
+      expect((await getTask(task.id)).result_report?.not_done, 'once, whichever card has it').toEqual(['Answer the Board choice "Which mulch?"'])
+      expect((await json('PUT', `/api/v1/tasks/${board}/board/choices/mulch`, { option: 'b' })).status).toBe(200)
+      expect((await close()).status, 'answered: nothing holds it').toBe(200)
+    } finally {
+      expect((await json('PUT', '/api/config', { experimental: { brief_off: false } })).status).toBe(200)
+    }
+  })
+
   it('only the user settles what waits on him: its own session\'s force needs his words, quoted', async () => {
     // Its own project, with no lead in it: what its note leaves for him is his.
     const { task, sid } = await worker('Alone')

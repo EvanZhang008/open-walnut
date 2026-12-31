@@ -8,6 +8,8 @@
  *  - the cards of the very task: in the write of the answer (org/undecided-write.ts endDecided);
  *  - the others: here, after that write, each by a write of its own that hands endDecided the answer (`there`);
  *  - a report's own question: off its report, with why (`last_ask.over`), once its card holds it as answered;
+ *  - the question of the task's own report whose card the user closed: off that report in the same way, at that close, and asked again
+ *    once the card is opened again (closedOnReport; whichever switches are on);
  *  - the task of each is told once what was answered (org rule: card-end.ts mayBeTold), and hears a later pick there
  *    (pick-follow.ts, which keeps what is owed to a task that cannot be told yet, from before the question ends). A task that
  *    left its own decision to a card that ended so is moved to the answered card, whose
@@ -22,14 +24,15 @@
  * pointers are looked for once.
  */
 import { log } from '../../logging/index.js';
-import { askedOnCard, memoryOf, stampSaidDecision, type AskFields } from '../ask-decision.js';
+import { askedOnCard, memoryOf, stampSaidDecision, type AskFields, type AskOver } from '../ask-decision.js';
+import { openQuestion } from '../open-ask-kept.js';
 import { asksOnceOn } from '../ask-repeat.js';
 import { whyThere, type AnswerThere, type TakenThere } from '../org/answered-there.js';
 import { askingById, asksWhatHeSaid, type AnswersMoved } from '../org/answered-twins.js';
-import type { HeldOnCard } from '../org/held-on-card.js';
+import type { HeldCardEnd, HeldOnCard } from '../org/held-on-card.js';
 import { offersMore, threadWords } from '../org/ask-alike.js';
 import { choiceShapes } from '../org/ask-card.js';
-import { replyAsksDecision } from '../org/ask-id-words.js';
+import { replyAsksDecision, sameDecisionId } from '../org/ask-id-words.js';
 import { withoutOwnAsk } from '../org/ask-taken-report.js';
 import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, reportWords } from '../org/card-decision.js';
@@ -60,6 +63,7 @@ let line: Promise<unknown> = Promise.resolve();
 export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnCard | null): Promise<void> {
   const run = async (): Promise<void> => {
     await heldMoved(moved, held).catch(failed('what a task left him at its close was not read', node));
+    if (held) await closedOnReport(node, held).catch(failed('the report was not told that its card was closed', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;
     if (moved.back.length) await takeBack(node, moved.back);
     if (moved.given.length) await endTwins(node, moved.given);
@@ -86,6 +90,25 @@ async function heldMoved({ given, back }: AnswersMoved, held?: HeldOnCard | null
     for (const end of held?.over ?? []) if (heldItems(openOwed(task.result_report), { id: end.id }).length) await endedOnCard(task.id, end);
     if (change(task).result_report) await updateTaskRaw(task.id, (cur) => { const next = change(cur); return next.result_report ? next : null; }, { emitEvent: true, source: 'status-report' });
   }
+}
+
+/**
+ * He closed the card of the question the report of `node` asks (open-ask-kept.ts: his close is its end): it is off the report at
+ * once, not at the task's next one, which may never come, and his row asks him no more. He opens that card again: it is asked
+ * as it was, unless the report asks something else by now. By the decision id alone; a report set after his close stands.
+ */
+async function closedOnReport(node: string, { over: ends, back }: HeldOnCard): Promise<void> {
+  const its = (r: StatusReport): HeldCardEnd | undefined => (openQuestion(r) ? ends.find((e) => e.closed && e.by === 'human' && sameDecisionId(e.id, r.ask_id) && (r.own_write_at ?? r.at) <= e.at) : undefined);
+  const again = (r: StatusReport): AskFields | undefined => (!r.ask && r.last_ask?.over?.asked && back.includes(r.last_ask.over.at) ? r.last_ask.over.asked : undefined);
+  const task = taskByIdIn(await (await import('../task-manager.js')).taskStoreSnapshot(), node), r = task?.status_report;
+  if (!r || !(its(r) || again(r))) return;
+  await (await import('./report-set.js')).changeReportAsk(node, (now) => {
+    const end = its(now), asked = again(now);
+    if (end) return askEnded(now, (fields) => ({ why: end.note, at: end.at, asked: fields }));
+    if (!asked) return null;
+    const { last_ask: _over, ...rest } = now;
+    return besideQuestion(rest, asked);
+  });
 }
 
 async function endTwins(node: string, given: readonly Given[]): Promise<void> {
@@ -160,13 +183,15 @@ function reportAnswered(r: StatusReport | null | undefined, said: readonly Answe
 }
 
 /** `r` asking nothing of its own, its question remembered whole with how it ended. No state is left of one that only asked: it says nothing of where the work stands till its task does. */
-function askEndedThere(r: StatusReport, by: AnswerThere, at: string): StatusReport {
+function askEnded(r: StatusReport, over: (asked: AskFields) => AskOver): StatusReport {
   const said = withoutOwnAsk(r);
   if (said.state === 'needs') delete said.state;
   const next = stampSaidDecision(said, r), memory = next.last_ask ?? memoryOf(r);
   const asked: AskFields = Object.fromEntries(ASK_FIELDS.flatMap((f) => (r[f] === undefined ? [] : [[f, r[f]]])));
-  return memory ? { ...next, last_ask: { ...memory, over: { why: whyThere(by), at, there: { thread: by.thread, ...(by.task ? { task: by.task.id } : {}), at: by.said.at, asked } } } } : next;
+  return memory ? { ...next, last_ask: { ...memory, over: over(asked) } } : next;
 }
+const askEndedThere = (r: StatusReport, by: AnswerThere, at: string): StatusReport =>
+  askEnded(r, (asked) => ({ why: whyThere(by), at, there: { thread: by.thread, ...(by.task ? { task: by.task.id } : {}), at: by.said.at, asked } }));
 
 /** A card, or a report's question (`id` empty), that ended by his answer `by`. */
 interface Ended { id: string; ask: string; by: AnswerThere }

@@ -31,7 +31,7 @@ import { fileThreadMessage, patchThread, placeTaskAsk, readThreads, writeOwnThre
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 
-const SIDS = ['kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
+const SIDS = ['kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
 let base = ''
 let leadId = ''
 const LEAD_SID = 'aaaaaaaa-1111-4222-8333-444444444401'
@@ -203,6 +203,51 @@ it('his own close of its card ends it', async () => {
   await derive(id)
   const task = await getTask(id)
   expect([task.status_report?.ask, task.status_report?.last_ask?.over?.why, task.user_status?.state === 'needs']).toEqual([undefined, 'You closed its card.', false])
+}, 60_000)
+
+/** The task's row as he reads it: whether it asks him, and what its report says of the question. */
+const rowOf = async (id: string) => {
+  const t = await getTask(id)
+  return { asks: t.user_status?.state === 'needs', report: t.status_report?.ask, over: t.status_report?.last_ask?.over?.why }
+}
+
+it('he closes the only card of the question: the row stops asking at once, with no report of the task, and asks again once he opens it', async () => {
+  const sid = 'kept-shut-1'
+  const id = await asked('Beet bed', sid, { threads_on: true }), card = await cardOf(id)
+  expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK })
+  expect((await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', { close: 'dropped' })).status).toBe(200)
+  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: false, report: undefined }), { timeout: 5_000 })
+  const shut = await getTask(id)
+  expect([shut.status_report?.last_ask?.over?.why, (await readThreads(id)).threads.filter((t) => !t.closed).length]).toEqual(['You closed its card.', 0])
+  // He opens it again: the question as it was, choices and all, on the row and on that card.
+  expect((await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', { reopen: true })).status).toBe(200)
+  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK, over: undefined }), { timeout: 5_000 })
+  await derive(id)
+  expect((await getTask(id)).status_report).toMatchObject({ ask_id: shut.status_report!.last_ask!.id, ask_options: [{ label: 'This week' }, { label: 'Next week' }], ask_more: MORE })
+  expect((await readThreads(id)).threads.filter((t) => !t.closed).map((t) => [t.id, t.reportAsk?.id])).toEqual([[card.id, shut.status_report!.last_ask!.id]])
+}, 60_000)
+
+it('the task\'s own session closes the card with no word of his: the question stays with him', async () => {
+  const sid = 'kept-shut-2', id = await asked('Leek bed', sid, { threads_on: true }), card = await cardOf(id)
+  await patchThread(id, card.id, { close: 'dropped', why: 'Tidied.' }, `task:${id}`)
+  await derive(id)
+  expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK })
+}, 60_000)
+
+it('the row says since when it is asked: later once it is asked anew in the same words, and the same while it only waits', async () => {
+  const sid = 'kept-anew-1', id = await asked('Kale bed', sid, { threads_on: true }), since = async () => askItem(await getTask(id))?.since
+  const first = (await getTask(id)).status_report!, began = await since()
+  expect(began).toBeTruthy()
+  await report(id, sid, { state: 'working', next: 'I water.' })
+  await derive(id)
+  expect(await since()).toBe(began)
+  await patchThread(id, (await cardOf(id)).id, { close: 'dropped' }, 'human')
+  await vi.waitFor(async () => expect((await rowOf(id)).asks).toBe(false), { timeout: 5_000 })
+  const again = await report(id, sid, { state: 'needs', ask: ASK, ask_id: first.ask_id, ask_kind: 'single', ask_options: ['This week', 'Next week'], ask_more: MORE, user_kind: 'user_own', user_kind_why: 'It is his own garden plan' })
+  expect(again.status, JSON.stringify(again.body)).toBe(200)
+  await derive(id)
+  expect(askItem(await getTask(id))).toMatchObject({ summary: ASK })
+  expect((await since())! > began!).toBe(true)
 }, 60_000)
 
 // 2026-12-26, live for hours: the kept question made the task's status Needs you, and its lead was told of neither.

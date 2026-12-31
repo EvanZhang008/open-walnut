@@ -75,6 +75,8 @@ export interface ActionItem {
   snoozedUntil?: string;
   /** A thing a close left for him (sessions/hold-box.ts), the question of its report too: the id his words in its box name, so they speak to it alone. */
   hold?: string;
+  /** The question of the task's report: when it began to be asked without a break (StatusReport.ask_since). Later than it was: asked anew, in the same words too. */
+  since?: string;
   /** A close left it for him (the letter or the Board choice it is included): what the task asks beside its own question (wholeAskOf). */
   left?: true;
   /** What else a close left for him while this question waits: read here, answered once the question is over (withLeftToo). Its `detail` ends with them too. */

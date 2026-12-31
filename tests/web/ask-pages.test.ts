@@ -70,6 +70,18 @@ describe('ask pages', () => {
     expect(anyOpen(pagesOf(reworded, liveMarks(reworded, { a: mark })), liveMarks(reworded, { a: mark }))).toBe(true);
   });
 
+  it('the same words asked anew are open, though no block saw them leave: a later start, or another close that left them', () => {
+    const asked = (more: object): ActionItem => ({ ...a, ...more } as ActionItem);
+    const first = { since: '2026-12-30T08:00:00.000Z' }, mark = answered(asked(first), 0, [], 'Publish');
+    expect(Object.keys(liveMarks([asked(first)], { a: mark })), 'the same one, waiting for his words to be read').toEqual(['a']);
+    expect(liveMarks([asked({ since: '2026-12-30T09:00:00.000Z' })], { a: mark })).toEqual({});
+    const left = answered(asked({ hold: 'hold-aaaaaaaaaaaa' }), 0, [], 'Done');
+    expect(Object.keys(liveMarks([asked({ hold: 'hold-aaaaaaaaaaaa' })], { a: left }))).toEqual(['a']);
+    expect(liveMarks([asked({ hold: 'hold-bbbbbbbbbbbb' })], { a: left })).toEqual({});
+    // One of an older server says neither.
+    expect(Object.keys(liveMarks([a], { a: mark }))).toEqual(['a']);
+  });
+
   it('with every page answered there is nothing to show', () => {
     expect(anyOpen([a, b], { a: answered(a, 0, ['b']) })).toBe(true);
     expect(anyOpen([a, b], { a: answered(a, 0, ['b']), b: answered(b, 1, ['a']) })).toBe(false);

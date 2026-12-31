@@ -85,11 +85,16 @@ afterwards whether a card was his to decide, or how it reads.
 - **An item that is a decision of a card elsewhere is answered there too** (`owed.asked`: a card's task and the decision's id,
   read by `hold-items.ts` `askedElsewhere`): the card of a lead the report left it to, or one that names the task. His words in
   the item's box are filed on that card by that id (`hold-box.ts`, through `org/thread-reply.ts` `replyOnThread`), his answer
-  there ends the item, and words he takes back are back at both.
+  there ends the item, and words he takes back are back at both. A task that had read them is told once that they no longer
+  stand (`answer-taken-back.ts` for the card's own task, `card-answered.ts` for one that follows the card).
 - **A letter or a Board choice is asked at its own place while that shows it** (`user-status-sync.ts` `heldForHim`, the one
   reader): the hold keeps which one an item is (`owed.places`), asks a letter itself once nothing lists it any more
   (`src/core/sessions/hold-places.ts` `quietLetters`), and drops the item when that is over. A choice it keeps is not
-  overruled by a later report. Test: `tests/e2e/hold-box.test.ts`.
+  overruled by a later report. His words in the box of a letter are his reply to that letter, so both end together; a letter
+  words cannot settle (a sign-in, one with items) keeps its item. A choice a card shows still counts as owed at a close
+  (`openChoices`). Test: `tests/e2e/hold-box.test.ts`.
+- **He closes the card of a question: the question is over at once** (`decision-twins.ts` `closedOnReport`): the row stops asking
+  without waiting for the next report, the task is told by its report's `last_ask.over`, and opening the card again asks it again.
 - **A lead reads all of them**: `user_status.asks[].also`, at most 8 and a count (`leftBelow`); in words, `wholeAskOf`
   (`src/core/action-needed.ts`).
 - **A choice comes with its buttons**: the `options` field asks for them, and a card with none goes to him all the

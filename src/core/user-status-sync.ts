@@ -56,6 +56,7 @@ import type { OutlivingSource } from './sessions/outliving-work.js';
 import { snoozedUntil } from './snooze.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
 import { asksByName, namesRows, reportQuestionIds, spokeAt } from './sessions/person-inputs.js';
+import { decisionSinceOf } from './sessions/user-spoke.js';
 import type { InputRecord } from './sessions/person-input-stamp.js';
 import { workspaceHoldAsk } from './workspaces/decisions.js';
 import { orgEnabledCached } from './org/org-enabled.js';
@@ -483,7 +484,8 @@ async function readLetters(): Promise<StatusFacts['letters']> {
   return out;
 }
 
-async function readChoices(allIds: readonly string[]): Promise<StatusFacts['choices']> {
+/** Every open choice of the Boards by the task it is of, one its card holds too: what a task still waits on him for, wherever he is asked it. */
+export async function openChoices(allIds: readonly string[]): Promise<StatusFacts['choices']> {
   const out: StatusFacts['choices'] = new Map();
   await safely('boards', async () => {
     const { listBoardTaskIds, getBoardView } = await import('./boards/board-store.js');
@@ -512,6 +514,13 @@ async function readChoices(allIds: readonly string[]): Promise<StatusFacts['choi
         out.set(tid, list);
       }
     }
+  }, undefined);
+  return out;
+}
+
+async function readChoices(allIds: readonly string[]): Promise<StatusFacts['choices']> {
+  const out = await openChoices(allIds);
+  await safely('boards', async () => {
     // brief_off: a choice its leader's thread holds is counted and answered there, once (boards/choice-threads.ts).
     if (briefOffNow() && out.size) {
       const { heldChoiceKeys } = await import('./boards/choice-threads.js');
@@ -1511,10 +1520,11 @@ function markLeft(s: UserStatus, input: UserStatusInput): UserStatus {
   return { ...s, actions: s.actions.map((i) => { const l = lineOf(i); return l ? { ...i, left: true as const, ...(l.box && i.kind === 'ask' ? { hold: l.id ?? l.box, ...(l.form ? { form: l.form, ...(l.form.options ? { options: l.form.options } : {}) } : {}) } : {}) } : i; }) };
 }
 
-/** That question, by the id its box sends with his words where no card holds it: a line that names nothing does not answer it. */
-function nameLeftQuestion(s: UserStatus, task: Task): UserStatus {
-  if (!s.actions?.length || !leftQuestion(task)) return s;
-  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && !i.hold && asksByName(task.status_report, i.id) ? { ...i, hold: i.id } : i)) };
+/** The question of its report: since when it is asked, and, where a close left it for him, the id its box sends with his words where no card holds it: a line that names nothing does not answer it. */
+function nameReportQuestion(s: UserStatus, task: Task): UserStatus {
+  const r = task.status_report, since = decisionSinceOf(r), left = leftQuestion(task);
+  if (!s.actions?.some((i) => i.kind === 'ask' && asksByName(r, i.id))) return s;
+  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' && asksByName(r, i.id) ? { ...i, ...(since ? { since } : {}), ...(left && !i.hold ? { hold: i.id } : {}) } : i)) };
 }
 
 function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: number, input: UserStatusInput): UserStatus {
@@ -1523,7 +1533,7 @@ function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: 
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
   // ask_threads: the status as it reads off, its ask item naming the thread that holds it (withAskThreads).
   const places = facts.askPlaces?.get(task.id);
-  const out = withAskThreads(nameLeftQuestion(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, heldId: input.owedHold?.items?.find((l) => l.form && l.words === status.ask)?.id, sessionId: task.session_id, nowMs }), input), task), places, places?.size ? standingAskId(status, task.status_report) : undefined);
+  const out = withAskThreads(nameReportQuestion(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, heldId: input.owedHold?.items?.find((l) => l.form && l.words === status.ask)?.id, sessionId: task.session_id, nowMs }), input), task), places, places?.size ? standingAskId(status, task.status_report) : undefined);
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.

@@ -236,8 +236,18 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const over = endsForGood(end);
   // An answer of his is told by that one rule, however he gave it (pick-follow.ts): a choice, or words the agent said answer it.
   const picks = pickNow(card as unknown as RepickThread, f.decision)?.options;
-  const { followsAnswerOf } = await import('./pick-follow.js');
+  const { followsAnswerOf, pickNote } = await import('./pick-follow.js');
   const replies = untold(card, f).filter((m) => !((m.quoted || (picks && optionOf(m, picks, undefined))) && followsAnswerOf(task, f.node, f.threadId, m)));
+  // The words it was told last are taken back and the card asks him again: no pick, so the rule above never says it.
+  const back = !replies.length && !end ? card.messages.find((m) => m.at === f.at && m.delivery?.withdrawn) : undefined;
+  if (back && asksHim(card) && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId)) {
+    const to = await sessionToTell(task, all), next = { ...f, at: back.delivery!.at };
+    if (!to || !(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
+    const hidden = !(await mayBeTold(task, f.node, card.tasks, all));
+    if (await sendPointerNote(task, to.sid, pickNote(card, f.node, all, back.text, undefined, hidden), { holder: f.node, threadId: card.id, takenBack: true })) return true;
+    await swapFollow(task.id, f.node, f.threadId, next.at, f);
+    return false;
+  }
   const ref = task.status_report?.decision_owner;
   const held = pointsAtCard(ref, f.node, f.threadId, (await threadsOf(f.node)) ?? []) ? ref : undefined;
   if (end?.how === 'changed' && held?.apart && !replies.length) { await drop(); return false; }

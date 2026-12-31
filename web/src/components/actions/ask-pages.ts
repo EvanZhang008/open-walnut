@@ -23,10 +23,15 @@ interface Kept { at?: AskPageAt; answered: Readonly<Record<string, AnsweredAsk>>
 
 const ALL = () => true;
 
-/** A mark that no longer holds: its id is asked again (back after the status dropped it, or the
- *  same id reworded). That ask is a new one, open. */
+/** Asked anew since, by the records alone: its report began to ask it later, or another refused close left it for him. No block draws a
+ *  task that asks nothing, so none saw it leave: its same words read as answered until a reload. */
+const askedAnew = (was: ActionItem, now: ActionItem): boolean =>
+  (!!was.since && !!now.since && now.since > was.since) || (!!was.hold && !!now.hold && now.hold !== was.hold);
+
+/** A mark that no longer holds: its id is asked again (back after the status dropped it, asked anew,
+ *  or the same id reworded). That ask is a new one, open. */
 function stale(mark: AnsweredAsk, now: ActionItem | undefined): boolean {
-  return !!now && (!!mark.gone || now.summary !== mark.item.summary || (now.detail ?? '') !== (mark.item.detail ?? ''));
+  return !!now && (!!mark.gone || askedAnew(mark.item, now) || now.summary !== mark.item.summary || (now.detail ?? '') !== (mark.item.detail ?? ''));
 }
 
 /** The marks that still hold for these items. */
@@ -140,7 +145,7 @@ export function useAskPages(taskId: string, all: readonly ActionItem[], accepts:
   const pages = pagesOf(items, marks, accepts);
   // Keep the record true to the status: a mark whose ask was dropped learns it is gone (so the
   // same id asked again is new), and a mark that no longer holds is dropped for good.
-  const ids = all.map((i) => `${i.id}\t${i.summary}`).join('\n');
+  const ids = all.map((i) => `${i.id}\t${i.summary}\t${i.since ?? ''}\t${i.hold ?? ''}`).join('\n');
   useEffect(() => {
     const cur = kept.get(taskId);
     if (!cur) return;

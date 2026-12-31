@@ -69,7 +69,8 @@ export interface ThreadWait { node: string; id: string; text: string; decision?:
 
 /**
  * The threads of every org node that wait on the user for this task, as he reads them: one that reads
- * as a pointer to a task asking its decision (askedIn) is that task's ask, never a second item.
+ * as a pointer to a task asking its decision (askedIn) is that task's ask, never a second item, and a Board choice's own card
+ * is that choice, which owed-to-user.ts reads from the Board.
  * Every store that cannot be read adds nothing.
  */
 export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>, all: readonly Task[] | undefined): Promise<ThreadWait[]> {
@@ -90,7 +91,7 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
       const keeper = byId.get(node) ?? (await listTasksByIds([node]).catch(() => []))[0];
       if (keeper && !keepsThreads(keeper)) continue;
       const file = await readThreads(node).catch(() => null);
-      const mine = (file?.threads ?? []).filter((t) => threadNamesTask(t, task.id, { node, chain, open }));
+      const mine = (file?.threads ?? []).filter((t) => !t.choice && threadNamesTask(t, task.id, { node, chain, open }));
       if (!mine.length) continue;
       // His view of the node (its shared view): a thread in needs reads its pointer by itself and its tasks.
       const ids = new Set(mine.map((t) => t.id));

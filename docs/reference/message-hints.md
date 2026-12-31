@@ -476,6 +476,8 @@ messages, and the short form between those. What was told is kept in `hintState.
 conversation under the same record, an in-place rewind and a row removed unread all bring the whole
 sentence back. Only a whole line is swapped, so words that quote the sentence stay as written. A
 new fixed sentence in a notice is registered here; no builder keeps a record of its own.
+An op's answer that says the same about one thing on every call uses `saidOnce(sessionId, key, about, full, short)`: whole
+once for each `about`, short after, by the same rules (the report's `ask_kept` lines).
 A message hint's own text passes the same swap when its render says so (`HintRender.standing`, swapped in
 `planHints`, `src/core/hints/hint-send.ts`), recorded with the hint in the same `hintState.told`; the
 `threads-pile` hint's instruction paragraph is the first.

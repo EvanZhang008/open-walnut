@@ -33,6 +33,7 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { AgentText } from '@/components/common/AgentText';
 import { useAskCardParts } from '@/components/actions/ActionNeeded';
+import { LeftToo } from '@/components/actions/AskCard';
 import { AnswerThread, type AnswerSettle } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -120,8 +121,10 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   // The one door to the boxes, for every kind: the decision's parts when it asks one, the foot after them.
   const askedAbove = sameWords(saidAbove, said.question);
   const trimmed = ({ description, question, ...rest }: DecisionParts): DecisionParts => ({ ...rest, ...(question && !askedAbove ? { question } : {}), ...(description && !repeatsTitle(description, said) ? { description } : {}) });
+  // What else a close left him, beside the question of its report, which is this card's own by now and no held ask (ActionNeeded.tsx draws it for that one).
+  const left = kind && kind !== 'held' ? owner?.user_status?.actions?.find((i) => i.threadId === t.id && !i.snoozedUntil)?.also : undefined;
   const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
-    const parts = drawn && trimmed(drawn);
+    const parts = drawn && { ...(left?.length ? { whileWaits: <LeftToo also={left} /> } : {}), ...trimmed(drawn) };
     return (
       <AnswerFieldsContext.Provider value={fields}>
       <CardFieldSlotContext.Provider value={slot}>
