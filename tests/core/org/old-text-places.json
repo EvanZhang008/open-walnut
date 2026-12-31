@@ -47,7 +47,6 @@
   "web/src/components/org/request-stored-words.ts": {"answer_read":5,"answer_written":1},
   "web/src/components/org/request-unnamed.ts": {"answer_written":1},
   "web/src/components/org/stay-reply-names.ts": {"summary_read":2},
-  "web/src/components/org/thread-pressed.ts": {"answer_read":1},
   "web/src/components/org/thread-text-source.ts": {"answer_read":1},
   "web/src/components/org/thread-tldr.ts": {"summary_written":1},
   "web/src/components/sessions/thread-refs-model.ts": {"answer_read":2,"summary_read":1},

@@ -173,7 +173,7 @@
    same line (actions/top-give-way.ts seatAck measures it), over that field's row, so no scroll parts them and it takes a press. Its line takes no
    height of the box, the box's gap with it (6 px; 4 at its tightest). */
 .session-top[data-one][data-field] .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-entry-meta {
-  --ack-gap: 6px; position: sticky; inset: auto; bottom: calc(var(--one-end, 0px) + var(--ack-row-end, 0px)); z-index: 2; align-self: flex-end; align-items: center;
+  --ack-gap: 6px; position: sticky; inset: auto; bottom: calc(var(--one-end, 0px) + var(--ack-row-end, 0px)); z-index: 1; align-self: flex-end; align-items: center;
   margin: calc(0px - var(--ack-gap) - var(--ack-line, var(--input-line)) - var(--ack-row-end, 0px)) 0 var(--ack-row-end, 0px);
 }
 .session-top[data-one][data-field][data-tight] .top-thread-list .org-thread-box.is-decision[data-ack-key] > .org-thread-entry-meta { --ack-gap: 4px; }

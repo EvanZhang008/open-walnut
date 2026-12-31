@@ -93,7 +93,8 @@ function useDecisionOut(root: RefObject<HTMLElement | null>, asks: boolean): boo
   const [out, setOut] = useState(false);
   useLayoutEffect(() => {
     const card = asks ? root.current?.querySelector('.top-thread-list > .org-thread.is-boxed') : null;
-    setOut(!!card && !card.querySelector('.org-thread-box[data-kind="decision"]'));
+    const next = !!card && !card.querySelector('.org-thread-box[data-kind="decision"]');
+    if (out !== next) setOut(next);
   });
   return out;
 }
