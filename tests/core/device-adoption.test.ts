@@ -36,6 +36,18 @@ beforeEach(async () => {
   _resetDeviceAuthForTesting()
 })
 
+/** The write that replaces auth.json fails, and no other: the auth lock is taken with a rename too. */
+function authWritesFail(): { tried: () => number; restore: () => void } {
+  const real = fs.rename.bind(fs)
+  let tried = 0
+  const spy = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (String(to) !== authFile()) return real(from, to)
+    tried++
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+  })
+  return { tried: () => tried, restore: () => spy.mockRestore() }
+}
+
 async function seed(devices: Rec[]): Promise<void> {
   await fs.writeFile(authFile(), JSON.stringify({ devices }), { mode: 0o600 })
 }
@@ -225,11 +237,12 @@ describe('a revoke by hash of a copy that is here, when auth.json fails under it
 
   it('a removal that cannot be written is not done: refused, so the other box asks again', async () => {
     const token = await copyHere()
-    const rename = vi.spyOn(fs, 'rename').mockRejectedValue(new Error('disk full'))
+    const disk = authWritesFail()
     try {
       expect(await revokeAdopted(sha(token))).toEqual(ASK_AGAIN)
+      expect(disk.tried()).toBe(1)
     } finally {
-      rename.mockRestore()
+      disk.restore()
     }
     await goesNextTime(token)
   })
@@ -315,11 +328,12 @@ describe('a revoke by hash that arrives before the copy it is meant for', () => 
   it('what cannot be recorded is not done: refused, so the other box asks again', async () => {
     await createDevice('keep-phone')
     const token = tok()
-    const rename = vi.spyOn(fs, 'rename').mockRejectedValue(new Error('disk full'))
+    const disk = authWritesFail()
     try {
       expect(await revokeAdopted(sha(token))).toMatchObject({ name: null, refused: true })
+      expect(disk.tried()).toBe(1)
     } finally {
-      rename.mockRestore()
+      disk.restore()
     }
     expect(await revokeAdopted(sha(token))).toEqual(NOT_HERE)
     await expect(adoptDeviceRecord({ name: 'my-phone', tokenHash: sha(token), adoptedFrom: 'cloud' })).rejects.toThrow(/revoked here/)

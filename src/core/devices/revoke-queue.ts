@@ -298,7 +298,8 @@ async function drainOnce(): Promise<{ done: number; left: number }> {
     }
     const age = Date.now() - Date.parse(entry.at)
     if (Number.isFinite(age) && age > MAX_AGE_MS) {
-      log.web.error('revoke-queue: revoke step still unfinished after 7 days, dropped: the device may still get pushes', {
+      const risk = entry.step === 'twin' ? 'the revoked token may still work on the other box' : 'the device may still get pushes'
+      log.web.error(`revoke-queue: revoke step still unfinished after 7 days, dropped: ${risk}`, {
         step: entry.step, ...describe(entry), queuedAt: entry.at,
       })
       await fsp.rm(file, { force: true }).catch(() => {})

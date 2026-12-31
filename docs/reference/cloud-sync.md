@@ -581,10 +581,13 @@ Mac server ──wss /daemon-tunnel (machine token)──▶ Caddy ──▶ rep
   wrong Mac is the owner, `walnut device owner <name>` on the box settles it.
 - **Removing a pairing's twin.** A pairing copied to the other box (device
   adoption) is removed there by hash when it is revoked here. The other box
-  keeps a machine credential and the pairing with the owner's rights, and says
-  so (`refused: true`); the box that asked treats that, and an older box's bare
-  `revoked: false`, as not done: it logs that the token still works there and
-  tries again (every minute, 30 times in this process).
+  keeps a machine credential and the pairing with the owner's rights, and
+  answers `refused: true`, as it does when it could not remove the copy or
+  record the hash as revoked. The box that asked treats that, an older box's
+  bare `revoked: false` and any error as not done: it logs that the token may
+  still work there and asks again. The running server asks every minute, 30
+  times from memory, and the queue on disk (`cache/revoke-queue/`) every minute
+  and when the bridge connects, across restarts, for 7 days.
 - **When auth.json does not read.** auth.json has a mirror, `auth.json.bak`,
   rewritten after every change. When auth.json does not parse and the mirror
   holds devices, the server uses the mirror and leaves auth.json as it is (the

@@ -10,7 +10,7 @@
  * Everything here is best effort and never throws: a missing companion, an
  * offline bridge or an older build on the other side just means that route is
  * left out (logged at warn, once per 10 minutes per kind). Removing a copy is
- * retried while the other box is unreachable (every failure logged).
+ * retried until the other box confirms it (every failure logged).
  *
  * Ordering matters for revokes. A revoke tombstones the hash at once, waits for
  * an adoption of it already in flight, and only then removes the twin; an
@@ -305,15 +305,16 @@ let removeRetryMs = REMOVE_RETRY_MS
 let primaryAnswerWaitMs = PRIMARY_ANSWER_WAIT_MS
 
 /**
- * Remove the other box's copy, and keep trying while it is unreachable: until
- * it goes, the revoked token still works there. In-process only, so a restart
- * in between leaves the copy (said in the log line of each failed try).
+ * Remove the other box's copy, and keep trying until that box confirms: before
+ * that, the revoked token may still work there. These tries are in memory; the
+ * revoke queue (core/devices/revoke-queue.ts) keeps its own on disk, across a
+ * restart and after these end.
  */
 async function removeTwin(hash: string, attempt = 1): Promise<void> {
   const done = isCompanion() ? await revokeOnPrimary(hash) : await unadoptOnCloud(hash)
   if (done) return
   if (attempt >= REMOVE_TRIES) {
-    log.web.error('devices: gave up removing the other box\'s copy of a revoked pairing; its token may still work there until it is removed there', {
+    log.web.error('devices: the other box has not confirmed that its copy of a revoked pairing is gone, and the tries from memory are over; its token may still work there. The revoke queue goes on asking when the removal is on disk', {
       tries: attempt, other: isCompanion() ? 'primary' : 'cloud',
     })
     return
