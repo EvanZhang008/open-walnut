@@ -47,6 +47,7 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-turn.ts readCardTags(m, opts)': 'readCardTurn itself: its caller\'s options, passed on',
   'src/lib/card-turn.ts readCardTags(m, { ...opts, carry': 'readCardTurn itself: its caller\'s options, passed on with the carry',
   'src/lib/card-turn-blocks.ts readCardTurn(texts, opts)': 'readTurnBlocks itself: its caller\'s options, passed on',
+  'src/lib/card-chat-pieces.ts readCardTags(tagOf(s), read)': 'chatCardPieces: each end line read alone with the options it is given, CARD_STREAM_READ (the live card) unless a settled reply is cut as the server cut it (CARD_FILED_READ, web chat-cards-recorded.ts), which only its record of what its turn wrote asks for',
   'src/lib/card-chat-pieces.ts readCardTags(block!, REPLY_READ)': 'replyMerges: only which merge lines the read of each block of the reply keeps, read as the turn\'s end reads them (CARD_SHOW_READ\'s attributes and every line counting, written out), so the chat folds its cards by the merges the store makes; no line is drawn or written from it',
 }
 

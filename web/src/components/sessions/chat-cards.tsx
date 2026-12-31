@@ -22,8 +22,9 @@ import { useChatThreadsSettled } from './chat-cards-threads';
 import { ChatThreadCard, type ChatWordsProps } from './chat-thread-card';
 import { useThreadsOf } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
-import { lightPartOf, rowPlacesOf, writtenIsShown } from './chat-thread-card-model';
+import { lightPartOf, rowPlacesOf, rowThreadsOf, writtenIsShown } from './chat-thread-card-model';
 import { useWrittenReply } from './written-replies';
+import { recordedPieces } from './chat-cards-recorded';
 
 /**
  * The pieces of this reply with the mode on, one card per reply it gives a thread (chatCards: read
@@ -32,7 +33,7 @@ import { useWrittenReply } from './written-replies';
  * row is a plain reply. A row whose words are not the written reply less Walnut's lines (one part of a
  * reply cut per question, a path rewritten for a remote host) is drawn as today (writtenIsShown).
  */
-export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText'>, written: string | undefined, shown: string | undefined, eligible: boolean): SharedChatCards | null {
+export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText' | 'thread' | 'wrote'>, written: string | undefined, shown: string | undefined, eligible: boolean): SharedChatCards | null {
   const on = useChatCardsOn();
   // A card's state and foot come from the chat's threads: no card before they are read.
   const settled = useChatThreadsSettled();
@@ -42,7 +43,11 @@ export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' |
   useEffect(() => {
     if (on && message.msgId && message.rawText !== undefined) remember?.(message.msgId, message.rawText);
   }, [on, remember, message.msgId, message.rawText]);
-  return useMemo(() => (on && settled && eligible && written && writtenIsShown(written, shown ?? '', streaming) ? chatCardsWhileWritten(written, streaming) : null), [on, settled, eligible, written, shown, streaming]);
+  const read = useMemo(() => (on && settled && eligible && written && writtenIsShown(written, shown ?? '', streaming) ? chatCardsWhileWritten(written, streaming) : null), [on, settled, eligible, written, shown, streaming]);
+  // Once settled, the reply is drawn as the server filed it where its row's record says so (chat-cards-recorded.ts).
+  const recordKey = rowThreadsOf(message).map((e) => e.id).join(' ');
+  const recorded = useMemo(() => (on && settled && eligible && !streaming && recordKey && written && writtenIsShown(written, shown ?? '', false) ? recordedPieces(written, read, recordKey.split(' ')) : read), [read, on, settled, eligible, streaming, recordKey, written, shown]);
+  return recorded;
 }
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */

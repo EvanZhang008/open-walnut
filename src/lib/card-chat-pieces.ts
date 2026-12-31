@@ -90,14 +90,14 @@ interface CardPart { thread: string; ended: boolean; tag?: CardTag }
  * cut off with what follows (as stripCardTags does), and an opening's words with no end line yet
  * are its card's. Pure.
  */
-export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | null {
+export function chatCardPieces(raw: string, streaming = false, read: Readonly<CardReadOptions> = CARD_STREAM_READ): ChatPiece[] | null {
   if (!raw.includes(HEAD)) return null;
   const { lines, spans } = replyLines(raw, streaming);
   if (!spans.length) return null;
   const tagOf = (s: CardSpan) => tagText(lines, s);
   const opening = spans.map((s) => (s.closed ? openingOf(tagOf(s)) : null));
   // Each end line read alone: the card it gives, and the thread it names even when refused.
-  const alone = spans.map((s, n) => (s.closed && opening[n] === null ? readCardTags(tagOf(s), CARD_STREAM_READ) : null));
+  const alone = spans.map((s, n) => (s.closed && opening[n] === null ? readCardTags(tagOf(s), read) : null));
   const lineOf = (n: number): CardTag | undefined => {
     const c = alone[n]?.cards[0];
     if (!c) return undefined;
@@ -254,8 +254,8 @@ export interface ChatCards { pieces: ChatPiece[]; tail: number }
 /**
  * The reply's pieces folded by its own merges (chatCardPieces, replyMerges, foldCardPieces); null: draw it as today. Pure.
  */
-export function chatCards(raw: string, streaming = false): ChatCards | null {
-  const pieces = chatCardPieces(raw, streaming);
+export function chatCards(raw: string, streaming = false, read: Readonly<CardReadOptions> = CARD_STREAM_READ): ChatCards | null {
+  const pieces = chatCardPieces(raw, streaming, read);
   return pieces && foldCardPieces(pieces, replyMerges(raw, streaming));
 }
 
