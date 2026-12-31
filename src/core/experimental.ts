@@ -1233,7 +1233,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'mac_battery_alert',
-    category: 'hosts',
+    category: 'power',
     name: 'Tell me before my Mac runs out of battery',
     summary: 'A letter and a phone notification when the Mac on battery gets low, before it goes to sleep.',
     description: 'While the Mac runs on battery, Walnut reads its charge every minute. At 15% (or when macOS estimates 30 minutes or less, twice in a row) you get one letter and a phone notification saying to plug it in, and a second notification at 5% (or 10 minutes). macOS puts the Mac to sleep at about 1%, and Walnut on it stops there: its scheduled jobs, alerts and sessions wait until it is back. This notification goes out while quiet holds the others, since after quiet it would come too late, and it is marked time-sensitive, so your phone\'s Focus settings decide whether it rings. The letter archives itself once the Mac is on power. Off: nothing is read or sent, as before.',
@@ -1241,7 +1241,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'mac_wake_room',
-    category: 'hosts',
+    category: 'power',
     name: 'Keep disk space for when my Mac wakes from an empty battery',
     summary: 'Holds up to 8 GB while the battery runs out, and gives it back the moment the Mac wakes.',
     description: 'When the battery is empty, macOS saves its memory to the disk and turns off. On a Mac with Apple silicon it takes nearly all the free space for that, so for about a minute after the wake the disk is full and apps can fail to save. With this on, at 8% battery and not charging, Walnut holds up to 8 GB of free space (always leaving 20 GB for macOS), so macOS cannot take it, and frees it within seconds of the wake. It also frees it as soon as the Mac charges. It changes no macOS setting and writes no data. Off: nothing is held, as before.',
@@ -1249,7 +1249,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'mac_charger_blink',
-    category: 'hosts',
+    category: 'power',
     name: 'Keep my plugged-in Mac awake when its charger blinks',
     summary: 'A charger that cuts out for a moment no longer puts a Mac to sleep that is set to never sleep on power.',
     description: 'macOS has one sleep setting for power and one for battery. When the charger cuts out for a second, the battery setting applies at once, and a Mac nobody is using can go to sleep and stay asleep after the power is back. With this on, while the Mac is on power and its own setting there is "never sleep", Walnut holds off that idle sleep, and for 5 minutes after the power goes. It changes no setting; the display still turns off, and closing the lid or choosing Sleep still works.',
@@ -1372,6 +1372,7 @@ export const EXPERIMENT_CATEGORIES = [
   { id: 'mail', title: 'Mail and calendars' },
   { id: 'code', title: 'Code tasks' },
   { id: 'hosts', title: 'Hosts, machines and restarts' },
+  { id: 'power', title: 'Battery and sleep' },
   { id: 'voice', title: 'Voice' },
   { id: 'agents', title: 'Agents and tools' },
 ] as const;
