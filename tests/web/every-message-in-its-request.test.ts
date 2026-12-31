@@ -27,6 +27,7 @@ const { status5Of } = await import('../../src/core/org/thread-status5')
 const { withHomes } = await import('../../web/src/components/org/request-home')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { requestSwitches } = await import('../helpers/request-page')
+const { answerMark } = await import('../../src/core/org/answer-mark')
 
 type Row = Record<string, unknown>
 const NOW = Date.now()
@@ -159,7 +160,19 @@ function twoInARow(a: boolean, b: boolean, one?: 'apart' | 'joined'): Case {
     his(HOE, 99.7, B, { req: 9, round: 'C', sameAs: FIRST, ...says, replies: [...(one === 'joined' ? [none(8, 95, 'Looking in the shed.', READ)] : []), reply(7, one ? 90 : 80, TO_B, { name: 'C1', ...(b ? READ : {}) })] })])
   return { t, homes: { 'The first bed is dug.': FIRST, [TO_A]: FIRST, [TO_B]: FIRST }, his: { [A]: FIRST, [B]: FIRST }, stand: [...new Set([...(a && one !== 'joined' ? [] : [A]), ...(b ? [] : [B]), ...(a ? [] : [TO_A]), ...(b ? [] : [TO_B])])] }
 }
+/** Three sentences of his in a row, one answer to them all: a reply of the first, and the other two say by its mark that it is theirs. `done`: he has read it. */
+function threeInARow(done: boolean): Case {
+  const [NET, HOE, CAN] = [61, 62, 63].map((n) => `tm-0a1b2c3d7a${n}`) as [string, string, string], A = 'Do the leeks need a net?', B = 'And where is the hoe?', C = 'And the can?', TO = 'All three are in the shed.'
+  const says = { answer: { text: TO, at: at(90) }, answerFiled: answerMark({ text: TO, at: at(90) }) }
+  const t = row([first([reply(1, 290, 'The first bed is dug.', READ)]),
+    his(NET, 100, A, { req: 8, round: 'B', sameAs: FIRST, ...says, replies: [reply(6, 90, TO, { name: 'B1', from: 'answer', ...(done ? READ : {}) })] }),
+    his(HOE, 99, B, { req: 9, round: 'C', sameAs: FIRST, ...says }),
+    his(CAN, 98, C, { req: 10, round: 'D', sameAs: FIRST, ...says })])
+  return { t, homes: { 'The first bed is dug.': FIRST, [TO]: FIRST }, his: { [A]: FIRST, [B]: FIRST, [C]: FIRST }, stand: done ? [] : [A, B, C, TO] }
+}
 const CASES: Record<string, () => Case> = {
+  'three sentences in a row, one unread answer to them all': () => threeInARow(false),
+  'the same, the answer read': () => threeInARow(true),
   'two sentences in a row, the answer to each unread': () => twoInARow(false, false),
   'the same, the answer to the first read': () => twoInARow(true, false),
   'the same, the answer to the second read': () => twoInARow(false, true),

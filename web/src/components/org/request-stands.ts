@@ -13,6 +13,7 @@
  */
 import { useEffect, useReducer, useRef, type RefObject } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { answerMark } from '../../../../src/core/org/answer-mark';
 import { askedUnder } from '../../../../src/core/org/kept-served';
 import { onReleased } from './ack-stay-release';
 import { boxGreyed, cardGreyed, DECISION_BOX } from './ack-stay';
@@ -66,10 +67,18 @@ export function answeredIn(t: OrgThread): (names: readonly (string | undefined)[
   return (names) => names.flatMap((n) => (n ? by.get(n) ?? [] : []));
 }
 
-/** Of thread `t`: the messages of his that what is known by one of `names`, an answer or a question, is stored under, by their ids. Pure. */
+/**
+ * Of thread `t`: the messages of his that what is known by one of `names`, an answer or a question, is stored under, by their ids. One text that answers
+ * several of his messages is a reply of one of them; the others say it by the mark of the answer they were given (`answerFiled`, answer-mark.ts). An
+ * option he picked is no sentence that waits over it: its question says what he chose, in the line of what he handled. Pure.
+ */
 export function keptUnder(t: OrgThread): (names: readonly (string | undefined)[]) => string[] {
-  const by = new Map<string, string[]>();
-  for (const m of t.messages as ReadonlyArray<{ id: string; replies?: readonly ThreadReply[] }>) for (const r of m.replies ?? []) for (const n of [r.id, r.kind === 'ask' ? askName(questionNameOf(r)) : undefined]) if (n) by.set(n, [...(by.get(n) ?? []), m.id]);
+  const by = new Map<string, string[]>(), all = t.messages as ReadonlyArray<{ id: string; replies?: readonly ThreadReply[]; answerFiled?: string }>;
+  const put = (m: { id: string }, r: ThreadReply): void => { for (const n of [r.id, r.kind === 'ask' ? askName(questionNameOf(r)) : undefined]) if (n) by.set(n, [...(by.get(n) ?? []), m.id]); };
+  for (const m of all) for (const r of m.replies ?? []) put(m, r);
+  const picks = new Set([...answersIn(t)].flatMap(([r, ms]) => (r.acted?.how === 'choice' && ms[0] ? [ms[0].id] : [])));
+  const marked = all.filter((m) => m.answerFiled && !picks.has(m.id)), replies = marked.length ? all.flatMap((m) => m.replies ?? []) : [];
+  for (const m of marked) for (const r of replies) if (m.answerFiled!.startsWith(`${r.at}#`) && m.answerFiled === answerMark(r)) put(m, r);
   return (names) => [...new Set(names.flatMap((n) => (n ? by.get(n) ?? [] : [])))];
 }
 /** What `x` is stored by: its own names, and those of the other replies one press on it reads (Each.holds), which are drawn nowhere else. One text said to two sentences of his is one message on the card, and answers both. */

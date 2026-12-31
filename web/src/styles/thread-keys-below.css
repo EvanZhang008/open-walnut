@@ -406,7 +406,7 @@
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label:is([data-stay-chose], [data-stay-replied]):not([data-stay-fits])) > .org-thread-entry-by { visibility: hidden; }
   /* "Replied" is said whole too: the check mark alone said nothing of his own words, and the ring beside it lay on the time. Hide all, which with
      it is wider than that room, stands after the time (stay-label.tsx placeByTime). */
-  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-replied][data-stay-fits] > .is-clear { position: absolute; left: var(--after-time); }
+  .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label[data-stay-replied][data-stay-fits] > .is-clear { position: absolute; left: var(--after-time); --btn-under: var(--bg); }
   /* What took a card stands in that keys' line, as tall as the keys, its words on one line or two (2026-12-23: 4 px less, and every card under it moved). */
   .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label.is-went) { min-height: 28px; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > :is(.org-conversation-status, .org-thread-entry-by) { min-height: 20px; line-height: 20px; }
