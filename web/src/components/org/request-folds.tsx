@@ -79,8 +79,12 @@ const linesOf = (all: Map<string, Line>, told: () => void, opens: boolean): Line
     note: (key, line) => {
       if (!line) all.delete(key);
       else {
-        // One he folded himself since: the lines inside it start folded again.
-        if (all.get(key)?.open && !line.open) { lines.held.turns.delete(ALL_LINES); opens = false; }
+        // One he folded himself since: the lines inside it start folded again. One that came to rest under his eyes on a card that opens its lines stays open.
+        if (all.get(key)?.open && !line.open) {
+          if (opens && lines.held.turns.get(key) !== false) { all.set(key, line); line.set(true); told(); return; }
+          lines.held.turns.delete(ALL_LINES);
+          opens = false;
+        }
         const joins = !all.has(key);
         all.set(key, line);
         if (joins && (opens || lines.held.turns.get(ALL_LINES)) && !line.open) line.set(true);

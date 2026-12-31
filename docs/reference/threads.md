@@ -2854,10 +2854,13 @@ List.
   time, never one whose end he has not seen: that comes in sight first. With nothing left to read it closes the question,
   which picks nothing, and goes to the words he began there before that. A number of an option he does not see only brings it in sight,
   and "Choices below" stands over the foot while the options are further down, "More below" while the words
-  over a key or over choices that stay at the foot go on. Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
+  over a key or over choices that stay at the foot go on. "Unread above" stands at the top while an answer he has not read begins
+  over what he sees and was never in sight on this card (`unseenAbove`); his pick leaves it unread, so the card stays for it. Enter leads there first. Where the key Enter presses
+  is out of sight, its cap is on the one of these that leads there. A question that came at an Enter is not closed by the next one for
+  1.5 seconds (`READ_MS`, our own number: a calm reader presses about once a second). Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
   shown before an option of it, or a key that reads all of it, takes a press.
 - **His place** (`card-at`, kept per node with the view, `view-memory.ts`): he comes back to the card he was on from the List,
-  another page and a reload; to another thing of its thread where that one is done with, else to the first.
+  another page and a reload, the keys the card's again; to another thing of its thread where that one is done with, else to the first.
 - **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view. A whole thread
   that asks him comes at its question.
 - **What goes out waits** (`held-press.ts`): every option answers at one press. One of a decision served with `leavesHere`
@@ -2867,7 +2870,7 @@ List.
   pick on one that went is the same (`RepickPlace.goesOut`). The hold is that one press's: words he sends on
   the thread meanwhile go, whatever he takes back.
 - **Words he began** stay on their card as a draft. On any thread that left the line they stand in the
-  foot, with the way back to its card, those words in its field (`LeftWords`). Discard is taken back by one press until the next card.
+  foot, with the way back to its card, those words in its field (`LeftWords`), as the server has the thread now, never as the list still holds it. Discard is taken back by one press until the next card.
   Where they go with his pick, the field says so.
 - **A question keeps its name** (`keepNames`): one an agent adds a line to is the same thing, not one that was handled.
   What is still his beside a question he answered is read from the thread's records (`one-card-still.ts` `waitsStill`), never

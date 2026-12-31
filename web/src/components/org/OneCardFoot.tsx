@@ -18,7 +18,7 @@ import { cardDraftKey, unsentOn } from './thread-box-draft';
 import { useVoiceSent } from './voice-sent';
 
 /** What he did last here. */
-export interface Did { /** What it says he did, where no press of a box does. */ say?: string; /** An Acknowledge of a question beside the thread's own, which waits still (ack-grace.ts). */ grace?: string; /** The thing as he left it, for the way back to it. */ was: Shown; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
+export interface Did { /** What it says he did, where no press of a box does. */ say?: string; /** An Acknowledge of a question beside the thread's own, which waits still (ack-grace.ts). */ grace?: string; /** The thing as he left it, for the way back to it. */ was: Shown; /** It asked him to decide as he answered: `was` is after it. */ asked?: true; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
 
 /** What a press of his here says. */
 export const didWord = (m: AckStays, d: Omit<Did, 'word'>): string => choseWordOf(m, d.thread, d.ack) ?? choseWordOf(m, d.thread) ?? (m.stays.get(d.thread)?.snoozed ? SNOOZED_WORD : undoOf(m, d.thread, d.ack, true) ? ACK_WORD : d.sent ? 'Sent' : d.ack && d.ack !== DECISION_BOX && !d.ack.startsWith(approvalBox('')) ? ACK_WORD : '');
@@ -43,12 +43,12 @@ function DidOne({ d, last, here, changed, onBack }: { d: Did; /** What the key Z
   const [, again] = useReducer((n: number) => n + 1, 0), until = d.hold ? heldUntil(d.hold) : null, now = useSecondNow(until !== null, undefined, until ?? undefined);
   useEffect(() => onKeptChange(again), []);
   const word = useAckStaysOf((m) => d.say ?? liveWord(didWord(m, d), d.word)), undo = useAckStaysOf((m) => !!undoOf(m, d.thread, d.ack, true) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = [useDecisionWaits(d.thread, d.ack), useAckWaits(d.grace ?? '')].some(Boolean), voice = useVoiceSent(d.thread);
-  const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? 'Voice not sent' : d.failed ? 'Not sent' : word;
+  const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? [word.startsWith(CHOSE_WORD) ? word : '', 'Voice not sent'].filter(Boolean).join(', ') : d.failed ? 'Not sent' : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>
       <span className="one-card-did-words" title={[d.name, d.was.part, said].filter(Boolean).join(', ')}><b className="one-card-did-name">{d.name}</b>{said && <span className="one-card-did-what">{`\u00a0\u00b7 ${said}`}</span>}</span>
-      {changed && (until !== null || waits) && <span className="one-card-did-changed" data-testid="one-card-changed" title="Something was said on it since">Changed</span>}
-      {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes">{`goes out in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
+      {changed && until === null && waits && <span className="one-card-did-changed" data-testid="one-card-changed" title="Something was said on it since">Changed</span>}
+      {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes" {...(changed ? { 'data-changed': '', title: 'Something was said on it since' } : {})}>{`${changed ? 'Changed, sends' : 'sends'} in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
       {(!here || undo || waits || until !== null) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" {...(last ? { 'data-cap': 'z' } : {})} onClick={() => onBack(d)}>{undo || waits || until !== null ? 'Undo' : 'Back'}</button>}
     </div>
   );

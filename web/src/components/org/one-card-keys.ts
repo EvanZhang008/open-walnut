@@ -45,6 +45,28 @@ export const unopenedIn = (body: Element): Element | null => (unopenedLeft(body)
 /** Words he began in the question's own field and has not sent. */
 export const begunIn = (el: Element): HTMLTextAreaElement | null => [...el.querySelectorAll<HTMLTextAreaElement>('.reply-composer textarea')].find((f) => drawn(f) && !!f.value.trim()) ?? null;
 
+/** How much of the top of `body` the names pinned over `el` take: the thread's, and its Request's. */
+export const pinnedOver = (body: Element, el: Element | null | undefined): number =>
+  [body.querySelector('.org-thread-head'), el && [...body.querySelectorAll('.org-request-title')].filter((x) => x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop()].reduce((h, x) => h + (x?.getBoundingClientRect().height ?? 0), 0);
+
+/**
+ * The first answer he has not read that begins over what he sees and was never in sight: a whole thread opens at its question, and
+ * its way down leaps too. `seen`: those whose beginning was in sight on this card, by when they were said; kept up here.
+ */
+export function unseenAbove(body: Element, seen: Set<string | Element>): Element | null {
+  const view = body.getBoundingClientRect();
+  let first: Element | null = null;
+  for (const el of body.querySelectorAll<HTMLElement>('[data-needs-him]')) {
+    // By which answer it is and when it was said: several filed in one write share the time.
+    const { top, height } = el.getBoundingClientRect(), key = el.dataset.reply ? `${el.dataset.reply} ${el.dataset.saidAt ?? ''}` : el;
+    if (!height || seen.has(key)) continue;
+    const under = body.scrollTop < 2 ? -Infinity : view.top + pinnedOver(body, el) - 4;
+    if (top >= under && top < view.bottom - 24) seen.add(key);
+    else if (top < under) first ??= el;
+  }
+  return first;
+}
+
 /** On the control a key acts on: its cap. On the options the numbers pick: those caps show. */
 const CAP = 'data-cap', PICKS = 'data-picks';
 

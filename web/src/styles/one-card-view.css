@@ -38,7 +38,7 @@
 .one-card-left-name { display: flex; gap: 4px; }
 .one-card-left-name > b { flex: 0 1 auto; max-width: 40%; }
 .one-card-left-name > b, .one-card-left-name > .one-card-left-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.one-card-did-changed { flex: none; color: var(--error); }
+.one-card-did-changed, .one-card-did-goes[data-changed] { flex: none; color: var(--error); }
 .one-card-unheard audio { height: 32px; max-width: 100%; }
 /* His choices stay in sight at the foot of the pane (data-pins, ask-options.tsx), the words fading out over them. In a short pane
    only a few of them stay, or they would cover the words. */
@@ -66,16 +66,21 @@
 /* The choices are further down: over the foot, in no row of its own. */
 .one-card-below { flex: none; height: 0; position: relative; z-index: 1; }
 .one-card-below-key { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; border-radius: var(--radius-full); background: var(--bg); box-shadow: var(--shadow-md); }
+/* One he has not read, over what he sees: the same key at the other edge, under the names that stay there. */
+.one-card-above { flex: none; height: 0; position: relative; z-index: 1; }
+.one-card-above > .one-card-below-key { bottom: auto; }
 /* An answer that goes on under its own key: that says so, over a fade, so its last line in sight is never taken for its end. */
 .one-card-list .org-request-response[data-goes-on] > .org-request-foot::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: 40px; background: linear-gradient(to top, var(--item-ground, var(--bg)), transparent); pointer-events: none; }
 .one-card-list .org-request-response[data-goes-on] > .org-request-foot::after { content: ''; position: absolute; inset-inline: 0; top: 100%; height: 12px; background: var(--item-ground, var(--bg)); pointer-events: none; }
 /* Come back to: what he may press now is no grey. */
 .one-card[data-back] :is(.org-thread, .thread-time-item, .org-thread-box) { --ack-stay-ground: var(--bg) !important; --ack-stay-words: var(--fg) !important; --ack-stay-line: var(--border) !important; }
+/* The grey of a box takes its words' colour from the stay's, which is the page's own here: each named the other, so what is drawn in it (the frame of his pick) had none. */
+.one-card[data-back] .org-thread-box { --fg: inherit !important; }
 /* What he chose before stands in its line, opened: at the end of that line it read as his answer to what is asked now. */
 .one-card-list .org-request-fold-key > .org-request-state { display: none; }
 /* Words he began under the choices go with the one he picks: said on the field's outline. */
 .one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written] { position: relative; }
-.one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written]::after { content: 'Goes with your pick'; position: absolute; top: -8px; right: 12px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--item-ground, var(--bg)); color: var(--fg-muted); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; }
+.one-card-list [data-takes-words]:not([data-answered]) .reply-composer[data-answers-ask][data-written]::after { content: 'Goes with your pick'; position: absolute; bottom: -8px; right: 12px; padding: 0 4px; border-radius: var(--radius-sm); background: var(--item-ground, var(--bg)); color: var(--fg-muted); font-size: var(--font-size-xs); line-height: 16px; pointer-events: none; }
 /* Closed as he writes on it: his field takes his pointer still. */
 .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field), .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) textarea, .one-card-list[data-over]:not([inert]) .org-thread :is(.org-thread-follow, .org-answer-words, .org-thread-box-field) [type='button'] { pointer-events: auto !important; }
 /* Once for each Request, at its name: an Acknowledge or the choices beside it say the rest. */
@@ -87,9 +92,11 @@
    keys are not the card's. Only where there are keys. Every option has the room of its number, those the numbers pick now show it. */
 @media not all and (pointer: coarse) {
   .one-card .org-answer-options .org-answer-option-n.org-answer-option-n {
-    display: inline-block; order: -1; flex: none; box-sizing: border-box; min-width: 18px; margin-block: -1px; padding: 0 4px; border: 1px solid currentColor; border-radius: var(--radius-xs);
+    display: inline-block; position: absolute; inset-block-start: 8px; inset-inline-start: 10px; box-sizing: border-box; min-width: 18px; padding: 0 4px; border: 1px solid currentColor; border-radius: var(--radius-xs);
     font-size: var(--font-size-xs); font-weight: 500; line-height: 16px; text-align: center; opacity: 0.75; visibility: hidden;
   }
+  /* Beside its words however many lines they take: in their row it stood on a line of its own over a long one. */
+  .one-card .org-answer-options .btn:has(> .org-answer-option-n) { position: relative; padding-inline-start: 38px; }
   .one-card .org-answer-options[data-picks] .org-answer-option-n.org-answer-option-n { visibility: visible; }
   .one-card .org-answer-option-n::before { content: attr(data-n); }
   .one-card [data-cap]::after {
@@ -105,7 +112,7 @@
   .one-card .reply-composer[data-cap]:not([data-written])::after { position: absolute; top: calc(50% - 9px); right: 84px; margin: 0; pointer-events: none; }
   @media (max-width: 768px) { .one-card .reply-composer[data-cap]:not([data-written])::after { right: 96px; } }
   .one-card .reply-composer[data-cap]:not([data-written]):focus-within::after { content: 'Esc'; content: 'Esc' / ''; }
-  .one-card .reply-composer[data-cap]:has(textarea:not(:placeholder-shown)):not([data-written])::after { display: none; }
+  .one-card .reply-composer[data-cap]:has(textarea:not(:placeholder-shown)):not([data-written])::after, .one-card .reply-composer[data-cap][data-written]:not([data-answers-ask])::after { display: none; }
   .one-card:not([data-keys]) [data-cap]:not(.reply-composer:focus-within)::after, .one-card:not([data-keys]) .org-answer-options .org-answer-option-n.org-answer-option-n, .one-card[data-on-key] [data-cap='enter']::after { opacity: 0.4; }
   /* On the lighter card his own answer is a numbered row. */
   .one-card .thread-light .light-choices .org-answer-words[data-cap]:not(:focus-within)::after { display: none; }
