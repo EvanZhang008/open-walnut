@@ -100,7 +100,7 @@ if [ -f "$CRONTAB" ]; then log "cron started; it starts the Walnut daemon from $
 # run it, by the user, who also reads the crontab. What cron alone reads right waits for cron: a line
 # with a % (its newline), and a crontab that sets variables.
 as_user 'cd; tab="$(crontab -l 2>/dev/null)"
-printf "%s\n" "$tab" | grep -q "^[[:space:]]*[A-Za-z_][A-Za-z_0-9]*[[:space:]]*=" && exit
+grep -q "^[[:space:]]*[A-Za-z_][A-Za-z_0-9]*[[:space:]]*=" <<<"$tab" && exit
 printf "%s\n" "$tab" | sed -n "/%/d; s/^[[:space:]]*\(\*[[:space:]]\{1,\}\)\{5\}//p" | while IFS= read -r line; do
   env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" SHELL=/bin/sh PATH=/usr/bin:/bin /bin/sh -c "$line" </dev/null >/dev/null 2>&1 &
 done' &

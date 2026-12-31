@@ -24,7 +24,8 @@ if [ -z "$(eksctl get podidentityassociation --cluster "$CLUSTER_NAME" --namespa
   eksctl create podidentityassociation --cluster "$CLUSTER_NAME" --namespace $NS --service-account-name karpenter \
     --role-name "$CLUSTER_NAME-karpenter" --permission-policy-arns "$policies"
 fi
-eksctl get iamidentitymapping --cluster "$CLUSTER_NAME" 2>/dev/null | grep -q "KarpenterNodeRole-$CLUSTER_NAME" || \
+mapped="$(eksctl get iamidentitymapping --cluster "$CLUSTER_NAME" 2>/dev/null || true)"
+grep -q "KarpenterNodeRole-$CLUSTER_NAME" <<<"$mapped" || \
   eksctl create iamidentitymapping --cluster "$CLUSTER_NAME" --arn "arn:aws:iam::$ACCOUNT:role/KarpenterNodeRole-$CLUSTER_NAME" \
     --username 'system:node:{{EC2PrivateDNSName}}' --group system:bootstrappers --group system:nodes
 

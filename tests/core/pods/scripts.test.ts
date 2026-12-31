@@ -236,14 +236,15 @@ describe('a pod\'s start', () => {
     const entry = fs.readFileSync(new URL('../../../infra/kubernetes/entrypoint.sh', import.meta.url), 'utf8')
     const script = /as_user '(cd; tab=[^']*)' &/.exec(entry)![1]
     expect(entry.indexOf('cron -f &')).toBeLessThan(entry.indexOf(script))
-    const bin = path.join(root, 'bin'); fs.mkdirSync(bin)
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin, { recursive: true })
     fs.writeFileSync(path.join(root, 'tab'), `${lines.join('\n')}\n`)
     fs.writeFileSync(path.join(bin, 'crontab'), `#!/bin/sh\ncat '${root}/tab'\n`, { mode: 0o755 })
-    execFileSync('bash', ['-c', `${script}`], { env: { ...ENV, HOME: home, USER: 'w', LOGNAME: 'w', PORT: '1', PATH: `${bin}:${process.env.PATH}` } })
+    // What it starts keeps fd 3, the pipe this call reads to its end: it returns once all of that has ended.
+    execFileSync('bash', ['-c', `exec 3>&1; ${script}`], { env: { ...ENV, HOME: home, USER: 'w', LOGNAME: 'w', PORT: '1', PATH: `${bin}:${process.env.PATH}` } })
   }
   const there = (f: string) => fs.existsSync(path.join(root, f))
 
-  it('runs at once what cron keeps up every minute, as cron would, and no other line', async () => {
+  it('runs at once what cron keeps up every minute, as cron would, and no other line', () => {
     start([
       `@reboot touch ${root}/reboot`,
       `*/5 * * * * touch ${root}/five`,
@@ -252,14 +253,15 @@ describe('a pod\'s start', () => {
       `* * * * * date +%s > ${root}/percent`,
       `* * * * * echo "$PATH $PWD $PORT" > '${root}/as cron' && mv '${root}/as cron' '${root}/kept up' # a service`,
     ])
-    await expect.poll(() => there('kept up')).toBe(true)
     expect(fs.readFileSync(path.join(root, 'kept up'), 'utf8').trim()).toBe(`/usr/bin:/bin ${fs.realpathSync(home)}`)
     expect(['reboot', 'five', 'nightly', 'off', 'percent'].filter(there)).toEqual([])
   })
 
-  it('leaves a crontab with variables of its own to cron, which knows them', async () => {
+  it('leaves a crontab with variables of its own to cron, which knows them', () => {
+    start([`* * * * * touch ${root}/up`])
+    expect(there('up')).toBe(true)
+    fs.rmSync(path.join(root, 'up'))
     start(['PORT = 8081', `* * * * * touch ${root}/up`])
-    await new Promise((r) => setTimeout(r, 300))
     expect(there('up')).toBe(false)
   })
 })
