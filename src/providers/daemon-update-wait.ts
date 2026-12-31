@@ -85,6 +85,23 @@ export const SKIP_WAIT_LEADS: Record<NetUpdateSkip, ((label: string) => string) 
   'test-pod': (l) => `${l} is updated once a day at most`,
 }
 
+/**
+ * How the log says a skip: 'warn' for what somebody may have to look into, 'info' for one that is as
+ * designed (a wait that ends by itself, a choice of the person's), null for no line. A warning is one
+ * line per host and server start, so a designed wait at warn raises the log-spike alarm once there are
+ * many hosts or many deploys: the 2 h gap did on 2026-12-25, some forty task pods in line on
+ * 2026-12-31. What goes wrong behind such a wait warns at its own place (a set's look that failed:
+ * service-set-move-link.ts), and a host behind for a day reaches Walnut Health whatever it waits for
+ * (BEHIND_HEALTH_MS).
+ */
+export const SKIP_LOG: Record<NetUpdateSkip, 'warn' | 'info' | null> = {
+  'not-net': null, local: null, 'test-server': null, follower: null, 'no-build-version': null, current: null, cooldown: null,
+  // Said by a line of its own (daemon-net-update.ts skipped).
+  held: null,
+  recent: 'info', 'test-pod': 'info', 'pod-turn': 'info', 'service-set': 'info', shared: 'info', 'turned-off': 'info',
+  unmanaged: 'warn', 'old-daemon': 'warn', contested: 'warn', 'gave-up': 'warn', 'platform-unknown': 'warn', 'no-binary': 'warn', refused: 'warn',
+}
+
 /** What each phase of the host network's updater is for the wait: one ('wait', or 'skip' by its reason), none, or 'keep' (a check under way leaves it as it is). */
 export const PHASE_WAITS: Record<NetUpdatePhase, 'wait' | 'skip' | 'keep' | null> = {
   idle: null, checking: 'keep', running: null, updated: null, failed: null, skipped: 'skip', held: 'skip', postponed: 'wait',

@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { log } from '../../src/logging/index.js'
 import { provisionWith, setCliCommand, setRuntimeDirFrom } from '../../src/providers/service-set-provision.js'
 import { ServiceSetLink, type SetLinkConn } from '../../src/providers/service-set-move-link.js'
 import { relaysWords } from '../../src/providers/service-set-net.js'
@@ -563,6 +564,26 @@ describe('ServiceSetLink', () => {
       expect(t.calls).toEqual(['provision', 'provision'])
       expect(later).toEqual([60_000, 120_000])
       expect(t.link.looked).toBe(true)
+    })
+
+    // 2026-12-31: of 116 failed uploads in such looks, 105 were of hosts whose link this server had just ended.
+    it('a look whose host left meanwhile says nothing and looks no more; one the link\'s drop cut is no warning; a failed one on a live link is', async () => {
+      const look = async (during: (link: ServiceSetLink, c: { connected: boolean }) => void) => {
+        const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {}), info = vi.spyOn(log.session, 'info').mockImplementation(() => {})
+        const t = conn('net', { set: null, installed: false, ok: false })
+        const c = (t.link as unknown as { c: SetLinkConn & { connected: boolean } }).c
+        c.provision = async () => { during(t.link, c); throw new Error('The Walnut update upload failed') }
+        const later: number[] = []
+        t.link.schedule = (ms?: number) => { later.push(ms ?? -1) }
+        await t.link.check()
+        const said = (spy: typeof warn) => spy.mock.calls.filter(([m]) => /found no set/.test(String(m))).length
+        const got = { warn: said(warn), info: said(info), again: later.length }
+        warn.mockRestore(); info.mockRestore()
+        return got
+      }
+      expect(await look((link, c) => { link.stop(); c.connected = false })).toEqual({ warn: 0, info: 0, again: 0 })
+      expect(await look((_link, c) => { c.connected = false })).toEqual({ warn: 0, info: 1, again: 1 })
+      expect(await look(() => {})).toEqual({ warn: 1, info: 0, again: 1 })
     })
 
     it('M6: a moved host whose set\'s dir answers with a daemon naming no set is moved no more: today\'s dir again, the next look starts anew', async () => {

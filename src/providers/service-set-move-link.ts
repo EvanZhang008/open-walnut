@@ -371,12 +371,15 @@ export class ServiceSetLink {
       const p: SetProvision = await this.c.provision(ask, { refresh: await this.mayRefresh(standing, record) })
         .catch((err: unknown) => ({ set: null, installed: false, ok: false, message: err instanceof Error ? err.message : String(err) }))
         .finally(() => { this.lookEnded = true })
+      // The host left while the look ran: its upload failed with the link this server ended, and nothing looks again.
+      if (p.set === null && this.stopped) return
       if (p.set === null) {
         // Nothing known (a look refused or cut, or an older host): looked at again soon, then less
         // often, never left silent for the next 30 min (drill round 2, N1).
         this.lookRetryMs = Math.min(Math.max(LOOK_RETRY_FIRST_MS, this.lookRetryMs * 2), PROVISION_EVERY_MS)
         this.provisionedAt = 0
-        log.session.warn('service set: the look at this host found no set; it looks again', { host: this.c.hostKey, why: (p.message ?? '').slice(0, 300), inMs: this.lookRetryMs })
+        // A look the link's drop cut is no failure of the host (as a cut stage below).
+        log.session[this.c.connected ? 'warn' : 'info']('service set: the look at this host found no set; it looks again', { host: this.c.hostKey, why: (p.message ?? '').slice(0, 300), inMs: this.lookRetryMs })
         this.schedule(this.lookRetryMs)
         return
       }

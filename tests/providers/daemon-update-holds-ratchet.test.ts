@@ -16,6 +16,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DAEMON_UPDATE_HOLDS, DAEMON_UPDATE_BEHIND_MAX_MS, DAEMON_UPDATE_STOPS } from '../../src/providers/daemon-update-behind.js'
+import { SKIP_LOG } from '../../src/providers/daemon-update-wait.js'
 import { LIFECYCLE_WAITS } from '../../src/core/sessions/lifecycle-waits.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -190,30 +191,25 @@ describe('daemon update holds', () => {
     expect(viaHoldLog.length, viaHoldLog.join('\n')).toBeGreaterThanOrEqual(8)
   })
 
-  // 2026-12-25: the 2 h gap between two updates of a host was a warning once per server, and with
-  // 7 deploys in an hour each new server said it for each of 4 hosts: the log-spike alarm again.
-  it('a method that knows when the wait ends says so to holdLog, which then never warns', () => {
-    const missing: string[] = []
-    let seen = 0
-    for (const file of Object.keys(SITES)) {
-      const lines = read(file).split('\n')
-      for (const m of methodsOf(lines)) {
-        const body = stripComments(lines.slice(m.start, m.end).join('\n'))
-        if (!/\b(?:d|opts|gap)\.until\b/.test(body)) continue
-        for (const at of body.matchAll(/log\.session\.warn\(|\bholdLog\(/g)) {
-          const rest = body.slice(at.index)
-          // The call: to the end of its line, or to the line that closes it.
-          const first = rest.slice(0, rest.indexOf('\n'))
-          const call = /[{(]\s*$/.test(first) ? rest.slice(0, rest.search(/\n\s*\}.*\)/) + 1) + (/\n(\s*\}.*\))/.exec(rest)?.[1] ?? '') : first
-          if (!/postponed|not updated/.test(call)) continue
-          seen += 1
-          if (!at[0].startsWith('holdLog') || !/\.until\)$/.test(call.trim())) missing.push(`${file} ${m.name}: ${first.trim().slice(0, 160)}`)
-        }
-      }
+  // 2026-12-25: the 2 h gap between two updates of a host was a warning once per server, said again for
+  // every host at each deploy. 2026-12-31: the same with some forty task pods in line for their turn.
+  // So each path tells holdLog whether the wait is as designed, which then never warns; the host network
+  // path reads it from SKIP_LOG, whose type asks every new skip reason for its level.
+  it('both update paths tell holdLog when a wait is as designed', () => {
+    const calls = (file: string, message: string) => {
+      const text = read(file)
+      expect(text.split(message).length, `${file}: exactly one log line says "${message}"`).toBe(2)
+      const at = text.lastIndexOf('\n', text.indexOf(message))
+      return text.slice(at, at + 700)
     }
-    expect(missing, 'a wait that ends by itself is logged as a warning at every server start: pass its end (until) to holdLog (src/providers/daemon-hold-news.ts)').toEqual([])
-    // Both update paths: the managed one (postponeUpgrade) and the host network one (skipped).
-    expect(seen).toBe(2)
+    expect(calls('src/providers/daemon-connection.ts', "'DaemonConnection: daemon update postponed; checking again'")).toMatch(/^\n\s*holdLog\(.*, opts\.until !== undefined\)\n/)
+    expect(calls('src/providers/daemon-net-update.ts', "'DaemonConnection: host network daemon not updated'")).toMatch(/^\n\s*holdLog\([^\n]*\{\n[^\n]*\n\s*\}, level === 'info'\)\n/)
+    expect(read('src/providers/daemon-net-update.ts')).toContain('const level = SKIP_LOG[d.skip]')
+  })
+
+  it('a skip as designed or chosen is no warning; one that needs a look is', () => {
+    for (const skip of ['recent', 'test-pod', 'pod-turn', 'service-set', 'shared', 'turned-off'] as const) expect(SKIP_LOG[skip], skip).toBe('info')
+    for (const skip of ['contested', 'gave-up', 'refused', 'unmanaged', 'old-daemon', 'platform-unknown', 'no-binary'] as const) expect(SKIP_LOG[skip], skip).toBe('warn')
   })
 
   it('a bounded wait names a limit defined where it says', () => {

@@ -64,7 +64,7 @@ import { POD_UPDATE_WAIT_MS, POD_UPDATE_WHY, takePodUpdateTurn } from '../core/p
 import { claimDaemonUpdate, daemonUpdateHeldBy, noteUpdateRunnerAtWork, peerUpdatingWhy, type ClaimEnd } from './daemon-update-claim.js'
 import { serviceSetWords, setWordsDue, type LinkStanding, type SetAsk } from './service-set-leader.js'
 import { provisionServiceSet, type ProvisionServe, type SetProvision } from './service-set-provision.js'
-import { DARK_WAKE_HOLD_WHY, DARK_WAKE_LINK_MS, endUpdateWait, linkMayBeDarkWake, noteUpdateWait, waitKindOf, type DaemonUpdateWait } from './daemon-update-wait.js'
+import { DARK_WAKE_HOLD_WHY, DARK_WAKE_LINK_MS, endUpdateWait, linkMayBeDarkWake, noteUpdateWait, SKIP_LOG, waitKindOf, type DaemonUpdateWait } from './daemon-update-wait.js'
 import { fileBuildGapOf, noteFileBuildSent, onDaemonVersion, updateKeyBuild, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildGap } from './one-service-file-build.js'
 
 export { localDaemonBinary, netDaemonSource, type NetSourceDeps, type NetUpdateSource } from './daemon-net-update-source.js'
@@ -192,9 +192,11 @@ export interface NetUpdateState {
 const MAX_BACKOFF_MS = 6 * 3600_000
 /** Uploads the link cut while the host stays on one build before the next cut is a failure (Walnut Health's "3 times or more"). */
 export const LINK_CUTS_BEFORE_FAILURE = 3
+/** How soon an update that waits for the look at this Walnut's own service there is decided again. */
+export const SET_LOOK_RECHECK_MS = 2 * 60_000
 /** Tries of one build whose walnut file did not reach the host before that build goes without the switch. */
 export const STAGE_TRIES_BEFORE_UNFIT = 3
-/** Answers that need no word in the log: nothing to do, or not this path's host. */
+
 /** Why another build's daemon on this link is kept (daemon-shared.ts), or null. */
 export async function sharedWhy(c: Pick<NetUpdateLink, 'host' | 'daemonVersion' | 'daemonServes'>, expected: string | null, now: number): Promise<string | null> {
   if (!expected || !c.daemonVersion || c.daemonVersion === expected) return null
@@ -204,7 +206,6 @@ export async function sharedWhy(c: Pick<NetUpdateLink, 'host' | 'daemonVersion' 
 
 /** Skips a capability this server needs ends at once (UpdateGapHold.holds). */
 const GAP_SKIPS: ReadonlySet<NetUpdateSkip | undefined> = new Set<NetUpdateSkip | undefined>(['recent', 'test-pod'])
-const QUIET_SKIPS: ReadonlySet<NetUpdateSkip> = new Set(['current', 'not-net', 'local', 'test-server', 'follower', 'cooldown', 'no-build-version'])
 
 /** Per host, for the server's life: the host setting that holds updates is news once per build. */
 const HELD_BY_HOST_SETTING = new Map<string, HoldNews>()
@@ -531,7 +532,9 @@ export class NetDaemonUpdater {
       this.d.sets!.check()
       return this.skipped({ go: false, skip: 'service-set', why: standing === 'shared'
         ? 'the Walnut server there is another Walnut\'s, and this Walnut moves to its own service there'
-        : 'which service on that machine is this Walnut\'s is not known yet' }, trigger)
+        : 'which service on that machine is this Walnut\'s is not known yet',
+      // The end of that look calls no update by itself (a move does: it links again), so it is asked again here.
+      ...(standing === 'unknown' ? { retryInMs: SET_LOOK_RECHECK_MS } : {}) }, trigger)
     }
     const set = setAsk ? this.d.sets!.set() : ''
     // The update line names the Walnut only where the watched set is the one its CLI picks (setWordsDue).
@@ -801,12 +804,13 @@ export class NetDaemonUpdater {
       this.later(GAP_SKIPS.has(d.skip) ? Math.min(d.retryInMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS) : d.retryInMs + 5_000)
     }
     // A warning once per reason and build (a link that comes back every few minutes would say it every
-    // time), each time for one asked for, and never for a wait that ends by itself (d.until: the update gap).
-    if (!QUIET_SKIPS.has(d.skip)) {
+    // time), each time for one asked for, and never for a skip that is as designed (SKIP_LOG).
+    const level = SKIP_LOG[d.skip]
+    if (level) {
       const expected = this.d.expectedVersion()
       holdLog(trigger === 'request' ? new HoldNews() : this.skipNews, expected ?? '', d.skip, 'DaemonConnection: host network daemon not updated', {
         host: c.host, running: c.daemonVersion, expected, skip: d.skip, why: d.why, trigger,
-      }, d.until)
+      }, level === 'info')
     }
     return this.set('skipped', d.why, { skip: d.skip, ...(d.until ? { until: d.until } : {}) })
   }

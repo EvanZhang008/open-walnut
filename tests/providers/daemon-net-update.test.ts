@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  LINK_CUTS_BEFORE_FAILURE, MAX_AUTO_FAILURES, NetDaemonUpdater, decideNetUpdate, localDaemonBinary, netDaemonSource, scopeFromStatus, setWordsDue,
+  LINK_CUTS_BEFORE_FAILURE, MAX_AUTO_FAILURES, NetDaemonUpdater, SET_LOOK_RECHECK_MS, decideNetUpdate, localDaemonBinary, netDaemonSource, scopeFromStatus, setWordsDue,
   type NetUpdateFacts, type NetUpdaterDeps, type NetUpdateLink,
 } from '../../src/providers/daemon-net-update.js'
 import { hostUpdateGap, MAX_FORCED_TRIES } from '../../src/providers/daemon-update-gap.js'
@@ -426,6 +426,7 @@ describe('NetDaemonUpdater', () => {
   // Pods opened together come due together, and each draws tens of MB over the one uplink (core/pods/update-turns.ts).
   it('of many task pods due at once a few go, the next once one ended; a request and any other machine wait for none', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const warn = vi.spyOn(log.session, 'warn'), info = vi.spyOn(log.session, 'info')
     const ends: Array<() => void> = []
     const slow = vi.fn(() => new Promise<void>((r) => { ends.push(r) }))
     const pods = Array.from({ length: POD_UPDATES_AT_ONCE + 2 }, (_, i) => updater({ update: slow, target: async () => 'linux-x64' }, link({ host: `pod-${i}` })))
@@ -434,6 +435,10 @@ describe('NetDaemonUpdater', () => {
     expect(slow).toHaveBeenCalledTimes(POD_UPDATES_AT_ONCE)
     const waiting = pods.filter((p) => p.u.state.skip === 'pod-turn')
     expect(waiting.map((p) => p.u.state.message)).toEqual([POD_UPDATE_WHY, POD_UPDATE_WHY])
+    // Waiting in line is no warning: some forty pods each said it at a deploy.
+    const isWait = ([m]: unknown[]) => m === 'DaemonConnection: host network daemon not updated'
+    expect(warn.mock.calls.filter(isWait)).toEqual([])
+    expect(info.mock.calls.filter(isWait)).toHaveLength(2)
     // A person's own ask, and a machine that is no pod, are not in that line.
     const desk = updater()
     desk.u.schedule(0)
@@ -1409,6 +1414,7 @@ describe('NetDaemonUpdater', () => {
   it('a service set look asked for from inside an update round waits for the round instead of being refused', async () => {
     const ask = { walnutId: '0123456789abcdef0123456789abcdef', home: '/Users/u/.open-walnut' }
     let look: Promise<{ set: string | null; message?: string }> | null = null
+    const warn = vi.spyOn(log.session, 'warn')
     const target = vi.fn(async () => 'darwin-arm64' as const)
     const { u } = updater({
       target,
@@ -1417,11 +1423,30 @@ describe('NetDaemonUpdater', () => {
       sets: { ask: async () => ask, standing: async () => 'unknown' as const, set: () => '', named: async () => {}, check: () => { look = u.provisionSet(ask) }, looked: () => false },
     })
     expect(await u.request()).toMatchObject({ phase: 'skipped', skip: 'service-set' })
+    // The look says its own failure (service-set-move-link.ts); waiting for it is no warning.
+    expect(warn.mock.calls.filter(([m]) => m === 'DaemonConnection: host network daemon not updated')).toEqual([])
     expect(look).not.toBe(null)
     const got = await look!
     expect(got.message).toBe('no daemon file in this test')
     // It went on to read the host's system, as a look does.
     expect(target).toHaveBeenCalled()
+    u.stop()
+  })
+
+  // The end of the look calls no update: on a steady link the host stayed on its old build until the link dropped.
+  it('an update that waited for the look at the service set goes by itself once the look ended', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const ask = { walnutId: '0123456789abcdef0123456789abcdef', home: '/Users/u/.open-walnut' }
+    let standing: 'unknown' | 'default' = 'unknown'
+    const { u, update } = updater({
+      sets: { ask: async () => ask, standing: async () => standing, set: () => '', named: async () => {}, check: () => {}, looked: () => standing !== 'unknown' },
+    })
+    u.schedule(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(u.state).toMatchObject({ phase: 'skipped', skip: 'service-set' })
+    standing = 'default'
+    await vi.advanceTimersByTimeAsync(SET_LOOK_RECHECK_MS + 10_000)
+    expect(update).toHaveBeenCalledTimes(1)
     u.stop()
   })
 
