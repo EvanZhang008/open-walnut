@@ -10,7 +10,7 @@
  */
 import { bus, EventNames } from '../event-bus.js';
 import { ASK_OVER } from '../ask-decision.js';
-import { decisionReply, hisOwnMessage, mayAnswer, wentAs } from '../org/thread-answer-facts.js';
+import { decisionNamedIn, decisionReply, hisOwnMessage, mayAnswer, wentAs } from '../org/thread-answer-facts.js';
 import { askMarkId } from '../org/ask-thread-mark.js';
 import { answeredAsk, spokeOf } from '../org/same-question.js';
 import { sameDecisionId } from '../org/ask-id-words.js';
@@ -52,7 +52,7 @@ export function heardTakenBack(rows: readonly string[]): void {
 const answeredBy = (t: OrgThread, m: OrgThread['messages'][number]): string[] => {
   const said = { ...m, delivery: m.delivery?.by ? { by: m.delivery.by } : undefined };
   if (!hisOwnMessage(said) || !mayAnswer(said) || m.onQuestion?.thanks || m.answers?.stale) return [];
-  const named = m.repick?.askId ?? answeredAsk(m);
+  const named = decisionNamedIn(m) ?? answeredAsk(m);
   return named ? [named] : decisionReply(said) ? spokeOf(t, { ...m, delivery: undefined }, askMarkId(t)) ?? [] : [];
 };
 
