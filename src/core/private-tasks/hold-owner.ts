@@ -37,8 +37,14 @@ export const PARENT_KEPT_LOCAL_REASON = 'Its parent task is kept local';
 /** The hold without the marks of how it came about (its parent's, or a check with no answer):
  *  what a new decision about this very task starts from. */
 export function ownHold(hold: SyncHold): SyncHold {
-  const { from_parent: _parent, no_answer: _tries, ...own } = hold;
+  const { from_parent: _parent, no_answer: _tries, at_birth: _born, ...own } = hold;
   return own;
+}
+
+/** Whether the task only stays local (its project's step, or the plain Local pick at its create) and
+ *  nobody called it private. Every other hold reads as private, an older Walnut's included. */
+export function onlyStaysLocal(hold: Pick<SyncHold, 'via' | 'reason' | 'at_birth'>): boolean {
+  return hold.at_birth === true || projectOwnsHold(hold);
 }
 
 /** Whether a hold an older Walnut wrote (no `from_parent`) reads as taken from the parent. */

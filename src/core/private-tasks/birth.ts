@@ -61,7 +61,7 @@ export function decideBirth(
   const at = opts.now ?? new Date().toISOString();
   const outside = !!target && target !== 'local';
   if (opts.privateAsked || (outside && opts.explicitLocal)) {
-    return { source: 'local', hold: { target: outside ? target : 'local', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at } };
+    return { source: 'local', hold: { target: outside ? target : 'local', state: 'chosen', by: 'user', ...(opts.privateAsked ? {} : { at_birth: true as const }), reason: 'Kept local when it was created', at } };
   }
   if (!outside) return { source: 'local' };
   // A provider whose check is off: nothing to keep from it but what the user chose.

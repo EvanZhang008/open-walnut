@@ -22,6 +22,7 @@ import { getModelsForProvider } from '../../model/providers/model-catalog.js'
 import { KNOWN_PROVIDERS, DEFAULT_BASE_URLS } from '../../model/providers/defaults.js'
 import type { ModelEntry } from '../../model/providers/types.js'
 import { pickTestModel } from '../../model/providers/test-model.js'
+import { callerSidOrOutside } from './changed-by.js'
 import { isPersonAtThisMachine } from './expose.js'
 import { isPersonAtLeaderMachine } from '../middleware/this-machine.js'
 
@@ -870,6 +871,19 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
       && backupTarget(writeConfigSection('backup', storedConfig.backup, body.backup, sections)) !== backupTarget(storedConfig.backup)) {
       res.status(403).json({ error: 'Only you, at this computer, can change where backups go (Settings, Backup).', code: 'person_at_this_machine' })
       return
+    }
+    // A task provider's check turned off gives every task it kept local back to that outside
+    // service: the person's own step (core/private-tasks/release-consent.ts).
+    if (body.private_tasks !== undefined && callerSidOrOutside(req) !== undefined) {
+      const [{ checksTurnedOff }, { registry }] = await Promise.all([import('../../core/private-tasks/release-consent.js'), import('../../core/integration-registry.js')])
+      const after = writeConfigSection('private_tasks', storedConfig.private_tasks, body.private_tasks, sections) as typeof storedConfig.private_tasks
+      const named = [storedConfig.private_tasks, after].flatMap((p) => [...Object.keys(p?.providers ?? {}), ...Object.keys(p?.audience ?? {})])
+      const services = [...new Set([...registry.getAll().map((p) => p.id), ...named])].map((id) => ({ id, audience: registry.get(id)?.syncAudience }))
+      const off = checksTurnedOff(storedConfig, { private_tasks: after }, services)
+      if (off.length) {
+        res.status(403).json({ error: `Only the person turns off the check of a task provider (${off.join(', ')}): it sends the tasks kept local to that service (Settings, Tasks, Task providers).`, code: 'human_only' })
+        return
+      }
     }
     // The switchable leader's machines name the command that starts a server and its
     // witnesses decide who may write (core/leader/switch/): only the person at this machine

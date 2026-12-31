@@ -95,7 +95,7 @@ describe('private tasks over HTTP', () => {
     await vi.waitFor(async () => expect((await getTask(a.json.task.id)).source).toBe(PLUGIN), { timeout: 5000 });
   });
 
-  it('make local (archive) unlinks and closes the copy; a session needs the user\'s words to send it back', async () => {
+  it('make local (archive) unlinks and closes the copy; a session with no words of the user is refused, the person sends it back', async () => {
     const t = await api('/api/v1/tasks', { body: { title: 'Lighthouse model checklist', project: 'Work', description: 'steps' } });
     await settle();
     expect((await getTask(t.json.task.id)).source).toBe(PLUGIN);
@@ -109,7 +109,7 @@ describe('private tasks over HTTP', () => {
     const refused = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: {}, sid: 'some-session' });
     expect(refused.status).toBe(403);
     expect(refused.json.error?.code ?? refused.json.code).toBe('user_decision');
-    const ok = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: { user_words: 'sync the lighthouse model checklist again' }, sid: 'some-session' });
+    const ok = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: {} });
     expect(ok.status).toBe(200);
     expect((await getTask(t.json.task.id)).source).toBe(PLUGIN);
     const again = await api(`/api/v1/tasks/${t.json.task.id}/sync-to-project`, { body: {} });

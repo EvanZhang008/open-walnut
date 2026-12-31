@@ -72,7 +72,9 @@ describe('where a new task starts', () => {
 
   it('a creator\'s Local choice holds it as chosen', () => {
     expect(decideBirth('svc', { title: 'x' }, ON, { explicitLocal: true, canJudge: true, now }))
-      .toEqual({ source: 'local', hold: { target: 'svc', state: 'chosen', by: 'user', reason: 'Kept local when it was created', at: now } });
+      .toEqual({ source: 'local', hold: { target: 'svc', state: 'chosen', by: 'user', at_birth: true, reason: 'Kept local when it was created', at: now } });
+    // One its maker called private never reads as a plain Local pick.
+    expect(decideBirth('svc', { title: 'x' }, ON, { explicitLocal: true, privateAsked: true, canJudge: true, now }).hold?.at_birth).toBeUndefined();
   });
 
   it('a hard rule keeps it local before any model is asked', () => {

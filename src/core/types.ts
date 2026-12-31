@@ -1682,6 +1682,11 @@ export interface SyncHold {
    *  person sends it. `private`: its maker said so (AddTaskInput private_asked), not a launch's default;
    *  the companion writes it so the primary keeps the hold in a project that syncs nowhere too. */
   asked?: 'unknown' | 'private';
+  /** Local was its create's plain choice (a launch's default, the Local pick), and nobody said the
+   *  task is private: only this and `via: 'project'` mean "just stays here", every other hold reads
+   *  as private. Dropped by any later decision. Absent on holds an older Walnut wrote, whose record
+   *  cannot tell the two apart, so they read as private. */
+  at_birth?: true;
   /** Taken from its parent, which was kept local, not decided for this task: it lasts only while
    *  the parent is kept local, then the task is judged on its own (hold-tending.ts). Absent on
    *  holds an older Walnut wrote. */

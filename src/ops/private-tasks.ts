@@ -38,10 +38,12 @@ defineOp({
   description:
     'Give a local task in a project that syncs to an outside service that source, and send it there now: a task '
     + 'Walnut kept local (judged private, a private word, the check could not answer) or one made local. Sending it out '
-    + 'is the user\'s decision: pass user_words quoting what the user said asking for it.',
+    + 'is the user\'s decision and cannot be undone: only a session of the task itself may, and user_words is the one message '
+    + 'in which the user asked for this very step, word for word (Walnut looks it up in its record of what they wrote there '
+    + 'since the task was kept local). A message about something else is no yes. No such message: leave it to them.',
   input: {
     id: z.string().min(1).describe('The task (id or unique prefix)'),
-    user_words: z.string().min(1).describe('What the user said asking to send it (quoted, in their language)'),
+    user_words: z.string().min(1).describe('The user\'s message asking to send it out, word for word, in their language'),
   },
   handler: async (args, call) => {
     const body = await call('POST', `/tasks/${encodeURIComponent(String(args.id))}/sync-to-project`, {

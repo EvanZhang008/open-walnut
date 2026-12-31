@@ -452,6 +452,8 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
         privateAsked: replicaHold?.asked === 'private' || parentKept, canJudge: privacyJudgeAvailable(rules),
       });
       if (parentKept && decided.hold?.state === 'chosen' && replicaHold?.state !== 'chosen') decided.hold = { ...decided.hold, from_parent: true, reason: PARENT_KEPT_LOCAL_REASON };
+      // A companion that does not say it was a plain Local pick (an older one) may have held a private ask.
+      if (decided.hold?.at_birth && !replicaHold?.at_birth) delete decided.hold.at_birth;
       bornSource = decided.source;
       bornHold = decided.hold;
     }

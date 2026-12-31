@@ -1729,8 +1729,10 @@ these marks existed are not sent by themselves: Sync on the task sends it.
   released, so no pull imports it again. Op `task_make_local`.
 - `POST /api/v1/tasks/:id/sync-to-project { "user_words"? }` → `200 { "task", "released",
   "service" }`: the task gets its project's source and is pushed (a task turned local and kept
-  links to its old copy again). Sending a kept task out is the user's decision: a session caller
-  without `user_words` (10+ characters) gets `403 user_decision`. `409 already_synced`,
+  links to its old copy again). Sending a kept task out is the user's decision: only a session of
+  the task itself may, and its `user_words` must quote one message (10+ characters) the user wrote
+  since the task was kept local, as Walnut's record holds it; anything else gets
+  `403 user_decision`. `409 already_synced`,
   `project_local`, `project_conflict`. Op `task_sync_to_project`.
 - `POST /api/v1/tasks/:id/outside-copy { "action": "archive"|"neutralize" }` changes the copy a
   task turned local left behind.

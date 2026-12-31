@@ -8,7 +8,8 @@
  *        completed). A local task in a project that syncs is marked Local by choice.
  *   POST /api/v1/tasks/:id/sync-to-project { user_words? }
  *        A local task gets its project's outside source and is sent there. Sending a task out is
- *        the user's decision: a session caller passes user_words quoting the user's ask.
+ *        the user's decision: only a session of the task itself may, with user_words quoting one
+ *        message of his that Walnut's record holds (private-tasks/release-consent.ts).
  *   POST /api/v1/tasks/:id/outside-copy    { action: 'archive'|'neutralize' }
  *        Change the outside copy a task turned local left behind.
  *   POST /api/v1/projects/:name/make-local { outside?: 'archive'|'keep', limit? }
@@ -30,6 +31,7 @@ import { Router, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
+import { callerSidOrOutside } from './changed-by.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { clause } from '../../utils/format.js'
@@ -37,9 +39,6 @@ import { clause } from '../../utils/format.js'
 export const privateTasksV1Router = Router()
 
 const OUTSIDE = new Set(['keep', 'archive', 'neutralize'])
-/** How long the user's quoted words must be for a session's release. */
-const MIN_USER_WORDS = 10
-
 function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
     fn(req, res).catch((err: unknown) => {
@@ -96,11 +95,13 @@ privateTasksV1Router.post('/tasks/:id/make-local', route(async (req, res) => {
 privateTasksV1Router.post('/tasks/:id/sync-to-project', route(async (req, res) => {
   refuseOnReplica()
   const task = await resolveTask(param(req.params.id))
-  const sid = header(req, 'x-walnut-caller-sid')
-  const words = body(req).user_words
-  if (sid && (typeof words !== 'string' || words.trim().length < MIN_USER_WORDS)) {
-    throw new RouteError(403, 'user_decision', 'Sending a task kept local to an outside service is the user\'s decision. '
-      + 'Pass user_words with what the user said asking for it (quoted).')
+  // Undefined is the person; a script or a call that names no session is no person (changed-by.ts).
+  const sid = callerSidOrOutside(req)
+  const { releaseConsent } = await import('../../core/private-tasks/release-consent.js')
+  const consent = await releaseConsent(task, sid, body(req).user_words)
+  if (!consent.ok) {
+    log.web.warn('private tasks: a release was refused', { taskId: task.id, callerSid: sid })
+    throw new RouteError(403, 'user_decision', consent.refusal)
   }
   const { releaseSyncHold } = await import('../../core/task-manager.js')
   const { serviceName, settleHoldLetter } = await import('../../core/private-tasks/sync-gate.js')
@@ -116,7 +117,7 @@ privateTasksV1Router.post('/tasks/:id/sync-to-project', route(async (req, res) =
   }
   // Its letter is settled only once it went out: a refused release leaves the user's decision open.
   await settleHoldLetter(task.sync_hold, { how: sid ? 'agent_sent' : 'user_sent' }, task.id)
-  log.web.info('private tasks: sent to its project\'s service', { taskId: task.id, source: out.task?.source, bySession: !!sid })
+  log.web.info('private tasks: sent to its project\'s service', { taskId: task.id, source: out.task?.source, bySession: !!sid, ...(consent.saidAt ? { saidAt: consent.saidAt, saidIn: consent.where } : {}) })
   res.json({
     task: await viewOf(task.id),
     released: true,

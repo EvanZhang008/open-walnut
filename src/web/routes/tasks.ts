@@ -2,6 +2,7 @@
  * Task routes — thin pass-through to core task-manager functions.
  */
 
+import { callerSidOrOutside } from './changed-by.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { registerTaskChangeRoutes } from './task-changes.js'
@@ -1911,6 +1912,14 @@ tasksRouter.post('/:id/merge', async (req: Request, res: Response, next: NextFun
         res.status(403).json({ error: { code: 'out_of_reach', message: refusal.message, out_of_reach: refusal.ids } })
         return
       }
+    }
+    // A merge deletes the private mark with the task that carries it, so no session merges one away.
+    const { refusePrivateMerge } = await import('../../core/private-tasks/release-consent.js')
+    const kept = await refusePrivateMerge(callerSidOrOutside(req), survivor, victimTasks)
+    if (kept) {
+      log.web.warn('merge refused: a task in it is kept private', { survivorId: survivor.id, kept: kept.ids })
+      res.status(403).json({ error: { code: 'kept_private', message: kept.message, kept_private: kept.ids } })
+      return
     }
     // A request merges its victims in one turn of the merge queue
     // (mergeTasksInto), but the survivor or a victim can be gone at its turn

@@ -22,7 +22,7 @@ import { registry } from '../../../src/core/integration-registry.js';
 import { createSpySync, createMockPlugin } from '../plugin-test-utils.js';
 import { setPrivacyJudgeForTest } from '../../../src/core/private-tasks/privacy-judge.js';
 import { settleSyncGates } from '../../../src/core/private-tasks/sync-gate.js';
-import { PARENT_MADE_LOCAL_REASON, projectOwnsHold } from '../../../src/core/private-tasks/hold-owner.js';
+import { PARENT_MADE_LOCAL_REASON, onlyStaysLocal, ownHold, projectOwnsHold } from '../../../src/core/private-tasks/hold-owner.js';
 import { keptFromHosts } from '../../../src/core/replication/host-private.js';
 import { SYNC_HOLD_STATES, type SyncHold } from '../../../src/core/types.js';
 
@@ -162,5 +162,15 @@ describe('a project-level change keeps every hold the task owns', () => {
       // nowhere: checking or owned only; a release that sends the task out).
       'core/task-manager.ts': 8,
     });
+  });
+
+  it('only a plain Local pick at create, or a project\'s step, reads as not private', async () => {
+    const born = (await addTask({ title: 'Seed list', project: PROJECT, source: 'local' } as never)).task;
+    const asked = (await addTask({ title: 'Own list', project: PROJECT, source: 'local', private_asked: true } as never)).task;
+    expect(onlyStaysLocal(born.sync_hold!)).toBe(true);
+    expect(onlyStaysLocal(asked.sync_hold!)).toBe(false);
+    expect(onlyStaysLocal({ via: 'project' })).toBe(true);
+    // An older Walnut's hold cannot say which it was, and a later decision is no birth pick.
+    for (const hold of [...OWN_HOLDS, ownHold(born.sync_hold!), { ...asked.sync_hold!, reason: 'Kept local when it was created' }]) expect(onlyStaysLocal(hold), hold.reason).toBe(false);
   });
 });

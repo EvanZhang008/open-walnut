@@ -4874,7 +4874,7 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
     if (!keptBy && !input._skipPluginOps && onCompanion && input.source === 'local' && (!inInbox || privateAsked)) {
       // The cloud companion syncs nothing itself: it records the creator's Local choice, which
       // the primary honours when the create reaches it (task-outbox.ts).
-      syncHold = { target: registrySource ?? 'local', state: 'chosen', by: 'user', ...(privateAsked ? { asked: 'private' as const } : {}), reason: 'Kept local when it was created', at: now };
+      syncHold = { target: registrySource ?? 'local', state: 'chosen', by: 'user', ...(privateAsked ? { asked: 'private' as const } : { at_birth: true as const }), reason: 'Kept local when it was created', at: now };
     } else if (!keptBy && !input._skipPluginOps && !onCompanion) {
       const explicitLocal = input.source === 'local';
       // A subtask of a held parent is held the same way: a private parent's work is private.
