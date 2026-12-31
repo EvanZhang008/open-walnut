@@ -136,6 +136,7 @@ import { _setSubagentStarterForTest, _setLateStopCheckMsForTest, _setResumeCheck
 import { canonicalCallerSid, _clearCallerAliasesForTest } from '../../../src/core/sessions/acp-caller-sid.js'
 import { grant, revokeGrant, findGrant } from '../../../src/core/hosts/exec-grants.js'
 import { listLeftRuns, noteLeft, sweepLeftRuns } from '../../../src/core/subagents/left-runs.js'
+import { dataByName } from '../../../src/core/hosts/user-data-copy.js'
 
 // The caller's session as the end notice reaches it (registry.ts tellParent): a spy on the module's
 // own export, never a module mock. tellParent imports the module on each call, and vitest's mocker
@@ -388,6 +389,7 @@ describe('subagent_run on another host', () => {
     for (const p of [old, fresh, inCopy]) expect(listed).toContain(p)
     expect(listed).not.toContain('missing.txt')
     expect(listed).toContain('host_copy')
+    expect(listed).toContain('subagent_send')
   }, 90_000)
 
   it('follows no link out of its out folder', async () => {
@@ -450,6 +452,9 @@ describe('subagent_run on another host', () => {
     const before = { files: tree(checkout), status: git(checkout, ['status', '--porcelain']), head: git(checkout, ['rev-parse', 'HEAD']) }
     behave = async (start) => {
       const out = outOf(start)
+      // host_copy's user-data gate lets the real out folder's files out of their machine, and nothing else of the run's folder.
+      expect(dataByName(path.join(out, 'video.mp4'))).toBeNull()
+      expect(dataByName(path.join(String(start.cwd), 'a.txt'))).toContain('.open-walnut-transfers/')
       write(path.join(out, 'video.mp4'), 'mp4 bytes')
       write(path.join(out, 'shots', 'video.mp4'), 'a second video of the same name')
       write(path.join(out, 'test-results', 'panel', 'chromium', 'report.txt'), 'all green')

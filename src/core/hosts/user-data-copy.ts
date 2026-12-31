@@ -9,7 +9,9 @@
  * sending host):
  *   - a Walnut store file (every SQLite store of the home manifest, the session and chat files),
  *     its -wal, -shm or backup twin, or a gzip of one;
- *   - a file under a Walnut home or a data-copy folder (`.open-walnut*`, `datacopy/`, an ephemeral copy);
+ *   - a file under a Walnut home or a data-copy folder (`.open-walnut*`, `datacopy/`, an ephemeral copy),
+ *     except what a subagent put in its run's out folder to be sent back (RUN_OUT): its place says
+ *     nothing about what it is, so only the other rules here judge it;
  *   - a conversation store's file (src/providers/conversation-stores.ts: Claude Code's projects and
  *     history, Codex, Gemini, goose, opencode, pi, Walnut's streams and session folders);
  * and, when the source is this machine, also by what it is:
@@ -66,6 +68,14 @@ export const DATA_HOME_TAILS: readonly string[] = ['tasks/tasks.json', 'memory/U
  */
 const HOME_FOLDER = /^(\.open-walnut(?!-worktrees$)[^/]*|open-walnut-(eph|snapshot)[^/]*|datacopy|data-copy|data_copy)$/i
 
+/**
+ * The out folder of one subagent's run (core/subagents/work-copy.ts), beside a data home by its name:
+ * the one folder there that is made to be copied to the caller's machine. The rest of the run's folder
+ * (the caller's work, its packs) and every other transfer stay data, and so does one inside a home
+ * or a data copy. A host server's own data folder is `.open-walnut-host/data`.
+ */
+const RUN_OUT = /(?:^|\/)(?:\.open-walnut-host\/data|[^/]+)-transfers\/xf-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/out\//
+
 /** The stores of conversation-stores.ts as JS patterns (their ERE uses no backslash, so it reads as is). */
 const STORE_PATTERNS = CONVERSATION_STORES.map((s) => ({ id: s.id, re: new RegExp(s.re), claudeProjects: s.claudeProjects === true, underHome: s.underHome === true }))
 
@@ -120,7 +130,7 @@ export function dataByName(p: string): string | null {
   const base = baseOf(segs[segs.length - 1]!)
   if (storeFileNames().has(base)) return `a Walnut store (${base})`
   if (DATA_HOME_FILES.includes(base)) return `a Walnut data file (${base})`
-  const dirs = segs.slice(0, -1)
+  const dirs = (segs.includes('..') ? rel : rel.replace(RUN_OUT, '/')).split('/').slice(0, -1)
   const home = dirs.findIndex((s) => HOME_FOLDER.test(s))
   if (home >= 0) return `a file of a Walnut home or data copy (${dirs[home]}/)`
   const tail = DATA_HOME_TAILS.find((t) => rel === t || rel.endsWith(`/${t}`) || rel.includes(`/${t}/`) || rel.startsWith(`${t}/`))

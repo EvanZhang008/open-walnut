@@ -98,6 +98,19 @@ describe('by name, on any sending host', () => {
     ['/tmp/open-walnut-eph-2/boards/b.json', 'open-walnut-eph-2/'],
     ['/w/x/.open-walnut-host/data/boards/b.json', '.open-walnut-host/'],
     ['/w/home/org/threads/x.json', 'org/threads'],
+    // Beside a data home: all of a transfer but the out folder of a subagent's run, and there every other rule holds.
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/work/a.txt', '.open-walnut-transfers/'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/pack/0/meta.json', '.open-walnut-transfers/'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out', '.open-walnut-transfers/'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/claude/out/a.txt', '.open-walnut-transfers/'],
+    ['/w/h/.open-walnut-transfers/es-0a0a0a0a-1111-4222-8333-444444444444/out/a.txt', '.open-walnut-transfers/'],
+    ['/w/h/.open-walnut/out/a.txt', '.open-walnut/'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/../work/a.txt', '.open-walnut-transfers/'],
+    ['/w/datacopy/x-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/a.txt', 'datacopy/'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/sessions.sqlite', 'store'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/datacopy/a.txt', 'datacopy/'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/home/tasks/tasks.json', 'tasks/tasks.json'],
+    ['/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/.claude/projects/-x/s.jsonl', 'claude-transcripts'],
     ['/w/t/datacopy/pristine/notes/a.md', 'datacopy/'],
     ['/w/t/data-copy/boards/b.json', 'data-copy/'],
     ['/tmp/open-walnut-eph-3/config.yaml', 'open-walnut-eph-3/'],
@@ -129,6 +142,9 @@ describe('by name, on any sending host', () => {
     '/w/repo/memory/README.md',
     '/w/t/results.jsonl',
     '/w/t/sessions-report.txt',
+    '/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/video.mp4',
+    '/w/h/.open-walnut-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/test-results/panel/report.txt',
+    '/w/h/.open-walnut-host/data-transfers/xf-0a0a0a0a-1111-4222-8333-444444444444/out/video.mp4',
   ])('%s is not, by its name', (p) => {
     expect(dataByName(p)).toBeNull()
   })
@@ -331,6 +347,19 @@ describe('the gate', () => {
     await expect(refuseUserDataCopy('olddev', '/w/t/datacopy/home/a.json', 'devbox')).rejects.toMatchObject({ code: 'user_data_copy' })
     const err = await refuseUserDataCopy('__local__', db, 'devbox').catch((e: Error) => e)
     expect(String((err as Error).message)).toMatch(/Nothing was copied.*make the data up there/s)
+  })
+
+  it('lets a subagent\'s out folder leave this machine, and still reads what is in it: a store, a transcript, a link to a data home', async () => {
+    const root = path.join(dir(), '.open-walnut-transfers', 'xf-0a0a0a0a-1111-4222-8333-444444444444')
+    const out = path.join(root, 'out')
+    await expect(refuseUserDataCopy('__local__', write(path.join(out, 'video.mp4'), 'mp4'), 'devbox')).resolves.toBeUndefined()
+    await expect(refuseUserDataCopy('__local__', write(path.join(root, 'work', 'a.txt'), 'x'), 'devbox')).rejects.toMatchObject({ code: 'user_data_copy' })
+    await expect(refuseUserDataCopy('__local__', sqlite(path.join(out, 'x.bin'), ['thread_nodes']), 'devbox')).rejects.toMatchObject({ code: 'user_data_copy' })
+    const talk = write(path.join(out, 'rows.txt'), '{"type":"user","sessionId":"s-1"}\n')
+    await expect(refuseUserDataCopy('__local__', talk, 'devbox')).rejects.toMatchObject({ code: 'user_data_copy' })
+    const letter = write(path.join(dir(), '.open-walnut', 'boards', 'b.json'), '{}')
+    fs.symlinkSync(letter, path.join(out, 'plain.json'))
+    await expect(refuseUserDataCopy('__local__', path.join(out, 'plain.json'), 'devbox')).rejects.toMatchObject({ code: 'user_data_copy' })
   })
 
   it('lets anything come back to the machine Walnut runs on, and lets other files go anywhere', async () => {

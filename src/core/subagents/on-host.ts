@@ -682,9 +682,9 @@ async function bringBack(spec: LightRunSpec, copy: WorkCopy, answer: string, o: 
     if (await reader.stat(p).catch(() => null)) mentioned.push(p)
   }
   if (mentioned.length) {
-    const own = mentioned.some((p) => p.startsWith(`${copy.runDir}/`))
+    const own = mentioned.some((p) => p.startsWith(`${copy.runDir}/`)), other = mentioned.some((p) => !p.startsWith(`${copy.runDir}/`))
     notes.push(`Named in the answer, not copied. On ${copy.host}: ${mentioned.slice(0, MAX_FILES).join(', ')}${mentioned.length > MAX_FILES ? `, and ${mentioned.length - MAX_FILES} more` : ''}. `
-      + `If you need one here and it may leave that machine, host_copy fetches it${own ? ` (what is under ${copy.runDir} goes when the subagent closes)` : ''}.`)
+      + `If you need one here and it may leave that machine:${other ? ' host_copy fetches it' : ''}${own ? `${other ? '; for one' : ' it is'} in the run's own copy (${copy.runDir}, removed when the subagent closes)${other ? ',' : ':'} subagent_send asks for it in the out folder` : ''}.`)
   }
   const found: OutFile[] = []
   let total = 0
