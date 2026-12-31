@@ -2,22 +2,20 @@ import XCTest
 
 /// A SIDEWAYS DRAG ON A PAGE THAT SCROLLS UP AND DOWN MOVES NOTHING.
 ///
-/// On 2026-11-15 the Org page's Threads could be swiped left and right: every card slid right, its
-/// words cut at the edge. Before that fix a drag right
-/// slid the whole page off and went Back: iOS 26's content pop (`ReadingPageSwipe.swift`).
-/// Since 2026-11-20 the requirement covers every page that scrolls vertically: any sideways
-/// movement of the page is a bug.
+/// A page that slides sideways cuts its words at the edge, and iOS 26's content pop lets a drag
+/// right slide the whole page off and go Back (`ReadingPageSwipe.swift`). The requirement covers
+/// every page that scrolls vertically: any sideways movement of the page is a bug.
 ///
 /// So every such page is opened through real taps and dragged with a real finger, left, right and
 /// left again across its middle (never from the screen's edge), and the page's main element must
 /// stay where it was, inside the screen, with the page still shown: Main's chat, its Threads,
 /// Tasks and Brief, the Inbox list and a letter, the Notes list and a note, and Settings. Each page
-/// holds `WideText`'s shapes of his longest texts (`VerticalPagesFixture`). A list whose rows have
+/// holds `WideText`'s invented long texts (`VerticalPagesFixture`). A list whose rows have
 /// swipe actions on purpose (the Inbox's Read, a note's Pin and Delete) is dragged below its rows.
 /// The page stays a second on screen before and after, so a screen recording of the run shows each.
 /// `VerticalPagesWidthTests` checks each page's content width itself.
 ///
-/// Paired to `ChatPlaceFixtureServer` (no Walnut, nobody's data). Nothing here sends a message.
+/// Paired to `ChatPlaceFixtureServer` (no Walnut server, invented data only). Nothing here sends a message.
 final class VerticalPagesSidewaysDragUITests: XCTestCase {
     private typealias F = VerticalPagesFixture
     private var fixture: ChatPlaceFixtureServer?
@@ -48,7 +46,7 @@ final class VerticalPagesSidewaysDragUITests: XCTestCase {
     private func launchPaired() throws -> XCUIApplication {
         let token = "vertical-pages-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
-                                       "-walnut.deviceName", "someone's phone " + WideText.cjkThreadVideo + " " + WideText.unbrokenPath,
+                                       "-walnut.deviceName", "Alice's phone " + WideText.cjkThreadVideo + " " + WideText.unbrokenPath,
                                        // The proof video shows the finger and the path of each drag.
                                        "-walnut.debug.showTouches", "YES"])
         app.pairIfAsked(token)

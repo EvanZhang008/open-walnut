@@ -7,8 +7,8 @@ import XCTest
 ///  - a tap on the island opens the list it shows; the expanded island opens each count's own;
 ///  - a tap on a count on the lock screen opens that list, and the chips switch between the three;
 ///  - a row opens its task;
-///  - the card is off until Settings, Lock Screen, Work card turns it on (the user,
-///    2026-11-07: the Action Button press showed it), and off there ends it again.
+///  - the card is off until Settings, Lock Screen, Work card turns it on, so that nothing else
+///    (an Action Button press, for one) makes it appear, and off there ends it again.
 ///
 /// The app is pinned at the demo server with the demo's token as launch arguments, so it
 /// saves no pairing and erases nothing on this simulator.

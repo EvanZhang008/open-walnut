@@ -3,12 +3,11 @@ import UIKit
 
 /// A MESSAGE SENT WHILE THE AGENT IS TALKING STAYS BELOW WHAT WAS ON SCREEN.
 ///
-/// Field report (2026-10-24, build 124): on a session page, a message the user sent
-/// while the turn was streaming was drawn ABOVE the commentary already on screen,
-/// as if it had been sent before the agent started. The saved transcript had the
-/// right order; only the phone's drawing was wrong. The fix (`SessionSentRuns`)
-/// keeps what was on screen at send time above the bubble, streams later output
-/// below it, and lets the turn-end transcript read replace all of it.
+/// On a session page, a message sent while the turn is streaming must not be drawn
+/// ABOVE the commentary already on screen: that reads as if it had been sent before
+/// the agent started, and it disagrees with the order in the saved transcript.
+/// `SessionSentRuns` keeps what is on screen at send time above the bubble, streams
+/// later output below it, and lets the turn-end transcript read replace all of it.
 ///
 /// The box is `tests/ui/mid-turn-stub-server.mjs` in its staged-turn mode
 /// (`POST /__stub/midturn?step=…`): the work session's turn is moved one step at a

@@ -1,10 +1,10 @@
 import XCTest
 
-/// His choice on a decision holds the card as at his tap (2026-12-09: after he picks an option the
-/// card no longer animates away a second later; it greys in place as an acknowledged card does and
-/// leaves with the list's one timer). The test shortens the timer to 15 s
-/// (`-walnut.debugAckStaySeconds`). The fixture files his choice as the server does (his words a new
-/// message, the answer before them read, the card the node's turn and out of his view), so a card
+/// Choosing an option on a decision holds the card as it was at the tap: it greys in place as an
+/// acknowledged card does and leaves with the list's one timer, so the card does not animate away
+/// right after the choice. The test shortens the timer to 15 s
+/// (`-walnut.debugAckStaySeconds`). The fixture files the choice as the server does (the choice a new
+/// message, the answer before it read, the card the node's turn and out of the user's view), so a card
 /// redrawn from the server's row would move or vanish at once.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
@@ -16,9 +16,9 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
     private static let taskID = ChatPlaceFixtureServer.askTaskID
     private static let sessionID = ChatPlaceFixtureServer.askSessionID
     private static let hold: TimeInterval = 15
-    /// The decision card with nothing else for him on it (his choice greys it whole).
+    /// The decision card with nothing else waiting for the user (a choice greys it whole).
     private static let alone = "th-7e0000d1"
-    /// The decision card with another answer still waiting for him (his choice greys its decision box only).
+    /// The decision card with another answer still waiting for the user (a choice greys its decision box only).
     private static let owing = "th-7e0000d2"
     /// An ordinary card below them: it must not move.
     private static let below = "th-7e0000d3"

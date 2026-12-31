@@ -1,14 +1,14 @@
 import XCTest
 
-/// A card he acknowledges stays greyed in place until the list's one timer runs out, then every
-/// greyed card of the list leaves together (experiment threads_ack_stays, 2026-12-06: the user
-/// picked "show it for three minutes, then it goes" over a grey box that leaves after three
-/// seconds). The test shortens the timer to 20 s (`-walnut.debugAckStaySeconds`) so it sees it run
+/// An acknowledged card stays greyed in place until the list's one timer runs out, then every
+/// greyed card of the list leaves together (experiment threads_ack_stays). The timer is three
+/// minutes, so the card stays readable and the list does not move right after a tap.
+/// The test shortens the timer to 20 s (`-walnut.debugAckStaySeconds`) so it sees it run
 /// out; the rules are the same: one timer per list, restarted by each further Acknowledge, the
 /// server told at once, nothing below moving while a card stands greyed.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's
-/// data). The fixture keeps what he acknowledged, as the server does.
+/// data). The fixture keeps what was acknowledged, as the server does.
 final class ThreadsAckStaysUITests: XCTestCase {
 
     private var fixture: ChatPlaceFixtureServer?

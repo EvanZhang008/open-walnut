@@ -1,9 +1,9 @@
 import XCTest
 
-/// His Undo on a box greyed by his Acknowledge (2026-12-08: what he acknowledged can be put back;
-/// the web's slice 1). The fixture files each Acknowledge as the server does while threads_ack_stays
+/// Undo on a box greyed by Acknowledge: an acknowledged box can be put back, so a mistaken press is
+/// not final (same rule as the web). The fixture files each Acknowledge as the server does while threads_ack_stays
 /// is on: the box read, and a record of the press (`ackUndo: [{ at, boxes }]`) in the write's answer.
-/// His Undo sends `unack` naming that record; the fixture puts the box back unread and answers the
+/// Undo sends `unack` naming that record; the fixture puts the box back unread and answers the
 /// thread, or, once told so, refuses `409 undo_gone` as the server does for a press out of reach.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).

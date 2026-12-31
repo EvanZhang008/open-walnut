@@ -20,7 +20,7 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         sleep(1)
         assertStrip("panel-1-just-opened")
         sleep(14)
-        assertStrip("panel-2-after-his-pause")
+        assertStrip("panel-2-after-the-pause")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the panel did not close")
         XCTAssertTrue(turnOff.waitForNonExistence(timeout: 5), "the strip outlived its panel")
@@ -174,7 +174,7 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         assertOffAndKept("tab-2-back")
     }
 
-    /// The switches Evan has on: with another app in front it hears him, sends, and reads the answer.
+    /// With hands-free and talk-over both on, voice mode keeps working behind another app: it listens, sends, and reads the answer.
     @MainActor
     func testWithAnotherAppInFrontItListensSendsAndReads() throws {
         try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "4"])

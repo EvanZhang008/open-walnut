@@ -406,7 +406,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertEqual(sent["threadRe"] as? String, "tm-f10101")
     }
 
-    /// Walk of 2026-12-23: typed near the top of the list, his second line pushed the first up under the bar.
+    /// A field near the top of the list must grow downward: a second line must not push the first up under the bar.
     func testAFieldNearTheTopGrowsDownward() throws {
         long = true
         let app = try launch(at: Self.hose)

@@ -150,7 +150,7 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         return app
     }
 
-    /// Voice mode as the Claude app's (the user, 2026-12-20): the answer is read from its
+    /// Voice mode keeps a spoken conversation flowing: the answer is read from its
     /// first sentence while the session still writes it, the screen shows the words being
     /// said, a tap of the mic cuts the reading and listens, the session hears where the
     /// person cut in, and the words said after that tap are sent by the tap that ends the
@@ -218,7 +218,7 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         XCTAssertFalse(element(app, "voiceMode.sendAgain").exists, "the take was kept unsent instead of sent")
         XCTAssertFalse(
             text(app, containing: "before you heard any").exists,
-            "the session was told he heard none of the answer"
+            "the session was told that none of the answer was heard"
         )
         attach(app, "cut-reported-words-sent")
 
@@ -226,11 +226,11 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         element(app, "voiceAsk.close").tap()
     }
 
-    /// Talking over the voice, the switch Evan has on (`voice_talk_over`), with no sound
-    /// anywhere: the engine renders by hand and the person is a recorded sentence
-    /// (`SilentRoom`). He talks over the answer's first words, while the rest is written: it
-    /// stops, it listens to him with no tap, his words are sent, and the session hears where
-    /// he cut in.
+    /// Talking over the voice with the `voice_talk_over` switch on, with no sound
+    /// anywhere: the engine renders by hand and the speaker is a recorded sentence
+    /// (`SilentRoom`). Speech starts over the answer's first words, while the rest is
+    /// written: the answer stops, listening starts with no tap, the spoken words are sent,
+    /// and the session is told where the answer was cut.
     @MainActor
     func testTalkingOverTheAnswerStopsItAndSendsHisWords() throws {
         let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
@@ -276,7 +276,7 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         attach(app, "talk-over-sent")
         XCTAssertTrue(text(app, containing: "You stopped me after").waitForExistence(timeout: 120),
                       "the session never heard where he cut in")
-        XCTAssertFalse(text(app, containing: "before you heard any").exists, "the session was told he heard none of the answer")
+        XCTAssertFalse(text(app, containing: "before you heard any").exists, "the session was told that none of the answer was heard")
         attach(app, "talk-over-cut-told")
         element(app, "voiceMode.exit").tap()
         element(app, "voiceAsk.close").tap()

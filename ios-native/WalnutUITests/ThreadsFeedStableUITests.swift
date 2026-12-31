@@ -1,11 +1,12 @@
 import XCTest
 
-/// A Threads list newest first that never jumps (experiment threads_feed_stable, 2026-12-06, the user:
-/// the ones on his screen stay where they are, a red dot for what waits; 2026-12-23: newest to
-/// oldest). Each group is ordered by when its cards last had new content (the server's `changedAt`),
-/// never by another change; a card entering where it would push what he sees waits behind one plain
-/// red dot until he taps it, except at the list's very top, where it shows at once; a card entering above what he sees lands with the screen held still,
-/// and a card for him there gets one dot at the list's top that takes him to it.
+/// A Threads list newest first that never jumps (experiment threads_feed_stable): cards on screen
+/// stay where they are, so reading is not interrupted, and a red dot marks what waits. Each group is
+/// ordered newest to oldest by when its cards last had new content (the server's `changedAt`),
+/// never by another change; a card entering where it would push visible cards waits behind one plain
+/// red dot until it is tapped, except at the list's very top, where it shows at once; a card entering
+/// above the visible cards lands with the screen held still, and a card there that needs the user
+/// gets one dot at the list's top that leads to it.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
 final class ThreadsFeedStableUITests: XCTestCase {

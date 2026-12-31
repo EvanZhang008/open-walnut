@@ -1,10 +1,10 @@
 import XCTest
 
-/// Holding words he can read get their own Acknowledge on the phone (experiment threads_holding_ack,
-/// 2026-12-08, the user, paraphrased: whatever he is asked to do has a button, Acknowledge, a choice or a reply):
-/// a working card the server lists for him (`group` "read") for words of the node he has not read
+/// Holding words the user can read get their own Acknowledge on the phone (experiment threads_holding_ack):
+/// everything that waits on the user needs a control to answer it (Acknowledge, a choice or a reply), so
+/// a working card the server lists for the user (`group` "read") for unread words of the node
 /// draws that box's Acknowledge and "Still working", never "No answer yet" with nothing to press;
-/// his Acknowledge sends `ack_answers` for that box and the question stays owed, the card back with
+/// the Acknowledge sends `ack_answers` for that box and the question stays owed, the card back with
 /// its work.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
@@ -43,7 +43,7 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         var m: [String: Any] = ["id": "tm-f10101", "at": Self.asked, "text": "Why are the seedlings wilting?", "via": "chat",
                                 "answer": ["text": Self.words, "at": Self.answered, "part": true, "interim": true]]
         let read = !state.all().isEmpty
-        // After his Acknowledge, as the server files it: the words read, the question still owed, the card with its work.
+        // After the Acknowledge, as the server files it: the words read, the question still owed, the card with its work.
         if read { m["readAt"] = Self.answered }
         let h: [String: Any] = ["id": "tm-f20202", "at": Self.asked, "text": "Is the pump fixed?", "via": "chat",
                                 "answer": ["text": "Handed to the pump task.", "at": Self.answered, "interim": true, "handedTo": ["task-pump"]]]
@@ -160,7 +160,7 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         let card = element(app, "org.thread.\(Self.held)")
         XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the seedlings")
 
-        // Words of the node he has not read: their own Acknowledge, "Still working", never "No answer yet".
+        // Unread words of the node: their own Acknowledge, "Still working", never "No answer yet".
         XCTAssertTrue(poll { (try? self.moment()).map { $0.keys == 1 && !$0.noAnswer } == true },
                       "the box with words for him has no Acknowledge, or says No answer yet: \((try? self.moment())?.feet ?? [])")
         // A hand-off of four words: its own Acknowledge too, never "No answer yet".
@@ -176,7 +176,7 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         XCTAssertNotNil(rest.root.first(id: "org.threads.group.needs"), "the card is not under Needs you")
         shot(app, "1-holding-words-with-acknowledge")
 
-        // His Acknowledge reads that box: `ack_answers` naming his message and the words' time.
+        // The Acknowledge reads that box: `ack_answers` naming the user's message and the words' time.
         let ack = card.descendants(matching: .any).matching(identifier: "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringIntoSight(app, ack), "the box's Acknowledge is not in sight")
         ack.tap()

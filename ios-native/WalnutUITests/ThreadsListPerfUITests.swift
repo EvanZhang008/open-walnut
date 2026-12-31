@@ -1,8 +1,8 @@
 import XCTest
 
-/// What a heavy Threads list costs on the phone (2026-12-09: on a page with many long answers every
-/// scroll stuttered and every tap lagged). A page as heavy as the user's own: 40 open threads (four
-/// waiting on his decision, 28 answered with two to eight boxes of long Markdown each, eight in
+/// What a heavy Threads list costs on the phone: a page with many long answers must scroll without
+/// stutter and answer taps without lag. The fixture is a heavy page: 40 open threads (four
+/// waiting on a decision, 28 answered with two to eight boxes of long Markdown each, eight in
 /// progress, two watched, three under a parent) and 10 closed. One test flings the list up and down
 /// under XCTest's scroll metrics; the other taps group heads, Acknowledge keys and a box's own
 /// Follow up field. Both print what the app counted (`OrgThreadsPerf`, DEBUG with
@@ -142,7 +142,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         super.tearDown()
     }
 
-    /// The user's own thread switches (his config, 2026-12-09).
+    /// The thread switches this test turns on, so the list renders with all of these features active.
     private static let experiments: [String: Any] = [
         "threads_modes": true, "threads_close_settled": true, "threads_done_group": true, "threads_reply_is_card": true,
         "threads_reply_tag": true, "threads_one_matter": true, "threads_card_boxes": true,
@@ -464,9 +464,9 @@ final class ThreadsListPerfUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.2)
     }
 
-    /// He writes in a card and pulls the list down, the keyboard with it (2026-12-29, on his phone: 10 frames of
-    /// one such scroll came 1.07 s late in all, the longest 293 ms; no other scroll of the 38 was near it).
-    /// The page over the list was drawn again on every frame the keyboard moved, and the whole list with it.
+    /// Pulling the list down while a card's field has focus takes the keyboard down with it, and that scroll must
+    /// stay as smooth as one with no keyboard. If the page over the list is drawn again on every frame the
+    /// keyboard moves, the whole list is drawn again with it and frames come late.
     func testPullingTheKeyboardDownWithTheHeavyList() throws {
         try startFixture()
         let app = try launch()

@@ -1,7 +1,7 @@
 import Foundation
 
 /// What `VerticalPagesSidewaysDragUITests` adds to `ChatPlaceFixtureServer`: every page that
-/// should only scroll up and down, holding `WideText`'s shapes of the user's longest texts. Main's
+/// should only scroll up and down, holding `WideText`'s invented long texts (unbroken paths, code lines, CJK). Main's
 /// chat history, its Threads (one long thread), its Tasks (a project whose team has two long
 /// tasks), its Brief, three letters (one with a thread), a note, and the server info Settings
 /// shows. Field names follow the server's routes and the app's decoders. Nothing here records
@@ -134,7 +134,7 @@ enum VerticalPagesFixture {
             "agent": ["main_model": "claude-model-with-a-long-name-" + WideText.taskId],
             "hosts": [
                 "host-a": ["label": "box-one-with-long-name-" + WideText.unbrokenPath.replacingOccurrences(of: "/", with: "-"), "enabled": true],
-                "host-b": ["label": "home-mac-" + WideText.cjkThreadVideo, "enabled": true],
+                "host-b": ["label": "box-two-" + WideText.cjkThreadVideo, "enabled": true],
             ],
         ], "cloud": false]
     }

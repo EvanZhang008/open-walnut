@@ -41,7 +41,7 @@ export const scenarios = {
     row('assistant', 'The release is ready.')],
   // The message that started the session, no person's: its words show, a dozen lines of them, and it never folds.
   opening: [row('user', '<walnut-message kind="peer-note" from="Docs lead [1a2b3c4d]" title="Tidy the release notes" request="rq-fixture">\n'
-      + 'The user said: "why are the notes so long?"\n\nPlease shorten the release notes and keep every link.\n\n'
+      + 'The first heading is: "Seed list, spring beds"\n\nPlease shorten the release notes and keep every link.\n\n'
       + Array.from({ length: 30 }, (_, i) => `Step ${i + 1}: read section ${i + 1} and cut it to one line.`).join('\n') + '\n\nThe last line of the hand-over.\n</walnut-message>'),
     row('assistant', 'Read', 'tool', { detail: 'notes.md', inputPreview: '{"file_path":"notes.md"}', resultPreview: 'Fixture tool output' }),
     row('assistant', 'The notes are shorter now.'),

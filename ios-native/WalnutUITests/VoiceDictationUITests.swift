@@ -1,7 +1,7 @@
 import XCTest
 
-/// Walnut's mic beside the free-prose boxes (2026-10-25 ask: every box where a
-/// person types a sentence or more gets the composer's mic). These check the mic
+/// Walnut's mic beside the free-prose boxes. Every box that takes a sentence or
+/// more has the composer's mic, so long text can be dictated. These check the mic
 /// is there, where a finger expects it, and a full target; they never tap it,
 /// because a tap asks for the microphone and records real audio.
 final class VoiceDictationUITests: XCTestCase {

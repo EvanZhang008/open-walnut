@@ -4,7 +4,7 @@ import XCTest
 /// session or playback: the DEBUG simulator hook runs the real recorder state.
 final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
     override var shotPrefix: String { "VOICE" }
-    private let spoken = "Please keep the compact inbox layout and add voice input"
+    private let spoken = "Please keep the printed shelf labels and add a returns box"
     private let lock = NSLock()
     private var bodies: [[String: Any]] = []
 

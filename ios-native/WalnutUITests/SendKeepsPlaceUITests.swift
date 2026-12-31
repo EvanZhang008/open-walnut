@@ -2,8 +2,8 @@ import XCTest
 
 /// A SEND KEEPS THE PLACE A PERSON READS (experiment `chat_send_keeps_place`, SendKeepsPlace.swift).
 ///
-/// 2026-12-15, the user: reading a point earlier in a conversation, writing about it, and the send
-/// threw him to the newest message. With the experiment on, a message sent while reading earlier
+/// A person who writes about an earlier point in a conversation still needs that point in view, so a
+/// send must not jump to the newest message. With the experiment on, a message sent while reading earlier
 /// leaves the conversation where it is, a round "Jump to newest message" button
 /// (`timeline.jumpToNewest`) stands centred at the timeline's bottom meanwhile, and one tap
 /// on it goes to the newest message. A send made at the end still follows. With the experiment off
@@ -77,7 +77,7 @@ final class SendKeepsPlaceUITests: XCTestCase {
 
         // 5. One tap on the button: the newest message comes on screen and the button goes. The
         // newest is the reply to what was sent; with the keyboard up it can fill the timeline and
-        // leave the sent words just above it (the first run on a hosted runner: it did).
+        // leave the sent words just above it.
         jump.tap()
         XCTAssertTrue(waitShown(app, Self.replyEnd, timeout: 20), "the jump never brought the newest message on screen")
         XCTAssertTrue(waitOffScreen(jump, timeout: 15), "the jump button stayed after it took the person to the newest message")
@@ -87,7 +87,7 @@ final class SendKeepsPlaceUITests: XCTestCase {
 
         // 6. At the end a send follows: the new words are on screen right after.
         send(app, Self.secondWords)
-        // The tap returns once the app is still, which was 7 s later on CI (run 52296213986): the whole reply was in by
+        // The tap returns once the app is still, which can take several seconds on CI: the whole reply can be in by
         // then, and with the keyboard up it fills the timeline and leaves the words just above it, as at step 5.
         let wordsSeen = waitShown(app, Self.secondWords, timeout: 3)
         if !wordsSeen { XCTAssertTrue(waitShown(app, Self.replyEnd, timeout: 20), "a send from the end did not follow to the new message") }
@@ -137,8 +137,7 @@ final class SendKeepsPlaceUITests: XCTestCase {
         let chatTab = app.tab(.chat)
         XCTAssertTrue(chatTab.waitForExistence(timeout: 60), "the demo never opened")
         // The app opens on the Chat tab, and a tap on the tab already selected takes its chat to
-        // the first row (the first run of this test: the chat opened on its newest row, then
-        // this tap sent it to the top).
+        // the first row, away from the newest row it opened on.
         if !chatTab.isSelected { chatTab.tap() }
         XCTAssertTrue(row(app, Self.lastRow).waitForExistence(timeout: 30), "the sample conversation never opened on its newest row")
         XCTAssertTrue(element(app, "chat.composer").waitForExistence(timeout: 20), "no chat box on the sample conversation")

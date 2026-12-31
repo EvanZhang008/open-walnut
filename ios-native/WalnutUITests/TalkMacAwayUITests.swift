@@ -2,16 +2,17 @@ import XCTest
 
 /// TALK TO WALNUT WHILE THE MAC IS AWAY, on the real app.
 ///
-/// Seen 2026-11-25: a send from the Action Button while the Mac was unavailable failed and was
-/// lost, neither saved nor open to a retry. The companion now keeps such a send (202 `queued`,
-/// core/send-queue.ts) and gives it to the Mac when it is back. This walks the whole path:
+/// A send from the Action Button while the Mac is unavailable must not be lost: the companion
+/// keeps it (202 `queued`, core/send-queue.ts) and gives it to the Mac when it is back. This
+/// walks the whole path:
 /// Walnut closed, the Action Button's shortcut pressed, words, pressed again. The
-/// Lock Screen card must say the CEO gets it when the Mac is back (it said "Sent to your CEO"
-/// until 2026-12-02), the CEO's chat must not have it while the Mac is away, and once the Mac is
-/// back the CEO gets it once and answers, shown once in Walnut's CEO chat.
+/// Lock Screen card must say the words are saved for Walnut's built-in main agent until the Mac
+/// is back (never that they are sent before that), that agent's chat must not have them while
+/// the Mac is away, and once the Mac is back the agent gets them once and answers, shown once
+/// in its chat in the app.
 ///
 /// THE SERVER IS REAL, THE ABSENCE IS STAGED: `ios-native/tests/ui/send-once-server.ts` (a real
-/// Walnut in a throwaway home with the mock CLI, its CEO's chat seeded) behind a proxy whose
+/// Walnut in a throwaway home with the mock CLI, its main agent's chat seeded) behind a proxy whose
 /// `bank` step answers as the companion does while the Mac is away, and whose `mac-back` hands
 /// the kept send to the server under its own id. The take is silent (`AudioSilence`); its words
 /// are the launch's `walnut.debug.dictationText`. Run it with
@@ -54,7 +55,7 @@ final class TalkMacAwayUITests: XCTestCase {
     func testThePressWithWalnutClosedSaysItWaitsForTheMacAndTheCEOGetsItOnce() throws {
         guard let ceo = config.sessions["ceo"] else { return XCTFail("the harness seeded no CEO chat") }
         // What the silent take "heard"; the run's tag keeps it apart from other runs' words.
-        let words = "Move the design review to Thursday \(runTag)"
+        let words = "Water the garden beds on Thursday \(runTag)"
         http("POST", "reset")
         arm(runTag, ["bank"])
         let app = UITestLaunch.launch([
@@ -108,7 +109,7 @@ final class TalkMacAwayUITests: XCTestCase {
         XCTAssertTrue(film("ceo-chat", seconds: 30) { shown.exists }, "the CEO chat does not show the words")
         videoMark("delivered")
         _ = film("ceo-chat-read", seconds: 5) { false }
-        // Once on the page: the person's row, never a second one (the CEO's answer quotes them).
+        // Once on the page: the person's row, never a second one (the agent's answer quotes them).
         XCTAssertEqual(copies(app, words, excluding: "I processed your message"), 1, "the CEO chat shows the words other than once")
 
         let sent = posts(runTag)
