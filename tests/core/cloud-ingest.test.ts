@@ -265,10 +265,11 @@ describe('postToCloudIngest', () => {
       answerMode = 'now'
       expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('sent')
       expect(info.mock.calls.filter(([m]) => m === 'cloud ingest: a target answers in time again')).toHaveLength(1)
-      // A failure after it answered is a warn again.
+      // A failure within the hour of that warn is a line of its own, no second warn: a slow link answers every other push.
       answerMode = 'hang'
       expect(await postToCloudIngest('projection-upsert', '{"which":"sessions","data":{}}')).toBe('failed')
-      expect(warn.mock.calls.filter(([m]) => m === 'cloud ingest: push failed')).toHaveLength(2)
+      expect(warn.mock.calls.filter(([m]) => m === 'cloud ingest: push failed')).toHaveLength(1)
+      expect(info.mock.calls.filter(([m]) => m === 'cloud ingest: a target did not answer in time again')).toHaveLength(1)
     } finally {
       warn.mockRestore(); info.mockRestore()
     }

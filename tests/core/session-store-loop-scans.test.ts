@@ -142,6 +142,8 @@ function siteOf(src: string, fn: Fn, lit: Literal): 'loop' | 'worker' {
 const RESOLVE: Record<string, string> = {
   // The select list only: the payload fields the history check reads.
   "historyFieldsSelect: keys.map(field).join(', ')": 'NULL AS engine',
+  // One host's rows (hostWhereArgs), on a worker thread.
+  'recentOnHostQuery: where': 'host = ?',
 }
 
 // ── The file's literals ─────────────────────────────────────────────────────
