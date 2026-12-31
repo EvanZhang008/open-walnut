@@ -101,7 +101,8 @@ vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
   },
 }));
 const stops = vi.hoisted(() => ({ withdrawn: [] as Array<[string, string]> }));
-vi.mock('../../../src/core/sessions/session-stop.js', () => ({
+vi.mock('../../../src/core/sessions/session-stop.js', async (real) => ({
+  onlySwitchStop: (await real<typeof import('../../../src/core/sessions/session-stop.js')>()).onlySwitchStop,
   sessionStops: { withdraw: async (sid: string, id: string) => { stops.withdrawn.push([sid, id]); return true; } },
 }));
 const pool = vi.hoisted(() => ({ reply: null as unknown, probe: null as unknown }));
