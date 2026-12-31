@@ -2,9 +2,9 @@
  * The line a session reads when the user pressed a button it wrote (src/core/pressed-button.ts), and how a
  * thread card's or a status ask's press is told from typed words (src/core/org/thread-pressed.ts).
  *
- * The case, with invented garden data (2026-12-24): a card offered "turn the pump up, I do it" and "turn the
- * pump up, you click it yourself". He pressed the first, meaning the session does it; it read the bare label
- * as his own words and waited for him for six days.
+ * The case, with garden data: a card offers "turn the pump up, I do it" and "turn the pump up, you click it
+ * yourself". A press on the first means the session does it. Read as typed words, the bare label would say the
+ * person does it, and the session would wait for them.
  */
 import { describe, expect, it } from 'vitest'
 import { buttonsIn, PRESSED_MAX_BYTES, pressedButtonLine } from '../../src/core/pressed-button.js'

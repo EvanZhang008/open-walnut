@@ -9794,7 +9794,7 @@ export class ClaudeCodeSession {
             // ALSO a terminal bookend (newer CLIs emit it BEFORE the matching
             // task_notification). No counter to touch: in-flight is derived from the set, so
             // simply recording the terminal status here is correct AND idempotent with the
-            // later notification. (Pre-fix this exact ordering wedged incident inc-…afr3cs.)
+            // later notification.
             const taskId = sys.task_id as string | undefined
             const patch = sys.patch as Record<string, unknown> | undefined
             const updatedPrev = taskId ? this._bgTasks.get(taskId) : undefined
@@ -9802,7 +9802,7 @@ export class ClaudeCodeSession {
               const prev = updatedPrev ?? { status: 'running' }
               const patchStatus = patch.status as string | undefined
               const nextStatus = patchStatus ?? prev.status
-              // is_backgrounded (incident ab0132cd): the CLI detaches this task from its
+              // is_backgrounded: the CLI detaches this task from its
               // turn — it will emit result+idle without waiting for it, and the task may
               // NEVER get a terminal event. Dropping this field made hasActiveBackgroundWork()
               // gate turn-over on a task the CLI itself doesn't wait for → stuck "Running".

@@ -30,7 +30,7 @@ import { isFollower } from './server-role.js';
 
 /**
  * Days a finished pin stays on the board. 3 is the shortest window that still
- * covers "I finished it Friday, I want to see it Monday".
+ * keeps what was finished on a Friday in view on the Monday after it.
  */
 export const DEFAULT_PIN_RETIREMENT_DAYS = 3;
 

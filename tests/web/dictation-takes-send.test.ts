@@ -204,7 +204,7 @@ describe('the composer names its dictations on the send', () => {
   it('one dictation, edited before the send: its id rides the send', async () => {
     const h = panel('dict-1')
     await h.render('draft:session:dict-1')
-    await h.dictate(REC_A, 'please restart the cloud companion before the demo')
+    await h.dictate(REC_A, 'please water the north bed before the picnic starts')
     await h.type('Please restart the companion before the demo, then ping me.')
     await h.clickSend()
     expect(rpc.sends[0]).toMatchObject({
@@ -217,11 +217,11 @@ describe('the composer names its dictations on the send', () => {
   it('the box text goes as the person typed it, never the message Walnut framed from it', async () => {
     const h = panel('dict-6', (t) => `> Back to question 3\n\n${t}`)
     await h.render('draft:session:dict-6')
-    await h.dictate(REC_A, 'please restart the cloud companion before the demo')
+    await h.dictate(REC_A, 'please water the north bed before the picnic starts')
     await h.clickSend()
     expect(rpc.sends[0]).toMatchObject({
-      message: '> Back to question 3\n\nplease restart the cloud companion before the demo',
-      dictationIds: [REC_A], dictationText: 'please restart the cloud companion before the demo',
+      message: '> Back to question 3\n\nplease water the north bed before the picnic starts',
+      dictationIds: [REC_A], dictationText: 'please water the north bed before the picnic starts',
     })
     await h.unmount()
   })

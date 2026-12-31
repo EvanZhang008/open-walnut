@@ -265,8 +265,8 @@ describe('a boxed card keeps every box and its field while its decision kind cha
 })
 
 /**
- * A task's own ask above a chat said "Acknowledged, Undo" twice from his press until it was sent: once where its field
- * was, once over its options, which were gone from sight under it (2026-12-31). Every shape an ask can have, answered.
+ * An answered ask above a chat says "Acknowledged, Undo" once, where its field was, never a second time over its
+ * options, which stay in sight. Every shape an ask can have, answered.
  */
 describe('a held ask he answered says so once, where its field was, with its options drawn', () => {
   const form = (kind: string) => ({ kind, summary: ASK, ...(kind === 'single' || kind === 'multi' ? { options: OPTIONS } : {}) })

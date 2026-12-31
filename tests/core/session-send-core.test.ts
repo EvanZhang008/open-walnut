@@ -1837,7 +1837,7 @@ describe('performSessionSend — a subtask never messages its COMPLETE parent', 
 });
 
 describe('performSessionSend — a session messages a COMPLETE task only with a reason', () => {
-  // 2026-10-14, user call: a send to a completed task fails with the right
+  // A completed task's work is over, so a send reopens it: it fails with the right
   // message unless it is forced, and a force needs a valid reason.
   const DONE = 'sess-done-1';
   const PEER = 'sess-peer-2';
