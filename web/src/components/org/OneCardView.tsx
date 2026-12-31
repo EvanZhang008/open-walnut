@@ -445,7 +445,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     // Its keys are drawn faint while they are not the card's: he writes, or is elsewhere on the page; and Enter while it is a key's he stands on.
     const says = () => {
       const on = document.activeElement, view = viewRef.current, nowhere = !on || on === document.body;
-      view?.toggleAttribute('data-keys', nowhere ? pressedIn.current : view.contains(on) && !on!.closest('textarea, input, [role="textbox"]'));
+      view?.toggleAttribute('data-keys', nowhere ? pressedIn.current : view.contains(on) && !on!.closest('textarea, input, .wn-input'));
       view?.toggleAttribute('data-on-key', !nowhere && view.contains(on) && !!on!.closest('button, a'));
     };
     const later = frameLater(says);

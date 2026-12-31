@@ -229,6 +229,8 @@ const UNKEYED_HAS: Record<string, string> = {
     "the send button of his own answer (no rendered output inside it)",
   "web/src/styles/thread-light-card.css: .org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:has(> .inline-image-block)":
     "his own message's pictures, folded to one line; it changes that message only",
+  "web/src/styles/one-card-view.css: .one-card .reply-composer[data-cap]:has(textarea:not(:placeholder-shown))":
+    "the reply box's own field (no rendered output inside it)",
   "web/src/styles/globals.css: .model-picker-rail:has(:focus-visible)":
     "the model picker's own rail (no rendered output inside it)",
   "web/src/styles/globals.css: .fv-wysiwyg-editor:not(:focus-within) > .editor-mic-dock:not(:has(:active)":
