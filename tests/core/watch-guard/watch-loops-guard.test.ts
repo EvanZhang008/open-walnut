@@ -46,7 +46,7 @@ const NOT_A_WATCH: Record<string, readonly string[]> = {
   'lives inside one call or one page someone is waiting on, and ends with it': [
     'src/core/backup/restore-drill.ts', 'src/core/browser-control/sign-in-ring.ts', 'src/core/cloud-setup/providers/fake.ts', 'src/core/jsonl-tailer.ts', 'src/core/net/net-invites.ts', 'src/core/push/push-test.ts',
     'src/core/self-update/background-install.ts', 'src/core/self-update/startup-relaunch.ts', 'src/core/self-update/startup-update.ts', 'src/core/sessions/lane-turn-gate.ts', 'src/core/sessions/lane-turn.ts',
-    'src/core/standby/apply-status.ts', 'src/core/standby/runner.ts', 'src/core/stt/setup-stream.ts', 'src/core/subagents/on-host.ts', 'src/integrations/git-sync.ts', 'src/web/routes/session-chat.ts',
+    'src/core/pods/patience.ts', 'src/core/standby/apply-status.ts', 'src/core/standby/runner.ts', 'src/core/stt/setup-stream.ts', 'src/core/subagents/on-host.ts', 'src/integrations/git-sync.ts', 'src/web/routes/session-chat.ts',
   ],
   'a second look at what an event already started: a wake waiting for its reply window is on the thread itself (thread-recheck has the heartbeat)': ['src/core/org/thread-reply.ts'],
 };

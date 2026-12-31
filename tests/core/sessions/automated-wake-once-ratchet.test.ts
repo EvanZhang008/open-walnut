@@ -39,6 +39,8 @@ const SENDERS: Record<string, Kind> = {
   'src/core/sessions/brief-refresh.ts': { kind: 'wake-row', uses: WAKE_ROW },
   'src/core/sessions/machine-wake.ts': { kind: 'wake-row', uses: WAKE_ROW },
   'src/core/sessions/nothing-wakes.ts': { kind: 'wake-row', uses: WAKE_ROW },
+  // What a pod's session is told after a loss: one id per session and loss, once ever.
+  'src/core/pods/sessions-back.ts': { kind: 'wake-row', uses: /\bonceById: true/ },
   'src/core/sessions/auto-recover-env.ts': { kind: 'passthrough' },
   'src/core/router/wake.ts': { kind: 'wake-row', uses: WAKE_ROW },
   // Each wake a new row (its lines move readUpto); one still queued holds the next back (topic-turn-live.ts).

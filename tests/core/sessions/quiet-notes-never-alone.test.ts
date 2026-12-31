@@ -135,6 +135,10 @@ const KINDS: Record<string, { words: string; hold: (sid: string, at: number) => 
     words: 'The topic was not taken.',
     hold: (sid, at) => holdNotice(sid, 'topic-not-taken:tp-2', 'The topic was not taken.', { now: at }),
   },
+  'what a lost pod changed': {
+    words: 'This machine was lost.',
+    hold: (sid, at) => holdNotice(sid, 'pod-back:pod-garden', 'This machine was lost.', { now: at }),
+  },
 };
 /** The kinds that go on their own by QUIET_NOTE_BATCH: a quiet note a session, a script or Walnut sent. */
 const QUIET = ['a session\'s wake=false note', 'a script\'s no-reply note', 'Walnut\'s own wake=false notice', 'Walnut\'s own, held before `by` was kept'];
@@ -162,6 +166,7 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
   'src/core/session-message-queue.ts': { calls: 1, kinds: ['a riding status notice'] },
   'src/core/topics/topic-delivery.ts': { calls: 1, kinds: ['a topic\'s folded posts'] },
   'src/core/topics/topic-replies.ts': { calls: 1, kinds: ['a topic not taken'] },
+  'src/core/pods/sessions-back.ts': { calls: 1, kinds: ['what a lost pod changed'] },
   // A batch: the one held part that goes alone, by its owner's design (BATCHED).
   'src/core/org/direction-notice.ts': { calls: 1, kinds: ['BATCHED'] },
 };

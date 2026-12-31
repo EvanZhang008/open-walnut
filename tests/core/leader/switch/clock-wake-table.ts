@@ -153,6 +153,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/user-status-sync.ts': [UNREAD],
   'src/core/pods/watch.ts': [['turn', 'runPeriodic(\'task-pods\')']],
   'src/core/pods/closing.ts': [['turn', 'runPeriodic(\'pod-closing\')']],
+  'src/core/pods/patience.ts': [['light', 'every 5 s while one step of a pod\'s open or wake runs: a deadline worked out from memory; cleared when the step ends']],
   'src/core/workspaces/watch.ts': [['turn', 'runPeriodic(\'workspace-merge-recheck\'), last in the order']],
   'src/integrations/calendar/service.ts': [UNREAD],
   'src/integrations/git-sync-apply-journal.ts': [UNREAD],

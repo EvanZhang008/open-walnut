@@ -69,6 +69,8 @@ export const RIDER_NOTICE_OUTCOMES: readonly string[] = [
   'quiet-notes', 'note-dropped', 'note-held',
   // A topic's lines that did not wake the member, held for its next message (topics/topic-text.ts).
   'topic-news',
+  // The task's pod was lost and is back at an earlier state (pods/sessions-back.ts).
+  'pod-back',
 ];
 const RIDER_OUTCOMES = new Set(RIDER_NOTICE_OUTCOMES);
 /** `name="value"`, first occurrence wins (same rule as the envelope parser). */

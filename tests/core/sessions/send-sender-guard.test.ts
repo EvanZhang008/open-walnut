@@ -121,6 +121,8 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/missing-walnut-tool.ts': 1,
   // A turn claiming its own work with nothing armed to wake it: one Walnut note (nothing-wakes).
   'src/core/sessions/nothing-wakes.ts': 1,
+  // A lost pod is back at an earlier state: one Walnut notice (pod-back), queued with the message that waits for it.
+  'src/core/pods/sessions-back.ts': 2,
   'src/core/sessions/needs-recheck.ts': 1,
   // Another team's news on the matter of an open ask: one Walnut note, source wait-until like needs-recheck.
   'src/core/sessions/matter-news.ts': 1,
@@ -224,6 +226,8 @@ const SOURCE_SENDER: Record<string, 'person' | 'agent'> = {
   'thread-audit': 'agent', 'title-topic': 'agent',
   // The Organize key asking a card's agent to put its cards in order (core/org/organize/ask.ts).
   'organize-stale': 'agent',
+  // What a session is told after its pod was lost (core/pods/sessions-back.ts).
+  'pod-back': 'agent',
 };
 
 /** Files allowed to pass a person source to a send or a start. */

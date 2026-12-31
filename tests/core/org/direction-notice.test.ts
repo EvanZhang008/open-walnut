@@ -11,6 +11,7 @@ import type { Task } from '../../../src/core/types.js'
 import { directionGist, directionLeadOf, directionNoticeText, isLeader } from '../../../src/core/org/direction-notice.js'
 import { withoutChatWords } from '../../../src/core/offline-merge/words-at-rest.js'
 import { waitExitCause } from '../../../src/core/task-wait-resume.js'
+import { callsNamed } from '../../helpers/source-calls.js'
 
 const task = (id: string, extra: Partial<Task> = {}): Task =>
   ({ id, title: `${id} title`, project: 'Garden', phase: 'TODO', created_at: '2026-12-08T00:00:00Z', ...extra }) as Task
@@ -133,7 +134,9 @@ describe('every path of a task\'s note reaches the leader\'s notice', () => {
     expect(start).toMatch(/markTold\(ready\.claudeSessionId\);\s*tellTeam\(ready\.claudeSessionId\)/)
     expect(read('src/core/org/team-asks.ts')).toMatch(/noticeDirection\(tasks, /)
     // Parked behind a permission prompt is sent too (deliverToSession's raw enqueue).
-    expect(read('src/core/sessions/session-send-core.ts')).toMatch(/const parked = await enqueueMessage[\s\S]{0,600}noteTeamAsk\(sid, opts\.busText, opts\.enqueueText/)
+    const send = read('src/core/sessions/session-send-core.ts')
+    expect(send).toMatch(/const parked = await enqueueMessage\(/)
+    expect(callsNamed(send, ['noteTeamAsk'])).toEqual(['m.noteTeamAsk(sid, opts.busText, opts.enqueueText, opts.source, parked.id)'])
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/async function tellLeaderOfNote[\s\S]*record\.peerOpen[\s\S]*noteTeamAsk\(record\.toSessionId/)
     // The delivery case applies each record through applyDelivery (then hands its thread on).

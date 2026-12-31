@@ -85,6 +85,7 @@ const MEMORY_OK: Record<string, Record<string, string>> = {
 const NOT_A_WAIT: Record<string, string> = {
   'src/lib/history-session-envelope.ts': 'reads a task_get call out of a transcript',
   'src/ops/tasks.ts': 'defines task_get',
+  'src/providers/daemon-standalone.ts': 'lists task_get among the reads an agent\'s call may have answered by the companion first; it polls for no answer itself',
   'src/providers/offline-host-core.ts': 'answers task_get from a host\'s offline copy',
 }
 

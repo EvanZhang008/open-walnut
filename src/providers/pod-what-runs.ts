@@ -5,13 +5,15 @@
 
 /** The script that keeps Walnut's own process manager running there, as a pattern of awk's. */
 const BOOT_SCRIPT = 'daemon-boot[.]sh'
+/** The folder of the install root those scripts are in, as a pattern of awk's. */
+const SCRIPT_FOLDER = '\\/daemon\\/'
 /**
  * A shell that runs a script Walnut keeps in its install root (the boot script, the watch of a new build
  * after an update, a stand-in), by where the script is: a new one needs no line here. What such a shell
  * starts is Walnut's too. Only the script the shell runs counts, never one its arguments name or one in a
  * `daemon` folder of the task's.
  */
-const WALNUT_SCRIPT = '^([^ ]*\\/)?(ba|z|da)?sh [^ ]*\\/([.]local\\/share\\/open-walnut|[.]open-walnut-host\\/walnuts\\/[^\\/ ]+)\\/daemon\\/[^\\/ ]+[.]sh( |$)'
+const WALNUT_SCRIPT = '^([^ ]*\\/)?(ba|z|da)?sh [^ ]*\\/([.]local\\/share\\/open-walnut|[.]open-walnut-host\\/walnuts\\/[^\\/ ]+)' + SCRIPT_FOLDER + '[^\\/ ]+[.]sh( |$)'
 
 /**
  * On a pod: what runs there besides Walnut's own programs, one line each (none: it may sleep).

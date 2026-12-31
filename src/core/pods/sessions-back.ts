@@ -125,6 +125,7 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   const { updateSessionRecord } = await import('../session-tracker.js')
   const { enqueueMessage, getQueue, placeAsFirstQueued } = await import('../session-message-queue.js')
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
+  const { frameForSource } = await import('../sessions/send-frame.js')
   const { heldByPersonStop } = await import('../sessions/person-stop.js')
   // What a person stopped stays stopped, and what they wrote before that is not said again for them.
   const stop = heldByPersonStop(s)
@@ -138,7 +139,7 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   const waits = (await getQueue(sid)).filter((m) => m.status !== 'parked')
   if (atWork || waits.length) {
     const id = `qm-pod-back-${sid}-${Date.parse(o.at)}`
-    await enqueueMessage(sid, body, { id, onceById: true, sentBy: 'agent', source: 'pod-back' })
+    await enqueueMessage(sid, frameForSource(body, 'pod-back'), { id, onceById: true, sentBy: 'agent', source: 'pod-back' })
     for (const m of missing) await enqueueMessage(sid, m.message, { id: m.id, source: 'pod-back', ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}), ...(m.sentAs ? { sentAs: m.sentAs } : {}) })
     // What was written since stays after it: an older request never follows the word that took it back.
     const first = Math.min(Date.now(), ...[...missing, ...waits].flatMap((m) => Date.parse(m.enqueuedAt) || []))

@@ -120,6 +120,7 @@ const LOCAL_NETWORK_SITES: Record<string, string> = {
   'src/providers/host-facts-core.ts': 'the daemon\'s cloud metadata probe, never sent on macOS (tested in tests/providers/host-facts-core.test.ts)',
   'src/core/cloud-setup/providers/aws-target.ts': 'the instance region read, only on an EC2 instance (detectEc2, false on macOS)',
   'src/core/cloud-setup/user-data.ts': 'a shell script for the cloud instance\'s first boot, run there, never on this Mac',
+  'src/pods/quiet.ts': 'the address a pod\'s own Walnut server listens on, only where daemon-pod-quiet.ts isPod says it is a pod (Linux, or a test\'s own variable); no program connects to it by this address',
 }
 const ADDRESS = /(['"`/]|\b)(169\.254\.\d+\.\d+|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|224\.0\.0\.\d+|239\.255\.255\.250|ff02::[0-9a-f]*|fe80::)/i
 

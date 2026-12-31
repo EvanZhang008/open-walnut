@@ -203,6 +203,7 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/sessions/missing-walnut-tool.ts': { kind: 'event', why: 'the notice about one missing tool, onto the one still queued, else new' },
   'src/core/org/thread-reply.ts': { kind: 'unique', why: 'qm-reply-<uuid>' },
   'src/core/task-wait-until.ts': { kind: 'resend', why: 'qm-wait-until-<task>-<clock> with onceById: one clock is one wake, ever; a sweep after a restart meets the row still queued or the id taken' },
+  'src/core/pods/sessions-back.ts': { kind: 'unique', why: 'qm-pod-back-<session>-<time of the loss> with onceById: the next loss has its own time' },
   'src/core/router/wake.ts': { kind: 'unique', why: "a fresh nonce per wake under the router task's key, or the id of its wake still queued" },
   'src/core/sessions/idle-compaction.ts': { kind: 'unique', why: 'idle-compact-<uuid>' },
   'src/core/sessions/held-notices-sweep.ts': { kind: 'unique', why: 'qm-quiet-kept-held-notes-<uuid>: one line of held quiet notes' },

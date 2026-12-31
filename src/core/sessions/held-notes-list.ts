@@ -81,7 +81,7 @@ function sessionTitle(sid: string | undefined, taskId: string | undefined, sende
 /**
  * Every kind of held key (the writers: quiet-notes.ts, org/direction-notice.ts, wake-policy.ts,
  * topics/topic-delivery.ts, held-notices-sweep.ts, subtask-notices.ts, session-request-notify.ts,
- * topics/topic-replies.ts). Longest prefix first: threads-below is a quiet-note key too, one an older
+ * topics/topic-replies.ts, pods/sessions-back.ts). Longest prefix first: threads-below is a quiet-note key too, one an older
  * release held (the user's words on threads of tasks below a leader) that can still be on disk.
  */
 export const HELD_KINDS: readonly Kind[] = [
@@ -103,6 +103,7 @@ export const HELD_KINDS: readonly Kind[] = [
   { prefix: 'request-timeout:', sender: walnutNotice },
   { prefix: 'overdue:', sender: walnutNotice },
   { prefix: 'topic-not-taken:', sender: walnutNotice },
+  { prefix: 'pod-back:', sender: walnutNotice },
 ];
 
 /** The kind of a held key, or null for a key no kind here knows. */

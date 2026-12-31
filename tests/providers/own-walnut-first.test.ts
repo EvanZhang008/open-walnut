@@ -322,6 +322,8 @@ const SHELL_SITES: ShellSite[] = [
   { file: 'src/providers/acp-engine-install.ts', has: "deps.spawn(bash, ['-c', SCRIPT, 'walnut-install'", side: 'fixed' },
   { file: 'src/providers/daemon-service-launchd.ts', has: "run('/bin/sh', ['-c', script]", side: 'fixed' },
   // The screen gate's own rule (walnut screen-gate): ioreg and coreutils by their names, no `walnut`.
+  // A pod's list of what runs in it (pod-what-runs.ts WHAT_RUNS): ps and awk.
+  { file: 'src/providers/daemon-standalone.ts', has: "readPrograms: (script) => new Promise((resolve) => { childUse.execFile('/bin/sh', ['-c', script]", side: 'fixed' },
   { file: 'src/providers/screen-gate.ts', has: "execFile('/bin/sh', ['-c', script, 'sh', phase", side: 'fixed' },
   { file: 'src/providers/daemon-service-cron.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },
   { file: 'src/providers/daemon-service-scope.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },

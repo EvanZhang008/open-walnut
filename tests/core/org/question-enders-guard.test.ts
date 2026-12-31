@@ -83,7 +83,8 @@ describe('every place that ends a question he was asked', () => {
   })
 
   it('and only the judge marks his words or takes the mark off', () => {
-    const writers = all.filter(({ code }) => [...code.values()].some((b) => /\bbeside: (?:true|_\w+)/.test(b))).map((x) => x.file)
+    // pods/manager.ts has a field of its own by that name: a lost pod's copy goes beside its snapshot. It marks no words.
+    const writers = all.filter(({ file }) => file !== 'pods/manager.ts').filter(({ code }) => [...code.values()].some((b) => /\bbeside: (?:true|_\w+)/.test(b))).map((x) => x.file)
     expect(writers.sort()).toEqual(['org/asked-answer.ts'])
   })
 })

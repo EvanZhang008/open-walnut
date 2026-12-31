@@ -103,6 +103,8 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/lib/demo-terminal-dir.ts': [1, WHY.PLACES],
   'src/lib/github-commit-check.ts': [1, WHY.CACHE],
   'src/lib/tool-answer-fit.ts': [2, WHY.CACHE],
+  'src/pods/agent-sandbox.ts': [1, "mounts the pod's own /tmp read only into its second container, which looks there for the marker src/pods/quiet.ts names; it stores nothing"],
+  'src/pods/quiet.ts': [1, "names the marker a pod's Walnut server writes every few seconds while nothing runs in the pod; missing, it reads as at work, and it is made again"],
   'src/logging/logger.ts': [10, "the server's own logger: today's day log and the links to the kept day logs are in the scratch log dir, and older days are moved into the kept log dir (kept-logs.ts)"],
   'src/logging/terminal-sink.ts': [1, WHY.THROWAWAY],
   'src/ops/executor.ts': [1, WHY.ENV],

@@ -190,6 +190,8 @@ enum TimelineInboundMessage {
         "quiet-notes", "note-dropped", "note-held",
         // A topic's lines that did not wake the member (topics/topic-text.ts on the server).
         "topic-news",
+        // The task's pod was lost and is back at an earlier state (pods/sessions-back.ts on the server).
+        "pod-back",
     ]
 
     private static func isRider(_ attributes: [String: String]) -> Bool {

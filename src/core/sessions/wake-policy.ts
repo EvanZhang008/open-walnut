@@ -73,6 +73,7 @@ export const NOTICE_RIDES: readonly string[] = [
 
 /** Notices that start a turn, each with why its reader must act now. */
 export const NOTICE_WAKES: Readonly<Record<string, string>> = {
+  'pod-back': 'the session\'s pod was lost while it worked, or a message waits for it: it checks what is done and goes on (one that was idle is told in front of its next message, pods/sessions-back.ts)',
   completed: 'a subtask finished: its lead checks the work and decides what comes next',
   error: 'a subtask or a start failed: the work stopped until someone retries or reroutes it',
   awaiting_human: 'a request\'s target waits on the user: its asker decides what to do meanwhile',
