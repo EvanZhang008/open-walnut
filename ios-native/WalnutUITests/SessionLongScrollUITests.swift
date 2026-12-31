@@ -77,7 +77,7 @@ final class SessionLongScrollUITests: XCTestCase {
         let app = try launchPaired()
         try openSessionPage(app)
 
-        let words = app.textViews.matching(NSPredicate(format: "value CONTAINS 'why are the notes so long?'")).firstMatch
+        let words = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Seed list, spring beds'")).firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 30), "the message that started the session does not show its words")
         let head = element(app, "chat.peerMessage")
         XCTAssertTrue(bringIntoSight(app, head, up: true), "the sender's line is not at the top")
