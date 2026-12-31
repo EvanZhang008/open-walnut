@@ -51,6 +51,7 @@ import { meterRemoteWait, nameStreamHost, ownPartOfRemoteCall } from '../core/re
 import { doorsClosed, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { ownBridgeHeld } from '../core/leader/own-bridge-hold.js'
 import { BridgePushRetry } from './bridge-push-retry.js'
+import { BridgeDialWatch } from './bridge-dial-watch.js'
 import { HoldNews, holdLog } from './daemon-hold-news.js'
 import { PTY_STREAM_CAPABILITY, ptyStreamMissingSentence } from '../core/hosts/terminal-link.js'
 import { createStreamEndpoint, listenLoopback, spliceStream, type PtyOpenOptions, type PtyStream, type StreamEndpoint } from '../lib/link-stream.js'
@@ -1107,7 +1108,7 @@ export class DaemonConnection {
   /** The switch an update that ran last asked of this host (ServiceModeAsk; undefined: not read from disk yet). */
   private _modeAsked: ServiceModeAsk | null | undefined = undefined
   private cronMetadataToken: object | null = null
-  /** Cloud-bridge liveness from the last bridge.configure reply (null = unknown / disabled). */
+  /** Cloud-bridge liveness from the last bridge.configure reply (null = unknown / still dialing / disabled). */
   private _lastBridgeConnected: boolean | null = null
   private _lastBridgeCheckedAt: number | null = null
   /** Periodic bridge-config re-push while connected — keeps the health surface
@@ -1123,6 +1124,11 @@ export class DaemonConnection {
     if (this._destroyed || !this._connected || this.pushesNoLeaderState || homeWritesStopped()) return
     this.pushBridgeConfig()
   }, () => this.hostKey)
+  /** A bridge that answered "not connected" is asked again after its dial had time (bridge-dial-watch.ts), same conditions. */
+  private readonly bridgeDial = new BridgeDialWatch(() => {
+    if (this._destroyed || !this._connected || this.pushesNoLeaderState || homeWritesStopped()) return
+    this.pushBridgeConfig()
+  })
   /** hooks.configure serialization (see pushDaemonHooks): in-flight guard +
    *  coalesced rerun flag + last-acked hash for RPC dedup. The hash resets on
    *  disconnect so a reconnect always re-pushes (the daemon may be a fresh
@@ -2439,7 +2445,7 @@ export class DaemonConnection {
   get daemonStartedAt(): number | null { return this._daemonStartedAt }
   get daemonVersion(): string | null { return this._daemonVersion }
   get daemonServes(): DaemonServes | null { return this._daemonServes }
-  /** Last bridge.configure reply's connected flag (null = never pushed / bridge disabled). */
+  /** Last bridge.configure reply's connected flag (null = never pushed / still dialing / bridge disabled). */
   get lastBridgeConnected(): boolean | null { return this._lastBridgeConnected }
   get lastBridgeCheckedAt(): number | null { return this._lastBridgeCheckedAt }
   /** Which connect() step is running (or 'connected' / 'failed' / 'idle'). */
@@ -2737,15 +2743,18 @@ export class DaemonConnection {
         // Record the daemon's own bridge liveness so /api/system/health can
         // surface phone-reachability per host (a wedged bridge dial used to
         // rot for days with zero observability).
-        // NOTE: `reply.connected` reflects the adapter AT REPLY TIME — a
-        // reconcile that just kicked off a fresh dial answers connected:false
-        // even though it's healing; the next periodic re-push self-corrects.
-        this._lastBridgeConnected = cfg.enabled ? reply.connected === true : null
+        // NOTE: `reply.connected` reflects the adapter AT REPLY TIME: a push that
+        // just started a dial answers connected:false. That is "dialing" until the
+        // dial has had its time (bridge-dial-watch.ts), and only then "down".
+        const up = reply.connected === true
+        if (!cfg.enabled || up) this.bridgeDial.clear()
+        const dialing = cfg.enabled && !up && this.bridgeDial.notConnected(JSON.stringify([cfg.url, cfg.token, cfg.hostAlias])) === 'dialing'
+        this._lastBridgeConnected = cfg.enabled && !dialing ? up : null
         this._lastBridgeCheckedAt = Date.now()
-        if (cfg.enabled && reply.connected !== true) {
-          log.session.warn('DaemonConnection: bridge enabled but NOT connected on daemon', {
-            host: this.hostKey, ...(keeper !== this.hostKey ? { bridgeAlias: keeper } : {}),
-          })
+        if (cfg.enabled && !up) {
+          const fields = { host: this.hostKey, ...(keeper !== this.hostKey ? { bridgeAlias: keeper } : {}) }
+          if (dialing) log.session.info('DaemonConnection: bridge dialing on the host, asked again soon', fields)
+          else log.session.warn('DaemonConnection: bridge enabled but NOT connected on daemon', fields)
           // The network, or a machine token the cloud box stopped accepting
           // (401)? Ask it (at most every 10 minutes); a new token is pushed at once.
           void import('../integrations/cloud-bridge-config.js')
@@ -3731,6 +3740,7 @@ export class DaemonConnection {
 
   private stopBridgeRepush(): void {
     this.bridgeRetry.clear()
+    this.bridgeDial.clear()
     if (this.bridgeRepushTimer) {
       clearInterval(this.bridgeRepushTimer)
       this.bridgeRepushTimer = null

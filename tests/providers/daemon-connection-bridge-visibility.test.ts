@@ -1,7 +1,7 @@
 /**
  * Mac-side bridge visibility — DaemonConnection records the daemon's
  * bridge liveness from the bridge.configure reply and WARNs when the bridge
- * is enabled but not connected (RC3 of the 2-day cloud-bridge wedge: zero
+ * is enabled but still not connected once its dial had time (RC3 of the 2-day cloud-bridge wedge: zero
  * observability, /api/system/health said nothing about bridge state).
  *
  * Real layer: a real DaemonConnection over a real WebSocket to MockDaemon;
@@ -10,6 +10,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { MockDaemon } from '../helpers/mock-daemon.js'
 import { DaemonConnection, getDaemonPoolStatus } from '../../src/providers/daemon-connection.js'
+import { _setBridgeDialGraceForTesting } from '../../src/providers/bridge-dial-watch.js'
 import { log } from '../../src/logging/index.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { holdOwnBridge } from '../../src/core/leader/own-bridge-hold.js'
@@ -65,6 +66,7 @@ describe('DaemonConnection bridge visibility', () => {
   afterEach(async () => {
     try { conn?.disconnect() } catch { /* best effort */ }
     conn = null
+    _setBridgeDialGraceForTesting(null)
     await daemon.stop()
     vi.restoreAllMocks()
   })
@@ -165,7 +167,11 @@ describe('DaemonConnection bridge visibility', () => {
     expect(commands().map((c) => c.payload.token)).toEqual(['old', 'old', 'new'])
   })
 
-  it('records lastBridgeConnected=false and WARNs when bridge is enabled but daemon reports not connected', async () => {
+  const downWarnings = (warn: { mock: { calls: unknown[][] } }) =>
+    warn.mock.calls.filter(([msg]) => typeof msg === 'string' && msg.includes('bridge enabled but NOT connected'))
+
+  it('records lastBridgeConnected=false and WARNs when the bridge is still not connected after its dial had time', async () => {
+    _setBridgeDialGraceForTesting(50)
     bridgeConfigMock.payload = { enabled: true, url: 'wss://cloud.example/bridge', token: 't', hostAlias: 'h1' }
     daemon.setBridgeConnected(false)
     const warnSpy = vi.spyOn(log.session, 'warn')
@@ -176,9 +182,47 @@ describe('DaemonConnection bridge visibility', () => {
     await waitFor(() => conn!.lastBridgeConnected !== null)
     expect(conn.lastBridgeConnected).toBe(false)
     expect(conn.lastBridgeCheckedAt).toBeGreaterThan(Date.now() - 10_000)
-    expect(warnSpy.mock.calls.some(
-      ([msg]) => typeof msg === 'string' && msg.includes('bridge enabled but NOT connected'),
-    )).toBe(true)
+    expect(downWarnings(warnSpy)).toHaveLength(1)
+    expect(daemon.getCommandHistory().filter((c) => c.cmd === 'bridge.configure')).toHaveLength(2)
+    // Known down: the next push says so at once, with no new wait.
+    ;(conn as unknown as { pushBridgeConfig(): void }).pushBridgeConfig()
+    await waitFor(() => downWarnings(warnSpy).length === 2)
+    // A new token (a rotation) makes the host dial anew: dialing again, then judged on its own.
+    _setBridgeDialGraceForTesting(60_000)
+    bridgeConfigMock.payload = { ...bridgeConfigMock.payload, token: 't2' }
+    ;(conn as unknown as { pushBridgeConfig(): void }).pushBridgeConfig()
+    await waitFor(() => conn!.lastBridgeConnected === null)
+    expect(downWarnings(warnSpy)).toHaveLength(2)
+  })
+
+  it('a link that closes while its bridge dials asks nothing more; the next link starts a new wait', async () => {
+    _setBridgeDialGraceForTesting(60_000)
+    bridgeConfigMock.payload = { enabled: true, url: 'wss://cloud.example/bridge', token: 't', hostAlias: 'h-closed' }
+    daemon.setBridgeConnected(false)
+    conn = new DaemonConnection('bridge-vis-closed', TARGET)
+    await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+    const waiting = () => (conn as unknown as { bridgeDial: { timer: unknown } }).bridgeDial.timer !== null
+    await waitFor(waiting)
+    conn.disconnect()
+    expect(waiting()).toBe(false)
+  })
+
+  // Every first push to a new host starts its first dial, so its answer is always "not connected":
+  // a batch of new hosts must read as dialing, never as that many broken bridges.
+  it('new hosts whose first dial is under way log no warning, and read connected once asked again', async () => {
+    _setBridgeDialGraceForTesting(2000)
+    bridgeConfigMock.payload = { enabled: true, url: 'wss://cloud.example/bridge', token: 't', hostAlias: 'h-new' }
+    daemon.setBridgeConnected(false)
+    const warnSpy = vi.spyOn(log.session, 'warn')
+    const conns = ['a', 'b', 'c'].map((n) => new DaemonConnection(`bridge-vis-new-${n}`, TARGET))
+    try {
+      await Promise.all(conns.map((c) => c.connectDirect(`ws://127.0.0.1:${daemon.port}`)))
+      await waitFor(() => conns.every((c) => c.lastBridgeCheckedAt !== null))
+      expect(conns.map((c) => c.lastBridgeConnected)).toEqual([null, null, null])
+      daemon.setBridgeConnected(true)
+      await waitFor(() => conns.every((c) => c.lastBridgeConnected === true))
+      expect(downWarnings(warnSpy)).toEqual([])
+    } finally { for (const c of conns) c.disconnect() }
   })
 
   it('an enabled bridge that is not connected asks the companion about its token; a re-mint is pushed at once', async () => {
