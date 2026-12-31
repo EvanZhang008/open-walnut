@@ -112,9 +112,10 @@ async function heldMoved({ given, back }: AnswersMoved, held?: HeldOnCard | null
 /**
  * He closed the card of the question the report of `node` asks (open-ask-kept.ts: his close is its end): it is off the report at
  * once, not at the task's next one, which may never come, and his row asks him no more. He opens that card again: it is asked
- * as it was, unless the report asks something else by now. By the decision id alone; a report set after his close stands.
+ * as it was, from that moment on, unless the report asks something else by now: every reader measures his words against the
+ * report's time, and what he wrote before (the very words that closed it) is no answer to it. By the decision id alone; a report set after his close stands.
  */
-async function closedOnReport(node: string, { over: ends, back }: HeldOnCard): Promise<void> {
+async function closedOnReport(node: string, { over: ends, back, reopened }: HeldOnCard): Promise<void> {
   const its = (r: StatusReport): HeldCardEnd | undefined => (openQuestion(r) ? ends.find((e) => e.closed && e.by === 'human' && sameDecisionId(e.id, r.ask_id) && (r.own_write_at ?? r.at) <= e.at) : undefined);
   const again = (r: StatusReport): AskFields | undefined => (!r.ask && r.last_ask?.over?.asked && back.includes(r.last_ask.over.at) ? r.last_ask.over.asked : undefined);
   const task = taskByIdIn(await (await import('../task-manager.js')).taskStoreSnapshot(), node), r = task?.status_report;
@@ -123,8 +124,8 @@ async function closedOnReport(node: string, { over: ends, back }: HeldOnCard): P
     const end = its(now), asked = again(now);
     if (end) return askEnded(now, (fields) => ({ why: end.note, at: end.at, asked: fields }));
     if (!asked) return null;
-    const { last_ask: _over, ...rest } = now;
-    return besideQuestion(rest, asked);
+    const { last_ask: _over, own_write_at: _own, ...rest } = now, at = reopened ?? rest.at;
+    return { ...besideQuestion(rest, { ...asked, ask_since: at }), at, needs_since: at, turn_ended_at: rest.turn_ended_at ?? rest.at };
   });
 }
 

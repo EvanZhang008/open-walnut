@@ -22,6 +22,8 @@ export interface HeldOnCard {
   over: HeldCardEnd[];
   /** The time of each such end he took back: his words before they were read, or his close. */
   back: string[];
+  /** When he opened such a closed card again: its question is asked from then on, whatever he wrote before. */
+  reopened?: string;
 }
 
 /** How the close of `t` ended the question it held: on his word, or by its session with a reason. Undefined: Walnut closed it, or a merge or a move did, which ends no question. */
@@ -35,6 +37,7 @@ function closeEnds(t: OrgThread): { at: string; by: string; note: string } | und
 /** HeldOnCard of the write that left `made` of `read`; null: none, as of nearly every write. */
 export function heldOnCards(read: readonly OrgThread[], made: readonly OrgThread[]): HeldOnCard | null {
   const before = new Map(read.map((t) => [t.id, t])), over: HeldOnCard['over'] = [], back: string[] = [];
+  let reopened: string | undefined;
   // Words of his that stood on another card came with a merge: he wrote them of something else.
   let stood: Set<string> | undefined;
   const saying = (m: OrgThread['messages'][number]) => ({ id: m.key ?? m.id, text: m.text, ...(m.images?.length ? { images: m.images } : {}) });
@@ -54,7 +57,7 @@ export function heldOnCards(read: readonly OrgThread[], made: readonly OrgThread
     if (!was) continue;
     back.push(...was.messages.filter((m) => !m.delivery?.withdrawn && t.messages.some((x) => x.id === m.id && x.delivery?.withdrawn)).map((m) => m.at));
     // The same rule that made that close his end of it (closeEnds).
-    if (was.closed && closedOnHisWord(was) && !t.closed && t.by === 'human') back.push(was.closed.at);
+    if (was.closed && closedOnHisWord(was) && !t.closed && t.by === 'human') { back.push(was.closed.at); reopened = t.updatedAt; }
   }
-  return over.length || back.length ? { over, back } : null;
+  return over.length || back.length ? { over, back, ...(reopened ? { reopened } : {}) } : null;
 }

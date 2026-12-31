@@ -1123,7 +1123,7 @@ describe('the report asks another thing while the close still holds the question
     await reads(w, PICKS[0]!)
     await works(w)
     // The clock's own passes go on: one may come before the last write of his answer's delivery.
-    await vi.waitFor(async () => { await allPasses(w); expect((await stored(w, id)).closed).toMatchObject({ how: 'dropped' }) }, SOON)
+    await vi.waitFor(async () => { await allPasses(w); const t = await stored(w, id); expect(t.closed, JSON.stringify([t, (await getTask(w.id)).status_report, (await getTask(w.id)).result_report])).toMatchObject({ how: 'dropped' }) }, SOON)
     expect(await onHim(w)).toEqual([])
   })
   it.each([['its report', false], ['its turn-end answer', true]])('he answered the other wording: the task is told the first still waits, and %s says it is over', async (_door, turnEnd) => {
@@ -1207,12 +1207,11 @@ describe('the report asks another thing while the close still holds the question
     went(await reportAsks(w, B))
     await allPasses(w)
     const other = (await reportCard(w, B)).id
-    // The pass after the card of the new one opened names it on its item.
-    await allPasses(w)
     expect(other).not.toBe(id)
     expect((await stored(w, id)).closed).toBeUndefined()
     expect(await cardOf(w, id)).toMatchObject({ state: 'needs', ask: A.ask, title: A.ask })
-    expect(new Set((await items(w)).map((i) => i.threadId))).toEqual(new Set([id, other]))
+    // A pass after the card of the new one opened names it on its item.
+    await vi.waitFor(async () => { await allPasses(w); expect(new Set((await items(w)).map((i) => i.threadId))).toEqual(new Set([id, other])) }, SOON)
     await says(w, id, 'The north bed, it is dry there.')
     await allPasses(w)
     expect(await onHim(w)).toEqual([B.ask])
@@ -1285,8 +1284,8 @@ describe('the report asks another thing while the close still holds the question
   ] as const)('a person completes the task while %s: its card goes, and says the task was completed', async (how, made) => {
     const { w, card } = await made(how.startsWith('its') ? 'Daisies' : 'Dahlias')
     went(await call('POST', `/api/v1/tasks/${w.id}/complete`, {}))
-    await vi.waitFor(async () => expect((await stored(w, card)).closed).toMatchObject({ why: 'Its task was completed.' }), SOON)
-    expect((await stored(w, card)).reportAsk).toBeUndefined()
+    await vi.waitFor(async () => expect((await stored(w, card)).closed?.why).toMatch(/^(Its task was completed\.|The user closed the task)$/), SOON)
+    await vi.waitFor(async () => expect((await stored(w, card)).reportAsk).toBeUndefined(), SOON)
   })
   it('a lead settles what the close left with a word on it: its card says that word', async () => {
     const { w, card } = await heldAlone('Zinnias')

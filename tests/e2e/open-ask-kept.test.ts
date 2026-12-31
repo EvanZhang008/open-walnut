@@ -19,20 +19,22 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
-import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askStatus, settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
-import { keepAskOnThread } from '../../src/core/org/thread-report-ask.js'
+import { keepAskOnThread, withHeldAsk } from '../../src/core/org/thread-report-ask.js'
 import { waitsOnLead } from '../../src/core/org/team-note.js'
 import { askScopeOf } from '../../src/core/org/ask-threads.js'
 import { fileThreadMessage, patchThread, placeTaskAsk, readThreads, writeOwnThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { asAsked } from '../../web/src/components/org/kept-question.js'
 import type { Task } from '../../src/core/types.js'
 
 const SIDS = ['kept-shut-3', 'kept-shut-4', 'kept-shut-5', 'kept-shut-6', 'kept-story-1', 'kept-chat-1', 'kept-new-1', 'kept-done-1', 'kept-card-1', 'kept-aside-1', 'kept-aside-2', 'kept-close-1', 'kept-shut-1', 'kept-shut-2', 'kept-anew-1', 'kept-old-1', 'kept-old-2', 'kept-lead-1', 'kept-lead-2', 'kept-lead-3']
+const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
 let base = ''
 let leadId = ''
 const LEAD_SID = 'aaaaaaaa-1111-4222-8333-444444444401'
@@ -228,14 +230,29 @@ it('he closes the only card of the question: the row stops asking at once, with 
   expect((await readThreads(id)).threads.filter((t) => !t.closed).map((t) => [t.id, t.reportAsk?.id])).toEqual([[card.id, shut.status_report!.last_ask!.id]])
 }, 60_000)
 
-it('its session closes the card quoting his words, and he opens it again: he is asked again', async () => {
-  const sid = 'kept-shut-3', id = await asked('Sorrel bed', sid, { threads_on: true }), card = await cardOf(id), words = 'Close the bed card for now, please.'
-  await fileThreadMessage(id, { text: words, via: 'chat', at: new Date().toISOString() })
+it.each([
+  ['in the chat', 'kept-shut-3', false, false], ['on another card', 'kept-shut-4', true, false], ['on another card, and it reports since', 'kept-shut-5', true, true],
+])('its session closes the card quoting what he wrote %s, and he opens it again: he is asked again', async (_where, sid, onCard, reports) => {
+  const id = await asked(`Sorrel bed ${sid}`, sid, { threads_on: true }), card = await cardOf(id), words = 'Close the bed card for now, please.'
+  const other = onCard ? (await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Seed order sent', text: 'The seed came up.', reply: 'It comes on Friday.', from: 'node', state: 'answered' }, sid)).body.thread?.id : undefined
+  if (onCard) expect(other).toMatch(/^th-/)
+  // Sent as his page sends it, so the task's session has it as his newest word: it is no answer to the question.
+  const sent = await fetch(`${base}/api/v1/${other ? `tasks/${id}/threads` : `sessions/${sid}/messages`}`, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': BROWSER }, body: JSON.stringify({ text: words, ...(other ? { thread: other } : {}) }) })
+  expect(sent.status, await sent.text()).toBeLessThan(300)
+  // As the send to a live session stamps it.
+  if (onCard) await updateSessionRecord(sid, { humanInputAt: new Date().toISOString() } as never)
+  await vi.waitFor(async () => expect(Date.parse((await getSessionByClaudeId(sid))!.humanInputAt ?? '')).toBeGreaterThan(Date.now() - 60_000), { timeout: 5_000 })
   const closed = await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', { close: 'dropped', why: 'You asked to close it.', user_words: words }, sid)
   expect(closed.status, JSON.stringify(closed.body)).toBe(200)
-  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: false }), { timeout: 5_000 })
+  await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: false, report: undefined }), { timeout: 5_000 })
+  if (reports) expect((await report(id, sid, { state: 'working' })).status).toBe(200)
   expect((await post(`/tasks/${id}/threads/${card.id}`, 'PATCH', { reopen: true })).status).toBe(200)
   await vi.waitFor(async () => expect(await rowOf(id)).toMatchObject({ asks: true, report: ASK }), { timeout: 5_000 })
+  await derive(id)
+  expect(await rowOf(id)).toMatchObject({ asks: true })
+  expect(asAsked(withHeldAsk(await getTask(id) as never, (await readThreads(id)).threads).find((t) => t.id === card.id) as never)).toMatchObject({ state: 'needs', ask: ASK })
+  // What he writes from then on is read as before.
+  expect((await report(id, sid, { state: 'working' })).body.ask_kept).toBeTruthy()
 }, 60_000)
 
 it.each([
