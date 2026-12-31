@@ -24,7 +24,7 @@ import { requestSeen } from './thread-requests-ack.js';
 import { decisionReadOn } from './choice-reads-seen.js';
 import { legacyReadMarks } from './thread-answer-ack.js';
 import { holdsForHim, unansweredOf, type Status5Thread } from './thread-status5.js';
-import { cardSays } from './thread-said.js';
+import { cardSays, withSays } from './thread-said.js';
 import { sharedAnswers } from './thread-view.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
@@ -72,19 +72,17 @@ export function openHeldThread(file: ThreadsFile, kind: HeldKind, id: string, fr
 function askedAgain(t: OrgThread, kind: HeldKind, asked: OrgThread, at: string): OrgThread {
   const { done: _d, ...mark } = markOf(t, kind)!, q = itemQuestion(t, kind);
   // What Walnut filed as how it ended ("You answered: ...") was never so.
-  const ending = (r: ThreadReply): boolean => t.state === 'answered' && t.by === 'human' && r.from === 'summary' && r.by === 'human' && r.text === t.reply;
+  const ending = (r: ThreadReply): boolean => t.state === 'answered' && t.by === 'human' && r.from === 'summary' && r.by === 'human' && r.text === cardSays(t)?.text;
   const stood = <T extends { replies?: ThreadReply[] }>(h: T): T => (h.replies?.some((r) => r === q || ending(r))
     ? { ...h, replies: h.replies.filter((r) => !ending(r)).map((r) => { if (r !== q) return r; const { acted: _a, ...rest } = r; return rest; }) } : h);
   const waits = { ...t, ...(t.opener ? { opener: stood(t.opener) } : {}), messages: t.messages.map(stood), [kind]: { ...mark, again: at }, updatedAt: at } as OrgThread;
   const line = asked.latest ? { latest: asked.latest, latest_at: asked.latest_at } : {};
   if (t.movedTo || (t.state === 'needs' && !t.closed)) return t.latest || t.movedTo ? waits : { ...waits, ...line };
-  const { closed: _c, reactedAt: _r, replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, latestSaid: _s, latestCut: _u, latest: _l, latest_at: _t, last: _last, reply: _y, replyAt: _yAt, reply_by: _yBy, ...rest } = waits;
+  const { closed: _c, reactedAt: _r, latestSaid: _s, latestCut: _u, latest: _l, latest_at: _t, last: _last, ...rest } = waits;
   // His words left the card's own summary as it was; an end wrote its own over it, so it says the question's words again.
-  const says: Pick<OrgThread, 'reply' | 'replyAt' | 'reply_by'> = t.state === 'working' && t.reply ? t : asked.reply || !q?.text ? asked : { reply: q.text, replyAt: q.at, reply_by: asked.by };
-  return {
-    ...rest, state: 'needs', ask: asked.ask, ...(q?.askId ? { askId: q.askId } : {}),
-    ...(says.reply ? { reply: says.reply, replyAt: says.replyAt, reply_by: says.reply_by } : {}), ...line, by: asked.by,
-  } as OrgThread;
+  const own = t.state === 'working' ? cardSays(t) : undefined, opened = cardSays(asked);
+  const says = own ? { ...own, by: t.reply_by } : opened ? { ...opened, by: asked.reply_by } : q?.text ? { text: q.text, at: q.at, by: asked.by } : undefined;
+  return { ...withSays(rest, says), state: 'needs', ask: asked.ask, ...(q?.askId ? { askId: q.askId } : {}), ...line, by: asked.by } as OrgThread;
 }
 
 type BoardAsks = Pick<ItemEnd, 'asks' | 'offers'>;

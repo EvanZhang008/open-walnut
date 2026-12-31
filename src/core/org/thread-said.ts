@@ -38,6 +38,12 @@ export function cardSays(t: Card): Said | undefined {
   return isStr(t.reply) && t.reply ? { text: t.reply, at: isStr(t.replyAt) ? t.replyAt : '', ...(isStr(t.reply_sid) ? { sid: t.reply_sid } : {}) } : undefined;
 }
 
+/** Card `t` standing on the words `says` in place of its own (undefined: on none), and nothing kept beside the ones it had. `by`: who wrote them. Pure. */
+export function withSays<T extends object, B>(t: T, says: { text: string; at?: string; by?: B } | undefined): T {
+  const { reply: _r, replyAt: _a, reply_by: _b, replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, ...rest } = t as T & Record<string, unknown>;
+  return { ...rest, ...(says ? { reply: says.text, ...(says.at ? { replyAt: says.at } : {}), ...(says.by ? { reply_by: says.by } : {}) } : {}) } as unknown as T;
+}
+
 /** What a thread keeps beside its `reply` (threads-model.ts OrgThread): read only here. */
 export interface Described { reply?: string; replyWhole?: string; replyEarlier?: string; replyKey?: string; seenNote?: string; replyJoined?: { key: string; at: string }; reportSaid?: ReportSaid }
 

@@ -59,8 +59,8 @@ describe('a reply whole is read only through descriptionOf', () => {
     // drawnSummary's whole kept beside the reply a client is sent (2), split from the note written into its end (3), and a description put otherwise in place (redescribed, 2: the old one off, the new one on).
     expect(view.match(/\breplyWhole\b/g)?.length).toBe(8)
     const said = code('src/core/org/thread-said.ts')
-    // Its type, and descriptionOf.
-    expect(said.match(/\breplyWhole\b/g)?.length).toBe(3)
+    // Its type, descriptionOf, and withSays, which drops it with the words it stood beside.
+    expect(said.match(/\breplyWhole\b/g)?.length).toBe(4)
     expect(said).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
