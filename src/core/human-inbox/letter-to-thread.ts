@@ -4,9 +4,8 @@
  *
  * A session of a task that keeps Threads (org/keeps-threads.ts) that sends a letter which only
  * informs (LETTER_TYPE_ROUTES) has it filed as an update of that task's thread instead: the open
- * thread it names (`thread`), else the open thread titled with its very subject, else a new thread
- * the task opens. A title that is only similar to the subject never matches, since that could file
- * the update in the wrong thread. The thread shows as answered (news for the user; one still
+ * thread it names (`thread`), else a new thread the task opens. A title says nothing of whether it is
+ * one matter: its sender names the thread, and hears the id of a new one. The thread shows as answered (news for the user; one still
  * waiting on the user's decision stays in needs). No letter is
  * written and nothing buzzes: thread pushes keep their own rules (push/thread-push.ts).
  *
@@ -19,9 +18,6 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadState } from '../org/threads-model.js';
-import { clipTo } from '../org/thread-answer-max.js';
-import { THREAD_TITLE_MAX } from '../org/threads-model-facts.js';
-import { normalizeText } from './duplicate-letter.js';
 import type { LetterSender, LetterType, NewLetter } from './types.js';
 
 type SendInput = Omit<NewLetter, 'sender'>;
@@ -60,12 +56,12 @@ export interface FiledUpdate {
   taskId: string;
   threadId: string;
   title: string;
-  /** No open thread matched: the task opened this one for it. */
+  /** The letter named no open thread: the task opened this one for it. */
   created: boolean;
   state: ThreadState;
   /** Longer than a thread's summary holds: the summary was cut. */
   clipped?: true;
-  /** The thread the letter named was not one of the task's open threads: filed by its subject instead. */
+  /** The thread the letter named was not one of the task's open threads: it opened its own instead. */
   ignoredThread?: string;
 }
 
@@ -91,23 +87,12 @@ export function filesUpdatesAsThreads(
   return keeps(task) && !task.routine_start && !isTriage;
 }
 
-/**
- * The open thread an update belongs to: the one it names, else the newest open thread titled with
- * its very subject (case, spaces and end marks aside: duplicate-letter.ts normalizeText).
- */
+/** The open thread an update belongs to: the one it names by id, or none (it opens one of its own, and its sender is told the id). */
 export function threadForUpdate(
   threads: readonly OrgThread[],
-  subject: string,
   named: string | undefined,
 ): OrgThread | null {
-  const open = threads.filter((t) => !t.closed && !t.movedTo);
-  const hit = named ? open.find((t) => t.id === named) : undefined;
-  if (hit) return hit;
-  // A long subject is cut as the store cuts a title.
-  const title = normalizeText(clipTo(subject, THREAD_TITLE_MAX));
-  if (!title) return null;
-  return open.filter((t) => normalizeText(t.title) === title)
-    .reduce<OrgThread | null>((best, t) => (!best || t.updatedAt > best.updatedAt ? t : best), null);
+  return threads.find((t) => t.id === named && !t.closed && !t.movedTo) ?? null;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -144,10 +129,10 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
   const threads = await import('../org/threads-store.js');
   const { ThreadError, THREAD_ANSWER_MAX, THREAD_TASKS_MAX } = await import('../org/threads-model.js');
   const { resolveThreadCaller } = await import('../org/thread-caller.js');
-  // One update at a time per task: two at once with one subject must not open two threads.
+  // One update at a time per task.
   return oneSendPerNode(taskId, async () => {
     const { by, source } = await resolveThreadCaller(sender.sessionId);
-    const hit = threadForUpdate((await threads.readThreads(taskId)).threads, subject, named);
+    const hit = threadForUpdate((await threads.readThreads(taskId)).threads, named);
     const ignored = named && hit?.id !== named ? { ignoredThread: named } : {};
     const done = (thread: OrgThread, reply: string): FiledUpdate => {
       log.notif.info('human-inbox: a routine update filed to its thread, not a letter', { taskId, threadId: thread.id, created: !hit, type: input.type, senderSessionId: sender.sessionId });

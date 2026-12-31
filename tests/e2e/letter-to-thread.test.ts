@@ -90,17 +90,17 @@ describe('a letter that only informs, from a task that keeps Threads', () => {
     expect(thread.description).toBe('Two flats of **72 cells**, arriving Friday.')
   })
 
-  it('a later update titled as the thread updates that thread; one naming it does too', async () => {
+  it('a later update naming the thread updates it; one that only has its title opens its own', async () => {
     const [first] = await threadsOf(trays)
     const like = await send({ subject: 'Seed trays ordered.', type: 'completion', markdown: 'Tracking says Thursday.' }, TRAYS_SID)
-    expect(like.threadId).toBe(first.id)
-    expect(like.instruction).not.toMatch(/opened for it/)
+    expect(like.threadId).not.toBe(first.id)
+    expect(like.instruction).toMatch(/opened for it.*name that one/)
     const named = await send({ subject: 'Courier booked', type: 'info', markdown: 'Morning slot.', thread: first.id, task_refs: [lead] }, TRAYS_SID)
     expect(named.threadId).toBe(first.id)
-    const threads = await threadsOf(trays)
-    expect(threads).toHaveLength(1)
-    expect(threads[0]).toMatchObject({ state: 'answered', reply: '**Courier booked**\n\nMorning slot.' })
-    expect(threads[0].tasks).toContain(lead)
+    const threads = await threadsOf(trays), its = threads.find((t) => t.id === first.id)!
+    expect(threads).toHaveLength(2)
+    expect(its).toMatchObject({ state: 'answered', reply: '**Courier booked**\n\nMorning slot.' })
+    expect(its.tasks).toContain(lead)
     expect(await lettersFrom(trays)).toEqual([])
   })
 
@@ -114,7 +114,7 @@ describe('a letter that only informs, from a task that keeps Threads', () => {
     const gone = await send({ subject: 'Watering schedule set', type: 'info', markdown: 'Twice a day.', thread: 'th-000000000000' }, TRAYS_SID)
     expect(gone.instruction).toMatch(/th-000000000000 is not one of your open threads/)
     // The raw route answers with the thread, never an id a letter op would read as a letter's.
-    const raw = await fetch(`${base}/api/v1/human-inbox`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': TRAYS_SID }, body: JSON.stringify({ subject: 'Watering schedule set', type: 'info', markdown: 'Three times a day.' }) })
+    const raw = await fetch(`${base}/api/v1/human-inbox`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': TRAYS_SID }, body: JSON.stringify({ subject: 'Watering schedule set', type: 'info', markdown: 'Three times a day.', thread: gone.threadId }) })
     expect(raw.status).toBe(201)
     const body = await raw.json() as Record<string, unknown>
     expect(body.id).toBeUndefined()
@@ -122,13 +122,13 @@ describe('a letter that only informs, from a task that keeps Threads', () => {
     expect(await lettersFrom(trays)).toEqual([])
   })
 
-  it('two updates at once on a new subject open one thread', async () => {
+  it('two updates at once that name no thread each open one', async () => {
     const [a, b] = await Promise.all([
       send({ subject: 'Potting soil restocked', type: 'info', markdown: '40 litres.' }, TRAYS_SID),
-      send({ subject: 'Potting soil restocked', type: 'info', markdown: '40 litres.' }, TRAYS_SID),
+      send({ subject: 'Potting soil restocked', type: 'info', markdown: '20 litres more.' }, TRAYS_SID),
     ])
-    expect(a.threadId).toBe(b.threadId)
-    expect((await threadsOf(trays)).filter((t) => t.title === 'Potting soil restocked')).toHaveLength(1)
+    expect(a.threadId).not.toBe(b.threadId)
+    expect((await threadsOf(trays)).filter((t) => t.title === 'Potting soil restocked')).toHaveLength(2)
   })
 
   it('a decision, a review and an update the user asked for stay letters', async () => {

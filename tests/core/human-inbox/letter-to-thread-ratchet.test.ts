@@ -14,7 +14,7 @@ import {
 import { createLetterCheck } from '../../../src/core/human-inbox/letter-check.js'
 import { letterThreadSkip } from '../../../src/core/human-inbox/letter-threads.js'
 import { keepsThreads } from '../../../src/core/org/keeps-threads.js'
-import { updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const read = (f: string) => fs.readFileSync(path.resolve(f), 'utf8')
 const quoted = (s: string) => [...s.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort()
@@ -90,31 +90,19 @@ describe('which thread an update belongs to', () => {
   const at = (m: number) => new Date(Date.UTC(2026, 10, 20, 9, m)).toISOString()
   const t = (id: string, title: string, extra: Partial<OrgThread> = {}): OrgThread =>
     ({ id, title, state: 'working', messages: [], createdAt: at(0), updatedAt: at(1), ...extra })
-  const pick = (threads: OrgThread[], subject: string, named?: string) =>
-    threadForUpdate(threads, subject, named)?.id ?? null
+  const pick = (threads: OrgThread[], named?: string) => threadForUpdate(threads, named)?.id ?? null
 
-  it('the thread it names when open, else the open one titled with that very subject, else none', () => {
+  it('the thread it names when open, else none: whether another title is that matter is its sender\'s to say', () => {
     const threads = [t('th-aaaaaa', 'Order the seed trays'), t('th-bbbbbb', 'Fix the greenhouse vent')]
-    expect(pick(threads, 'Something else entirely', 'th-bbbbbb')).toBe('th-bbbbbb')
-    expect(pick(threads, 'order the  seed trays.')).toBe('th-aaaaaa')
-    // Whether a reworded subject is that matter is its sender's to say: it names the thread.
-    expect(pick(threads, 'Order the seed trays: shipped')).toBeNull()
-    expect(pick(threads, 'Greenhouse vent fixed')).toBeNull()
-    expect(pick(threads, 'Compost delivery booked')).toBeNull()
-    // A subject longer than a title is the title it was cut to.
-    const long = `Seed trays ${'and more seed trays '.repeat(12)}`.trim()
-    const cut = updateThread({ version: 1, taskId: 'x', threads } as never, 'th-aaaaaa', { title: long }, 'task:x', at(3)).thread
-    expect(cut.title.length).toBeLessThan(long.length)
-    expect(pick([cut], long)).toBe('th-aaaaaa')
+    expect(pick(threads, 'th-bbbbbb')).toBe('th-bbbbbb')
+    expect(pick(threads)).toBeNull()
+    expect(pick(threads, 'Order the seed trays')).toBeNull()
   })
 
-  it('never a closed or moved thread, and the newest of two with one title', () => {
+  it('never a closed or moved thread', () => {
     const closed = t('th-cccccc', 'Order the seed trays', { closed: { how: 'acked', by: 'human', at: at(2) } as never })
     const moved = t('th-dddddd', 'Order the seed trays', { movedTo: { task: 'x', title: 'X' } as never })
-    expect(pick([closed, moved], 'Order the seed trays', 'th-cccccc')).toBeNull()
-    const older = t('th-eeeeee', 'Order the seed trays')
-    const newer = t('th-ffffff', 'Order the seed trays', { updatedAt: at(5) })
-    expect(pick([older, newer], 'Order the seed trays')).toBe('th-ffffff')
+    expect([pick([closed, moved], 'th-cccccc'), pick([closed, moved], 'th-dddddd')]).toEqual([null, null])
   })
 
   it('the summary is the subject, then the words', () => {

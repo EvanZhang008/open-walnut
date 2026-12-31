@@ -98,7 +98,7 @@ defineOp({
     + 'which tells the user, never also as a letter. '
     + 'One place per update: any task that keeps Threads (Main, a VP, a task with Threads on) puts a result, answer or update about one of the user\'s '
     + 'Threads in that thread only (its card line, or thread_update), whether he is in the chat or away, never also a letter; a decision on it is its needs line; the inbox is for what has no thread. '
-    + 'From a task that keeps Threads, Walnut files an info or completion letter as an update of its thread (the one `thread` names, else the open one titled with that very subject, else a new one), with no letter and no buzz, unless user_asked or pin. '
+    + 'From a task that keeps Threads, Walnut files an info or completion letter as an update of its thread (the one `thread` names, else a new one), with no letter and no buzz, unless user_asked or pin. '
     + 'A letter from or about a snoozed task (start date still to come) is refused (409 task_snoozed) unless '
     + 'snooze_reason says why it cannot wait for that date. '
     + 'One send, one letter: the very same letter again within seconds is refused (409 duplicate_letter, '
@@ -189,7 +189,7 @@ defineOp({
         instruction:
           `Filed as an update of your thread ${filed.threadId} "${filed.title}"${filed.created ? ' (opened for it)' : ''}, not a letter: `
           + 'routine progress goes to threads, a letter only for what needs him right away (a decision, a review, or a letter he asked for: user_asked). '
-          + (filed.ignoredThread ? `${filed.ignoredThread} is not one of your open threads, so it went by its subject. ` : '')
+          + (filed.ignoredThread ? `${filed.ignoredThread} is not one of your open threads, so it opened its own. ` : '')
           + (filed.clipped ? 'It was longer than a thread summary holds and was cut: keep updates short, link the rest by path. ' : '')
           + (filed.created ? 'When it is about a thread you had open already, name that one (`thread`) next time: Walnut does not guess it. ' : '')
           + 'Keep that thread current with thread_update.',
