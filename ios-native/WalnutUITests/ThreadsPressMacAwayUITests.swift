@@ -162,7 +162,8 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
     }
 
     /// Acknowledge on a question that waits: it greys in its place with Undo, which brings it back; left alone it goes once, with
-    /// no option, and the card says Acknowledged.
+    /// no option, and the card says Acknowledged. It closes only the wording he read: asked in other words since, whether the phone
+    /// read them before it sent or only the server knows, nothing is closed, no failure is said, and the question waits as it is now.
     func testAQuestionIsAcknowledgedInItsPlaceAndCanBeTakenBack() throws {
         data = WalkData(acks: true)
         try open(at: D.counter)
@@ -182,22 +183,65 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         XCTAssertTrue(pollUntil(timeout: 5) { key.exists && key.isHittable && !undo.exists }, "the question does not wait again")
         RunLoop.current.run(until: Date().addingTimeInterval(12))
         XCTAssertTrue(data.sends.isEmpty, "taken back, it went: \(data.sends)")
+
+        // Pressed, and asked in other words before it went: the phone reads them, and sends nothing.
+        let first = "All three fit the space", second = "Which rose goes by the garden gate?", roses = ["The red rose", "The white rose"]
+        key.tap()
+        XCTAssertTrue(undo.isThere(within: 5), "nothing takes it back")
+        data.asksAgain(D.counter, second, roses)
+        changed()
+        try waitsAgain(second, roses, not: first)
+        shot("ack-3-asked-in-other-words-before-it-went")
+        RunLoop.current.run(until: Date().addingTimeInterval(12))
+        XCTAssertTrue(data.sends.isEmpty && data.ofOtherWords.isEmpty, "it went for words he had not read: \(data.sends + data.ofOtherWords)")
+
+        // Pressed, and asked in other words that only the server knows: it closes nothing, and the card reads them then.
+        let third = "Which tulip goes by the garden pond?", tulips = ["The yellow tulip", "The pink tulip"], undecided = data.waits.decide
+        try bring(key, "the question's Acknowledge")
+        key.tap()
+        XCTAssertTrue(undo.isThere(within: 5), "nothing takes it back")
+        data.asksAgain(D.counter, third, tulips)
+        XCTAssertTrue(pollUntil(timeout: 25) { self.data.ofOtherWords.count == 1 }, "it did not go")
+        XCTAssertEqual(data.ofOtherWords.first?["threadSaw"] as? String, ([second] + roses).joined(separator: "\n"))
+        try waitsAgain(third, tulips, not: second)
+        shot("ack-4-the-server-had-other-words")
+        XCTAssertTrue(data.sends.isEmpty, "it was closed: \(data.sends)")
+        XCTAssertEqual(data.waits.decide, undecided)
+
+        // Pressed on the words he reads now, it goes once.
+        try bring(key, "the question's Acknowledge")
         key.tap()
         XCTAssertTrue(pollUntil(timeout: 25) { self.data.sends.count == 1 }, "it did not go")
+        XCTAssertEqual(data.ofOtherWords.count, 1, "the old press was sent again")
         let sent = data.sends[0]
         XCTAssertTrue((sent["text"] as? String)?.hasPrefix("I acknowledged this question and closed it without choosing.") == true, "\(sent)")
         XCTAssertNotNil(sent["threadAsk"], "it names no question")
         XCTAssertNil(sent["threadPick"])
+        XCTAssertEqual(sent["threadSaw"] as? String, ([third] + tulips).joined(separator: "\n"))
         changed()
         RunLoop.current.run(until: Date().addingTimeInterval(3))
         let after = try XCTUnwrap(moment(D.counter), "the card is gone")
         XCTAssertTrue(after.says("Acknowledged"), "the card does not say it is acknowledged")
         XCTAssertFalse(after.says("closed it without choosing"), "its words are drawn")
         XCTAssertEqual(data.sends.count, 1, "it went twice")
-        shot("ack-3-gone-for-good")
+        shot("ack-5-gone-for-good")
     }
 
     // MARK: - Steps
+
+    /// The counter's question waits for him in the words `asks` with the choices `options`, none of `old` left, and no failure is said.
+    private func waitsAgain(_ asks: String, _ options: [String], not old: String) throws {
+        let undo = card(D.counter).buttons["org.thread.ackUndo"].firstMatch
+        XCTAssertTrue(pollUntil(timeout: 25) {
+            guard let m = self.moment(D.counter), m.says(asks), options.allSatisfy(m.says) else { return false }
+            return !undo.exists
+        }, "the question does not wait again as it is asked now")
+        let m = try XCTUnwrap(moment(D.counter), "the card is gone")
+        XCTAssertFalse(m.says(old), "the words before are still there")
+        XCTAssertFalse(m.refused || m.says("Not sent"), "a failure is said")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        try bring(card(D.counter).buttons["org.thread.decision.ack"].firstMatch, "the question's Acknowledge")
+    }
 
     /// Until the phone was turned away `turnedAway` times and `seconds` went by, with the list read again all the
     /// while: the press shows at every look (four or more: one look takes seconds on a CI runner), and no failure

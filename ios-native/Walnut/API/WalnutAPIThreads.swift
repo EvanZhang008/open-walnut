@@ -891,16 +891,15 @@ extension WalnutAPI {
     /// the time its Acknowledge drew (none when it drew none), `threadReplies` the one reply it draws:
     /// without it every reply under that message reads as read. Sent only to a server that says
     /// `thread-box-v1` (`ServerClientSettings.takesBox`).
-    /// `press`: the question his words answer, and the option he pressed (`threadAsk`, `threadPick`); an older server reads neither.
+    /// `press`: the question his words answer, and the option he pressed (`threadAsk`, `threadPick`), or the wording his
+    /// Acknowledge closes (`threadSaw`: a server that has another answers 409 `question_changed`); an older server reads none of them.
     /// `drew`: the `drawn_to` of the card he sent from, so nothing that came after it reads.
     func sendThreadFollowUp(sessionId: String, threadId: String, text: String, images: [ImagePayload] = [], messageId: String,
                             box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil, drew: String? = nil) async throws -> SessionSendReceipt {
         struct Accepted: Decodable { let messageId: String; let queued: Bool? }
         let accepted: Accepted = try await send(
             "POST", "/sessions/\(escape(sessionId))/messages",
-            body: ThreadFollowUpBody(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId,
-                                     threadRe: box?.re, threadReAt: box?.at, threadReplies: box?.reply, threadAsk: press?.ask, threadPick: press?.pick,
-                                     threadDrewTo: drew),
+            body: ThreadFollowUpBody(text: text, images: images, messageId: messageId, threadId: threadId, box: box, press: press, drew: drew),
             timeout: images.isEmpty ? nil : 180,
             retrySafe: true
         )
@@ -916,6 +915,13 @@ extension WalnutAPI {
     struct ThreadFollowUpBody: Encodable {
         let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String
         let threadRe: String?; let threadReAt: String?; let threadReplies: String?
-        var threadAsk: String? = nil; var threadPick: String? = nil; var threadDrewTo: String? = nil
+        var threadAsk: String? = nil; var threadPick: String? = nil; var threadSaw: String? = nil; var threadDrewTo: String? = nil
+    }
+}
+
+extension WalnutAPI.ThreadFollowUpBody {
+    init(text: String, images: [ImagePayload], messageId: String, threadId: String, box: OrgThreadBoxes.Ref?, press: OrgThreadPress?, drew: String?) {
+        self.init(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId, threadRe: box?.re, threadReAt: box?.at,
+                  threadReplies: box?.reply, threadAsk: press?.ask, threadPick: press?.pick, threadSaw: press?.saw, threadDrewTo: drew)
     }
 }

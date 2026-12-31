@@ -31,7 +31,8 @@ final class WalkData: @unchecked Sendable {
 
     /// One message of the agent, under the request it is kept with.
     private struct Said {
-        let id: String, name: String, at: String, text: String, kind: String
+        let id: String, name: String, kind: String
+        var at: String, text: String
         var options: [String] = []
         var acted: (at: String, how: String)?
         /// Put aside alone, until then.
@@ -187,7 +188,7 @@ final class WalkData: @unchecked Sendable {
     }
 
     private func say(_ name: String, _ ago: Double, _ text: String, kind: String = "answer", read: Bool = false) -> Said {
-        Said(id: newID("rp"), name: name, at: Self.iso(ago), text: text, kind: kind, acted: read ? (at: Self.iso(ago - 0.5), how: "ack") : nil)
+        Said(id: newID("rp"), name: name, kind: kind, at: Self.iso(ago), text: text, acted: read ? (at: Self.iso(ago - 0.5), how: "ack") : nil)
     }
 
     private func invented() -> [Card] {
@@ -449,7 +450,28 @@ final class WalkData: @unchecked Sendable {
         }
     }
 
+    private var otherwise: [[String: Any]] = []
+    /// The Acknowledges that named another wording than the question has by now: a 409 each, and nothing is closed.
+    var ofOtherWords: [[String: Any]] { locked { otherwise } }
+    fileprivate func asksOtherwise(_ json: [String: Any]) -> Bool {
+        locked {
+            guard acks, let saw = json["threadSaw"] as? String, let c = cards.first(where: { $0.id == json["threadId"] as? String }),
+                  let ask = c.asked.flatMap(\.replies).first(where: \.decides), saw != ([ask.text] + ask.options).joined(separator: "\n") else { return false }
+            otherwise.append(json)
+            return true
+        }
+    }
+
     // MARK: What the agent files
+
+    /// The decision card `id` waits on, asked again under its own id in other words, with other choices.
+    func asksAgain(_ id: String, _ question: String, _ options: [String]) {
+        locked {
+            guard let c = cards.firstIndex(where: { $0.id == id }) else { return }
+            each(c, { _, r in r.decides }) { $0.text = question; $0.options = options; $0.at = Self.iso(0) }
+            cards[c].options = options.indices.map { ["id": "o\($0 + 1)", "label": options[$0]] }
+        }
+    }
 
     private func file(_ text: String, on id: String, under req: Int, name: String, kind: String) {
         guard let c = cards.firstIndex(where: { $0.id == id }), let m = cards[c].asked.firstIndex(where: { $0.req == req }) else { return }
@@ -532,6 +554,8 @@ final class WalkData: @unchecked Sendable {
                 return (200, data.list(closed: target.contains("closed=1")))
             case ("GET", "\(task)/threads-watched"):
                 return (200, ["threads": [] as [Any]] as [String: Any])
+            case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages") where data.asksOtherwise(json):
+                return (409, ["error": ["code": "question_changed", "message": "The question changed."]] as [String: Any])
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
                 if data.holdsForTheMac(json) { return (202, ["messageId": json["messageId"] as? String ?? "m-walk", "queued": true] as [String: Any]) }
                 data.send(json)

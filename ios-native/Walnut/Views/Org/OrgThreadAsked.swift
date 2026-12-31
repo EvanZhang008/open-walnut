@@ -17,8 +17,10 @@ struct OrgThreadAsked: Equatable {
     }
 }
 
-/// The question by its id, and the option he pressed for it (server box-ref.ts PressRef: `threadAsk`, `threadPick`).
+/// The question by its id, and the option he pressed for it (server box-ref.ts PressRef: `threadAsk`, `threadPick`). `saw`: the
+/// wording his Acknowledge closes (`OrgDecisionAck.Question.saw`, sent as `threadSaw`).
 struct OrgThreadPress: Equatable, Sendable {
     let ask: String
     var pick: String? = nil
+    var saw: String? = nil
 }

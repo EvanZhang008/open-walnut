@@ -43,6 +43,61 @@ final class OrgDecisionAckTests: XCTestCase {
         XCTAssertEqual(OrgDecisionAck.said("Oak"), "Oak")
     }
 
+    // MARK: - The wording it closes
+
+    /// As the server works it out: `s.replace(/\s+/g, ' ').trim()` of each line, then `slice(0, 2000)`.
+    func testTheWordingItClosesIsTheServersOwnUnitForUnit() {
+        XCTAssertEqual(on("Which posts?").saw, "Which posts?\nOak\nChestnut")
+        XCTAssertEqual(on("Which posts?", []).saw, "Which posts?")
+        XCTAssertEqual(on("  Which\t \nposts,\r\n\r\nand\u{A0}when?\u{3000}", ["\u{FEFF}Oak\u{2028}posts ", " ", "Chest\u{200B}nut"]).saw,
+                       "Which posts, and when?\nOak posts\n\nChest\u{200B}nut", "a zero width space is none")
+        XCTAssertEqual(on("\u{85}Which?\u{85}", []).saw, "\u{85}Which?\u{85}", "nor is a next line")
+        XCTAssertEqual(on("Caf\u{65} \u{301}?", []).saw?.unicodeScalars.map(\.value), "Cafe \u{301}?".unicodeScalars.map(\.value), "a mark after a space keeps the space")
+        XCTAssertNil(OrgDecisionAck.Question(" \n\u{A0}", ["Oak"]))
+        XCTAssertEqual(on("Which  posts?", ["Oak ", "Chestnut"]), on("Which posts?"), "the same wording to the server")
+    }
+
+    func testTheWordingIsCutWhereTheServerCutsIt() {
+        func a(_ n: Int) -> String { String(repeating: "a", count: n) }
+        XCTAssertEqual(on(a(2000), []).saw, a(2000))
+        XCTAssertEqual(on(a(2000)).saw, a(2000), "its choices are past the cut")
+        XCTAssertEqual(on(a(1996)).saw, a(1996) + "\nOak")
+        XCTAssertEqual(on(a(1999)).saw, a(1999) + "\n")
+        // An emoji is two units: whole before the cut, or past it, it is as the server has it. Cut in two, nothing is said.
+        XCTAssertEqual(on(a(1998) + "\u{1F333}b", []).saw, a(1998) + "\u{1F333}")
+        XCTAssertEqual(on(a(2000) + "\u{1F333}", []).saw, a(2000))
+        XCTAssertNil(on(a(1999) + "\u{1F333}", []).saw)
+        // Two scalars drawn as one letter are cut between them, as units are.
+        XCTAssertEqual(on(a(1999) + "e\u{301}", []).saw?.utf16.count, 2000)
+    }
+
+    func testAQuestionTheServerNamesNoWordsOfSaysNoWording() throws {
+        let own = OrgDecisionAck.question(.init(id: "ask-2"), on: try questions())
+        XCTAssertEqual(own?.saw, "Which posts?\nOak\nChestnut")
+        var bare = try questions()
+        bare.messages[0].replies?.list[0].ask = nil
+        let asked = OrgDecisionAck.question(.init(id: "ask-1", to: .init(re: "tm-1", at: nil, reply: "A1")), on: bare)
+        XCTAssertEqual(asked, on("Morning or evening?", ["Morning", "Evening"]))
+        XCTAssertNil(asked?.saw)
+    }
+
+    /// `threadSaw` goes with his Acknowledge alone, never with an option he picked or words of his.
+    func testOnlyAnAcknowledgeSaysWhichWordingItCloses() async throws {
+        let one = OrgDecisionAcks(wait: 600), asked = OrgThreadAsked(id: "ask-2")
+        func body(_ text: String, _ press: OrgThreadPress?, box: OrgThreadBoxes.Ref? = nil) throws -> [String: String]? {
+            let body = WalnutAPI.ThreadFollowUpBody(text: text, images: [], messageId: "qm-1", threadId: "th-1", box: box, press: one.names(press, by: text, "a"), drew: nil)
+            return try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: String]
+        }
+        var went: [String: String]?
+        press(one, "a") { went = try? body(OrgDecisionAck.text, asked.press(nil)) }
+        XCTAssertEqual(try body("Oak", asked.press("Oak")), ["text": "Oak", "messageId": "qm-1", "threadId": "th-1", "threadAsk": "ask-2", "threadPick": "Oak"])
+        XCTAssertEqual(try body("Any of them.", asked.press(nil)), ["text": "Any of them.", "messageId": "qm-1", "threadId": "th-1", "threadAsk": "ask-2"])
+        XCTAssertNil(try body(OrgDecisionAck.text, nil, box: .init(re: "tm-1", at: nil, reply: "A1"))?["threadSaw"], "it stands beside `threadAsk`")
+        one.suspendForBackground()
+        await until { one.stages.isEmpty }
+        XCTAssertEqual(went, ["text": OrgDecisionAck.text, "messageId": "qm-1", "threadId": "th-1", "threadAsk": "ask-2", "threadSaw": "Which?\nOak\nChestnut"])
+    }
+
     // MARK: - The wait
 
     func testUndoInsideTheTimeSendsNothing() async throws {
@@ -162,7 +217,7 @@ final class OrgDecisionAckTests: XCTestCase {
     func testOneAnsweredElsewhereMeanwhileIsNoFailure() async {
         func refused(_ status: Int, _ code: String) -> APIError { .server(status: status, code: code, message: "It was answered a moment ago.", serverHash: nil, serverContent: nil) }
         let key = OrgDecisionAck.boardKey("t-7", "c-\(UUID().uuidString)")
-        for code in ["choice_answered", "already_answered"] {
+        for code in ["choice_answered", "already_answered", "question_changed"] {
             var ids: [String] = []
             let receipt = await OrgDecisionAck.send(key) { ids.append($0); throw refused(409, code) }
             XCTAssertEqual(receipt, .elsewhere, code)
@@ -494,6 +549,17 @@ final class OrgDecisionAckTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
         XCTAssertNil(try drawn(m).choice.word, "it reads as closed")
         XCTAssertEqual(m.notes[foot.foldKey], ChatCardsModel.queued)
+    }
+
+    /// The server has the question in other words by now: it waits again, and nothing is said of a failure.
+    func testOneWhoseQuestionChangedAsksAgainAndSaysNoFailure() async throws {
+        let m = try model(.elsewhere), foot = try drawn(m).foot
+        m.act(.ackDecision(foot))
+        acks.suspendForBackground()
+        await until { acks.stages.isEmpty }
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertNil(try drawn(m).choice.word, "it reads as closed")
+        XCTAssertNil(m.notes[foot.foldKey])
     }
 
     func testOneThatDidNotGoAsksAgainAndSaysSo() async throws {

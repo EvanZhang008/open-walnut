@@ -34,15 +34,34 @@ enum OrgDecisionAck {
 
     // MARK: - Which decision
 
-    /// A decision as he pressed on it: its words and its choices. Nil without words: such a one cannot be told from another.
+    /// A decision as he pressed on it: its words and its choices, each run of white space as one space, as the server compares them.
+    /// Nil without words: such a one cannot be told from another.
     struct Question: Equatable {
         let words: String
         let options: [String]
+        /// Its words are those of the message that asks it: the server named no question of its own.
+        var unnamed: Bool? = nil
         init?(_ words: String?, _ options: [String]) {
-            guard let words = words?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return nil }
+            guard let words = words.map(OrgDecisionAck.flat), !words.isEmpty else { return nil }
             self.words = words
-            self.options = options
+            self.options = options.map(OrgDecisionAck.flat)
         }
+        static func == (a: Self, b: Self) -> Bool { a.words == b.words && a.options == b.options }
+
+        /// What his Acknowledge says he read (`threadSaw`): the words, then each choice on a line, cut at 2000 UTF-16 units. The server
+        /// closes nothing when it has others. Nil where the two could never be told alike: the server named no question, or the cut
+        /// falls inside a surrogate pair, half of which no text here can hold.
+        var saw: String? {
+            guard unnamed != true else { return nil }
+            let all = ([words] + options).joined(separator: "\n")
+            let cut = all.utf16.index(all.startIndex, offsetBy: 2000, limitedBy: all.endIndex) ?? all.endIndex
+            return cut.samePosition(in: all.unicodeScalars).map { String(all.unicodeScalars[..<$0]) }
+        }
+    }
+
+    /// `text` with each run of white space as one space and none at its ends, by what `\s` is in JavaScript, scalar by scalar. Pure.
+    static func flat(_ text: String) -> String {
+        text.unicodeScalars.split { ($0.properties.isWhitespace && $0 != "\u{85}") || $0 == "\u{FEFF}" }.map { String($0) }.joined(separator: " ")
     }
 
     /// What one decision goes by on every screen that draws it, and what its one send id is kept under (`send`): the letter's
@@ -71,21 +90,24 @@ enum OrgDecisionAck {
             guard let r = $0.reply, ["decide", "wait"].contains($0.status) else { return false }
             return asked.id.map { r.askId == $0 } ?? (asked.to != nil && $0.head == asked.to?.re && r.name == asked.to?.reply)
         }?.reply
-        return asks.flatMap { Question($0.ask ?? $0.text, OrgThreadItems.offered($0).map(\.label)) }
+        var asked = asks.flatMap { Question($0.ask ?? $0.text, OrgThreadItems.offered($0).map(\.label)) }
+        if asks?.ask == nil { asked?.unnamed = true }
+        return asked
     }
 
     // MARK: - Its send
 
-    /// What came of it. `elsewhere`: the decision was answered in the meantime, so the screen reads it again and says no failure.
+    /// What came of it. `elsewhere`: the decision was answered or asked in other words in the meantime, so the screen reads it again
+    /// and says no failure.
     /// Only one that is `taken` is over: a `queued` one waits for a Mac that is away, and the question with it.
     enum Receipt { case taken, queued, failed, elsewhere }
 
     static func receipt(_ d: LetterDelivery?) -> Receipt { d?.isHeldForMac == true ? .queued : d?.status == "failed" ? .failed : .taken }
 
-    /// The server closed nothing: a letter or a Board choice he answered in the meantime. Pure.
+    /// The server closed nothing: a letter or a Board choice he answered in the meantime, or a question that asks something else now. Pure.
     static func isElsewhere(_ error: Error) -> Bool {
         guard case .server(409, let code, _, _, _)? = error as? APIError else { return false }
-        return code == "already_answered" || code == "choice_answered"
+        return code == "already_answered" || code == "choice_answered" || code == "question_changed"
     }
 
     /// Sends it (`go`) under the one id decision `key` has until the server took it: whichever screens try, it goes once.
@@ -163,6 +185,13 @@ final class OrgDecisionAcks: LifecycleSuspendable {
 
     /// How long ago he pressed the one that goes now, in milliseconds: an answer given since then wins (server `pressed_ago`).
     func pressedAgo(_ key: String) -> Int? { presses[key].map { max(0, Int(Date().timeIntervalSince($0.at) * 1000)) } }
+
+    /// `press` as it goes with the words `text`: his Acknowledge of decision `key` says which wording it closes, and nothing else does.
+    func names(_ press: OrgThreadPress?, by text: String, _ key: String) -> OrgThreadPress? {
+        var press = press
+        if OrgDecisionAck.reads(text) { press?.saw = presses[key]?.on.saw }
+        return press
+    }
 
     private func go(_ key: String) {
         guard stages[key] == .undoable, let press = presses[key] else { return }

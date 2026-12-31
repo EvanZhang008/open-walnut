@@ -826,7 +826,7 @@ final class OrgThreadsStore {
     /// `queued`: the companion holds it for the Mac, which has not filed it yet (nothing is read).
     enum FollowUpOutcome: Equatable {
         case taken, queued, notSent(String?)
-        /// His Acknowledge of a decision that was answered in the meantime: nothing went, and the list was read again.
+        /// His Acknowledge of a decision that was answered or asked in other words in the meantime: nothing went, and the list was read again.
         case elsewhere
         /// His words left the box (taken, or held by the companion for the Mac).
         var went: Bool { self == .taken || self == .queued }
@@ -894,8 +894,8 @@ final class OrgThreadsStore {
                 if went == .failed { throw OrgThreadHeld.notHandedOn }
                 receipt = .init(messageId: messageId, queued: went == .queued)
             } else {
-                receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box, press: press, drew: drew,
-                                               draftKey: draftKey, drawn: acks ? nil : rows.first { $0.row == row }?.message)
+                receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box,
+                                               press: OrgDecisionAcks.shared.names(press, by: words, draftKey), drew: drew, draftKey: draftKey, drawn: acks ? nil : rows.first { $0.row == row }?.message)
             }
             // The words leave their field's draft on disk, then their send id goes, both before the list is read:
             // Walnut ended in between, the same words are the same send, never a second message.
