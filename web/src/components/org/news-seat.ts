@@ -9,6 +9,7 @@
  * line, which is cut anyway, else a name of one line. A name of more lines has the room under the status, so the last way, the key on
  * its own ground over the end of the name's last line, is for a head with nothing at its right.
  */
+import { clippingAncestors, type ClipFactsCache } from '@/utils/clip-ancestors';
 
 /** A box on the page. */
 export interface Box { left: number; right: number; top: number; bottom: number }
@@ -59,27 +60,31 @@ const SHORT = 'data-short', OVER = 'data-over', ENDS = 'data-ends-sooner';
 
 const boxOf = (r: DOMRect): Box => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
 
-/** What shows of `r` in `of`: a part that clips shows no more than itself. */
-function shownOf(r: Box, from: Element | null, of: Element, clips: Map<Element, Box | null>): Box | null {
+/** What one reading of a head keeps: how each element clips what is in it, and where it stands. */
+interface Read { facts: ClipFactsCache; boxes: Map<Element, Box> }
+
+/** What shows of `r`, a box of `from`, in `of`: each of them that clips it shows no more than itself (clip-ancestors.ts). */
+function shownOf(r: Box, from: Element, of: Element, read: Read): Box | null {
   let box = r;
-  for (let at = from; at; at = at === of ? null : at.parentElement) {
-    if (!clips.has(at)) clips.set(at, getComputedStyle(at).overflowX === 'visible' ? null : boxOf(at.getBoundingClientRect()));
-    const by = clips.get(at);
-    if (by) box = { left: Math.max(box.left, by.left), right: Math.min(box.right, by.right), top: Math.max(box.top, by.top), bottom: Math.min(box.bottom, by.bottom) };
+  for (const { el, x, y } of clippingAncestors(from, { self: true, stop: of.parentElement, cache: read.facts })) {
+    let by = read.boxes.get(el);
+    if (!by) read.boxes.set(el, by = boxOf(el.getBoundingClientRect()));
+    if (x) box = { ...box, left: Math.max(box.left, by.left), right: Math.min(box.right, by.right) };
+    if (y) box = { ...box, top: Math.max(box.top, by.top), bottom: Math.min(box.bottom, by.bottom) };
   }
   return box.right - box.left > HAIR && box.bottom - box.top > HAIR ? box : null;
 }
 
 /** Every word and key drawn in `part`, `seat` left out; `name`'s words apart, too. A name he can press is its words, not its box. */
 function readPart(part: Element, seat: Element, name: Element | null, taken: Box[], words: Box[]): void {
-  const clips = new Map<Element, Box | null>(), range = document.createRange();
+  const kept: Read = { facts: new Map(), boxes: new Map() }, range = document.createRange();
   const walk = document.createTreeWalker(part, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) => (n === seat ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const el = n instanceof Element ? n : null, inName = !!name?.contains(n);
     if (el ? inName || !el.matches(KEYS) : !n.textContent?.trim()) continue;
     if (!el) range.selectNodeContents(n);
     for (const r of (el ?? range).getClientRects()) {
-      const box = shownOf(boxOf(r), el ?? n.parentElement, part, clips);
+      const box = shownOf(boxOf(r), el ?? n.parentElement ?? part, part, kept);
       if (!box) continue;
       taken.push(box);
       if (inName) words.push(box);
