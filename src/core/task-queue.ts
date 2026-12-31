@@ -42,11 +42,12 @@
  *   domain error (4xx/5xx)    → dropped, logged. The primary RAN the op and
  *     rejected it; retrying forever would wedge the queue behind a poison op.
  *
- * Ordering is deliberately NOT preserved: each op is a full absolute snapshot
- * and LWW discards anything older than the primary row, so an out-of-order
- * flush converges to the same state. Oldest-first sweep is just politeness
- * (opIds sort chronologically). Not so for an order op, which has no clock: the Mac
- * takes the last one to arrive, so those keep their order (behindOlderOrder).
+ * ORDER: the writes of one task go in the order they were made, on every path: one
+ * on its way is waited for (pendingInLine), one queued or journaled is joined
+ * (queuedForSameTask, journaledTaskIds), and the sweep is oldest-first (opIds sort
+ * chronologically). Each field write names the value it was made on, so an older one
+ * that arrives last reads as the only change and wins. Two tasks have no order. An
+ * order op has no clock: the Mac takes the last one to arrive (behindOlderOrder).
  */
 
 import crypto from 'node:crypto';
@@ -166,14 +167,42 @@ let liveOps = 0;
 const createsInFlight = new Map<string, Promise<void>>();
 
 /**
- * While a task's create is on its way, every later write of that task waits for the one before it,
- * the create first: the last one's hand-over (applied, journaled, queued or refused) per task. So a
- * write never reaches the Mac ahead of its create (a write to a row not there yet reads as a deleted
- * task and is dropped, while the create then lands open), and two such writes keep their order.
- * Order ops wait the same way for the one before them that sets the same order (orderOf): the Mac
- * takes an order by arrival, so an older one handed over later would win.
+ * The writes of one task on their way, in the order they were made: the last one's hand-over (applied,
+ * journaled, queued or refused) per task, which the next one waits for. Every write waits, not only one
+ * behind a create: a write that still tried the Mac was overtaken by the next, which found nothing queued
+ * or journaled of the task and went first; the older one then landed on top (2026-12-31: a task read
+ * NEED_ACTION after its session had gone on). A write also never reaches the Mac ahead of its task's
+ * create, which would read as a write to a deleted task. Order ops wait the same way for the one before
+ * them that sets the same order (orderOf): the Mac takes an order by arrival.
  */
 const pendingInLine = new Map<string, Promise<void>>();
+
+/** The next place in a line, taken at once, in call order: `ahead` is the one before it, `leave` lets the next one go. */
+function joinLine(line: string): { ahead?: Promise<void>; leave: () => void } {
+  const ahead = pendingInLine.get(line);
+  let gone!: () => void;
+  const mine = new Promise<void>((resolve) => { gone = resolve; });
+  pendingInLine.set(line, mine);
+  return { ...(ahead ? { ahead } : {}), leave: () => { if (pendingInLine.get(line) === mine) pendingInLine.delete(line); gone(); } };
+}
+
+/**
+ * Run `run` in the place of a write of task `id` made now (dispatchTaskOp): after those made before it and
+ * the creates of the tasks it names, ahead of any later one, the task's base held meanwhile. For a record
+ * that goes into the journal as it is (leader/own-machine-writes.ts).
+ */
+export async function inTaskLine<T>(id: string, named: readonly string[], run: () => Promise<T>): Promise<T> {
+  const place = joinLine(id);
+  holdLive(id);
+  try {
+    await place.ahead;
+    for (const other of named) await createsInFlight.get(other);
+    return await run();
+  } finally {
+    releaseLive(id);
+    place.leave();
+  }
+}
 
 /** A create of this task, made here, is on its way to the Mac (dispatchTaskOp has not handed it over yet). */
 export function createInFlight(id: string): boolean {
@@ -459,21 +488,14 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   const creating = op.type === 'create' && heldId && !createsInFlight.has(heldId) ? heldId : undefined;
   let created: (() => void) | undefined;
   if (creating) createsInFlight.set(creating, new Promise<void>((resolve) => { created = resolve; }));
-  // In line behind the task's create and the writes made since, or behind the same order set before
-  // (taken before any await, in call order).
-  const order = orderOf(op);
-  const line = heldId ?? order;
-  let handedOver: (() => void) | undefined;
-  const ahead = line ? pendingInLine.get(line) : undefined;
-  // A write that waits for a create it names holds its own task's line too: a later one (the undo of a
-  // move under a task just made) never reaches the Mac ahead of it.
+  // In line behind the writes of the task made before it, or the same order set before (taken before any
+  // await, in call order).
+  const line = heldId ?? orderOf(op);
+  const place = line ? joinLine(line) : undefined;
   const named = namedTasks(op);
-  const waits = named.some((id) => createsInFlight.has(id));
-  const mine = line && (creating || order || ahead || waits) ? new Promise<void>((resolve) => { handedOver = resolve; }) : undefined;
-  if (line && mine) pendingInLine.set(line, mine);
   liveOps++;
   try {
-    if (ahead) await ahead;
+    await place?.ahead;
     // A parent or a dependency made here goes before the write that names it: the Mac drops a link to a
     // task it does not have yet. Only creates are waited for, and a create names older tasks alone.
     for (const id of named) await createsInFlight.get(id);
@@ -517,10 +539,7 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
     // Applied, refused, or queued (a queued op holds the task from its file).
     if (heldId) releaseLive(heldId);
     if (creating) { createsInFlight.delete(creating); created?.(); }
-    if (line && mine) {
-      if (pendingInLine.get(line) === mine) pendingInLine.delete(line);
-      handedOver?.();
-    }
+    place?.leave();
     liveOps--;
   }
 }
