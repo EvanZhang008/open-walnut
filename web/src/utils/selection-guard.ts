@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, type RefObject } from 'react';
 import { heldQuoteRange } from './pin-highlights';
 import { insideAwayHome } from './home-away';
+import { useCommittedEffect } from '@/hooks/useCommittedEffect';
 
 /**
  * Selection guard — shared primitives that keep text selection usable in
@@ -283,7 +284,8 @@ export function useSelectionFrozenWith<T>(hostRef: RefObject<HTMLElement | null>
   // selectionchange can fire before our render reads the new state. (Ordering
   // note: the module-level `clear` registered first also runs first on
   // pointerup, so unfreeze reads an already-cleared pointerDownTarget.)
-  useEffect(() => {
+  // The selection is read while drawing, so a draw React drops can start or end the lag.
+  useCommittedEffect(() => {
     if (!lagging) return;
     const unfreeze = () => {
       if (!pointerSelectingWithin(hostRef.current) && !selectionIntersects(hostRef.current)) bump();
