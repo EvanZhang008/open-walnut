@@ -96,7 +96,7 @@ test('project header "+" opens a draft in one click with the project AND its def
   // fixture server is SHARED), and the folder here has to be one no other spec's
   // assertion depends on.
   const PLUS_PROJECT = 'PlusSeedProj'
-  const seedCwd = `${fixtureRoot}/projects/zgardenx`
+  const seedCwd = `${fixtureRoot}/projects/wallets`
   const seed = await page.request.put(`/api/projects/${PLUS_PROJECT}/metadata`, {
     data: { default_cwd: seedCwd },
   })

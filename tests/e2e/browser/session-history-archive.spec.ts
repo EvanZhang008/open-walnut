@@ -30,7 +30,7 @@ test('an archived session opens with its whole history and stays archived on dis
   await row.locator('.todo-item-title').click()
   const panel = page.locator(`.session-panel[data-session-id="${ARCHIVED_SESSION}"]`)
   await expect(panel).toBeVisible()
-  await expect(panel.getByText('The invoice export drops the last line item', { exact: false })).toBeVisible({ timeout: 30_000 })
+  await expect(panel.getByText('The seed list export drops the last item', { exact: false })).toBeVisible({ timeout: 30_000 })
   await expect(panel.getByText(ARCHIVED_LAST_ANSWER)).toBeVisible()
 
   // Read through the archive: nothing was written back plain.

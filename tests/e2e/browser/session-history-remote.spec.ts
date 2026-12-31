@@ -34,7 +34,7 @@ test('a session kept in remote storage shows a loading line, then its whole hist
   const panel = page.locator(`.session-panel[data-session-id="${REMOTE_IDS.sid}"]`)
   await expect(panel).toBeVisible()
   await expect(panel.locator('.session-history-loading-line')).toHaveText(/Still loading this conversation from remote storage/, { timeout: 15_000 })
-  await expect(panel.getByText('The invoice export drops the last line item', { exact: false })).toBeVisible({ timeout: 45_000 })
+  await expect(panel.getByText('The seed list export drops the last item', { exact: false })).toBeVisible({ timeout: 45_000 })
   await expect(panel.getByText(ARCHIVED_LAST_ANSWER)).toBeVisible()
   await expect(panel.locator('.session-history-loading-line')).toHaveCount(0)
 
