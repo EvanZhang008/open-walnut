@@ -20,6 +20,7 @@ import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { serverClockNow, setServerClockSkew } from '@/utils/server-clock';
 import { checkHostReadiness, fetchHostStatus, type HostStatus } from '@/api/hosts';
 import { blockingReadinessProblem } from '@open-walnut/host-problem';
+import { onEventsMayBeMissed } from '@/api/events-missed';
 import { wsClient } from '@/api/ws';
 import { log } from '@/utils/log';
 import { hostClockMoment } from '@/hooks/host-clock-moments';
@@ -31,6 +32,8 @@ const statuses = new Map<string, HostStatus>();
 const listeners = new Set<() => void>();
 let lastHydrateAt = 0;
 let hydrating: Promise<void> | null = null;
+/** The one forced read that waits for the read on its way to end. */
+let hydrateAfter: Promise<void> | null = null;
 /** Set when the server answered 404: an older build (or a replica) has no such
  *  route, and re-asking every 15s for the life of the tab buys nothing. Cleared by
  *  a forced hydrate (post-reconnect, i.e. possibly post-deploy) or by any push. */
@@ -349,13 +352,18 @@ function replaceAll(hosts: HostStatus[]): boolean {
  *
  * TTL-guarded and in-flight-deduped: four surfaces can mount at once (picker
  * open + Settings + System pane + a host tab per host) and still cost one request.
- * `force` is for the reconnect path, where the cache is known to be a lie.
+ * `force` is for when events may have been missed (api/events-missed.ts), where the cache may be a
+ * lie; a read already on its way may be one too, so a forced read begins after it.
  */
 export function hydrateHostStatus(opts?: { force?: boolean }): Promise<void> {
   if (opts?.force) unsupported = false;
   else if (unsupported) return Promise.resolve();
   if (!opts?.force && Date.now() - lastHydrateAt < HYDRATE_TTL_MS) return Promise.resolve();
-  if (hydrating) return hydrating;
+  if (hydrating) {
+    if (!opts?.force) return hydrating;
+    hydrateAfter ??= hydrating.then(() => { hydrateAfter = null; return hydrateHostStatus({ force: true }); });
+    return hydrateAfter;
+  }
   // Only the first read is a "checking" state for the UI; a re-read after a
   // successful one keeps showing the last answer (stale-while-revalidate).
   if (hydration !== 'done') setHydration('pending');
@@ -436,9 +444,12 @@ export function hasSeenHostStatusPush(): boolean {
   return pushSeen;
 }
 
-// Events during a disconnect are gone for good (no server-side replay), so the
-// only honest recovery is a fresh read.
-wsClient.onEvent('_ws:reconnected', () => { void hydrateHostStatus({ force: true }); });
+// Events missed are gone for good (no server-side replay), so the only honest recovery is a
+// fresh read. With nothing read yet nothing here is out of date: the first reader asks.
+onEventsMayBeMissed((why) => {
+  if (why !== 'reconnected' && (unsupported || (!lastHydrateAt && !hydrating))) return;
+  void hydrateHostStatus({ force: true });
+});
 
 /**
  * Subscribe to any change. Also kicks a TTL-guarded hydrate so a surface that
@@ -582,6 +593,7 @@ export function __resetHostStatusForTests(): void {
   allCache = [];
   lastHydrateAt = 0;
   hydrating = null;
+  hydrateAfter = null;
   unsupported = false;
   hydration = 'never';
   pushSeen = false;

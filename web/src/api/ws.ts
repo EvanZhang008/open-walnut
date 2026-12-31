@@ -171,7 +171,8 @@ class WsClient {
   private leanResyncs: number[] = [];
   private leanOff = false;
   // Distinguishes cold first-connect from subsequent reconnects.
-  // `_ws:reconnected` only fires on reconnects, not the initial page load.
+  // `_ws:reconnected` only fires on reconnects, not the initial page load: that one says
+  // `_ws:connected`, for what was read over HTTP before the socket was up (events-missed.ts).
   private hasConnectedBefore = false;
   /** When the socket last delivered any frame (resync's "silent for 25 s" test). */
   private lastFrameAt = 0;
@@ -227,9 +228,7 @@ class WsClient {
         this.setState('connected');
         log.info('ws', isReconnect ? 'connected (reconnect)' : 'connected');
         this.flushPreOpenQueue();
-        if (isReconnect) {
-          this.dispatchEvent({ type: 'event', name: '_ws:reconnected', data: {}, seq: -1 });
-        }
+        this.dispatchEvent({ type: 'event', name: isReconnect ? '_ws:reconnected' : '_ws:connected', data: {}, seq: -1 });
       };
       if (!isDemoOrigin()) { opened(); return; }
       // A reset must not let an old tab send its previous drafts into the new data home.

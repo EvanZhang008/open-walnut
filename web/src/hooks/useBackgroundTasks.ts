@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useEvent } from './useWebSocket';
+import { onEventsMayBeMissed } from '@/api/events-missed';
 import { fetchWorkflowProgress, WORKFLOW_NOT_KNOWN_YET, type WorkflowProgressSnapshot } from '@/api/sessions';
 import { log } from '@/utils/log';
 import { runWhenVisible } from '@/utils/page-visibility';
@@ -169,7 +170,7 @@ export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: 
   /** The panel on screen is a stale one: what the host says next takes its place, "none" too. */
   const staleShownRef = useRef(false);
   /** Asks now for what is owed; set only while this chat's page is on show. */
-  const askNowRef = useRef<(() => void) | null>(null);
+  const askNowRef = useRef<((o?: { missed: true }) => void) | null>(null);
   const owe = useCallback((next: Owed | null) => {
     clearTimeout(owedRef.current?.timer);
     owedRef.current = next;
@@ -183,6 +184,9 @@ export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: 
     staleShownRef.current = false;
     const stop = whileShown(shownSignal, () => {
       let run = 0;
+      /** The newest ask's answer is still on its way; and events may have been missed since it was sent. */
+      let out = false;
+      let missed = false;
       let next: ReturnType<typeof setTimeout> | undefined;
       const show = (owed: Owed, snap: WorkflowProgressSnapshot) => {
         // The same progress as on screen keeps it: an answer that brought nothing new draws and says nothing.
@@ -198,8 +202,12 @@ export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: 
         show(owed, owed.held);
       };
       const ask = async (owed: Owed, mine: number, n: number): Promise<void> => {
+        out = true;
+        missed = false;
         const snap = await fetchWorkflowProgress(sessionId);
-        if (mine !== run || owedRef.current !== owed) return;
+        if (mine !== run) return;
+        out = false;
+        if (owedRef.current !== owed) return;
         if (snap !== WORKFLOW_NOT_KNOWN_YET && !snap?.stale) {
           owe(null);
           if (snap) show(owed, snap);
@@ -209,15 +217,18 @@ export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: 
         }
         if (snap !== WORKFLOW_NOT_KNOWN_YET && snap) owed.held = snap;
         showHeld(owed);
+        if (missed) { void ask(owed, mine, 0); return; }
         // Its link is down: the host's return asks again (below), no clock.
         if (n >= ASK_AGAIN_TIMES || hostConnectedOf(getHostStatus(hostRef.current ?? '')) === false) return;
         next = setTimeout(() => {
           runWhenVisible(`bg-tasks:again:${sessionId}#${mountId}`, () => { if (mine === run && owedRef.current === owed) void ask(owed, mine, n + 1); });
         }, Math.min(ASK_AGAIN_MS * 1.5 ** n, ASK_AGAIN_MAX_MS));
       };
-      const start = () => {
+      const start = (o?: { missed: true }) => {
         const owed = owedRef.current;
         if (!owed) return;
+        // Its answer may be the one wanted: asked again only if it is not.
+        if (o && out) { missed = true; return; }
         clearTimeout(next);
         if (!owed.due) owed.timer ??= setTimeout(() => { owed.due = true; if (owedRef.current === owed) showHeld(owed); }, STALE_SHOWN_MS);
         void ask(owed, ++run, 0);
@@ -226,6 +237,7 @@ export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: 
       start();
       return () => {
         run++;
+        out = false;
         clearTimeout(next);
         clearTimeout(owedRef.current?.timer);
         if (owedRef.current) owedRef.current.timer = undefined;
@@ -237,6 +249,8 @@ export function useBackgroundTasks(sessionId: string | undefined, sessionHost?: 
 
   /** Hidden tabs ask when shown (a reconnect or a host's return hits every tab). */
   const askOwed = () => runWhenVisible(`bg-tasks:ask:${sessionId}#${mountId}`, () => askNowRef.current?.());
+  // Those signals ride the socket: asked once more each time one of them may have been missed (a reconnect: below).
+  useEffect(() => onEventsMayBeMissed((why) => { if (why !== 'reconnected') askNowRef.current?.({ missed: true }); }), []);
 
   // The host is back: its link, and a moment later its server's word that it answers reads. Asked on both;
   // nothing owed asks nothing.
