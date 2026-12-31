@@ -795,12 +795,6 @@ function recordTask(batch: Batch, record: OfflineRecord): string | undefined {
 }
 
 /**
- * Take one record: 'ack' (applied, a no-op, refused into the letter, or given up),
- * 'stop' (it threw and waits for its backoff; later records wait behind it), or
- * 'leave' (a kind this Mac does not know: never acked, the next Mac takes it; or a best-effort
- * record that waits apart, WaitsApart: the records behind it go on).
- */
-/**
  * A held write of a session this Mac does not know: its refusal goes to the user's letter, for nobody else
  * can be told (letter-rules.ts refusedBySession). A script or a terminal names no session, and heard at the
  * time that its call was only held.
@@ -813,6 +807,12 @@ async function heldByUnknown(record: OfflineRecord): Promise<boolean> {
 /** The letter kinds of a record this Mac does not take (refused, or given up). */
 const NOT_TAKEN = new Set<string>(['refused', 'given-up', 'actor-dropped', 'board']);
 
+/**
+ * Take one record: 'ack' (applied, a no-op, refused into the letter, or given up),
+ * 'stop' (it threw and waits for its backoff; later records wait behind it), or
+ * 'leave' (a kind this Mac does not know: never acked, the next Mac takes it; or a best-effort
+ * record that waits apart, WaitsApart: the records behind it go on).
+ */
 async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
   const known = V1_KINDS.has(record.kind) || batch.kinds.includes(record.kind);

@@ -243,6 +243,22 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     expect([...older.clis(), ...other.clis(), ...unclaimed.clis()]).toEqual([])
   }, 150_000)
 
+  it('the companion restarted with its own-machine switch off: what it started here is still listed and stopped, and nothing new starts', async () => {
+    const r = await rig()
+    const sid = randomUUID()
+    expect(await r.start({ sid })).toMatchObject({ ok: true })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+    expect(await r.claim({ epoch: 3, ownServer: undefined, liveLimit: undefined })).toMatchObject({ ok: true })
+    const lead = { walnutId: WALNUT, epoch: 3 }
+    const sids = async () => (await r.companion.request('leader.sessions', lead)).sessions?.map((x: { sid: string }) => x.sid)
+    expect(await sids()).toEqual([sid])
+    expect(await r.companion.request('leader.start', { ...lead, sid: randomUUID(), taskId: 'mtasknew-0002', title: 'x', cwd: r.cwd, mode: 'default', firstMessage: 'x', context: '' }))
+      .toMatchObject({ ok: false, errorKind: 'not_own_machine' })
+    expect(await r.companion.request('leader.control', { ...lead, action: 'stop', sid, stopRequestId: randomUUID(), requestedAt: new Date().toISOString() }))
+      .toMatchObject({ ok: true })
+    expect(await sids()).toEqual([sid])
+  }, 60_000)
+
   it('a start is listed as under way until its record is, and asked again for a primary that is an older one by then it is that same start', async () => {
     const r = await rig()
     const sid = randomUUID()

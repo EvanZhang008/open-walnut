@@ -38,12 +38,16 @@ export function createLeaderStart(deps: LeaderStartDeps) {
   /** Starts under way here by task: until its record is kept no list names such a session but `starting` (sessions). */
   const underWay = new Map<string, string>()
 
-  /** The home the companion asks for, on its own machine; else why not. */
-  function ownHome(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): { home: string } | FollowerAnswer {
+  /**
+   * The home the companion asks for, on its own machine; else why not. A start needs the claim's word that the
+   * machine is its own (`ownServer`). The list does not (`lists`): a companion that restarted with the switch
+   * off still has to see, and stop, what it started here before.
+   */
+  function ownHome(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean, lists = false): { home: string } | FollowerAnswer {
     const lead = deps.leaderBook.fence(cmd.walnutId, cmd.epoch)
     if (!lead.ok) return no(lead.message, { errorKind: lead.code, ...(lead.epoch !== undefined ? { epoch: lead.epoch } : {}) })
     if (!speaksFor(lead.home)) return no('another Walnut\'s companion', { errorKind: 'refused' })
-    if (deps.leaderBook.backupLead(lead.home)?.ownServer !== true || !deps.offline.onCompanionMachine(lead.home)) {
+    if ((!lists && deps.leaderBook.backupLead(lead.home)?.ownServer !== true) || !deps.offline.onCompanionMachine(lead.home)) {
       return no('this is not the cloud companion\'s own machine', { errorKind: 'not_own_machine' })
     }
     return { home: lead.home }
@@ -97,7 +101,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
    * that lost its answer, or restarted meanwhile, knows it by that.
    */
   function sessions(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): FollowerAnswer {
-    const own = ownHome(cmd, speaksFor)
+    const own = ownHome(cmd, speaksFor, true)
     if ('ok' in own) return own
     const live = new Map((deps.entry.sessions(own.home).sessions as Array<Record<string, unknown> & { sid: string }>).map((s) => [s.sid, s]))
     const modes: Record<string, string> = {}
