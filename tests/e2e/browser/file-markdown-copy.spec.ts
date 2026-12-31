@@ -68,7 +68,7 @@ test('words selected inside a table cell copy as those words, not a table', asyn
   expect(sentence.length).toBeGreaterThan('ours to measure'.length)
   expect(await selectAndCopy(page, sentence)).toBe(sentence)
 
-  expect(await selectAndCopy(page, 'Functions')).toBe('Functions')
+  expect(await selectAndCopy(page, 'Summary')).toBe('Summary')
 
   // Words in the heading copy without the `#` too: same rule, one textblock.
   expect(await selectAndCopy(page, 'options')).toBe('options')

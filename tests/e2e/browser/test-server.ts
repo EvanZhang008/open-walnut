@@ -2494,7 +2494,7 @@ await fs.writeFile(
     'The lighthouse model (built from ~400 paper bricks, tallest on the shelf) is',
     '**slowly turning its lamp and pausing**, about ~12 times per demo',
     'evening, always at the same spot. Each pause resets the lamp (~5 min warm',
-    'up) and skips the next flash of the pattern.',
+    'up) and skips the next flash of the pattern. A small gauge is watching the lamp.',
     '',
     'A genuine ~~retracted claim~~ still renders struck through.',
     '',
