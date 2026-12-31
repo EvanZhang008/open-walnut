@@ -27,6 +27,7 @@ import { LINKS_CUT_METRIC } from '../hosts/links-cut-count.js'
 import type { MinuteRow } from './types.js'
 import { STALL_MACHINE_METRIC, STALL_OWN_METRIC } from '../stall-cause.js'
 import { lastDiskReadingWasFirst, processDiskBytesWrittenSinceLast } from '../observability/disk-writes.js'
+import { heldRoomBytes } from '../wake-reserve.js'
 import { noteDiskMinute } from '../observability/disk-burst.js'
 
 const GiB = 1024 ** 3
@@ -93,6 +94,8 @@ export interface SignatureCount { level: 'warn' | 'error'; n: number; sample: st
 export interface GaugeReaders {
   dataDir: string
   statfs?: (p: string) => Promise<{ bavail: number; bsize: number; blocks: number; bfree: number }>
+  /** Bytes of it Walnut only keeps for a wake: free, for the alarm (wake-reserve.ts). */
+  heldRoom?: (p: string) => Promise<number>
   fdCount?: () => Promise<number | null>
   memoryPressure?: () => 'normal' | 'warn' | 'critical' | null
   sshCertExpiring?: () => Promise<boolean | null>
@@ -191,10 +194,12 @@ export class MinuteCollector {
       const st = await (r.statfs ?? ((p: string) => fsp.statfs(p)))(r.dataDir)
       const total = st.blocks * st.bsize
       if (total > 0) {
-        out['disk.free_gb'] = round((st.bavail * st.bsize) / GiB)
+        const room = await (r.heldRoom ?? heldRoomBytes)(r.dataDir)
+        const free = st.bavail * st.bsize + room
+        out['disk.free_gb'] = round(free / GiB)
         // df's used %: used / (used + available to a user)
-        const used = (st.blocks - st.bfree) * st.bsize
-        out['disk.used_pct'] = round((used / (used + st.bavail * st.bsize)) * 100)
+        const used = (st.blocks - st.bfree) * st.bsize - room
+        out['disk.used_pct'] = round((used / (used + free)) * 100)
       }
     } catch { /* no disk reading this minute */ }
     try {

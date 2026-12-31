@@ -15,7 +15,9 @@
  * only, nothing is written: F_PREALLOCATE), always leaving leaveBytes(), far over what the image
  * needs at least (7 GB that day, on 48 GB of memory; both limits grow with the memory, as that need
  * does): an image that does not fit would lose what was open. It gives them back when
- *   - free space is under releaseFreeBytes() after a wake: this is what they are for;
+ *   - free space is under releaseFreeBytes() after a wake: this is what they are for. Only a wake
+ *     since free space was last seen over it counts: the Mac may wake for a moment while the battery
+ *     runs out, and that wake must not give the room to the image that comes after it;
  *   - free space is under it with no hibernation under way: something here needs the room;
  *   - the Mac charges, or the charge is over CLEAR_PCT, or the experiment is off;
  *   - the server stops (a restart takes them again): nothing is left behind by an uninstall.
@@ -25,15 +27,18 @@
  * fragmented disk, so the first GiB is back about a second after the wake.
  *
  * No timer and no clock of its own: the disk watermark calls look() after each of its looks, which
- * come within 2 s of a wake (disk-watermark.ts). The files are in the account's state dir, never in
- * the data home; files a stopped server left are found at the next start and judged the same way.
+ * come within 2 s of a wake (disk-watermark.ts). The files are in a folder of the log dir under
+ * /tmp: files a killed server left are found at the next start and judged the same way, and where no
+ * version that knows them ever starts again, macOS's own cleaning of /tmp gives them back.
+ * What decides on low free space (the disk alarm, the cleanup) counts the room as free
+ * (heldRoomBytes): it is not used, and comes back by itself.
  * Behind the experiment `mac_wake_room`, macOS only, off on an isolated server.
  */
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../logging/index.js';
-import { accountKeptDir } from '../lib/kept-state-dir.js';
+import { localProductionLogDir } from '../lib/daemon-dir.js';
 import { lastWokeAt } from '../lib/sleep-ledger.js';
 import type { BatteryReading } from './battery.js';
 
@@ -68,7 +73,7 @@ export interface ReserveInput {
   imageOut: boolean;
   /** This machine keeps a hibernation image on the same disk. */
   hibernates: boolean;
-  /** A wake was seen since the pieces were taken. */
+  /** The Mac woke since free space was last seen over releaseFreeBytes(). */
   wokeSince: boolean;
   /** Milliseconds since the last release; null: none. */
   sinceRelease: number | null;
@@ -112,7 +117,13 @@ export interface ReserveDeps {
   wokeAt?: () => number | undefined;
 }
 
-export interface WatermarkLook { availBytes: number; imageCreditBytes: number; hibernates: boolean }
+export interface WatermarkLook {
+  /** When the look began: a look the sleep froze in the middle is dated before the sleep. */
+  at: number;
+  availBytes: number;
+  imageCreditBytes: number;
+  hibernates: boolean;
+}
 
 export interface WakeReserve {
   look(l: WatermarkLook): Promise<void>;
@@ -124,7 +135,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   const now = deps.now ?? Date.now;
   const wokeAt = deps.wokeAt ?? lastWokeAt;
   let held: string[] | null = null;
-  let takenAt = now();
+  let ampleAt = now();
   let releasedAt: number | null = null;
   let reading: BatteryReading | null = null;
   let readAt = -Infinity;
@@ -139,7 +150,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
     readAt = now();
     return reading;
   };
-  const wokeSince = (): boolean => { const w = wokeAt(); return w !== undefined && w > takenAt; };
+  const wokeAfter = (t: number): boolean => { const w = wokeAt(); return w !== undefined && w > t; };
 
   const release = async (why: string): Promise<void> => {
     const files = held ?? [];
@@ -150,12 +161,12 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   };
 
   const take = async (pieces: number): Promise<void> => {
-    takenAt = now();
+    const began = now();
     let n = 0;
     for (; n < pieces; n++) {
       // The room is taken over half a minute: stop once the Mac slept, or something else took space.
       const free = await deps.free();
-      if (stopped || wokeSince() || free === null || free - PIECE_BYTES < leaveBytes(deps.memory)) break;
+      if (stopped || wokeAfter(began) || free === null || free - PIECE_BYTES < leaveBytes(deps.memory)) break;
       try {
         await deps.files.take();
       } catch (err) {
@@ -170,6 +181,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
   };
 
   const judge = async (l: WatermarkLook): Promise<void> => {
+    if (l.availBytes >= releaseFreeBytes(deps.memory)) ampleAt = l.at;
     try {
       held ??= await deps.files.list();
       const enabled = await deps.enabled();
@@ -177,7 +189,7 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
       if (held.length === 0 && (!enabled || !l.hibernates)) return;
       const base = {
         enabled, held: held.length, free: l.availBytes, memory: deps.memory, imageOut: l.imageCreditBytes > 0, hibernates: l.hibernates,
-        wokeSince: wokeSince(), sinceRelease: releasedAt === null ? null : now() - releasedAt,
+        wokeSince: wokeAfter(ampleAt), sinceRelease: releasedAt === null ? null : now() - releasedAt,
       };
       // At a wake the room goes back before anything else runs: no battery read in front of it.
       const urgent = held.length > 0 ? reserveStep({ ...base, battery: null }) : null;
@@ -206,6 +218,15 @@ export function createWakeReserve(deps: ReserveDeps): WakeReserve {
 
 const PIECE_NAME = /^room-\d+\.bin$/;
 
+async function listPieces(dir: string): Promise<string[]> {
+  try {
+    return (await fsp.readdir(dir)).filter((n) => PIECE_NAME.test(n)).sort().map((n) => path.join(dir, n));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
+}
+
 /**
  * Takes the space of a file without writing it: fcntl F_PREALLOCATE (42) with a fstore_t of
  * F_ALLOCATEALL (4) from F_PEOFPOSMODE (3), all or nothing. Neither Node nor Bun has it for macOS;
@@ -215,14 +236,7 @@ const TAKE_PL = 'use Fcntl; my($p,$n)=@ARGV; sysopen(my $f,$p,O_RDWR|O_CREAT|O_E
   + ' my $s=pack("Liqqq",4,3,0,$n,0); defined fcntl($f,42,$s) or die "preallocate: $!\\n"; truncate($f,$n) or die "truncate: $!\\n";';
 
 export function reserveFilesIn(dir: string, run: (program: string, args: string[]) => Promise<unknown>): ReserveFiles {
-  const list = async (): Promise<string[]> => {
-    try {
-      return (await fsp.readdir(dir)).filter((n) => PIECE_NAME.test(n)).sort().map((n) => path.join(dir, n));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw err;
-    }
-  };
+  const list = () => listPieces(dir);
   return {
     list,
     async take() {
@@ -242,12 +256,31 @@ export function reserveFilesIn(dir: string, run: (program: string, args: string[
   };
 }
 
+/** Where this machine's room is. */
+const roomDir = (): string => path.join(localProductionLogDir(), 'wake-room');
+
+/**
+ * The bytes the room takes now from the disk `at` is on: 0 with none held. They count as free where
+ * low free space is judged, or a room of 8 GiB would ring the disk alarm it has nothing to do with.
+ */
+export async function heldRoomBytes(at: string, dir = roomDir(), platform: string = process.platform): Promise<number> {
+  if (platform !== 'darwin') return 0;
+  try {
+    const pieces = await listPieces(dir);
+    if (pieces.length === 0) return 0;
+    // The volumes of one APFS container report the same blocks and share their free space.
+    const [a, b] = await Promise.all([fsp.statfs(at), fsp.statfs(dir)]);
+    return a.blocks === b.blocks && a.bsize === b.bsize ? pieces.length * PIECE_BYTES : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** The room of this machine, or null where there is none to keep (not macOS, an isolated server). */
 export async function startWakeReserve(): Promise<WakeReserve | null> {
   if (process.platform !== 'darwin') return null;
   if (!(await (await import('./search/semantic-default.js')).isRealInstall())) return null;
-  const dir = accountKeptDir(process.env, 'wake-room');
-  if (!dir) return null;
+  const dir = roomDir();
   const [{ readBattery }, { execFile }, { promisify }, { freeBytesAt }] = await Promise.all([
     import('./battery.js'), import('../lib/spawn-off-thread.js'), import('node:util'), import('./disk-reserve.js'),
   ]);

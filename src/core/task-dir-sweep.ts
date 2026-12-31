@@ -62,6 +62,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
 import { taskDirBuildIdleDays, taskDirFreeTargetBytes, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays, xcodeCacheIdleHours } from '../lib/task-dir.js'
+import { heldRoomBytes } from './wake-reserve.js'
 import type { TaskDirEntry, RemoveResult, PruneResult, BorrowsUnknown } from '../providers/task-dir-core.js'
 
 const DAY_MS = 86_400_000
@@ -232,6 +233,7 @@ export async function sweepAlarmRinging(isRinging?: (alarmId: string) => boolean
 export async function localDiskLow(
   statfs: (dir: string) => Promise<{ bavail: number | bigint; bsize: number | bigint }> = (d) => fsp.statfs(d),
   ringing: () => Promise<boolean> = () => sweepAlarmRinging(),
+  heldRoom: (dir: string) => Promise<number> = heldRoomBytes,
 ): Promise<boolean> {
   try {
     const { getDiskWatermarkState } = await import('./disk-watermark.js')
@@ -243,7 +245,7 @@ export async function localDiskLow(
   try {
     const { WALNUT_HOME } = await import('../constants.js')
     const f = await statfs(WALNUT_HOME)
-    return Number(f.bavail) * Number(f.bsize) < Math.max(taskDirLowDiskFloorBytes(process.env), await sweepAlarmLineBytes())
+    return Number(f.bavail) * Number(f.bsize) + await heldRoom(WALNUT_HOME) < Math.max(taskDirLowDiskFloorBytes(process.env), await sweepAlarmLineBytes())
   } catch { return false }
 }
 
@@ -254,11 +256,12 @@ export async function localDiskLow(
  */
 export async function localUnderFreeTarget(
   statfs: (dir: string) => Promise<{ bavail: number | bigint; bsize: number | bigint; blocks: number | bigint }> = (d) => fsp.statfs(d),
+  heldRoom: (dir: string) => Promise<number> = heldRoomBytes,
 ): Promise<boolean> {
   try {
     const { WALNUT_HOME } = await import('../constants.js')
     const f = await statfs(WALNUT_HOME)
-    return Number(f.bavail) * Number(f.bsize) < taskDirFreeTargetBytes(process.env, Number(f.blocks) * Number(f.bsize))
+    return Number(f.bavail) * Number(f.bsize) + await heldRoom(WALNUT_HOME) < taskDirFreeTargetBytes(process.env, Number(f.blocks) * Number(f.bsize))
   } catch { return false }
 }
 
