@@ -381,10 +381,9 @@ export function stampAskDecision(
   let said = false;
   if (memory && recent && !declared.isNew) {
     if (declared.id && declared.id.toLowerCase() === memory.id.toLowerCase()) keep = said = true;
-    // Said nothing: the same decision while it kept asking when the words still ask it (sameDecisionWords:
-    // never another target, sign, direction or number); after a break only word for word in other words.
-    else if (asked) keep = sameDecisionWords(memory.ask, report.ask);
-    else keep = sameAskReworded(memory.ask, report.ask);
+    // Named none: only the very same words are the same question. Two questions can share a word such as "which",
+    // and an id kept on likeness would store the press on one as the answer to the other.
+    else if (!declared.id) keep = askedInWords(memory.ask, report.ask);
   }
   if (!keep) return { ...rest, ask_id: mint() };
   // Other options, or another way to answer, are news without a word from the session.
