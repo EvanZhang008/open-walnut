@@ -12,7 +12,6 @@ import {
   BRIEF_UPDATING_SHOW_MS,
 } from '../../../src/core/sessions/brief-fresh.js'
 import { seenOf } from '../../../src/core/sessions/status-push.js'
-import * as SAME from '../../../src/core/same-ask.js'
 
 const T0 = '2026-10-31T13:00:00.000Z'
 const lead = (brief?: Task['brief']): Task => ({
@@ -118,66 +117,24 @@ describe('briefFreshness', () => {
     expect(briefFreshness(owner2, now)!.stale).toBe(false)
   })
 
-  // A refresh must not name a reworded ask as moved, since nothing changed for the reader. The same
-  // ask in other words is no move; another ask, or the same words asked another way (a Board choice,
-  // a yes/no), is.
-  it('an ask in other words is no move; another ask, more numbers or another way to answer is', () => {
+  // A Brief line follows the decision its task asks, by its id: the task says whether other words are the same question.
+  it('the same decision in other words is no move; another decision, or another way to answer, is', () => {
+    const id = { id: 'ask-sec0003', key: 'ask-sec0003' }
+    const asks = (s: Partial<NonNullable<Task['user_status']>>) => [task('a', { state: 'needs', source: 'session', ask: 'Review section 3', decision: id, ...s }), ...world().slice(1)]
+    const before = asks({}), owner = lead({ text: LETTER, at: T0, ...briefSnapshot(LETTER, lead(), before) })
+    const moved = (tasks: Task[]) => briefFreshness(owner, tasks)!.moved.map((m) => m.id)
+    expect(moved(asks({ ask: 'Could you read the third section when you can?' }))).toEqual([])
+    // Alike, in any language, but another decision by its id.
+    expect(moved(asks({ ask: 'Review section 3?', decision: { id: 'ask-sec0004', key: 'ask-sec0004' } }))).toEqual(['a'])
+    expect(moved(asks({ decision: { ...id, key: 'ask-sec0003+1' } }))).toEqual(['a'])
+    expect(moved(asks({ source: 'choice', choice: { board: 'lead', id: 'c1' }, decision: undefined }))).toEqual(['a'])
+  })
+
+  it('a line with no id is compared as written: other words read as moved, never as the same by likeness', () => {
     const { owner, tasks } = written()
-    const ask = (s: Partial<NonNullable<Task['user_status']>>) => tasks.map((t) => t.id === 'a' ? task('a', { state: 'needs', source: 'session', ask: 'Review section 3', ...s }) : t)
-    expect(briefFreshness(owner, ask({ ask: 'Please review section 3 when you can' }))!.stale).toBe(false)
-    expect(briefFreshness(owner, ask({ ask: 'Could you review section 3?' }))!.stale).toBe(false)
-    expect(briefFreshness(owner, ask({ ask: 'Approve the production deploy plan' }))!.moved.map((m) => m.id)).toEqual(['a'])
-    expect(briefFreshness(owner, ask({ ask: 'Review sections 3 and 4' }))!.moved.map((m) => m.id)).toEqual(['a'])
-    expect(briefFreshness(owner, ask({ source: 'choice', choice: { board: 'lead', id: 'c1' } }))!.moved.map((m) => m.id)).toEqual(['a'])
-    expect(briefFreshness(owner, ask({ askForm: { summary: 'Review section 3', kind: 'yes_no' } }))!.moved.map((m) => m.id)).toEqual(['a'])
-  })
-
-  // Word overlap alone would call these the same ask.
-  it('another target, the other direction or a "not" is a move, however many words stay', () => {
-    const { owner } = (() => {
-      const tasks = [task('a', { state: 'needs', source: 'session', ask: 'Approve deleting the staging database' }), ...world().slice(1)]
-      return { owner: lead({ text: LETTER, at: T0, ...briefSnapshot(LETTER, lead(), tasks) }) }
-    })()
-    const now = (ask: string) => [task('a', { state: 'needs', source: 'session', ask }), ...world().slice(1)]
-    expect(briefFreshness(owner, now('Approve deleting the production database'))!.stale).toBe(true)
-    expect(briefFreshness(owner, now('Do not approve deleting the staging database'))!.stale).toBe(true)
-    expect(briefFreshness(owner, now('Please approve deleting the staging database now'))!.stale).toBe(false)
-    const { sameAskReworded } = SAME
-    expect(sameAskReworded('Approve migrating staging to production', 'Approve migrating production to staging')).toBe(false)
-    expect(sameAskReworded('Approve publishing the release', 'Do not approve publishing the release')).toBe(false)
-    expect(sameAskReworded('Approve publishing the 2.4 release to the store', 'Can you approve publishing the 2.4 release to the store today?')).toBe(true)
-  })
-
-  // A long ask must not dilute a swap, and a two-word swap must not pass as the same ask.
-  it('a direction or target change in a long ask is a move too, through the stored mark', () => {
-    const start = (ask: string) => {
-      const tasks = [task('a', { state: 'needs', source: 'session', ask }), ...world().slice(1)]
-      return lead({ text: LETTER, at: T0, ...briefSnapshot(LETTER, lead(), tasks) })
-    }
-    const now = (ask: string) => [task('a', { state: 'needs', source: 'session', ask }), ...world().slice(1)]
-    const migrate = start('Approve migrating account records from staging to production')
-    expect(briefFreshness(migrate, now('Approve migrating account records from production to staging'))!.stale).toBe(true)
-    expect(briefFreshness(migrate, now('Can we migrate the account records from staging to production, after the backup finishes?'))!.stale).toBe(false)
-    // The targets share their first words ("the old ... database").
-    const long = start('Approve carefully migrating customer account records from the old staging database to the old production database')
-    expect(briefFreshness(long, now('Approve carefully migrating customer account records from the old production database to the old staging database'))!.stale).toBe(true)
-    expect(briefFreshness(long, now('Please approve carefully migrating the customer account records from the old staging database to the old production database tonight'))!.stale).toBe(false)
-    const drop = start('Approve deleting the staging account database')
-    expect(briefFreshness(drop, now('Approve deleting the production customer database'))!.stale).toBe(true)
-    const { sameAskReworded } = SAME
-    // "Move the data from the test environment to production" against the other way round.
-    expect(sameAskReworded('\u8bf7\u628a\u6570\u636e\u4ece\u6d4b\u8bd5\u73af\u5883\u8fc1\u79fb\u5230\u751f\u4ea7\u73af\u5883\uff0c\u53ef\u4ee5\u5417\uff1f',
-      '\u8bf7\u628a\u6570\u636e\u4ece\u751f\u4ea7\u73af\u5883\u8fc1\u79fb\u5230\u6d4b\u8bd5\u73af\u5883\uff0c\u53ef\u4ee5\u5417\uff1f')).toBe(false)
-  })
-
-  it('Chinese asks: the same ask reworded is no move, a different one is', () => {
-    const zh = (ask: string) => [task('a', { state: 'needs', source: 'session', ask }), ...world().slice(1)]
-    const before = zh('\u0058 \u4e0a\u7684\u6807\u7b7e\u4ee5\u540e\u7531\u6211\u4eec\u5199\u8349\u7a3f\uff0c\u4f60\u4eb2\u624b\u5728\u4e66\u67b6\u4e0a\u8d34\u4e0a\u53bb\uff0c\u884c\u5417\uff1f')
-    const owner = lead({ text: LETTER, at: T0, ...briefSnapshot(LETTER, lead(), before) })
-    // Same ask, other words: "we draft the shelf labels, you stick them on the shelf by hand".
-    expect(briefFreshness(owner, zh('\u0058 \u4e0a\u7684\u6807\u7b7e\u548c\u7f16\u53f7\u4ee5\u540e\u7531\u6211\u4eec\u5199\u8349\u7a3f\uff0c\u4f60\u4eb2\u624b\u5728\u4e66\u67b6\u4e0a\u5bf9\u9f50\u8d34\u4e0a\u53bb\uff0c\u884c\u5417\uff1f'))!.stale).toBe(false)
-    // Another ask: "dust the shelf once, then paint it green".
-    expect(briefFreshness(owner, zh('\u8bf7\u7ed9\u4e66\u67b6\u64e6\u4e00\u6b21\u7070\u5c18\u518d\u5237\u4e0a\u7eff\u6cb9\u6f06'))!.stale).toBe(true)
+    const ask = (words: string) => tasks.map((t) => t.id === 'a' ? task('a', { state: 'needs', source: 'session', ask: words }) : t)
+    expect(briefFreshness(owner, ask('Review section 3'))!.stale).toBe(false)
+    expect(briefFreshness(owner, ask('Please review section 3 when you can'))!.moved.map((m) => m.id)).toEqual(['a'])
   })
 
   it('a letter whose marks were stored before the reword rule compares them as written', () => {

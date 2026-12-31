@@ -140,7 +140,7 @@ export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | 
     // shownAskId; a mark of the older form still holds, as the folds of that time relied on it).
     const said = (open ? decisionsAsked(t) : [t]).flatMap((as) => {
       const own = shownAskId(as), id = isDecisionId(own) ? own : undefined, ask = threadAskText(as)?.trim() ?? '';
-      return (open ? ask : id) ? [{ ask, ...(id ? { id } : {}) }] : [];
+      return (open ? ask : id) ? [{ ask, ...(id ? { id } : {}), ...(open && as.needsAt ? { since: as.needsAt } : {}) }] : [];
     });
     if (!said.length) continue;
     let heAt: string | undefined;

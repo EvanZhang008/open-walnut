@@ -17,10 +17,10 @@ import { takeRefusedTold } from '../../../src/core/org/thread-report-ask.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import {
-  TAKEN_MAX, askTakenOf, takenAskedBack, takenAsksOf, takenFull, takenOff, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken,
+  TAKEN_MAX, askTakenOf, takenAskedBack, takenAsksOf, takenFull, takenOff, takenOnCard, withTakenAskBack, withTakenCarried, withoutOwnAsk, type AskTaken,
 } from '../../../src/core/org/ask-taken-report.js'
+import { besideAsks } from '../../../src/core/ask-decision.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
-import { sameTaskDecision } from '../../../src/core/ask-decision.js'
 import { takenWords } from '../../../src/core/org/ask-taken.js'
 import type { StatusReport } from '../../../src/core/user-status.js'
 
@@ -143,7 +143,6 @@ describe('his word is judged per decision', () => {
   it('a card that asks in words like A\'s is another decision: his word there leaves A; one holding A\'s id settles it', () => {
     // By the id a card holds for certain, or the very same words (ask-taken.ts cardsOf, 2026-12-28): an id by likeness, and likeness, join nothing.
     const REWORDED = 'In which bed should the leeks go, the south bed or the east bed?'
-    expect(sameTaskDecision({ ask: REWORDED, options: ['South bed', 'East bed'] }, takenWords(A))).toBe(true)
     const alike = (over: Partial<OrgThread>) => [...leftNeeds(), again({ ask: REWORDED, ...over })]
     expect(takenAskHeld(taskOf(two), alike({}), A)).toBeNull()
     expect(takenAskHeld(taskOf(two), alike({ askId: 'ask-1eek5', askIdByWords: 'apart:ask-1eek5' }), A)).toBeNull()
@@ -225,6 +224,30 @@ describe('asked back one at a time, the oldest first, none lost', () => {
     expect(b).toMatchObject({ asked_at: T(20), next_at: T(45) })
     expect(inputAnswers(b, T(30), retaken.at)).toBe(true)
     expect(inputAnswers(b, T(46), retaken.at)).toBe(false)
+  })
+
+  it('every question that waits beside the report\'s own is read, however many, and none counts as one a card took', () => {
+    let r = { state: 'needs', ask: 'Which seed for bed 0?', ask_id: 'ask-bed00', at: T(0) } as StatusReport
+    for (let i = 1; i <= 40; i++) r = takenOff({ state: 'needs', ask: `Which seed for bed ${i}?`, ask_id: `ask-bed${String(i).padStart(2, '0')}`, at: T(i) } as StatusReport, r, '', T(i))
+    expect(takenAsksOf(r).map((e) => e.ask.ask_id)).toEqual(Array.from({ length: 40 }, (_, i) => `ask-bed${String(i).padStart(2, '0')}`))
+    // The one reader: the questions beside are the same ones, the newest first.
+    expect(besideAsks(r).map((q) => q.ask_id)).toEqual(takenAsksOf(r).map((e) => e.ask.ask_id).reverse())
+    // One that got a card of its own is beside still; a card takes the report's own question all the same.
+    const carded = takenOnCard(r, 'ask-bed00', 'th-c0mp0009')
+    expect(takenAsksOf(carded)[0]).toMatchObject({ thread: 'th-c0mp0009', ask: { ask_id: 'ask-bed00' } })
+    expect(takenFull(carded, { id: carded.ask_id, ask: carded.ask })).toBe(false)
+  })
+
+  it('a line he sets on the task himself ends each one that waits on no card; one on a card stays his to answer there', () => {
+    const one = takenOff({ state: 'needs', ask: 'Where shall the shed stand?', ask_id: 'ask-shed01', at: T(1) } as StatusReport, { state: 'needs', ask: 'Which paint?', ask_id: 'ask-pain01', at: T(0) } as StatusReport, '', T(1))
+    const two = takenOff({ state: 'needs', ask: 'Which pot?', ask_id: 'ask-pots01', at: T(2) } as StatusReport, takenOnCard(one, 'ask-pain01', 'th-c0mp0009'), '', T(2))
+    const ids = (r: StatusReport) => takenAsksOf(r).map((e) => e.ask.ask_id)
+    expect(ids(two)).toEqual(['ask-pain01', 'ask-shed01'])
+    expect(ids(withTakenCarried({ state: 'working', by: 'human', at: T(9) } as StatusReport, two))).toEqual(['ask-pain01'])
+    expect(ids(withTakenCarried({ state: 'working', by: 'task:lead-1', at: T(9) } as StatusReport, two))).toEqual(['ask-pain01', 'ask-shed01'])
+    // Written again as it stands (a card's own change of it), his line ends nothing more.
+    const his = { ...two, by: 'human' } as StatusReport
+    expect(ids(withTakenCarried({ ...his, needs_since: T(3) } as StatusReport, his))).toEqual(['ask-pain01', 'ask-shed01'])
   })
 
   it(`at most ${TAKEN_MAX} taken: the next take is refused, the same decision again is not`, () => {

@@ -94,11 +94,11 @@ describe('applyReportPhase', () => {
     expect((await getTask(handedBack)).phase).toBe('NEED_ACTION')
     const working = await taskAt('IN_PROGRESS', 2 * MIN)
     expect(await applyReportPhase(working, SID, userWait, ended)).toBe('NEED_ACTION')
-    // No kind at all, a time with nothing armed, words that name the user.
+    // No kind at all, a time with nothing armed, a wait the report says is his (its kind, never its words).
     for (const r of [
       report({ state: 'waiting' }),
       report({ state: 'waiting', waiting_kind: 'time', waiting_on: 'tomorrow morning' }),
-      report({ state: 'waiting', waiting_kind: 'task', waiting_on: 'you: paste the seed list' }),
+      report({ state: 'waiting', waiting_kind: 'you', waiting_on: 'the plan of the garden' }),
     ]) {
       const id = await taskAt('IN_PROGRESS', 2 * MIN)
       expect(await applyReportPhase(id, SID, r, ended), JSON.stringify(r)).toBe('NEED_ACTION')

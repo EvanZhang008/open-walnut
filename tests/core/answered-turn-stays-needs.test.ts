@@ -122,6 +122,10 @@ describe('guard: every writer of a task report', () => {
     'src/core/sessions/report-set.ts': 'a person\'s or a lead\'s deliberate change (task_report_set), no turn\'s report',
     'src/core/router/processing.ts': 'a receiving task\'s own saved findings, built with report-set\'s reportOfChange, no turn\'s report',
     'src/core/org/thread-report-ask.ts': 'takes the ask off the stored report when a thread of the task now carries that decision (askNowOnThread), and brings that ask back on the same report when the card stops asking, never after the user has written (askTakenBack): every other field stays as stored, answered_person too',
+    'src/core/org/ask-named-again.ts': 'the task names by its id a question it asked before: that one is asked on the stored report again, and the one asked until now waits beside it; no turn\'s report',
+    'src/core/sessions/ask-answer.ts': 'an answer given for him: takes the question it answers, one that waited beside the report\'s own, off the stored report (withoutTaken); every other field stays as stored',
+    'src/core/sessions/ask-withdraw.ts': 'that answer taken back: the same question waits on the stored report again (takenAgain); every other field stays as stored',
+    'src/core/sessions/owed-to-user.ts': 'a refused close: what the stored report asked beside its own is the hold\'s to ask from now on, so it leaves the report (leftToHold); every other field stays as stored',
   }
   it('no other file writes status_report', async () => {
     const path = await import('node:path')

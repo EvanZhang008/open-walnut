@@ -17,13 +17,12 @@
  *               completion and resumed by a reopen (routines/trigger-completion-pause.ts).
  * The close's words are never read: until 2026-12-23 a list of phrases did, and it held results that
  * only described the product ("a spinner shows while the build is running").
- * `force` with a reason (REASON_MIN+ characters) closes past them: the reason is logged with the
+ * `force` with a reason closes past them: the reason is logged with the
  * close. A source Walnut cannot read (a host that does not answer) holds nothing.
  * Guard tests: tests/core/sessions/own-work-open.test.ts.
  */
 import { log } from '../../logging/index.js';
 
-export const OWN_WORK_REASON_MIN = 10;
 
 export type OwnWorkSource = 'background' | 'subtask' | 'trigger';
 export interface OwnWorkItem { source: OwnWorkSource; text: string }
@@ -80,7 +79,7 @@ export async function admitOwnWorkEnded(
   const triggers = await d.armedTriggers(task.id).catch(() => []);
   for (const t of triggers) items.push({ source: 'trigger', text: `trigger ${t.id} (${t.name})` });
   if (!items.length) return null;
-  if (opts.force === true && reason.length >= OWN_WORK_REASON_MIN) {
+  if (opts.force === true && reason) {
     log.task.info('task closed by its own session past its own open work', { taskId: task.id, sessionId, reason, items: items.map((i) => `${i.source}: ${i.text}`) });
     return null;
   }
@@ -92,7 +91,7 @@ export async function admitOwnWorkEnded(
   const message = `Not closed: ${parts.join('. Also, ')}. `
     + 'A task is complete when its work has ended and you saw the outcome, not when it is handed to a clock. '
     + (opts.force === true
-      ? `force needs a reason of ${OWN_WORK_REASON_MIN}+ characters saying why it may close now.`
-      : `If it really may close now (the work was dropped, or what runs is not this task's), complete again with force:true and a reason (${OWN_WORK_REASON_MIN}+ characters) saying why; the reason is kept with the close.`);
+      ? `force needs a reason saying why it may close now.`
+      : `If it really may close now (the work was dropped, or what runs is not this task's), complete again with force:true and a reason saying why; the reason is kept with the close.`);
   return { ok: false, code: 'own_work_open', message, items };
 }

@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, threadAskedIn } from '../../../src/core/org/thread-task-ask.js'
 import { ownThreadTaskIds } from '../../../src/core/org/thread-subject-pairs.js'
-import { askKey } from '../../../src/core/same-ask.js'
+import { exactWords } from '../../../src/core/same-ask.js'
 import { shownToHim, threadOverdue, watchingOf } from '../../../src/core/org/thread-view.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
@@ -23,7 +23,7 @@ const withAskPointers = (...args: Parameters<typeof askPointerView>) => askPoint
 const NOW = Date.parse('2026-11-15T12:00:00Z')
 const iso = (hoursAgo: number) => new Date(NOW - hoursAgo * 3600_000).toISOString()
 const NODE = { id: 'lead-1' }
-const REVIEW_ASK = 'Approve the Sunflower bed seed planting list'
+const REVIEW_ASK = 'Approve the glass shed plan for the garden'
 
 function task(id: string, over: Partial<Task> = {}): Task {
   return {
@@ -35,10 +35,10 @@ function task(id: string, over: Partial<Task> = {}): Task {
 
 function thread(over: Partial<OrgThread> = {}): OrgThread {
   return {
-    id: 'th-000001', title: 'Sunflower list', titled: true, state: 'needs',
-    reply: '**Needs you:** approve the Sunflower bed seed planting list. The doc covers seed spacing, soil depth and watering.',
+    id: 'th-000001', title: 'Shed plan', titled: true, state: 'needs',
+    reply: '**Needs you:** approve the glass shed plan for the garden. The plan covers the frame, the panes and the path.',
     tasks: ['t-owner'],
-    messages: [{ id: 'tm-00000101', at: iso(30), text: 'Where is the Sunflower list?', via: 'chat' }],
+    messages: [{ id: 'tm-00000101', at: iso(30), text: 'Where is the shed plan?', via: 'chat' }],
     createdAt: iso(30), updatedAt: iso(26), by: 'task:lead-1', replyAt: iso(26),
     ...over,
   } as OrgThread
@@ -54,7 +54,7 @@ describe('words: a linked task asking the same, with no word of the node', () =>
   it.each([
     ['its summary asks it', {}],
     ['its ask is the very same words', { ask: REVIEW_ASK, reply: undefined }],
-    ['its ask says it with more detail', { ask: 'Please approve the Sunflower bed seed planting list for the display', reply: undefined }],
+    ['its ask says it with more detail', { ask: 'Please approve the glass shed plan for the garden for the spring', reply: undefined }],
     ['its title says it', { ask: undefined, reply: undefined, title: REVIEW_ASK }],
   ] as const)('%s: he sees both', (_name, over) => {
     expect(threadAskedIn(thread(over), NODE, byId(task('t-owner')))).toBeNull()
@@ -83,7 +83,7 @@ describe('restored the moment the task stops asking it', () => {
     ['completed', { phase: 'COMPLETE' }],
     ['done (legacy)', { status: 'done' }],
     ['asks nothing now', { user_status: { state: 'working' } }],
-    ['asks another decision', { user_status: { state: 'needs', source: 'session', ask: 'Delete the old Lighthouse practice drawing' } }],
+    ['asks another decision', { user_status: { state: 'needs', source: 'session', ask: 'Remove the old compost box' } }],
   ] as const)('%s', (_name, over) => {
     const tasks = [task('t-owner', over as Partial<Task>)]
     expect(threadAskedIn(pointed(), NODE, byId(...tasks))).toBeNull()
@@ -100,10 +100,10 @@ describe('restored the moment the task stops asking it', () => {
 
 describe('owner: the node named the task', () => {
   const owner = { task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(2), by: 'task:lead-1' as const }
-  const unlike = thread({ tasks: [], ask: 'Can you look at the Lighthouse beside the door?', reply: 'Waiting on the review.', title: 'Lighthouse' })
+  const unlike = thread({ tasks: [], ask: 'Can you look at the shed thing before Friday?', reply: 'Waiting on the plan.', title: 'Shed' })
 
   it('points whatever the words while that task keeps the same decision id', () => {
-    const reworded = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Sign off on the Lighthouse lamp sketch?', decision: { id: 'ask-aaaaaa', key: 'k2' } } } as Partial<Task>)
+    const reworded = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Is the plan of the glass shed fine?', decision: { id: 'ask-aaaaaa', key: 'k2' } } } as Partial<Task>)
     expect(threadAskedIn({ ...unlike, askOwner: owner }, NODE, byId(reworded))).toMatchObject({ task: 't-owner', via: 'owner' })
   })
 
@@ -115,10 +115,10 @@ describe('owner: the node named the task', () => {
   it('with no decision id, only its question word for word as named holds it', () => {
     const noId = { ...owner, decision: undefined }
     const same = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: REVIEW_ASK } } as Partial<Task>)
-    const diff = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Delete the Lighthouse practice drawing' } } as Partial<Task>)
+    const diff = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Remove the old compost box' } } as Partial<Task>)
     expect(threadAskedIn({ ...unlike, askOwner: noId }, NODE, byId(same))?.via).toBe('owner')
     expect(threadAskedIn({ ...unlike, askOwner: noId }, NODE, byId(diff))).toBeNull()
-    for (const ask of [`${REVIEW_ASK} for the display`, 'Please approve this Sunflower bed seed planting list']) {
+    for (const ask of [`${REVIEW_ASK} for the spring`, 'Please approve this glass shed plan for the garden']) {
       const close = task('t-owner', { user_status: { state: 'needs', source: 'session', ask } } as Partial<Task>)
       expect(threadAskedIn({ ...unlike, askOwner: noId }, NODE, byId(close)), ask).toBeNull()
     }
@@ -181,8 +181,8 @@ describe('owner: the node named the task', () => {
 
 describe('owner: a decision settled there stays settled', () => {
   const owner = { task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(3), by: 'task:lead-1' as const }
-  const unlike = thread({ tasks: ['t-owner'], ask: 'Can you look at the Lighthouse beside the door?', askOwner: owner })
-  const answer = (over: Record<string, unknown> = {}) => ({ key: askKey(REVIEW_ASK), ask: REVIEW_ASK, text: 'Approved.', by: 'lead-1', byTitle: 'Lead', at: iso(2), askId: 'ask-aaaaaa', ...over })
+  const unlike = thread({ tasks: ['t-owner'], ask: 'Can you look at the shed thing before Friday?', askOwner: owner })
+  const answer = (over: Record<string, unknown> = {}) => ({ key: exactWords(REVIEW_ASK), ask: REVIEW_ASK, text: 'Approved.', by: 'lead-1', byTitle: 'Lead', at: iso(2), askId: 'ask-aaaaaa', ...over })
   const settled = (over: Partial<Task> = {}) => task('t-owner', { phase: 'IN_PROGRESS', user_status: { state: 'waiting', kind: 'self' }, ...over } as Partial<Task>)
 
   it('answered there for him: a quiet pointer marked answered, never his raw needs again', () => {
@@ -192,7 +192,7 @@ describe('owner: a decision settled there stays settled', () => {
     expect(read.state).toBe('pending')
     expect(threadCounts([read], NOW)).toMatchObject({ shown: 0, needs: 0 })
     // Asked there in other words by then: the id says it, for an answer given since the node named the task.
-    const reworded = { key: askKey('Sign off on the Lighthouse lamp sketch?'), ask: 'Sign off on the Lighthouse lamp sketch?' }
+    const reworded = { key: exactWords('Is the plan of the glass shed fine?'), ask: 'Is the plan of the glass shed fine?' }
     expect(threadAskedIn(unlike, NODE, byId(settled({ ask_answered: answer(reworded) } as Partial<Task>)), { nowMs: NOW })?.answered).toBe(true)
     expect(threadAskedIn(unlike, NODE, byId(settled({ ask_answered: answer({ ...reworded, at: iso(4) }) } as Partial<Task>)), { nowMs: NOW })).toBeNull()
     expect(threadAskedIn(unlike, NODE, byId(settled({ ask_answered: answer({ ...reworded, askId: undefined }) } as Partial<Task>)), { nowMs: NOW })).toBeNull()
@@ -204,18 +204,18 @@ describe('owner: a decision settled there stays settled', () => {
   })
 
   it('an answer taken back since, one past its hold, or one to another decision restores the thread', () => {
-    const back = settled({ ask_answered: answer(), asks_withdrawn: [{ key: askKey(REVIEW_ASK), ask: REVIEW_ASK, at: iso(1) }] } as unknown as Partial<Task>)
+    const back = settled({ ask_answered: answer(), asks_withdrawn: [{ key: exactWords(REVIEW_ASK), ask: REVIEW_ASK, at: iso(1) }] } as unknown as Partial<Task>)
     expect(threadAskedIn(unlike, NODE, byId(back), { nowMs: NOW })).toBeNull()
     const old = settled({ ask_answered: answer({ at: iso(24 * 8) }) } as Partial<Task>)
     expect(threadAskedIn(unlike, NODE, byId(old), { nowMs: NOW })).toBeNull()
-    const other = settled({ ask_answered: answer({ key: askKey('Delete the Lighthouse practice drawing'), ask: 'Delete the Lighthouse practice drawing', askId: 'ask-zzzzzz' }) } as Partial<Task>)
+    const other = settled({ ask_answered: answer({ key: exactWords('Remove the old compost box'), ask: 'Remove the old compost box', askId: 'ask-zzzzzz' }) } as Partial<Task>)
     expect(threadAskedIn(unlike, NODE, byId(other), { nowMs: NOW })).toBeNull()
   })
 
   it('a real new decision asked there brings the thread back as his own ask, the old answer notwithstanding', () => {
     const t = task('t-owner', {
       ask_answered: answer(),
-      user_status: { state: 'needs', source: 'session', ask: 'Pick the Lighthouse display date', decision: { id: 'ask-bbbbbb', key: 'k9' } },
+      user_status: { state: 'needs', source: 'session', ask: 'Pick the week for the shed base', decision: { id: 'ask-bbbbbb', key: 'k9' } },
     } as Partial<Task>)
     expect(threadAskedIn(unlike, NODE, byId(t), { nowMs: NOW })).toBeNull()
     expect(withAskPointers(NODE, [unlike], [t], { nowMs: NOW })[0].state).toBe('needs')
@@ -224,7 +224,7 @@ describe('owner: a decision settled there stays settled', () => {
 
 describe('his own word in the task after it asked: settled there, never asked again', () => {
   const owner = { task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(5), by: 'task:lead-1' as const }
-  const named = thread({ tasks: ['t-owner'], ask: 'Can you look at the Lighthouse beside the door?', askOwner: owner })
+  const named = thread({ tasks: ['t-owner'], ask: 'Can you look at the shed thing before Friday?', askOwner: owner })
   /** Only linked, in the very words of the task's ask: his own word there settles nothing here. */
   const linked = thread({ tasks: ['t-owner'], ask: REVIEW_ASK })
   const stopped = (memory: { id: string; ask: string; at: string } | null, over: Partial<Task> = {}) => task('t-owner', {
@@ -249,8 +249,8 @@ describe('his own word in the task after it asked: settled there, never asked ag
   it.each([
     ['he wrote before it last asked', stopped(lastAsk), iso(4)],
     ['no word of his at all', stopped(lastAsk), ''],
-    ['its report remembers another decision since', stopped({ id: 'ask-bbbbbb', ask: 'Pick the Lighthouse display date', at: iso(2.5) }), iso(2)],
-    ['it asks him another decision now', task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Pick the Lighthouse display date', decision: { id: 'ask-bbbbbb', key: 'k' } }, status_report: { state: 'needs', ask: 'Pick the Lighthouse display date', ask_id: 'ask-bbbbbb', at: iso(2.5) } } as Partial<Task>), iso(2)],
+    ['its report remembers another decision since', stopped({ id: 'ask-bbbbbb', ask: 'Pick the week for the shed base', at: iso(2.5) }), iso(2)],
+    ['it asks him another decision now', task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Pick the week for the shed base', decision: { id: 'ask-bbbbbb', key: 'k' } }, status_report: { state: 'needs', ask: 'Pick the week for the shed base', ask_id: 'ask-bbbbbb', at: iso(2.5) } } as Partial<Task>), iso(2)],
     ['it asks him something that does not fold', task('t-owner', { user_status: { state: 'needs', source: 'prompt', ask: 'Allow Bash?' } } as Partial<Task>), iso(0.5)],
   ] as const)('restored: %s', (_name, t, at) => {
     const facts = at ? wrote(at) : { nowMs: NOW }
@@ -274,7 +274,7 @@ describe('his own word in the task after it asked: settled there, never asked ag
       // Its report asks another decision behind the prompt: the thread is his own ask.
       const other = task('t-owner', {
         user_status: { state: 'needs', source, ask: 'Allow Bash?' },
-        status_report: { state: 'needs', ask: 'Pick the Lighthouse display date', ask_id: 'ask-bbbbbb', at: iso(2) },
+        status_report: { state: 'needs', ask: 'Pick the week for the shed base', ask_id: 'ask-bbbbbb', at: iso(2) },
       } as Partial<Task>)
       expect(threadAskedIn(named, NODE, byId(other), wrote(iso(1))), source).toBeNull()
       expect(threadAskedIn(linked, NODE, byId(other), wrote(iso(1))), source).toBeNull()
@@ -287,13 +287,13 @@ describe('the owner over a write that does not name it again (askOwnerKept)', ()
   it.each([
     ['nothing it asks changed', { ask: 'Approve the review', title: 'T' }, { ask: 'Approve the review', title: 'T', reply: 'new summary' }, true],
     ['its ask said again word for word', { ask: REVIEW_ASK, title: 'T' }, { ask: ` ${REVIEW_ASK.toUpperCase()}`, title: 'T' }, true],
-    ['its ask said again with detail', { ask: REVIEW_ASK, title: 'T' }, { ask: `${REVIEW_ASK} for the display`, title: 'T' }, false],
-    ['its ask now another decision', { ask: REVIEW_ASK, title: 'T' }, { ask: 'Take down the Lighthouse model lamp', title: 'T' }, false],
+    ['its ask said again with detail', { ask: REVIEW_ASK, title: 'T' }, { ask: `${REVIEW_ASK} for the spring`, title: 'T' }, false],
+    ['its ask now another decision', { ask: REVIEW_ASK, title: 'T' }, { ask: 'Put the old fence back', title: 'T' }, false],
     ['an ask where there was none', { ask: undefined, title: 'T' }, { ask: REVIEW_ASK, title: 'T' }, false],
     ['its ask cleared', { ask: REVIEW_ASK, title: 'T' }, { ask: undefined, title: 'T' }, false],
     ['a new title, no ask, the owner\'s question as its words', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Review', reply: REVIEW_ASK }, true],
     ['a new title, no ask, the owner\'s question in close words', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Review', reply: `Please ${REVIEW_ASK.toLowerCase()} today.` }, false],
-    ['a new title, no ask, words of another', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Takedown', reply: 'Take down the Lighthouse model lamp now.' }, false],
+    ['a new title, no ask, words of another', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Fence', reply: 'Put the old fence back now.' }, false],
   ] as const)('%s', (_name, before, next, kept) => {
     expect(askOwnerKept(before as Partial<OrgThread> as OrgThread, { ...next, askOwner } as Partial<OrgThread> as OrgThread)).toBe(kept)
   })

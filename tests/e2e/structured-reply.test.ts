@@ -436,7 +436,7 @@ describe('a session completing another task that is still in use', () => {
     expect(r.json.open_subtasks?.length).toBe(1)
   })
 
-  it('a Partial nobody settled blocks POST /complete and a PATCH to COMPLETE alike; force needs a real reason', async () => {
+  it('a Partial nobody settled blocks POST /complete and a PATCH to COMPLETE alike; force needs a reason', async () => {
     // A task whose last result was Partial, reopened: no session needed to make one.
     const partial = async (title: string) => {
       const id = await createTask(title)
@@ -453,7 +453,7 @@ describe('a session completing another task that is still in use', () => {
     const patch = await req('PATCH', `/api/v1/tasks/${id}`, { phase: 'COMPLETE' }, asSession(lead.sid))
     expect(patch.status, JSON.stringify(patch.json)).toBe(409)
     expect(JSON.stringify(patch.json)).toContain('task_in_use')
-    expect((await req('PATCH', `/api/v1/tasks/${id}`, { phase: 'COMPLETE', force: true, reason: 'too short' }, asSession(lead.sid))).status).toBe(409)
+    expect((await req('PATCH', `/api/v1/tasks/${id}`, { phase: 'COMPLETE', force: true, reason: '  ' }, asSession(lead.sid))).status).toBe(409)
     expect((await task(id)).phase).not.toBe('COMPLETE')
     const forced = await req('PATCH', `/api/v1/tasks/${id}`, {
       phase: 'COMPLETE', force: true, reason: 'the user dropped the German translation today',

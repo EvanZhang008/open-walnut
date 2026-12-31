@@ -1397,9 +1397,9 @@ export class ThreadChangedError extends ThreadError {
 /**
  * `opts`: his words asking to combine them (`hisWords`: his message holding them, read on the writer's own node), and the session whose reply carries the merge (threads-model.ts MergeOptions).
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
- * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
+ * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts). `first`: a change of the file made in the same write, before the merge (ask-named-again.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'stateStays' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; hisWords?: ThreadDoor['hisWords']; asker?: string } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'lineToCome' | 'stateStays' | 'record' | 'carry' | 'sameDecision' | 'home'> & { when?: (cur: ThreadsFile) => boolean; first?: (cur: ThreadsFile, at: string) => ThreadsFile; hisWords?: ThreadDoor['hisWords']; asker?: string } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   // The question the node's own status asks now, by the id its place goes by ('' for none): the caller's "same" holds only a place
@@ -1410,6 +1410,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
   let joined = false;
   const thread = await mutateThreads(taskId, (cur) => {
     if (opts.when && !opts.when(cur)) throw new ThreadChangedError(fromId);
+    if (opts.first) cur = opts.first(cur, at);
     // His words asking to combine them, read on the writer's own node: filed on the thread that goes first (withHisWordsFrom).
     if (opts.hisWords && opts.userWords) cur = withHisWordsFrom(cur, fromId, opts.userWords, opts.hisWords);
     // The thread Walnut opened for his message, joined by a session's or his own merge (Walnut's own judge logs its join itself, thread-for-now.ts).

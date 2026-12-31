@@ -74,12 +74,20 @@ describe('a placed ask settles', () => {
     expect(place(stored(after), ASK, false, T(20))).toEqual(stored(after))
   })
 
-  it('a merged card that waits on nothing keeps the place, and the second card closes', () => {
-    const merged = thread('th-aaaa0001', { ...MARKS.older, ...PLACES.held })
+  it('two cards of one decision that wait on nothing: the first keeps the place, and the second closes', () => {
+    const merged = thread('th-aaaa0001', { ...MARKS.own, ...PLACES.held })
     const second = thread('th-aaaa0002', { ...MARKS.own, ...PLACES.held })
     const after = place(file(merged, second), ASK, false, T(10))
     expect(holders(after)).toEqual(['th-aaaa0001'])
     expect(after.threads[1]).toMatchObject({ closed: { how: 'dropped', by: 'agent' } })
+  })
+
+  it('a card still marked with another decision holds the ask in its very words: by its id the ask is on its own card, which stays open', () => {
+    const merged = thread('th-aaaa0001', { ...MARKS.older, ...PLACES.held })
+    const after = place(file(merged, thread('th-aaaa0002', { ...MARKS.own, ...PLACES.held })), ASK, false, T(10))
+    expect(holders(after)).toEqual(['th-aaaa0002'])
+    expect(after.threads[1].closed).toBeUndefined()
+    expect(place(stored(after), ASK, false, T(20))).toEqual(stored(after))
   })
 
   it('a merge that moves the place moves the mark with it, so the ask reworded finds the card and opens no second one', () => {

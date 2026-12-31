@@ -85,7 +85,9 @@ describe('every place that ends a question he was asked', () => {
 
   it('and only the judge marks his words or takes the mark off', () => {
     // pods/manager.ts has a field of its own by that name: a lost pod's copy goes beside its snapshot. It marks no words.
-    const writers = all.filter(({ file }) => file !== 'pods/manager.ts').filter(({ code }) => [...code.values()].some((b) => /\bbeside: (?:true|_\w+)/.test(b))).map((x) => x.file)
+    const writers =  all.filter(({ file }) => file !== 'pods/manager.ts').filter(({ code }) => [...code.values()].some((b) => /\bbeside: (?:true|_\w+)/.test(b))).map((x) => x.file)
+      // Its `beside` is another thing: the older question kept beside a report's new one, which ends none.
+      .filter((f) => f !== 'open-ask-kept.ts' && f !== 'org/ask-taken-report.ts')
     expect(writers.sort()).toEqual(['org/asked-answer.ts'])
   })
 })

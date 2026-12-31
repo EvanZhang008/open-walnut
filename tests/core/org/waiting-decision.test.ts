@@ -22,7 +22,7 @@ import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { asksDecision } from '../../../src/core/org/undecided.js'
 import { threadPushContent } from '../../../src/core/push/thread-push.js'
-import { askKey } from '../../../src/core/same-ask.js'
+import { exactWords } from '../../../src/core/same-ask.js'
 import { threadItemText } from '../../../src/core/sessions/owed-waits.js'
 import { askedNowOf } from '../../../src/core/sessions/standing-follow.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
@@ -49,7 +49,7 @@ const card = (replies: Raw[] = [asked(10, 'A2', 'ask-pump01', WORDS, PICKS)], ov
 const two = () => card([asked(5, 'A2', 'ask-beds01', OLDER, ['Larch', 'Oak'], { ask: OLDER }), asked(10, 'A3', 'ask-pump01', WORDS, PICKS)])
 const owner = { id: NODE, title: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress', org_role: 'lead', project: 'Garden', threads_on: true } as unknown as Task
 const waiter = (ref: DecisionPointer) => ({ id: 'pump-worker', title: 'Pump worker', parent_task_id: NODE, project: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress', status_report: { state: 'needs', ask: 'Carry on with the pump?', at: at(12), same_as: NODE, decision_owner: ref } }) as unknown as Task
-const pointer = (over: Partial<DecisionPointer> = {}): DecisionPointer => ({ taskId: NODE, thread: ID, decisionId: 'ask-pump01', askKey: askKey(Q), at: at(12), ...over })
+const pointer = (over: Partial<DecisionPointer> = {}): DecisionPointer => ({ taskId: NODE, thread: ID, decisionId: 'ask-pump01', askKey: exactWords(Q), at: at(12), ...over })
 const pointedAt = (t: OrgThread, ref = pointer()) => resolveDecisionOwner(waiter(ref), NODE, [owner, waiter(ref)], ref, () => ({ decisions: [], threads: [t] }))
 
 beforeAll(async () => {
@@ -64,7 +64,7 @@ const READERS: Record<string, (t: OrgThread) => string | null | undefined> = {
   'the counts of a node\'s Threads': (t) => threadCounts([t], Date.parse(at(40))).ask,
   'the Needs you of its task': (t) => taskThreadNeeds({ state: 'waiting' } as never, { threads: threadCounts([t], Date.parse(at(40))) } as never).ask,
   'a task that waits on the same decision': (t) => pointedAt(t)?.ask,
-  'the key a new pointer keeps': (t) => (pointerTo(cardAsk(owner, t)).askKey === askKey(Q) ? Q : 'another'),
+  'the key a new pointer keeps': (t) => (pointerTo(cardAsk(owner, t)).askKey === exactWords(Q) ? Q : 'another'),
   'a mark a standing pass follows': (t) => askedNowOf(t).now,
   'what holds a task\'s close': (t) => threadItemText(t),
   'a phone push': (t) => threadPushContent(t, owner).body,
@@ -129,7 +129,7 @@ describe('the card a task id means', () => {
 })
 
 describe('a pointer to one of two decisions', () => {
-  const beds = pointer({ decisionId: 'ask-beds01', askKey: askKey(OLDER) })
+  const beds = pointer({ decisionId: 'ask-beds01', askKey: exactWords(OLDER) })
   it('says the one it was set on, while that one waits', () => {
     expect(pointedAt(two(), beds)?.ask).toBe(OLDER)
   })
@@ -139,7 +139,7 @@ describe('a pointer to one of two decisions', () => {
     expect(onceAsked(t, OLDER)).toBe(true)
   })
   it('one an older version keyed by the later answer still holds', () => {
-    expect(pointedAt(card(), pointer({ decisionId: undefined, askKey: askKey(LATER) }))?.ask).toBe(Q)
+    expect(pointedAt(card(), pointer({ decisionId: undefined, askKey: exactWords(LATER) }))?.ask).toBe(Q)
   })
 })
 

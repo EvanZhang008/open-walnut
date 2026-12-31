@@ -74,7 +74,7 @@ export class SendError extends Error {
       | 'bad_request' | 'unknown_target' | 'ambiguous_target' | 'task_has_no_session'
       | 'target_archived' | 'task_starting' | 'self_send' | 'queue_full' | 'throttled' | 'delivery_failed'
       | 'unknown_request' | 'request_already_settled' | 'not_request_target' | 'origin_session_gone'
-      | 'target_complete' | 'lead_handed_over' | 'org_off' | 'not_above' | 'no_open_ask' | 'user_words' | 'user_spoke_since' | 'area_forbidden' | 'cross_area'
+      | 'target_complete' | 'lead_handed_over' | 'org_off' | 'not_above' | 'no_open_ask' | 'which_ask' | 'user_words' | 'user_spoke_since' | 'area_forbidden' | 'cross_area'
       | 'human_approval' | 'not_confirmed' | 'delivery_unconfirmed',
     message: string,
     public statusCode = 400,
@@ -139,6 +139,8 @@ export interface SessionSendInput {
   answersAsk?: boolean;
   /** This send must reach its own target even when it stands on an error (an answer for the user it asked for): never handed up (stopped-target.ts). */
   keepTarget?: boolean;
+  /** With answersAsk: which of the task's questions, by its decision id, where it asks the user several. */
+  askId?: string;
   /** With answersAsk: the user withdrew this ask for good, until they bring it up again. */
   withdrawAsk?: boolean;
   /** With answersAsk on an ask only the user approves: their own words it acts on. */
@@ -897,7 +899,7 @@ export async function performSessionSend(input: SessionSendInput): Promise<Sessi
     prepared = await prepareAskAnswer(
       caller.kind === 'session' ? caller.record.taskId! : null, targetTaskId, words, input.userWords,
       caller.kind === 'session' ? caller.record.claudeSessionId : undefined,
-      { withdraw: input.withdrawAsk === true },
+      { withdraw: input.withdrawAsk === true, ...(input.askId ? { askId: input.askId } : {}) },
     );
   } catch (err) {
     if (err instanceof AskAnswerError) throw new SendError(err.code, err.message, err.status, targetTaskId ? { taskId: targetTaskId } : undefined);

@@ -48,10 +48,11 @@ import { outlivingLine, type OutlivingSource } from './sessions/outliving-work.j
 import type { SameAskFold } from './same-ask.js';
 import type { JoinMark, MergeMark, StatusThreadLine, StatusThreadNew, StatusThreadSplit, ThreadMark } from './sessions/status-thread-types.js';
 import { reportDecision, type AskMemory, type StatusDecision } from './ask-decision.js';
+import { waitKindOf } from './wait-said.js';
 import type { ActionItem } from './action-needed.js';
 // The web reads Action needed through this module's alias (@open-walnut/user-status).
-import { leftBelow } from './action-needed.js';
-export { ACTION_KINDS, ACTION_KIND_LABELS, leftTooLine, openActions, ownLineIsItem, promptKind, wholeAskOf, withoutLeftToo, type ActionItem, type ActionKind } from './action-needed.js';
+import { leftBelow, moreWords } from './action-needed.js';
+export { ACTION_KINDS, ACTION_KIND_LABELS, leftTooLine, moreWords, openActions, ownLineIsItem, promptKind, wholeAskOf, withoutLeftToo, type ActionItem, type ActionKind } from './action-needed.js';
 import { ERROR_OWNER_WORDS, USER_ERROR_WORDS, errorOwnerOf, usersErrorKind } from './sessions/session-error-owner.js';
 import { clockTime } from './time-words.js';
 import { lastSaidAt, newestSentenceAt, wordsWrittenAt, writtenAt, type ReportSentence } from './report-written.js';
@@ -90,11 +91,6 @@ export function storedUserState(s: Pick<UserStatus, 'state' | 'toRead' | 'snooze
  *  `own` too, its own work that wakes it, which may park it on a trigger and reads Working. */
 export const OUTSIDE_WAIT_KINDS: ReadonlySet<WaitKind> = new Set<WaitKind>(['task', 'lead', 'machine', 'outside', 'own']);
 
-/** Whether wait words carry the fixed prefix of a wait on the user ("you: ...", "user: ..."); no other word is read. Pure. */
-export function waitWordsNameUser(words: string | null | undefined): boolean {
-  return /^\s*(?:you|user|the user)\s*[:\uff1a]/i.test(words ?? '');
-}
-
 /** Someone other than the user is above it: its leader, or for Main and a lead their teams' side. */
 export function hasAbove(input: Pick<UserStatusInput, 'hasLeader' | 'isMain' | 'isLead'>): boolean {
   return !!(input.hasLeader || input.isMain || input.isLead);
@@ -111,13 +107,13 @@ export function reportWaitKind(report: Pick<StatusReport, 'waiting_kind'>, hasLe
 }
 
 /**
- * A waiting report that waits on the user in any phase: it names them as the kind ('you'), or its
- * words start with "you:". The phase rule of a report (sessions/report-phase.ts onUser) reads it the
+ * A waiting report that waits on the user in any phase: it names them as the kind ('you'; a status
+ * answer's "you:" is read into it, session-hooks/builtins.ts). The phase rule of a report (sessions/report-phase.ts onUser) reads it the
  * same way. A wait on a clock, a check or anything else ("next check at 21:00") is no ask of theirs.
  */
 export function reportWaitsOnUser(report: StatusReport): boolean {
   if (report.state !== 'waiting' || report.kindless_ask) return false;
-  return report.waiting_kind === 'you' || waitWordsNameUser(report.waiting_on);
+  return waitKindOf(report) === 'you';
 }
 
 /** A waiting report whose wait is the user's to end: on them, or on nothing it names outside. */
@@ -126,8 +122,7 @@ export function waitIsUsers(report: StatusReport | null | undefined): boolean {
   // An ask that named no kind of the user's own is no ask of theirs (readStatusReport).
   if (report.kindless_ask) return false;
   const kind = report.waiting_kind;
-  if (kind && OUTSIDE_WAIT_KINDS.has(kind)) return waitWordsNameUser(report.waiting_on);
-  return true;
+  return !(kind && OUTSIDE_WAIT_KINDS.has(kind));
 }
 
 /** The names a person reads, the same on every surface (since 2026-10-30; To read joined them
@@ -260,9 +255,11 @@ export interface StatusReport {
   decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string; apart?: 'other' | 'unread' | 'ended'; answered_at?: string; named?: true; unanswered?: true };
   /** needs: the place this ask named that was no pointer, once its session was told so (sessions/status-question.ts). */
   same_as_unbound?: string;
-  /** needs: the decision this ask is (ask-decision.ts): kept by the task across rewordings, a new one
-   *  only when the session says so (FOR_USER_ASK_ID: new). Absent on a report an older Walnut stored. */
+  /** needs: the decision this ask is (ask-decision.ts): the one its session named by its id or
+   *  asked again in its very words, else a new one. Absent on a report an older Walnut stored. */
   ask_id?: string;
+  /** needs: the other ids the task asked this same question under, before it said they are one (org/ask-named-again.ts): his words that name one of them are to this one. */
+  ask_also?: string[];
   /** needs: how many times the session named something really new about the decision (FOR_USER_ASK_NEW). */
   ask_rev?: number;
   /** needs: the last thing it named as new. */
@@ -274,6 +271,8 @@ export interface StatusReport {
   ask_said?: true;
   /** As said only, on a report that asks nothing: why its open question is over (open-ask-kept.ts); never stored. */
   close_why?: string;
+  /** As said only: the id of the question `close_why` is about, where he is asked more than one; never stored. */
+  close_ask?: string;
   /** needs, a question kept past a report that did not ask it (open-ask-kept.ts): what that report said of
    *  the work. Who asks where the work stands, or what the task just told its lead, reads it (turn-said.ts workReportOf). */
   turn_said?: TurnSaid;
@@ -351,8 +350,9 @@ export interface StatusLine {
 }
 
 /** One thing a close left for him: `words` as an ask of its own, `plain` beside a question, `box` the id his words in its box name
- *  (sessions/hold-box.ts), `choice` the open Board choice it is, asked as that, `letter` the letter it is, which his Needs you lists itself. */
-export interface HeldLine { words: string; plain: string; box?: string; form?: AskForm; id?: string; choice?: { id: string; board: string; title: string }; letter?: string }
+ *  (sessions/hold-box.ts), `choice` the open Board choice it is, asked as that, `letter` the letter it is, which his Needs you lists itself,
+ *  `decision` the id of a question a card may ask too, so the two are known as one. */
+export interface HeldLine { words: string; plain: string; box?: string; form?: AskForm; id?: string; decision?: string; choice?: { id: string; board: string; title: string }; letter?: string }
 
 /** The facts a status is derived from. Everything optional: a missing fact never invents a state. */
 export interface UserStatusInput {
@@ -650,6 +650,8 @@ export interface UserStatus {
   /** Every open thing it asks of the user, each answered and snoozed on its own (action-needed.ts):
    *  an approval, a session's prompt, a decision letter, a Board choice, its own ask. Absent when none. */
   actions?: ActionItem[];
+  /** needs: how many more questions wait on him for this task than the one `ask` says (action-needed.ts withMore). Absent: none. */
+  more?: number;
   /** needs through an action while its turn still runs (action-needed.ts applyActions): its row says Working too. */
   working?: true;
   /** Its lines, each with its own state (task-lines.ts): what it asks, does and waits on at once. */
@@ -676,7 +678,7 @@ export interface RolledAsk {
   via?: string;
   /** The decision it is (ask-decision.ts). */
   decision?: StatusDecision;
-  /** What else that task asks him: the things its close left for him, each in its words (action-needed.ts leftBelow). */
+  /** What else that task asks him: the things its close left for him, each in its words, and how many more questions wait (action-needed.ts leftBelow). */
   also?: string[];
 }
 
@@ -1252,11 +1254,11 @@ export function shownState<S extends UserState>(state: S): Exclude<S, 'read'> | 
 }
 
 /** The one line under a Needs you row's title: its category, then what it asks or what there is to
- *  read; null for a status with no category. */
-export function needsLineOf(s: Pick<UserStatus, 'state' | 'source' | 'toRead' | 'snoozed' | 'ask' | 'waitingOn' | 'category'>): { category: NeedsCategory; text: string } | null {
+ *  read, and how many more questions wait; null for a status with no category. */
+export function needsLineOf(s: Pick<UserStatus, 'state' | 'source' | 'toRead' | 'snoozed' | 'ask' | 'waitingOn' | 'category' | 'more'>): { category: NeedsCategory; text: string } | null {
   const category = s.category ?? needsCategoryOf(s);
   if (!category) return null;
-  const words = storedUserState(s) === 'read' ? s.waitingOn : s.ask;
+  const words = storedUserState(s) === 'read' ? s.waitingOn : `${s.ask ?? ''}${moreWords(s)}`;
   return { category, text: (words ?? '').replace(/\s+/g, ' ').trim() };
 }
 
@@ -1270,7 +1272,8 @@ export function needsLineText(s: Parameters<typeof needsLineOf>[0]): string {
 function askFormOf(input: UserStatusInput, s: UserStatus): AskForm | undefined {
   const r = askingReportOf(input);
   if (!r || s.state !== 'needs' || s.source !== 'session' || r.state !== 'needs' || none(r.ask)) return undefined;
-  if (clean(r.ask) !== clean(s.ask)) return undefined;
+  // The status shows another question: what a close left him, or a decision under another id.
+  if (s.heldAsk || (s.decision?.id && r.ask_id && s.decision.id !== r.ask_id)) return undefined;
   return askFormFrom(r.ask!, r.ask_kind, r.ask_options, r.ask_more);
 }
 

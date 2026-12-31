@@ -134,6 +134,7 @@ describe('every reader of ask threads goes through ask-threads.ts', () => {
   const RAW_MARK = /\.askThread\b(?!s)|askThread\?\./
   const MARK_READERS: Record<string, string> = {
     'core/org/ask-thread-mark.ts': 'the one read of the mark (isAskThread)',
+    'core/org/ask-named-again.ts': 'a card opened for a question its task says is another one: the mark goes by that one\'s id, and its card is as it was opened again',
     'core/org/ask-threads.ts': 'the helpers themselves (askThreadsServed, the close)',
     'core/org/thread-report-ask.ts': 'the placement: one decision, one thread (placeOnThreads)',
     'core/org/threads-model.ts': 'its normalisation on read',

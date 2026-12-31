@@ -97,7 +97,7 @@ const waiting = async (id: string): Promise<string[]> => (await listed(id)).filt
 const question = (k: string, crop: string) => `Which bed do the ${crop} of row ${k} go in: the south bed or the east bed?`
 /** One longer than the status's summary (user-status.ts ASK_SUMMARY_MAX, 120). */
 const longQuestion = (k: string, crop: string) => `Which bed do the ${crop} of row ${k} go in this week, now that the frost has passed and the seedlings have hardened off on the porch: the south bed or the east bed?`
-/** The same decision in other words, with the same choices (alike: ask-decision.ts sameOwnDecision). */
+/** The same decision in other words, with the same choices (another question, by its words alone). */
 const reworded = (k: string, crop: string) => `Pick a bed for the row ${k} ${crop}: south or east? I recommend the south bed.`
 /** Another subject, the same buttons. */
 const otherSubject = (k: string) => `Where should the new compost bin of row ${k} stand: by the south bed or by the east bed?`
@@ -320,6 +320,7 @@ describe("a card that asks the task's own decision while the status reads it as 
     await vi.waitFor(async () => { await derive(id); expect(askItem(await getTask(id))?.summary).toBe(barrel) }, { timeout: 8000 })
     const behind = (await getTask(id)).user_status
     const behindId = askItem(await getTask(id))!.id
+    const barrelId = (await getTask(id)).status_report!.ask_id!
     // A new decision, said so (ask_id "new"): the report's id moves on.
     const next = await call(`/tasks/${id}/report`, 'PUT', { state: 'needs', ask_id: 'new', ask: question('10', 'squash'), ask_more: 'The south bed gets the most sun.', ask_kind: 'single', ask_options: reportAskOptions(...BEDS), user_kind: 'user_own', user_kind_why: 'It is his own garden' }, sid)
     expect(next.status, message(next)).toBe(200)
@@ -336,6 +337,9 @@ describe("a card that asks the task's own decision while the status reads it as 
       expect(r?.ask_taken?.ask.ask_id).toBe(askId)
       expect(await stored(id, card)).toMatchObject({ state: 'needs', askId })
     }, { timeout: 8000 })
+    // The older decision was never answered: it waits on a card of its own, beside the new one.
+    const cards = await Promise.all((await waiting(id)).map((c) => stored(id, c)))
+    expect(cards.map((c) => c?.askId), JSON.stringify(cards)).toContain(barrelId)
   })
 
   // A decision a lead answered in his place (user_status.answeredFor) is not his to answer any more:

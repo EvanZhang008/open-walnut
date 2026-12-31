@@ -136,8 +136,8 @@ describe('a peer message the leader routes here', () => {
     h.host.configure(slice({ hash: 'h4', tasks: slice().tasks.map((t) => t.id === 'mworker0-0002' ? { ...t, phase: 'COMPLETE' } : t) }))
     const refused = await h.host.deliverFromLeader(HOME, { kind: 'peer', from: FROM, to: WORKER, text: 'again', expect_reply: false })
     expect(refused).toMatchObject({ ok: false, error: { code: 'target_complete' } })
-    const short = await h.host.deliverFromLeader(HOME, { kind: 'peer', from: FROM, to: WORKER, text: 'again', expect_reply: false, force: true, reason: 'why' })
-    expect(short).toMatchObject({ ok: false, error: { code: 'bad_request' } })
+    const blank = await h.host.deliverFromLeader(HOME, { kind: 'peer', from: FROM, to: WORKER, text: 'again', expect_reply: false, force: true, reason: '  ' })
+    expect(blank).toMatchObject({ ok: false, error: { code: 'bad_request' } })
     expect(h.delivered).toHaveLength(0)
     const forced = await h.host.deliverFromLeader(HOME, {
       kind: 'peer', from: FROM, to: WORKER, text: 'again', expect_reply: false, force: true, reason: 'its build broke after the merge',

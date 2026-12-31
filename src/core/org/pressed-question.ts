@@ -18,7 +18,7 @@ import type { OrgThread, ThreadReportAsk } from './thread-types.js';
 /** The question being answered: whether it waits on the user now, the option pressed, and, for one the card holds as asked before, that asking. */
 export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** How he gave `pick`, where the send says (OnQuestion.by). */ by?: PickBy; /** The option and no word more, or an Acknowledge of it (decision-ack.ts). */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
 
-interface Question { id?: string; ask?: string; options: readonly string[]; waits: boolean; asked?: ThreadReply }
+interface Question { id?: string; also?: readonly string[]; ask?: string; options: readonly string[]; waits: boolean; asked?: ThreadReply }
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
 /** The same words, one of them maybe cut short with an ellipsis (a summary is). */
@@ -30,7 +30,7 @@ const sameId = (a: string | undefined, b: string): boolean => !!a && a.toLowerCa
 
 /** The questions of `t`, those that wait on the user first, then the newest. */
 function questionsOf(t: OrgThread): Question[] {
-  const place = (p: ThreadReportAsk, waits: boolean): Question => ({ id: p.id, ...(p.ask ? { ask: p.ask } : {}), options: p.options ?? [], waits });
+  const place = (p: ThreadReportAsk, waits: boolean): Question => ({ id: p.id, ...(p.also ? { also: p.also } : {}), ...(p.ask ? { ask: p.ask } : {}), options: p.options ?? [], waits });
   const own: Question[] = t.state === 'needs' ? [{ ...(t.askId ? { id: t.askId } : {}), ...(t.ask ? { ask: t.ask } : {}), options: (t.options ?? []).map((o) => o.label), waits: true }] : [];
   const asks = [t.opener, ...t.messages].flatMap((h) => (h?.replies?.length ? validReplies(h.replies) : [])).filter((r) => r.kind === 'ask' && !!r.askId).sort((a, b) => b.at.localeCompare(a.at));
   const waits = taskAskWaits(t), its = t.reportAsk ? [place(t.reportAsk, waits)] : [];
@@ -42,7 +42,7 @@ function questionsOf(t: OrgThread): Question[] {
  * (undecided.ts leftOutFrom), it is one question with that one, which waits by its own id. The one reading of it for a press.
  */
 function standsFor(all: readonly Question[], ask: string): Question | undefined {
-  const named = all.find((x) => sameId(x.id, ask));
+  const named = all.find((x) => sameId(x.id, ask) || !!x.also?.some((id) => sameId(id, ask)));
   return named?.asked?.acted?.how === 'legacy' ? all.find((x) => x.waits && sameWords(x.ask, named.ask)) ?? named : named;
 }
 

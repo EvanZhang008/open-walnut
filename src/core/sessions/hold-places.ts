@@ -1,7 +1,7 @@
 /**
  * An item of a close's hold (hold-items.ts) that stands for a letter of the task or a choice on a Board. He is asked it there,
  * with its own options, so the hold does not ask it a second time while that place shows it to him (user-status-sync.ts
- * heldForHim, by quietLetters here), and the item is over with the letter or the choice, however that ended: nothing is left
+ * leftForHim, by quietLetters here), and the item is over with the letter or the choice, however that ended: nothing is left
  * there for him to answer. Where the hold itself asks a letter, in a box of its own, his words there are his reply to that letter:
  * it is answered with the item, and asks him again once he takes them back (letterOfItem, answerLetterInBox, sessions/item-taken-back.ts).
  */

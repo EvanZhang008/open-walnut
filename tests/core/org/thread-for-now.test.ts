@@ -7,7 +7,7 @@
  *     asked, and only for his chat words that name no thread; a message he files into it by name
  *     clears it; a new thread of his message is made in one builder, and nowhere else (source guard);
  *   - the candidate list is one function: open, not itself, not waiting on his decision, newest first;
- *   - a line's reason to keep it apart is 10+ characters, never the form's placeholder or only filler
+ *   - a line's reason to keep it apart is any words it gives, never the form's placeholder
  *     (the Stop check's hold and the turn end's judge are gone since 2026-12-19);
  *   - a pair kept apart is never a repeat candidate;
  *   - a card line reads apart;

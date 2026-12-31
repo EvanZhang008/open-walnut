@@ -25,6 +25,8 @@ import { turnEndOf } from './turn-ends.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import type { ReplyTurn } from '../org/thread-question.js';
 import type { TurnBound } from '../org/reply-card-op.js';
+import type { CloseOf } from '../open-ask-kept.js';
+import { answersOf } from '../same-ask.js';
 import { hostTryLevel, requestNotSent } from '../session-channel/leader-links.js';
 
 /** The turn whose end armed a question, as that end saw it (org/reply-card.ts turnEndedWith): passed by value to the answered check. */
@@ -108,10 +110,17 @@ export function storedIsNewer(stored: Pick<StatusReport, 'at' | 'turn_ended_at'>
   return Number.isFinite(about) && about > basisMs;
 }
 
+/** An answer that names by its id a question the task asked before: the stored report asks that one from now on, and the answer reads against it (org/ask-named-again.ts). */
+async function namedAgain<R extends StatusReport>(taskId: string, report: R, basisMs: number): Promise<R> {
+  if (report.state !== 'needs' || !report.ask?.trim() || storedIsNewer((await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report, basisMs)) return report;
+  return ((await (await import('../org/ask-named-again.js')).askNamedAgain(taskId, report))?.said as R | undefined) ?? report;
+}
+
 /** The task's own words on where it stands: stored, and moving its phase as its report. */
 export async function applyStatusAnswer(
   taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound; asked?: string } = {},
 ): Promise<boolean> {
+  report = await namedAgain(taskId, report, opts.midTurn ? (opts.askedAtMs ?? NaN) : turnEndedMs);
   // A pointer binds under the decision-owner lock (report-set.ts), also one the session's own ask
   // brings back over this answer (own-ask-write.ts).
   const { getTask } = await import('../task-manager.js');
@@ -126,13 +135,14 @@ export async function applyStatusAnswer(
 /**
  * The answer as the report a turn end stores, when the session wrote none itself this turn: the ask
  * it wrote itself earlier kept while it still asks it, a handed or thread-carried ask read as such,
- * stamped, its decision kept across rewordings, and admitted only if this turn asked it. Null: kept out.
+ * stamped, its decision kept by the id it says or its very words, and admitted only if this turn asked it. Null: kept out.
  * `o.unbound` is set when the place it named was no pointer: a line for the session, once per ask and place.
+ * `o.beside`: it asks another question while the one before still waits on him. `o.close`: which question its close_why ends, or the line that says why none (open-ask-kept.ts closeOf).
  * `o.stays`: the question it left to another place is on a card of its own now, and stays there as it is (open-ask-kept.ts).
  */
 async function turnEndReport(
   current: Task, sessionId: string, settled: StatusReport, prev: StatusReport | undefined, rec: SessionRecord | null,
-  stamp: (r: StatusReport) => StatusReport, o: { taskId: string; holdsAsk: boolean; midTurn?: boolean; unbound?: string; stays?: true },
+  stamp: (r: StatusReport) => StatusReport, o: { taskId: string; holdsAsk: boolean; midTurn?: boolean; unbound?: string; stays?: true; beside?: true; close?: CloseOf },
 ): Promise<StatusReport | null> {
   const { taskId } = o;
   let report = settled;
@@ -151,8 +161,11 @@ async function turnEndReport(
   const { keepOwnAskWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   if (!placed) report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
   // A question he has not answered outlives an answer that asks nothing, whoever wrote it (open-ask-kept.ts).
-  const { askStamped, keepOpenQuestion, leftElsewhere } = await import('../open-ask-kept.js');
-  const open = await keepOpenQuestion(current, settled, report, prev, `task:${taskId}`);
+  const { askStamped, closeFor, keepOpenQuestion, leftElsewhere } = await import('../open-ask-kept.js');
+  const { sameDecisionId } = await import('../org/ask-id-words.js');
+  const { close_why, close_ask } = settled;
+  o.close = await closeFor(current, { ...(placed ? settled : report), close_why, close_ask }, prev);
+  const open = await keepOpenQuestion(current, settled, { ...report, close_why: o.close.last ? close_why : undefined }, prev, `task:${taskId}`);
   report = open.report;
   // Naming a card of another task, a letter, or a place it was told to leave the decision to, for that very ask by its id, gives way that earlier ask too.
   const other = (await import('./letter-pointer.js')).letterIdOf(settled.same_as) ? 'letter' as const
@@ -169,8 +182,8 @@ async function turnEndReport(
   // The decision id its answer said, read before the stamp: one that is not its own last question's gets a new id there.
   const { readDeclared } = await import('../ask-decision.js');
   const saidId = readDeclared(report.ask_id, undefined).id;
-  // The decision it names keeps its id, in whatever words (ask-decision.ts).
-  report = askStamped(report, prev, open, open.kept ? {} : (await import('./hold-items.js')).idBesideHeld(current, prev, report));
+  // The decision it asks: the one it names by its id or puts in its very words, one a refused close keeps too (hold-items.ts), else a new one (ask-decision.ts).
+  report = askStamped(report, prev, { ...open, answered: answersOf(current) }, open.kept ? undefined : (await import('./hold-items.js')).idBesideHeld(current, report));
   // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
   const { askSinceStamp } = await import('./user-spoke.js');
   const askSince = askSinceStamp(report, prev);
@@ -179,6 +192,8 @@ async function turnEndReport(
   const { admitTurnEndAsk } = await import('./turn-end-ask.js');
   const admitted = await admitTurnEndAsk(report, prev, { taskId, sessionId, compactedAt: rec?.lastCompactAt, midTurn: o.midTurn });
   if (!admitted) return null;
+  // Another question than the one that waits on him: that one waits beside it (org/ask-beside-ask.ts), once this is stored.
+  if (open.beside && !sameDecisionId(admitted.ask_id, prev!.ask_id)) o.beside = true;
   // Kept as it was, with the place it was left to: this answer named none for it, so there is none to bind or to tell it of.
   if (open.kept && leftElsewhere(admitted) && (placed || !settled.same_as)) { o.stays = true; return admitted; }
   // At the place it named already: used all the same.
@@ -220,7 +235,7 @@ async function saveStatusAnswer(
   taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound; asked?: string },
 ): Promise<boolean> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
-  const { askTakenOf, withTakenCarried } = await import('../org/ask-taken-report.js');
+  const { takenAsksOf, withoutAnswered, withoutTaken, withTakenCarried } = await import('../org/ask-taken-report.js');
   // A finished task reads Done whatever its session said, and a write to a COMPLETE row would
   // announce it as completed again (updateTaskRaw names the event by phase).
   const current = await getTask(taskId).catch(() => null);
@@ -253,7 +268,9 @@ async function saveStatusAnswer(
   // a needs thread out of needs: status-thread-line.ts).
   const { asksUserFresh } = await import('../user-ask-park.js');
   const asksUser = taskLike && report.state === 'needs' && (await asksUserFresh(current, { ownReport: false }));
-  const { lines: threadFields, rest: settled } = takeThreadFields(taskLike ? settleStateFromThreads(report, { asksUser }) : report);
+  const { lines: threadFields, rest: read } = takeThreadFields(taskLike ? settleStateFromThreads(report, { asksUser }) : report);
+  // Asked about one question, its reason with no id is about that one: he may have answered it since, and it ends no other.
+  const settled = read.close_why && !read.close_ask && opts.asked ? { ...read, close_ask: opts.asked } : read;
   if (!taskLike) delete threadFields.threads_new;
   // Whether its ask lives on a thread: with ask_threads on, a task with Threads off too (org/ask-threads.ts).
   const holdsAsk = placesAskOnThread(current);
@@ -264,13 +281,13 @@ async function saveStatusAnswer(
   // The writer is the session asked, recorded here; a session_id the parsed answer carried is dropped.
   const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), ...(reacted ? { reacted } : {}), session_id: sessionId });
   const derive: Parameters<typeof turnEndReport>[6] = { taskId, holdsAsk, midTurn: opts.midTurn };
-  const held = await (await import('./report-set.js')).heldWith(current, prev), why = (await import('../org/thread-node-close.js')).closeWhyOf(settled.close_why), over = why ? { why, by: `task:${taskId}`, ...(opts.asked ? { id: opts.asked } : {}) } : undefined;
   // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
   const { ownWriteOfTurn, keepOwnTurnWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   const { askSnoozeCarried } = await import('../action-needed.js');
+  const { closeFor } = await import('../open-ask-kept.js');
   // But one that asks him what he answered on its card since says where the turn stood before his answer: the turn's own words say it now.
-  // So it is once that question was taken off it: kept, a question the turn asks again would be dropped with it and never shown.
-  const askGone = !prev?.ask?.trim() && !!settled.ask?.trim() && (!!settled.ask_heard || (prev?.state === 'needs' && !!prev.last_ask && !askTakenOf(prev)));
+  // So it is once that question was taken off it (an older one may wait on beside it): kept, a question the turn asks again would be dropped with it and never shown.
+  const askGone = !prev?.ask?.trim() && !!settled.ask?.trim() && (!!settled.ask_heard || (prev?.state === 'needs' && !!prev.last_ask && takenAsksOf(prev).every((t) => t.beside)));
   if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs) && !askGone && !(prev.state === 'needs' && await (await import('../org/thread-report-ask.js')).reportAskAnswered(taskId, prev))) {
     log.session.info('status answer kept the session\'s own write of this turn', { taskId, sessionId, state: prev.state, answerState: settled.state });
     report = stamp(keepOwnTurnWrite(prev, settled));
@@ -278,9 +295,11 @@ async function saveStatusAnswer(
     const { card, unused } = await cardForOwnAsk(taskId, report, settled);
     if (unused) report = notUsed(report, prev, settled.same_as!, unused, derive);
     if (card) report = await boundReport(current, sessionId, { ...report, same_as: card }, prev, derive);
+    // Its reason may be for a question that waits beside the one it wrote this turn; that one it asked itself, so it is not over.
+    const close = await closeFor(current, { ...settled, ask: undefined }, prev);
+    if (!close.last) derive.close = close;
   } else {
-    const about = (await import('./hold-items.js')).saidOfAnother(over, prev) ? { ...settled, close_why: undefined } : settled;
-    const derived = await turnEndReport(current, sessionId, about, prev, rec, stamp, derive);
+    const derived = await turnEndReport(current, sessionId, settled, prev, rec, stamp, derive);
     if (!derived) return false;
     report = derived;
   }
@@ -288,7 +307,11 @@ async function saveStatusAnswer(
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // read against the report as stored at the write; `prev` is what this one was made from, so an ask
   // asked again meanwhile is not lost (org/ask-taken-report.ts withTakenCarried).
-  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, prev), ...askSnoozeCarried(cur, report), ...held(cur, report, over) }), {
+  const { cardForBeside, keptBeside } = await import('../org/ask-beside-ask.js');
+  const beside = derive.beside ? keptBeside(current, report, prev!) : null, stored = beside ?? report;
+  const { endsBeside, heldWith } = await import('./report-set.js');
+  const over = endsBeside(settled, derive.close ?? {}, `task:${taskId}`), held = await heldWith(current, prev, over);
+  const wrote = await updateTaskRaw(taskId, (cur) => ({ status_report: withoutAnswered(withoutTaken(withTakenCarried(stored, cur.status_report, prev), over?.q.id, over?.over), answersOf(cur)), ...askSnoozeCarried(cur, report), ...held(cur, stored) }), {
     emitEvent: true, source: 'status-report',
     // Checked again inside the write: a report put while the answer was being stored wins too.
     shouldUpdate: (cur) => {
@@ -298,6 +321,10 @@ async function saveStatusAnswer(
   });
   // Nothing stored: its thread lines and phase move nothing either.
   if (newerMeanwhile) return false;
+  if (beside && wrote.changed) await cardForBeside(current, prev!);
+  if (derive.close?.line && !derive.close.over) (await import('./status-riding.js')).rideLine(sessionId, `close-why:${taskId}`, `- ${derive.close.line}`);
+  const unused = await (await import('../open-ask-kept.js')).idUnused(current, settled, report, prev);
+  if (unused) (await import('./status-riding.js')).rideLine(sessionId, `ask-id:${taskId}`, `- ${unused}`);
   if (derive.unbound) (await import('./status-riding.js')).rideLine(sessionId, `same-as:${taskId}`, derive.unbound);
   // A place that holds now: the line about an earlier one that did not is over.
   else if (report.decision_owner) (await import('./status-riding.js')).unrideLine(sessionId, `same-as:${taskId}`);
@@ -386,7 +413,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const rec = await getSessionByClaudeId(sessionId).catch(() => null);
     if (isSupersededSession(rec)) return false;
     const { getTask } = await import('../task-manager.js');
-    const task: Task | null = await getTask(taskId).catch(() => null);
+    let task: Task | null = await getTask(taskId).catch(() => null);
     if (!task || task.phase === 'COMPLETE' || task.status === 'done') return false;
     const { FOR_USER_PROMPT, readStatusReport } = await import('../session-hooks/builtins.js');
     const { configuredUiLanguage, nonEnglishUiLanguage, uiLanguageName } = await import('../ui-language.js');
@@ -432,12 +459,14 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     // What the session is told once its report is stored (ask-repeat.ts: an ask he answered, left out when asked again).
     let afterStore: (() => Promise<void>) | undefined;
     if (read) {
+      read = await namedAgain(taskId, read, askedMidTurn ? askedAt : turnEndedMs);
+      const now: Task = task = await getTask(taskId).catch(() => null) ?? task;
       // An ask that repeats a decision he answered on a card elsewhere is asked once more, with
       // where he answered and what he chose (ask-repeat.ts, experiment asks_once_across_org).
       const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer, prompt, prev: task.status_report, holdsAsk: placesAskOnThread(task),
         ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport,
         midTurn: askedMidTurn, turnRunning: () => sessionRunner.isTurnRunning(sessionId), inConversation: !sideOnly,
-        readHis: async () => (await import('./report-phase.js')).turnAnsweredPerson((await getSessionByClaudeId(sessionId).catch(() => null))?.humanInputAt, turnEndedMs, task.status_report) });
+        readHis: async () => (await import('./report-phase.js')).turnAnsweredPerson((await getSessionByClaudeId(sessionId).catch(() => null))?.humanInputAt, turnEndedMs, now.status_report) });
       // Given while a turn runs: not stored, that turn's own end is asked and checked.
       if (!again) return false;
       read = again.report;

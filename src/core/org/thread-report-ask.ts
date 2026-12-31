@@ -35,15 +35,14 @@ import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
-import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, sameOwnDecision, stampAskDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
-import { asksItAgain } from '../open-ask-kept.js';
+import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { choiceShapes } from './ask-card.js';
 import { declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered, repliesOn } from './thread-return.js';
 import { asksBack } from './his-answers.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
-import { answerFor, answersOf } from '../same-ask.js';
+import { answerFor, answersOf, askedInWords } from '../same-ask.js';
 import { statusReportAt } from '../report-written.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { mayPlaceAsk } from './ask-place-brake.js';
@@ -86,7 +85,7 @@ const ASK_MORE_MAX = 1200;
  * card is compared with (taskAskWords): the shown `ask` may be a summary cut short, and a standing ask
  * shows no choices.
  */
-export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords & { /** He answers it with Yes or No: a report has no choices for that. */ yesNo?: true }; /** More than one of its options may be picked. */ several?: true; /** What its report says under the question, whole ('': nothing): its card says that in place of what it said before (report-said.ts sayOnPlace). */ explained?: string }
+export interface TaskAsk { id: string; /** StatusReport.ask_also. */ also?: string[]; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; /** When the report that asks it was made. */ reported?: string; since?: string; asked?: DecisionWords & { /** He answers it with Yes or No: a report has no choices for that. */ yesNo?: true }; /** More than one of its options may be picked. */ several?: true; /** What its report says under the question, whole ('': nothing): its card says that in place of what it said before (report-said.ts sayOnPlace). */ explained?: string }
 
 type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report' | 'session_id' | 'ask_answered' | 'asks_answered'>>;
 
@@ -113,7 +112,8 @@ export function taskAskNow(t: Pick<Task, 'phase' | 'status' | 'user_status'> | n
   if (!t || t.phase === 'COMPLETE' || t.status === 'done') return null;
   const s: UserStatus | undefined = t.user_status ?? undefined;
   if (!s || s.sameAsk || s.answeredFor || s.snoozed) return null;
-  const item = (s.actions ?? []).find((i) => i.kind === 'ask') ?? (s.state === 'needs' && s.source === 'session' ? ownItemOf(s) : null);
+  // Its own before one it keeps beside it, which has a box of its own (`hold`).
+  const asks = (s.actions ?? []).filter((i) => i.kind === 'ask'), item = asks.find((i) => !i.hold) ?? asks[0] ?? (s.state === 'needs' && s.source === 'session' ? ownItemOf(s) : null);
   return !item || item.snoozedUntil ? null : askOfItem(item);
 }
 
@@ -135,7 +135,7 @@ export const reportAskOf = (r: StatusReport | null | undefined): TaskAsk | null 
 function askOfReport(r: StatusReport | null | undefined, d: { id: string; ask: string } | null): TaskAsk | null {
   if (!d || !r) return null;
   const since = askBegan(r);
-  return { ...d, ...(since ? { since } : {}), asked: { ...reportWords(r, d.id), ...(r.ask_kind === 'yes_no' ? { yesNo: true as const } : {}) }, ...(r.ask_kind === 'multi' ? { several: true as const } : {}), explained: saidUnder(r.ask_more) };
+  return { ...d, ...(r.ask_also?.length ? { also: r.ask_also } : {}), ...(since ? { since } : {}), asked: { ...reportWords(r, d.id), ...(r.ask_kind === 'yes_no' ? { yesNo: true as const } : {}) }, ...(r.ask_kind === 'multi' ? { several: true as const } : {}), explained: saidUnder(r.ask_more) };
 }
 
 /**
@@ -406,6 +406,12 @@ export function questionOnCards(threads: readonly OrgThread[], id: string): 'wai
   if (standsOpen(last)) return 'waits';
   return last && overByHisAct([last.t], { id, ask: last.r.ask ?? '', reported: last.r.at }) ? 'ended' : undefined;
 }
+/** The task's own word on its open card ended the question `id` there last: another question of the card takes its place (`supersedes`), or it is void, with why. Pure. */
+export function overOnCard(threads: readonly OrgThread[], id: string | undefined): boolean {
+  // Its words stay as a message to read once it asks nothing (thread-requests-replies.ts wasAsked).
+  const last = id && threads.filter((t) => !t.movedTo && !t.closed).flatMap((t) => repliesOn(t)).filter((r) => r.askId === id && (r.kind === 'ask' || !!r.voidWhy)).sort((a, b) => a.at.localeCompare(b.at)).pop();
+  return !!last && !!last.voidWhy && (last.kind !== 'ask' || !!last.acted) && !hisOwnAct(last.acted?.how);
+}
 /** It stands open there: nothing of his is on it, on an open card. */
 const standsOpen = (on: { t: OrgThread; r: ThreadReply } | undefined): boolean => !!on && !on.t.closed && !on.r.acted && !on.r.voidWhy;
 /**
@@ -526,7 +532,7 @@ export function askPlaceWords(ask: TaskAsk): string {
 export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
   const options = ask.asked?.yesNo ? choiceShapes([], 'yes_no').map((o) => o.label) : taskAskWords(ask).options;
-  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(ask.asked?.heard ? { heard: true as const } : {}), ...(options?.length ? { options: [...options], ...(ask.several ? { several: true as const } : {}) } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
+  return { id: ask.id, ...(ask.also ? { also: ask.also } : {}), at, ...(words ? { ask: words } : {}), ...(ask.asked?.heard ? { heard: true as const } : {}), ...(options?.length ? { options: [...options], ...(ask.several ? { several: true as const } : {}) } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
 }
 
 /** At most this many questions a place remembers of those before it. */
@@ -540,13 +546,12 @@ function placeAfter(was: ThreadReportAsk | undefined, next: ThreadReportAsk): Th
 
 /**
  * A thread Walnut opened for a decision other than `ask` (ask-threads.ts): the mark names another id,
- * and its question is not the same decision by the one task's words rule (sameOwnDecision). It
- * takes only its own decision. Pure.
+ * or, asked with no id, its question is not in the very same words. It takes only its own decision. Pure.
  */
 export function askThreadOfAnother(t: Pick<OrgThread, 'askThread' | 'reportAsk' | 'title'>, ask: DecisionWords): boolean {
   if (!t.askThread) return false;
   if (ask.id && t.askThread.id.toLowerCase() === ask.id.toLowerCase()) return false;
-  return !sameOwnDecision({ id: t.askThread.id, ask: t.reportAsk?.ask || t.title }, { ask: ask.ask });
+  return isDecisionId(ask.id) || !askedInWords(t.reportAsk?.ask || t.title, ask.ask);
 }
 
 /**
@@ -631,6 +636,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
   // The ask a card took off the report, asked again once that card stopped asking without his
   // answer (ask-taken.ts askAgainIfCardLeft). True: the report changed; its place follows at the next derive.
   if (askTakenOf(task.status_report)) {
+    if (await (await import('./ask-beside-ask.js')).backOverChat(task, threads)) return true;
     // What that report says under it first, when the write that puts it on the card failed or was cut off: one he answered meanwhile leaves the report there.
     await (await import('./ask-explained.js')).explainOnCard(task.id, null, { ...(threads ? { threads } : {}) });
     if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
@@ -820,11 +826,8 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     // Full (ask-taken-report.ts TAKEN_MAX): it keeps asking beside the card, two places at worst, never none.
     if (takenFull(prev, words)) { takeRefusedTold(taskId, held.id, report.ask); return report; }
     takeRefusedTold(taskId, null);
-    // Under the id of the report before only when it is that question for certain: by likeness it took the id of another one he
-    // has not answered, which then read as asked on this card (2026-12-30).
-    const said = asksItAgain(report, prev) ? readDeclared(report.ask_id, report.ask_new) : { isNew: true };
     // Kept under the id the card holds when the session named it, so the derive after finds that card (stampedAsCardHolds).
-    let asked = stampedAsCardHolds(stampAskDecision(report, prev, said), on!.as, declared.id);
+    let asked = stampedAsCardHolds(stampSaidDecision(report, prev), on!.as, declared.id);
     // The id it kept word for word may be one another card had: then this card's question gets a new one (hadByAnother).
     if (card && !declared.id && !asked.ask_said && asked.ask_id && hadByAnother(threads, asked.ask_id, card.id)) asked = { ...asked, ask_id: mintAskId() };
     if (card && !declared.id && asked.ask_id) await markThreadDecision(taskId, card.id, asked.ask_id, 'certain');

@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { childrenByParent, completeStatusFacts, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import { setAskThreads } from '../../src/core/org/keeps-threads.js'
 import { setOneCard } from '../../src/core/org/one-card.js'
 import { withHeldAsk } from '../../src/core/org/thread-report-ask.js'
@@ -114,7 +114,7 @@ describe('what ends the question ends it while the turn runs too', () => {
     expect(withHeldAsk(runs, [card()])[0]!.state).toBe('working')
   }
   it('he wrote to the task since', () => gone(started(rest()), { person: at('10:59') }))
-  it('it was answered for him', () => gone(started(rest(), { asks_answered: [{ key: askKey(ASK), ask: ASK, text: 'The tin one', by: 'lead', byTitle: 'The garden', at: at('10:50') }] })))
+  it('it was answered for him', () => gone(started(rest(), { asks_answered: [{ key: exactWords(ASK), ask: ASK, text: 'The tin one', by: 'lead', byTitle: 'The garden', at: at('10:50') }] })))
   it('its report asks nothing now', () => gone(started(rest(), { status_report: { state: 'working', now: 'Hanging the lamp', at: at('11:30'), rule: 2 } })))
   it('the task is finished', () => { expect(items(derived(started(rest(), { phase: 'COMPLETE' }), { running: true }))).toEqual([]) })
   it('his answer stands on its card, before the task\'s status is made again', () => {

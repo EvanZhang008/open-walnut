@@ -27,20 +27,23 @@ import { settlerFor, SettleError, type SettledVia } from './ask-settle.js';
 import { asksPerson } from '../approvals/ask-me.js';
 import { ambiguousIdMessage, matchIdRef, missingIdMessage } from '../../lib/id-ref.js';
 import type { SessionRecord, Task } from '../types.js';
+import type { StatusReport } from '../user-status.js';
 import { isLiveSessionStatus } from '../routines/session-target.js';
 import { briefTeam } from '../user-status.js';
 import { decisionSinceOf, settleCheck, usersWordsLine, verifyUsersWords, type UsersWordsCheck, type UserSaid } from './user-spoke.js';
-import { reportDecision } from '../ask-decision.js';
-import { answersOf, answersToDecision, askAnswerLine, askKey, keptAnswers, recordOfAsk, type AskAnswer, type SameAskFold } from '../same-ask.js';
+import { answerContextOf, besideAsks, reportDecision } from '../ask-decision.js';
+import { sameDecisionId } from '../org/ask-id-words.js';
+import { looseTaken, withoutTaken } from '../org/ask-taken-report.js';
+import { answerFor, answersOf, answersToDecision, askAnswerLine, keptAnswers, recordOfAsk, type AskAnswer, type SameAskFold, askedInWords, exactWords } from '../same-ask.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { holdKind, holdNeedsUsersWords, OWED_KIND_UNKNOWN } from './owed-kind.js';
 import { switchingFrom } from './switch-flight.js';
 import { isSupersededSession } from './engine-switch-marker.js';
-import { endHeld, heldAgain, heldItems, sameHeld, type HeldQuestion, type HoldChange } from './hold-items.js';
+import { asksBeside, endHeld, heldAgain, heldItems, sameHeld, type HeldQuestion, type HoldChange } from './hold-items.js';
 
 export class AskAnswerError extends Error {
-  constructor(readonly code: 'not_above' | 'no_open_ask' | 'user_words' | 'user_spoke_since' | 'bad_request' | 'human_approval' | 'not_confirmed', message: string, readonly status = 409) {
+  constructor(readonly code: 'not_above' | 'no_open_ask' | 'which_ask' | 'user_words' | 'user_spoke_since' | 'bad_request' | 'human_approval' | 'not_confirmed', message: string, readonly status = 409) {
     super(message);
     this.name = 'AskAnswerError';
   }
@@ -104,7 +107,7 @@ function finishedAskOf(t: Pick<Task, 'status_report'>): OpenAsk {
  * a letter's sending; null when Walnut keeps no time for it (a Board choice), so his words of the
  * last week count (user-spoke.ts verifyUsersWords).
  */
-async function askPutAt(target: Task, where: AskWhere): Promise<string | null> {
+async function askPutAt(target: Task, where: AskWhere, asked: StatusReport | null | undefined): Promise<string | null> {
   if (where === 'letter') {
     try {
       const { openLettersNow } = await import('../human-inbox/store.js');
@@ -117,7 +120,7 @@ async function askPutAt(target: Task, where: AskWhere): Promise<string | null> {
     }
   }
   if (where === 'choice') return null;
-  return decisionSinceOf(target.status_report);
+  return decisionSinceOf(asked);
 }
 
 /** Whether `caller` stands above `target`: a task it is under, Main, or an open lead or VP whose team holds it (a closed one leads nothing). Pure. */
@@ -195,10 +198,39 @@ export async function notDeliveredLive(err: unknown): Promise<boolean> {
   return err instanceof SendNoLongerWantedError || isSessionStopSuperseded(err);
 }
 
+/**
+ * The question an answer is to, and the report that asks it (`asked`): one that waits beside the task's own is asked by the report kept
+ * for it (hold-items.ts asksBeside: on the report, or by the hold of a refused close). A task may ask several, and the one its status shows is only the newest: where more than one waits
+ * in its report and none is named (`named`, its id) the answer is refused with the list, for an answer to one never settles another. One on a card is
+ * answered there, so it is none of them. `picked`: when that question was put to him, for one that is not simply what the task shows.
+ */
+function askMeant(target: Task, open: OpenAsk, named: string | undefined): { open: OpenAsk; asked: StatusReport | null | undefined; picked?: { since: string | null } } {
+  const own = target.status_report, reads = 'ask' in open && (open.where === 'report' || open.where === 'chat');
+  if (!named && 'ask' in open && !reads) return { open, asked: own };
+  // What a refused close left him is on show in its own words: a question it keeps, or a thing under no id.
+  const held = target.user_status?.heldAsk && 'ask' in open ? open.ask : undefined, its = asksBeside(own, target.result_report);
+  const left = held === undefined ? undefined : its.find((q) => q.ask === held) ?? { ...own, ask: held, ask_id: undefined } as StatusReport;
+  // Under a prompt, a letter or another thing that shows first, its report's question waits still, and its id names it. One shown on another task is answered there.
+  const under = !!named && !reads && !target.user_status?.sameAsk && (target.user_status?.state === 'needs' || !!target.user_status?.chatAsk);
+  const asks = left ?? (own?.state === 'needs' && own.ask ? own : undefined), shown = (reads || under) && asks ? [{ ...asks, thread: '' }] : [];
+  // A finished task, or an Org node (it asks on its Threads), has its one question here.
+  const beside = target.phase === 'COMPLETE' || target.org_role ? [] : [...besideAsks(own).filter((q) => !!q.thread), ...its.filter((q) => q !== left).map((q) => ({ ...q, thread: '' }))].filter((q) => !!q.ask_id);
+  // One answered already waits no more: it is answered anew only where it is alone, or by its id.
+  const waits = (q: StatusReport): boolean => !answerFor(answersOf(target), q.ask, Date.now(), answerContextOf(q, target.due_date));
+  const here = [...shown.filter(waits), ...beside.filter((q) => !q.thread)], all = [...shown, ...beside];
+  const list = (qs: typeof all): string => qs.map((q) => `${q.ask_id ?? 'no id'} "${oneLine(q.ask ?? '', 120)}"${q.thread ? ` (on its card ${q.thread})` : ''}`).join('; ');
+  const hit = named ? all.find((q) => sameDecisionId(q.ask_id, named)) : here.length ? here[0] : 'none' in open && beside.length === 1 ? beside[0] : undefined;
+  if (named && !hit) throw new AskAnswerError('no_open_ask', `Not sent: "${target.title}" (${target.id}) asks the user no question ${named.slice(0, 40)} now.${all.length ? ` It asks him: ${list(all)}.` : ''}`);
+  if (!named && here.length > 1) throw new AskAnswerError('which_ask', `Not sent: "${target.title}" (${target.id}) asks the user more than one question: ${list(here)}. Send it again with ask_id, the id of the one you answer.`);
+  if (!hit) return { open, asked: own };
+  if (hit === shown[0]) return { open: named ? { ...(reads ? open : { where: 'report' as const }), ask: hit.ask! } as OpenAsk : open, asked: left?.ask_id ? left : own, ...(named ? { picked: { since: decisionSinceOf(hit) } } : {}) };
+  if (hit.thread) throw new AskAnswerError('no_open_ask', `Not sent: ${hit.ask_id} waits on the user on card ${hit.thread} of "${target.title}" (${target.id}). Tell the task your decision in a plain message; it closes that card with close_why.`);
+  return { open: { ask: hit.ask!, where: 'report' }, asked: hit, picked: { since: decisionSinceOf(hit) } };
+}
+
 /** The decision the answered ask carries (ask-decision.ts), recorded on the answer: its id and key. */
-function decisionOfAsk(target: Task, ask: string): Pick<AskAnswer, 'askId' | 'decisionKey'> {
-  const r = target.status_report;
-  if (r?.state !== 'needs' || askKey(r.ask) !== askKey(ask)) return {};
+function decisionOfAsk(target: Task, r: StatusReport | null | undefined, ask: string): Pick<AskAnswer, 'askId' | 'decisionKey'> {
+  if (r?.state !== 'needs' || !askedInWords(r.ask, ask)) return {};
   const d = reportDecision(r, target.due_date);
   return d ? { askId: d.id, decisionKey: d.key } : {};
 }
@@ -226,7 +258,7 @@ export interface PreparedAnswer {
  */
 export async function prepareAskAnswer(
   callerTaskId: string | null, targetTaskId: string | undefined, text: string, userWords?: string,
-  callerSessionId?: string, opts: { withdraw?: boolean } = {},
+  callerSessionId?: string, opts: { withdraw?: boolean; /** The question it answers, by its id. */ askId?: string } = {},
 ): Promise<PreparedAnswer> {
   if (!targetTaskId) throw new AskAnswerError('bad_request', 'answers_ask needs a task to answer: name it in `to` (or answer its request)', 400);
   const { listTasks, updateTaskRaw } = await import('../task-manager.js');
@@ -242,7 +274,7 @@ export async function prepareAskAnswer(
       `Not sent: answers_ask answers a task's question to the user in the user's place, which only a task it is under, its lead or VP, or Main does; "${target.title}" (${target.id}) is not below you. `
       + 'Send it without answers_ask, or tell the task that leads it.');
   }
-  const open = target.phase === 'COMPLETE' ? finishedAskOf(target) : openAskOf(target);
+  const { open, asked, picked } = askMeant(target, target.phase === 'COMPLETE' ? finishedAskOf(target) : openAskOf(target), opts.askId);
   if ('none' in open) {
     throw new AskAnswerError('no_open_ask', `Not sent: "${target.title}" (${target.id}) has no ask to answer here: ${open.none}. Or send it without answers_ask.`);
   }
@@ -254,8 +286,8 @@ export async function prepareAskAnswer(
   // The kind is the report's: it says what the ask approves only for the report's own ask (or an org
   // node's, from its report); a choice, prompt or letter carries its own checks where it is settled.
   // A prompt over a report that still asks keeps the report's kind (the prompt shows first, user-status.ts).
-  const kind = where === 'report' || where === 'chat' || (where === 'prompt' && target.status_report?.state === 'needs')
-    ? target.status_report?.ask_own?.kind : undefined;
+  const kind = where === 'report' || where === 'chat' || (where === 'prompt' && asked?.state === 'needs')
+    ? asked?.ask_own?.kind : undefined;
   const askMe = await asksPerson();
   const words = (userWords ?? '').replace(/\s+/g, ' ').trim();
   // The user's words are checked in Walnut's own record, written after the ask, however short: a
@@ -266,11 +298,11 @@ export async function prepareAskAnswer(
   // the user decides, or one written before kinds were kept that names none, needs the user's words
   // written since it was put to the user.
   const hold = openOwed(target.result_report);
-  const decision = decisionOfAsk(target, ask);
+  const decision = decisionOfAsk(target, asked, ask);
   const heldKind = hold && heldItems(hold, questionOf({ ask, ...decision })).length && holdNeedsUsersWords(hold, askMe) ? holdKind(hold) : undefined;
   const reportNeeds = !!kind && needsUsersWords(kind, askMe);
   // His words count only after the later of the ask and the hold (a hold newer than the ask included).
-  const askAt = caller && (reportNeeds || opts.withdraw) ? await askPutAt(target, where) : null;
+  const askAt = caller && (reportNeeds || opts.withdraw) ? await askPutAt(target, where, asked) : null;
   const putAt = heldKind && hold && !(askAt && askAt > hold.at) ? hold.at : askAt;
   if (caller && (reportNeeds || heldKind)) {
     const what = reportNeeds ? `${kind} ask` : heldKind === OWED_KIND_UNKNOWN ? 'held ask of no known kind' : `held ${heldKind} ask`;
@@ -286,12 +318,12 @@ export async function prepareAskAnswer(
   }
   // The user's words in the task come first: an answer in the user's place never goes against what
   // the user already wrote there unseen.
-  const check = caller ? await settleCheck(target, caller.id, userWords, 'sent', everything, { anyAsk: true }) : null;
+  const check = caller ? await settleCheck(target, caller.id, userWords, 'sent', everything, { anyAsk: true, ...(picked ? { picked } : {}) }) : null;
   if (check?.refusal) throw new AskAnswerError('user_spoke_since', check.refusal);
   const userSaid = check?.said;
   const byTitle = caller ? caller.title : 'The user';
   const answer: AskAnswer = {
-    key: askKey(ask), ask, text: text.replace(/\s+/g, ' ').trim().slice(0, 500),
+    key: exactWords(ask), ask, text: text.replace(/\s+/g, ' ').trim().slice(0, 500),
     by: caller ? caller.id : 'human', byTitle, at: new Date().toISOString(),
     ...(caller && words ? { userWords: words.slice(0, 500) } : {}),
     // Only the resolved caller task's own session is recorded; a person's answer has none.
@@ -318,12 +350,17 @@ export async function prepareAskAnswer(
     commit: async () => {
       // Kept beside the ones before it, read under the row's lock: one answer never takes another's
       // place, even one recorded while this message was on its way.
-      await updateTaskRaw(target.id, (cur) => ({
-        ask_answered: answer,
-        asks_answered: keptAnswers(cur.asks_answered ?? (cur.ask_answered ? [cur.ask_answered] : []), answer),
-        // Only the hold checked above: one written since (another kind, maybe) is not settled unchecked.
-        ...(hold && cur.result_report?.owed?.at === hold.at ? answeredHold(cur.result_report, answer) : {}),
-      }) as Partial<Task>, { emitEvent: true, source: 'ask-answer' })
+      await updateTaskRaw(target.id, (cur) => {
+        // One that waited beside another is over for good: off the report, its record on the answer (AskAnswer.waited).
+        const waited = looseTaken(cur.status_report, answer.askId), kept: AskAnswer = waited ? { ...answer, waited } : answer;
+        return {
+          ask_answered: kept,
+          asks_answered: keptAnswers(cur.asks_answered ?? (cur.ask_answered ? [cur.ask_answered] : []), kept),
+          ...(waited ? { status_report: withoutTaken(cur.status_report!, answer.askId) } : {}),
+          // Only the hold checked above: one written since (another kind, maybe) is not settled unchecked.
+          ...(hold && cur.result_report?.owed?.at === hold.at ? answeredHold(cur.result_report, answer) : {}),
+        } as Partial<Task>;
+      }, { emitEvent: true, source: 'ask-answer' })
         .catch((err) => log.task.warn('ask-answer: not recorded', { taskId: target.id, error: err instanceof Error ? err.message : String(err) }));
       log.task.info('ask-answer: answered for the user', { taskId: target.id, by: answer.by });
     },
@@ -413,7 +450,7 @@ export async function tellFoldAnswered(task: Pick<Task, 'id' | 'title'>, fold: S
   const ref = self.status_report?.decision_owner;
   // He may change that pick while its agent has not acted on it.
   const { followPick } = await import('./pick-follow.js');
-  const follows = () => followPick(self.id, { node: fold.id, ...(fold.decision ?? ref?.decisionId ? { decision: fold.decision ?? ref?.decisionId } : {}), ask: askKey(fold.ask) });
+  const follows = () => followPick(self.id, { node: fold.id, ...(fold.decision ?? ref?.decisionId ? { decision: fold.decision ?? ref?.decisionId } : {}), ask: exactWords(fold.ask) });
   if ((await import('../decision-owner.js')).isTaskPointer(ref)) {
     const told = await tellOwnerAnswered(self, ref!, all, body);
     if (told) await follows();

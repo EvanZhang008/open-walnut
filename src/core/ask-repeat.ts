@@ -68,7 +68,7 @@ import { askedKnowing, decisionSinceOf } from './sessions/user-spoke.js';
 import { reportWords } from './org/card-decision.js';
 import { answeredAsksOn, asksAnew, askingNow, closedAsksOn, hisChoice, picksNone, type AnsweredAsk, type Asking } from './org/his-answers.js';
 import { endedUnanswered } from './org/thread-return.js';
-import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, askedInWords, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
+import { ASK_ANSWER_HOLD_MS, SameAskError, askedInWords, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk, exactWords } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
 import { ASK_OVER, memoryOf, readDeclared } from './ask-decision.js';
 import { areaAllows } from './router/same-area.js';
@@ -357,7 +357,7 @@ async function followHisPick(taskId: string, a: HisAnswer, holds: boolean): Prom
   // On its own card another pick of his reaches it as his message; a card he closed holds none.
   if (a.own || a.closed) return;
   const m = await import('./sessions/pick-follow.js');
-  await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: askKey(a.ask) }) : m.endPick(taskId, a.node, a.threadId, a.decision));
+  await (holds ? m.followPick(taskId, { node: a.node, threadId: a.threadId, at: a.at, decision: a.decision, ask: exactWords(a.ask) }) : m.endPick(taskId, a.node, a.threadId, a.decision));
 }
 
 /**

@@ -12,7 +12,7 @@ import path from 'node:path'
 import { NEEDS_RECHECK_MS, UNVERIFIED_AFTER_MS, deriveUserStatus, type StatusReport, type UserStatus } from '../../src/core/user-status.js'
 import { MAX_RECHECKS, recheckDue } from '../../src/core/sessions/needs-recheck.js'
 import { askCheckedAtOf } from '../../src/core/user-status-sync.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 
 const NOW = Date.parse('2026-11-04T18:00:00Z')
 const H = 3_600_000
@@ -50,13 +50,13 @@ describe('an ask is checked again, a bounded number of times', () => {
 
   it('only a watch on the ask, by an armed trigger whose check ran without an error, counts', () => {
     const ASK = 'Log in once with your master password'
-    const key = askKey(ASK)
+    const key = exactWords(ASK)
     const checks = new Map([['trigger:tr-ask', ago(H)], ['trigger:tr-letter', ago(1000)], ['t', ago(1000)]])
     expect(askCheckedAtOf({ recheck_watch: [{ trigger: 'tr-ask', watches: 'ask', at: ago(DAY), key }, { trigger: 'tr-letter', watches: 'lt-abcd', at: ago(DAY) }] }, checks, ASK)).toBe(ago(H))
     expect(askCheckedAtOf({ recheck_watch: [{ trigger: 'tr-letter', watches: 'lt-abcd', at: ago(DAY) }] }, checks, ASK)).toBeNull()
     expect(askCheckedAtOf({ recheck_watch: [{ trigger: 'gone', watches: 'ask', at: ago(DAY), key }] }, checks, ASK)).toBeNull()
     // A watch armed for another ask, or for none, checks nothing of this one.
-    expect(askCheckedAtOf({ recheck_watch: [{ trigger: 'tr-ask', watches: 'ask', at: ago(DAY), key: askKey('Sign in to the VPN again') }] }, checks, ASK)).toBeNull()
+    expect(askCheckedAtOf({ recheck_watch: [{ trigger: 'tr-ask', watches: 'ask', at: ago(DAY), key: exactWords('Water the beds again') }] }, checks, ASK)).toBeNull()
     expect(askCheckedAtOf({ recheck_watch: [{ trigger: 'tr-ask', watches: 'ask', at: ago(DAY) }] }, checks, ASK)).toBeNull()
     const sync = fs.readFileSync(path.resolve(__dirname, '../../src/core/user-status-sync.ts'), 'utf8')
     expect(sync).toMatch(/triggerRunState\(job\) !== 'armed'[\s\S]*?lastCheck\?\.outcome !== 'error'[\s\S]*?`trigger:\$\{job\.id\}`/)

@@ -2,8 +2,8 @@
  * The items of a close hold (result_report.owed, owed-to-user.ts), each ended on its own. A task left him one or more things
  * when its close was refused; one of them may be the question its report asks. That one is asked where every question of a
  * report is, and ends when it ends there: he answered it on its card, in its own box, on the card or the task the report
- * left it to, a lead answered it in his place, its session said why it is over, or its report asks another question. A line of
- * his in the task's chat that names no question ends the report's, and not this: the hold then asks it itself. The rest of the
+ * left it to, a lead answered it in his place, or its session said why it is over. A line of his in the task's chat that names no
+ * question ends the report's, and not this, nor does another question of the report: the hold then asks it itself. The rest of the
  * hold stays before him, and the hold ends with its last item.
  *
  * An item is a question by the decision id both hold; where one side has none (an older hold, a step of a note), by the same
@@ -12,9 +12,10 @@
 import { randomBytes } from 'node:crypto';
 import { askedInWords } from '../same-ask.js';
 import { LEFT_FOR_YOU as LEFT } from '../action-needed.js';
-import { openOwed, type HeldDecision, type HeldItemEnd, type HeldPlace, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
+import { openOwed, owedToHim, type HeldDecision, type HeldItemEnd, type HeldPlace, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { askFormFrom, type StatusReport } from '../user-status.js';
-import { ASK_OVER, readDeclared } from '../ask-decision.js';
+import { ASK_OVER, looseAsks, readDeclared } from '../ask-decision.js';
+import { endedByHisLine } from '../org/ask-taken-report.js';
 import type { Task } from '../types.js';
 
 /** A question by its decision id and its words. */
@@ -93,6 +94,14 @@ export function endHeldItems(report: TaskResultReport | undefined, over: readonl
     owed: items.length ? { ...owed, items, ask: heldAskOf(items), ended } : { ...owed, ended, settled: { at: end.at, ...(end.by ? { by: end.by } : {}), how: 'taken', ...(end.note ? { note: end.note } : {}) } } } };
 }
 
+/** The task said its question `was` is the question `id` too: what the open hold keeps of the first goes by the second, or is over where the hold keeps that one. */
+export function oneHeld(report: TaskResultReport | undefined, was: string, id: string, end: { at: string; by: string }): HoldChange {
+  const owed = openOwed(report), its = heldItems(owed, { id: was });
+  if (!report || !owed || !its.length) return {};
+  if (heldItems(owed, { id }).length) return endHeldItems(report, its, { ...end, note: ASK_OVER.elsewhere });
+  return { result_report: { ...report, owed: { ...owed, ids: { ...owed.ids, ...Object.fromEntries(its.map((i) => [i, id])) } } } };
+}
+
 /** The items that ended as `was` says are his again, first in the hold: his answer was taken back, or the word of it never reached the task. */
 export function heldAgain(report: TaskResultReport | undefined, was: (e: HeldItemEnd) => boolean): HoldChange {
   const owed = report?.owed, back = owed?.ended?.filter(was) ?? [];
@@ -169,68 +178,69 @@ export function endedByHim(ends: readonly HeldItemEnd[], item: { text: string; i
   return end?.by === 'human' && (!asksThere || !!end.row);
 }
 
-/** What the question of a report is beside the ones an open hold keeps (idBesideHeld): one of them, or one of its own. */
-export interface BesideHeld { again?: string; own?: true }
+/**
+ * The held question the report `next` asks again, by the id its session said or in its very words: that id. Undefined: another
+ * one, and the ids say which as ever (ask-decision.ts). Pure.
+ */
+export function idBesideHeld(task: Pick<Task, 'result_report'>, next: Pick<StatusReport, 'state' | 'ask' | 'ask_id'>): string | undefined {
+  const owed = openOwed(task.result_report);
+  if (!owed?.ids || next.state !== 'needs' || !next.ask?.trim()) return undefined;
+  const { id: said } = readDeclared(next.ask_id, undefined);
+  const again = owed.items.find((i) => owed.ids![i] && (said ? sameId(owed.ids![i]!, said) : askedInWords(next.ask, heldWords(i))));
+  return again && owed.ids[again];
+}
 
 /**
- * Which decision the report `next` asks while the hold keeps questions of the task: a held one, by the id its session said or
- * in the same words (`again`, that id), or, in other words than the question `prev` asked with that id not said, one of its
- * own (`own`): nothing but close words says the two are one. None: the ids say it as ever (ask-decision.ts).
+ * The open hold of `result` asks him `q` of its task: THE one split of who asks an earlier question. One a hold of his keeps is asked by the hold; any
+ * other waits on the report beside its own (org/ask-beside-ask.ts). A lead's own hold asks him nothing, so it keeps none. Pure.
  */
-export function idBesideHeld(task: Pick<Task, 'result_report'>, prev: Asked | null | undefined, next: Pick<StatusReport, 'state' | 'ask' | 'ask_id'>): BesideHeld {
-  const owed = openOwed(task.result_report);
-  if (!owed || next.state !== 'needs' || !next.ask?.trim()) return {};
-  const { id: said } = readDeclared(next.ask_id, undefined);
-  const again = owed.items.find((i) => owed.ids?.[i] && (said ? sameId(owed.ids[i]!, said) : askedInWords(next.ask, heldWords(i))));
-  if (again) return { again: owed.ids![again]! };
-  return (!said || !prev?.ask_id || !sameId(said, prev.ask_id)) && prev?.state === 'needs' && !!prev.ask && heldItems(owed, questionOf(prev)).length > 0 && !askedInWords(prev.ask, next.ask) ? { own: true } : {};
+export const heldForHim = (result: TaskResultReport | undefined, q: Pick<StatusReport, 'ask' | 'ask_id'>): boolean => heldItems(owedToHim(result), questionOf(q)).length > 0;
+
+/** The questions a task asked before that its hold (of `result`) alone asks now, but for the one its report `r` asks, the last left first: each as a report asking it. Pure. */
+export function heldAsks(r: StatusReport | null | undefined, result: TaskResultReport | undefined): StatusReport[] {
+  const owed = owedToHim(result), asked = r?.state === 'needs' && r.ask ? heldItems(owed, questionOf(r)) : [];
+  return (owed?.items ?? []).flatMap((i): StatusReport[] => {
+    const form = owed!.forms?.[i];
+    if (!form || asked.includes(i)) return [];
+    return [{ state: 'needs', at: owed!.at, ask: heldWords(i), ...(owed!.ids?.[i] ? { ask_id: owed!.ids[i] } : {}), ...(form.kind ? { ask_kind: form.kind } : {}), ...(form.options ? { ask_options: form.options } : {}), ...(form.more ? { ask_more: form.more } : {}) }];
+  }).reverse();
 }
 
-/** A question the task asked before that the hold alone asks now, the last of them, but for the one `report` asks: with its id where it has one. */
-export function keptQuestion(result: TaskResultReport | undefined, report: Asked | null | undefined): { ask: string; id?: string } | undefined {
-  const owed = openOwed(result), asked = report?.state === 'needs' && report.ask ? heldItems(owed, questionOf(report)) : [];
-  const item = owed?.items.filter((i) => owed.forms?.[i] && !asked.includes(i)).pop();
-  return item === undefined ? undefined : { ask: heldWords(item), ...(owed!.ids?.[item] ? { id: owed!.ids[item] } : {}) };
-}
+/** The questions a task's report `r` itself asks beside its own, on no card (ask-decision.ts looseAsks). Pure. */
+export const reportBeside = (r: StatusReport | null | undefined, result: TaskResultReport | undefined): StatusReport[] => looseAsks(r).filter((q) => !heldForHim(result, q));
 
-/** The word of a report that a question is over though he did not answer it (`close_why`), whose word it is, and the id of the question it is about: the one its session named, or was asked about. */
-export interface SaidOver { why: string; by: string; id?: string }
-
-/** The question `said` is about is another than the one the report `prev` asks: one the hold alone asks, if any. */
-export const saidOfAnother = (said: Pick<SaidOver, 'id'> | undefined, prev: Asked | null | undefined): boolean =>
-  !!said?.id && !(prev?.state === 'needs' && !!prev.ask && !!prev.ask_id && sameId(said.id, prev.ask_id));
+/** Every question he is asked beside the one of the task's report `r`, on the report or by the hold, each once. Pure. */
+export const asksBeside = (r: StatusReport | null | undefined, result: TaskResultReport | undefined): StatusReport[] => [...reportBeside(r, result), ...heldAsks(r, result)];
 
 /**
  * The hold once the report `next` takes the place of `prev`: the question `prev` asked is over where `next` says how it ended
- * (`last_ask.over`, or `said` beside another question), and where he answered it at the place it was left to (`answered`). It is
- * not because `next` asks another one: he has not answered it, so it is asked beside that one. Nor is one
- * that a card of the task took, or that still waits at another place; nor one that ended with a line of his in the
- * chat, which may be about anything. A question the hold alone asks (keptQuestion) ends by `said` only when that names it by its
- * id: he may have answered another one meanwhile, and a word about that one ends none he has not answered.
+ * (`last_ask.over`), and where he answered it at the place it was left to (`answered`). It is not because `next` asks another
+ * one: he has not answered it, so the hold asks it beside that one. Nor is one that a card of the task took, or that still waits at
+ * another place; nor one that ended with a line of his in the chat, which may be about anything.
  */
-export function heldAfterReport(report: TaskResultReport | undefined, prev: Asked | null | undefined, next: Asked, answered: boolean, said?: SaidOver): HoldChange {
-  if (!openOwed(report)) return {};
-  if (said && saidOfAnother(said, prev)) {
-    const its = questionOf(next), ends = next.state === 'needs' && !!its.id && sameId(its.id, said.id!) ? {} : endHeld(report, { id: said.id }, { at: new Date().toISOString(), by: said.by, note: said.why });
-    return { ...ends, ...heldAfterReport(ends.result_report ?? report, prev, next, answered) };
-  }
-  const asks = next.state === 'needs' && !!next.ask?.trim();
-  if (prev?.state !== 'needs' || !prev.ask) return {};
-  const q = questionOf(prev);
+export function heldAfterReport(report: TaskResultReport | undefined, prev: StatusReport | null | undefined, next: StatusReport, answered: boolean): HoldChange {
+  const own = ownHeldAfter(report, prev, next, answered);
+  if (!endedByHisLine(next, prev)) return own;
+  // Those that waited beside it on no card are over with it, off a lead's own hold too, or that lead could not close over them.
+  return looseAsks(prev).reduce<HoldChange>((out, q) => ({ ...out, ...endHeld(out.result_report ?? report, questionOf(q), { at: next.at, by: 'human', note: ASK_OVER.set }) }), own);
+}
+
+function ownHeldAfter(report: TaskResultReport | undefined, prev: Asked | null | undefined, next: Asked, answered: boolean): HoldChange {
+  if (!openOwed(report) || prev?.state !== 'needs' || !prev.ask) return {};
+  const q = questionOf(prev), asks = next.state === 'needs' && !!next.ask?.trim();
   if (asks && sameHeld(q, questionOf(next))) return {};
-  const last = next.last_ask, over = !asks && last?.over && sameHeld(q, last) ? last.over : undefined;
+  const last = next.last_ask, over = last?.over && sameHeld(q, last) ? last.over : undefined;
   const at = new Date().toISOString();
   if (over && over.why !== ASK_OVER.chat) return endHeld(report, q, { at, ...(over.by ? { by: over.by } : {}), note: over.why });
   if (answered) return endHeld(report, q, { at, by: 'human', note: ANSWERED_THERE });
-  if (asks && said) return endHeld(report, q, { at, by: said.by, note: said.why });
   return stillAsked(report, q, prev);
 }
 
-/** The hold asks `q` itself from here on, as the report `was` asked it: with its choices, and the card's decision that report had left it to, or none. */
-function stillAsked(report: TaskResultReport | undefined, q: HeldQuestion, was: Asked): HoldChange {
-  const owed = openOwed(report), its = heldItems(owed, q);
+/** The hold asks him `q` itself from here on (heldForHim), as the report `was` asked it: under its id, with its choices, and the card's decision that report had left it to, or none. */
+export function stillAsked(report: TaskResultReport | undefined, q: HeldQuestion, was: Asked): HoldChange {
+  const owed = owedToHim(report), its = heldItems(owed, q);
   if (!report || !owed || !its.length) return {};
-  const to = leftTo(was), form = askFormFrom(was.ask!, was.ask_kind, was.ask_options, was.ask_more);
-  const { asked: before, ...rest } = owed, asked = { ...Object.fromEntries(Object.entries(before ?? {}).filter(([i]) => !its.includes(i))), ...(to ? Object.fromEntries(its.map((i) => [i, to])) : {}) };
-  return { result_report: { ...report, owed: { ...rest, ...(Object.keys(asked).length ? { asked } : {}), forms: { ...owed.forms, ...Object.fromEntries(its.map((i) => [i, form])) } } } };
+  const to = leftTo(was), form = askFormFrom(was.ask!, was.ask_kind, was.ask_options, was.ask_more), each = <V>(v: V): Record<string, V> => Object.fromEntries(its.map((i) => [i, v]));
+  const { asked: before, ...rest } = owed, asked = { ...Object.fromEntries(Object.entries(before ?? {}).filter(([i]) => !its.includes(i))), ...(to ? each(to) : {}) };
+  return { result_report: { ...report, owed: { ...rest, ...(q.id ? { ids: { ...each(q.id), ...owed.ids } } : {}), ...(Object.keys(asked).length ? { asked } : {}), forms: { ...owed.forms, ...each(form) } } } };
 }

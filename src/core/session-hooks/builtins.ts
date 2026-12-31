@@ -20,9 +20,10 @@ import { cutEnd, cutStart } from '../text-cut.js';
 import { NOT_THE_USERS_DECISION, USER_KINDS, USER_KIND_WORDS, userKindFromLine } from '../org/user-kind.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { StatusReport, TaskBrief, WaitKind } from '../user-status.js';
+import { askedDecisionIn, readCloseSaid } from '../ask-decision.js';
+import { waitSaid } from '../wait-said.js';
 import { choiceCountHolds } from '../ask-choice-count.js';
 import { recommendedFirst } from '../ask-options.js';
-import { askedDecisionIn } from '../ask-decision.js';
 import type { SubtaskNoticeKind } from '../sessions/subtask-notices.js';
 import type {
   SessionHookDefinition,
@@ -589,12 +590,6 @@ export const STATUS_FIELD_MAX = 240;
 
 /** The FOR_USER_* lines as the task's status report, or null when the session did not
  *  answer FOR_USER_STATE (an older prompt, a malformed report): no state is ever guessed. */
-/**
- * The kind word that starts a wait ("lead: the merge"). The colon may be full-width when the words
- * are CJK (2026-11-01: "lead\uff1a..." read as other, then its "waits for your call" words made a
- * wait on its lead Needs you).
- */
-const WAIT_KIND_PREFIX_RE = /^(outside|own|task|time|machine|you|user|lead|other)\s*[:\uff1a]\s*(.+)$/i;
 const LETTER_NAMED = new RegExp(LETTER_ID_SRC, 'i');
 /** The kinds whose next move is another's than the user's: an "ask" naming one is a wait on it. */
 const OTHERS_KINDS = new Set(['lead', 'task', 'outside', 'machine', 'own']);
@@ -614,14 +609,14 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
   const ask = read('FOR_USER_ASK');
   // An "ask" addressed to its lead or another task ("lead: merge and deploy it") is no ask of the
   // user: it is a wait on that task (2026-11-01: two workers' land asks to their lead read Needs you).
-  const addressed = state === 'needs' && ask ? WAIT_KIND_PREFIX_RE.exec(ask) : null;
-  if (addressed && OTHERS_KINDS.has(addressed[1].toLowerCase())) {
+  const addressed = state === 'needs' && ask ? waitSaid(ask) : null;
+  if (addressed?.kind && OTHERS_KINDS.has(addressed.kind)) {
     const waitingOn = read('FOR_USER_WAITING_ON');
-    const named = waitingOn ? WAIT_KIND_PREFIX_RE.exec(waitingOn) : null;
+    const named = waitingOn ? waitSaid(waitingOn) : null;
     return {
       state: 'waiting', at: now.toISOString(),
-      waiting_kind: addressed[1].toLowerCase() as WaitKind,
-      waiting_on: named && named[1].toLowerCase() === addressed[1].toLowerCase() ? named[2].trim() : addressed[2].trim(),
+      waiting_kind: addressed.kind,
+      waiting_on: named?.kind === addressed.kind ? named.on : addressed.on,
       ...(read('FOR_USER_NOW') ? { now: read('FOR_USER_NOW')! } : {}),
       ...(read('FOR_USER_NEXT') ? { next: read('FOR_USER_NEXT')! } : {}),
     };
@@ -664,15 +659,14 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
     if (decisionId) out.ask_id = decisionId;
     if (newFact) out.ask_new = newFact;
   }
-  // Why the question it was asked about is over (open-ask-kept.ts), also beside another it asks now (sessions/hold-items.ts).
+  // Why a question it was asked about is over (open-ask-kept.ts), said beside a new one too, led by its id where it asks him several.
   const over = read('FOR_USER_ASK_CLOSE_WHY');
-  if (over) out.close_why = over;
+  if (over) Object.assign(out, readCloseSaid(over));
   const waiting = read('FOR_USER_WAITING_ON');
   if (state === 'waiting' && waiting) {
-    const m = WAIT_KIND_PREFIX_RE.exec(waiting);
-    const kind = m ? m[1].toLowerCase() : 'other';
-    out.waiting_kind = (kind === 'user' ? 'you' : kind) as WaitKind;
-    out.waiting_on = m ? m[2].trim() : waiting;
+    const { kind, on } = waitSaid(waiting);
+    out.waiting_kind = kind ?? 'other';
+    out.waiting_on = on;
   }
   const nowLine = read('FOR_USER_NOW');
   if (nowLine) out.now = nowLine;

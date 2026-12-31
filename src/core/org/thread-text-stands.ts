@@ -1,8 +1,9 @@
 /**
  * Whether one text stands in another, word for word, as whole sentences: what tells a part of a message
  * from the fuller message (thread-requests-replies.ts, THE ONE RULE). "No" does not stand in "Nothing
- * changed" nor in "No frost yet"; it does in "No. The bed is dry." Pure, with no imports but the cut.
+ * changed" nor in "No frost yet"; it does in "No. The bed is dry." Pure, with no imports but the cut and the one rule for a question's words.
  */
+import { askedInWords } from '../same-ask.js';
 import { isCutShortOf } from './thread-answer-max.js';
 
 /** A text the store cut short is known by its first words, at least this many characters of them. */
@@ -22,8 +23,8 @@ export const withoutAsk = (words: string, ask: string | undefined): string =>
 export const saysOnlyAsk = (words: string | undefined, ask: string | undefined, shown: string | undefined): boolean =>
   !withoutAsk(words ?? '', ask).trim() || norm(words ?? '') === norm(shown ?? '');
 
-/** `now` puts the question of `r` again, word for word. */
-export const sameQuestionText = (r: { ask?: string }, now: { ask?: string }): boolean => !!r.ask?.trim() && norm(r.ask) === norm(now.ask ?? '');
+/** `now` puts the question of `r` again, word for word, by the one rule for a question's words (same-ask.ts askedInWords). */
+export const sameQuestionText = (r: { ask?: string }, now: { ask?: string }): boolean => askedInWords(r.ask, now.ask);
 
 /** So much of a text's beginning tells it from nearly every other text of its card. */
 const GLANCE = 80;

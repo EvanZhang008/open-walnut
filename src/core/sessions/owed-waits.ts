@@ -67,6 +67,15 @@ export async function leadChain(task: Pick<Task, 'id' | 'parent_task_id'>, read:
 /** `decision`: the id of the decision its card asks, where one is certain. */
 export interface ThreadWait { node: string; id: string; text: string; decision?: string }
 
+/** The decisions that wait on him on the task's own cards, by the one reader of them (card-decision.ts askedOnThreads), whichever of its reports or lines put them there. A card that holds a letter
+ *  or a Board choice asks that one, which the close counts by itself. Unread adds nothing. */
+export async function ownCardWaits(task: Pick<Task, 'id' | 'org_role' | 'threads_on'>): Promise<ThreadWait[]> {
+  try {
+    const [{ readThreads }, { askedOnThreads }] = await Promise.all([import('../org/threads-store.js'), import('../org/card-decision.js')]);
+    return askedOnThreads(task, (await readThreads(task.id)).threads.filter((t) => !t.letter && !t.choice)).map((d) => ({ node: task.id, id: d.thread, text: cut(d.ask), ...(d.id ? { decision: d.id } : {}) }));
+  } catch { return []; }
+}
+
 /**
  * The threads of every org node that wait on the user for this task, as he reads them: one that reads
  * as a pointer to a task asking its decision (askedIn) is that task's ask, never a second item, and a Board choice's own card

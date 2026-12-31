@@ -1,18 +1,15 @@
 /**
  * What the user-status sync reads of the whole board that depends only on the board's rows: every
- * title, the matter index (ask-matter.ts), the asks shown now, each task's open workers, the team
+ * title, each task's open workers, the team
  * stops, the project leads, the teammates index of the same-ask fold and who folds under whom. Worked out by
  * user-status-sync.ts completeStatusFacts at the start of a pass.
  *
  * For the store's snapshot (task-manager.ts taskStoreSnapshot: the same frozen list for one
  * generation of the store, rows nobody edits) they are worked out once per list and shared by
- * every pass of that generation: a pass of one task rebuilt all of them from the 8.6k rows of a
- * real board, about 15 of its 18 MB of garbage (2026-12-05; matterIndex alone 11 MB), and a
- * burst of task changes runs a pass per change. Any other list (a test's, a status check's) is
- * worked out fresh, as before.
+ * every pass of that generation: a pass per task change would work all of them out from every row
+ * again. Any other list (a test's, a status check's) is worked out fresh.
  */
 import type { Task } from './types.js';
-import { matterIndex, type MatterIndex } from './ask-matter.js';
 import { relativeAsksTeammates } from './same-ask-tree.js';
 import { foldOf } from './same-ask.js';
 import { isFrozenList } from '../lib/frozen-list.js';
@@ -22,9 +19,6 @@ import { tasksByIdOf } from './task-tree-index.js';
 export interface BoardFacts {
   /** Task id -> title. */
   titles: Pick<ReadonlyMap<string, string>, 'get'>;
-  matter: MatterIndex;
-  /** Open tasks showing their own ask (a session's question, a Board choice), no org node and no plugin's own. */
-  shownAsks: readonly Task[];
   /** Task id -> how many of its direct subtasks are open. */
   openWorkers: ReadonlyMap<string, number>;
   /** Task id -> the titles of its direct subtasks at work (in progress or parked on a wait of their own). */
@@ -84,9 +78,6 @@ export function buildBoardFacts(everything: readonly Task[], orgOn: boolean): Bo
   const teammatesOf = new Map<boolean, (task: Task) => Task[]>();
   return {
     titles: { get: (id) => byId.get(id)?.title },
-    matter: matterIndex(everything),
-    shownAsks: everything.filter((t) => !closed(t) && !t.plugin_only && !t.org_role
-      && t.user_status?.state === 'needs' && !!t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')),
     openWorkers, workersAtWork, teamStopped, projectLeads, sameAskFollowers,
     hasMain: orgOn && everything.some((t) => t.org_role === 'main' && !closed(t)),
     teammates: (withThreads) => teammatesOf.get(withThreads) ?? teammatesOf.set(withThreads, relativeAsksTeammates(everything, withThreads)).get(withThreads)!,

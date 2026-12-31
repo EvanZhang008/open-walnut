@@ -18,7 +18,7 @@
 import { ABOUT_TAG_NAME, outsideFence } from '../org/message-about.js';
 import { cardLinesOf } from '../../lib/card-tag.js';
 import { openingsIn } from '../../lib/card-open-inline.js';
-import { leftBeside } from '../action-needed.js';
+import { leftBeside, saysMore } from '../action-needed.js';
 import { ANSWER_TO_READ, BRIEF_SECTIONS, MARKED_ASK, NEEDS_CATEGORY_LABELS, RESULT_TO_READ, TURN_TO_READ, briefTeam, fallbackUserState, lastWordsOfStatus, needsLineOf, shownState, storedUserState, wholeAskOf, type BriefSectionTask, type BriefTask, type NeedsCategory, type UserState } from '../user-status.js';
 import { pickLead } from '../org/org-tree.js';
 import { sameAreaTasks } from '../router/same-area.js';
@@ -167,9 +167,10 @@ function statusWords(text: string, s: BriefSectionTask['user_status'], lang: Bri
 export function addedAskLine(task: BriefSectionTask, main: boolean, tasks: readonly BriefSectionTask[], lang: BriefLang = 'en'): string {
   const w = BRIEF_WALNUT_WORDS[lang];
   // What to do with it, then its ask or what there is to read (needsLineOf, 2026-11-03).
-  const line = task.user_status ? needsLineOf(task.user_status) : null;
+  // How many more wait goes last, after what a close left him too (saysMore).
+  const line = task.user_status ? needsLineOf({ ...task.user_status, more: undefined }) : null;
   const said = line ? words(statusWords(line.text, task.user_status, lang)) : '';
-  const ask = (line ? [w.labels[line.category], [said, ...leftBeside(task.user_status)].filter(Boolean).join('; ')].filter(Boolean).join(w.sep) : words(wholeAskOf(task.user_status))).slice(0, ADDED_ASK_CHARS) || w.needsYou;
+  const ask = (line ? saysMore([w.labels[line.category], [said, ...leftBeside(task.user_status)].filter(Boolean).join('; ')].filter(Boolean).join(w.sep), task.user_status, ADDED_ASK_CHARS) : words(wholeAskOf(task.user_status, ADDED_ASK_CHARS))).slice(0, ADDED_ASK_CHARS) || w.needsYou;
   return askLineOf(task, main, tasks, ask);
 }
 

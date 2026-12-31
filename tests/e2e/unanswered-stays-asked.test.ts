@@ -37,7 +37,8 @@ import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
+import { besideAsks } from '../../src/core/ask-decision.js'
 import type { Task } from '../../src/core/types.js'
 
 const PROJECT = 'Allotment'
@@ -106,22 +107,24 @@ describe('a card named for another question', () => {
   const SPRINKLER = 'Restart the sprinkler tonight or wait for Monday?'
   const asksSprinkler = (id: string) => `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${SPRINKLER}\nFOR_USER_ASK_OWN: irreversible: the seed bed dries out\nFOR_USER_ASK_SAME: ${id}\nFOR_USER_NOW: waiting on the sprinkler`
 
-  it('with no id in the answer, the question the task put up itself stays before him, through his answer on that card and the next turn', async () => {
+  it('with no id in the answer it is another question, left to that card: the one the task put up itself stays before him, through his answer on that card and the next turn', async () => {
     const s = await subtask('Paint bench')
     await putCard('th-ca0e0001', 'ask-spri0001', SPRINKLER)
     expect((await own(s, PAINT)).status).toBe(200)
     const mine = (await getTask(s.id)).status_report!.ask_id
     expect(await turnEnds(s, asksSprinkler('th-ca0e0001'))).toBe(true)
     expect(await status(s)).toMatchObject({ state: 'needs', ask: PAINT })
-    // The session is told which question was not moved.
-    expect(ridingKeys(s.sid)).toContain(`same-as:${s.id}`)
+    expect((await getTask(s.id)).status_report).toMatchObject({ ask: SPRINKLER, decision_owner: { taskId: lead } })
     await replyOnThread({ viewer: lead, node: lead, threadId: 'th-ca0e0001', text: 'Restart it tonight', askId: 'ask-spri0001', by: 'human', at: new Date().toISOString() })
     await settle()
     await runCardAnswers()
     expect(await turnEnds(s, 'FOR_USER_STATE: waiting\nFOR_USER_WAITING_ON: the sprinkler to come back up\nFOR_USER_NOW: restarting the sprinkler')).toBe(true)
     expect(await status(s)).toMatchObject({ state: 'needs', ask: PAINT })
-    expect((await getTask(s.id)).status_report).toMatchObject({ ask: PAINT, ask_id: mine })
-    expect(sent.filter((m) => m.sid === s.sid && /do not ask/i.test(m.text))).toEqual([])
+    // On its report again once that one asks nothing, or beside it: its id either way.
+    const r = (await getTask(s.id)).status_report!
+    expect([r.ask_id, ...besideAsks(r).map((q) => q.ask_id)]).toContain(mine)
+    // It is told his answer on that card, and nothing of the question he has not answered.
+    expect(sent.filter((m) => m.sid === s.sid && m.text.includes(PAINT))).toEqual([])
   }, 60_000)
 
   it('with the id of that question, it waits on the card', async () => {
@@ -146,10 +149,10 @@ describe('a fold an older Walnut stored by equal words', () => {
     // The row as the build before this one left it: folded, with no word on why.
     await updateTaskRaw(b.id, { user_status: {
       state: 'waiting', kind: 'task', waitingOn: 'the same decision', at: second.at,
-      sameAsk: { id: a.id, title: 'Pump one', ask: W, key: askKey(W), stamp: `report:${second.at}`, at: ago(5), team: true, decision: first.ask_id },
+      sameAsk: { id: a.id, title: 'Pump one', ask: W, key: exactWords(W), stamp: `report:${second.at}`, at: ago(5), team: true, decision: first.ask_id },
     } } as never, { source: 'test' })
     expect(await status(b)).toMatchObject({ state: 'needs', ask: W })
-    await updateTaskRaw(a.id, (cur: Task) => ({ asks_answered: [...(cur.asks_answered ?? []), { key: askKey(W), ask: W, askId: first.ask_id, text: 'Yes, merge pump one', by: 'human', byTitle: 'You', at: new Date().toISOString() }] }) as never, { source: 'test' })
+    await updateTaskRaw(a.id, (cur: Task) => ({ asks_answered: [...(cur.asks_answered ?? []), { key: exactWords(W), ask: W, askId: first.ask_id, text: 'Yes, merge pump one', by: 'human', byTitle: 'You', at: new Date().toISOString() }] }) as never, { source: 'test' })
     expect(await status(b)).toMatchObject({ state: 'needs', ask: W })
     expect((await getTask(b.id)).user_status?.sameAsk).toBeUndefined()
     expect(sent.filter((m) => m.sid === b.sid)).toEqual([])
@@ -162,7 +165,7 @@ describe('the same words about a second change', () => {
     const W = 'Merge the finished gate change into the main line now?'
     expect((await own(a, W)).status).toBe(200)
     const first = (await getTask(a.id)).status_report!.ask_id
-    await updateTaskRaw(a.id, { asks_answered: [{ key: askKey(W), ask: W, askId: first, text: 'Yes for the first one', by: lead, byTitle: 'Lead', at: new Date().toISOString() }], status_report: null } as never, { source: 'test' })
+    await updateTaskRaw(a.id, { asks_answered: [{ key: exactWords(W), ask: W, askId: first, text: 'Yes for the first one', by: lead, byTitle: 'Lead', at: new Date().toISOString() }], status_report: null } as never, { source: 'test' })
     expect(await turnEnds(a, `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${W}\nFOR_USER_ASK_OWN: irreversible: it ships\nFOR_USER_ASK_ID: new\nFOR_USER_NOW: second change is ready`)).toBe(true)
     const second = (await getTask(a.id)).status_report!.ask_id
     expect(second).not.toBe(first)

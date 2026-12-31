@@ -1868,8 +1868,8 @@ describe('performSessionSend — a session messages a COMPLETE task only with a 
     expect(fs.existsSync(REQUESTS_FILE) ? JSON.parse(fs.readFileSync(REQUESTS_FILE, 'utf8')).requests : []).toEqual([]);
   });
 
-  it('refuses a force with no reason, or one too short to say anything', async () => {
-    for (const reason of [undefined, '', '   ', 'redo it']) {
+  it('refuses a force with no reason', async () => {
+    for (const reason of [undefined, '', '   ']) {
       const err = await expectSendError(
         performSessionSend({ to: 'task-done', text: `again ${reason}`, callerSid: PEER, force: true, reason }),
         'bad_request', 400,
@@ -1892,6 +1892,11 @@ describe('performSessionSend — a session messages a COMPLETE task only with a 
     expect(d.busText).toBe(`This message reopens your task, which was complete. Why: ${REASON}\n\nplease re-run the migration with the fix`);
     expect(deliveredText()).toContain(`Why: ${REASON}`);
     expect(deliveredText()).toContain('kind="peer-note"');
+  });
+
+  it('takes a short reason: how long it is says nothing of what it means', async () => {
+    await performSessionSend({ to: 'task-done', text: 'again', callerSid: PEER, force: true, reason: 'redo it' });
+    expect(dispatched().busText).toBe('This message reopens your task, which was complete. Why: redo it\n\nagain');
   });
 
   it('keeps a very long reason to its cap, never cutting a surrogate pair in half', async () => {

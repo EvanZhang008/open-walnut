@@ -32,7 +32,7 @@ vi.mock('../../src/core/org/threads-store.js', async (importOriginal) => ({
 }))
 
 import { _dropNodeThreadsForTesting, childrenByParent, completeStatusFacts, readFoldEvidence, statusOf, type StatusFacts } from '../../src/core/user-status-sync.js'
-import { askKey, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
+import { exactWords, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
 import { cardDecision } from '../../src/core/org/card-decision.js'
 import { repliedOnThread } from '../../src/core/org/thread-held-decision.js'
@@ -85,7 +85,7 @@ const TEAMMATES: Record<string, { source: string; make: (ask: string, decision?:
     status_report: { state: 'needs', ask, ask_id: decision, ask_own: own, at: ASKED, rule: 2 } }) },
   'session (decision_owner)': { source: 'session', make: (ask, decision = D) => base('mate', { created_at: '2026-11-02T00:00:00.000Z',
     status_report: { state: 'needs', ask: 'Confirm the decision the holder owns?', ask_own: own, at: ASKED, rule: 2,
-      same_as: 'holder', decision_owner: { taskId: 'holder', decisionId: decision, askKey: askKey(ask) } } }) },
+      same_as: 'holder', decision_owner: { taskId: 'holder', decisionId: decision, askKey: exactWords(ask) } } }) },
 }
 
 function thread(id: string, extra: Partial<OrgThread>): OrgThread {
@@ -282,7 +282,7 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     let tasks = await settle([lead, holder(), mate], NOW)
     expect(await bindDecisionOwnerNow(mate, report, tasks)).toBeNull()
     holderThreads(thread(TH, { state: 'needs', ask: EN.ask, askId: D1, tasks: ['mate'] }))
-    expect((await bindDecisionOwnerNow(mate, report, tasks))?.decision_owner).toEqual({ taskId: 'holder', decisionId: D1, askKey: askKey(EN.ask), thread: TH, at: expect.any(String) })
+    expect((await bindDecisionOwnerNow(mate, report, tasks))?.decision_owner).toEqual({ taskId: 'holder', decisionId: D1, askKey: exactWords(EN.ask), thread: TH, at: expect.any(String) })
     // Its report asks another decision of the subject now: its task id means that one, whatever the words.
     tasks = swap(tasks, (t) => ({ ...t, status_report: { state: 'needs', ask: EN.other, ask_id: D_OTHER, ask_own: own, at: ASKED, rule: 2 } }))
     tasks = await settle(tasks, NOW)

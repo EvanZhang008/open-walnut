@@ -11,7 +11,8 @@
  *            count that has the shape: no meaning is judged
  *   search   search, ranking, typeahead, dedupe of an index
  *   shown    how a text is cut or laid out on screen; nothing is hidden, refused or filed by it
- *   same     one stored value compared with itself after a write or a resend (never "do these say the same?")
+ *   same     one stored value compared with itself after a write or a resend (never "do these say the same?"); and a question with no
+ *            id on one side, asked again in its very words (same-ask.ts askedInWords): anything else is two questions, and both show
  *   goes     a rule that judges meaning and is still here: it is being removed, and the list only gets shorter
  * Nothing new may go under `goes`.
  */
@@ -27,7 +28,7 @@ const REASONS = ['safety', 'format', 'search', 'shown', 'same', 'goes'] as const
 type Reason = typeof REASONS[number]
 const listed = JSON.parse(fs.readFileSync(LIST, 'utf8')) as Record<Reason, string[]>
 /** How many rules that judge meaning are left. It only goes down: lower it with each one removed. */
-const GOES_MAX = 137
+const GOES_MAX = 101
 
 const found = new Map<string, string>()
 let read = 0

@@ -48,7 +48,7 @@ import { sortedThreads } from '../../../src/core/org/threads-model.js'
 import { addTasksBulk, deleteTask, taskStoreSnapshot, updateTaskRaw } from '../../../src/core/task-manager.js'
 import * as taskDb from '../../../src/core/task-db.js'
 import Database from '../../../src/lib/sqlite.js'
-import { askKey } from '../../../src/core/same-ask.js'
+import { exactWords } from '../../../src/core/same-ask.js'
 import { nodeView, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { nodeThreadsView, nodeViewStats, _forgetNodeViewsForTesting } from '../../../src/core/org/node-view.js'
 import { AROUND_ROW_FIELDS, computeNodeView } from '../../../src/core/org/node-view-compute.js'
@@ -299,8 +299,8 @@ async function step(r: ReturnType<typeof rng>): Promise<string> {
       // An answer for him recorded on a task (a lead answered in his place): fresh, or near its 7-day hold.
       const ask = r.pick(ASKS)
       const at = iso(now() - r.pick([0, 6 * DAY, 7 * DAY - 3_600_000]))
-      answered.set(task, { key: askKey(ask), ask, at })
-      await updateTaskRaw(task, { asks_answered: [{ key: askKey(ask), ask, text: 'Go with the first one.', by: ids.vp, byTitle: 'Orchard VP', at }] } as never)
+      answered.set(task, { key: exactWords(ask), ask, at })
+      await updateTaskRaw(task, { asks_answered: [{ key: exactWords(ask), ask, text: 'Go with the first one.', by: ids.vp, byTitle: 'Orchard VP', at }] } as never)
       return `${task} answered "${ask}" at ${at}`
     }
     case 16: {
@@ -361,8 +361,8 @@ async function step(r: ReturnType<typeof rng>): Promise<string> {
       const ask = r.pick(ASKS)
       const how = Math.min(r.int(4), 2)
       await updateTaskRaw(task, (how === 0
-        ? { ask_answered: { key: askKey(ask), ask, at: iso(now()) } }
-        : how === 1 ? { asks_withdrawn: [{ key: askKey(ask), ask, text: 'Go with the first one.', by: 'human', byTitle: 'You', at: iso(now()), needsAgain: true, told: 'not' }] }
+        ? { ask_answered: { key: exactWords(ask), ask, at: iso(now()) } }
+        : how === 1 ? { asks_withdrawn: [{ key: exactWords(ask), ask, text: 'Go with the first one.', by: 'human', byTitle: 'You', at: iso(now()), needsAgain: true, told: 'not' }] }
           : { ask_answered: null, asks_withdrawn: null }) as never)
       return how === 2 ? `${task} answers and withdrawals cleared` : `${task} answer or withdrawal of "${ask}" recorded`
     }
@@ -603,7 +603,7 @@ describe('each input: a change of it makes the view again, a change of anything 
     const asking = { title: 'Task orchard-b', parent_task_id: ids.vp, phase: 'IN_PROGRESS', status: 'todo', router_area_id: null, session_id: null, session_ids: null, status_report: null, ask_answered: null, asks_answered: null, asks_withdrawn: null, user_status: { state: 'needs', source: 'session', ask: ASKS[0], at: iso(now() - DAY) } }
     // Stopped asking: the answers, withdrawals, report and sessions are read for it (his word to it settles the ask).
     const quiet = { ...asking, user_status: { state: 'working', source: 'session', at: iso(now() - DAY) } }
-    const withdrawal = { key: askKey(ASKS[0]), ask: ASKS[0], text: 'Go with the first one.', by: 'human', byTitle: 'You', at: iso(now()), needsAgain: true, told: 'not' }
+    const withdrawal = { key: exactWords(ASKS[0]), ask: ASKS[0], text: 'Go with the first one.', by: 'human', byTitle: 'You', at: iso(now()), needsAgain: true, told: 'not' }
     const cases: Array<[string, Record<string, unknown>, Record<string, unknown>, boolean]> = [
       ['title', asking, { title: 'Task orchard-b renamed' }, true],
       ['phase and status', asking, { phase: 'COMPLETE', status: 'done' }, true],
@@ -620,8 +620,8 @@ describe('each input: a change of it makes the view again, a change of anything 
       ['session_id', quiet, { session_id: 'sess-scene-b' }, true],
       ['session_ids', quiet, { session_ids: ['sess-scene-b-2'] }, true],
       ['status_report', quiet, { status_report: { state: 'needs', ask: ASKS[0], ask_id: 'ask-0', at: iso(now()), ask_options: [{ label: 'Yes' }] } }, true],
-      ['ask_answered', quiet, { ask_answered: { key: askKey(ASKS[0]), ask: ASKS[0], at: iso(now()) } }, true],
-      ['asks_answered', quiet, { asks_answered: [{ key: askKey(ASKS[0]), ask: ASKS[0], text: 'Go with the first one.', by: ids.vp, byTitle: 'Orchard VP', at: iso(now()) }] }, true],
+      ['ask_answered', quiet, { ask_answered: { key: exactWords(ASKS[0]), ask: ASKS[0], at: iso(now()) } }, true],
+      ['asks_answered', quiet, { asks_answered: [{ key: exactWords(ASKS[0]), ask: ASKS[0], text: 'Go with the first one.', by: ids.vp, byTitle: 'Orchard VP', at: iso(now()) }] }, true],
       ['asks_withdrawn', quiet, { asks_withdrawn: [withdrawal] }, true],
       ['a report from needs with no ask to working, its last ask the same (askBehindPrompt)',
         { ...asking, user_status: { state: 'needs', source: 'letter', ask: ASKS[0], at: iso(now() - DAY) }, status_report: { state: 'needs', at: iso(now() - DAY), last_ask: { id: 'ask-0', ask: ASKS[0], at: iso(now() - DAY) } } },

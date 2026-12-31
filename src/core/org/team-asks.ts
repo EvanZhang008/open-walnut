@@ -178,13 +178,12 @@ export function readAsk(a: TeamAsk): TeamAsk {
 }
 
 const byUser = (a: TeamAsk) => (a.by ? a.by === 'user' : a.from === 'the user');
-const norm = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Asks that are one: the same task, the same sender, and the same question (numbered per
- *  session); a person's other messages to the task are one chat; a peer's notes are one ask per subject. */
+ *  session); a person's other messages to the task are one chat; each note of a peer is an ask of its own. */
 export function askKey(a: TeamAsk): string {
   const r = readAsk(a);
-  const what = r.question ? `q${r.sessionId ?? ''}:${r.question}` : byUser(r) ? 'chat' : `n:${norm(r.gist)}`;
+  const what = r.question ? `q${r.sessionId ?? ''}:${r.question}` : byUser(r) ? 'chat' : `n:${r.messageId ?? r.id}`;
   return `${r.taskId}|${byUser(r) ? 'user' : `peer:${r.from}`}|${what}`;
 }
 

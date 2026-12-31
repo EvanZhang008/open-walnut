@@ -27,7 +27,7 @@ import type { Task } from '../types.js';
 import { agoWords, needsLineText, storedUserState, wholeAskOf } from '../user-status.js';
 import { briefFreshness, type BriefFreshness, type BriefRefreshRecord } from './brief-fresh.js';
 import { briefNeedsAsks, briefNeedsDecisions } from './brief.js';
-import { sameAskReworded } from '../same-ask.js';
+import { askedInWords } from '../same-ask.js';
 import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
 import { eventRowId, queuedEventRow, wakeKey } from './event-rows.js';
 
@@ -85,7 +85,7 @@ export function refreshBody(owner: Task, fresh: BriefFreshness, tasks: readonly 
       const s = byId.get(id)?.user_status;
       // A result or an answer for the user is no ask of them (it reads under Needs you all the same).
       if (s && storedUserState(s) === 'read') return `- ${name(id)} now has something for the user to look at: "${needsLineText(s).slice(0, 200)}" (not in your Brief)`;
-      return `- ${name(id)} now asks the user: "${wholeAskOf(s).replace(/\s+/g, ' ').slice(0, 200)}" (not in your Brief)`;
+      return `- ${name(id)} now asks the user: "${wholeAskOf(s, 200).replace(/\s+/g, ' ').slice(0, 200)}" (not in your Brief)`;
     }),
     ...(fresh.newAsks.length > 8 ? [`- and ${fresh.newAsks.length - 8} more new asks`] : []),
     ...needsLines(changes, name, (id) => byId.get(id)?.user_status?.decision?.new),
@@ -117,7 +117,7 @@ function keyParts(key: string): { id: string; rev: string; due: string; links: s
  * unchanged asks at every refresh. With no earlier note, every ask is new. The same decision in
  * other words is no change: two asks with a decision each (ask-decision.ts) are compared by its key
  * alone, since a node often rewords an ask between refreshes; an ask told before decisions existed
- * is judged by its words (sameAskReworded), so a rewording is not reported as a change. Pure.
+ * is the same one only in its very words. Pure.
  */
 export function needsChanges(
   now: Record<string, string>, told: Record<string, string> | undefined,
@@ -139,7 +139,7 @@ export function needsChanges(
       } });
       continue;
     }
-    if (told[id] !== ask && !sameAskReworded(told[id], ask)) out.push({ id, kind: 'changed', ask });
+    if (told[id] !== ask && !askedInWords(told[id], ask)) out.push({ id, kind: 'changed', ask });
   }
   for (const [id, ask] of Object.entries(told ?? {})) if (!(id in now)) out.push({ id, kind: 'gone', ask });
   return out;

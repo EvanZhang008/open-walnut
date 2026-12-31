@@ -40,7 +40,7 @@
 import type { Task } from '@open-walnut/core';
 import { projectGroupKey } from '../../utils/project-display';
 import { taskUserState } from '@/utils/session-status';
-import { NEEDS_CATEGORY_LABELS, NOT_STARTED_YET, USER_STATE_LABELS, USER_STATE_MEANINGS, limitedLine, needsLineOf, shownState, type NeedsCategory } from '@open-walnut/user-status';
+import { NEEDS_CATEGORY_LABELS, NOT_STARTED_YET, USER_STATE_LABELS, USER_STATE_MEANINGS, limitedLine, moreWords, needsLineOf, shownState, type NeedsCategory } from '@open-walnut/user-status';
 import { sameAskLine, waitingLine, waitingSentence } from '../board/board-status-model';
 import { recentActivityTime } from './recent-activity-time';
 
@@ -218,12 +218,12 @@ export function stateSectionNoNeeds(task: Task, snoozed?: (task: Task) => boolea
   return (task.phase === 'WAITING' && s !== 'working' && !toRead) || (s === 'waiting' && asleep) ? 'waiting' : 'working';
 }
 
-/** A Needs you row's line: what to do with it (its category) and what it asks or has to read. */
-export function needsLine(task: Task): { category: NeedsCategory; label: string; text: string } | null {
+/** A Needs you row's line: what to do with it (its category), what it asks or has to read, and how many more questions wait (`more`, apart: a narrow row cuts the words, never the count). */
+export function needsLine(task: Task): { category: NeedsCategory; label: string; text: string; more?: string } | null {
   const us = task.user_status;
   if (!us || stateSectionOf(task) !== 'needs') return null;
-  const line = needsLineOf(us);
-  return line ? { ...line, label: NEEDS_CATEGORY_LABELS[line.category] } : null;
+  const line = needsLineOf({ ...us, more: undefined }), more = moreWords(us).trim();
+  return line ? { ...line, label: NEEDS_CATEGORY_LABELS[line.category], ...(more ? { more } : {}) } : null;
 }
 
 /** When a waiting row wakes: its clock, else its start date. */

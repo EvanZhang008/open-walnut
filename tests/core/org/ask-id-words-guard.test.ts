@@ -25,7 +25,10 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'core/sessions/turn-end-ask.ts#admitTurnEndAsk': 'a log line',
   'core/sessions/hold-box.ts#answerOnCard': 'his reply from the box of a held thing names the ask its card shows, by the id the hold stored',
   'core/sessions/ask-answer.ts#decisionOfAsk': 'an answer to a task\'s ask names it',
+  'core/sessions/session-send-core.ts#performSessionSend': 'the question of the task an answer is for, as its sender named it',
   'core/sessions/ask-withdraw.ts#withdrawAskAnswer': 'the record of an answer taken back keeps the id that answer had',
+  'ask-named-again.ts#reportNow': 'an answer given in his place goes by the id of the question his task says it is',
+  'thread-reply.ts#replyOnThread': 'his answer from an older page goes by the id the question has now',
   'thread-requests-replies.ts#askOf': 'a request\'s reply event names the ask it shows',
   'thread-requests-replies.ts#sameAskRenamed': 'a request\'s reply that asks the card\'s own decision follows its id',
   'thread-requests.ts#derivedOf': 'a request\'s reply view names the ask it shows',
@@ -44,11 +47,10 @@ const NOT_CARD: Readonly<Record<string, string>> = {
 }
 
 /**
- * Words that decide by likeness: a function using one of them and writing an id is judged here. Kept
- * current (review 2026-12-15): asksItsOwnAgain and cardDecision, which keeps a card's own id by it,
- * are likeness; needsThreadOf is not since it matches only an id or the same words exactly.
+ * What reads whether two questions of one card are one with no id on a side (the same words exactly, since the likeness of words is
+ * gone): a function using one of them and writing an id never stores it as certain by itself. needsThreadOf matches by an id too.
  */
-const LIKENESS = /\b(sameOwnDecision|sameTaskDecision|sameAsThread|sameDecisionWords|sameAskText|oneDecision|sameThreadDecision|asksItsOwnAgain|cardDecision)\(/
+const WORDS_ONLY = /\b(askedInWords|asksItsOwnAgain|cardDecision)\(/
 /** Words that decide by equal words: a function using one of them and storing an id for certain asks hadByAnother, so the id reaches one card only (2026-12-28). */
 const EQUAL_WORDS = /\b(sameDecisionExactly|lineExactly|needsThreadOf|decisionOn|stampSaidDecision)\(/
 const WRITE = /[{,(]\s*(askId|askIdByWords|askOwner)\s*:(?!\s*(string|ThreadAskOwner)\b)|\.(askId|askIdByWords|askOwner)\s*=(?!=)|\b(markThreadDecision|withAskId)\(/
@@ -73,7 +75,7 @@ export function problems(sites: readonly Site[], registry: typeof ASK_ID_WRITERS
     }
     if (row.how === 'words' && !/'words'|askIdByWords/.test(s.body)) out.push(`${s.key} gives an id by words and never sets the mark: ${s.text}`)
     // A call that names how in a function deciding by likeness never says certain by itself.
-    if (/markThreadDecision\(|withAskId\(/.test(s.text) && /'certain'/.test(s.text) && LIKENESS.test(s.body)) out.push(`${s.key}:${s.line} decides by likeness and stores the id as certain: ${s.text}`)
+    if (/markThreadDecision\(|withAskId\(/.test(s.text) && /'certain'/.test(s.text) && WORDS_ONLY.test(s.body)) out.push(`${s.key}:${s.line} decides by likeness and stores the id as certain: ${s.text}`)
     if (/markThreadDecision\(|withAskId\(/.test(s.text) && /'certain'/.test(s.text) && EQUAL_WORDS.test(s.body) && !/\bhadByAnother\(/.test(s.body)) out.push(`${s.key}:${s.line} gives an id by equal words and never asks whether another card had it (card-decision.ts hadByAnother): ${s.text}`)
   }
   const found = new Set(sites.map((s) => s.key))
@@ -101,20 +103,20 @@ describe('the scanner, on planted writers', () => {
   const planted = (body: string) => writersIn('planted.ts', `import x from 'y'\n\nexport function plantedGive(t, other) {\n${body}\n}\n`)
 
   it('a new writer giving another card\'s id by likeness, with no row, fails', () => {
-    const sites = planted("  if (sameOwnDecision(a, b)) return { ...t, askId: other.askId };")
+    const sites = planted("  if (askedInWords(a, b)) return { ...t, askId: other.askId };")
     expect(sites.map((s) => s.key)).toEqual(['planted.ts#plantedGive'])
     expect(problems(sites, ASK_ID_WRITERS, NOT_CARD).join('\n')).toMatch(/planted\.ts#plantedGive:\d+ writes a card's decision id and is not in ASK_ID_WRITERS/)
   })
 
   it('a row of words whose function never sets the mark fails', () => {
-    const sites = planted("  if (sameOwnDecision(a, b)) return { ...t, askId: other.askId };")
+    const sites = planted("  if (askedInWords(a, b)) return { ...t, askId: other.askId };")
     const registry = { ...ASK_ID_WRITERS, 'planted.ts#plantedGive': { how: 'words' as const, why: 'planted' } }
     expect(problems(sites, registry, NOT_CARD).join('\n')).toMatch(/planted\.ts#plantedGive gives an id by words and never sets the mark/)
   })
 
   it('a call deciding by likeness that stores the id as certain fails, and the same call with words passes', () => {
     const registry = { ...ASK_ID_WRITERS, 'planted.ts#plantedGive': { how: 'carries' as const, why: 'planted' } }
-    for (const how of ['asksItsOwnAgain(t, c)', 'sameOwnDecision(a, b)', 'cardDecision(before, c, report).id']) {
+    for (const how of ['asksItsOwnAgain(t, c)', 'askedInWords(a, b)', 'cardDecision(before, c, report).id']) {
       const bad = planted(`  if (${how}) await markThreadDecision(task, t.id, id, 'certain');`)
       expect(problems(bad, registry, NOT_CARD).join('\n'), how).toMatch(/decides by likeness and stores the id as certain/)
       const good = planted(`  if (${how}) await markThreadDecision(task, t.id, id, 'words');`)

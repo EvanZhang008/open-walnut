@@ -5,7 +5,7 @@
  * keeps the item's id (PersonInput.to, read by person-inputs.ts), so no question of the task takes them as an answer.
  *
  * The question the task's report asks is one of the items too. No card may hold it, so its box names it by its own id
- * (ActionItem.hold): his words there answer it, and end its item.
+ * (ActionItem.hold): his words there answer it, and end its item. The box of one it asks beside that on no card names that one alone.
  *
  * An item that is a decision a card elsewhere asks (hold-items.ts askedElsewhere: the card of a lead the report left it to, or one
  * that names this task) is that decision: his words are filed on that card too, as a reply typed in its own box is
@@ -24,12 +24,13 @@ import { askedElsewhere, endHeldItems, heldAgain, heldItems, heldWords, isItemBo
 import { answerLetterInBox, letterOfItem } from './hold-places.js';
 import { saysGivenBack } from './given-back.js';
 import { inputSpeaksTo } from './person-input-stamp.js';
-import { asksByName } from './person-inputs.js';
+import { asksByName, asksSomewhere } from './person-inputs.js';
 import type { HeldCardEnd } from '../org/held-on-card.js';
 import { openOwed, type HeldDecision, type HeldItemEnd } from '../peers/structured-reply.js';
 import { askFormFrom, cardAnswerReadings, cardAnswerWordsOn } from '../user-status.js';
 import { askedInWords } from '../same-ask.js';
 import type { Task } from '../types.js';
+import type { StatusReport } from '../user-status.js';
 import type { PressRef } from '../org/box-ref.js';
 
 /** The end of an item he answered in its own box. */
@@ -37,9 +38,8 @@ export const ANSWERED_IN_BOX = 'You answered it in its own box.';
 
 const failed = (what: string, at: object) => (err: unknown): void => log.session.warn(what, { ...at, error: err instanceof Error ? err.message : String(err) });
 
-/** The question of the task's report is one of the things a close left for him. Only words that name it end it. Pure. */
-export function leftQuestion(task: Pick<Task, 'status_report' | 'result_report'>): boolean {
-  const r = task.status_report;
+/** The question of the task's report, or `r`, one it asks beside that, is one of the things a close left for him. Only words that name it end it. Pure. */
+export function leftQuestion(task: Pick<Task, 'status_report' | 'result_report'>, r: Pick<StatusReport, 'state' | 'ask' | 'ask_id'> | null | undefined = task.status_report): boolean {
   return r?.state === 'needs' && heldItems(openOwed(task.result_report), { ask: r.ask, id: r.ask_id }).length > 0;
 }
 
@@ -49,9 +49,13 @@ function itemsOfBox(cur: Pick<Task, 'result_report' | 'status_report'>, ask: str
   return item !== undefined ? [item] : asksByName(r, ask) ? heldItems(owed, { ask: r.ask, id: r.ask_id }) : heldItems(owed, { id: ask });
 }
 
+/** `ask` names a thing a close left him, over or not, that the task's report asks no more: his words there are to that thing alone. */
+export const namesLeft = (cur: Pick<Task, 'result_report' | 'status_report'>, ask: string): boolean =>
+  isItemBox(ask) || (!asksByName(cur.status_report, ask) && heldItems(openOwed(cur.result_report), { id: ask }).length > 0)
+  || (!asksSomewhere(cur.status_report, ask) && !!cur.result_report?.owed?.ended?.some((e) => e.id?.toLowerCase() === ask.toLowerCase()));
+
 /** `ask` names a question the task asks, or a thing its close left him, over or not. */
-const namesOne = (cur: Pick<Task, 'result_report' | 'status_report'>, ask: string): boolean =>
-  isItemBox(ask) || asksByName(cur.status_report, ask) || heldItems(openOwed(cur.result_report), { id: ask }).length > 0 || !!cur.result_report?.owed?.ended?.some((e) => e.id?.toLowerCase() === ask.toLowerCase());
+const namesOne = (cur: Pick<Task, 'result_report' | 'status_report'>, ask: string): boolean => namesLeft(cur, ask) || asksSomewhere(cur.status_report, ask);
 
 /** The sentences his words from the box of `item` may be framed in: the whole one, and a long one as its box shows it. */
 const framesOf = (item: string): string[] => [item, heldWords(item), askFormFrom(heldWords(item)).summary];
@@ -80,11 +84,11 @@ async function answerOnCard(taskId: string, sent: SentWords, { item, asked }: { 
 }
 
 /** The box of the question of the open hold that `text`, sent with no id, answers by the sentence it is framed in; undefined: none, or the one the report asks, which such words answer there. */
-function questionFramed(task: Task, text: string): string | undefined {
+export function questionFramed(task: Pick<Task, 'result_report' | 'status_report'>, text: string): string | undefined {
   const owed = openOwed(task.result_report), r = task.status_report, said = owed?.forms ? cardAnswerReadings(text) : [];
   const asked = r?.state === 'needs' ? heldItems(owed, { ask: r.ask, id: r.ask_id }) : [];
   const item = said.length ? owed!.items.find((i) => owed!.forms![i] && !asked.includes(i) && said.some((x) => framesOf(i).some((f) => askedInWords(x.ask, f)))) : undefined;
-  return item && owed!.item_ids?.[item];
+  return item && (owed!.ids?.[item] ?? owed!.item_ids?.[item]);
 }
 
 /**

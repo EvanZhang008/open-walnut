@@ -867,6 +867,53 @@ for (const alone of [true, false]) {
   })
 }
 
+for (const width of [1568, 390]) {
+  test(`its Threads are off and its report asks one thing, then another, at ${width}: each has a box with its choices over the chat, after a reload too, and a press on one leaves the other`, async ({ page, request }) => {
+    const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+    test.setTimeout(300_000)
+    const THREADS = [...PROD, 'ask_threads', 'threads_leave_at_once', 'threads_requests']
+    const release = await holdServerFlags(request, walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(THREADS.map((k) => [k, true])) })
+    try {
+      const task = await createTask(request, `Lupins ${width} ${STAMP}`), sid = await startSession(request, task, `Lupins ${width} ready`)
+      expect((await request.patch(`/api/tasks/${task}`, { data: { threads_on: false } })).ok()).toBe(true)
+      const asks = [{ ask: 'Which bed for the lupins?', picks: ['The north bed', 'The south bed'] }, { ask: 'Which day for the raking?', picks: ['Saturday', 'Sunday'] }] as const
+      for (const q of asks) {
+        const report = await request.put(`/api/v1/tasks/${task}/report`, { headers: { 'x-walnut-caller-sid': sid }, data: { state: 'needs', ask: q.ask, ask_kind: 'single', ask_options: q.picks, user_kind: 'user_own', user_kind_why: 'a choice about the garden plan' } })
+        expect(report.ok(), await report.text()).toBe(true)
+      }
+      await page.setViewportSize({ width, height: 900 })
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, THREADS, [])
+      await seedColumns(page, [sid])
+      await loadHome(page)
+      const panel = panelOf(page, sid), top = panel.getByTestId('org-thread'), strip = stripOf(page, sid), item = strip.getByTestId('action-item')
+      const waits = async () => (await statusOf(request, task) as { actions?: Array<{ kind: string; summary: string }> }).actions?.filter((a) => a.kind === 'ask').map((a) => a.summary).sort() ?? []
+      const draws = async (box: Locator, picks: readonly string[]) => {
+        await expect(box.getByTestId('org-answer-option')).toHaveText([...picks], { timeout: 60_000 })
+        for (const option of await box.getByTestId('org-answer-option').all()) await expect(option).toBeVisible()
+      }
+      await expect.poll(waits, { timeout: 60_000 }).toEqual(asks.map((q) => q.ask).sort())
+      // The newest has its box; the older one is a press away, in its own.
+      await expect(top.getByTestId('org-thread-title')).toHaveText(asks[1].ask, { timeout: 60_000 })
+      await draws(top, asks[1].picks)
+      await panel.getByTestId('action-strip-key').click({ timeout: 15_000 })
+      await expect(item.getByTestId('action-summary')).toHaveText(asks[0].ask)
+      await draws(item, asks[0].picks)
+      await page.screenshot({ path: test.info().outputPath(`off-both-${width}.png`) })
+      await panel.getByRole('button', { name: 'Show', exact: true }).click({ timeout: 15_000 })
+      await top.getByTestId('org-answer-option').filter({ hasText: asks[1].picks[0] }).click({ timeout: 15_000 })
+      await expect.poll(waits, { timeout: 60_000 }).toEqual([asks[0].ask])
+      await page.reload()
+      const older = panel.getByTestId('org-answer-option').filter({ hasText: asks[0].picks[0] })
+      await expect(older).toBeVisible({ timeout: 60_000 })
+      await expect(panel).toContainText(asks[0].ask)
+      await page.screenshot({ path: test.info().outputPath(`off-left-${width}.png`) })
+      await older.click({ timeout: 15_000 })
+      await expect.poll(waits, { timeout: 60_000 }).toEqual([])
+    } finally { await release(request) }
+  })
+}
+
 test('the switch off: no strip', async ({ page, request }) => {
   await setFlag(request, false)
   await openHome(page, ids.letterSid)

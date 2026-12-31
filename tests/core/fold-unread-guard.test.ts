@@ -9,7 +9,7 @@
  * RECORDS: the evidence is every function of FoldContext, by a proxy, so a new one is asked here too.
  */
 import { describe, it, expect } from 'vitest'
-import { askKey, foldSameAsk, type FoldContext, type RelativeAsk, type SameAskFold } from '../../src/core/same-ask.js'
+import { exactWords, foldSameAsk, type FoldContext, type RelativeAsk, type SameAskFold } from '../../src/core/same-ask.js'
 import type { UserStatus } from '../../src/core/user-status.js'
 
 const MINE = 'The seedlings cannot be watered before you renew the permit.'
@@ -19,10 +19,10 @@ const AT = '2026-12-24T09:00:00.000Z'
 const LATER = '2026-12-24T12:00:00.000Z'
 
 const derived: UserStatus = { state: 'needs', source: 'session', ask: MINE }
-const report = (names: string) => ({ at: AT, decision_owner: { taskId: 'keeper', askKey: askKey(names) } })
+const report = (names: string) => ({ at: AT, decision_owner: { taskId: 'keeper', askKey: exactWords(names) } })
 const fold = (over: Record<string, unknown>): UserStatus => ({
   state: 'waiting', kind: 'task',
-  sameAsk: { id: 'keeper', title: 'Keeper', ask: OTHER, key: askKey(MINE), stamp: `report:${AT}`, at: AT, team: true, ...over } as SameAskFold,
+  sameAsk: { id: 'keeper', title: 'Keeper', ask: OTHER, key: exactWords(MINE), stamp: `report:${AT}`, at: AT, team: true, ...over } as SameAskFold,
 })
 /** Every function the fold may ask says yes, now or later; `not`: the ones that say the question still stands, or that an answer was taken back. */
 const yes = (over: Partial<FoldContext>): FoldContext => new Proxy(over as FoldContext, {

@@ -67,6 +67,8 @@ describe('an ask the session wrote itself survives its turn end', () => {
     ask_own: { kind: 'user_own', why: 'his name' }, now: 'Drafted the message', at: iso(end + 5_000), ...extra,
   })
   const asked = async () => (await getTask(id)).status_report!
+  /** A later turn's answer that asks it in other words, by its id: with none it would be another question. */
+  const again = async (end: number, extra: Partial<StatusReport> = {}) => summary(end, { ask_id: (await asked()).ask_id, ...extra })
 
   it('the turn-end answer that still asks keeps the ask, its options, its detail and its kind as written', async () => {
     const end = Date.now() - 90_000
@@ -86,8 +88,8 @@ describe('an ask the session wrote itself survives its turn end', () => {
     await applyStatusAnswer(id, SID, summary(end), end)
     const later = end + 20_000
     endTurn(later)
-    expect(await applyStatusAnswer(id, SID, summary(later, { now: 'Answered his question about the paper' }), later)).toBe(true)
-    expect(await asked()).toMatchObject({ ask: OWN.ask, ask_more: MESSAGE, now: 'Answered his question about the paper' })
+    expect(await applyStatusAnswer(id, SID, await again(later, { now: 'Said which paper it is' }), later)).toBe(true)
+    expect(await asked()).toMatchObject({ ask: OWN.ask, ask_more: MESSAGE, now: 'Said which paper it is' })
   })
 
   it('a watch asked mid-turn, then the turn end: both keep it', async () => {
@@ -136,14 +138,14 @@ describe('an ask the session wrote itself survives its turn end', () => {
     await updateSessionRecord(SID, { humanInputAt: undefined, chatInputAt: undefined })
   })
 
-  it('he wrote since (a follow-up), and the turn end still asks in its own words: still its ask, as written', async () => {
+  it('he wrote since (a follow-up), and the turn end still asks it, by its id, in its own words: still its ask, as written', async () => {
     const end = Date.now() - 25_000
     await ownWriteInTurn(end)
     await applyStatusAnswer(id, SID, summary(end), end)
     const later = Math.max(end, Date.parse((await asked()).at)) + 20_000
     endTurn(later)
     await saidInChat(later - 10_000)
-    expect(await applyStatusAnswer(id, SID, summary(later, { now: 'Answered his question about the paper' }), later)).toBe(true)
+    expect(await applyStatusAnswer(id, SID, await again(later, { now: 'Said which paper it is' }), later)).toBe(true)
     expect(await asked()).toMatchObject({ ask: OWN.ask, ask_more: MESSAGE, ask_by_self: true })
     await updateSessionRecord(SID, { humanInputAt: undefined, chatInputAt: undefined })
   })
@@ -170,7 +172,7 @@ describe('an ask the session wrote itself survives its turn end', () => {
     await applyStatusAnswer(id, SID, summary(end), end)
     const said = Math.max(end, Date.parse((await asked()).at)) + 5_000
     await saidInChat(said)
-    expect(await applyStatusAnswer(id, SID, summary(said + 10_000), end, { midTurn: true, askedAtMs: said + 9_000 })).toBe(true)
+    expect(await applyStatusAnswer(id, SID, await again(said + 10_000), end, { midTurn: true, askedAtMs: said + 9_000 })).toBe(true)
     expect((await asked()).ask).toBe(OWN.ask)
     const later = said + 30_000
     endTurn(later)
@@ -236,8 +238,8 @@ describe('keepOwnAskWrite', () => {
     const nothing: StatusReport = { state: 'needs', now: 'Replied to him', at: iso(9) }
     // The bug: needs with no ask after his answer copied the answered question back.
     expect(keepOwnAskWrite(nothing, prev, SID, wrote)).toBe(nothing)
-    // Still its ask: words of an ask, or a kindless line.
-    expect(keepOwnAskWrite({ ...nothing, ask: 'Approve?' }, prev, SID, wrote).ask_more).toBe(MESSAGE)
+    // Still its ask: named by its id, or a kindless line.
+    expect(keepOwnAskWrite({ ...nothing, ask: 'Approve?', ask_id: 'ask-1a2b' }, prev, SID, wrote).ask_more).toBe(MESSAGE)
     expect(keepOwnAskWrite({ state: 'waiting', waiting_kind: 'lead', waiting_on: 'Send it?', kindless_ask: true, at: iso(9) }, prev, SID, wrote).ask_more).toBe(MESSAGE)
     // He wrote before the ask was written (the turn that wrote it), or never: the write stands, as before.
     expect(keepOwnAskWrite(nothing, prev, SID, iso(0)).ask_more).toBe(MESSAGE)
@@ -310,7 +312,9 @@ describe('every stored status_report goes through the turn-end gate or is the ex
     // task's own needs thread asks that decision (the ask lives on as the thread), through withoutOwnAsk,
     // and brings that same ask back on the same report when the card stops asking without his answer
     // (askTakenBack, ask-taken.ts): the fields it puts back are the ones it took, as stamped then.
-    expect(files.sort()).toEqual(['src/core/org/thread-report-ask.ts', 'src/core/sessions/report-set.ts', 'src/core/sessions/status-question.ts'])
+    // ask-answer.ts and ask-withdraw.ts only take the question he has an answer to off the ones the report keeps beside its own, and put it back.
+    // ask-named-again.ts only asks again, on the stored report, a question it asked before, by the id the next report names.
+    expect(files.sort()).toEqual(['src/core/org/ask-named-again.ts', 'src/core/org/thread-report-ask.ts', 'src/core/sessions/ask-answer.ts', 'src/core/sessions/ask-withdraw.ts', 'src/core/sessions/report-set.ts', 'src/core/sessions/status-question.ts'])
     expect(fss.readFileSync(path.join(ROOT, 'src/core/org/thread-report-ask.ts'), 'utf-8')).toMatch(/status_report:\s*takenOff\(stampSaidDecision\(withoutOwnAsk\(/)
     expect(fss.readFileSync(path.join(ROOT, 'src/core/org/thread-report-ask.ts'), 'utf-8')).toMatch(/status_report:\s*takenAskedBack\(now, back, settled, /)
     expect(fss.readFileSync(path.join(ROOT, 'src/core/sessions/status-question.ts'), 'utf-8')).toMatch(/keepOwnAskWrite\(report, prev, sessionId, rec\?\.humanInputAt\)/)

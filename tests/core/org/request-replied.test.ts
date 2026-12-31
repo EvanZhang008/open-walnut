@@ -14,7 +14,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { hisRepliesSince, repliesToPointed } from '../../../src/core/org/card-pointer.js'
-import { askKey } from '../../../src/core/same-ask.js'
+import { exactWords } from '../../../src/core/same-ask.js'
 import { answeredAsksOn } from '../../../src/core/org/his-answers.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
 import { readByHisWords } from '../../../src/core/org/thread-goes-on.js'
@@ -157,11 +157,11 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     // Who asked each hears it answered. Each pointer holds the key of its question's words, as every stored one does (each writer sets it).
     const said = t.messages.at(-1), asks = t.messages.flatMap((m: Raw) => m.replies ?? []).filter((r: Raw) => r.kind === 'ask')
     const hears = asks.map((r: Raw) => [r.id.slice(-2), ended[r.id.slice(-2)] !== 'waits'])
-    expect(asks.map((r: Raw) => [r.id.slice(-2), hisRepliesSince(t as never, { thread: T, decisionId: r.askId, askKey: askKey(r.ask), at: at(50) } as never).length > 0])).toEqual(hears)
-    // As his press only for the question whose option it is.
+    expect(asks.map((r: Raw) => [r.id.slice(-2), hisRepliesSince(t as never, { thread: T, decisionId: r.askId, askKey: exactWords(r.ask), at: at(50) } as never).length > 0])).toEqual(hears)
+    // Words of his are never told as his choice: a task that follows it reads them, once the card's own task has moved on.
     const told2 = (id: string) => endedHow({ ask: '', with: '', at: at(50), node: N, threadId: T, decision: id }, { threads: [t as never] }) as Raw | null
-    for (const r of asks.filter((x: Raw) => ended[x.id.slice(-2)] === 'his words')) expect([told2(r.askId)?.how, told2(r.askId)?.chose, told2(r.askId)?.pressed]).toEqual(box.re ? ['answered', text, undefined] : [undefined, undefined, undefined])
-    expect(asks.map((r: Raw) => [r.id.slice(-2), repliesToPointed(t as never, { thread: T, decisionId: r.askId, askKey: askKey(r.ask) } as never, said)])).toEqual(hears)
+    for (const r of asks.filter((x: Raw) => ended[x.id.slice(-2)] === 'his words')) expect([told2(r.askId)?.how, told2(r.askId)?.chose, told2(r.askId)?.pressed]).toEqual([ended[31] === 'waits' ? 'spoke' : undefined, undefined, undefined])
+    expect(asks.map((r: Raw) => [r.id.slice(-2), repliesToPointed(t as never, { thread: T, decisionId: r.askId, askKey: exactWords(r.ask) } as never, said)])).toEqual(hears)
     // Every message there is read, by a press too.
     expect(acts(t)[11]).toBe('reply')
   })

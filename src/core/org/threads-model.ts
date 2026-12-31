@@ -83,7 +83,6 @@ import { BRANCH_OUT, drewTime, type PressRef } from './box-ref.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { ackAnswersOn, ackAsMarks, ackOwedState, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
-import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
 import { liveHeld } from './held-marks.js';
 import { normalizeThreadLetter } from './letter-thread-model.js';
@@ -1884,7 +1883,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
   // Nor its latest line alone, its description alone, or its title in his words (thread-latest-write.ts): his list does not re-sort for it.
   // Its old words leave it with that (askWords): they are no news either, and stand in their own message.
-  if (onlyAskReworded(cur, next, its === '') || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) {
+  if ((patch.decision === 'same' && onlyAskReworded(cur, next, its === '')) || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) {
     next.updatedAt = cur.updatedAt;
     // A task's latest line over a task's last write: the card's head names who wrote it (2026-12-23, two raters: another
     // task's new line on a decision named nobody). Over his own last write `by` stays his: it says whose write that time was.
@@ -1899,10 +1898,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   return { file: replace(file, next, at), thread: next };
 }
 
-/** Whether `next` differs from `cur` only in its ask, said in other words (and who wrote last); `bare`: the card's words left it with the old question. Pure. */
+/** Whether `next` differs from `cur` only in the words of its ask, which its writer says is the same decision (and who wrote last); `bare`: the card's words left it with the old question. Pure. */
 export function onlyAskReworded(cur: OrgThread, next: OrgThread, bare = false): boolean {
-  // Its words only: another target, number, "not" or direction is news (ask-decision.ts).
-  if (cur.ask === next.ask || !cur.ask || !next.ask || !sameDecisionWords(cur.ask, next.ask)) return false;
+  if (cur.ask === next.ask || !cur.ask || !next.ask) return false;
   const skip = new Set(['ask', 'userKind', 'updatedAt', 'by']);
   const keys = new Set([...Object.keys(cur), ...Object.keys(next)].filter((k) => !skip.has(k) && !(bare && k !== 'latest' && SUMMARY_FIELDS.has(k))));
   const a = cur as unknown as Record<string, unknown>;

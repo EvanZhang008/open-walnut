@@ -59,6 +59,8 @@ export const TASK_HOST_NAMES_NOT_MACHINES: Readonly<Record<string, string>> = {
   'start_queue.wait_for_host': 'a flag: the start waits for a machine with a `@tag` (its host fields hold the selector)',
   'result_report.host': "'local' marks a report a person made on the leader, whichever machine leads",
   'status_report.source_host': "'local' marks a status a person set on the leader, whichever machine leads",
+  'ask_answered.waited.ask.source_host': 'the same mark, on the report a question he answered had waited in',
+  'asks_answered.waited.ask.source_host': 'the same mark, on the report a question he answered had waited in',
 }
 
 /** A field's id in the switch's record (`<at>.<key>`). */

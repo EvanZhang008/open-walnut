@@ -26,15 +26,13 @@ function before(everything: readonly Task[]) {
   const wide = (k: string) => (holders.get(k) ?? 0) > MAX_KEY_HOLDERS
   const known = new Set<string>()
   const own = new Map<string, string[]>()
-  const ids = new Set<string>()
   for (const t of everything) {
     const id = t.id.toLowerCase()
-    if (KEY_RE.test(id)) ids.add(id)
     own.set(t.id, [...matterKeysOfTask(t).filter((k) => !wide(k)), ...(KEY_RE.test(id) ? [id] : [])])
     for (const k of allMatterKeysOfTask(t)) if (!wide(k)) known.add(k)
     if (KEY_RE.test(id)) known.add(id)
   }
-  return { known, own: (id: string) => own.get(id) ?? [], isTaskId: (k: string) => ids.has(k) }
+  return { known, own: (id: string) => own.get(id) ?? [] }
 }
 
 /** mulberry32: the same run from the same seed. */
@@ -91,7 +89,6 @@ function same(everything: readonly Task[], label: string): void {
   const words = [...TICKETS.map((k) => k.toLowerCase()), 'tkt-9999', 'soon', '', ...everything.map((t) => t.id), ...everything.map((t) => t.id.toLowerCase()), ...everything.flatMap((t) => allMatterKeysOfTask(t))]
   const read = (index: typeof was | typeof now) => ({
     known: words.filter((k) => index.known.has(k)), any: index.known.size > 0,
-    ids: words.filter((k) => index.isTaskId(k)),
     own: [...everything.map((t) => t.id), 'no-such-0000'].map((id) => index.own(id)),
     asks: everything.slice(0, 12).map((t, i) => [...askMatter(t.id, `About ${TICKETS[i]} and ${everything[everything.length - 1 - i]!.id}`, index)]),
   })

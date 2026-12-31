@@ -206,23 +206,25 @@ describe('a task leaves its decision to an open letter', () => {
 
   it('a letter named with no id for it is for another question: the one it put up itself stays before him, also once he answered the letter', async () => {
     const PAINT = 'Approve 400 for the bench paint and the varnish?'
-    const l = await decisionLetter(await worker('Boiler keeper'), 'Restart the boiler tonight?')
+    const l = await decisionLetter(await worker('Northwind library sign'), 'Which color for the Northwind library sign?')
     const s = await worker('Bench painting')
     const mine = await asksHimself(s, PAINT)
-    expect(await turnEnds(s, l.id, 'Restart the boiler tonight?')).toBeTruthy()
+    expect(await turnEnds(s, l.id, 'Which color for the Northwind library sign?')).toBeTruthy()
     await settle()
-    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'needs', ask: PAINT })
-    // The session is told which question was not moved.
-    expect(ridingLine(s.sid, `same-as:${s.id}`)).toContain(`The letter ${l.id} you named was not used for your question "${PAINT}" (${mine}), which stays before him`)
+    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'needs', ask: PAINT, decision: { id: mine } })
+    // The other question is the one that waits at the letter, so nothing was left unused.
+    expect((await getTask(s.id)).status_report).toMatchObject({ ask: 'Which color for the Northwind library sign?', decision_owner: { letter: l.id } })
+    expect(ridingLine(s.sid, `same-as:${s.id}`)).toBeUndefined()
     await answerLetterAndDeliver(l.id, { actionId: 'bark' })
     await settle()
     await clock()
     const now = Date.now() + 1000
-    expect(await applyStatusAnswer(s.id, s.sid, readStatusReport('FOR_USER_STATE: working\nFOR_USER_NOW: restarting the boiler')!, now, { bound: { sid: s.sid, since: new Date(now - 500).toISOString() } })).toBe(true)
+    expect(await applyStatusAnswer(s.id, s.sid, readStatusReport('FOR_USER_STATE: working\nFOR_USER_NOW: painting the library sign')!, now, { bound: { sid: s.sid, since: new Date(now - 500).toISOString() } })).toBe(true)
     await settle()
     expect((await getTask(s.id)).user_status).toMatchObject({ state: 'needs', ask: PAINT })
     expect((await getTask(s.id)).status_report).toMatchObject({ state: 'needs', ask: PAINT, ask_id: mine })
-    expect(notes(s)).toEqual([])
+    expect(notes(s)).toHaveLength(1)
+    expect(notes(s)[0]).toContain(`He answered the letter ${l.id}`)
   })
 
   it('he answers another task\'s decision letter: told once, with the option and his words', async () => {

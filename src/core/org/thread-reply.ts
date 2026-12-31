@@ -22,8 +22,9 @@ import { tasksByIdOf } from '../task-tree-index.js';
 import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
 import type { SessionRecord } from '../types.js';
+import { sameDecisionId } from './ask-id-words.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
-import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
+import { deliveryOpen, personsReply, threadIdNow, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
 import { rowsHeTookBack } from '../sessions/person-row-guard.js';
@@ -101,7 +102,9 @@ export interface ThreadReplyInput {
 /** File the reply on the owner's thread, pending, and line up the owner's one wake. */
 export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessageResult & { node: string }> {
   const store = await import('./threads-store.js');
-  const cur = (await store.readThreads(input.node)).threads.find((t) => t.id === input.threadId);
+  const file = await store.readThreads(input.node), cur = file.threads.find((t) => t.id === threadIdNow(file, input.threadId));
+  // From a page that draws the question by an id its task said is this one's too.
+  if (input.askId && cur?.reportAsk?.also?.some((id) => sameDecisionId(id, input.askId))) input = { ...input, askId: cur.reportAsk.id };
   // A place that names another question than the id beside it is none: his answer is to the one he named (pressed-question.ts idOverPlace).
   if (cur && input.askId && idOverPlace(cur, { ask: input.askId }, input)) input = { ...input, ...NO_PLACE };
   // Current: the needs the card stores, or the task's own question it holds (its place: the card reads

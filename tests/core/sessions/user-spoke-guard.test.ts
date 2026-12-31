@@ -194,11 +194,11 @@ describe('every path that settles an ask for the user reads his words first', ()
     },
     // A lead's line over the task's: checked when it takes the ask away, and stamped with when it asked.
     'src/core/sessions/report-set.ts': (c) => {
-      expect(c).toMatch(/needsSinceOf\([\s\S]*?by\.startsWith\('task:'\)[\s\S]*?settleCheck\([\s\S]*?if \(check\?\.refusal\) throw new ReportChangeError\(check\.refusal, 'user_spoke_since'[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\)/)
+      expect(c).toMatch(/needsSinceOf\([\s\S]*?by\.startsWith\('task:'\)[\s\S]*?settleCheck\([\s\S]*?if \(check\?\.refusal\) throw new ReportChangeError\(check\.refusal, 'user_spoke_since'[\s\S]*?status_report: withoutAnswered\(withoutTaken\(withTakenCarried\(stored, cur\.status_report, task\.status_report\), /)
     },
-    // Taking an answer back settles nothing for him: it only removes the recorded answer, so his ask returns.
+    // Taking an answer back settles nothing for him: it only removes the recorded answer, so his ask returns, on the report too where the answer took it off.
     'src/core/sessions/ask-withdraw.ts': (c) => {
-      expect(c).not.toMatch(/status_report\s*:/)
+      expect(c.match(/status_report\s*:[^\n]*/g)).toEqual([expect.stringMatching(/^status_report: takenAgain\(cur\.status_report, waited\) \}/)])
       expect(c).toMatch(/asks_answered: kept\.length \? kept : null/)
       expect(c).not.toMatch(/answers_ask|ask_answered: answer\b/)
     },
@@ -230,12 +230,25 @@ describe('every path that settles an ask for the user reads his words first', ()
       expect(c).toMatch(/export async function askTakenBack[\s\S]*?now\.at !== was\.at \|\| !askTakenOf\(now\) \|\| \(back && \(asksOwnAsk\(now\) \|\| !stillTaken\(now, back\)\)\)\) return null[\s\S]*?status_report: takenAskedBack\(now, back, settled, /)
       const taken = code('src/core/org/ask-taken.ts')
       expect(taken).toMatch(/export function takenAskHeld[\s\S]*?const since = Date\.parse\(taken\.asked_at \?\? r\.at\)[\s\S]*?closedOnHisWord\(card\)[\s\S]*?const alone = !asks && all\.length === 1 && !taken\.next_at[\s\S]*?hisOwnMessage\(m\) && Date\.parse\(m\.at\) >= since && \(mine\.has\(t\.id\) \|\| speaksTo\(t, m, reportQuestionIds\(taken\.ask\)\)\)\)\)\s*: hisWordOn\(taken, all, threads, card, since, asks \? r\.ask_id : undefined\)\) return 'his_word'/)
-      expect(taken).toMatch(/export async function askAgainIfCardLeft[\s\S]*?takenAskHeld\(task, list, taken\)[\s\S]*?heSpokeSince\(task\.id, taken, was\.at, list\)[\s\S]*?if \(held === 'his_word' \|\| held === 'his_close'\) settled\.push\(taken\)[\s\S]*?else if \(held === null\) back \?\?= taken[\s\S]*?askTakenBack\(task\.id, was, back, settled, unnamed\)/)
-      expect(read('src/core/ask-decision.ts')).toMatch(/export function sameTaskDecision[\s\S]*?isDecisionId\(a\.id\) && isDecisionId\(b\.id\) && a\.id\.toLowerCase\(\) === b\.id\.toLowerCase\(\)\) return true;\s*return sameOwnDecision\(/)
+      expect(taken).toMatch(/export async function askAgainIfCardLeft[\s\S]*?takenAskHeld\(task, list, taken\)[\s\S]*?heSpokeSince\(task\.id, taken, was\.at, list\)[\s\S]*?if \(held === 'his_word' \|\| held === 'his_close' \|\| held === 'its_close'\) settled\.push\(taken\)[\s\S]*?else if \(held === null\) back \?\?= taken[\s\S]*?askTakenBack\(task\.id, was, back, settled, unnamed\)/)
+      expect(read('src/core/ask-decision.ts')).toMatch(/export const sameDecision = [\s\S]*?isDecisionId\(a\.id\) && isDecisionId\(b\.id\) \? a\.id\.toLowerCase\(\) === b\.id\.toLowerCase\(\) : askedInWords\(a\.ask, b\.ask\)/)
+    },
+    // A question the report asked before is what it asks again, by its id. Nothing is settled for him: the one it asked goes beside, unless
+    // he ended it (askFactsOf), and what he did about either is kept under the id that stays.
+    'src/core/org/ask-named-again.ts': (c) => {
+      expect(c).toMatch(/await askFactsOf\(task, own[\s\S]*?const beside = same \|\| !over \? own : undefined;[\s\S]*?cur\.status_report\?\.at !== r\.at/)
+      expect(c).toMatch(/asks_answered: cur\.asks_answered\.map\(its\)/)
+    },
+    // A refused close: a question the report asks beside its own moves to the hold in the same write, and leaves the report only
+    // once the hold asks it. Nothing is settled for him.
+    'src/core/sessions/owed-to-user.ts': (c) => {
+      expect(c.match(/status_report\s*:[^\n]*/g)).toEqual([expect.stringMatching(/^status_report: withoutTaken\(out\.status_report \?\? r!, q\.ask_id\) \} : out;/)])
+      expect(c).toMatch(/function leftToHold\([\s\S]*?stillAsked\(out\.result_report, [\s\S]*?return next\.result_report \? \{/)
+      expect(c).not.toMatch(/ask_answered\s*:|asks_answered\s*:/)
     },
     // The task's own report: stamped with when it began asking, so a reworded ask keeps the time.
     'src/core/sessions/status-question.ts': (c) => {
-      expect(c).toMatch(/needsSinceOf\(report, prev\)[\s\S]*?needs_since: needsSince[\s\S]*?status_report: withTakenCarried\(report, cur\.status_report, prev\)/)
+      expect(c).toMatch(/needsSinceOf\(report, prev\)[\s\S]*?needs_since: needsSince[\s\S]*?status_report: withoutAnswered\(withoutTaken\(withTakenCarried\(stored, cur\.status_report, prev\), /)
     },
   }
 
@@ -249,7 +262,7 @@ describe('every path that settles an ask for the user reads his words first', ()
     expect(code('src/core/sessions/session-send-core.ts')).toContain("'user_spoke_since'")
     expect(code('src/core/sessions/user-spoke.ts')).toMatch(/export function userSpokeMessage[\s\S]*?quoteWords\(said\.words\)/)
     // The one check: his words read (folds too), and a refusal unless each is passed back.
-    expect(code('src/core/sessions/user-spoke.ts')).toMatch(/export async function settleCheck[\s\S]*?openAskOf\([\s\S]*?userSaidIn\(target, everything\)[\s\S]*?if \(wordsNotPassedBack\(said, userWords\)\.length\) return \{ said, refusal: userSpokeMessage\(/)
+    expect(code('src/core/sessions/user-spoke.ts')).toMatch(/export async function settleCheck[\s\S]*?openAskOf\([\s\S]*?userSaidIn\(target, everything, opts\.picked\?\.since\)[\s\S]*?if \(wordsNotPassedBack\(said, userWords\)\.length\) return \{ said, refusal: userSpokeMessage\(/)
     // ...and his words newer than the ones it quotes, placed against the caller's own record too.
     expect(code('src/core/sessions/user-spoke.ts')).toMatch(/export async function settleCheck[\s\S]*?wordsAfterQuoteIn\(target, callerTaskId, userWords, everything\)[\s\S]*?refusal: userSpokeAfterQuoteMessage\(/)
     expect(code('src/core/sessions/user-spoke.ts')).toMatch(/async function wordsAfterQuoteIn[\s\S]*?for \(const t of \[target, \.\.\.folded\]\) inTask\.push/)
@@ -351,7 +364,7 @@ describe('an ask only the user approves stands on his words in Walnut\'s record'
     // Only threads about the task, and never a message an agent filed there.
     expect(c).toMatch(/async function linkedThreadWords[\s\S]*?\(t\.tasks \?\? \[\]\)\.includes\(taskId\)[\s\S]*?m\.via !== 'import'/)
     // The time is the decision's own (ask_since), stamped by both report writers.
-    expect(code('src/core/sessions/ask-answer.ts')).toMatch(/async function askPutAt[\s\S]*?decisionSinceOf\(target\.status_report\)/)
+    expect(code('src/core/sessions/ask-answer.ts')).toMatch(/async function askPutAt[\s\S]*?decisionSinceOf\(asked\)/)
     for (const f of ['src/core/sessions/status-question.ts', 'src/core/sessions/report-set.ts']) expect(code(f), f).toMatch(/askStamped\([\s\S]*?askSinceStamp\(/)
   })
 })

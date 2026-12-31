@@ -15,9 +15,14 @@
  * in phase.ts and task-wait-resume.ts); tests/core/park-gate-ratchet.test.ts fails on a new one.
  */
 import type { Task } from '../types.js';
-import { OUTSIDE_WAIT_KINDS, waitWordsNameUser, type StatusReport } from '../user-status.js';
+import { OUTSIDE_WAIT_KINDS, type StatusReport } from '../user-status.js';
 
-export { OUTSIDE_WAIT_KINDS, waitWordsNameUser };
+export { OUTSIDE_WAIT_KINDS };
+
+/** Whether the words of a parking call, which has no field for the kind, carry the kind of a wait on the user as a status answer writes it ("you: ..."). No other word is read. Pure. */
+export function waitWordsNameUser(words: string | null | undefined): boolean {
+  return /^\s*(?:you|user|the user)\s*[:\uff1a]/i.test(words ?? '');
+}
 
 /** Whether a waiting report names an outside wait in its own words. Pure. An ask that named no kind of the
  *  user's own (kindless_ask) waits on a lead only where there is one. */
@@ -26,7 +31,7 @@ export function reportNamesOutsideWait(
 ): boolean {
   if (report.state !== 'waiting' || !report.waiting_kind || !OUTSIDE_WAIT_KINDS.has(report.waiting_kind)) return false;
   if (report.kindless_ask && !task.parent_task_id) return false;
-  return !waitWordsNameUser(report.waiting_on);
+  return true;
 }
 
 /**

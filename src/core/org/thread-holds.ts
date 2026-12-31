@@ -17,6 +17,7 @@
 import type { ActionItem, ActionKind } from '../action-needed.js';
 import { holdsDecisionId, sameDecisionId } from './ask-id-words.js';
 import { standingQuestions } from './kept-served.js';
+import { leftBeside } from './undecided.js';
 
 /** What a thread carries that can hold an item; the stored thread and the web's both have it. */
 export interface HoldingThread {
@@ -35,8 +36,8 @@ export interface HoldingThread {
 
 type Held = Pick<ActionItem, 'id' | 'board' | 'decision'>;
 
-/** `t` left needs and still keeps the question `id` open, as its card draws it (kept-served.ts). */
-const keepsOpen = (t: HoldingThread, id: string): boolean => !t.closed && t.state !== 'needs' && standingQuestions(t).some(({ r }) => sameDecisionId(r.askId, id));
+/** `t` keeps the question `id` open, as its card draws it: once it left needs (kept-served.ts), or beside the one it asks now (undecided.ts leftBeside). */
+const keepsOpen = (t: HoldingThread, id: string): boolean => !t.closed && standingQuestions(t).some(({ r }) => sameDecisionId(r.askId, id) && (t.state !== 'needs' || leftBeside(r, t as Parameters<typeof leftBeside>[1])));
 
 export const HELD_BY_THREAD: Record<ActionKind, ((it: Held, t: HoldingThread) => boolean) | null> = {
   letter: (it, t) => (t.opener?.from === 'letter' && t.opener.ref === it.id) || (!!t.letter && !t.letter.done && !t.letter.off && t.letter.id === it.id),

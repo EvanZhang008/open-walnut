@@ -95,7 +95,7 @@ describe('a program\'s run that asks nothing is never the user\'s to read', () =
     expect(Object.keys(WAITS).sort()).toEqual(kinds.sort())
   })
 
-  it('a wait its report names is the user\'s only when it names them, on NEED_ACTION too', () => {
+  it('a wait its report names is the user\'s only when its kind says so, on NEED_ACTION too', () => {
     const wrong: string[] = []
     for (const phase of open) {
       for (const [kind, whose] of [['none', 'the program'], ...Object.entries(WAITS)] as Array<[string, string]>) {
@@ -106,8 +106,8 @@ describe('a program\'s run that asks nothing is never the user\'s to read', () =
       }
     }
     expect(wrong).toEqual([])
-    // The "you:" prefix is an ask of theirs under any kind.
-    expect(deriveUserStatus(run({ report: rep({ state: 'waiting', waiting_on: 'You: say whether to repaint the shed' }) }), NOW).state).toBe('needs')
+    // The kind says it, never the words.
+    expect(deriveUserStatus(run({ report: rep({ state: 'waiting', waiting_kind: 'you', waiting_on: 'The colour of the shed' }) }), NOW).state).toBe('needs')
     // A regular task on NEED_ACTION keeps the old rule: any wait it names is the user's.
     expect(deriveUserStatus(run({ programRun: false, report: rep({ state: 'waiting', waiting_on: 'The next check at 21:00' }) }), NOW))
       .toMatchObject({ state: 'needs', ask: 'The next check at 21:00' })

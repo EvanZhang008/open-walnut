@@ -37,7 +37,8 @@ import { log } from '../../logging/index.js';
 import type { Task, TaskPhase } from '../types.js';
 import { reportAsksUser, type StatusReport } from '../user-status.js';
 import { openOwed } from '../peers/structured-reply.js';
-import { outsideWaitEvidence, parksOnlyOnTrigger, reportNamesOutsideWait, waitWordsNameUser } from './outside-wait.js';
+import { waitKindOf } from '../wait-said.js';
+import { outsideWaitEvidence, parksOnlyOnTrigger, reportNamesOutsideWait } from './outside-wait.js';
 
 /** Clock slack between the turn's end (this process) and the phase write (the same process, later). */
 const SLACK_MS = 5_000;
@@ -54,8 +55,7 @@ export function phaseForReport(
   report: Pick<StatusReport, 'state' | 'waiting_kind' | 'waiting_on' | 'answered_person' | 'kindless_ask'>, task: Pick<Task, 'parent_task_id' | 'org_role'> & Partial<Pick<Task, 'result_report'>>, alive: boolean,
   armed: boolean | 'unknown' = false,
 ): TaskPhase | null {
-  const onUser = report.state === 'needs' || (report.state === 'waiting' && (report.waiting_kind === 'you'
-    || waitWordsNameUser(report.waiting_on)));
+  const onUser = report.state === 'needs' || (report.state === 'waiting' && waitKindOf(report) === 'you');
   // Needs you is only ever an individual task: Main or a lead whose turn asks
   // the user something keeps its question in its chat and waits on its teams; it never moves to
   // NEED_ACTION. Main's turn ends on the user's next message as a rule: nothing else moves it.

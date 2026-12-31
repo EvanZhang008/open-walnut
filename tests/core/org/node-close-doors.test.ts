@@ -72,6 +72,7 @@ const PATCH_DOORS: Record<string, { n: number; what: string; rule?: RegExp }> = 
   'src/core/org/threads-store.ts': { n: 3, what: 'his Acknowledge of the last entry, by its box or by the names of its replies, and a place: closed after his Acknowledge (each rests on his act)' },
   'src/core/org/reply-card-decision.ts': { n: 1, what: 'his own decision on the card, quoted as user_words' },
   'src/core/org/card-line-below.ts': { n: 1, what: 'a card line on a thread another node holds closing it on his own words, quoted as user_words (any task writes any thread)' },
+  'src/core/org/ask-beside-ask.ts': { n: 1, what: 'he turned the task\'s Threads off: its question is asked over the chat, and the card Walnut kept it on says so', rule: /close: 'dropped', close_why: ASK_OVER\.beside/ },
 };
 
 /**

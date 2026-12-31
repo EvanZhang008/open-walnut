@@ -2,9 +2,7 @@
  * How a card's decision is compared with the task's own ask. Two places are one decision only by an
  * id one names (declaresTaskDecision, ask-id-words.ts holdsDecisionId) or by the same question with
  * the same choices word for word after case and spaces (sameDecisionExactly). Words that are only
- * alike join nothing and stop nothing: both show. No check scans an agent's words to send it back,
- * since a line, card or report worded like another ask can still be a separate one. Likeness is
- * read only to keep the id of a decision its own card asks again in other words (card-decision.ts). Pure.
+ * alike join nothing and stop nothing: both show. Pure.
  */
 import type { OrgThread } from './threads-model.js';
 import { plainLabels } from '../../lib/card-question.js';
@@ -53,6 +51,19 @@ export function decisionsAsked(t: OrgThread): OrgThread[] {
 
 /** The decision `id` of `t` still waits on the user: the card's own, or one left open on it. Pure. */
 export const stillAsks = (t: OrgThread, id: string): boolean => decisionsAsked(t).some((d) => d.askId?.toLowerCase() === id.toLowerCase());
+
+/** The write that ends the question `id` of `t` alone, where `t` asks another one too, which it goes on asking; undefined where it asks no other: closing the card ends that one. Pure. */
+export function endsAlone(t: OrgThread, id: string): { decision: `ask-${string}`; supersedes: string[] } | undefined {
+  const other = decisionsAsked(t).map((d) => d.askId).find((x) => isDecisionId(x) && x.toLowerCase() !== id.toLowerCase());
+  return other ? { decision: other as `ask-${string}`, supersedes: [id] } : undefined;
+}
+
+export const CLOSE_CARD = 'Close that card with close_why';
+/** How the task ends the question `id` on its card `t`: the card closes, or, where another question waits there too, that one alone ends. Pure. */
+export function endOnCard(t: OrgThread, id: string): string {
+  const alone = endsAlone(t, id);
+  return alone ? `Another question waits there too, so end this one alone: thread_update ${JSON.stringify({ id: t.id, ...alone })}` : CLOSE_CARD;
+}
 
 /** The decision a thread waits on the user for, as a line or the task's own ask is compared with it. */
 export const threadWords = (t: OrgThread): DecisionWords => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });

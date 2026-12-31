@@ -37,6 +37,10 @@ const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^
 const TURN_END_WRITER = 'src/core/sessions/status-question.ts'
 /** Writers of task.status_report that derive nothing from a turn end, and why. */
 const NOT_TURN_END: Record<string, string> = {
+  'src/core/org/ask-named-again.ts': 'the stored report asks again a question it asked before, by the id the answer names; the answer itself is stored by its door',
+  'src/core/sessions/ask-answer.ts': 'an answer given for him takes the question that waits beside the report\'s own off it: never a new ask',
+  'src/core/sessions/ask-withdraw.ts': 'that answer taken back puts the same question back, as it was stored: never a new ask',
+  'src/core/sessions/owed-to-user.ts': 'leftToHold only takes a question off the stored report that the hold of a refused close asks from then on: never a new ask',
   'src/core/sessions/report-set.ts': 'task_report_set: an explicit call of the task, its lead or Main, with the words it gives now',
   'src/core/org/thread-report-ask.ts': 'askNowOnThread only takes an ask off the stored report (a thread of the task now carries that decision), keeping it there as taken; askTakenBack brings back, word for word, only that ask on that same report once the card stops asking without his answer (ask-taken.ts): never a new or an older one',
 }

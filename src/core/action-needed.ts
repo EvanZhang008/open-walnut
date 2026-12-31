@@ -24,6 +24,7 @@
  *
  * Pure and browser-safe: the server derives it (user-status-sync.ts) and the web imports the types.
  */
+import type { StatusDecision } from './ask-decision.js';
 import type { AskForm, AskOption, StatusReport, UserStatus } from './user-status.js';
 
 /** In the order a row draws them: what blocks a session first. */
@@ -79,7 +80,7 @@ export interface ActionItem {
   hold?: string;
   /** The question of the task's report: when it began to be asked without a break (StatusReport.ask_since). Later than it was: asked anew, in the same words too. */
   since?: string;
-  /** The question of the task's report: its decision id, while `id` is made of its words (no card holds its place yet), so the card that asks it is known as the same one. */
+  /** The question of the task's report, or one a close left: its decision id, while `id` is made of its words (no card holds its place yet), so the card that asks it is known as the same one. */
   decision?: string;
   /** A close left it for him (the letter or the Board choice it is included): what the task asks beside its own question (wholeAskOf). */
   left?: true;
@@ -199,16 +200,36 @@ export function leftBeside(s: Pick<UserStatus, 'ask' | 'actions'> | null | undef
   });
   return [...new Set(out)];
 }
+/** `s` with how many more questions wait on him for the task than the one its `ask` says (UserStatus.more): each its report asks beside its own on no card, and `cards`, the ones its cards ask him. What a close left is said in its words instead (leftBeside), one a card
+ *  asks too (`onCards`, their ids) included. Pure. */
+export function withMore(s: UserStatus, asked = 0, onCards?: ReadonlySet<string>): UserStatus {
+  if (s.state !== 'needs') return s;
+  const cards = Math.max(0, asked - openActions(s).filter((i) => i.kind === 'ask' && i.left && !!onCards?.has(i.decision ?? i.id)).length);
+  const beside = openActions(s).filter((i) => i.kind === 'ask' && i.hold && !i.left && i.id !== s.decision?.id && i.summary !== s.ask).length;
+  const more = beside + (s.source === 'thread' ? Math.max(0, cards - 1) : cards);
+  return more ? { ...s, more } : s;
+}
+/** That number as every line says it after the question: " · 1 more", or nothing. Pure. */
+export const moreWords = (s: Pick<UserStatus, 'more'> | null | undefined): string => (s?.more ? ` \u00b7 ${s.more} more` : '');
+
+/** `words` of a status, then how many more wait. `max`: the length its reader cuts at, so the words give that number its room. Pure. */
+export function saysMore(words: string, s: Pick<UserStatus, 'more'> | null | undefined, max = Number.POSITIVE_INFINITY): string {
+  const more = moreWords(s), chars = more ? Array.from(words.replace(/\s+/g, ' ').trim()) : [];
+  return chars.length + more.length > max ? `${chars.slice(0, max - more.length - 1).join('')}\u2026${more}` : words + more;
+}
+
 /** As many of them as the status of a task above carries, each at most as long as an ask of the hold; the rest is a number. */
 export const LEFT_BELOW_MAX = 8;
 const LEFT_BELOW_WORDS = 300;
 /** leftBeside for the status of a task above, which every task up the tree stores again. Pure. */
-export function leftBelow(s: Pick<UserStatus, 'ask' | 'actions'>): string[] {
+export function leftBelow(s: Pick<UserStatus, 'ask' | 'actions' | 'more'>): string[] {
   const all = leftBeside(s).map((t) => { const chars = Array.from(t); return chars.length > LEFT_BELOW_WORDS ? `${chars.slice(0, LEFT_BELOW_WORDS - 1).join('')}\u2026` : t; });
-  return all.length > LEFT_BELOW_MAX ? [...all.slice(0, LEFT_BELOW_MAX), `and ${all.length - LEFT_BELOW_MAX} more`] : all;
+  const kept = all.slice(0, LEFT_BELOW_MAX), more = all.length - kept.length + (s.more ?? 0);
+  return more ? [...kept, `and ${more} more`] : kept;
 }
-/** All a status asks him, for whoever says it in words: its `ask`, then what a close left for him beside it. Its `ask` alone is one of them, the one shown first. Pure. */
-export const wholeAskOf = (s: Pick<UserStatus, 'ask' | 'actions'> | null | undefined): string => [s?.ask ?? '', ...leftBeside(s)].filter((x) => x.trim()).join('; ');
+/** All a status asks him, for whoever says it in words: its `ask`, then what a close left for him beside it, then how many more wait (saysMore). Its `ask` alone is one of them, the one shown first. Pure. */
+export const wholeAskOf = (s: Pick<UserStatus, 'ask' | 'actions' | 'more'> | null | undefined, max?: number): string =>
+  saysMore([s?.ask ?? '', ...leftBeside(s)].filter((x) => x.trim()).join('; '), s, max);
 
 /** The id of the item of an ask its status has no decision for: a question that stands from an older report, on its card too. Pure. */
 export const wordsItemId = (ask: string): string => `ask:${hashWords(ask)}`;
@@ -225,11 +246,12 @@ export function hashWords(words: string): string {
  * approval, a prompt, a letter) without the status's own ask, which this adds from the status.
  * `orgNode`: Main and a lead keep their own rule (their asks are in chat and Threads), so their
  * status carries the items but never changes for them. `heldId`: the id of the question a refused close asks alone (`heldAsk`), the
- * one it went by before, so what he put aside or typed there stays his. Pure.
+ * one it went by before, so what he put aside or typed there stays his. `decisionOf`: the decision of an item asked beside the status's own,
+ * which comes with its choices once that item is the one asked. Pure.
  */
 export function applyActions(
   s: UserStatus, items: readonly ActionItem[], snoozes: readonly ActionSnooze[] | null | undefined,
-  opts: { orgNode?: boolean; held?: boolean; heldId?: string; sessionId?: string; nowMs?: number } = {},
+  opts: { orgNode?: boolean; held?: boolean; heldId?: string; sessionId?: string; nowMs?: number; decisionOf?: (id: string) => StatusDecision | null } = {},
 ): UserStatus {
   const nowMs = opts.nowMs ?? Date.now();
   if (s.state === 'done') return s;
@@ -240,9 +262,11 @@ export function applyActions(
   const out: UserStatus = { ...s, actions: all };
   // The items ride along and the state is as derived for: an org node (its asks are in its chat and
   // Threads), a task snoozed by its start date (snooze.ts), one held by its team's stop (`held`),
-  // and an ask another task asks the same or a lead answered (same-ask.ts: one decision shows once).
-  if (opts.orgNode || opts.held || s.snoozed || s.sameAsk || s.answeredFor) return out;
-  const open = all.filter((i) => !i.snoozedUntil);
+  // and an ask another task asks the same or a lead answered (same-ask.ts: one decision shows once), but for another
+  // question the task asks beside it on no card (`hold`, org/ask-beside-ask.ts): that one is his still.
+  const elsewhere = !!(s.sameAsk || s.answeredFor);
+  const open = all.filter((i) => !i.snoozedUntil && (!elsewhere || (i.kind === 'ask' && !!i.hold)));
+  if (opts.orgNode || opts.held || s.snoozed || (elsewhere && !open.length)) return out;
   const ownSource = s.state === 'needs' && s.source ? s.source : undefined;
   const ownIsItem = !!ownSource && ACTION_KIND_OF_SOURCE[ownSource] !== null;
   // A failure or a person's own mark speaks first; so does an ask whose item Walnut does not hold.
@@ -255,10 +279,12 @@ export function applyActions(
     // status that reads `approval` asks nothing else: another open item names the status first.
     const first = open.find((i) => i.kind !== 'approval') ?? open[0];
     const { kind: _k, waitingOn: _w, until: _u, toRead: _t, carriesOn: _c, choice: _ch, askForm: _f, decision: _d, ...rest } = out;
+    // Its own item keeps the form and the decision it had; one asked beside it brings its own.
+    const mine = first.id === own?.id, form = mine ? s.askForm : first.form, decision = mine ? s.askForm && s.decision : opts.decisionOf?.(first.id);
     return strip<UserStatus>({
       ...rest, state: 'needs', source: sourceOfKind(first.kind), ask: first.summary, category: 'decide',
       ...(first.kind === 'choice' && first.board ? { choice: { board: first.board, id: first.id } } : {}),
-      ...(first.kind === 'ask' && first.id === own?.id && s.askForm ? { askForm: s.askForm, ...(s.decision ? { decision: s.decision } : {}) } : {}),
+      ...(first.kind === 'ask' ? { ...(form ? { askForm: form } : {}), ...(decision ? { decision } : {}) } : {}),
       ...(s.state === 'working' ? { working: true as const } : {}),
     });
   }

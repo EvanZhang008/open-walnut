@@ -1,8 +1,7 @@
 /**
- * The matter an ask is about, across teams: the ticket, issue or review it names. Two asks of the
- * user about one matter are one ask, whatever their teams and words. The same-ask fold compares
- * words inside one team, so it cannot match two tasks on one ticket that sit in different projects
- * with no shared leader and ask in different words; the shared key does.
+ * The matter an ask is about, across teams: the ticket, issue or review it names. A task that is about
+ * to ask is told what other teams ask or found on the same one (same-ask-tree.ts). It says itself
+ * whether that is its own question: a shared key alone never makes two asks one.
  *
  * A matter key is an id a person tells two of them apart by (`TKT-1101`, `ENG-12`, a ticket's
  * UUID): a task's own link tags of those kinds (allMatterKeysOfTask) and its id, and any such key of
@@ -73,8 +72,6 @@ export interface MatterIndex {
   /** Keys any task holds (the words an ask may name), but a wide one. */
   known: KeySet;
   own: (taskId: string) => string[];
-  /** Whether a key is a task's id (a pointer at that task's ask, never a matter to fold on). */
-  isTaskId: (key: string) => boolean;
 }
 
 const NO_KEYS: readonly string[] = Object.freeze([]);
@@ -124,7 +121,6 @@ export function matterIndex(everything: readonly Task[]): MatterIndex {
       const id = taskId.toLowerCase();
       return [...ownRowKeys(t).filter((k) => !wide(k)), ...(ids.has(id) ? [id] : [])];
     },
-    isTaskId: (k) => ids.has(k),
   };
 }
 

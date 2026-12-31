@@ -252,19 +252,19 @@ type Spoken = Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'status_report' | '
 /**
  * What the user said about the ask `task` shows: in it since its ask appeared, and in each task whose
  * same ask is folded under it (user_status.sameAsk), since that one's; else his last few in `task`.
- * `everything`: the task list, to find the folded ones. Never throws.
+ * `everything`: the task list, to find the folded ones; `since`: when the ask appeared, for one that is not the report's own. Never throws.
  */
-export async function userSaidIn(task: Spoken, everything: readonly Spoken[] = []): Promise<UserSaid> {
-  const own = userSaidOf(await userWordsIn(task), askSinceOf(task.status_report));
+export async function userSaidIn(task: Spoken, everything: readonly Spoken[] = [], since: string | null = askSinceOf(task.status_report)): Promise<UserSaid> {
+  const own = userSaidOf(await userWordsIn(task), since);
   const folded = everything.filter((t) => t.id !== task.id && foldOf(t.user_status)?.id === task.id);
-  const since: SpokenWord[] = own.spokeSince ? [...own.words] : [];
+  const spoke: SpokenWord[] = own.spokeSince ? [...own.words] : [];
   for (const t of folded) {
     const theirs = userSaidOf(await userWordsIn(t), askSinceOf(t.status_report));
-    if (theirs.spokeSince) since.push(...theirs.words);
+    if (theirs.spokeSince) spoke.push(...theirs.words);
   }
-  if (!since.length) return own;
-  since.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  return { askSince: own.askSince, spokeSince: true, words: since.slice(-SINCE_WORDS_MAX) };
+  if (!spoke.length) return own;
+  spoke.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return { askSince: own.askSince, spokeSince: true, words: spoke.slice(-SINCE_WORDS_MAX) };
 }
 
 /** A task settling `target`'s ask in the user's place: what he said there, and the refusal when he wrote since unseen. */
@@ -274,19 +274,20 @@ export interface SettleCheck { said: UserSaid; refusal?: string }
  * The one check every way a task settles another task's ask runs (answers_ask, task_report_set, a
  * phase write): null when `target` shows no ask of its own, or the caller is no other task (the
  * person, or the task itself). `what`: the step, as the refusal names it ("sent", "changed"). Never throws
- * for want of his words: a store it cannot read counts as none.
+ * for want of his words: a store it cannot read counts as none. `picked`: the question it settles, by when it was put to him, where the
+ * caller found it itself (ask-answer.ts askMeant): it is judged whatever the task shows, also when that is none.
  */
 export async function settleCheck(
   target: Spoken & Pick<Task, 'title'>, callerTaskId: string | null | undefined, userWords: string | undefined, what: string,
   everything: readonly Spoken[] = [],
-  opts: { anyAsk?: boolean } = {},
+  opts: { anyAsk?: boolean; picked?: { since: string | null } } = {},
 ): Promise<SettleCheck | null> {
   if (!callerTaskId || callerTaskId === target.id) return null;
   const { openAskOf } = await import('./ask-answer.js');
   const open = openAskOf(target);
   // A report or phase write only takes off a report or chat ask; an answer (anyAsk) settles any.
-  if (!('ask' in open) || (!opts.anyAsk && open.where !== 'report' && open.where !== 'chat')) return null;
-  const said = await userSaidIn(target, everything);
+  if (!opts.picked && (!('ask' in open) || (!opts.anyAsk && open.where !== 'report' && open.where !== 'chat'))) return null;
+  const said = await userSaidIn(target, everything, opts.picked?.since);
   if (wordsNotPassedBack(said, userWords).length) return { said, refusal: userSpokeMessage(target, said, what) };
   // The words it quotes: his messages in the task newer than them must be quoted too.
   const later = await wordsAfterQuoteIn(target, callerTaskId, userWords, everything);

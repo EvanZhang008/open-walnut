@@ -32,8 +32,11 @@
  * (standingAskId places it under its report's decision).
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { sameDecisionId } from './ask-id-words.js';
+import { repliesOn } from './thread-return.js';
 import { experimentCache } from '../experimental-cache.js';
 import { reportDecision } from '../ask-decision.js';
+import { askedInWords } from '../same-ask.js';
 import type { StatusReport, UserStatus } from '../user-status.js';
 import { statusReportAt } from '../report-written.js';
 import { ASK_OVER, askedOnCard, type AskOver } from '../ask-decision.js';
@@ -46,7 +49,6 @@ import type { ActionSnooze } from '../action-needed.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 import { deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
-import { sameDecisionId } from './ask-id-words.js';
 import { answeredAsk, namesAnother } from './same-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { optionWithin } from './thread-repick.js';
@@ -95,9 +97,9 @@ export type KeptAsk = import('./thread-report-ask.js').TaskAsk;
 
 export function askScopeOf(task: (ThreadKeeper & { result_report?: TaskResultReport }) | null | undefined, report?: StatusReport | null, on = askThreadsNow()): AskScope | undefined {
   if (!on || !holdsAskThreads(task, on)) return undefined;
-  // One a card of its own took off the report is asked there (ask-taken-report.ts, which this file cannot import: a cycle).
+  // One a card of its own took off the report is asked there, one it keeps on none beside its own over the chat (ask-taken-report.ts, which this file cannot import: a cycle).
   const { ask: at, thread: card } = (report as { ask_taken?: { thread?: string; ask?: { ask_id?: string } } } | null | undefined)?.ask_taken ?? {}, taken = at?.ask_id;
-  const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken ? { why: ASK_OVER.elsewhere, at: report!.at, ...(card ? { card } : {}) } : undefined };
+  const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken ? { why: card ? ASK_OVER.elsewhere : ASK_OVER.beside, at: report!.at, ...(card ? { card } : {}) } : undefined };
   // The write of a report may follow this read, so the question the report says is over is none of them, whatever the hold says yet:
   // but for one that is over by a line of his in the chat, which may be about anything, so the hold asks it on (heldAfterReport).
   const hold = task?.result_report?.owed, kept = Object.values(openOwed(task?.result_report)?.ids ?? {}).filter((x) => x !== report?.ask_id && !(over && x === id && over.why !== ASK_OVER.chat));
@@ -110,6 +112,9 @@ export function askScopeOf(task: (ThreadKeeper & { result_report?: TaskResultRep
 /** `t` holds a question a refused close keeps asking: no placement of another moves it or closes its card. Pure. */
 export const holdsKept = (t: Pick<OrgThread, 'reportAsk'>, scope: Pick<AskScope, 'kept'>): boolean => !!t.reportAsk && !!scope.kept?.includes(t.reportAsk.id);
 
+/** The words the ask thread `t` stands on are what its own question was explained with (`last`: that ask message), no word its session wrote beside it. Pure. */
+export const standsOnItsQuestion = (t: OrgThread): boolean => !!t.last && repliesOn(t).some((r) => r.id === t.last && r.from === 'ask' && sameDecisionId(r.askId, t.askThread?.id));
+
 /**
  * Still only what Walnut made of it (openAskThreadIn): the quiet state it was opened with (or the
  * working his own answer moved it to, threads-model.ts fileMessage), and no session wrote a summary,
@@ -119,7 +124,7 @@ export const holdsKept = (t: Pick<OrgThread, 'reportAsk'>, scope: Pick<AskScope,
  * the result was closed away unseen). Pure.
  */
 export function askThreadAsOpened(t: OrgThread): boolean {
-  if (!t.askThread || cardSays(t) || t.replyAt || t.lineState || t.lineReplyAt) return false;
+  if (!t.askThread || ((cardSays(t) || t.replyAt) && !standsOnItsQuestion(t)) || t.lineState || t.lineReplyAt) return false;
   // Pending and untouched since Walnut opened it (or opened it again), or moved only by his own answer.
   return (t.state === 'pending' && t.updatedAt <= t.askThread.at) || (t.state === 'working' && t.by === 'human');
 }
@@ -310,9 +315,8 @@ export function reportOwnDecision(r: StatusReport | null | undefined): { id: str
  */
 export function standingAskId(s: UserStatus | null | undefined, report: StatusReport | null | undefined): string | undefined {
   if (!s || s.state !== 'needs' || s.source !== 'session' || s.decision || s.heldAsk || !s.ask || report?.state !== 'needs') return undefined;
-  const flat = (x: string | undefined) => (x ?? '').replace(/\s+/g, ' ').trim();
   const reported = reportQuestion(report);
-  return reported && flat(reported.ask) === flat(s.ask) ? reported.id : undefined;
+  return reported && askedInWords(reported.ask, s.ask) ? reported.id : undefined;
 }
 
 /** Why an asking task's ask is not on a thread with the experiment on (askNotPlaced). */

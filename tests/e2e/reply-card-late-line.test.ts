@@ -42,7 +42,7 @@ vi.mock('../../src/core/org/thread-report-ask.js', async (importOriginal) => {
 
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { setTaskReport } from '../../src/core/sessions/report-set.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../src/core/org/reply-card-decision.js'
 import { readCardTags } from '../../src/lib/card-tag.js'
@@ -164,7 +164,7 @@ describe('a decision line later than the status answer\'s read', () => {
     await expect(report(flow.taskId)).rejects.toThrow(bin)
     await report(bin)
     // The pointer names the card too, with when it bound (decision-owner.ts): the card's answer is what the teammate is told.
-    expect((await getTask(mate))!.status_report?.decision_owner).toMatchObject({ taskId: flow.taskId, decisionId: th.askId, askKey: askKey(ASK_BIN), thread: th.id })
+    expect((await getTask(mate))!.status_report?.decision_owner).toMatchObject({ taskId: flow.taskId, decisionId: th.askId, askKey: exactWords(ASK_BIN), thread: th.id })
     // One card: the holder's thread; the teammate waits on it.
     await vi.waitFor(async () => {
       const [holder, other] = [(await getTask(flow.taskId))!, (await getTask(mate))!]

@@ -150,11 +150,13 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect((await read(p, 'th-c0b1d022')).askId).not.toBe(first)
     })
 
-    it('a question in other words is not known to be the same one by its words: it gets an id of its own, under the same choices too', async () => {
+    it('the very words keep the id, letter case and spaces aside; a question in other words gets an id of its own, under the same choices too', async () => {
       const options = [{ label: 'Two metres', recommended: true }, { label: 'Three metres' }]
       await fence('th-c0b1d012', { options })
       const n = `${node}-th-c0b1d012`
       await set(n, 'th-c0b1d012', { ask: `${FENCE} ` })
+      expect((await read(n, 'th-c0b1d012')).askId).toBe(D)
+      await set(n, 'th-c0b1d012', { ask: `${FENCE.toUpperCase()} ` })
       expect((await read(n, 'th-c0b1d012')).askId).toBe(D)
       await set(n, 'th-c0b1d012', { ask: 'Orchard fence: two metres tall, or three?' })
       expect((await read(n, 'th-c0b1d012')).askId).not.toBe(D)

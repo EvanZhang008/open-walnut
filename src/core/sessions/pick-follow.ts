@@ -23,7 +23,7 @@ import { decisionNamedIn } from '../org/thread-answer-facts.js';
 import { decisionNamedOn } from '../org/thread-picked.js';
 import { optionOf, pickNow, type PickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
-import { askKey } from '../same-ask.js';
+import { askedInWords, exactWords } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { DECISION_ACK_NEXT } from '../org/decision-ack.js';
 import { sendPointerNote, sessionToTell } from './card-answered.js';
@@ -80,7 +80,7 @@ export async function followPick(taskId: string, told: { node: string; threadId?
     let { threadId, at, decision } = told;
     if (!threadId) {
       const { answersOn } = await import('../ask-repeat.js');
-      const his = answersOn(told.node, threads).filter((a) => (!!decision && a.decision === decision) || isKeyOf(told.ask, a.ask)).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+      const his = answersOn(told.node, threads).filter((a) => (!!decision && !!a.decision ? a.decision === decision : isKeyOf(told.ask, a.ask))).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
       if (!his) return;
       ({ threadId, at, decision } = his);
     }
@@ -192,7 +192,7 @@ async function tellOwed(task: Task, f: PickFollow, owed: NonNullable<PickFollow[
   if (!to) return false;
   const { mark: { node = f.node, threadId = f.threadId }, threads } = await followedPlace({ ask: '', with: '', at: '', node: f.node, threadId: f.threadId }, threadsOf);
   const card = threads?.find((t) => t.id === threadId);
-  const answers = card ? answeredAsksOn(card).filter((a) => a.at === owed.at || (f.decision ? a.decision === f.decision : askKey(a.ask) === owed.key)) : [];
+  const answers = card ? answeredAsksOn(card).filter((a) => a.at === owed.at || (f.decision ? a.decision === f.decision : askedInWords(a.ask, owed.key))) : [];
   const his = answers.find((a) => a.at === owed.at) ?? answers.at(-1), told = !!his && await mayBeTold(task, node, card?.tasks, all);
   // Taken back, or told, since this run read the tasks.
   const { getTask } = await import('../task-manager.js');
@@ -205,7 +205,7 @@ async function tellOwed(task: Task, f: PickFollow, owed: NonNullable<PickFollow[
   if (!(await sendPointerNote(task, to.sid, { from: 'Walnut: your decision was answered', note: 'he answered it on another card', body }, { holder: node, threadId, ended: cards.length || 1 }))) return false;
   await write(task.id, (cur) => ({ pick_follows: (cur.pick_follows ?? []).filter((x) => !owedOf(x, f.node, f.threadId, owed.at)) }));
   // Another pick of his there, or this one taken back, is told by the one rule for a pick a task was told of.
-  if (his) await followPick(task.id, { node, threadId, at: his.at, ...(his.decision ? { decision: his.decision } : {}), ask: askKey(his.ask) });
+  if (his) await followPick(task.id, { node, threadId, at: his.at, ...(his.decision ? { decision: his.decision } : {}), ask: exactWords(his.ask) });
   return true;
 }
 

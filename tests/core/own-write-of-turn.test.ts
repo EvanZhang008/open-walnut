@@ -223,8 +223,12 @@ describe('every turn-end report keeps the turn\'s own write (ratchet)', () => {
   })
   /** Writers of task.status_report other than the turn-end writer, and why none of them replaces an own write. */
   const OTHER_WRITERS: Record<string, string> = {
+  'src/core/org/ask-named-again.ts': 'asks again, on the stored report, a question it asked before, by the id the next report names: that report is stored by its door',
     'src/core/sessions/report-set.ts': 'task_report_set itself: the explicit write, which stamps own_write_at for the session\'s own call',
     'src/core/org/thread-report-ask.ts': 'only takes an ask off the stored report once a thread of the task carries that decision, and brings back that ask on the same report once the card stops asking (askTakenBack): every other field, own_write_at too, stays as stored',
+    'src/core/sessions/ask-answer.ts': 'only takes the question answered for him off the ones the stored report keeps beside its own: every other field stays as stored',
+    'src/core/sessions/owed-to-user.ts': 'only takes the questions a refused close keeps off those same ones: every other field stays as stored',
+    'src/core/sessions/ask-withdraw.ts': 'only puts that question back among them once the answer is taken back',
   }
   const TURN_END_WRITER = 'src/core/sessions/status-question.ts'
 
@@ -246,9 +250,11 @@ describe('every turn-end report keeps the turn\'s own write (ratchet)', () => {
     expect(check).toBeGreaterThan(0)
     expect(derive).toBeGreaterThan(check)
     expect(write).toBeGreaterThan(derive)
-    // Nothing runs on the report between the two branches' end and the write.
+    // Nothing runs on the report between the two branches' end and the write, but for the older question kept beside it (ask-beside-ask.ts).
     const joined = body.indexOf('report = derived;')
-    expect(body.slice(joined, write).replace(/\s+/g, ' ').trim()).toBe('report = derived; } let newerMeanwhile = false; await')
+    expect(body.slice(joined, write).replace(/\s+/g, ' ').trim()).toBe("report = derived; } let newerMeanwhile = false; const { cardForBeside, keptBeside } = await import('../org/ask-beside-ask.js'); const beside = derive.beside ? keptBeside(current, report, prev!) : null, stored = beside ?? report; const { endsBeside, heldWith } = await import('./report-set.js'); const over = endsBeside(settled, derive.close ?? {}, `task:${taskId}`), held = await heldWith(current, prev, over); const wrote = await")
+    // The older question's card is put up only after the report was taken: one kept out leaves no card behind.
+    expect(body.indexOf('cardForBeside(current')).toBeGreaterThan(body.indexOf('if (newerMeanwhile) return false;'))
     // Every derivation of the answer (the own ask kept, a handed ask, the gate) lives in turnEndReport, never beside the check.
     const between = body.slice(0, write)
     for (const step of ['keepOwnAskWrite(', 'admitTurnEndAsk(', 'handedReport(', 'askOnNeedsThread(', 'withOpenQuestion(', 'askStamped(', 'stampSaidDecision(']) expect(between).not.toContain(step)

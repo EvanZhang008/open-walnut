@@ -25,6 +25,9 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { answerBeforeAskNow } from '../../src/core/org/answer-before-ask-switch.js'
+import { asksHim } from '../../src/core/org/card-decision.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { looseAsks } from '../../src/core/ask-decision.js'
 import { endedQuestionWords } from '../../src/core/org/thread-capture.js'
 import { askAnswerText, askFormFrom } from '../../src/core/user-status.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
@@ -154,6 +157,84 @@ describe.each([['keeps Threads', true], ['keeps none', false]] as const)('the re
     const w = await node(threads)
     await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'Oil the fence' }, w.sid)
     expect(await told(w, WORDS)).not.toContain(ENDED)
+  })
+})
+
+describe('the report of a task asks him three questions', () => {
+  const GATE = 'What shall the gate be called?', SHED = 'Which paint for the shed?'
+  /** Asked one after the other, so the last is the report's own and the first two wait beside it. */
+  async function three(w: Node): Promise<{ hedge: string; shed: string; gate: string }> {
+    const hedge = await report(w, HEDGE), shed = await report(w, SHED, { ask_kind: 'single', ask_options: ['White', 'Grey'] }), gate = await report(w, GATE, {})
+    await setHoursAgo(w)
+    await waits(w, [HEDGE, SHED, GATE])
+    return { hedge, shed, gate }
+  }
+  const waits = async (w: Node, asks: string[]): Promise<void> => {
+    await vi.waitFor(async () => { await settled(w); expect(((await getTask(w.id)).user_status?.actions ?? []).filter((a) => a.kind === 'ask').map((a) => a.summary).sort()).toEqual([...asks].sort()) }, SOON)
+  }
+  /** The report was set hours before he writes: within a few seconds of it, the status takes any move of the task for the report's own. */
+  async function setHoursAgo(w: Node): Promise<void> {
+    const at = new Date(Date.now() - 3 * 3_600_000).toISOString()
+    await updateTaskRaw(w.id, (cur) => ({ status_report: { ...cur.status_report!, at, turn_ended_at: at, ...(cur.status_report!.own_write_at ? { own_write_at: at } : {}) }, phase_changed_at: at }) as never, { source: 'test' })
+  }
+  /** A board where a task's questions stay in its status, on no card (ask_threads off). */
+  async function withoutCards(walk: (w: Node) => Promise<void>): Promise<void> {
+    const cards = async (on: boolean): Promise<void> => {
+      await call('PUT', '/api/config', { experimental: { ...LIVE_THREADS_FLAGS, ask_threads: on } })
+      await vi.waitFor(() => expect(askThreadsNow()).toBe(on), { timeout: 10_000 })
+    }
+    await cards(false)
+    try { await walk(await node(false)) } finally { await cards(true) }
+  }
+  const kept = async (w: Node): Promise<string[]> => looseAsks((await getTask(w.id)).status_report).map((q) => q.ask!)
+
+  it('one line in the chat ends all three, by name and with no choice, on his page and in the record too', () => withoutCards(async (w) => {
+    const { hedge, shed, gate } = await three(w)
+    expect(await told(w, WORDS)).toContain(endedQuestionWords(`"${GATE}" (${gate}) and "${SHED}" (${shed}) and "${HEDGE}" (${hedge})`))
+    await waits(w, [])
+    expect((await getTask(w.id)).user_status?.state).not.toBe('needs')
+    await vi.waitFor(async () => expect(await kept(w)).toEqual([]), SOON)
+    expect(await told(w, 'And how much of it do we need?')).not.toContain(ENDED)
+    // None comes back with the next report.
+    await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', next: 'Oil the fence' }, w.sid)
+    await waits(w, [])
+    // Asked again by its id, one is a question of his again, and alone.
+    await report(w, HEDGE, { ask_kind: 'single', ask_options: DAYS, ask_id: hedge })
+    await waits(w, [HEDGE])
+  }))
+
+  it('words in the box of one of them end that one alone', () => withoutCards(async (w) => {
+    const { hedge, shed, gate } = await three(w)
+    expect(await told(w, `Answer to "${SHED}": Not before the rain`, 'web', { threadAsk: shed })).toContain(endedWith(SHED, shed))
+    await waits(w, [HEDGE, GATE])
+    expect(await told(w, `Answer to "${GATE}": Not sure yet`, 'web', { threadAsk: gate })).not.toContain(HEDGE)
+    await waits(w, [HEDGE])
+    expect(await told(w, WORDS)).toContain(endedWith(HEDGE, hedge))
+    await waits(w, [])
+  }))
+
+  it('one of them that a close left him stays: the line ends the others alone', () => withoutCards(async (w) => {
+    const hedge = await report(w, HEDGE)
+    const closed = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${w.id}/complete`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': w.sid }, body: '{}' })
+    expect(closed.status).toBe(409)
+    const shed = await report(w, SHED, { ask_kind: 'single', ask_options: ['White', 'Grey'] }), gate = await report(w, GATE, {})
+    await setHoursAgo(w)
+    const said = await told(w, WORDS)
+    expect(said).toContain(endedQuestionWords(`"${GATE}" (${gate}) and "${SHED}" (${shed})`))
+    expect(said).not.toContain(HEDGE)
+    // The hold of the close asks that one: the report keeps none.
+    await vi.waitFor(async () => expect(await kept(w)).toEqual([]), SOON)
+    await waits(w, [HEDGE])
+    expect(await told(w, `Answer to "${HEDGE}": Not before the birds are gone`, 'web', { threadAsk: hedge })).toContain(endedWith(HEDGE, hedge))
+    await waits(w, [])
+  }))
+
+  it('where the first two have a card each, the line ends the last alone: each card still waits, and none is told as ended', async () => {
+    const w = await node(true), hedge = await report(w, HEDGE), shed = await report(w, SHED, { ask_kind: 'single', ask_options: ['White', 'Grey'] }), gate = await report(w, GATE, {})
+    const said = await told(w, WORDS)
+    expect(said).toContain(endedWith(GATE, gate))
+    for (const id of [hedge, shed]) expect(said).not.toContain(id)
+    await vi.waitFor(async () => { await settled(w); expect((await readThreads(w.id)).threads.filter(asksHim).map((t) => t.ask).sort()).toEqual([HEDGE, SHED].sort()) }, SOON)
   })
 })
 

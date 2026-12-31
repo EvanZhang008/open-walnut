@@ -42,7 +42,7 @@ import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.j
 import { replyOnThread } from '../../src/core/org/thread-reply.js'
 import { mergeThreads, moveThreadIn, moveThreadOut, type OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
@@ -229,7 +229,7 @@ describe('it was told so, and it says the same at its turn end', () => {
 
 describe('the keeper asks in its status, not on a card', () => {
   it('it gives way, and hears his choice once when he answers there', async () => {
-    const ASK = 'Order the grey stone for the garden steps this week, or wait for the sale in February?'
+    const ASK = 'Order the grey stone for the garden steps this week, or use the old bricks?'
     const keeper = await worker('Stone steps keeper', 'Orchard', orchardLead)
     await turnEnd(keeper, ASK)
     const follower = await worker('Stone steps follower', 'Allotment', allotmentLead)
@@ -239,12 +239,12 @@ describe('the keeper asks in its status, not on a card', () => {
     await turnEnd(follower, ASK, keeper.id)
     await gaveWay(follower, keeper)
     // His answer, recorded on the keeper as its doors record one.
-    const a = { key: askKey(ASK), ask: ASK, text: 'Wait for the sale', by: 'human', byTitle: 'The user', at: new Date().toISOString() }
+    const a = { key: exactWords(ASK), ask: ASK, text: 'Use the old bricks', by: 'human', byTitle: 'The user', at: new Date().toISOString() }
     await updateTaskRaw(keeper.id, { ask_answered: a, asks_answered: [a], status_report: { ...(await getTask(keeper.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
     await clocks()
     await clocks()
     expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain('Wait for the sale')
+    expect(sentTo(follower)[0]).toContain('Use the old bricks')
     expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: keeper.id, answered: true } })
   })
 })
@@ -284,14 +284,16 @@ describe('the doors that name the place', () => {
     expect(ridingLine(follower.sid, `same-as:${follower.id}`)).toBeUndefined()
   })
 
-  it.each(['task', 'card'])('a place named with no id for it: the ask it wrote itself stays before him, and its session is told which (the place named by its %s)', async (by) => {
+  it.each(['task', 'card'])('a place named for a question in other words, with no id: that is another question, and the one it wrote itself still waits on him beside it (the place named by its %s)', async (by) => {
     const th = by === 'task' ? 'th-90ad0003' : 'th-90ad0004'
-    const ASK = `Approve 400 for the ${by} bench paint and the varnish?`
+    const ASK = `Blue or green for the ${by} bench?`
     const { keeper, follower, mine } = await wroteItself(`Bench paint ${by}`, ASK, th)
-    const named = by === 'task' ? keeper.id : th
-    await turnEnd(follower, 'Restart the boiler tonight, or wait for Monday?', named)
-    await stillAsks(follower, ASK)
-    expect(ridingLine(follower.sid, `same-as:${follower.id}`)).toContain(`The ${by === 'task' ? 'place' : 'card'} ${named} you named was not used for your question "${ASK}" (${mine}), which stays before him`)
+    await turnEnd(follower, 'Shall the path go left of the pond?', by === 'task' ? keeper.id : th)
+    const r = (await getTask(follower.id)).status_report!
+    expect(r.decision_owner).toMatchObject({ taskId: keeper.id })
+    expect(r.ask_id).not.toBe(mine)
+    const waits = (await readThreads(follower.id)).threads.filter((c) => c.state === 'needs' && !c.closed)
+    expect(waits.map((c) => [c.ask, c.askId])).toEqual([[ASK, mine]])
   })
 
   it('a teammate already waiting on it keeps waiting on it', async () => {
@@ -381,7 +383,8 @@ describe('the place was kept local since it was told', () => {
       await updateTaskRaw(keeper.id, { title: 'Cedar plan', sync_hold: { reason: 'private', at: new Date().toISOString() } } as never, { source: 'test' })
       if (team) await updateTaskRaw(follower.id, { project: 'Orchard' } as never, { source: 'test' })
       const own = team ? 'The bench inside stays wet until you have said who mends it.' : 'The gutter job cannot start until you have said who does the roof.'
-      await turnEnd(follower, own, keeper.id)
+      // Its question in other words, by its id: with none it would be another question.
+      await turnEnd(follower, own, keeper.id, (await getTask(follower.id)).status_report!.ask_id)
       await gaveWay(follower, keeper)
       const t = await getTask(follower.id)
       const copied = JSON.stringify([t.user_status, t.status_report])

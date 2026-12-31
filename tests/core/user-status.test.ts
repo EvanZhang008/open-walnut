@@ -204,7 +204,9 @@ describe('a turn\'s report moves its phase (sessions/report-phase.ts)', () => {
     // kind of the user's own stays theirs there: no lead can answer it.
     expect(phaseForReport({ state: 'waiting', waiting_kind: 'lead' }, solo, true, false)).toBe('WAITING')
     expect(phaseForReport({ state: 'waiting', waiting_kind: 'lead', kindless_ask: true }, solo, true, false)).toBe('NEED_ACTION')
-    expect(phaseForReport({ state: 'waiting', waiting_kind: 'task', waiting_on: 'user: a review' }, worker, true, true)).toBe('NEED_ACTION')
+    // The kind says whose it is, never the words.
+    expect(phaseForReport({ state: 'waiting', waiting_kind: 'you', waiting_on: 'a review' }, worker, true, true)).toBe('NEED_ACTION')
+    expect(phaseForReport({ state: 'waiting', waiting_kind: 'task', waiting_on: 'user: a review' }, worker, true, true)).toBe('WAITING')
   })
   it('Main and a lead never move to Needs you on their own report', () => {
     const main = { org_role: 'main' as const }

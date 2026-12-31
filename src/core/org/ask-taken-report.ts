@@ -12,18 +12,20 @@
  */
 import type { StatusReport } from '../user-status.js';
 import { ASK_FIELDS, besideQuestion, workReportOf } from '../turn-said.js';
-import { isDecisionId, memoryOf, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
+import { isDecisionId, memoryOf, sameDecision, type AskOver, type DecisionWords } from '../ask-decision.js';
+import type { AskAnswer } from '../same-ask.js';
+import { askTakenOf, okTime, takenAsksOf, type AskTaken } from './ask-chain.js';
 import type { OrgThread } from './threads-model.js';
 import { certainAskId, holdsDecisionId, shownAskId } from './ask-id-words.js';
 
+export { askTakenOf, takenAsksOf, type AskTaken } from './ask-chain.js';
+
 /**
- * The most decisions a task's report keeps taken at once. A take past it is refused (takenFull): the
+ * The most decisions cards take off a task's report at once. One that waits beside the report's own (`beside`) is none of them. A take past it is refused (takenFull): the
  * report keeps asking that one beside its card, two places at worst, never none. Handing the oldest
  * back instead would only have it taken again by its card still in needs.
  */
 export const TAKEN_MAX = 5;
-/** A read never walks a chain deeper than this, whatever the data holds. */
-const CHAIN_DEPTH = 16;
 
 /** The report asking nothing of its own: its other words stay, and its state, which is what its turn said when the question was kept past it. Pure. */
 export function withoutOwnAsk(report: StatusReport): StatusReport {
@@ -65,63 +67,11 @@ export function reportAfterReopen(report: StatusReport | null | undefined, compl
   return next;
 }
 
-/**
- * The task's own ask a needs card took off its report (askNowOnThread, askOnNeedsThread), kept on
- * that report (`ask_taken`) so it is asked again, word for word, if the card stops asking without
- * his answer (ask-taken.ts). A newer report carries it over (withTakenCarried) unless it asks that
- * decision itself. An older version keeps the field unread when it writes no report of its own.
- */
-export interface AskTaken {
-  /** The card that took it. */
-  thread: string;
-  /** When it took it. */
-  at: string;
-  /** The report's own ask as it was: its ask fields (ASK_FIELDS), stamped; in a chain, the one taken before it as `ask_taken`. */
-  ask: Partial<StatusReport>;
-  /**
-   * When the report it was taken from asked it (that report's time): his word since then answers it,
-   * whichever newer report carries it now. Absent in data the first build wrote: the report's own time.
-   */
-  asked_at?: string;
-  /**
-   * When the task first asked another decision after this one (a later take's asked_at, or a report
-   * that said itself it asks another one): his input to the session from then on answers that one,
-   * not this. Absent: none asked since. An older build keeps it unread.
-   */
-  next_at?: string;
-}
 type TakenReport = StatusReport & { ask_taken?: AskTaken };
 
-const validTaken = (t: unknown): t is AskTaken => {
-  const x = t as AskTaken | null;
-  return !!x && typeof x === 'object' && typeof x.thread === 'string' && typeof x.at === 'string' && !!x.ask && typeof x.ask === 'object' && typeof x.ask.ask === 'string' && !!x.ask.ask.trim();
-};
-const okTime = (s: string | undefined): s is string => !!s && Number.isFinite(Date.parse(s));
 const earliest = (a: string | undefined, b: string | undefined): string | undefined => (!okTime(a) ? (okTime(b) ? b : undefined) : !okTime(b) || Date.parse(a) <= Date.parse(b) ? a : b);
 /** One take: the card and when it took it. */
 const keyOf = (t: AskTaken): string => `${t.thread}@${t.at}`;
-
-/** The newest ask a card took off this report (its `ask_taken`, as stored), or null. Pure. */
-export function askTakenOf(r: StatusReport | null | undefined): AskTaken | null {
-  const t = (r as TakenReport | null | undefined)?.ask_taken;
-  return validTaken(t) ? t : null;
-}
-
-/**
- * Every ask a card took off this report, oldest first, each on its own (its ask without the one
- * before it) and with when it was asked (the report's own time in data the first build wrote). A
- * broken link ends the chain. Pure.
- */
-export function takenAsksOf(r: StatusReport | null | undefined): AskTaken[] {
-  const out: AskTaken[] = [];
-  let t: unknown = (r as TakenReport | null | undefined)?.ask_taken;
-  for (let i = 0; i < CHAIN_DEPTH && validTaken(t); i++) {
-    const { ask_taken: before, ...ask } = t.ask as Partial<StatusReport> & { ask_taken?: unknown };
-    out.push({ ...t, ask, asked_at: okTime(t.asked_at) ? t.asked_at : r!.at });
-    t = before;
-  }
-  return out.reverse();
-}
 
 /**
  * `r` holding `list` (oldest first) as its chain, each one's next_at no later than the next take's
@@ -151,9 +101,9 @@ export function takenAskedAt(r: StatusReport): string {
 /** A taken ask as the threads compare it: its decision id, its words, its choices. */
 export function takenWords(t: AskTaken): DecisionWords {
   const a = t.ask;
-  return { id: a.ask_id, ask: a.ask, ...(a.ask_options?.length ? { options: a.ask_options.map((o) => o.label) } : {}) };
+  return { id: a.ask_id, ask: a.ask, ...(a.ask_options?.length ? { options: a.ask_options.map((o) => o.label) } : {}), ...(a.ask_heard ? { heard: true } : {}) };
 }
-const sameTaken = (a: AskTaken, b: AskTaken): boolean => sameTaskDecision(takenWords(a), takenWords(b));
+const sameTaken = (a: AskTaken, b: AskTaken): boolean => sameDecision(takenWords(a), takenWords(b));
 
 /**
  * The ask a card takes, under the id that card holds when the session named it (2026-12-19, main CI
@@ -183,17 +133,50 @@ export function underCardsId(stamped: StatusReport, card: Pick<OrgThread, 'askId
   return { ...rest, ask_id: id };
 }
 
-/** `next` (the report asking nothing of its own) remembering the ask of `was` that card `thread` took, beside the ones `was` kept (the same decision taken again replaces its older take). Pure. */
+/** `next` (the report asking nothing of its own) remembering the ask of `was` that card `thread` took (none: it waits beside the one `next` asks), beside the ones `was` kept (the same decision taken again replaces its older take). Pure. */
 export function takenOff(next: StatusReport, was: StatusReport, thread: string, at: string): StatusReport {
   const ask: Partial<StatusReport> = {};
   for (const f of ASK_FIELDS) if (was[f] !== undefined) (ask as Record<string, unknown>)[f] = was[f];
-  const taken: AskTaken = { thread, at, ask, asked_at: was.at };
+  const taken: AskTaken = { thread, at, ask, asked_at: was.at, ...(thread ? {} : { beside: true as const }) };
   return withChain(next, [...takenAsksOf(was).filter((e) => !sameTaken(e, taken)), taken]);
 }
 
-/** A take of `ask` off `stored` is refused: TAKEN_MAX other decisions are taken already (TAKEN_MAX). Pure. */
+const isTaken = (e: AskTaken, id: string | undefined): boolean => !!id && e.ask.ask_id?.toLowerCase() === id.toLowerCase();
+
+/** `r` keeping the decision `id` no more: its task said that one is over (`over`, remembered as its last), or it was answered for him. No id: `r`. Pure. */
+export function withoutTaken(r: StatusReport, id: string | undefined, over?: AskOver): StatusReport {
+  const list = takenAsksOf(r), gone = list.find((e) => isTaken(e, id));
+  if (!gone) return r;
+  const memory = over && memoryOf({ at: gone.asked_at ?? r.at, ...gone.ask, state: 'needs' });
+  return withChain(memory ? { ...r, last_ask: { ...memory, over } } : r, list.filter((e) => e !== gone));
+}
+
+/** The question `id` that waits on `r` beside its own on no card, as it is kept. Pure. */
+export const looseTaken = (r: StatusReport | null | undefined, id: string | undefined): AskTaken | undefined => takenAsksOf(r).find((e) => !e.thread && isTaken(e, id));
+
+/** `r`, made from an older report, without what was answered for him meanwhile (AskAnswer.waited): an answer ends its question for good. Pure. */
+export function withoutAnswered(r: StatusReport, answers: readonly AskAnswer[]): StatusReport {
+  return answers.reduce((out, a) => { const e = a.waited && looseTaken(out, a.askId); return e && (e.asked_at ?? '') <= a.at ? withoutTaken(out, a.askId) : out; }, r);
+}
+
+/** `r` keeping `taken` again, once the answer to it was taken back; one it asks itself by now it asks. Pure. */
+export const takenAgain = (r: StatusReport, taken: AskTaken): StatusReport => withTakenCarried(r, withChain({ at: r.at } as StatusReport, [taken]));
+
+/** `r` with the decision `id`, kept on no card until now, on the card `thread`. Pure. */
+export function takenOnCard(r: StatusReport, id: string, thread: string): StatusReport {
+  const list = takenAsksOf(r), at = list.findIndex((e) => !e.thread && e.ask.ask_id === id);
+  return at < 0 ? r : withChain(r, list.map((e, i) => (i === at ? { ...e, thread, beside: true as const } : e)));
+}
+
+/** `r` with the decision `id` on the card `thread` no more: on none, as one the report asks itself. Pure. */
+export function offItsCard(r: StatusReport, id: string, thread: string): StatusReport {
+  const list = takenAsksOf(r), at = list.findIndex(({ thread: on, ask }) => on === thread && ask.ask_id === id);
+  return at < 0 ? r : withChain(r, list.map((e, i) => { if (i !== at) return e; const { beside: _card, ...loose } = e; return { ...loose, thread: '' }; }));
+}
+
+/** A take of `ask` off `stored` is refused: cards took TAKEN_MAX other decisions already. Pure. */
 export function takenFull(stored: StatusReport | null | undefined, ask: DecisionWords): boolean {
-  return takenAsksOf(stored).filter((e) => !sameTaskDecision(takenWords(e), ask)).length >= TAKEN_MAX;
+  return takenAsksOf(stored).filter((e) => !e.beside && !sameDecision(takenWords(e), ask)).length >= TAKEN_MAX;
 }
 
 /** A report that says itself what it asks: its own ask, one it points at another task's, or one it hands a node above it. Pure. */
@@ -207,6 +190,9 @@ function saidWords(r: StatusReport): DecisionWords | null {
   return null;
 }
 
+/** `next` is where the task stands as he set it himself, in place of the report `was`: it ends every question that report asks him itself. Pure. */
+export const endedByHisLine = (next: Pick<StatusReport, 'by' | 'at'>, was: Pick<StatusReport, 'at'> | null | undefined): boolean => next.by === 'human' && !!was && next.at !== was.at;
+
 /**
  * A newer report `next` about to replace `stored`, with the asks cards took off `stored` carried over
  * (2026-12-15 review: after the card took the question, the session's next status answer said what it
@@ -216,13 +202,12 @@ function saidWords(r: StatusReport): DecisionWords | null {
  * Carried, each keeps when it was asked (`asked_at`), so his word since still answers it; whether
  * it is asked again stays takenAskHeld's call (ask-taken.ts). The ones `next` holds itself (a take
  * of its own, askOnNeedsThread, or a spread of the stored report) join them, one decision once, the
- * newer take winning. Dropped: only one `next` asks itself, by the one task's rule (sameTaskDecision:
+ * newer take winning. Dropped: only one `next` asks itself, by the one task's rule (sameDecision:
  * the same decision asked again is taken again by its own door). A report asking another decision
  * keeps them (2026-12-16 review: dropping A for B left A asked nowhere once A's card left needs) and
- * marks when that one was asked (`next_at`); while it asks, they wait (takenAskHeld 'asks'). His own
- * report carries them too: his report is no answer to a decision (user-status.ts askStands reads his
- * input to the session and his messages on its cards, as takenAskHeld does); he answers or closes it
- * on the card.
+ * marks when that one was asked (`next_at`); while it asks, they wait (takenAskHeld 'asks'). A line he
+ * sets on the task himself (`endedByHisLine`) ends each one that waits on no card, as it ends the report's own and as a
+ * line of his in its chat does (ask-taken.ts heEndedLoose). One on a card it carries too: he answers or closes it there.
  *
  * `seen`: the report the writer read when it made `next`. When the stored one is that report with a
  * taken ask asked again meanwhile (askedBackMeanwhile: a derive's askTakenBack between the writer's
@@ -230,7 +215,8 @@ function saidWords(r: StatusReport): DecisionWords | null {
  * 2026-12-15: a turn-end answer made before the ask-back replaced the report asking it, and the
  * decision was asked nowhere). Pure; `next` itself when nothing changes.
  */
-export function withTakenCarried(next: StatusReport, stored: StatusReport | null | undefined, seen?: StatusReport | null): StatusReport {
+export function withTakenCarried(made: StatusReport, stored: StatusReport | null | undefined, seen?: StatusReport | null): StatusReport {
+  const next = withAnswerTakenBack(made, stored, seen);
   const own = takenAsksOf(next);
   const carried = [...takenAsksOf(stored), ...askedBackMeanwhile(stored, seen)];
   if (!own.length && !carried.length) return next;
@@ -244,12 +230,19 @@ export function withTakenCarried(next: StatusReport, stored: StatusReport | null
   }
   list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const said = saidWords(next);
-  const says = saysWhatItAsks(next);
+  const says = saysWhatItAsks(next), hisLine = endedByHisLine(next, stored);
   const kept = list
-    .filter((e) => !(said && sameTaskDecision(takenWords(e), said)))
+    .filter((e) => !(said && sameDecision(takenWords(e), said)) && !(hisLine && !e.thread))
     .map((e) => (says ? { ...e, next_at: earliest(e.next_at, next.at) } : e));
   const out = withChain(next, kept);
   return JSON.stringify((out as TakenReport).ask_taken) === JSON.stringify((next as TakenReport).ask_taken) ? next : out;
+}
+
+/** He took back, between the writer's read (`seen`) and its write, the answer that ended the question `next` remembers: it is no longer remembered as answered (decision-twins.ts reportAsksAgain). Pure. */
+function withAnswerTakenBack(next: StatusReport, stored: StatusReport | null | undefined, seen: StatusReport | null | undefined): StatusReport {
+  const was = seen?.last_ask, now = stored?.last_ask, mine = next.last_ask;
+  const same = !!mine?.over && !!was?.over && !!now && !now.over && mine.id === was.id && mine.id === now.id && mine.over.at === was.over.at;
+  return same ? { ...next, last_ask: now } : next;
 }
 
 /** The taken asks of `seen` that `stored` asks again (withTakenAskBack meanwhile: same report time, asking those words, no longer taken). Pure. */

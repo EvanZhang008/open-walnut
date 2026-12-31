@@ -257,10 +257,10 @@ describe('an ask thread takes only the decision it was opened for', () => {
       // Counted without it, the one plain open thread is the only one.
       const two = file(opened(), thread('th-dddd0002', { state: 'working', messages: [] }))
       expect(placeAsk(two, mulch, T(5)).threads.map((t) => t.reportAsk?.id ?? null)).toEqual([null, mulch.id])
-      // Its own decision, by its id or reworded in the same words, still goes on it.
+      // Its own decision, by its id, still goes on it, in whatever words; one under another id is another decision, in the same words too.
       expect(placeAsk(alone, ASK, T(5)).threads[0].reportAsk?.id).toBe(ASK.id)
-      const reworded: TaskAsk = { id: 'ask-garden09', ask: 'Plant the tomatoes: this week, or next?' }
-      expect(placeAsk(alone, reworded, T(5)).threads[0].reportAsk?.id).toBe(reworded.id)
+      expect(placeAsk(alone, { ...ASK, ask: 'When do the tomatoes go out?' }, T(5)).threads[0].reportAsk?.id).toBe(ASK.id)
+      expect(placeAsk(alone, { ...ASK, id: 'ask-garden09' }, T(5))).toBe(alone)
     })
   }
 })

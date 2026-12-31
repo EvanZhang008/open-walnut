@@ -378,8 +378,8 @@ taskV1Router.post('/tasks/:id/not-done', async (req: Request, res: Response, nex
       // What a close left for the user is settled by a session only with a note saying how, as a
       // forced close needs a reason (core/sessions/owed-to-user.ts).
       const { openOwed } = await import('../../core/peers/structured-reply.js')
-      if (by !== 'human' && openOwed(report) && (note ?? '').length < 10) {
-        sendError(res, 409, 'owed_to_user', `"${task.title}" (${task.id}) still holds what a close left for the user: ${openOwed(report)!.items.join('; ')}. Settle them with a note (10+ characters) saying how they were handled.`)
+      if (by !== 'human' && openOwed(report) && !note) {
+        sendError(res, 409, 'owed_to_user', `"${task.title}" (${task.id}) still holds what a close left for the user: ${openOwed(report)!.items.join('; ')}. Settle them with a note saying how they were handled.`)
         return
       }
       // Note lines no one said are his (sessions/owed-note-lines.ts) are settled only by a task above it.

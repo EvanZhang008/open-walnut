@@ -1,5 +1,5 @@
 /**
- * A press answers the question the page drew, never the one that took its place: a page can still draw an earlier question
+ * A press answers the question the page drew, never one asked after it: a page can still draw an earlier question
  * while the task asks another with the same options, so the label alone does not say which one is answered.
  * What the page sends goes through the page's own send (thread-follow-up-send.ts), the wire's fields and the capture, or
  * the reply door of a card above. On both backends, with the user's words ending a question and without. Invented garden data.
@@ -92,7 +92,7 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
 
   it.each(Object.keys(WAYS).flatMap((w) => Object.keys(PRESSES).map((p) => [w, p] as const)))('%s: he presses on the question before the next one (%s): it is his answer to the one he saw, and the next one waits', async (way, press) => {
     await WAYS[way]![0](); const [seen] = await asking(); await WAYS[way]![1]()
-    const [now] = await asking(); expect(now.ask).toBe(NEXT)
+    const now = (await asking()).find((t) => t.ask === NEXT); expect(now, 'the next one asks him').toBeDefined()
     await PRESSES[press]!(seen)
     const t = await here(seen.id), [waits, ...more] = await asking()
     expect([waits?.id, waits?.ask, waits?.options?.map((o: Any) => o.label), more]).toEqual([now.id, NEXT, OPTIONS, []])

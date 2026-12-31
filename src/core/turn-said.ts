@@ -9,11 +9,11 @@
  */
 import type { StatusReport, TurnSaid } from './user-status.js';
 import type { AskFields } from './ask-decision.js';
-import { askKey } from './same-ask.js';
+import { askedInWords } from './same-ask.js';
 import { OWN_ASK_FIELDS } from './sessions/own-ask-write.js';
 
 /** Every field that makes a report's ask: the ones a session may write itself, and what stamping adds (ask-decision.ts, user-spoke.ts). */
-export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_rev', 'ask_said', 'ask_since', 'ask_heard', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof AskFields>;
+export const ASK_FIELDS = [...OWN_ASK_FIELDS, 'ask_also', 'ask_rev', 'ask_said', 'ask_since', 'ask_heard', 'ask_legacy_key'] as const satisfies ReadonlyArray<keyof AskFields>;
 /** The question's fields of the report `r`, as they are, for one asked again later. Pure. */
 export const askFieldsOf = (r: StatusReport): AskFields => Object.fromEntries(ASK_FIELDS.flatMap((f) => (r[f] === undefined ? [] : [[f, r[f]]])));
 
@@ -27,7 +27,7 @@ export function besideQuestion(said: StatusReport, asked: Partial<StatusReport>)
   const turn_said: TurnSaid | undefined = was ?? (!state || (state === 'needs' && !kindless_ask) ? undefined : {
     state, ...(waiting_kind ? { waiting_kind } : {}), ...(waiting_on ? { waiting_on } : {}), ...(kindless_ask ? { kindless_ask } : {}), ...(next ? { next } : {}),
   });
-  const shows = !!waiting_on?.trim() && !kindless_ask && waiting_kind !== 'lead' && askKey(waiting_on) !== askKey(asked.ask);
+  const shows = !!waiting_on?.trim() && !kindless_ask && waiting_kind !== 'lead' && !askedInWords(waiting_on, asked.ask);
   const nextNow = [shows ? waiting_on : '', next].filter((x) => x?.trim()).join('; ');
   const out = { ...rest, state: 'needs', ...(nextNow ? { next: nextNow } : {}), ...(turn_said ? { turn_said } : {}) } as StatusReport;
   for (const f of ASK_FIELDS) if (asked[f] !== undefined) (out as unknown as Record<string, unknown>)[f] = asked[f];

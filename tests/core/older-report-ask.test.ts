@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { statusOf, childrenByParent, completeStatusFacts, type StatusFacts } from '../../src/core/user-status-sync.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import type { Task } from '../../src/core/types.js'
 import type { UserStatus } from '../../src/core/user-status.js'
 
@@ -19,7 +19,7 @@ const LEFT = 'Left for you when this task was closed: order the twine by Friday'
 const task = (id: string, over: object = {}): Task => ({ id, title: id, phase: 'NEED_ACTION', project: 'Garden', status: 'todo', created_at: at('00:00'), phase_changed_at: at('11:00'), session_id: `sid-${id}`, ...over }) as unknown as Task
 const asks = (over: object = {}) => ({ state: 'needs', ask: ASK, ask_own: { kind: 'user_own', why: 'He picks the tray' }, at: at('09:00'), rule: 2, ...over })
 const works = { state: 'working', now: 'Sowing the beans', at: at('10:30'), rule: 2 }
-const pointer = (over: object = {}) => ({ taskId: 'tray', askKey: askKey(ASK), at: at('09:00'), told_at: at('10:00'), ...over })
+const pointer = (over: object = {}) => ({ taskId: 'tray', askKey: exactWords(ASK), at: at('09:00'), told_at: at('10:00'), ...over })
 const root = task('root', { phase: 'IN_PROGRESS', status_report: works })
 const tray = (over: object = {}): Task => task('tray', { parent_task_id: 'root', phase: 'IN_PROGRESS', status_report: works, ...over })
 const sill = (report: object, over: object = {}): Task => task('sill', { parent_task_id: 'root', status_report: report, ...over })
@@ -52,7 +52,7 @@ describe('what a task left for him at its close, beside a question it left to an
     expect(s).toMatchObject({ state: 'needs', ask: LEFT, heldAsk: true })
     expect([s.sameAsk, s.line, s.askForm, s.decision]).toEqual([undefined, undefined, undefined, undefined])
   })
-  const answer = (ask: string) => ({ asks_answered: [{ key: askKey(ask), ask, text: 'The tin one', by: 'root', byTitle: 'root', at: at('11:20') }] })
+  const answer = (ask: string) => ({ asks_answered: [{ key: exactWords(ask), ask, text: 'The tin one', by: 'root', byTitle: 'root', at: at('11:20') }] })
   it('and so when the question of its latest report was answered for him, whatever the two have in common', () => {
     expect(shown([root, sill(asks({ at: at('11:05') }), { ...held, ...answer(ASK) })])).toMatchObject({ state: 'needs', ask: LEFT, heldAsk: true })
     const both = `Left for you when this task was closed: ${ASK} And order the twine by Friday`
@@ -104,7 +104,7 @@ describe('the task it left its question to shows what that one left for him at i
   })
   it.each([['by its decision id', 'ask-bbbb'], ['by its words', undefined]])('it goes on waiting where that task left the question in its turn: %s', (_how, id) => {
     const bench = task('bench', { parent_task_id: 'root', phase_changed_at: at('08:00'), status_report: asks({ ask_id: 'ask-cccc' }), user_status: { state: 'needs', source: 'session', ask: ASK, decision: { id: 'ask-cccc', key: 'ask-cccc' }, at: at('09:00') } })
-    const between = trayHeld(id, { status_report: asks({ ...(id ? { ask_id: id } : {}), same_as: 'bench', decision_owner: { taskId: 'bench', decisionId: 'ask-cccc', askKey: askKey(ASK), at: at('09:00') } }) })
+    const between = trayHeld(id, { status_report: asks({ ...(id ? { ask_id: id } : {}), same_as: 'bench', decision_owner: { taskId: 'bench', decisionId: 'ask-cccc', askKey: exactWords(ASK), at: at('09:00') } }) })
     const holder = { ...between, user_status: shown([root, bench, between], 'tray') } as Task
     expect(holder.user_status).toMatchObject({ ask: LEFT, heldAsk: true })
     const s = shown([root, bench, holder, sill(left(id))])
@@ -114,12 +114,12 @@ describe('the task it left its question to shows what that one left for him at i
   it('his answer where that task left it in its turn stands, though the place shows something of its own close since', () => {
     const bench = shows(task('bench', { parent_task_id: 'root', status_report: works, ...held }))
     expect(bench.user_status).toMatchObject({ ask: LEFT, heldAsk: true })
-    const between = tray({ status_report: asks({ ask_id: 'ask-bbbb' }), user_status: { state: 'waiting', at: at('09:00'), sameAsk: { id: 'bench', title: 'bench', ask: ASK, key: askKey(ASK), stamp: `report:${at('09:00')}`, at: at('09:30'), team: true, answered: true } } })
+    const between = tray({ status_report: asks({ ask_id: 'ask-bbbb' }), user_status: { state: 'waiting', at: at('09:00'), sameAsk: { id: 'bench', title: 'bench', ask: ASK, key: exactWords(ASK), stamp: `report:${at('09:00')}`, at: at('09:30'), team: true, answered: true } } })
     expect(shown([root, bench, between, sill(left('ask-bbbb'))])).toMatchObject({ state: 'waiting', sameAsk: { id: 'bench', answered: true } })
   })
   it('a fold the Walnut before this one made under those words holds nothing, answered or not', () => {
     for (const answered of [undefined, true]) {
-      const was = { user_status: { state: 'waiting', kind: 'task', at: at('09:00'), sameAsk: { id: 'tray', title: 'tray', ask: LEFT, key: askKey(MINE), stamp: `report:${at('09:00')}`, at: at('11:10'), team: true, ...(answered ? { answered } : {}) } } }
+      const was = { user_status: { state: 'waiting', kind: 'task', at: at('09:00'), sameAsk: { id: 'tray', title: 'tray', ask: LEFT, key: exactWords(MINE), stamp: `report:${at('09:00')}`, at: at('11:10'), team: true, ...(answered ? { answered } : {}) } } }
       const after = tray({ phase_changed_at: at('11:30'), user_status: { state: 'working' }, ...hold({ settled: { at: at('11:35'), how: 'taken' } }) })
       expect(shown([root, after, sill(left('ask-bbbb'), was)], 'sill', { tray: at('11:30') })).toMatchObject({ state: 'needs', ask: MINE })
     }
@@ -128,7 +128,7 @@ describe('the task it left its question to shows what that one left for him at i
 
 describe('an answered fold the Walnut before this one stored', () => {
   // It read an older report as none, so it tied the fold to the words; `at` of a status is its report's.
-  const stored = (over: object = {}) => ({ user_status: { state: 'waiting', kind: 'task', waitingOn: 'the same decision', at: at('09:00'), sameAsk: { id: 'tray', title: 'tray', ask: ASK, key: askKey(ASK), stamp: `session:${askKey(ASK)}`, at: at('09:30'), team: true, answered: true }, ...over } })
+  const stored = (over: object = {}) => ({ user_status: { state: 'waiting', kind: 'task', waitingOn: 'the same decision', at: at('09:00'), sameAsk: { id: 'tray', title: 'tray', ask: ASK, key: exactWords(ASK), stamp: `session:${exactWords(ASK)}`, at: at('09:30'), team: true, answered: true }, ...over } })
   it('holds for the same report after the upgrade, by its pointer to the task', () => {
     expect(shown([root, tray(), sill(asks({ same_as: 'tray', decision_owner: pointer() }), stored())])).toMatchObject({ state: 'waiting', sameAsk: { id: 'tray', answered: true } })
   })
@@ -142,7 +142,7 @@ describe('an answered fold the Walnut before this one stored', () => {
 })
 
 describe('an answer taken back on the task it left its question to', () => {
-  const back = (ask: string, over: object = {}) => tray({ asks_withdrawn: [{ key: askKey(ask), ask, at: at('10:45'), ...over }] })
+  const back = (ask: string, over: object = {}) => tray({ asks_withdrawn: [{ key: exactWords(ask), ask, at: at('10:45'), ...over }] })
   const told = sill(asks({ same_as: 'tray', decision_owner: pointer() }))
   it('brings the question back only when it is the answer to that question', () => {
     expect(shown([root, back('Is the greenhouse door painted green?'), told])).toMatchObject({ state: 'waiting', sameAsk: { id: 'tray', answered: true } })
@@ -163,7 +163,7 @@ describe('an answer taken back on the task it left its question to', () => {
     // This task asks it in words of its own, so only the pointer knows the words of the other one.
     const own = 'What do we put on the window ledge?'
     for (const foldAsk of [ASK, own]) {
-      const mine = sill(asks({ ask: own, same_as: 'tray', decision_owner: pointer(ref) }), { user_status: { state: 'waiting', kind: 'task', at: at('09:00'), sameAsk: { id: 'tray', title: 'tray', ask: foldAsk, key: askKey(own), stamp: `report:${at('09:00')}`, at: at('09:30'), team: true, answered: true } } })
+      const mine = sill(asks({ ask: own, same_as: 'tray', decision_owner: pointer(ref) }), { user_status: { state: 'waiting', kind: 'task', at: at('09:00'), sameAsk: { id: 'tray', title: 'tray', ask: foldAsk, key: exactWords(own), stamp: `report:${at('09:00')}`, at: at('09:30'), team: true, answered: true } } })
       const seen = [0, 1, 2].map(() => (mine.user_status = shown([root, back(ask, w), mine])).state)
       expect(seen, foldAsk).toEqual(Array(3).fill(comesBack ? 'needs' : 'waiting'))
     }

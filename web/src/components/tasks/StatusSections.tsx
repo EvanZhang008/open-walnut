@@ -233,7 +233,7 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
     : sectionKey === 'waiting' ? limitWaitLine ?? waitingReason(task, formatWaitUntil)
     : sectionKey === 'notstarted' ? notStartedReason(task)
     : limitOwn ? `${limitOwn.tag} ${limitOwn.text}`
-    : need ? [need.label, need.text].filter(Boolean).join(': ') : '';
+    : need ? [[need.label, need.text].filter(Boolean).join(': '), need.more].filter(Boolean).join(' ') : '';
   // Flat: the sentence of what it waits on is a third line under the title, so the top line
   // keeps only the project, its tags and the wake time (a sentence there would cut the top line
   // short). "Snoozed" is a label, not a sentence: it stays up top, no third line.
@@ -249,6 +249,7 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
       {limitOwn ? (
         <LimitLine line={limitOwn} className="needs-line-text" />
       ) : need.text ? <AgentText compact inline className="needs-line-text" {...taskTextSource(task, 'needs')} text={need.text} /> : null}
+      {need.more && !limitOwn ? <span className="needs-line-more" data-testid="status-card-needs-more">{need.more}</span> : null}
       {need.category === 'close' && handlers.onSetPhase ? (
         <button
           type="button"

@@ -66,6 +66,8 @@ describe('every door that hands him a card', () => {
       'core/org/reply-card-until.ts': { author: 0, own: 1, why: 'the time a snoozed line waits until, set alone on its thread: it hands him nothing' },
       'core/org/card-line-below.ts': { author: 1, own: 1, why: 'a card line for a thread another node holds, written as its thread_update would be; its close on his words hands him nothing' },
       'core/org/ask-beside-reply.ts': { author: 0, own: 1, why: 'covers alone: takes off the unread messages its own decision holds, on the card the line just put to him: no ask, no state, no card handed to him' },
+      'core/org/ask-beside-ask.ts': { author: 1, own: 1, why: 'the question a task still asks when its report asks another one, put to him on a card of its own under its id; the close of such a card once Threads are off, its question asked over the chat, hands him nothing' },
+      'core/org/ask-named-again.ts': { author: 1, own: 1, why: 'a question the report asks again by its id on a card that asks another too, put there in its newest words as its thread_update would be; the end of one of the two by his own answer elsewhere, which hands him nothing' },
       'core/org/thread-merge-left.ts': { author: 0, own: 1, why: 'what a merge leaves open, on the kept card (left_open): never a needs state; on a card in needs one more message under its question' },
     }
     const calls: Record<string, { author: number; own: number }> = {}

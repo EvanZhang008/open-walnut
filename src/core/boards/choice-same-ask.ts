@@ -1,6 +1,6 @@
 /**
- * A new Board choice is an ask of the user like a status question or a decision letter: one about a matter
- * another team already asks him about or reported on is refused the same way
+ * A new Board choice is an ask of the user like a status question or a decision letter: one that a
+ * task above answered for him, or that he answered already, is refused the same way
  * (same-ask-tree.ts refuseSameAsk), unless the write gives same_ask_reason. A choice already on the
  * Board, or one the user answered, is never checked again.
  */
@@ -32,6 +32,6 @@ export async function refuseSameAskChoices(boardTaskId: string, before: string |
     const [title, ...options] = c.text.split('\n');
     // A choice's decision is the choice itself (ask-decision.ts statusDecision).
     const id = `choice:${boardTaskId}/${c.id}`;
-    await refuseSameAsk(c.taskId, title, 'choice', input, options, { id, key: id, more: options.join('\n') }, boardTaskId);
+    await refuseSameAsk(c.taskId, title, 'choice', input, { id, key: id, more: options.join('\n') }, boardTaskId);
   }
 }

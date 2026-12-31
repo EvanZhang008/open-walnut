@@ -54,7 +54,7 @@ import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { answerBeforeAskNow, setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import type { Task } from '../../src/core/types.js'
 
 const PROJECT = 'Allotment'
@@ -280,7 +280,7 @@ describe('he answers on the card a subtask points at', () => {
 describe('where a pointer to a card stands (pure)', () => {
   const owner = { id: 'lead', title: 'Allotment lead', org_role: 'lead', phase: 'IN_PROGRESS', status: 'in_progress' } as Task
   const asked = card('lead', 'th-ca0d0020', 'ask-pure0001', 'Mulch the paths with bark or straw?')
-  const ref = { taskId: 'lead', thread: asked.id, decisionId: 'ask-pure0001', askKey: askKey(asked.ask), at: ago(10) }
+  const ref = { taskId: 'lead', thread: asked.id, decisionId: 'ask-pure0001', askKey: exactWords(asked.ask), at: ago(10) }
   const his = { id: 'tm-ca0d0001', at: ago(5), text: 'What does bark cost?', via: 'chat' as const }
 
   it('his question back is his reply: the pointer reads answered, whether the card still asks or went on', () => {
@@ -330,7 +330,10 @@ describe('where a pointer to a card stands (pure)', () => {
     // An id the card minted for itself is no decision id a pointer holds: read as no id.
     const { decisionId: _none, ...byWords } = ref
     const minted = { ...reply, answers: { ask_id: 'ak-pure000002' } }
-    expect(hisAnswersSince({ ...asked, ...next, askId: 'ak-pure000002', messages: [minted] } as unknown as OrgThread, byWords)).toEqual([])
+    // It is of the question that waited there as it was set, whatever its words (an older Walnut kept only some of them): his reply to that is the answer.
+    expect(hisAnswersSince({ ...asked, ...next, askId: 'ak-pure000002', messages: [minted] } as unknown as OrgThread, byWords)).toEqual(['Bark.'])
+    // Put before him after the pointer was set: another question.
+    expect(hisAnswersSince({ ...asked, ...next, askId: 'ak-pure000002', needsAt: ago(2), messages: [minted] } as unknown as OrgThread, byWords)).toEqual([])
     expect(hisAnswersSince({ ...asked, askId: 'ak-pure000001', messages: [minted] } as unknown as OrgThread, byWords)).toEqual(['Bark.'])
     // The same with a pointer that has a decision id: the card asked it again under an id it minted.
     const again = { ...asked, askId: 'ak-pure000002', messages: [minted] } as unknown as OrgThread
@@ -772,7 +775,7 @@ describe('the lead answers something else on the card that asks', () => {
       expect(t.user_status?.sameAsk?.ask, s.title).toBe(Q)
       expect(t.user_status?.waitingOn, s.title).toContain(Q)
       expect(t.user_status?.waitingOn, s.title).not.toContain(LATER)
-      expect(t.status_report?.decision_owner).toMatchObject({ decisionId: 'ask-pump01', askKey: askKey(Q) })
+      expect(t.status_report?.decision_owner).toMatchObject({ decisionId: 'ask-pump01', askKey: exactWords(Q) })
     }
     expect((await getTask(lead)).user_status?.threads).toMatchObject({ id: ID, ask: Q })
     const read = JSON.parse((await call('GET', `/api/v1/tasks/${lead}/threads?ids=${ID}&rows=lean`, undefined, before.sid)).text)

@@ -12,8 +12,8 @@
  *    should the apple trees be pruned?" and "Which day should the hedge be trimmed?", both Monday or
  *    Tuesday, read as one by their words and one of them was gone). Two cards that both wait on him
  *    are ONE decision only when that is certain: a decision id agrees, or the caller says so in the
- *    same call (MergeOptions.sameDecision, thread_update `decision: "same"` with merge_into). Likeness
- *    of words or choices only picks which sentence a refusal uses (sameTaskDecision), never what goes.
+ *    same call (MergeOptions.sameDecision, thread_update `decision: "same"` with merge_into). No
+ *    likeness of words or choices is read.
  *  - The task's own question counts in every place it sits (ASK_PLACES): on the card Walnut opened for
  *    it, and on his request card the place rule put it on (2026-12-15: read only on the first, his
  *    request read as waiting on nothing, and his words were refused under the needs card either way).
@@ -43,7 +43,7 @@
  * name that merge (2026-12-15: his request card, the task's question taken off it, and the node's
  * needs card for that question were refused both ways, plain and stated, naming no call). Pure.
  */
-import { isDecisionId, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
+import { isDecisionId, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 import { namedVerdict, writerTask } from './thread-named-verdict.js';
 import { certainAskId } from './ask-id-words.js';
@@ -174,13 +174,6 @@ export function twoDecisions(a: OrgThread, b: OrgThread, stated = false): boolea
   return !stated && !shareDecisionId(a, b);
 }
 
-/** The two ask alike by their words and choices (the task's own rule): only picks a refusal's sentence. */
-function alike(a: OrgThread, b: OrgThread): boolean {
-  const asks = (t: OrgThread) => waitingOn(t).filter((x) => ASKS.has(x.kind) && x.words?.ask);
-  const wb = asks(b);
-  return asks(a).some((x) => wb.some((y) => sameTaskDecision(x.words!, y.words!)));
-}
-
 /** What keeps `t` in place, in a refusal's words. */
 function heldWords(t: OrgThread, other: OrgThread): string {
   if (t.letter && !other.letter) return `its letter ${t.letter.id}`;
@@ -289,10 +282,8 @@ function twoDecisionsWords(a: OrgThread, b: OrgThread, tryWay: TryMerge, who: { 
   const gone = keep === a ? b : a;
   const refused = tryWay(gone.id, keep.id, true);
   const same = refused === null ? `say so in the merge: ${mergeCall(gone.id, keep.id, true)}` : `the merge cannot go now either: ${refused}`;
-  if (alike(a, b)) {
-    return `Threads ${a.id} and ${b.id} each hold a decision of his and ask alike, but nothing says they are one (no decision id of theirs agrees for certain), so they are not merged on likeness. If they are one decision, ${same}; if two, they stay two cards${replaces}.`;
-  }
-  return `Threads ${a.id} and ${b.id} wait on him for two different decisions, so they are not merged: they stay two cards${replaces}. If they are one decision after all, ${same}.`;
+  const asks = (t: OrgThread): string => { const w = waitingOn(t).find((x) => x.words?.ask)?.words?.ask; return w ? ` asks "${w.replace(/\s+/g, ' ').slice(0, 120)}"` : ' waits on him'; };
+  return `Threads ${a.id}${asks(a)} and ${b.id}${asks(b)}: no decision id says they are one, so they are not merged: they stay two cards${replaces}. If they are one decision, ${same}.`;
 }
 
 /**

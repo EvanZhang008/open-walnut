@@ -464,7 +464,7 @@ const CREATE_INPUT = {
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
   ...ASK_INPUT,
   /** The report door of a task with Threads off (ask-thread-open.ts). */
-  same_ask_reason: z.string().max(300).optional().describe('Threads off, after a 409 same_ask: why this is another decision (10+)'),
+  same_ask_reason: z.string().max(300).optional().describe('Threads off, after a 409 same_ask: why this is another decision'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: CREATE_SEPARATE_REASON_ARG,
   into: THREAD_ID.optional().describe('With chat: an open thread his messages go on instead of a new one'),

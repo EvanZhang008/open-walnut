@@ -33,7 +33,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import { pendingWithdrawnNote } from '../../src/core/sessions/ask-withdraw.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
@@ -205,12 +205,12 @@ describe('taking back an answer given in the user\'s place', () => {
     const t = await asking('Garden gate', 'Mend the garden gate before the rain?')
     await updateTaskRaw(t.id, { parent_task_id: above } as never, { source: 'test' })
     expect((await answer({ to: t.id, text: 'Yes, mend it.' }, SID)).status).toBe(202)
-    const id = (await getTask(t.id)).status_report!.ask_id!
+    const first = (await getTask(t.id)).status_report!.ask_id!
     const again = 'Please mend the garden gate before the rain?'
     // In other words, with no id, it is a question of its own: the first answer does not hold it.
     await asksAgain(t.id, t.sid, again)
     const other = (await getTask(t.id)).status_report!.ask_id!
-    expect(other).not.toBe(id)
+    expect(other).not.toBe(first)
     expect((await getTask(t.id)).user_status).toMatchObject({ state: 'needs', ask: again, decision: { id: other } })
     expect((await answer({ to: t.id, text: 'No, leave it.' }, SID)).status).toBe(202)
     await asksAgain(t.id, t.sid, again, undefined, other)
@@ -224,7 +224,7 @@ describe('taking back an answer given in the user\'s place', () => {
     expect(await queued(t.sid)).toContain('No, leave it.')
   })
 
-  it('asked again in the same words, a report and a letter are held alike whatever the punctuation; one word more is asked', async () => {
+  it('asked again in the same words, a report and a letter are held alike, letter case and spaces aside; one word more is asked', async () => {
     const { id: above, sid: SID } = await idleTask('Pond works')
     const ask = 'Dig the pond before the frost?'
     const t = await asking('Garden pond', ask)
@@ -246,10 +246,10 @@ describe('taking back an answer given in the user\'s place', () => {
     expect((await answer({ to: t.id, text: 'Yes, dig it.' }, SID)).status).toBe(202)
     await asksAgain(t.id, t.sid, ask)
     expect((await getTask(t.id)).user_status).toMatchObject({ state: 'waiting', answeredFor: { ask } })
-    for (const words of [ask, 'Dig the pond before the frost', 'Dig the pond before the frost!']) await refused(words)
+    for (const words of [ask, ask.toUpperCase(), ask.replace(' ', '  ')]) await refused(words)
     expect((await getTask(t.id)).status_report!.ask_id).toBe(id)
     // In a report at its turn's end nothing is refused: it reads answered.
-    await asksAgain(t.id, t.sid, 'Dig the pond before the frost')
+    await asksAgain(t.id, t.sid, ask.toLowerCase())
     expect((await getTask(t.id)).user_status).toMatchObject({ state: 'waiting', answeredFor: { by: above, ask } })
     // Another task's letter in those words, and this one's with a word more, reach him.
     const other = await idleTask('Lower pond')
@@ -263,7 +263,7 @@ describe('taking back an answer given in the user\'s place', () => {
     const ask = 'Paint the shed door green?', other = 'Fit a lock on the shed door?'
     const t = await asking('Shed door', ask)
     const at = (ms: number) => new Date(Date.now() + ms).toISOString(), later = at(1000)
-    const taken = { key: askKey(ask), ask, text: 'Green.', by: lead, byTitle: 'Pear lead', at: at(-5000), askId: (await getTask(t.id)).status_report!.ask_id! }
+    const taken = { key: exactWords(ask), ask, text: 'Green.', by: lead, byTitle: 'Pear lead', at: at(-5000), askId: (await getTask(t.id)).status_report!.ask_id! }
     await updateTaskRaw(t.id, { asks_answered: [taken], ask_answered: taken } as never, { source: 'test' })
     expect((await withdraw(t.id, {}, null)).status).toBe(200)
     const holds = (over: Record<string, unknown>) => updateTaskRaw(t.id, { asks_answered: [{ ...taken, ...over }] } as never, { source: 'test' })
@@ -271,10 +271,10 @@ describe('taking back an answer given in the user\'s place', () => {
     await holds({ text: 'Any colour.' })
     expect((await pendingWithdrawnNote(t.sid))?.text).toContain(NOTE)
     // To another question, later.
-    await holds({ ask: other, key: askKey(other), askId: 'ask-lock01', at: later })
+    await holds({ ask: other, key: exactWords(other), askId: 'ask-lock01', at: later })
     expect((await pendingWithdrawnNote(t.sid))?.text).toContain(NOTE)
     // To this one, later, in other words.
-    await holds({ ask: 'Is green right for the shed?', key: askKey('Is green right for the shed?'), at: later })
+    await holds({ ask: 'Is green right for the shed?', key: exactWords('Is green right for the shed?'), at: later })
     expect(await pendingWithdrawnNote(t.sid)).toBeNull()
     expect((await getTask(t.id)).asks_withdrawn).toMatchObject([{ told: 'not' }])
   })

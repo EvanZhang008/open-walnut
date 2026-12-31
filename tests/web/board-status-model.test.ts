@@ -9,7 +9,7 @@ import type { Task } from '@open-walnut/core';
 import type { UserStatus } from '@open-walnut/user-status';
 import fs from 'node:fs';
 import path from 'node:path';
-import { answeredAbove, askKey, foldWords, answeredWords } from '../../src/core/same-ask';
+import { answeredAbove, exactWords, foldWords, answeredWords } from '../../src/core/same-ask';
 import {
   briefCountsLine, buildStatusBoard, defaultStatusFilter, filteredRows, isStatusFilter, needsRowLine, statusBrief, statusFilterShown,
   sameAskLine, userStatusOf, waitingLine, waitingSentence,
@@ -171,7 +171,7 @@ describe('a wait whose decision shows elsewhere names who or where first (sameAs
   // answered it comes first, ahead of any "Waiting on the same decision" wording.
   const fmt = () => 'Mon 9:00';
   const fold = { id: 'b', title: 'Plugin rollout', ask: 'Should the deploy handler wait for the plugin rollout?', key: 'k', stamp: 's', at: ago(5) };
-  const answer = { key: askKey('Should the deploy handler wait?'), ask: 'Should the deploy handler wait?', text: 'Wait up to ten minutes.', by: 'lead', byTitle: 'Orchard lead', at: ago(1) };
+  const answer = { key: exactWords('Should the deploy handler wait?'), ask: 'Should the deploy handler wait?', text: 'Wait up to ten minutes.', by: 'lead', byTitle: 'Orchard lead', at: ago(1) };
   const cases: [string, UserStatus, string][] = [
     ['subtask', { state: 'waiting', kind: 'task', waitingOn: foldWords(fold), sameAsk: fold }, 'Same decision in its subtask "Plugin rollout"'],
     ['teammate', { state: 'waiting', kind: 'task', waitingOn: foldWords({ ...fold, team: true }), sameAsk: { ...fold, team: true } }, 'Same decision in "Plugin rollout"'],

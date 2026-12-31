@@ -40,7 +40,7 @@ const CALLS: Record<string, { calls: number; why: string }> = {
  * The known writers of a text about another task's card or ask: a send into the session of a task that waits
  * there, the card's name, the call that reads it, or the sentence of a refusal or note about one.
  */
-const WRITES = /(?<!function )\b(sendPointerNote|noteToLiveSession|cardName|cardFor|readCard|sameMatterMessage|repeatLine|withdrawnNoteBody|matterNewsBody|matterReportMessage|answeredAskMessage|ownAskMessage)\(|thread_get \{"id":"\$\{[^}]*\}","task":"\$\{/
+const WRITES = /(?<!function )\b(sendPointerNote|noteToLiveSession|cardName|cardFor|readCard|repeatLine|withdrawnNoteBody|matterNewsBody|answeredAskMessage|ownAskMessage)\(|thread_get \{"id":"\$\{[^}]*\}","task":"\$\{/
 const writes = (text: string) => WRITES.test(text)
 
 /** Every file that calls one. `asks`: the rule; asked before, and the answer kept; a stricter one; none, since nothing of another team is in it; or nothing yet, which no new file may be. */
@@ -95,8 +95,8 @@ describe('whether a note may tell a task a card is asked in one place', () => {
     const tree = code('src/core/same-ask-tree.ts')
     const refuse = tree.slice(tree.indexOf('export async function refuseSameAsk('), tree.indexOf('export function ownShownAsk('))
     // Each refusal of it that names an ask or a report: asked of that one first.
-    expect(refuse.match(/new SameAskError\(/g)).toHaveLength(4)
-    expect(refuse.match(/await told\(/g)).toHaveLength(4)
+    expect(refuse.match(/new SameAskError\(/g)).toHaveLength(2)
+    expect(refuse.match(/await told\(/g)).toHaveLength(2)
     expect(refuse).toMatch(/const told = toldTo\(readerId, everything\)/)
     // The one it leaves to another file is asked there, for the task that reads it.
     expect(refuse).toMatch(/refuseRepeat\([^\n]*, readerId\)/)
@@ -117,7 +117,7 @@ describe('whether a note may tell a task a card is asked in one place', () => {
   })
 
   it('a new caller is seen by the send, by the name it takes, or by the call it writes out; a text written by hand is not', () => {
-    for (const text of ["await sendPointerNote(task, sid, note, {})", 'say(`The ${cardName(card, node, all)} was closed`)', 'say(`Read it (thread_get {"id":"${id}","task":"${owner.id}"})`)', 'throw new Error(ownAskMessage(ask, what))', 'say(answeredAskMessage(answer, what))', 'say(matterReportMessage(report, what))']) expect(writes(bare(text)), text).toBe(true)
+    for (const text of ["await sendPointerNote(task, sid, note, {})", 'say(`The ${cardName(card, node, all)} was closed`)', 'say(`Read it (thread_get {"id":"${id}","task":"${owner.id}"})`)', 'throw new Error(ownAskMessage(ask, what))', 'say(answeredAskMessage(answer, what))']) expect(writes(bare(text)), text).toBe(true)
     for (const text of ['/** sendPointerNote(task) */', 'say(`thread_get {"id":"${id}"} reads your own`)', 'export function cardName(card) {}', 'await sendMessageToSession(sid, buildWalnutMessage({ body: `"${other.title}" asks him` }))']) expect(writes(bare(text)), text).toBe(false)
   })
 })

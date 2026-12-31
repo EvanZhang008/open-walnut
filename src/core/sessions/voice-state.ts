@@ -52,7 +52,7 @@ const clip = (v: string, max: number): string => {
 
 function wordsOf(key: BriefSectionKey, t: Task, max: number): string {
   const s = t.user_status;
-  if (key === 'needs') return `${clip(s?.ask ? wholeAskOf(s) : 'needs the user', max)}${s?.unverified ? ' (may be done already)' : ''}`;
+  if (key === 'needs') return `${clip(s?.ask ? wholeAskOf(s, max) : 'needs the user', max)}${s?.unverified ? ' (may be done already)' : ''}`;
   // Its session's words are of a turn that is over, often of before the work that runs now.
   if (key === 'working') return s?.now ? `${s.reportBy === 'self' ? 'last said: ' : ''}${clip(s.now, max)}` : '';
   const until = snoozedOf(t)?.until;

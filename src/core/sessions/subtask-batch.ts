@@ -57,7 +57,7 @@ function stateOf(t: Task): OpenSibling['state'] {
 function whyOf(t: Task, state: OpenSibling['state']): string | undefined {
   const s = t.user_status;
   if (!s || s.state !== state) return undefined;
-  const raw = state === 'needs' ? wholeAskOf(s) : state === 'waiting' || state === 'read' ? s.waitingOn : undefined;
+  const raw = state === 'needs' ? wholeAskOf(s, WHY_MAX) : state === 'waiting' || state === 'read' ? s.waitingOn : undefined;
   const text = raw?.replace(/\s+/g, ' ').trim().replace(/[.;:]+$/, '');
   if (!text) return undefined;
   const chars = Array.from(text);

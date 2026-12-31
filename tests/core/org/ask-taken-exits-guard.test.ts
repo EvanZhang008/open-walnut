@@ -86,6 +86,9 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
   'closed.told': { threads: () => [closed({ told: true })], held: null },
   'closed.at': { threads: () => [closed({})], held: null },
   'closed.why': { threads: () => [closed({ why: 'The seedlings need another week inside.' })], held: null },
+  // The task's own session closed it and said why: its word that the question is over. With no reason he would only see it gone.
+  'closed.why, by its own task': { threads: () => [closed({ by: `task:${TASK}`, why: 'The seedlings need another week inside.' })], held: 'its_close' },
+  'closed.why, by another task': { threads: () => [closed({ by: 'task:task-other', why: 'The seedlings need another week inside.' })], held: null },
   // A merge closes the card under the one it went into: that one carries the decision.
   'closed.merged': { threads: () => [closed({ how: 'dropped' }), card({ id: 'th-c0ffee02', reply_by: 'human', by: 'human' })], held: 'carried' },
   'movedTo:carried there': { threads: () => [card({ closed: { how: 'dropped', at: LATER, by: 'agent', told: true } as never, movedTo: { task: 'task-lead', title: 'Garden lead', at: LATER, by: 'agent' } as never })], held: 'moved' },

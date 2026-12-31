@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ASK_OVER, askDecisionQuestion, memoryOf, stampAskDecision, stampSaidDecision } from '../../src/core/ask-decision.js'
 import { reportAfterReopen } from '../../src/core/org/ask-taken-report.js'
 import { askStamped, leavesQuestion, withOpenQuestion, type AskFacts } from '../../src/core/open-ask-kept.js'
+import { takenOff } from '../../src/core/org/ask-taken-report.js'
 import { ASK_FIELDS, workReportOf } from '../../src/core/turn-said.js'
 import { deriveUserStatus, type StatusReport } from '../../src/core/user-status.js'
 
@@ -119,6 +120,12 @@ describe('a question left to another place that a card of the task\'s own holds 
     for (const k of ASK_FIELDS) expect([k, stored[k]]).toEqual([k, left[k]])
     expect(stored.decision_owner).toEqual(left.decision_owner)
   })
+  it('left by an older version, which kept only the task it named, it is not asked beside a new question while his page shows it there', () => {
+    const old = asks({ same_as: 'x' }), other = asks({ ask_id: 'ask-garden02', ask: 'Water the plum tree tonight?' })
+    expect(next(other, old, { onOther: true })).toEqual({ report: other })
+    expect(next(other, old).beside).toBe(true)
+    expect(next(other, old, { onOther: true, onOwnCard: true }).beside).toBe(true)
+  })
   it('ends as any other, and says how', () => {
     const r = next(plain(), left, { onOwnCard: true, onCard: true })
     expect(r).toMatchObject({ report: plain(), over: { why: ASK_OVER.card } })
@@ -131,10 +138,25 @@ describe('a question left to another place that a card of the task\'s own holds 
   })
 })
 
-it('a report with a question of its own replaces the one before', () => {
+describe('a report with a question of its own', () => {
   const now = plain({ state: 'needs', ask: 'Which fence is painted?' })
-  expect(leavesQuestion(now, asks())).toBe(false)
-  expect(next(now, asks())).toEqual({ report: now })
+  it('leaves the one before beside it: Walnut never guesses that it replaces it', () => {
+    expect(leavesQuestion(now, asks())).toBe(true)
+    expect(next(now, asks())).toEqual({ report: now, beside: true })
+    // In other words with no id, it is another question; said by its id or in its very words, the same one.
+    expect(next({ ...now, ask: 'Shall the beds get peat or bark?' }, asks())).toMatchObject({ beside: true })
+    for (const same of [{ ask: 'Shall the beds get peat or bark?', ask_id: 'ask-garden01' }, { ask: ' peat or BARK for the beds? ' }]) expect(next({ ...now, ...same }, asks())).toEqual({ report: { ...now, ...same } })
+  })
+  it('ends the one before only by his answer, or by the task\'s own reason, and remembers how', () => {
+    for (const [r, over] of [[next(now, asks(), { onCard: true }), { why: ASK_OVER.card }], [next({ ...now, close_why: 'Bark came.' }, asks()), { why: 'Bark came.', by: 'task:garden' }]] as const) {
+      expect([r.beside, r.over]).toEqual([undefined, { ...over, at: T(4) }])
+      expect(askStamped(r.report, asks(), r)).toMatchObject({ ask: 'Which fence is painted?', last_ask: { id: 'ask-garden01', over } })
+    }
+  })
+  it('kept on no card, it is named to the session with the one it asks', () => {
+    const r = next(now, asks()), stored = takenOff(askStamped(r.report, asks(), r), asks(), '', T(4))
+    expect(askDecisionQuestion(stored)).toContain('You still ask him too: ask-garden01 "Peat or bark for the beds?".')
+  })
 })
 
 it('the turn-end question names the way to end it only while one stands', () => {

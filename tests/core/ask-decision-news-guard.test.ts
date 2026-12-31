@@ -32,7 +32,7 @@ import { clearRiding, decisionToldTo, pendingRiding, rideLine, rideNotice } from
 import { emptyThreads, openThread, updateThread } from '../../src/core/org/threads-model.js'
 import { askCheckedAtOf } from '../../src/core/user-status-sync.js'
 import { reportOfChange } from '../../src/core/sessions/report-set.js'
-import { askKey as SAME_KEY, answerHolds, answeredAbove, answersOf, keptAnswers, type AskAnswer } from '../../src/core/same-ask.js'
+import { exactWords as SAME_KEY, answerHolds, answeredAbove, answersOf, keptAnswers, type AskAnswer } from '../../src/core/same-ask.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const NOW = Date.parse('2026-11-08T12:00:00Z')
@@ -40,7 +40,7 @@ const iso = (ms: number) => new Date(ms).toISOString()
 
 /** Ways one ask can be reworded without becoming a new decision. Every subject is invented; each
  *  group covers one shape of rewording. */
-const REWORDINGS: Array<{ name: string; asks: string[]; numbersReplaced?: true }> = [
+const REWORDINGS: Array<{ name: string; asks: string[] }> = [
   // Additions only: a question tacked on, a time estimate added, a "go with the recommendation?" added.
   { name: 'a deadline question tacked on', asks: [
     '11 \u6708 20 \u65e5\u524d\u53bb\u7eb8\u8239\u8d5b\u7f51\u7ad9\u770b\u5b8c\u7ea6 7 \u5206\u949f\u7684\u6298\u8239\u4ecb\u7ecd\u89c6\u9891\uff0c\u518d\u505a\u5b8c\u5c0f\u7eb8\u8239\u3002',
@@ -63,8 +63,7 @@ const REWORDINGS: Array<{ name: string; asks: string[]; numbersReplaced?: true }
     '\u7b2c\u4e00\u6761\u4fee\u6539\u610f\u89c1\uff1a\u5f00\u5934\u548c\u7ed3\u5c3e\u7528\u201c\u6211\u201d\u5199\u56ed\u4e01\u89c6\u89d2\uff0c\u6b63\u6587\u7ee7\u7eed\u7528 we\uff0c\u53ef\u4ee5\u5417\uff1f',
     '\u6587\u7ae0\u7684\u7b2c\u4e00\u4eba\u79f0\u6539\u6cd5\uff1a\u53ea\u6539\u5f00\u5934\u548c\u7ed3\u5c3e\u4e24\u6bb5\uff0c\u5176\u4f59\u4fdd\u6301 we\uff0c\u6309\u8fd9\u4e2a\u6539\u5417\uff1f',
   ] },
-  // Other numbers ("1 to 2" became "2 and 4"): kept only when the session names the decision.
-  { name: 'the picks spelled out', numbersReplaced: true, asks: [
+  { name: 'the picks spelled out', asks: [
     '\u4eca\u5929\u7684 10 \u6761\u83dc\u8c31\u8349\u7a3f\u91cc\uff0c\u6311 1 \u5230 2 \u6761\u70b9\u94fe\u63a5\u53d1\u51fa\u53bb\uff0c\u597d\u5417\uff1f',
     '\u4eca\u5929\u7684 10 \u6761\u83dc\u8c31\u8349\u7a3f\u5728\u63a8\u5e7f\u804a\u5929\u91cc\uff0c\u5148\u53d1\u6700\u63a8\u8350\u7684\u7b2c 2 \u6761\u548c\u7b2c 4 \u6761\u5417\uff1f\u70b9\u94fe\u63a5\u540e\u6309 Post \u5c31\u53d1\u51fa\u53bb\u4e86\u3002',
   ] },
@@ -156,7 +155,7 @@ function moves(before: Task, after: Task): Record<string, boolean> {
     // The lead's summary gives the card its background.
     const asked = updateThread(opened.file, opened.thread.id, { ask: before.status_report!.ask, reply: 'The lead checked the logs and the costs; each choice says what it does.', options: [{ label: 'Go with the recommendation' }, { label: 'Leave it as it is' }] }, 'task:lead', iso(NOW - 60_000))
     // The lead puts the reworded ask on the card as the same decision: only a write that names it so keeps its choices (threads-model.ts updateThread).
-    return updateThread(asked.file, opened.thread.id, { ask: after.status_report!.ask, state: 'needs', decision: 'same' }, 'task:lead', iso(NOW)).thread.updatedAt !== asked.thread.updatedAt
+    return updateThread(asked.file, opened.thread.id, { ask: after.status_report!.ask, state: 'needs', decision: 'same', ...(before.status_report!.ask_id === after.status_report!.ask_id ? { decision: 'same' as const } : {}) }, 'task:lead', iso(NOW)).thread.updatedAt !== asked.thread.updatedAt
   })()
   const watched = askCheckedAtOf(
     { recheck_watch: [{ trigger: 'j1', watches: 'ask', at: iso(NOW - 60_000), key: before.status_report!.ask_id! }] } as Pick<Task, 'recheck_watch'>,
@@ -184,7 +183,7 @@ const none = (m: Record<string, boolean>) => Object.entries(m).filter(([, v]) =>
 beforeEach(() => { minted = 0 })
 
 describe('a reworded ask is the same decision on every path', () => {
-  for (const { name, asks, numbersReplaced } of REWORDINGS) {
+  for (const { name, asks } of REWORDINGS) {
     it(`${name}: the session says nothing of the decision: each wording is a question of its own, and said again word for word it is that one`, () => {
       let prev = turn(answer(asks[0]!), null, NOW - 4 * 3_600_000)
       expect(prev.ask_id).toMatch(/^ask-/)
@@ -198,18 +197,17 @@ describe('a reworded ask is the same decision on every path', () => {
         expect(none(moves(taskOf(next), taskOf(again))).filter((k) => !k.startsWith('thread')), `"${ask}" again`).toEqual([])
         prev = again
       }
+      expect(turn(answer(` ${asks.at(-1)!.toUpperCase()}`), prev, NOW).ask_id, 'its very words').toBe(prev.ask_id)
     })
     it(`${name}: the session names the decision it keeps`, () => {
-      let prev = turn(answer(asks[0]!), null, NOW - 4 * 3_600_000)
-      for (const ask of asks.slice(1)) {
-        const next = turn(answer(ask, [`FOR_USER_ASK_ID: ${prev.ask_id}`]), prev, NOW - 3_600_000)
-        expect(next.ask_id).toBe(prev.ask_id)
-        // A thread has no id to name: its ask is judged by its words alone.
-        const quiet = none(moves(taskOf(prev), taskOf(next))).filter((k) => !(numbersReplaced && k.startsWith('thread')))
-        expect(quiet).toEqual([])
-        prev = next
-      }
-    })
+    let prev = turn(answer(asks[0]!), null, NOW - 4 * 3_600_000)
+    for (const ask of asks.slice(1)) {
+      const next = turn(answer(ask, [`FOR_USER_ASK_ID: ${prev.ask_id}`]), prev, NOW - 3_600_000)
+      expect(next.ask_id).toBe(prev.ask_id)
+      expect(none(moves(taskOf(prev), taskOf(next)))).toEqual([])
+      prev = next
+    }
+  })
   }
 
   it('a re-check turn between them (Working, then the same ask again) keeps the decision', () => {
@@ -217,8 +215,8 @@ describe('a reworded ask is the same decision on every path', () => {
     const working = turn('FOR_USER_STATE: working\nFOR_USER_NOW: checking it again', first, NOW - 4 * 3_600_000)
     expect(working.last_ask?.id).toBe(first.ask_id)
     // The status question names only a decision it still asks: after the break it shows none, so a
-    // session cannot be led into asking it again (2026-11-13, turn-end-ask.ts). Named by the session, or
-    // asked in the very same words, it keeps its id.
+    // session cannot be led into asking it again (turn-end-ask.ts). Named by the session, or asked in
+    // the very same words, it keeps its id.
     expect(askDecisionQuestion(working)).toBe('')
     const said = turn(answer(REWORDINGS[0]!.asks[2]!, [`FOR_USER_ASK_ID: ${first.ask_id}`]), working, NOW - 3 * 3_600_000)
     expect(said.ask_id).toBe(first.ask_id)
@@ -230,7 +228,7 @@ describe('a reworded ask is the same decision on every path', () => {
   it('a task_report_set from its lead rewording the ask keeps it by its id', () => {
     // With its buttons on both: a choice asked with none is refused.
     const first = turn(answer(REWORDINGS[1]!.asks[0]!, ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: Go with the recommendation | Leave it as it is']), null, NOW - 3_600_000)
-    const set = stampSaidDecision(reportOfChange({ state: 'needs', ask: REWORDINGS[1]!.asks[1]!, ask_id: first.ask_id!, ask_kind: 'single', ask_options: ['Go with the recommendation', 'Leave it as it is'], user_kind: 'user_own', user_kind_why: 'only the user owns this account' }, 'task:lead', 'Lead', NOW), first)
+    const set = stampSaidDecision(reportOfChange({ state: 'needs', ask_id: first.ask_id!, ask: REWORDINGS[1]!.asks[1]!, ask_kind: 'single', ask_options: ['Go with the recommendation', 'Leave it as it is'], user_kind: 'user_own', user_kind_why: 'only the user owns this account' }, 'task:lead', 'Lead', NOW), first)
     expect(set.ask_id).toBe(first.ask_id)
     expect(none(moves(taskOf(first), taskOf(set)))).toEqual([])
   })
@@ -282,7 +280,7 @@ describe('what is news is still news', () => {
   // direction or a number changed.
   for (const [from, to] of [
     ['Delete the staging database?', 'Delete the production database?'],
-    ['Approve the hosting plan at $20 per month?', 'Approve the hosting plan at $200 per month?'],
+    ['The big box of seeds for the 3 beds?', 'The big box of seeds for the 5 beds?'],
     ['Move the photos from the old album to the new one?', 'Move the photos from the new album to the old one?'],
     ['Publish the draft to the club newsletter?', 'Do not publish the draft to the club newsletter?'],
     ['\u5220\u9664\u6d4b\u8bd5\u5e93\u91cc\u7684\u65e7\u7167\u7247\u5417\uff1f', '\u5220\u9664\u6b63\u5f0f\u5e93\u91cc\u7684\u65e7\u7167\u7247\u5417\uff1f'],
@@ -294,14 +292,12 @@ describe('what is news is still news', () => {
       expect(changed(b, next)).toContain('status-push (the line to the node above)')
     })
   }
-  it('"nothing new" in any of its words is no new fact', () => {
+  it('none, the word the question gives for nothing new, is no new fact', () => {
     const b = base()
-    let prev = b
-    for (const word of ['none', 'nothing new', 'No change.', '\u65e0\u65b0\u60c5\u51b5', '\u6ca1\u6709', '\u6682\u65e0\u65b0\u8fdb\u5c55\u3002', '\u306a\u3057']) {
-      const next = turn(answer('Paint the garden gate green?', ['FOR_USER_ASK_KIND: yes-no', `FOR_USER_ASK_NEW: ${word}`]), prev, NOW)
+    for (const word of ['none', 'None', '']) {
+      const next = turn(answer('Paint the garden gate green?', ['FOR_USER_ASK_KIND: yes-no', `FOR_USER_ASK_NEW: ${word}`]), b, NOW)
       expect(next.ask_rev, word).toBeUndefined()
-      expect(changed(prev, next), word).toEqual([])
-      prev = next
+      expect(changed(b, next), word).toEqual([])
     }
   })
   it('a new fact the session names', () => {
@@ -311,7 +307,7 @@ describe('what is news is still news', () => {
     expect(next.ask_rev).toBe(1)
     expect(changed(b, next)).toEqual(ALL_FACT_PATHS)
     // Named again (the session is shown what it named last): the same fact, no second revision.
-    const again = turn(answer('Paint the garden gate green today?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: the paint sale has moved to today']), next, NOW + 60_000)
+    const again = turn(answer('Paint the garden gate green today?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: the paint sale moved to today']), next, NOW + 60_000)
     expect(again.ask_rev).toBe(1)
     expect(changed(next, again)).toEqual([])
   })
@@ -324,8 +320,8 @@ describe('what is news is still news', () => {
     // Several may be picked now, the same two options: another way to answer.
     const multi = turn(answer('Which fence does the garden get now?', ['FOR_USER_ASK_KIND: multi', 'FOR_USER_ASK_OPTIONS: Larch | Oak']), next, NOW + 60_000)
     expect(changed(next, multi)).toEqual(ALL_FACT_PATHS)
-    // The same options in other words are no news.
-    const same = turn(answer('Which fence shall the garden get?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_KIND: multi', 'FOR_USER_ASK_OPTIONS: the Larch fence | the Oak fence']), multi, NOW + 120_000)
+    // The same labels in another order are no news.
+    const same = turn(answer('Which fence shall the garden get?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_KIND: multi', 'FOR_USER_ASK_OPTIONS: oak | larch']), multi, NOW + 120_000)
     expect(changed(multi, same)).toEqual([])
   })
   it('new options', () => {
@@ -339,7 +335,7 @@ describe('what is news is still news', () => {
   it('yes and no buttons put on a question open to a free answer, or buttons taken off, are no news', () => {
     const ask = 'Approve testing on the staging cluster?'
     const b = turn(answer(ask), null, NOW - 3_600_000)
-    const buttons = turn(answer(ask, ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: Yes (recommended) | No']), b, NOW)
+    const buttons = turn(answer(ask, ['FOR_USER_ASK_KIND: yes-no']), b, NOW)
     expect(buttons.ask_id).toBe(b.ask_id)
     expect(buttons.ask_rev).toBeUndefined()
     expect(changed(b, buttons)).toEqual([])
@@ -390,7 +386,7 @@ describe('an ask a lead answered for the user stays answered in other words', ()
     const report = turn(answer(was!), null, NOW - 3_600_000)
     expect(answerHolds(answerTo(taskOf(report), { noId: true }), was, NOW)).toBe(true)
     expect(answerHolds(answerTo(taskOf(report), { noId: true }), now, NOW)).toBe(false)
-    // And as the task reads after the turn that reworded it, said nothing: another question, however close its words.
+    // And as the task reads after the turn that reworded it, said nothing: a question of its own.
     const next = turn(answer(now!), report, NOW)
     expect(next.ask_id).not.toBe(report.ask_id)
     expect(next.ask_said).toBeUndefined()
@@ -494,8 +490,8 @@ describe('an ask a lead answered for the user stays answered in other words', ()
     // A path judging an answer by its words alone ignores a new fact named since (2026-11-10 review:
     // the report gate refused a new revision of a withdrawn ask for good).
     const callers = filesWith(/\banswerFor\(/).filter((f) => f !== 'src/core/same-ask.ts' && /\banswerFor\b[^;]*from '\.\/same-ask\.js'/.test(code(f)))
-    expect(callers.sort()).toEqual(['src/core/same-ask-tree.ts', 'src/core/user-status-sync.ts'])
-    for (const f of callers) expect(code(f), f).toMatch(/answerFor\([^\n]*decision/)
+    expect(callers.sort()).toEqual(['src/core/open-ask-kept.ts', 'src/core/same-ask-tree.ts', 'src/core/user-status-sync.ts'])
+    for (const f of callers) expect(code(f), f).toMatch(/answerFor\([^\n]*(?:decision|answerContextOf\()/)
     // Every report writer that asks the gate hands it the decision the report will be stored with.
     for (const f of filesWith(/refuseSameAsk\([^\n]*'report'/)) expect(code(f), f).toMatch(/refuseSameAsk\([^\n]*'report'[^\n]*answerContextOf\(report, task\.due_date\)/)
   })
@@ -527,11 +523,12 @@ describe('what keeps the decision quiet survives', () => {
     const watch = { recheck_watch: [{ trigger: 'j1', watches: 'ask', at: iso(NOW - 7_000_000), key: SAME_KEY(legacy.ask) }] } as Pick<Task, 'recheck_watch'>
     expect(askCheckedAtOf(watch, new Map([['trigger:j1', iso(NOW - 30_000)]]), reworded.ask, reworded.ask_id, reworded.ask_legacy_key)).toBe(iso(NOW - 30_000))
   })
-  it('a thread ask with another number is news; the same ask reworded is not', () => {
-    const opened = openThread(emptyThreads('lead'), { title: 'Hosting', text: 'The plan covers three sites with daily backups; the free tier has neither.', from: 'node', state: 'needs', options: [{ label: 'Approve the hosting plan' }, { label: 'Stay on the free tier' }] }, 'human', iso(NOW - 120_000))
-    const asked = updateThread(opened.file, opened.thread.id, { ask: 'Approve the hosting plan at $20 per month?' }, 'task:lead', iso(NOW - 60_000))
-    expect(updateThread(asked.file, opened.thread.id, { ask: 'Approve the hosting plan at $200 per month?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(iso(NOW))
-    expect(updateThread(asked.file, opened.thread.id, { ask: 'The hosting plan at $20 per month: approve it?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(asked.thread.updatedAt)
+  it('a thread ask in other words is news, but for a write that says it is the same decision', () => {
+    const opened = openThread(emptyThreads('lead'), { title: 'Seeds', text: 'The big box holds seeds for three beds; the small one for one bed.', from: 'node', state: 'needs', options: [{ label: 'The big box' }, { label: 'The small box' }] }, 'human', iso(NOW - 120_000))
+    const asked = updateThread(opened.file, opened.thread.id, { ask: 'The big box of seeds for the 3 beds?' }, 'task:lead', iso(NOW - 60_000))
+    expect(updateThread(asked.file, opened.thread.id, { ask: 'The big box of seeds for the 5 beds?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(iso(NOW))
+    expect(updateThread(asked.file, opened.thread.id, { ask: 'For the 3 beds, the big box of seeds?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(iso(NOW))
+    expect(updateThread(asked.file, opened.thread.id, { ask: 'For the 3 beds, the big box of seeds?', decision: 'same' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(asked.thread.updatedAt)
   })
 })
 
@@ -596,55 +593,61 @@ describe('every path that tells an ask changed compares the decision', () => {
   })
 
   it('every file that compares ask WORDS says why words are right there', () => {
-    const WORDS = /\b(sameAskReworded|sameAskShape|askShape|sameAskText|askKey|answerHolds|findSameAsk)\(/
+    const WORDS = /\b(askedInWords|answerHolds|findSameAsk)\(/
     const ALLOWED: Record<string, string> = {
-      'src/core/same-ask.ts': 'the word tests themselves',
+      'src/core/same-ask.ts': 'the word test itself, and an answer that carries no decision id',
+      'src/core/ask-decision.ts': 'the question a report asks again with no id: only its very words keep the id it has',
+      'src/core/open-ask-kept.ts': 'the same, for the question that stays open behind the report',
+      'src/core/org/ask-named-again.ts': 'the report names the id of an older question in the very words of the one it asks: only then are the two one',
       'src/core/turn-said.ts': 'not a change of an ask: a wait in the very words of the question kept beside it is not shown to him a second time as what comes next',
-      'src/core/sessions/own-ask-write.ts': 'a turn end names a card for an ask it says with no id: only the very same words are the ask the session wrote itself, which then waits on that card; with an id, the id decides',
+      'src/core/sessions/own-ask-write.ts': 'a turn end that asks with no id: only the very words are the ask the session wrote itself; with an id, the id decides',
       'src/core/sessions/standing-pointer.ts': 'after he answered the followed place, only the very words the task gave way with stay off him: a decision keeps its id across rewordings, so the id would keep a new question of it hidden with nothing left to wake the task (it tells no ask change)',
-      'src/core/ask-decision.ts': 'keeps the id when the session said nothing and the words still say the same',
-      'src/core/same-ask-tree.ts': 'two TASKS asking the same: each has its own decision, so only the words can tell (a refusal names the other task, it hides nothing)',
-      'src/core/ask-repeat.ts': 'another TASK asking a decision he answered on a card elsewhere: each has its own decision, so the id is compared first and then only the words can tell (a refusal names that card once, it hides nothing and tells no ask change)',
-      'src/core/sessions/standing-asks.ts': 'another PLACE a task left its decision to: whether that place still asks what it asked is its question over time, by the words kept when the task was told (one note, it hides nothing)',
-      'src/core/sessions/pick-follow.ts': 'finds the card that holds his answer to the ask a task was told of, when that ask had no decision id, to tell the task a changed pick; it tells no ask change',
-      'src/core/sessions/decision-twins.ts': 'another TASK\'s place that ends by his answer or is asked already: whether it is one decision only the id both hold says; the words only name the question in what a task is owed, and which ended question a pointer with no id is of; it tells no ask change',
-      'src/core/user-status-sync.ts': 'the fold between two tasks (stillAsks) and a watch armed before decisions existed',
+      'src/core/sessions/standing-asks.ts': 'another PLACE a task left its decision to: whether that place still asks what it asked, by the words kept when the task was told (one note, it hides nothing)',
+      'src/core/sessions/pick-follow.ts': 'finds the card that holds his answer to an ask that had no decision id, to tell the task a changed pick',
+      'src/core/sessions/hold-items.ts': 'a question of the box with no id: the item is the one in the very same words',
+      'src/core/sessions/hold-box.ts': 'his words sent with no id, framed in the very sentence of a question a close left him: they are to that one',
+      'src/core/sessions/owed-to-user.ts': 'what a close still owes him, listed once: the id first, the very words where one side has none',
       'src/core/sessions/ask-withdraw.ts': 'an answer taken back is found by the words it answered, and the report still asking it by the same words',
       'src/core/sessions/ask-answer.ts': 'an answer from above recorded against the words it answered',
-      'src/core/sessions/report-set.ts': 'a report from before decisions existed: the decision is compared first',
-      'src/core/sessions/brief-fresh.ts': 'a Brief line stored before decisions existed (the n1 mark): new marks keep the decision',
+      'src/core/sessions/report-set.ts': 'any other wording of his ask is checked against what he wrote there: it refuses more, it hides nothing',
       'src/core/sessions/brief-refresh.ts': 'an ask told before decisions existed: two decisions are compared by key',
-      'src/core/routines/trigger-api.ts': 'a watch armed on an ask with no decision id',
-      'src/core/org/team-asks.ts': 'the user\'s and peers\' messages into a team, not a task\'s ask of the user',
-      'src/core/org/team-note.ts': 'the user\'s and peers\' messages into a team, not a task\'s ask of the user',
-      'src/core/org/thread-held-decision.ts': 'a teammate\'s fold under a decision its holder carries on a thread: the decision id decides; the words only where an older build stored none (the key a pointer kept), and it tells no ask change',
-      'src/core/org/thread-task-ask.ts': 'a legacy thread linked to a task has no shared decision id; a conservative match establishes an owner pointer, never an ask-change notification',
-      'src/core/org/card-answer-thread.ts': 'his answer from a card quotes the ask in words and carries no decision id; the words find the thread that asked it, never an ask-change notification',
-      'src/core/org/card-pointer.ts': 'a pointer to a card with no decision id: the exact saved key of the card\'s question; stable decision ids are compared first, and it tells no ask change',
-      'src/core/org/thread-merged-untold.ts': 'a count that writes nothing: the key only fills the pointer to a question brought by a merge, whose id is compared first',
-      'src/core/decision-owner.ts': 'an explicit owner reference stored before decision ids uses the exact saved ask key; stable decision ids are compared first, never ask-change notifications',
+      'src/core/ask-repeat.ts': 'a report from before decision ids: only the very words are the ask it had',
+      'src/core/same-ask-tree.ts': 'a letter with no decision id held against the answers he gave: only the very words he answered',
+      'src/core/user-status-sync.ts': 'a fold, a card or an owed item stored with no decision id: the very words, where one side has none',
+      'src/core/decision-owner.ts': 'a pointer stored before decision ids: the very words of the ask it was made for',
+      'src/core/org/thread-report-ask.ts': 'a card opened for a question, against one asked with no id: only its very words take that card',
+      'src/core/org/ask-threads.ts': 'the standing ask of a status stored with no id: its report asks it in the very words',
+      'src/core/org/card-pointer.ts': 'a pointer to a card with no decision id: the very words of the question that card asked',
+      'src/core/org/thread-held-decision.ts': 'a fold an older build stored with no id: the very words it kept',
+      'src/core/org/thread-text-stands.ts': 'a question put on a card again with no id: only its very words are that one, any other is a new question',
+      'src/core/org/thread-task-ask.ts': 'a card linked to a task with no shared decision id: the very words establish the owner, never an ask-change notification',
     }
     const users = filesWith(WORDS)
-    expect(users.filter((f) => !Object.hasOwn(ALLOWED, f)), 'a new comparison of ask words: compare the decision (ask-decision.ts taskDecision, decisionMoved) instead, or list it here with why the words are right').toEqual([])
+    expect(Object.keys(ALLOWED).filter((f) => !users.includes(f)), 'listed, and compares no words any more').toEqual([])
+    expect(users.filter((f) => !Object.hasOwn(ALLOWED, f)), 'a new comparison of ask words: compare the decision (ask-decision.ts sameDecision, decisionMoved) instead, or list it here with why the words are right').toEqual([])
   })
 
   it('the user\'s words since the ask are checked on any reworded ask, whatever its decision', () => {
-    // A rewording can keep the id yet change the target to one the user has ruled out since the ask,
-    // so a kept id must not skip the check. The id only keeps a rewording quiet.
+    // A lead that rewords the question under its id could ask for more than what he wrote about there:
+    // the id only keeps a rewording quiet, it never skips the check.
     const set = code('src/core/sessions/report-set.ts')
     const gate = set.match(/if \('ask' in open[^\n]*/)?.[0] ?? ''
-    expect(gate).toMatch(/askKey\(report\.ask\) === askKey\(open\.ask\)/)
+    expect(gate).toMatch(/askedInWords\(report\.ask, open\.ask\)/)
     expect(gate).not.toMatch(/ask_id|decision/i)
   })
 
   it('every writer of a task\'s report stamps the decision', () => {
     // The server's writers (the web's own task list merges what the server sent).
-    const writers = filesWith(/[{,]\s*status_report\s*:/).filter((f) => f.startsWith('src/'))
+    // The answer to a question beside the report's own, or a refused close that keeps it, takes that one off, or puts it back as it was stored: the report's own decision is untouched.
+    const BESIDE = ['src/core/sessions/ask-answer.ts', 'src/core/sessions/ask-withdraw.ts', 'src/core/sessions/owed-to-user.ts']
+    for (const f of BESIDE) expect(code(f), f).toMatch(/status_report: (?:withoutTaken|takenAgain)\((?:cur\.status_report!?|out\.status_report \?\? r!), /)
+    const writers = filesWith(/[{,]\s*status_report\s*:/).filter((f) => f.startsWith('src/') && !BESIDE.includes(f))
     // thread-report-ask.ts: a task's own ask taken off for the needs thread that asks it, stamped so the decision is kept.
-    expect(writers).toEqual(['src/core/org/thread-report-ask.ts', 'src/core/sessions/report-set.ts', 'src/core/sessions/status-question.ts'])
+    // ask-named-again.ts: the stored report asks a question it asked before again, under that one's id.
+    expect(writers).toEqual(['src/core/org/ask-named-again.ts', 'src/core/org/thread-report-ask.ts', 'src/core/sessions/report-set.ts', 'src/core/sessions/status-question.ts'])
     // open-ask-kept.ts askStamped is that stamp, but for an open question kept as it was asked, which is the stored decision.
     for (const f of writers) expect(code(f), `${f}: run stampSaidDecision before storing`).toMatch(/(?:stampSaidDecision|askStamped)\(/)
-    expect(code('src/core/open-ask-kept.ts')).toMatch(/if \(kept && said\.ask_id\) return said;\s*const stamped = stampSaidDecision\([^\n]*, prev\);/)
+    expect(code('src/core/open-ask-kept.ts')).toMatch(/if \(kept && said\.ask_id\) return said;\s*const stamped = stampSaidDecision\(said, prev, \{ answered \}\);/)
   })
 
   it('the status lines carry the decision both ways', () => {
@@ -685,9 +688,9 @@ describe('a Brief refresh tells each shape of changed ask as what it is', () => 
   })
   // A fact told at an earlier revision is never told again as this change's.
   it('only the deadline moved after a fact was told: the deadline is the news, never the old fact', () => {
-    const b = turn(answer('Send the reminder to the supplier?', ['FOR_USER_ASK_NEW: two new drafts are ready']), turn(answer('Send the reminder to the supplier?'), null, NOW - 5 * 3_600_000), NOW - 4 * 3_600_000)
+    const b = turn(answer('Send the note to the seed shop?', ['FOR_USER_ASK_NEW: two new drafts are ready']), turn(answer('Send the note to the seed shop?'), null, NOW - 5 * 3_600_000), NOW - 4 * 3_600_000)
     expect(b.ask_rev).toBe(1)
-    const next = turn(answer('Send the reminder to the supplier now?', [`FOR_USER_ASK_ID: ${b.ask_id}`]), b, NOW)
+    const next = turn(answer('Send the note to the seed shop now?', [`FOR_USER_ASK_ID: ${b.ask_id}`]), b, NOW)
     const owner = lead()
     const was = taskOf(b, { due_date: '2026-11-13' })
     const is = taskOf(next, { due_date: '2026-11-24' })
@@ -698,21 +701,21 @@ describe('a Brief refresh tells each shape of changed ask as what it is', () => 
     expect(body).not.toContain('two new drafts are ready')
   })
   it("a day's new batch with other picks, named by the session: the same ask with that fact", () => {
-    const b = turn(answer('Today\'s 10 drafts are in the garden chat: post the recommended first and sixth?'), null, NOW - 12 * 3_600_000)
-    const next = turn(answer('Today\'s 10 drafts are in the garden chat: post the recommended first (a watering note) and second?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: a new batch of 10 today; the top picks are now the first and the second']), b, NOW)
+    const b = turn(answer('The 10 pots are on the shelf: plant the first and the sixth?'), null, NOW - 12 * 3_600_000)
+    const next = turn(answer('The 10 pots are on the shelf: plant the first (a fern) and the second?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: 10 new pots; the best are now the first and the second']), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     const { kinds, body } = told(b, next)
     expect(kinds).toEqual(['fact'])
-    expect(body).toContain('the same ask, with a new fact: "a new batch of 10 today; the top picks are now the first and the second"')
+    expect(body).toContain('the same ask, with a new fact: "10 new pots; the best are now the first and the second"')
     expect(body).not.toContain('now asks another decision')
   })
-  it('a deadline in the proposed message moved, named by the session: the same ask with that fact', () => {
-    const b = turn(answer('Send the reminder to the bakery in your name, asking for a written rye order by 11/13? Recommended.'), null, NOW - 12 * 3_600_000)
-    const next = turn(answer('Send the reminder to the bakery in your name now, asking for a written rye order by 11/24? Recommended.', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: the reply date moved from 11/13 to 11/24, the old one was three days out']), b, NOW)
+  it('a number in the proposal moved, named by the session: the same ask with that fact', () => {
+    const b = turn(answer('Paint the shed door green, in two coats?'), null, NOW - 12 * 3_600_000)
+    const next = turn(answer('Paint the shed door green now, in three coats?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: it takes three coats, not two']), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     const { kinds, body } = told(b, next)
     expect(kinds).toEqual(['fact'])
-    expect(body).toContain('the reply date moved from 11/13 to 11/24')
+    expect(body).toContain('it takes three coats, not two')
   })
   it('another question about the same machine: another decision', () => {
     const b = turn(answer('Allow the lighthouse model task read, write and run rights on box-one, and click its prompt once more?'), null, NOW - 12 * 3_600_000)

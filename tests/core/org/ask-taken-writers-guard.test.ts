@@ -46,13 +46,27 @@ type Case = 'carries' | 'keeps the stored report' | 'takes' | 'asks it again'
 /** Every write of a task's report under src/, per file, with its case and the text that makes it. */
 const WRITES: Record<string, Array<{ what: string; case: Case; re: RegExp }>> = {
   'src/core/sessions/status-question.ts': [
-    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, prev\), \.\.\.askSnoozeCarried\(cur, report\), \.\.\.held\(cur, report, over\) \}\)/ },
+    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withoutAnswered\(withoutTaken\(withTakenCarried\(stored, cur\.status_report, prev\), over\?\.q\.id, over\?\.over\), answersOf\(cur\)\), \.\.\.askSnoozeCarried\(cur, report\), \.\.\.held\(cur, stored\) \}\)/ },
   ],
   'src/core/sessions/report-set.ts': [
-    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\), \.\.\.askSnoozeCarried\(cur, report\), \.\.\.held\(cur, report, over\) \}\)/ },
+    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withoutAnswered\(withoutTaken\(withTakenCarried\(stored, cur\.status_report, task\.status_report\), over\?\.q\.id, over\?\.over\), answersOf\(cur\)\), \.\.\.askSnoozeCarried\(cur, report\), \.\.\.held\(cur, stored\) \}\)/ },
     { what: 'the mark that he answered the card the report points at, set or taken off again (markCardAnswerTold): only on the stored pointer', case: 'keeps the stored report', re: /status_report: \{ \.\.\.r, decision_owner: \{ \.\.\.pointer, [^\n]*told_at: / },
     { what: 'the pointer to a task whose ask changed (movePointer): only while the stored pointer is the one read', case: 'keeps the stored report', re: /JSON\.stringify\(r\.decision_owner\) !== was\) return null;[^{}]*\{ status_report: \{ \.\.\.r, same_as: to\.taskId, decision_owner: to \}/ },
     { what: 'changeReportAsk: his answer on another card ends the question, or it is asked again as it was once he takes that back', case: 'carries', re: /const r = cur\.status_report, report = [^\n]*next\(r\) : null;\s*return report \? \{ status_report: withTakenCarried\(report, r\), \.\.\.heldAfterReport\(cur\.result_report, r, report, false\) \} : null;/ },
+  ],
+  'src/core/org/ask-named-again.ts': [
+    { what: 'an older question its task says is one he answered is over by that answer: off the stored report by its id, the others stay (answeredByIts)', case: 'keeps the stored report', re: /status_report: withoutTaken\(cur\.status_report, one\.id, \{ why, at, asked: askFieldsOf\(one\.asked\) \}\)/ },
+    { what: 'the report asks one of the taken questions again, by its id: that one comes back, the others stay, and the one it asked goes beside (reportNow)', case: 'asks it again', re: /withTakenAskBack\(rest as StatusReport, back, at\)[^\n]*\n\s*return \{ status_report: own \? takenOff\(asks, withoutTaken\(r, one\.id\), '', at\) : asks,/ },
+    { what: 'the task says its question is that older one: the stored report, under that id, with the others it keeps (reportNow)', case: 'keeps the stored report', re: /status_report: \{ \.\.\.stampSaidDecision\(\{ \.\.\.withoutTaken\(r, one\.id\), ask_id: one\.id,/ },
+  ],
+  'src/core/sessions/ask-answer.ts': [
+    { what: 'an answer given for him takes the one question it is to off the stored report, by its id, and keeps its record on the answer (prepareAskAnswer)', case: 'keeps the stored report', re: /waited \? \{ \.\.\.answer, waited \} : answer;[\s\S]*?\(waited \? \{ status_report: withoutTaken\(cur\.status_report!, answer\.askId\) \} : \{\}\)/ },
+  ],
+  'src/core/sessions/owed-to-user.ts': [
+    { what: 'a refused close: each question the report asked beside its own on no card is the hold\'s to ask, off the stored report by its id once the hold has it (leftToHold)', case: 'keeps the stored report', re: /next\.result_report \? \{ result_report: next\.result_report, status_report: withoutTaken\(out\.status_report \?\? r!, q\.ask_id\) \} : out;/ },
+  ],
+  'src/core/sessions/ask-withdraw.ts': [
+    { what: 'that answer taken back: the stored report keeps the question again (withdrawAskAnswer)', case: 'keeps the stored report', re: /waited && cur\.phase !== 'COMPLETE' && cur\.status_report \? \{ status_report: takenAgain\(cur\.status_report, waited\) \}/ },
   ],
   'src/core/org/thread-report-ask.ts': [
     { what: 'askTakenBack: one taken ask asked again on the report it was taken from, the ones his word settled taken off, the others kept', case: 'asks it again', re: /status_report: takenAskedBack\(now, back, settled, / },
@@ -136,6 +150,15 @@ describe('the rule: a newer report carries the taken ask while it asks nothing i
   it('carried again by a later report, it still names when it was asked', () => {
     const later = { ...working, at: '2026-12-15T11:00:00.000Z' }
     expect(takenAskedAt(withTakenCarried(later, withTakenCarried(working, stored)))).toBe(AT)
+  })
+
+  it('an answer he took back while the write was made is not remembered again as his answer', () => {
+    const asked = { id: 'ask-hose01', ask: 'Which hose reaches the far trough?' }, over = { why: 'You answered this on "The trough".', at: AT }
+    const seen = { state: 'working', at: AT, last_ask: { ...asked, over } } as never, next = { ...(seen as object), next: 'Roll out the hoses' } as never
+    const back = { state: 'working', at: AT, last_ask: asked } as never
+    expect(withTakenCarried(next, back, seen).last_ask).toEqual(asked)
+    expect(withTakenCarried(next, seen, seen).last_ask?.over).toEqual(over)
+    expect(withTakenCarried({ ...(next as object), last_ask: { ...asked, over: { ...over, at: '2027-01-01T09:00:00.000Z' } } } as never, back, seen).last_ask?.over).toBeDefined()
   })
 
   it('a report that spread the stored one (an own write kept, the report before kept) keeps it, stamped', () => {

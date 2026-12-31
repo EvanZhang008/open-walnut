@@ -294,7 +294,8 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     await turnWithNoReport(w); await settled(w); expect(await needsYou(w)).toHaveLength(1)
     // Said once more, by the report and at a turn's end, it stays.
     for (let i = 0; i < 2; i++) { expect((await puts(w, more)).status).toBe(200); await settled(w); expect(await needsYou(w), 'said once more').toHaveLength(1) }
-    await setAWhileAgo(w); await turnTold(w, atEnd(), atEnd()); await settled(w); expect(await needsYou(w), 'at the end of a later turn').toHaveLength(1)
+    // The time moved back puts the report before his answer, which no report is: what that sets off ends before the turn does.
+    await setAWhileAgo(w); await settled(w); await turnTold(w, atEnd(), atEnd()); await settled(w); expect(await needsYou(w), 'at the end of a later turn').toHaveLength(1)
   })
   it.each(CARDS.flatMap(([on, own]) => [true, false].map((shown) => [on, shown ? 'after' : 'before', own, shown] as const)))('he types words of his own on %s, and more words there %s the question is before him again: the question is asked, and not hidden by them', async (_on, _when, own, shown) => {
     const w = await node('Garden'); await answered(w, HOWS[2], { replied: false, own })
@@ -311,6 +312,16 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     expect((await puts(w)).status).toBe(409)
     expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200)
     await vi.waitFor(async () => { await settled(w); expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)]) }, SOON)
+  })
+  it.each(CARDS.flatMap(([on, own]) => [true, false].map((threads) => [on, threads ? 'on' : 'off', own, threads] as const)))('he types words of his own on %s, the task asks it again knowing them, Threads %s, and then asks another thing: both wait, once each', async (_on, _threads, own, threads) => {
+    const w = await node('Garden'), DAY = { ask: 'Which day suits you for the planting?', picks: ['Saturday', 'Sunday'] }
+    await answered(w, HOWS[2], { replied: false, own })
+    if (!threads) await updateTaskRaw(w.id, { threads_on: false } as never, { source: 'test' })
+    expect((await puts(w)).status).toBe(409); expect((await puts(w)).status).toBe(200)
+    await vi.waitFor(async () => { await settled(w); expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)]) }, SOON)
+    expect((await puts(w, { ask: DAY.ask, ask_options: DAY.picks })).status).toBe(200)
+    await vi.waitFor(async () => { await settled(w); expect((await needsYou(w)).sort()).toEqual([said(TREE.ask, TREE.picks), said(DAY.ask, DAY.picks)].sort()) }, SOON)
+    await settled(w); expect(await needsYou(w)).toHaveLength(2)
   })
   it.each(CARDS)('he types words of his own on %s, and before the task replies its turn ends asking it again: told once, and kept, it is before him, once', async (_on, own) => {
     const w = await node('Garden'); await answered(w, HOWS[2], { replied: false, own })

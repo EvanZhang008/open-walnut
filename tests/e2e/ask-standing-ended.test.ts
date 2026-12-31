@@ -51,7 +51,7 @@ import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { endedBody, endedHow, runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { threadsJsonFile } from '../../src/core/org/threads-sync.js'
 import { followPlaceOf } from '../helpers/standing-mark.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { moveThreadTo } from '../../src/core/org/thread-follow.js'
 import { executeOp } from '../../src/ops/index.js'
@@ -187,12 +187,11 @@ describe('the ask a task was told to leave a decision to is taken back (the 2026
 describe('the followed card says other words under the same decision id', () => {
   it('nothing is told: the id says it is one decision, though the words moved a little', async () => {
     const pump = await taskWithSession('Well pump', 'Orchard', orchardLead)
-    // Reworded so far that it asks another thing, the card gets a new id (thread-popup-rules.ts), and that is told.
-    await putCard(pump.id, needsCard(pump.id, 'th-b0b00001', 'ask-pump0001', 'Switch the well pump off at the wall tonight so the valve can be changed?'))
+    // Other words get a new id unless the writer says it is the same decision (thread-popup-rules.ts), and that is told.
+    await putCard(pump.id, needsCard(pump.id, 'th-b0b00001', 'ask-pump0001', 'Beans or peas for the south bed?'))
     const w = await follower('Rain barrels', 'th-b0b00001')
     expect((await getTask(w.id)).standing_asks?.[0]).toMatchObject({ decision: 'ask-pump0001' })
-    // Other words are another question unless the write names this one by its id (threads-store.ts underItsId); this one does.
-    await patchThread(pump.id, 'th-b0b00001', { state: 'needs', ask: 'Should I switch the well pump off at the wall tonight, so the valve can be changed?', decision: 'ask-pump0001', options: OPTIONS.map((o) => ({ label: o.label })), user_kind: 'user_own', user_kind_why: 'It is his greenhouse.' } as never, `task:${pump.id}`)
+    await patchThread(pump.id, 'th-b0b00001', { ask: 'Do the beans or the peas go in the south bed?', decision: 'same' }, `task:${pump.id}`)
     expect(await pass()).toEqual([])
     expect((await getTask(w.id)).standing_asks?.[0]?.ended).toBeUndefined()
   })
@@ -342,9 +341,9 @@ describe('endedHow, pure', () => {
   it('K an unchanged question longer than the words a mark keeps, with a number in its tail: known by the key of the whole question', () => {
     const long = `Choose how the orchard water pipe is laid this spring: under the gravel path beside the barn, or around the pear trees along the stone wall, which takes longer yet spares the roots; the digger is booked, the neighbour agreed to lend a trailer, and the pipe itself is already stored in the shed next to the ladder, behind the wheelbarrow and the two rolls of fence wire that came last week. Either way the work starts at 7 on day 14?`
     expect(long.length).toBeGreaterThan(400)
-    expect(endedHow({ ask: '', with: 'n1:status', at, node: 'n1', said: long.slice(0, 400), key: askKey(long) }, asking(long))).toBeNull()
+    expect(endedHow({ ask: '', with: 'n1:status', at, node: 'n1', said: long.slice(0, 400), key: exactWords(long) }, asking(long))).toBeNull()
   })
-  it('his answer on a card is told as its button only when it was one (2026-12-24: a label\'s "I" read as his)', () => {
+  it('a button he pressed on the card is told as his answer; words he typed are there to read, never told as an answer', () => {
     const I_DO = 'Restart it tonight, I do it'
     const card = (text: string) => ({ task: { id: 'n1', phase: 'IN_PROGRESS' }, threads: [{
       id: 'th-0a0a0a0a', title: 'Restart', state: 'answered', messages: [{
@@ -355,9 +354,10 @@ describe('endedHow, pure', () => {
     const m = { ask: '', with: 'n1:th-0a0a0a0a:ak-1', at, node: 'n1', threadId: 'th-0a0a0a0a', decision: 'ak-1', said: 'Restart the greenhouse computer tonight?' }
     const told = (text: string) => endedBody(m, endedHow(m, card(text))!, 'Greenhouse heating', true)
     expect(told(I_DO)).toContain(` UTC: he pressed its button "${I_DO}".`)
+    // Its label with his words under it is a reply of his too, no press.
     for (const typed of ['I do it', `${I_DO}\nBefore noon`]) {
-      expect(told(typed)).toContain(` UTC: "${typed.replace('\n', ' ')}".`)
-      expect(told(typed)).not.toContain('pressed')
+      expect(told(typed)).toContain('Read what he wrote first');
+      expect(told(typed)).not.toContain('pressed');
     }
     expect(endedBody(m, endedHow(m, card(I_DO))!, 'Greenhouse heating', false)).not.toContain('Restart it tonight')
   })
@@ -539,8 +539,8 @@ describe('the mark of a standing ask: it outlives the first note, copies no othe
       expect((await statusOfNow(k.id))?.state).toBe('needs')
     }
     await updateTaskRaw(k.id, { router_area_id: 'area-kitchen' } as never, { source: 'test' })
-    const first = { key: askKey(ASK), ask: ASK, text: 'Leave it as it lies', by: orchardLead, byTitle: 'Orchard lead', at: new Date().toISOString() }
-    const later = { key: askKey('Which seed?'), ask: 'Which seed?', text: 'Clover', by: 'human', byTitle: 'The user', at: new Date(Date.now() + 5).toISOString() }
+    const first = { key: exactWords(ASK), ask: ASK, text: 'Leave it as it lies', by: orchardLead, byTitle: 'Orchard lead', at: new Date().toISOString() }
+    const later = { key: exactWords('Which seed?'), ask: 'Which seed?', text: 'Clover', by: 'human', byTitle: 'The user', at: new Date(Date.now() + 5).toISOString() }
     await updateTaskRaw(k.id, { ask_answered: later, asks_answered: [first, later], status_report: { ...(await getTask(k.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
     await statusOfNow(k.id)
     expect(await pass()).toEqual([w.id])
@@ -596,7 +596,7 @@ describe('the mark of a standing ask: it outlives the first note, copies no othe
   })
   it('the question went from the card to that task\'s status and he answered it there: told his choice', async () => {
     const k = await taskWithSession('Stone steps', 'Orchard', orchardLead)
-    const ASK = 'Order the grey stone for the garden steps this week, or wait for the sale in February?'
+    const ASK = 'Order the grey stone for the garden steps this week, or use the old bricks?'
     await putCard(k.id, needsCard(k.id, 'th-e0020001', 'ak-step0001', ASK))
     const w = await follower('Garden bench', 'th-e0020001'), asked = await shownId(k.id, 'th-e0020001')
     await closeCard(k.id, 'th-e0020001')
@@ -606,13 +606,13 @@ describe('the mark of a standing ask: it outlives the first note, copies no othe
     await updateTaskRaw(k.id, { status_report: { ...(await getTask(k.id)).status_report, ask_id: asked } } as never, { source: 'test' })
     expect((await statusOfNow(k.id))?.state).toBe('needs')
     expect(await pass()).toEqual([])
-    const a = { key: askKey(ASK), ask: ASK, text: 'Wait for the sale', by: 'human', byTitle: 'The user', at: new Date().toISOString() }
+    const a = { key: exactWords(ASK), ask: ASK, text: 'Use the old bricks', by: 'human', byTitle: 'The user', at: new Date().toISOString() }
     await updateTaskRaw(k.id, { ask_answered: a, asks_answered: [a], status_report: { ...(await getTask(k.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
     await statusOfNow(k.id)
     expect(await pass()).toEqual([w.id])
     // The note is the one sent to the follower: a choice pressed in an earlier test may still be on its way to another session.
     const note = sent.find((m) => m.sid === w.sid)!.text
-    expect(note).toContain('Wait for the sale')
+    expect(note).toContain('Use the old bricks')
     expect(note).not.toContain('ask it yourself')
   })
 

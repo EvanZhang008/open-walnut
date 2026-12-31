@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../../../src/core/types.js'
-import { askKey, type AskAnswerWithdrawal } from '../../../src/core/same-ask.js'
+import { exactWords, type AskAnswerWithdrawal } from '../../../src/core/same-ask.js'
 import type { DecisionPointer } from '../../../src/core/org/card-pointer.js'
 import { foldAnsweredBody } from '../../../src/core/sessions/ask-answer.js'
 import { withdrawnNoteBody } from '../../../src/core/sessions/ask-withdraw.js'
@@ -33,7 +33,7 @@ describe('why its own ask is back, for a task that left it to another (ownerEndL
 describe('its folded ask was answered at another task (foldAnsweredBody)', () => {
   const self = { status_report: { state: 'needs', ask: 'The rope waits for your word.', at } } as unknown as Task
   const fold = { id: 'own-1', title: TITLE, ask: ASK }
-  const answer = (by: string, byTitle: string) => ({ ask_answered: { key: askKey(ASK), ask: ASK, text: 'In the pear tree', by, byTitle, at } }) as Task
+  const answer = (by: string, byTitle: string) => ({ ask_answered: { key: exactWords(ASK), ask: ASK, text: 'In the pear tree', by, byTitle, at } }) as Task
   const DO = 'Carry on with that answer, and do not ask the user again.'
 
   it('one that may be told reads the ask, who answered and what', () => {
@@ -55,16 +55,16 @@ describe('its folded ask was answered at another task (foldAnsweredBody)', () =>
 
   it('an answer to the decision it folded under is found by its id, in other words too, and never one to another decision', () => {
     const under = { ...fold, decision: 'ask-tree01' }
-    const mine = { ...answer('lead-1', 'Orchard lead').ask_answered!, key: askKey('Which tree takes the swing?'), ask: 'Which tree takes the swing?', askId: 'ask-tree01' }
+    const mine = { ...answer('lead-1', 'Orchard lead').ask_answered!, key: exactWords('Which tree takes the swing?'), ask: 'Which tree takes the swing?', askId: 'ask-tree01' }
     expect(foldAnsweredBody(self, under, { asks_answered: [mine] } as Task, true)).toContain('\nOrchard lead answered it for the user: "In the pear tree".\n')
     expect(foldAnsweredBody(self, under, { asks_answered: [mine] } as Task, false)).toContain('\nAnother task answered it for the user: read the answer (task_get ')
-    const other = { ...mine, key: askKey(ASK), ask: ASK, askId: 'ask-tree02' }
+    const other = { ...mine, key: exactWords(ASK), ask: ASK, askId: 'ask-tree02' }
     expect(foldAnsweredBody(self, under, { asks_answered: [other] } as Task, true)).toContain('\nThe user answered it in that task: ')
   })
 
   it('two questions of that task were answered in a row: the answer to this one is on record, though not the newest', () => {
     const [mine] = [answer('lead-1', 'Orchard lead').ask_answered!]
-    const later = { ...mine, key: askKey('Paint the gate green?'), ask: 'Paint the gate green?', text: 'Green it is', by: 'human', byTitle: 'The user', at: '2026-12-24T09:00:00.000Z' }
+    const later = { ...mine, key: exactWords('Paint the gate green?'), ask: 'Paint the gate green?', text: 'Green it is', by: 'human', byTitle: 'The user', at: '2026-12-24T09:00:00.000Z' }
     const holder = { ask_answered: later, asks_answered: [mine, later] } as Task
     expect(foldAnsweredBody(self, fold, holder, true)).toContain('\nOrchard lead answered it for the user: "In the pear tree".\n')
     const body = foldAnsweredBody(self, fold, holder, false)
@@ -86,7 +86,7 @@ describe('its folded ask was answered at another task (foldAnsweredBody)', () =>
 
 describe('the answer it was told of is taken back (withdrawnNoteBody)', () => {
   const w: AskAnswerWithdrawal = {
-    key: askKey(ASK), ask: ASK, text: 'In the pear tree', answeredBy: 'lead-1', answeredByTitle: 'Orchard lead', answeredAt: at,
+    key: exactWords(ASK), ask: ASK, text: 'In the pear tree', answeredBy: 'lead-1', answeredByTitle: 'Orchard lead', answeredAt: at,
     by: 'lead-1', byTitle: 'Orchard lead', at, reason: 'He wants the swing moved', needsAgain: true, via: { id: 'own-1', title: TITLE }, told: 'now',
   }
   const REST = ['Do not act on that answer any more.', 'The ask is back on the user\'s Needs you: wait for his own answer. If what you ask has changed, ask it again in your status in its new words.']

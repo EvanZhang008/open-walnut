@@ -9,7 +9,7 @@
  * the user's Needs you at the next status pass. A teammate whose same ask was folded under it and
  * read answered there loses that answer too (foldSameAsk reads Task.asks_withdrawn). Who may: the
  * person, the task that gave the answer, or any task that may answer it (ask-answer.ts standsAbove).
- * A session says why (10+ characters).
+ * A session says why.
  *
  * Each such task is told once, never woken for it while its ask simply returns to the user: a running
  * turn hears it now (it may be acting on the answer); otherwise it rides the task's next message
@@ -22,11 +22,10 @@ import { log } from '../../logging/index.js';
 import { ambiguousIdMessage, matchIdRef, missingIdMessage } from '../../lib/id-ref.js';
 import type { SessionRecord, Task } from '../types.js';
 import { isLiveSessionStatus, pickDeliverySession } from '../routines/session-target.js';
-import {
-  ASKS_WITHDRAWN_MAX, answerFor, answerHolds, answersOf, askKey, sameAnswered, type AskAnswer, type AskAnswerWithdrawal,
-} from '../same-ask.js';
+import { ASKS_WITHDRAWN_MAX, answerFor, answerHolds, answersOf, sameAnswered, type AskAnswer, type AskAnswerWithdrawal, askedInWords } from '../same-ask.js';
 import { takesMessages } from './switch-flight.js';
 import { answerContextOf } from '../ask-decision.js';
+import { takenAgain } from '../org/ask-taken-report.js';
 import { foldKept } from '../decision-owner.js';
 import { liveDelivery, liveSendGuard, notDeliveredLive, standsAbove, unansweredHold } from './ask-answer.js';
 
@@ -50,10 +49,10 @@ export interface AskWithdrawResult {
 export function answerToWithdraw(t: Pick<Task, 'user_status' | 'status_report' | 'ask_answered' | 'asks_answered'> & Partial<Pick<Task, 'due_date'>>, ask?: string): AskAnswer | null {
   const answers = answersOf(t);
   if (!answers.length) return null;
-  if (ask?.trim()) return answerFor(answers, ask) ?? answers.find((a) => a.key === askKey(ask)) ?? null;
+  if (ask?.trim()) return answerFor(answers, ask) ?? answers.find((a) => askedInWords(a.ask, ask)) ?? null;
   const shown = t.user_status?.answeredFor;
   if (shown) {
-    const hit = answers.find((a) => a.at === shown.at && a.key === askKey(shown.ask));
+    const hit = answers.find((a) => a.at === shown.at && a.ask === shown.ask);
     if (hit) return hit;
   }
   return answerFor(answers, t.status_report?.ask, Date.now(), answerContextOf(t.status_report, t.due_date)) ?? answers[0];
@@ -61,9 +60,9 @@ export function answerToWithdraw(t: Pick<Task, 'user_status' | 'status_report' |
 
 /** Whether the task's own report still asks what `answer` answered (the hold's clock aside), as the status reads it. Pure. */
 export function reportStillAsks(t: Pick<Task, 'phase' | 'status_report'> & Partial<Pick<Task, 'due_date'>>, answer: Pick<AskAnswer, 'key' | 'ask' | 'at' | 'askId' | 'decisionKey'>): boolean {
+  if (t.phase === 'COMPLETE') return false;
   const r = t.status_report;
-  if (t.phase === 'COMPLETE' || r?.state !== 'needs' || !r.ask) return false;
-  return answerHolds(answer as AskAnswer, r.ask, Date.parse(answer.at), answerContextOf(r, t.due_date));
+  return r?.state === 'needs' && !!r.ask && answerHolds(answer as AskAnswer, r.ask, Date.parse(answer.at), answerContextOf(r, t.due_date));
 }
 
 /**
@@ -140,8 +139,8 @@ export async function withdrawAskAnswer(
       `Not withdrawn: only the task that gave the answer, a task "${target.title}" (${target.id}) is under, its lead or VP, Main, or the user takes back an answer given in the user's place.`);
   }
   const reason = (opts.reason ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
-  if (caller && reason.length < 10) {
-    throw new AskWithdrawError('reason', 'Not withdrawn: say why in reason (10+ characters); the task is told it with the withdrawal.');
+  if (caller && !reason) {
+    throw new AskWithdrawError('reason', 'Not withdrawn: say why in reason; the task is told it with the withdrawal.');
   }
   const base = {
     key: answer.key, ask: answer.ask, text: answer.text, answeredBy: answer.by, answeredByTitle: answer.byTitle, answeredAt: answer.at,
@@ -150,7 +149,8 @@ export async function withdrawAskAnswer(
     ...(reason ? { reason } : {}),
   };
   const same = (a: AskAnswer) => a.key === answer.key && a.at === answer.at;
-  const needsAgain = reportStillAsks(target, answer);
+  // One that waited beside another goes back beside it.
+  const { waited } = answer, needsAgain = reportStillAsks(target, answer) || (!!waited && target.phase !== 'COMPLETE');
   const plan = await toldPlan(target, needsAgain);
   const entry: AskAnswerWithdrawal = { ...base, needsAgain, told: plan.told };
   let removed = false;
@@ -165,6 +165,7 @@ export async function withdrawAskAnswer(
       ask_answered: kept.length ? kept[kept.length - 1] : null,
       // A close hold that answer ended holds again (ask-answer.ts answeredHold).
       ...(cur.phase !== 'COMPLETE' ? unansweredHold(cur.result_report, answer) : {}),
+      ...(waited && cur.phase !== 'COMPLETE' && cur.status_report ? { status_report: takenAgain(cur.status_report, waited) } : {}),
     } as unknown as Partial<Task>;
   });
   if (!removed || !stored) throw new AskWithdrawError('no_answer', `"${target.title}" (${target.id}): that answer was already taken back.`);

@@ -39,7 +39,7 @@ const QUESTION: Record<string, readonly string[]> = {
     'core/ask-decision.ts', 'core/report-written.ts', 'core/ask-repeat.ts', 'core/recent-answers.ts', 'core/open-ask-kept.ts', 'core/asks-through-turn.ts', 'core/handed-asks.ts', 'core/sessions/own-ask-write.ts', 'core/sessions/report-set.ts',
     'core/sessions/status-question.ts', 'core/sessions/turn-end-ask.ts', 'core/sessions/user-spoke.ts', 'core/sessions/ask-answer.ts',
     'core/sessions/ask-withdraw.ts', 'core/sessions/status-threads.ts', 'core/sessions/needs-recheck.ts', 'core/routines/trigger-api.ts', 'core/sessions/owed-to-user.ts',
-    'core/sessions/outside-wait.ts', 'core/sessions/status-reconcile.ts', 'core/sessions/hold-items.ts', 'core/sessions/hold-box.ts',
+    'core/sessions/outside-wait.ts', 'core/sessions/status-reconcile.ts', 'core/sessions/hold-items.ts', 'core/sessions/hold-box.ts', 'core/org/ask-named-again.ts',
   ],
   'whether the same question is asked in two places, and which place holds it': [
     'core/decision-owner.ts', 'core/same-ask-tree.ts', 'core/same-ask.ts', 'core/sessions/owner-answered.ts', 'core/sessions/standing-asks.ts',

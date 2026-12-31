@@ -3,8 +3,8 @@
  * it, and a snooze of one item.
  */
 import { describe, expect, it } from 'vitest'
-import { applyActions, itemSnoozeEndedMs, leftTooLine, markSnoozes, ownItemOf, ownLineIsItem, withLeftToo, withoutLeftToo, writeSnooze, type ActionItem } from '../../src/core/action-needed.js'
-import { askFormFrom } from '../../src/core/user-status.js'
+import { applyActions, itemSnoozeEndedMs, leftBelow, leftTooLine, markSnoozes, ownItemOf, ownLineIsItem, wholeAskOf, withLeftToo, withMore, withoutLeftToo, writeSnooze, type ActionItem } from '../../src/core/action-needed.js'
+import { askFormFrom, needsLineText, rollUpAsks } from '../../src/core/user-status.js'
 import { approvalItemsByTask, letterItem, promptItem } from '../../src/core/action-needed-facts.js'
 import type { UserStatus } from '../../src/core/user-status.js'
 import { USER_KIND_LEAD_WORDS } from '../../src/core/human-inbox/walnut-letters/thread-words.js'
@@ -176,6 +176,41 @@ describe('what else a close left, read under the question that waits', () => {
     expect(asked.detail).toContain(leftTooLine(also))
     expect(withoutLeftToo(asked.detail)).toBe(own)
     expect(withoutLeftToo(own)).toBe(own)
+  })
+})
+
+describe('several questions of one task', () => {
+  const paint: ActionItem = { kind: 'ask', id: 'ask-pain01', summary: 'Which paint for the fence?', hold: 'ask-pain01', form: askFormFrom('Which paint for the fence?', 'single', ['Linseed oil', 'Green paint']) }
+  const shed: UserStatus = { state: 'needs', source: 'session', ask: 'Where shall the shed stand?', decision: { id: 'ask-shed01', key: 'ask-shed01|r0' }, askForm: askFormFrom('Where shall the shed stand?', 'single', ['By the hedge', 'By the gate']) }
+  const decisionOf = (id: string) => ({ id, key: `${id}|r2` })
+
+  it('every line says the one shown and how many more wait, also one cut short', () => {
+    const two = withMore(applyActions(shed, [paint], undefined))
+    expect(two).toMatchObject({ ask: shed.ask, more: 1 })
+    expect(wholeAskOf(two)).toBe('Where shall the shed stand? \u00b7 1 more')
+    expect(needsLineText(two)).toBe('Decide: Where shall the shed stand? \u00b7 1 more')
+    expect(wholeAskOf({ ...two, ask: 'Where '.repeat(60) }, 90)).toMatch(/^Where Where .*\u2026 \u00b7 1 more$/)
+    expect(wholeAskOf({ ...two, ask: 'Where '.repeat(60) }, 90)).toHaveLength(90)
+    // The task above reads the number beside the question it carries up.
+    expect(rollUpAsks([{ id: 'c-1', title: 'Garden', user_status: two }])).toMatchObject([{ ask: shed.ask, also: ['and 1 more'] }])
+  })
+  it('one question is one: no number; a card that asks him another counts, the card shown does not', () => {
+    expect(withMore(applyActions(shed, [], undefined))).not.toHaveProperty('more')
+    expect(withMore(applyActions(shed, [], undefined), 2).more).toBe(2)
+    expect(withMore({ state: 'needs', source: 'thread', ask: 'Which pot?' }, 1)).not.toHaveProperty('more')
+    expect(withMore({ state: 'waiting' }, 3)).not.toHaveProperty('more')
+    // Put aside by him, it does not wait now.
+    expect(withMore(applyActions(shed, [paint], [{ id: 'ask-pain01', until: new Date(Date.now() + 3_600_000).toISOString(), at: new Date().toISOString() }]))).not.toHaveProperty('more')
+  })
+  it('what a close left is said in its words, and not counted again', () => {
+    const left = withMore(applyActions(shed, [{ ...paint, left: true }], undefined))
+    expect(left).not.toHaveProperty('more')
+    expect(leftBelow({ ...left, more: 2 })).toEqual([paint.summary, 'and 2 more'])
+  })
+  it('the older one keeps its choices and its decision when its turn comes', () => {
+    const later = applyActions({ state: 'waiting', kind: 'task' }, [paint], undefined, { decisionOf })
+    expect(later).toMatchObject({ state: 'needs', ask: paint.summary, askForm: { options: [{ label: 'Linseed oil' }, { label: 'Green paint' }] }, decision: { id: 'ask-pain01', key: 'ask-pain01|r2' } })
+    expect(withMore(later)).not.toHaveProperty('more')
   })
 })
 

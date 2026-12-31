@@ -379,7 +379,7 @@ describe('two different decisions', () => {
     const back = await call(`/tasks/${id}/threads/${card.id}`, 'PATCH', { merge_into: place.id, left_open: 'none' }, SID)
     for (const r of [into, back]) {
       expect(r.status, message(r)).toBe(409)
-      expect(message(r)).toMatch(/two different decisions/)
+      expect(message(r)).toMatch(/no decision id says they are one/)
       expect(message(r)).toContain(statedCall(moving.id, keep.id))
       // supersedes cannot take the task's own question off (only its report does): it is not named.
       expect(message(r)).not.toMatch(/supersedes/)
@@ -409,7 +409,7 @@ describe('two different decisions', () => {
     const back = await call(`/tasks/${id}/threads/${b.id}`, 'PATCH', { merge_into: a.id, left_open: 'none' }, SID)
     for (const r of [into, back]) {
       expect(r.status, message(r)).toBe(409)
-      expect(message(r)).toMatch(/two different decisions/)
+      expect(message(r)).toMatch(/no decision id says they are one/)
     }
     const named = /thread_update (\{"id":"th-[0-9a-f]+","supersedes":\["th-[0-9a-f]+"\]\})/.exec(message(into))
     expect(named, message(into)).toBeTruthy()

@@ -313,7 +313,7 @@ describe('backup gateway: a message to another host', () => {
 
   it('a message with a field the plain note would drop is refused whole, so the host holds it for the primary', async () => {
     const values: Record<(typeof SEND_FIELDS_FOR_PRIMARY)[number], unknown> = {
-      answers_ask: true, withdraw_ask: true, hands_on: 'rq-0123456789ab', result: 'done', evidence: ['a log'], not_done: ['b'], score: { function: 9 }, thread: 'th-1', user_words: 'his words',
+      answers_ask: true, ask_id: 'ask-k3x9p2', withdraw_ask: true, hands_on: 'rq-0123456789ab', result: 'done', evidence: ['a log'], not_done: ['b'], score: { function: 9 }, thread: 'th-1', user_words: 'his words',
       wake: false,
     }
     for (const field of SEND_FIELDS_FOR_PRIMARY) {

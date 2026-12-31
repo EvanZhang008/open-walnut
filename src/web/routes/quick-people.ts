@@ -10,7 +10,7 @@
  */
 
 import type { Task } from '../../core/types.js'
-import type { UserState } from '../../core/user-status.js'
+import { moreWords, type UserState } from '../../core/user-status.js'
 
 export interface QuickTaskRow {
   id: string
@@ -129,7 +129,7 @@ function nodeLine(task: Task): { line: string; needs: number } {
 /** The line a task shows: its ask when it needs the user, else its report. */
 function taskLine(task: Task, state: string): { line: string; needs: number } {
   const status = task.user_status
-  if (state === 'needs') return { line: oneLine(status?.ask || status?.now), needs: 1 }
+  if (state === 'needs') return { line: oneLine(status?.ask ? `${status.ask}${moreWords(status)}` : status?.now), needs: 1 }
   return { line: oneLine(status?.now || status?.waitingOn), needs: 0 }
 }
 

@@ -17,21 +17,15 @@
  * Two tasks' asks are one decision only when both hold the same decision id, or when a session says so
  * itself (FOR_USER_ASK_SAME: <id>, `same_as`). Their words are never compared, by code or by a model: equal
  * words of two tasks are often two decisions ("Merge it now?"), and a question hidden or refused for them is
- * one the user never sees. With no id and no word, the user sees both. The word readings below
- * (askWords, sameAskText, sameAskReworded) are for ONE task's own ask over time: whether its id is kept
- * and whether it is news. They never say that an ask is answered (answerHolds). Only a session's
+ * one the user never sees. With no id and no word, the user sees both. Within ONE task too: an id, or
+ * the very same words where a side has none (askedInWords); how alike two questions read says nothing. Only a session's
  * own question and a Board choice fold; the fold outlives the deeper ask only while that task still
  * holds it, or on evidence the user answered it there (a person's message to it after the fold).
  * Pure functions here; the tree reads are in same-ask-tree.ts.
  */
-import { normalizeText } from './human-inbox/duplicate-letter.js';
 import { isLocalDraftAsk } from './org/user-kind.js';
 import type { RolledAsk, StatusReport, UserStatus } from './user-status.js';
 import { statusReportAt } from './report-written.js';
-import { matterWords } from './ask-matter.js';
-
-/** A deliberate second ask says why in at least this many characters. */
-const SAME_ASK_REASON_MIN = 10;
 
 /**
  * Needs sources an ask can be folded from: a session's own question and a Board choice. Not a live
@@ -40,211 +34,6 @@ const SAME_ASK_REASON_MIN = 10;
  * user answers it; a later letter of the tree asking the same is refused instead).
  */
 export const FOLDABLE_SOURCES: ReadonlySet<NonNullable<UserStatus['source']>> = new Set(['session', 'choice']);
-
-/** Words that frame a question without naming what it is about (Latin), and CJK framing phrases. */
-const FRAME_WORDS = new Set([
-  'a', 'an', 'the', 'to', 'of', 'for', 'on', 'in', 'at', 'by', 'and', 'or', 'with', 'from', 'this', 'that', 'these', 'those', 'it', 'its',
-  'we', 'i', 'you', 'your', 'our', 'my', 'me', 'us', 'please', 'should', 'shall', 'can', 'could', 'would', 'will', 'do', 'does', 'did',
-  'is', 'are', 'be', 'go', 'ahead', 'ok', 'okay', 'whether', 'if', 'now', 'yes', 'let', 'lets', 'want', 'need',
-]);
-const CJK_FRAMES = /\u8981\u4e0d\u8981|\u662f\u4e0d\u662f|\u662f\u5426|\u80fd\u4e0d\u80fd|\u53ef\u4e0d\u53ef\u4ee5|\u53ef\u4ee5\u5417|\u884c\u4e0d\u884c|\u597d\u4e0d\u597d|\u9700\u4e0d\u9700\u8981|\u8bf7\u4f60|\u8bf7|\u5417|\u5462|\u5427|\u6211\u4eec|\u6211|\u4f60\u4eec|\u4f60|\u4e00\u4e0b|\u5e2e\u5fd9|\u9ebb\u70e6/gu;
-const CJK_PIECE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-
-/** One English word to its plain form: "accounts" and "account" are one word. */
-function stem(w: string): string {
-  if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
-  if (w.length > 3 && w.endsWith('es') && /(ss|sh|ch|x)es$/.test(w)) return w.slice(0, -2);
-  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1);
-  return w;
-}
-
-/** A text-only match needs at least this many content words (or CJK character pairs): "Merge it?" is no evidence. */
-export const SAME_ASK_MIN_WORDS = 3;
-
-/**
- * What an ask is about, in order: its content words (framing words left out, "no" and "not" kept),
- * its numbers, and every pair of adjacent characters of its CJK text (framing phrases left out).
- * Two asks are one only when these are the same sequence, so "delete the staging database" and
- * "delete the production database", or "from staging to production" and "from production to
- * staging", never are.
- */
-export function askWords(text: string | undefined | null): string[] {
-  const norm = normalizeText(text ?? '').replace(CJK_FRAMES, ' ');
-  const out: string[] = [];
-  for (const piece of norm.split(/(\p{Script=Han}+|\p{Script=Hiragana}+|\p{Script=Katakana}+|\p{Script=Hangul}+)/u)) {
-    if (!piece) continue;
-    if (CJK_PIECE.test(piece)) {
-      const chars = [...piece];
-      if (chars.length === 1) out.push(chars[0]!);
-      for (let i = 0; i + 1 < chars.length; i++) out.push(chars[i]! + chars[i + 1]!);
-      continue;
-    }
-    for (const w of piece.split(/[^\p{L}\p{N}]+/u)) {
-      if (!w || FRAME_WORDS.has(w)) continue;
-      out.push(/^\d+$/.test(w) ? w : stem(w));
-    }
-  }
-  return out;
-}
-
-/** The key a fold remembers its ask by: its content words, in order. */
-export function askKey(text: string | undefined | null): string {
-  return askWords(text).join(' ');
-}
-
-/**
- * Whether two texts of ONE task ask the user the same thing, by their words alone: the same content words in the
- * same order, at least SAME_ASK_MIN_WORDS of them. Deliberately strict (2026-11-04 review: a looser
- * similarity took "staging" for "production"). Never for the asks of two tasks: those are one decision by
- * its id or by a session's own word alone (foldSameAsk).
- */
-export function sameAskText(a: string | undefined | null, b: string | undefined | null): boolean {
-  const wa = askWords(a);
-  return wa.length >= SAME_ASK_MIN_WORDS && wa.join(' ') === askWords(b).join(' ');
-}
-
-/**
- * Whether two asks of ONE task ask the user the same thing in other words (2026-11-04: three VPs
- * each told the user "nothing changed, only reworded" when a task's session rewrote its ask). Looser
- * than sameAskText on purpose, and only for one task's ask over time (askShape, sameAskShape): added
- * detail, a reordered clause or a synonym is the same ask; a new decision with new words, other
- * numbers, a "not" one has and the other lacks, two words swapped around ("from staging to
- * production"), another word after "from" or "to", or one or two words replaced and nothing else
- * changed ("the staging account database" for "the production customer database") is not. An ask of fewer than SAME_ASK_MIN_WORDS content words is the same only word
- * for word.
- */
-export function sameAskReworded(a: string | undefined | null, b: string | undefined | null): boolean {
-  return sameAskShape(askShape(a), askShape(b));
-}
-
-/**
- * What sameAskShape compares: the ask's content words in order, once each (`#3` for a number),
- * whether it says no, and where it points (`links`: a direction word with the word after it,
- * "from>staging", "to>production"; absent on a shape stored without them).
- */
-export interface AskShape { words: string[]; neg: boolean; links?: string[] }
-
-/** Words that say where an ask points ("from X to Y", "into Y", "instead of Y"); CJK ones become their English twin. */
-const DIRECTIONS = new Set(['from', 'to', 'into', 'onto', 'toward', 'towards', 'than', 'instead', 'versus', 'vs']);
-const CJK_DIRECTIONS: Array<[RegExp, string]> = [
-  [/\u4ece/gu, ' from '], [/\u5230|\u81f3/gu, ' to '], [/\u5411/gu, ' toward '],
-  [/\u6539\u6210|\u6362\u6210|\u6539\u4e3a|\u53d8\u6210/gu, ' into '], [/\u800c\u4e0d\u662f|\u4ee3\u66ff/gu, ' instead '],
-];
-
-/** Content words of a direction target kept per link ("from the old staging database": old, staging, database). */
-const LINK_WORDS_MAX = 4;
-
-/**
- * The direction links of an ask (AskShape.links): each direction word with the content words after
- * it, up to the next direction word or the end of the clause, each through `token` and joined by
- * `+` ("from>old+staging+database").
- */
-function directionLinks(text: string | undefined | null, token: (w: string) => string): string[] {
-  let norm = normalizeText(nameDirections(text ?? ''));
-  for (const [re, en] of CJK_DIRECTIONS) norm = norm.replace(re, () => en);
-  const out = new Set<string>();
-  for (const clause of norm.split(/[,.;:!?\u3001\uff0c\u3002\uff1b\uff1a\uff01\uff1f]+/u)) {
-    const words = clause.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    for (let i = 0; i < words.length; i++) {
-      if (!DIRECTIONS.has(words[i]!)) continue;
-      const target: string[] = [];
-      for (const w of words.slice(i + 1)) {
-        if (DIRECTIONS.has(w) || target.length >= LINK_WORDS_MAX) break;
-        if (FRAME_WORDS.has(w)) continue;
-        // A CJK run is one "word" here: its first two characters stand for it, as askWords' bigrams do.
-        target.push(CJK_PIECE.test(w) ? token([...w].slice(0, 2).join('')) : /^\d+$/.test(w) ? numberMarked(w) : token(stem(w)));
-      }
-      if (target.length) out.add(`${words[i]}>${target.join('+')}`);
-    }
-  }
-  return [...out].sort();
-}
-
-/**
- * A name with a direction word inside it ("A to Z", "Door to Door", "Peer to Peer") says where
- * nothing points: its direction word is dropped before the links are read. Only "A to Z" and a
- * capitalized word repeated, so "Staging to Production" and "from X to Y" keep their direction.
- * Otherwise a title such as "A to Z" makes one ask reworded read as pointing elsewhere and come back as news.
- */
-function nameDirections(text: string): string {
-  return text.replace(/\b([A-Z][a-z]*) (to|vs|versus|into|from) ([A-Z][a-z]*)\b/g, (whole, a: string, d: string, b: string) =>
-    (a === b && a.length > 1) || (a === 'A' && d === 'to' && b === 'Z') ? `${a} ${b}` : whole);
-}
-
-/**
- * Whether two asks point the same way: for each direction word both use, every target of one has
- * a target of the other with the same words or a part of them ("from staging" and "from the
- * staging environment" agree; "from the old staging database" and "from the old production
- * database" do not).
- */
-export function sameDirections(a: readonly string[], b: readonly string[]): boolean {
-  const targets = (links: readonly string[]) => {
-    const by = new Map<string, Array<Set<string>>>();
-    for (const l of links) {
-      const [dir = '', to = ''] = l.split('>');
-      by.set(dir, [...(by.get(dir) ?? []), new Set(to.split('+').filter(Boolean))]);
-    }
-    return by;
-  };
-  const within = (x: Set<string>, y: Set<string>) => [...x].every((w) => y.has(w));
-  const agree = (x: Set<string>, y: Set<string>) => within(x, y) || within(y, x);
-  const ta = targets(a);
-  const tb = targets(b);
-  for (const [dir, xs] of ta) {
-    const ys = tb.get(dir);
-    if (!ys) continue;
-    if (!xs.every((x) => ys.some((y) => agree(x, y))) || !ys.every((y) => xs.some((x) => agree(x, y)))) return false;
-  }
-  return true;
-}
-
-/** Latin and CJK words that turn an ask around ("do not", and the CJK words for "not" and "don't"). */
-const NEGATIONS = new Set(['not', 'no', 'never', 'don', 'doesn', 'didn', 'won', 'cannot', 'nor']);
-const CJK_NEGATION = /[\u4e0d\u522b\u52ff\u6ca1\u65e0\u672a]/u;
-
-/** An ask's shape; `token` maps each content word (a brief mark keeps hashes, numbers as `#3`). */
-export function askShape(text: string | undefined | null, token: (w: string) => string = (w) => w): AskShape {
-  const raw = askWords(text);
-  const neg = raw.some((w) => NEGATIONS.has(w) || CJK_NEGATION.test(w));
-  return { neg, words: [...new Set(raw.filter((w) => !NEGATIONS.has(w)).map((w) => (/^\d+$/.test(w) ? numberMarked(w) : token(w))))], links: directionLinks(text, token) };
-}
-
-/** A number as sameAskShape tells it apart (`#3`); any other word as given. */
-export function numberMarked(w: string): string {
-  return /^\d+$/.test(w) ? `#${w}` : w;
-}
-
-/** The rule of sameAskReworded on two shapes (numbers marked `#`). */
-export function sameAskShape(a: AskShape, b: AskShape): boolean {
-  if (a.neg !== b.neg) return false;
-  if (a.words.length < SAME_ASK_MIN_WORDS || b.words.length < SAME_ASK_MIN_WORDS) return a.words.join(' ') === b.words.join(' ');
-  const nums = (s: readonly string[]) => s.filter((w) => w.startsWith('#')).sort().join(' ');
-  if (nums(a.words) !== nums(b.words)) return false;
-  // Pointing elsewhere: a direction word both asks use, followed by another word ("from staging"
-  // against "from production"), however long the rest of the ask is.
-  if (a.links && b.links && !sameDirections(a.links, b.links)) return false;
-  const inB = new Set(b.words);
-  const shared = a.words.filter((w) => inB.has(w));
-  const union = a.words.length + b.words.length - shared.length;
-  if (shared.length / Math.min(a.words.length, b.words.length) < 0.5 || shared.length / union < 0.3) return false;
-  // The shared words in another order: "staging to production" against "production to staging".
-  const at = new Map(b.words.map((w, i) => [w, i] as const));
-  let pairs = 0;
-  let swapped = 0;
-  for (let i = 0; i < shared.length; i++) {
-    for (let j = i + 1; j < shared.length; j++) {
-      pairs++;
-      if (at.get(shared[i]!)! > at.get(shared[j]!)!) swapped++;
-    }
-  }
-  if (pairs > 0 && swapped / pairs > 0.1) return false;
-  // One or two words replaced and nothing else changed: another target ("the staging account
-  // database" for "the production customer database"), not other words, however long the ask.
-  const onlyA = a.words.length - shared.length;
-  const onlyB = b.words.length - shared.length;
-  if (onlyA >= 1 && onlyB >= 1 && Math.max(onlyA, onlyB) <= 2) return false;
-  return true;
-}
 
 /** The fold an ancestor's status carries: whose ask it is shown as, and what it remembers. */
 export interface SameAskFold {
@@ -255,14 +44,14 @@ export interface SameAskFold {
   title: string;
   /** Its ask, as the user reads it there. */
   ask: string;
-  /** This task's own ask, folded (askKey), and the report it came from. */
+  /** This task's own ask (exactWords; by an older Walnut, some of its words), and the record it came from (stampOf), which alone ties the fold to it. */
   key: string;
   stamp: string;
   /** When it was first folded (ISO): a person's message to the deeper task after this is the answer. */
   at: string;
   /** The user wrote to the deeper task after the fold, and it asks no more: the answer went there. */
   answered?: true;
-  /** Folded under another team's ask about the same matter (ask-matter.ts): the key both name. */
+  /** Written by an older Walnut, which folded two teams' asks that named one ticket: the key both named. No reason to fold any more (foldRests). */
   matter?: string;
   /** The task gave way to another team's place (sessions/standing-pointer.ts): its pointer alone
    *  says whether the fold holds, and one note tells the task how it ends (sessions/standing-asks.ts). */
@@ -338,9 +127,6 @@ export interface RelativeAsk extends RolledAsk {
   /** A lead, VP or Main already answered it there for the user (Task.ask_answered): a teammate
    *  asking the same reads it answered at once, never as a new Needs you. */
   answered?: true;
-  /** Another team's ask about the same matter (ask-matter.ts, the key both name): the same ask,
-   *  whatever its words, unless either says it is another decision (ask_distinct). */
-  matter?: string;
   /** Another team's place this task gave way to (sessions/standing-pointer.ts): no word of its question. */
   elsewhere?: true;
   /** A letter it left its decision to (sessions/letter-pointer.ts): `elsewhere` too. */
@@ -357,23 +143,31 @@ function ranksFirst(a: { id: string; createdAt?: string }, b: { id: string; crea
   return ta !== tb ? ta < tb : a.id < b.id;
 }
 
-/** The report a fold is tied to: the ask's own report, else the source and the words. */
+/** The record a fold is tied to: the ask's own report by its time, a Board choice by its id; else the source and the words. */
 function stampOf(status: UserStatus, report: FoldContext['report']): string {
-  return status.source === 'session' && report?.at ? `report:${report.at}` : `${status.source ?? 'none'}:${askKey(status.ask)}`;
+  if (status.source === 'session' && report?.at) return `report:${report.at}`;
+  if (status.source === 'choice' && status.choice) return `choice-id:${status.choice.board}/${status.choice.id}`;
+  return `${status.source ?? 'none'}:${exactWords(status.ask)}`;
 }
 
 /**
- * Whether the fold in `prev` was made for this report. A Walnut before 2026-12-28 read the report of an older turn
- * as none and tied its fold to the words alone; the status it stored has that report's time (`at`) all the same.
+ * Whether the fold in `prev` was made for the question asked now: by the record it is tied to, never by the words it keeps.
+ * An older Walnut kept a question's words with some left out, so they equal none of today's. Where its stamp holds words too, the report's time on the status it
+ * stored tells (`at`); a Board choice is the one it folded when nothing was written on it since (`checkedAt`; no time: it was written before times were kept).
  */
 function madeFor(prev: UserStatus | null | undefined, status: UserStatus, report: FoldContext['report']): boolean {
-  const stamp = prev?.sameAsk?.stamp;
-  return stamp === stampOf(status, report) || (!!report?.at && statusReportAt(prev) === report.at && stamp === stampOf(status, null));
+  const stamp = prev?.sameAsk?.stamp, at = report?.at ?? statusReportAt(status);
+  if (!stamp || stamp === stampOf(status, report)) return !!stamp;
+  if (status.source === 'session') return stamp.startsWith('session:') && !!at && statusReportAt(prev) === at;
+  return stamp.startsWith('choice:') && !(Date.parse(status.checkedAt ?? '') > Date.parse(prev!.sameAsk!.at));
 }
 
-/** Whether the fold `f` rests on what makes two asks one decision: a pointer or a word of either task, a shared matter, or one id on both. Pure. */
+/** The fold `f` was made for the report of `at` (stampOf): what it says of the place it names is of that report's question. Pure. */
+export const foldOfReport = (f: Pick<SameAskFold, 'stamp'> | undefined, at: string): boolean => f?.stamp === `report:${at}`;
+
+/** Whether the fold `f` rests on what makes two asks one decision: a pointer or a word of either task, or one id on both. One an older version made because both named one ticket is none. Pure. */
 function foldRests(selfId: string, f: SameAskFold, derived: UserStatus, own: FoldContext['report'], ctx: FoldContext): boolean {
-  return !!f.said || !!f.matter || !!own?.decision_owner || own?.same_as === f.id || ctx.declared?.(f.id)?.same_as === selfId
+  return (!!f.said && !f.matter) || !!own?.decision_owner || own?.same_as === f.id || ctx.declared?.(f.id)?.same_as === selfId
     || (!!f.decision && f.decision === derived.decision?.id);
 }
 
@@ -383,7 +177,7 @@ export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 't
   const title = f.title.replace(/\s+/g, ' ').slice(0, 80);
   if (f.letter) return `the same decision, ${f.answered ? 'answered' : 'asked'} in the letter "${title}"`;
   if (f.elsewhere) return `the same decision, ${f.answered ? 'answered' : 'asked'} in "${title}", another team`;
-  const where = f.matter ? `"${title}", another team on ${matterWords(f.matter)}` : f.team ? `"${title}", beside it in its team` : `its subtask "${title}"`;
+  const where = f.matter ? `"${title}", another team` : f.team ? `"${title}", beside it in its team` : `its subtask "${title}"`;
   return f.answered
     ? `the same decision, answered in ${where}`
     : `the same decision in ${where}: ${f.ask.replace(/\s+/g, ' ').slice(0, 160)}`;
@@ -407,7 +201,7 @@ export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 't
 export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly RolledAsk[], ctx: FoldContext = {}): UserStatus {
   if (derived.state !== 'needs' || !derived.ask || derived.heldAsk || !derived.source || !FOLDABLE_SOURCES.has(derived.source)) return derived;
   const own = ctx.report ?? null;
-  const key = askKey(derived.ask);
+  const key = exactWords(derived.ask);
   const stamp = stampOf(derived, own);
   const pointer = own?.decision_owner;
   // One an older Walnut made by equal words is no fold: this task's own question is on him again (2026-12-28).
@@ -424,7 +218,6 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     // Hard identity cannot be waived by a model's generic "different" label.
     if (sameId(a)) return true;
     if (theirs?.ask_distinct) return false;
-    if ((a as RelativeAsk).matter && !own?.ask_distinct) return true;
     return named === a.id || theirs?.same_as === selfId;
   };
   const pick = (): { hit: RolledAsk; team?: true } | undefined => {
@@ -444,13 +237,12 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   const picked = pick();
   let fold: SameAskFold | null = null;
   const under = ({ hit, team }: { hit: RolledAsk; team?: true }): SameAskFold => {
-    const kept = prev && prev.id === hit.id && prev.key === key;
+    const kept = prev && prev.id === hit.id && (prev.key === key || madeFor(ctx.prev, derived, own));
     const at = kept && prev.at ? prev.at : (ctx.nowIso ?? new Date().toISOString());
     const decision = ctx.foldsDecision ? hit.decision?.id ?? (kept ? prev.decision : undefined) : undefined;
     return {
       id: hit.id, title: hit.title, ask: hit.ask, key, stamp, at, said: true,
       ...(team ? { team: true as const } : {}), ...((hit as RelativeAsk).answered ? { answered: true as const } : {}),
-      ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
       ...((hit as RelativeAsk).elsewhere ? { elsewhere: true as const } : {}),
       ...((hit as RelativeAsk).letter ? { letter: true as const } : {}),
       ...((hit as RelativeAsk).spoke ? { spoke: true as const } : {}),
@@ -467,10 +259,10 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     const left = pointer?.taskId === prev?.id ? pointer : undefined;
     const takenAt = prev?.at ? Date.parse(ctx.withdrawnAt?.(prev.id, [prev.ask, ...(left ? [left.askKey] : [])], left?.decisionId ?? prev.decision) ?? '') : NaN;
     const takenBack = Number.isFinite(takenAt) && takenAt >= Date.parse(prev!.at);
-    const kept = !!prev?.at && prev.key === key && madeFor(ctx.prev, derived, own);
+    const kept = !!prev?.at && madeFor(ctx.prev, derived, own);
     if (prev && kept && (!prev.answered || takenBack) && !ctx.ownerAsksOther && ctx.stillAsks?.(prev.id, prev.ask, prev.decision)) {
       const { answered: _answered, ...open } = prev;
-      fold = open;
+      fold = { ...open, key, stamp };
     } else if (prev && kept) {
       // The answer reached that task: a person wrote to it, or a lead, VP or Main answered it there.
       const since = takenBack ? takenAt : Date.parse(prev.at);
@@ -481,7 +273,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       // Told already (a pointer with no time: by an older Walnut), or its next ask was read as another decision.
       const settled = stands && !!pointer && (!!pointer.told_at || !pointer.at || !!pointer.answered_at);
       // Neither words of his in that chat nor how that task's own ask of now stands say anything of the pointed one while it asks another.
-      if (recorded || settled || (!ctx.ownerAsksOther && words)) fold = { ...prev, answered: true };
+      if (recorded || settled || (!ctx.ownerAsksOther && words)) fold = { ...prev, key, stamp, answered: true };
     }
   }
   // Asked there again, that ask was picked above.
@@ -507,7 +299,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
  * `task_send answers_ask` (sessions/ask-answer.ts), whose message tells the asker once.
  */
 export interface AskAnswer {
-  /** The ask it answered (askKey) and its words. */
+  /** The ask it answered: its words, folded (exactWords) and as written. */
   key: string;
   ask: string;
   /** Its answer, cut to a line or two. */
@@ -528,6 +320,9 @@ export interface AskAnswer {
   /** The user withdrew the ask for good (task_send answers_ask with withdraw_ask, on their own words):
    *  it holds past ASK_ANSWER_HOLD_MS. Another decision still comes back, by the same rules. */
   withdrawn?: true;
+  /** It waited beside another question of the task, on no card: its record as the report kept it (org/ask-taken-report.ts AskTaken).
+   *  The answer took it off the report for good; taken back, the report keeps it again. */
+  waited?: { thread: string; at: string; ask: Partial<StatusReport>; asked_at?: string; next_at?: string };
 }
 
 /** The writer of a status's now/next, kept when a fold or an answer rebuilds it (user-status.ts reportSourceOf). */
@@ -605,25 +400,13 @@ function localDraftContext(ask: string, context?: AnswerDecision | null): boolea
 /** Both are there and name two decisions: whatever the words, one is not the other. */
 const idsDiffer = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase() !== b.toLowerCase();
 
-/** A mark of the sentence. One that carries a value or names a thing is none: "50%", "C#", "#12", "-5", "a/b". */
-const MARK = String.raw`(?![%\u2030#@&*/\\_\p{Pd}])[\p{P}\u0060]`;
-const WIDE_MARKS = new RegExp(String.raw`(?![\u0000-\u007f])${MARK}`, 'gu');
-const LAST_MARKS = new RegExp(`(?:${MARK})+$`, 'u');
-const FIRST_MARKS = /^[\p{Ps}\p{Pi}\p{Pf}"'\u0060]+/u;
-const CJK_GAP = / (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])|(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]) /gu;
+/** The words of a question, letter case and runs of white space set aside: what a record keeps to know it by where there is no id. Pure. */
+export const exactWords = (text: string | null | undefined): string => (text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /**
- * The words of a question, all of them, in order: letter case, runs of white space and the punctuation of the sentence set
- * aside (at the ends of a word, a dash standing alone, a full-width mark anywhere). A mark inside a word stays ("1.5",
- * "10:30", "Ann's"). Every word counts, "please" too, unlike askKey, which leaves out framing words and plurals. Pure.
+ * THE one reading of words: `a` and `b` are the same question, or the same words, to the letter (exactWords), where no id says so. Never a word more or
+ * fewer, never a wording like it: the task then asks two things, and both are before him. Either may be the words a record keeps (exactWords). Pure.
  */
-export function exactWords(text: string | null | undefined): string {
-  return (text ?? '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(WIDE_MARKS, ' ').split(/\s+/)
-    .map((w) => (/^\p{Pd}+$/u.test(w) ? '' : w.replace(FIRST_MARKS, '').replace(LAST_MARKS, '')))
-    .filter(Boolean).join(' ').replace(CJK_GAP, '');
-}
-
-/** "Word for word": the same words in the same order (exactWords), for an answer given for him, one taken back and a letter. A card that asks the report's own question is told stricter, to the mark (ask-alike.ts sameDecisionExactly): it folds two places into one without a word to the agent. Pure. */
 export function askedInWords(a: string | null | undefined, b: string | null | undefined): boolean {
   const words = exactWords(a);
   return !!words && words === exactWords(b);
@@ -634,7 +417,7 @@ export const sameAnswered = (a: Pick<AskAnswer, 'ask' | 'askId'>, b: Pick<AskAns
   (a.askId && b.askId ? !idsDiffer(a.askId, b.askId) : askedInWords(a.ask, b.ask));
 
 /** `r` (an answer, or one taken back) is of the question `ask` of that task, known there by `id`: by the ids when both have one, else word
- *  for word (`ask` may be the record's askKey itself, all a pointer keeps). Pure. */
+ *  for word (`ask` may be the words a pointer keeps, those an older Walnut kept too). Pure. */
 export const recordOfAsk = (r: Pick<AskAnswer, 'key' | 'ask' | 'askId'>, ask: string, id?: string): boolean =>
   (r.askId && id ? !idsDiffer(r.askId, id) : (!!r.key && r.key === ask) || askedInWords(r.ask, ask));
 
@@ -734,7 +517,7 @@ export function answeredAbove(
   if (!answers || !(chat || (derived.state === 'needs' && derived.source === 'session' && derived.ask))) return derived;
   const asked = chat ? derived.chatAsk! : derived.ask!;
   const given = Array.isArray(answers) ? answers as readonly AskAnswer[] : [answers as AskAnswer];
-  const answer = answerFor(derived.heldAsk ? given.filter((a) => a.key === askKey(asked)) : given, asked, nowMs, { ...derived.decision,
+  const answer = answerFor(derived.heldAsk ? given.filter((a) => askedInWords(a.ask, asked)) : given, asked, nowMs, { ...derived.decision,
     more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options,
     ...(personAt ? { personAt } : {}),
   });
@@ -774,16 +557,14 @@ export interface TreeAsk {
   lists?: readonly string[];
   /** Where that task stands to the writer's task. */
   relation: 'ancestor' | 'descendant' | 'team' | 'elsewhere';
-  /** Another team's ask about the same matter (ask-matter.ts): the ticket or issue both name. One
-   *  matter is one ask, whatever its words. */
+  /** Another team's: the ticket or issue both name (ask-matter.ts). Told to the writer as a fact, never read as one ask. */
   matter?: string;
 }
 
 /** The reason given for asking again anyway (one line), or ''. */
 export function sameAskReasonOf(input: { same_ask_reason?: unknown; sameAskReason?: unknown } | null | undefined): string {
   const raw = input?.same_ask_reason ?? input?.sameAskReason;
-  const reason = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-  return reason.length >= SAME_ASK_REASON_MIN ? reason : '';
+  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
 }
 
 /** `ask` for a reader that may not be told its words (sessions/card-end.ts mayBeToldIn): its ids alone. A refusal then gives the call that reads it. Pure. */
@@ -805,11 +586,11 @@ export function answeredAskMessage(answer: AskAnswer, what: AskOutlet, apart?: s
   const verb = outletVerb(what);
   if (apart) {
     return `${verb}: the task ${apart} has this already answered for the user (${answer.at.slice(0, 16).replace('T', ' ')} UTC; task_get {"id":"${apart}","fields":["ask_answered","asks_answered"]} reads it). `
-      + `If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not answered.`;
+      + `If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line saying why it is not answered.`;
   }
   return `${verb}: ${answer.byTitle.replace(/\s+/g, ' ').slice(0, 80)} already answered this for the user (${answer.at.slice(0, 16).replace('T', ' ')} UTC), `
     + `when you asked "${answer.ask.replace(/\s+/g, ' ').slice(0, 160)}": "${answer.text.replace(/\s+/g, ' ').slice(0, 240)}". `
-    + `Act on that answer. If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not answered.`;
+    + `Act on that answer. If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line saying why it is not answered.`;
 }
 
 /** The refusal's words for a decision letter from a task whose own status asks the user already. */
@@ -817,7 +598,7 @@ export function ownAskMessage(ownAsk: string): string {
   return `${outletVerb('letter')}: your own status already asks the user on his Needs you${wordsOr(ownAsk, 'task_get')}. `
     + 'One task asks the user one thing, in one place: a letter would put a second one before him. '
     + 'If the letter says it better (a new fact, a button), put that in your status ask instead (task_report_set, or your turn-end report). '
-    + `If it really is a separate decision he must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
+    + `If it really is a separate decision he must also make, pass same_ask_reason: one line saying why.`;
 }
 
 /** Where a new ask of the user is being put: a decision letter, a status report, a Board choice. */
@@ -826,14 +607,6 @@ export type AskOutlet = 'letter' | 'report' | 'choice';
 /** How a refusal of it starts. */
 export function outletVerb(what: AskOutlet): string {
   return what === 'letter' ? 'Not sent' : what === 'choice' ? 'Choice not added' : 'Not put on the user';
-}
-
-/** The refusal's words for an ask about a matter (a ticket, an issue) another team asks him about already. One without its words (askByIds) is named by its ids and the call that reads it. */
-export function sameMatterMessage(hit: TreeAsk & { matter: string }, what: AskOutlet): string {
-  const where = hit.where === 'letter' ? `in its open decision letter ${hit.letterId}` : 'in its status (Needs you)';
-  return `${outletVerb(what)}: ${taskNamed(hit.title, hit.taskId)}, in another team, already asks the user about ${matterWords(hit.matter)} ${where}${wordsOr(hit.ask, readsPlace(hit))}. `
-    + 'One matter is asked of the user in one place. Do not ask it again: tell that task what you know or want (task_send), and its ask carries it; the user\'s answer reaches you through it. '
-    + `If yours is a separate decision the user must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
 }
 
 export class SameAskError extends Error {

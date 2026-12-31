@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { statusOf, childrenByParent, completeStatusFacts, type StatusFacts } from '../../src/core/user-status-sync.js'
 import { teamKeysOf, teammatesIndex } from '../../src/core/same-ask-tree.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import type { Task } from '../../src/core/types.js'
 
 const ASK = 'Should the seed list wait for the shed to be repainted?'
@@ -218,7 +218,7 @@ describe('the order the sync runs in changes nothing', () => {
 describe('an ask a lead, VP or Main answered for the user', () => {
   it('shows nowhere, and a teammate folded under it reads it answered', () => {
     // Answered after the folds were made (they are stamped at NOW).
-    const answer = { key: askKey(ASK), ask: ASK, text: 'Yes, wait.', by: 'main', byTitle: 'Main', at: '2026-11-04T10:30:00.000Z' }
+    const answer = { key: exactWords(ASK), ask: ASK, text: 'Yes, wait.', by: 'main', byTitle: 'Main', at: '2026-11-04T10:30:00.000Z' }
     const first = settle(ORG)
     const holder = first.find((t) => ['top', 'kid', 'grand', 'kid2', 'side', 'orchard', 'orchard-kid', 'vp-worker'].includes(t.id) && t.user_status?.state === 'needs')!
     const after = settle(first.map((t) => (t.id === holder.id ? { ...t, ask_answered: answer } : t)))

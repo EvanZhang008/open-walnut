@@ -42,8 +42,8 @@ describe('admitOwnWorkEnded', () => {
   it('force with a reason closes past it; force without one is refused and says why', async () => {
     const deps = { ...quiet, outliving: async () => ['its agent team'] }
     expect(await admitOwnWorkEnded(task, 'sid', { force: true, reason: 'The team runs another task\'s review, not this one' }, deps)).toBeNull()
-    const r = await admitOwnWorkEnded(task, 'sid', { force: true, reason: 'ok' }, deps)
-    expect(r!.message).toMatch(/force needs a reason of 10\+ characters/)
+    const r = await admitOwnWorkEnded(task, 'sid', { force: true, reason: ' ' }, deps)
+    expect(r!.message).toMatch(/force needs a reason saying why/)
   })
 
   it('a host that cannot say holds nothing', async () => {

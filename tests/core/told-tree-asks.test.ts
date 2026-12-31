@@ -73,12 +73,9 @@ describe.each(PAIRS)('an open ask of a task beside it %s', (_pair, over) => {
     expect(left).toHaveLength(0)
   })
 
-  it('is named with its words in the refusal of an ask about the same ticket', async () => {
-    const { reader, other, ask } = await sameTicket(over)
-    const why = await refusal(refuseSameAsk(reader, ask, 'report'))
-    expect(why).toContain('already asks the user about')
-    for (const word of [other, 'Lower path', `"${ask}"`]) expect(why).toContain(word)
-    expect(why).not.toContain(`(task_get {"id":"${other}"} reads it)`)
+  it('about the same ticket holds nothing back: the reader asks too, and both show', async () => {
+    const { reader, ask } = await sameTicket(over)
+    expect(await refusal(refuseSameAsk(reader, ask, 'report'))).toBe('')
   })
 
   it('its title is told to the task folded under it, and the list never says that nothing is open', async () => {
@@ -140,7 +137,7 @@ describe.each(PAIRS)('news on the same matter from a task %s', (_pair, over) => 
   async function pair(): Promise<{ reader: string; other: string; ticket: string }> {
     const ticket = `TKT-${7000 + n}`
     // Another team: no task above both, and no lead of either project.
-    const reader = await task('Wall repair', asks(`Dig up the wall drain for ${ticket}?`), [`ticket:${ticket}`])
+    const reader = await task('Wall repair', asks(`Rake the lower bed for ${ticket}?`), [`ticket:${ticket}`])
     const top = await task('Water works', { project: over.project ?? 'Terraces' })
     const other = await task('Drain watch', { parent_task_id: top, user_status: { state: 'working', source: 'session', now: SAID, at: now() }, ...over }, [`ticket:${ticket}`])
     return { reader, other, ticket }
@@ -152,12 +149,9 @@ describe.each(PAIRS)('news on the same matter from a task %s', (_pair, over) => 
     for (const word of [SAID, 'Drain watch', other]) expect(q).toContain(word)
   })
 
-  it('is quoted in a refusal', async () => {
-    const { reader, other, ticket } = await pair()
-    const why = await refusal(refuseSameAsk(reader, `May a neighbour open the manhole for ${ticket}?`, 'report'))
-    expect(why).toContain('same_ask_reason: one line saying what you checked there')
-    for (const word of [other, SAID, 'Drain watch']) expect(why).toContain(word)
-    expect(why).not.toContain(`(task_get {"id":"${other}"} reads it)`)
+  it('refuses no ask of its own', async () => {
+    const { reader, ticket } = await pair()
+    expect(await refusal(refuseSameAsk(reader, `Which bed is next for ${ticket}?`, 'report'))).toBe('')
   })
 })
 
@@ -180,32 +174,32 @@ describe('an ask written for another task', () => {
     const board = await task('Garden board')
     // Its own ask in the same words is no reason: the choice is a decision of its own.
     const about = await task('Lower path', { ...asks(ASK), ...over })
-    expect(await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))).toBe('')
+    expect(await refusal(refuseSameAsk(about, ASK, 'choice', null, null, board))).toBe('')
     // An answer given to that task in the user's place is that task's too.
     const answered = await task('Upper path', { ...over, ask_answered: { ask: ASK, askId: 'ask-path01', text: 'Gravel, it drains', by: board, byTitle: 'Garden desk', at: now() } })
-    const again = await refusal(refuseSameAsk(answered, ASK, 'report', null, [], { id: 'ask-path01' }, board))
+    const again = await refusal(refuseSameAsk(answered, ASK, 'report', null, { id: 'ask-path01' }, board))
     expect(again).toContain('already answered')
     expect(again.includes('Gravel, it drains')).toBe(told)
     expect(again.includes(answered)).toBe(!told)
     // Its words alone, with no id or under another, are a decision of their own.
-    expect(await refusal(refuseSameAsk(answered, ASK, 'choice', null, [], null, board))).toBe('')
-    expect(await refusal(refuseSameAsk(answered, ASK, 'report', null, [], { id: 'ask-path02' }, board))).toBe('')
+    expect(await refusal(refuseSameAsk(answered, ASK, 'choice', null, null, board))).toBe('')
+    expect(await refusal(refuseSameAsk(answered, ASK, 'report', null, { id: 'ask-path02' }, board))).toBe('')
     // A letter of that same task carries no id, so its very words say it.
-    expect((await refusal(refuseSameAsk(answered, ASK, 'letter', null, [], null, board))).replace('Not sent', 'Not put on the user')).toBe(again)
+    expect((await refusal(refuseSameAsk(answered, ASK, 'letter', null, null, board))).replace('Not sent', 'Not put on the user')).toBe(again)
   })
 
   it('a letter in the words of an ask answered for him is refused as the report is; from another task, or in other words, it goes out', async () => {
     const lead = await task('Terrace lead')
     const given = { ask: ASK, askId: 'ask-path01', text: 'Gravel, it drains', by: lead, byTitle: 'Terrace lead', at: now() }
     const self = await task('Upper path', { asks_answered: [given] })
-    const report = await refusal(refuseSameAsk(self, ASK, 'report', null, [], { id: 'ask-path01' }))
+    const report = await refusal(refuseSameAsk(self, ASK, 'report', null, { id: 'ask-path01' }))
     expect(report).toContain('Gravel, it drains')
     const letter = async (id: string, words: string) => (await refusal(refuseSameAsk(id, words, 'letter'))).replace('Not sent', 'Not put on the user')
-    for (const words of [ASK, ASK.replace('?', ''), ASK.replace('?', '!')]) {
+    for (const words of [ASK, ASK.toUpperCase(), ` ${ASK}`]) {
       expect(await letter(self, words), words).toBe(report)
-      expect(await refusal(refuseSameAsk(self, words, 'report', null, [], { id: 'ask-path01' })), words).toBe(report)
+      expect(await refusal(refuseSameAsk(self, words, 'report', null, { id: 'ask-path01' })), words).toBe(report)
     }
-    for (const words of [`Please ${ASK}`, 'Lay gravel or slate on the lower terrace path before the frost?']) expect(await letter(self, words), words).toBe('')
+    for (const words of [`Please ${ASK}`, ASK.replace('?', ''), 'Lay gravel or slate on the lower terrace path before the frost?']) expect(await letter(self, words), words).toBe('')
     expect(await letter(await task('Lower path', { parent_task_id: self }), ASK)).toBe('')
     // A week on it is a new decision, as in a report.
     expect(await letter(await task('Side path', { asks_answered: [{ ...given, at: '2026-11-01T00:00:00.000Z' }] }), ASK)).toBe('')
@@ -214,9 +208,9 @@ describe('an ask written for another task', () => {
   it('a letter in the very words of an ask he withdrew for good is refused as the report is; other words go out', async () => {
     const gone = { ask: ASK, askId: 'ask-path01', text: 'Do not ask me again', by: 'human', byTitle: 'The user', at: '2026-11-01T00:00:00.000Z', withdrawn: true }
     const self = await task('Upper path', { asks_answered: [gone] })
-    const report = await refusal(refuseSameAsk(self, ASK, 'report', null, [], { id: 'ask-path01' }))
+    const report = await refusal(refuseSameAsk(self, ASK, 'report', null, { id: 'ask-path01' }))
     expect(report).toContain('Do not ask me again')
-    for (const words of [ASK, ASK.replace('?', '')]) expect((await refusal(refuseSameAsk(self, words, 'letter'))).replace('Not sent', 'Not put on the user'), words).toBe(report)
+    for (const words of [ASK, ASK.toLowerCase()]) expect((await refusal(refuseSameAsk(self, words, 'letter'))).replace('Not sent', 'Not put on the user'), words).toBe(report)
     for (const words of ['Lay slate or gravel on the lower terrace path before the frost, please?', 'Lay slate on the lower terrace path?']) {
       expect(await refusal(refuseSameAsk(self, words, 'letter')), words).toBe('')
     }

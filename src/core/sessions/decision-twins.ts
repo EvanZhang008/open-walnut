@@ -42,7 +42,7 @@ import { cardsShowAsks, placeGivenBack, placeWhereItStands, withHeldAsk } from '
 import { eachMessageRead } from '../org/reads-nothing.js';
 import { validReplies } from '../org/thread-requests.js';
 import type { OrgThread } from '../org/threads-model.js';
-import { askKey, sameAskReasonOf } from '../same-ask.js';
+import { sameAskReasonOf, exactWords } from '../same-ask.js';
 import { taskByIdIn, treeAround } from '../same-ask-tree.js';
 import { askFieldsOf, besideQuestion } from '../turn-said.js';
 import type { Task } from '../types.js';
@@ -243,7 +243,7 @@ interface Ended { id: string; ask: string; by: AnswerThere }
 async function owed(task: Task, node: string, said: readonly Given[], ended: readonly Ended[]): Promise<void> {
   await oweAnswer(task.id, said.flatMap((a) => {
     const its = ended.filter((e) => e.by === a);
-    return its.length ? [{ node, threadId: a.thread, ...(a.said.certain && a.said.decision ? { decision: a.said.decision } : {}), pick: '', owed: { at: a.said.at, key: askKey(a.said.ask), ask: quoted(its[0]!.ask, 160), cards: its.flatMap((e) => (e.id ? [e.id] : [])) } }] : [];
+    return its.length ? [{ node, threadId: a.thread, ...(a.said.certain && a.said.decision ? { decision: a.said.decision } : {}), pick: '', owed: { at: a.said.at, key: exactWords(a.said.ask), ask: quoted(its[0]!.ask, 160), cards: its.flatMap((e) => (e.id ? [e.id] : [])) } }] : [];
   }));
 }
 
@@ -369,7 +369,7 @@ export async function followMerged(node: string, keep: OrgThread, gone: string):
     for (const [i, { by, asked }] of brought.entries()) {
       const at = new Date(now - i).toISOString();
       await updateTaskRaw(by, (cur) => (sameDecisionId(cur.status_report?.ask_id, asked.id) ? {} : {
-        card_follows: [...(cur.card_follows ?? []).filter((f) => !(f.node === node && f.threadId === keep.id && sameDecisionId(f.decision, asked.id))), { node, threadId: keep.id, at, decision: asked.id, key: askKey(asked.ask), asked }].slice(-FOLLOWS_MAX),
+        card_follows: [...(cur.card_follows ?? []).filter((f) => !(f.node === node && f.threadId === keep.id && sameDecisionId(f.decision, asked.id))), { node, threadId: keep.id, at, decision: asked.id, key: exactWords(asked.ask), asked }].slice(-FOLLOWS_MAX),
       }), { push: false, source: 'card-answered' });
     }
   } catch (err) { failed('a merged card\'s own question is not followed for its task', node)(err); }

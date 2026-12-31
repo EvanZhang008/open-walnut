@@ -42,6 +42,7 @@ const READS: Record<string, string> = {
   'src/core/sessions/report-asks-now.ts': 'whether his line in the chat opens with a choice of the report\'s question: one that does is never told as "no option chosen"',
   'src/core/ask-options.ts': 'the matcher of a choice, for the readers here and the shared line',
   'src/core/org/ask-alike.ts': 'the question and choices a card asked before his reply took them off it (askedExactly): which question it was, not what he pressed',
+  'src/core/org/ask-named-again.ts': 'moves what a card holds of a question to the id its task says it has, the mark of his press with it; the session heard the press then',
   'src/core/org/card-decision.ts': 'whether a card ever asked a decision id (hadDecision): the id of the question his reply took, not his pick',
   'src/core/org/his-answers.ts': 'which decisions he answered, for the task that asks one again: a refusal says it there (ask-repeat.ts)',
   'src/core/boards/board-choice-answer.ts': 'records the answer and delivers buildChoicePrompt\'s text',

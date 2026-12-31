@@ -141,7 +141,8 @@ describe('an ask only the user approves, answered on his own words', () => {
     const { applyStatusAnswer: apply } = await import('../../src/core/sessions/status-question.js')
     expect(await apply(t.id, t.sid, spend, Date.now())).toBe(true)
     for (let i = 0; i < 4; i++) await syncUserStatuses(null, Date.now() + 60_000)
-    const r = await answer({ to: t.id, text: 'Order it.', user_words: 'red' })
+    // The first one waits beside it here (his line is filed with no chat input), so the answer names the one it is for.
+    const r = await answer({ to: t.id, text: 'Order it.', user_words: 'red', ask_id: (await getTask(t.id)).status_report!.ask_id! })
     expect(r.status).toBe(409)
     expect(errorOf(r.json)).toContain('before the spending ask')
     expect((await getTask(t.id)).ask_answered).toBeUndefined()

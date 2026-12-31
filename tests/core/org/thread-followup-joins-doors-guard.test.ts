@@ -122,6 +122,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/web/routes/org-threads-v1.ts': { calls: 2, word: 'thread_update merge_into: the caller\'s own writer (a session\'s op, or his press)' },
     'src/core/org/reply-card-merged.ts': { calls: 2, word: 'the session\'s own card line merge="..."' },
     'src/core/org/answer-said.ts': { calls: 1, word: 'the session\'s own word that his chat of this turn answers the decision of that card (words= on its line, thread_update user_words, thread_file answers)', before: /t\.chatOnly && [^\n]*\n  if \(chat\) await store\.$/ },
+    'src/core/org/ask-named-again.ts': { calls: 1, word: 'the task\'s own report: the id of one of its questions beside the very words of another, so the two cards ask one' },
     'src/core/org/card-line-below.ts': { calls: 2, word: 'the session\'s own card line merge="..." on a thread another node holds, into a thread there or on any other node (mergeAcrossNodes)' },
     'src/core/org/thread-elsewhere.ts': { calls: 2, word: 'thread_update merge_into on a thread another node holds, into a thread there or on any other node (mergeAcrossNodes): the caller\'s own writer' },
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },

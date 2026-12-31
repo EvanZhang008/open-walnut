@@ -205,8 +205,8 @@ describe('a thread line never hides what waits on the user', () => {
     expect([...listed.values()].some((v) => v.id === 'th-aaaaaa09')).toBe(false)
   })
 
-  it('a wait marked "you:" keeps its state, whatever its kind', () => {
-    const report = { state: 'waiting', at: '2026-11-20T17:59:00Z', waiting_kind: 'other', waiting_on: 'you: review the tray order', threads: [line('working')] } as never
+  it('a wait its kind says is his keeps its state', () => {
+    const report = { state: 'waiting', at: '2026-01-01T10:00:00Z', waiting_kind: 'you', waiting_on: 'which seed tray', threads: [line('working')] } as never
     expect(settleStateFromThreads(report)).toBe(report)
   })
 

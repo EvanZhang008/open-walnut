@@ -22,7 +22,7 @@
 import { notOnHeldChat } from '../org/thread-agent-files-switch.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
-import { waitWordsNameUser, type StatusReport } from '../user-status.js';
+import type { StatusReport } from '../user-status.js';
 import { cutEnd } from '../text-cut.js';
 import { spokenPart, type SpokenThread } from './status-thread-carded.js';
 import { holdsAskThreads, keepsThreads } from '../org/keeps-threads.js';
@@ -303,8 +303,8 @@ export function settleStateFromThreads(report: StatusReport, opts: { asksUser?: 
   // it reads "the answer to read; then it waits on: ..." until he writes again or its next turn of
   // its own parks it (user-status.ts), so the answer is his to read first,
   // before the task is put into waiting, and the wait is named.
-  // A wait that names him, by its kind or its words, is his (report-phase.ts phaseForReport).
-  if (report.state === 'waiting' && (report.waiting_kind === 'you' || waitWordsNameUser(report.waiting_on))) return report;
+  // A wait that names him, by its kind, is his (report-phase.ts phaseForReport).
+  if (report.state === 'waiting' && report.waiting_kind === 'you') return report;
   // Its own work going on is working already, in its own words.
   if (report.state === 'working' || (report.state === 'waiting' && report.waiting_kind === 'own')) return report;
   if (lines.some((l) => l.state === 'working')) return asState(report, 'working');

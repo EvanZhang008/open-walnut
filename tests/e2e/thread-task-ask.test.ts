@@ -20,7 +20,7 @@ import { readStatusFacts, settleUserStatusSync, stopUserStatusSync } from '../..
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { openNodeThread, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { asksDecision } from '../../src/core/org/undecided.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import { refreshPromptInputs } from '../../src/core/sessions/prompt-inputs.js'
 import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
 import { updateConfig } from '../../src/core/config-manager.js'
@@ -28,7 +28,7 @@ import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const PROJECT = 'Juniper'
-const ASK = 'Approve the Lighthouse model lamp design review'
+const ASK = 'Which bed do the beans of the garden go in: south or east?'
 let base = ''
 let lead = ''
 let owner = ''
@@ -39,8 +39,8 @@ const iso = (minAgo: number) => new Date(T0 - minAgo * 60_000).toISOString()
 
 function thread(id: string, over: Partial<OrgThread>): OrgThread {
   return {
-    id, title: 'Lighthouse review', titled: true, state: 'needs',
-    messages: [{ id: `tm-${id.slice(3)}01`, at: iso(90), text: 'Where is the Lighthouse review?', via: 'chat' }],
+    id, title: 'Bean beds', titled: true, state: 'needs',
+    messages: [{ id: `tm-${id.slice(3)}01`, at: iso(90), text: 'Which bed for the beans?', via: 'chat' }],
     createdAt: iso(90), updatedAt: iso(60), by: `task:${lead}`, ...over,
   } as OrgThread
 }
@@ -53,7 +53,7 @@ async function asks(id: string, ask: string | null, decision = 'ask-aaaaaa'): Pr
       status_report: { state: 'needs', ask, ask_id: decision, ask_own: { kind: 'user_own', why: 'Only he signs off on this design.' }, at },
       user_status: { state: 'needs', source: 'session', ask, decision: { id: decision, key: `${decision}|` } },
     }
-    : { phase: 'IN_PROGRESS', status_report: { state: 'working', now: 'Back on the model build', at }, user_status: { state: 'working' } } as never, { source: 'test' })
+    : { phase: 'IN_PROGRESS', status_report: { state: 'working', now: 'Back in the greenhouse', at }, user_status: { state: 'working' } } as never, { source: 'test' })
   const s = (await getTask(id)).user_status
   if (ask ? s?.state === 'needs' && s.ask === ask && s.decision?.id === decision : s?.state !== 'needs') return
   throw new Error(`task ${id} did not store its fixture status: ${JSON.stringify(s)}`)
@@ -67,7 +67,7 @@ const patch = (id: string, body: Record<string, unknown>) => fetch(`${base}/api/
 
 beforeAll(async () => {
   lead = (await ensureProjectLead(PROJECT)).id
-  owner = (await addTask({ title: 'Lighthouse lamp review', project: PROJECT, parent_task_id: lead })).task.id
+  owner = (await addTask({ title: 'Bean bed plan', project: PROJECT, parent_task_id: lead })).task.id
   idle = (await addTask({ title: 'Quiet task', project: PROJECT, parent_task_id: lead })).task.id
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
@@ -77,7 +77,7 @@ beforeAll(async () => {
     // Another decision, linked to the same task: never hidden.
     thread('th-b00002', { title: 'Seeds', tasks: [owner], ask: 'Pick the garden seeds for next season', messages: [{ id: 'tm-b0000201', at: iso(80), text: 'seeds?', via: 'chat' }] }),
     // Other words, no link: only the node's ask_owner makes it a pointer.
-    thread('th-b00003', { title: 'Lighthouse', ask: 'Can you look at the Lighthouse sketch at some point?', messages: [{ id: 'tm-b0000301', at: iso(70), text: 'lighthouse?', via: 'chat' }] }),
+    thread('th-b00003', { title: 'Beans', ask: 'Can you look at the bean thing before Friday?', messages: [{ id: 'tm-b0000301', at: iso(70), text: 'beans?', via: 'chat' }] }),
   ] }))
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -158,16 +158,16 @@ describe('a thread whose decision a task asks him', () => {
   it('answered there for him: the owner\'s thread stays a quiet pointer marked answered, never his needs again', async () => {
     await asks(owner, ASK, 'ask-cccccc')
     expect((await patch('th-b00003', { ask_owner: owner })).status).toBe(200)
-    const { askKey } = await import('../../src/core/same-ask.js')
-    await updateTaskRaw(owner, { ask_answered: { key: askKey(ASK), ask: ASK, text: 'Approved for him.', by: lead, byTitle: 'Lead', at: new Date().toISOString(), askId: 'ask-cccccc' } } as never, { source: 'test' })
+    const { exactWords } = await import('../../src/core/same-ask.js')
+    await updateTaskRaw(owner, { ask_answered: { key: exactWords(ASK), ask: ASK, text: 'The south bed.', by: lead, byTitle: 'Lead', at: new Date().toISOString(), askId: 'ask-cccccc' } } as never, { source: 'test' })
     await asks(owner, null)
     const r = await list()
     expect(r.threads.find((t) => t.id === 'th-b00003')).toMatchObject({ state: 'pending', shown: false, askedIn: { task: owner, via: 'owner', answered: true } })
   })
 
   it('he answered in the task himself (his message after its last ask): quiet, never his needs again; nothing from him: back', async () => {
-    const other = (await addTask({ title: 'Lighthouse repaint plan', project: PROJECT, parent_task_id: lead })).task.id
-    const ROLL = 'Approve the Lighthouse repaint plan for the outer stairs'
+    const other = (await addTask({ title: 'Pond plan', project: PROJECT, parent_task_id: lead })).task.id
+    const ROLL = 'Which corner of the garden does the pond go in?'
     await asks(other, ROLL, 'ask-eeeeee')
     const dir = path.join(WALNUT_HOME, 'org', 'threads')
     const file = JSON.parse(await fs.readFile(path.join(dir, `${lead}.json`), 'utf8')) as { threads: OrgThread[] }
@@ -225,16 +225,16 @@ describe('a plain line of the lead on a card that only points at a task\'s quest
     setAnswerBeforeAsk(true)
   })
 
-  it.each([['the task\'s own words', ASK], ['words of the lead', 'Can you look at the Lighthouse sketch at some point?']])('leaves no question there, before he answers and after: the lead named the task, on a card in %s', async (_how, words) => {
+  it.each([['the task\'s own words', ASK], ['words of the lead', 'Can you look at the bean thing before Friday?']])('leaves no question there, before he answers and after: the lead named the task, on a card in %s', async (_how, words) => {
     for (const answered of [false, true]) {
       await asks(owner, ASK, 'ask-cccccc')
-      const { id } = await open(`Lighthouse ${words.length} ${answered}`, words, ['Approve', 'Not yet'])
+      const { id } = await open(`Beans ${words.length} ${answered}`, words, ['Approve', 'Not yet'])
       expect((await patch(id, { ask_owner: owner })).status).toBe(200)
       expect((await list()).threads.find((t) => t.id === id)).toMatchObject({ state: 'pending', askedIn: { task: owner } })
       const at = new Date().toISOString()
       if (answered) await updateTaskRaw(owner, {
         phase: 'IN_PROGRESS', user_status: { state: 'working' }, status_report: { state: 'working', now: 'Building', at, last_ask: { id: 'ask-cccccc', ask: ASK, at } },
-        ask_answered: { key: askKey(ASK), ask: ASK, ask_id: 'ask-cccccc', text: 'Approve', at: new Date(Date.now() + 5).toISOString(), by: 'human', byTitle: 'you' },
+        ask_answered: { key: exactWords(ASK), ask: ASK, ask_id: 'ask-cccccc', text: 'Approve', at: new Date(Date.now() + 5).toISOString(), by: 'human', byTitle: 'you' },
       } as never, { source: 'test' })
       await line(id, { state: 'answered', done: true, reply: 'The review doc has a new page.' })
       expect(await waits(id), answered ? 'after his answer' : 'while the task asks').toBe(false)
@@ -246,7 +246,7 @@ describe('a plain line of the lead on a card that only points at a task\'s quest
 
   it('keeps a decision of its own, beside a task that asks another or the very same words', async () => {
     await asks(owner, ASK, 'ask-dddddd')
-    for (const [title, ask, options] of [['Pots', 'Clay or tin pots for the shelf?', ['Clay', 'Tin']], ['Lighthouse once more', ASK, ['Approve', 'Not yet']]] as const) {
+    for (const [title, ask, options] of [['Pots', 'Clay or tin pots for the shelf?', ['Clay', 'Tin']], ['Beans once more', ASK, ['Approve', 'Not yet']]] as const) {
       const { id } = await open(title, ask, [...options])
       await line(id, { state: 'answered', done: true, reply: 'The shelf is up.' })
       expect(await waits(id), title).toBe(true)

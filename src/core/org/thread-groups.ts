@@ -16,7 +16,7 @@ import { doneGroupShown, doneKind } from './thread-done-kind.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { questionOwed, threadStatus, type Status5Thread } from './thread-status5.js';
 import { statusReads } from './reads-nothing.js';
-import { asksDecision, type AskingThread } from './undecided.js';
+import { asksDecision, keptDecisions, leftBeside, type AskingThread } from './undecided.js';
 import { waitingDecision } from './kept-served.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
@@ -363,6 +363,8 @@ export function threadCounts<T extends Counted & { title: string }>(threads: rea
   const below = lit.filter((t) => !!t.owner);
   // A thread holding the task's own ask is that task's Needs you, counted there (thread-report-ask.ts).
   const needs = shown.filter((t) => asksDecision(t as unknown as AskingThread) && !t.heldAsk);
+  // Each question beside the one its card is counted by, the task's own on it too.
+  const beside = shown.reduce((n, t) => { const a = t as unknown as AskingThread; return n + (t.state === 'needs' ? keptDecisions(a).filter((r) => leftBeside(r, a)).length : Math.max(0, keptDecisions(a).length - 1)); }, 0);
   // Newest watch first: the one he watched last names the row when nothing waits on him.
   const watched = watchingOf(shown).reverse();
   const newest = (list: readonly T[]) => list.reduce<T | undefined>((a, t) => (!a || changedForHimAt(t) > changedForHimAt(a) ? t : a), undefined);
@@ -374,7 +376,7 @@ export function threadCounts<T extends Counted & { title: string }>(threads: rea
   const holding = needs.length ? undefined : newest(shown.filter((t) => !!t.heldAsk && asksDecision(t as unknown as AskingThread)));
   return {
     ...(holding ? { held: { id: holding.id, title: holding.title, ask: words(holding) } } : {}),
-    shown: lit.length, needs: needs.length, ...(watched.length ? { watched: watched.length } : {}),
+    shown: lit.length, needs: needs.length, ...(beside ? { beside } : {}), ...(watched.length ? { watched: watched.length } : {}),
     ...(top ? { title: top.title, id: top.id, ...(watchedNow(top) ? { titleWatched: true } : {}) } : {}),
     ...(ask ? { ask } : {}),
     ...(below.length ? { below: below.length } : {}),

@@ -103,11 +103,10 @@ describe('a task with no lead above it that waits on "lead" waits on another tas
     expect(phaseForReport(said(), {}, true)).toBe('WAITING')
   })
 
-  it('what asks the user still does: needs with an ask, a wait on you, words that name them', () => {
+  it('what asks the user still does: needs with an ask, a wait its kind says is on you', () => {
     const asks: StatusReport[] = [
       { state: 'needs', at: iso(NOW - 60_000), ask: 'Pick A or B?' },
       said({ waiting_kind: 'you', waiting_on: 'your pick of A or B' }),
-      said({ waiting_on: 'you: paste the meeting notes' }),
     ]
     for (const report of asks) {
       for (const phase of ['IN_PROGRESS', 'NEED_ACTION', 'WAITING']) {

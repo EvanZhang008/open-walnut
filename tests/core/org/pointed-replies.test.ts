@@ -19,7 +19,7 @@ import { waitingDecision } from '../../../src/core/org/kept-served.js'
 import { replyOnThread } from '../../../src/core/org/thread-reply.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { mergeThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { askKey } from '../../../src/core/same-ask.js'
+import { exactWords } from '../../../src/core/same-ask.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import type { Task } from '../../../src/core/types.js'
@@ -54,8 +54,41 @@ const rows = async () => (await readThreads(node)).threads
 const read = async (id: string) => (await rows()).find((t) => t.id === `th-0000000000${id}`)!
 const says = (id: string, text: string, over: Raw = {}) => replyOnThread({ viewer: node, node, threadId: `th-0000000000${id}`, text, by: 'human', at: new Date().toISOString(), ...over } as never)
 /** The pointer of a task that waits on A, or on B, of the card `id`. */
-const on = (id: string, which: 'aaaa' | 'bbbb' = 'aaaa', over: Partial<DecisionPointer> = {}): DecisionPointer => ({ taskId: node, thread: `th-0000000000${id}`, decisionId: `ask-${which}${id}`, askKey: askKey(which === 'aaaa' ? A : B), at: ago(32), ...over })
+const on = (id: string, which: 'aaaa' | 'bbbb' = 'aaaa', over: Partial<DecisionPointer> = {}): DecisionPointer => ({ taskId: node, thread: `th-0000000000${id}`, decisionId: `ask-${which}${id}`, askKey: exactWords(which === 'aaaa' ? A : B), at: ago(32), ...over })
 const stands = async (id: string, ref = on(id)) => cardPointed((await getTask(node)) as Task, await rows(), ref)
+
+describe('a pointer an older Walnut set on a card with no decision id, its words cut to some of them', () => {
+  const OLD: Partial<DecisionPointer> = { decisionId: undefined, askKey: 'larch oak raised bed' }
+  const own = (id: string, min = 40) => askA(id, { askId: `ak-aaaaaaaa${id}`, at: ago(min), filedAt: ago(min) })
+  it('is of what waited there as it was set: it waits with it, and his answer there is its answer', async () => {
+    await put(card('71', [own('71')]))
+    expect(await stands('71', on('71', 'aaaa', OLD))).toMatchObject({ ask: A })
+    expect((await stands('71', on('71', 'aaaa', OLD)))?.answered).toBeUndefined()
+    await says('71', 'Oak', { askId: 'ak-aaaaaaaa71' })
+    expect(await stands('71', on('71', 'aaaa', OLD))).toMatchObject({ ask: A, answered: true })
+  })
+  it('is not of a question put there later', async () => {
+    await put(card('72', [own('72', 25)], { needsAt: ago(25) }))
+    expect(await stands('72', on('72', 'aaaa', OLD))).toBeUndefined()
+  })
+  it('of two that waited there as it was set, it is of neither', async () => {
+    await put(card('74', [own('74'), askB('74', { askId: 'ak-bbbbbbbb74', at: ago(45), filedAt: ago(45) })]))
+    expect(await stands('74', on('74', 'aaaa', OLD))).toBeUndefined()
+  })
+  it('a card with no record of its questions goes by its own times', async () => {
+    const bare = (id: string, over: Raw = {}) => card(id, [], { state: 'needs', ask: A, askId: `ak-aaaaaaaa${id}`, reply: undefined, updatedAt: ago(40), messages: [{ id: `tm-0000000001${id}`, at: ago(58), text: 'How are the beds?', via: 'chat' }], ...over })
+    await put(bare('73'))
+    expect(await stands('73', on('73', 'aaaa', OLD))).toMatchObject({ ask: A })
+    await says('73', 'Oak')
+    expect(await stands('73', on('73', 'aaaa', OLD))).toMatchObject({ answered: true })
+    // Its agent wrote there after the pointer was set, and he replied to that: which question it was, nothing tells.
+    const replied = (id: string, over: Raw = {}) => bare(id, { state: 'working', updatedAt: ago(5), messages: [{ id: `tm-0000000001${id}`, at: ago(5), text: 'Oak', via: 'chat' }], ...over })
+    await put(replied('75'))
+    expect(await stands('75', on('75', 'aaaa', OLD))).toMatchObject({ answered: true })
+    await put(replied('76', { reply: B, replyAt: ago(10) }))
+    expect(await stands('76', on('76', 'aaaa', OLD))).toBeUndefined()
+  })
+})
 
 describe('a card that keeps two decisions', () => {
   it('his press on one answers that one alone', async () => {

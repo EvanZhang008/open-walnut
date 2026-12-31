@@ -686,8 +686,7 @@ export function createEnvelopeKit(): EnvelopeKit {
     });
   }
 
-  /** A force reason long enough to say something, short enough to stay a reason. */
-  const REOPEN_REASON_MIN = 10;
+  /** A force reason short enough to stay a reason. */
   const REOPEN_REASON_MAX = 500;
 
   /**
@@ -715,11 +714,11 @@ export function createEnvelopeKit(): EnvelopeKit {
           + 'the reason leads your message, so the task and the user see why it was reopened.',
       };
     }
-    if (reason.length < REOPEN_REASON_MIN) {
+    if (!reason) {
       return {
         ok: false,
         code: 'bad_request',
-        message: `force:true needs a reason (at least ${REOPEN_REASON_MIN} characters) saying why ${name}, which is complete, `
+        message: `force:true needs a reason saying why ${name}, which is complete, `
           + 'must act again.',
       };
     }

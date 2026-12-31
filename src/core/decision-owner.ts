@@ -8,18 +8,21 @@
  */
 import type { Task } from './types.js';
 import type { StatusReport, UserStatus } from './user-status.js';
-import { answersOf, askKey, foldOf, FOLDABLE_SOURCES, withdrawnAtOf, type SameAskFold } from './same-ask.js';
+import { answersOf, foldOf, foldOfReport, FOLDABLE_SOURCES, withdrawnAtOf, type SameAskFold, askedInWords, exactWords } from './same-ask.js';
 import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { ASK_OVER, reportDecision } from './ask-decision.js';
+import { decisionSinceOf } from './sessions/user-spoke.js';
 import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
 import { decisionsAsked } from './org/ask-alike.js';
 import { askThreadsServed } from './org/ask-threads.js';
 import { askedOnThrough, cardAsk, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, putQuestionOn, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
+import { sameDecisionId } from './org/ask-id-words.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
 import { LETTER_REFUSALS, letterFor, letterIdOf, letterPointed, lettersOnCard, readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { mayBeTold } from './sessions/card-end.js';
 import { namesFollowed, standingHeld, standingPlaceFor } from './sessions/standing-pointer.js';
+import { asksBeside } from './sessions/hold-items.js';
 import { log } from '../logging/index.js';
 
 type Ref = DecisionPointer;
@@ -42,13 +45,22 @@ function holds(task: Task, ref: Ref, onThread: ThreadDecision | null): boolean {
   const s = task.user_status;
   const decision = s?.decision ?? reportDecision(task.status_report, task.due_date);
   const ask = s?.state === 'needs' && !s.heldAsk ? s.ask : task.status_report?.state === 'needs' ? task.status_report.ask : undefined;
-  return named(ref, decision?.id, ask);
+  return named(ref, decision?.id, ask, s?.state === 'needs' && !s.heldAsk && s.source !== 'session' ? null : decisionSinceOf(task.status_report));
 }
 
-/** `ref` names this ask: by the decision id it holds, else (one stored before asks had ids) by the key of its words. */
-const named = (ref: Ref, id: string | undefined, ask: string | undefined): boolean => !!ask && (ref.decisionId ? id === ref.decisionId : askKey(ask) === ref.askKey);
+/**
+ * `ref` names this ask: by the decision id it holds; one stored with none, by its very words, else by the times: that task has asked
+ * this very question without a break since before the pointer was set (`since`). An older Walnut kept only some of the words, which
+ * equal no question's now.
+ */
+const named = (ref: Ref, id: string | undefined, ask: string | undefined, since: string | null): boolean =>
+  !!ask && (ref.decisionId ? id === ref.decisionId : askedInWords(ask, ref.askKey) || (!!ref.at && !!since && since <= ref.at));
 
 const finished = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'done';
+
+/** The question `ref` names that `owner` asks beside the one its report asks now (sessions/hold-items.ts asksBeside): it waits on him there still. Pure. */
+const waitsBeside = (owner: Task, ref: Ref | undefined): StatusReport | undefined =>
+  (ref?.decisionId && !owner.org_role ? asksBeside(owner.status_report, owner.result_report).find((q) => sameDecisionId(q.ask_id, ref.decisionId)) : undefined);
 
 /** A decision on a needs thread as the fold reads a shown ask. */
 const threadAsk = (owner: Task, d: ThreadDecision): PointedAsk => ({ id: owner.id, title: owner.title, ask: d.ask, card: d.thread, ...(d.id ? { decision: { id: d.id, key: d.id } } : {}) });
@@ -121,7 +133,9 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     if (ref?.thread) return held ? cardPointed(owner, held.threads, ref) : undefined;
     // The decision a needs thread of its own carries (org/thread-held-decision.ts): the one the ref names, or the fold that led here.
     const onThread = decisionFor(owner, held, ref, folded);
-    if (ref && !holds(owner, ref, onThread)) return undefined;
+    const own = !ref || holds(owner, ref, onThread), beside = own ? undefined : waitsBeside(owner, ref);
+    if (!own && !beside) return undefined;
+    if (beside && !finished(owner)) return { id: owner.id, title: owner.title, ask: beside.ask!, decision: reportDecision(beside, owner.due_date)! };
     seen.add(id);
     if (settled) return owner.user_status?.state === 'needs' && !owner.user_status.heldAsk ? undefined : { ...settled, id: owner.id, title: owner.title };
     const cards = !ref && held ? openCardsOf(owner, held.threads) : [];
@@ -149,7 +163,7 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
       }
       if (stored) {
         // The pointer is of its report's ask: a report that asks another decision by now, before its status shows it, leads nowhere.
-        if (ref && !named(ref, reportDecision(owner.status_report, owner.due_date)?.id, owner.status_report!.ask)) return undefined;
+        if (ref && !named(ref, reportDecision(owner.status_report, owner.due_date)?.id, owner.status_report!.ask, decisionSinceOf(owner.status_report))) return undefined;
         id = stored.taskId; ref = stored; continue;
       }
       if (s?.sameAsk) { id = s.sameAsk.id; ref = undefined; folded = s.sameAsk.decision; continue; }
@@ -208,7 +222,7 @@ export async function answeredWhereLeft(task: Task, report: StatusReport | null 
   const ref = report?.state === 'needs' ? report.decision_owner : undefined, fold = foldKept(task.user_status, task.status_report?.ask);
   if (!ref || ref.apart || (isTaskPointer(ref) && ref.unanswered)) return false;
   if (isTaskPointer(ref) && !ref.told_at && await overByALine(await (await import('./task-manager.js')).getTask(ref.taskId).catch(() => undefined), ref)) return false;
-  if ((ref.told_at && !ref.letter && !ref.unanswered) || (fold?.answered && !fold.spoke && fold.id === ref.taskId && fold.key === askKey(report!.ask))) return true;
+  if ((ref.told_at && !ref.letter && !ref.unanswered) || (fold?.answered && !fold.spoke && fold.id === ref.taskId && (foldOfReport(fold, report!.at) || askedInWords(fold.key, report!.ask)))) return true;
   const all = await (await import('./task-manager.js')).taskStoreSnapshot(), chain = ownerChain(ref.taskId, tasksByIdOf(all));
   const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters([...pointedLettersOf(chain), ...(ref.letter ? [ref] : [])])]);
   const there = resolveDecisionOwner(task, ref.taskId, all, ref, (id) => held.get(id), undefined, lettersOf);
@@ -217,7 +231,7 @@ export async function answeredWhereLeft(task: Task, report: StatusReport | null 
 
 /** The decision a needs thread of `owner` carries: the one `ref` names, else the one of the decision id `folded`. */
 function decisionFor(owner: Task, held: HolderThreads | undefined, ref: Ref | undefined, folded: string | undefined): ThreadDecision | null {
-  const want = ref ? { ...(ref.decisionId ? { id: ref.decisionId } : {}), key: ref.askKey } : folded ? { id: folded } : null;
+  const want = ref ? { ...(ref.decisionId ? { id: ref.decisionId } : {}), key: ref.askKey, ...(ref.at ? { at: ref.at } : {}) } : folded ? { id: folded } : null;
   return want ? decisionOnThread(owner, held, want) : null;
 }
 
@@ -308,7 +322,7 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
     const held = task.status_report?.decision_owner;
     const pointer = held?.standing === place.with && held.taskId === place.node ? { ...held, quiet: place.quiet }
       // Keyed by its own words: not one word of the other place's question is kept on this task.
-      : { taskId: place.node, askKey: askKey(report.ask ?? ''), at: new Date().toISOString(), standing: place.with, ...(place.quiet ? { quiet: true as const } : {}) };
+      : { taskId: place.node, askKey: exactWords(report.ask), at: new Date().toISOString(), standing: place.with, ...(place.quiet ? { quiet: true as const } : {}) };
     return { ...report, same_as: place.node, decision_owner: pointer };
   }
   // The card pointer it already holds stays when the session's own write is carried over a turn end,
@@ -364,7 +378,7 @@ async function bindLetter(task: Task, report: StatusReport, letter: string, all:
   }
   const at = await letterFor(task, letter, report.session_id ?? task.session_id, all);
   if ('why' in at) return null;
-  return { ...report, same_as: letter, decision_owner: { taskId: letter, letter, askKey: askKey(report.ask ?? ''), at: new Date().toISOString(), ...at } };
+  return { ...report, same_as: letter, decision_owner: { taskId: letter, letter, askKey: exactWords(report.ask), at: new Date().toISOString(), ...at } };
 }
 
 /**

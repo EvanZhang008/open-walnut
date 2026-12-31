@@ -394,6 +394,8 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
         if (answer && !answer.onQuestion?.thanks && !r.keptOpen && askStands(r, before)) { changed = true; return settledBy(r, answer); }
         // It asks nothing any more, so it is no longer his to read either: a question the node took back, its choices
         // gone, must not still read "Need you to read" above the words that took it back.
+        // Its task's report asks it on this card from now on (ask-named-again.ts): the message stays the one that does.
+        if (!his && !!r.askId && r.askId === e.t.reportAsk?.id) return r;
         if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
         if (!r.keptOpen) return r;
         changed = true;

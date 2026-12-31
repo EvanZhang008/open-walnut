@@ -123,6 +123,8 @@
 .status-card-reason.status-card-needs-line { display: flex; align-items: center; gap: 6px; text-overflow: clip; }
 .status-card-needs-line .needs-category { flex: none; font-weight: 600; }
 .status-card-needs-line .needs-line-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* How many more questions wait: never cut with the words before it. */
+.status-card-needs-line .needs-line-more { flex: none; color: var(--fg-muted); }
 /* Both lines are agent text (AgentText, whose base rule wraps): the row keeps its one line. */
 .status-card-reason[data-agent-text], .status-card-needs-line .needs-line-text[data-agent-text] { white-space: nowrap; overflow-wrap: normal; }
 .needs-category-decide { color: var(--error); }

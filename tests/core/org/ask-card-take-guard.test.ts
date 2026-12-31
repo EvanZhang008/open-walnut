@@ -198,7 +198,7 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'withTakenExplained: the card that took the ask still asks it, by the taken ask\'s own words', re: /decisionOn\(\[t\], takenWords\(taken\)\)/ },
   ],
   'src/core/org/ask-taken.ts': [
-    { what: 'carrierOf: a taken ask still carried by a card, here or where the card went, never one under another decision id, unless the card\'s own earlier asking of the taken one stands for it', re: /const words = takenWords\(taken\);\s*for \(let rest = threads; ;\) \{\s*const on = decisionOn\(rest, words\);\s*if \(!on \|\| !holdsOther\(on\.as, taken\.ask\.ask_id\) \|\| stoodFor\(on, taken\.ask\.ask_id\)\) return on\?\.card \?\? null;/ },
+    { what: 'carrierOf: a taken ask still carried by a card, here or where the card went, never one under another decision id, unless the card\'s own earlier asking of the taken one stands for it', re: /const words = takenWords\(taken\);\s*for \(let rest = threads; ;\) \{\s*const on = decisionOn\(rest, words\);\s*if \(!on \|\| !holdsOther\(on\.as, taken\.ask\.ask_id\) \|\| stoodFor\(on, taken\.ask\.ask_id\)\) return on;/ },
   ],
 }
 
@@ -260,8 +260,10 @@ describe('no card takes a decision that is not his to answer now (review 2026-12
   // from the SOURCE: a new function that takes fails here until it holds the rule before its take.
   const takers = files(SRC).filter((f) => /\btakenOff\(/.test(code(readFileSync(f, 'utf8'))) && rel(f) !== 'src/core/org/ask-taken-report.ts').map(rel)
 
-  it('the takes all live in one file', () => {
-    expect(takers).toEqual([TAKE_FILE])
+  it('the takes all live in one file, but for the ones that keep a question beside the one asked now', () => {
+    // Each runs only for a question found neither answered nor over (open-ask-kept.ts askFactsOf).
+    expect([...takers].sort()).toEqual(['src/core/org/ask-beside-ask.ts', 'src/core/org/ask-named-again.ts', TAKE_FILE])
+    expect(code(readFileSync(path.join(ROOT, 'src/core/org/ask-named-again.ts'), 'utf8'))).toMatch(/await askFactsOf\(task, own[\s\S]*?const beside = same \|\| !over \? own : undefined;[\s\S]*?reportNow\(cur, \{ \.\.\.one, on: kept, twin \}, beside, /)
   })
 
   const src = code(readFileSync(path.join(ROOT, TAKE_FILE), 'utf8'))

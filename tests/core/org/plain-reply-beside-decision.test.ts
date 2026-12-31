@@ -99,7 +99,7 @@ describe.each([['files', false], ['the database', true]] as const)('a decision w
       await fileThreadMessage(N, { text: 'The one that lasts, please', via: 'follow-up', threadId: id, re: m.id, reReplies: [ask.name], at: new Date().toISOString() } as never)
     }],
     ['the agent says it is void: he never read them', 'unread', () => node({ outdated: 'The fence was sold.' })],
-    ['asked again in more words that hold them, then void', 'unread', async () => { await node({ state: 'needs', ask: 'Oak or pine?', reply: `${WORDS} Oak rose to 40.`, options: ['Oak', 'Pine'], user_kind: 'user_own', user_kind_why: 'It is his fence.' }); expect(twin(await card())).toEqual(['done']); await node({ outdated: 'The fence was sold.' }) }],
+    ['asked again in other words, then void', 'unread', async () => { await node({ state: 'needs', ask: 'Oak or pine?', reply: `${WORDS} Oak rose to 40.`, options: ['Oak', 'Pine'], user_kind: 'user_own', user_kind_why: 'It is his fence.' }); expect(twin(await card()), 'its words changed: they are his to read again').toEqual(['unread']); await node({ outdated: 'The fence was sold.' }) }],
     ['the agent asks another question in its place', 'unread', async () => node({ supersedes: [(await card()).messages.flatMap((x: Raw) => x.replies ?? []).find((r: Raw) => r.kind === 'ask').askId], state: 'needs', ask: 'Paint it green?', reply: 'Paint it green? The old paint is off.', options: ['Green', 'White'], user_kind: 'user_own', user_kind_why: 'It is his fence.' })],
   ])('the question ends, %s', async (_how, how, end) => {
     await older(false, {}); await node({ state: 'working', reply: MORE })

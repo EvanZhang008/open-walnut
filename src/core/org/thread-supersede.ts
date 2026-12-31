@@ -38,8 +38,6 @@ export { namedVerdict, writerTask, type NamedRefusedWhy, type NamedVerdict } fro
 import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
 
-export const SEPARATE_REASON_MIN = 10;
-
 export interface OpenAsk { id: string; kind: 'thread' | 'letter'; title: string }
 
 /**
@@ -161,8 +159,8 @@ export function tookNothingOff(supersedes: unknown, off: ReadonlyArray<{ id: str
 }
 
 /** The questions of the card itself that its write's `supersedes` names: one left open there, or its own where the write asks another (undecided-write.ts endReplaced). Pure. */
-export function namedOnCard(cur: OrgThread, patch: Pick<ThreadPatch, 'ask' | 'supersedes'>): Array<{ id: string }> {
-  const other = asksDecision(cur) && !!patch.ask?.trim() && !sameQuestionText(cur, patch);
+export function namedOnCard(cur: OrgThread, patch: Pick<ThreadPatch, 'ask' | 'decision' | 'supersedes'>): Array<{ id: string }> {
+  const other = asksDecision(cur) && (!!keptById(cur, patch.decision) || (!!patch.ask?.trim() && !sameQuestionText(cur, patch)));
   return namedIds(patch.supersedes).filter((x) => !!keptById(cur, x) || (x === cur.askId && other)).map((id) => ({ id }));
 }
 

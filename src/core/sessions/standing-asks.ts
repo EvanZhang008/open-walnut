@@ -17,7 +17,7 @@
  * An end is only what the place's own record SHOWS (endedHow): his answer filed there, the card closed or
  * settled by its task, a card that only points at a task's ask, another question there, the task
  * complete. A question is known again by its decision id; only where the mark or the place has none, by its own words
- * as they were (askKey): the same words under another id are another decision. Never by likeness. A card that moved or was merged is read where it is now (standing-follow.ts), and an
+ * as they were (same-ask.ts askedInWords): the same words under another id are another decision. Never by likeness. A card that moved or was merged is read where it is now (standing-follow.ts), and an
  * end note whose send fails opens the mark again. A place that could not be read, whose session runs a
  * turn, or that he snoozed or asked a question back on, has not ended: the mark stays. A card missing
  * from a Threads list that came back empty is not known either (a failed read can come back empty). While
@@ -26,7 +26,7 @@
  */
 import { withoutCredentials } from '../credential-text.js';
 import { log } from '../../logging/index.js';
-import { askKey, type AskAnswer } from '../same-ask.js';
+import { type AskAnswer, askedInWords, exactWords } from '../same-ask.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { asksHim } from '../org/ask-alike.js';
@@ -56,15 +56,11 @@ const ASK_MAX = 200;
 /** Another team's words as kept or quoted here: one line, cut, never a code or a password (credential-text.ts). */
 export const flat = (s: string, n: number) => withoutCredentials(s).replace(/\s+/g, ' ').trim().slice(0, n);
 
-/** One question's own text, as written but for its case and spaces: what tells apart two whose words are all framing ("Shall we go ahead?"). */
-const text = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+/** `ask` is the question of the mark, as that place asked it then, word for word: `key` holds its words whole, `said` as `flat` cut them, so `ask` is read against it cut the same way (an older Walnut kept only some of the words in `key`). */
+export const asksThat = (m: StandingAsk, ask: string | null | undefined): boolean => askedInWords(ask, m.key) || askedInWords(flat(ask ?? '', ASK_MAX), m.said);
 
-/** `ask` is the question of the mark, as that place asked it then: the mark finds its own question again by its own words. */
-export const asksThat = (m: StandingAsk, ask: string | null | undefined): boolean => {
-  if (!ask?.trim()) return false;
-  const key = askKey(ask);
-  return key ? key === (m.key || askKey(m.said)) : text(ask) === text(m.said);
-};
+/** The mark's question in its words: `said` is cut at ASK_MAX, and then only `key` holds them whole (an older Walnut kept some of the words there, so it is never read for a short one). */
+export const wholeAsk = (m: StandingAsk): string => ((m.said ?? '').length < ASK_MAX || !m.key ? exactWords(m.said) || m.key || '' : m.key);
 
 /** The question `ask`, whose decision is `id`, is the one of the mark: by the two ids when both have one, else by the mark's own words. */
 const isMarked = (m: StandingAsk, id: string | null | undefined, ask: string | null | undefined): boolean =>
@@ -72,9 +68,6 @@ const isMarked = (m: StandingAsk, id: string | null | undefined, ask: string | n
 
 /** The decision id an answer recorded on a task was given to (same-ask.ts AskAnswer). */
 const answeredId = ({ askId }: AskAnswer): string => (askId ?? '').toLowerCase();
-
-/** His words end as a question: he asked back, he did not choose. */
-const QUESTION_BACK = /[?\uff1f]\s*$/;
 
 /** What the place of a mark is now, as read: its task (absent: gone from the store) and, for a card, its node's Threads (absent: the read failed). */
 export interface PlaceNow {
@@ -129,11 +122,13 @@ export function endedHow(m: StandingAsk, place: PlaceNow): Ended | null {
       spoke ??= msg.at;
       // His choice of that decision: only a message he wrote himself.
       const id = decisionNamedOn(card, msg);
-      if (!id || msg.answers?.stale || !repliesToDecision(card, msg) || QUESTION_BACK.test(msg.text)) continue;
+      if (!id || msg.answers?.stale || !repliesToDecision(card, msg)) continue;
       if (!m.decision || answersDecision(card, msg, m.decision)) {
         // Answered by his words, beside another question of its Request they may be a press of: no press of this one.
         const press = m.decision && answeredBy(card, msg, m.decision)?.acted?.ended ? undefined : pressOf(card, msg);
-        return { how: 'answered', at: msg.at, ...(press?.picked?.length === 1 && !press.more ? { chose: press.picked[0]!, pressed: true } : { chose: msg.text }) };
+        if (press?.picked?.length === 1 && !press.more) return { how: 'answered', at: msg.at, chose: press.picked[0]!, pressed: true };
+        // Words of his are his answer once its agent said so (asked-answer.ts), or pressed beside them; else they are there to read: he may have asked back.
+        if (press?.picked?.length || (msg.quoted && msg.onQuestion?.named)) return { how: 'answered', at: msg.at, chose: msg.text };
       }
     }
     // His words on the card since the mark: the follower reads them before anything (its own card may be the other place).
@@ -317,7 +312,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
           }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
           woken.push(task.id);
           // He may change that pick while its agent has not acted on it.
-          if (ended.how === 'answered') await followPick(task.id, { node, ...(there.threadId ? { threadId: there.threadId, at: ended.at } : {}), ...(m.decision ? { decision: m.decision } : {}), ask: m.key ?? askKey(m.said ?? '') });
+          if (ended.how === 'answered') await followPick(task.id, { node, ...(there.threadId ? { threadId: there.threadId, at: ended.at } : {}), ...(m.decision ? { decision: m.decision } : {}), ask: wholeAsk(m) });
           log.task.info('standing asks: the place a task left its decision to ended, the task told', { taskId: task.id, node, keeperThread: there.threadId ?? null, how: ended.how });
         } catch (err) {
           log.task.warn('standing asks: ended note not delivered', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });

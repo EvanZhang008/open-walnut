@@ -28,9 +28,9 @@ import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 
 // One ask in three wordings: the first, then a time estimate added, then clauses moved.
-const ASK_1 = 'Create the plot-alpha-1 seed list with the settings I gave?'
-const ASK_2 = 'Create the plot-alpha-1 seed list with my settings? You own it; the full bed setup follows (about 50 minutes).'
-const ASK_3 = 'With my settings, go ahead and create the seed list plot-alpha-1? About 50 minutes for the full setup after.'
+const ASK_1 = 'Build the bench by the pond from the plan on the shelf?'
+const ASK_2 = 'Build the pond bench from the shelf plan? The paint follows (about 50 minutes).'
+const ASK_3 = 'From the plan on the shelf, shall the bench by the pond be built? About 50 minutes for the paint after.'
 const ASK_NEW = 'Delete the old shelf label file now that the recount is done?'
 
 let base = ''
@@ -45,7 +45,7 @@ async function call(method: string, url: string, body?: unknown): Promise<{ stat
 
 /** One turn end asking `ask`, stored as the status question stores its answer. */
 async function turnEnd(ask: string, extra: string[] = []): Promise<void> {
-  const report = readStatusReport(['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: it opens a paid seed order', ...extra, 'FOR_USER_NOW: ready'].join('\n'))
+  const report = readStatusReport(['FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, 'FOR_USER_ASK_OWN: spending: it uses the good timber', ...extra, 'FOR_USER_NOW: ready'].join('\n'))
   expect(report).not.toBeNull()
   await new Promise((r) => setTimeout(r, 5))
   await applyStatusAnswer(taskId, SID, report!, Date.now())
@@ -64,7 +64,7 @@ beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   vpId = (await ensureProjectLead('Garden')).id
-  taskId = (await addTask({ title: 'Alpha seed list', project: 'Garden' } as never)).task.id
+  taskId = (await addTask({ title: 'Pond bench', project: 'Garden' } as never)).task.id
   await createSessionRecord(SID, taskId, 'Garden', WALNUT_HOME)
   await updateSessionRecord(SID, { process_status: 'idle' } as never)
   await updateTaskRaw(taskId, { session_id: SID } as never, { source: 'test' })
@@ -83,7 +83,7 @@ describe('one decision across rewordings', () => {
     await turnEnd(ASK_1)
     first = (await decisionId())!
     expect(first).toMatch(/^ask-/)
-    const letter = `### Needs you\n- <task-ref id="${taskId}" label="Alpha seed list"/>: create the alpha seed list?\n### Working\n- nothing\n### Waiting\n- nothing`
+    const letter = `### Needs you\n- <task-ref id="${taskId}" label="Pond bench"/>: build the pond bench?\n### Working\n- nothing\n### Waiting\n- nothing`
     const put = await call('PUT', `/api/v1/tasks/${vpId}/brief`, { content: letter })
     expect(put.status).toBe(200)
     expect((await call('GET', `/api/v1/tasks/${vpId}/brief`)).json.fresh?.stale).toBe(false)
@@ -109,7 +109,7 @@ describe('one decision across rewordings', () => {
   })
 
   it('a line set from outside that rewords it under its id keeps the decision', async () => {
-    const put = await call('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask: 'Go ahead with the plot-alpha-1 seed list, set up as I gave it?', ask_id: first })
+    const put = await call('PUT', `/api/v1/tasks/${taskId}/report`, { state: 'needs', ask_id: first, ask: 'Shall the pond bench be built as the plan shows?' })
     expect(put.status).toBe(200)
     expect((await getTask(taskId)).status_report?.ask_id).toBe(first)
     for (let i = 0; i < 3; i++) await syncUserStatuses(null, Date.now() + 60_000)
@@ -121,8 +121,8 @@ describe('one decision across rewordings', () => {
     await expect(prepareAskAnswer(vpId, taskId, 'Drop it.', undefined, undefined, { withdraw: true }))
       .rejects.toMatchObject({ code: 'user_words' })
     expect(AskAnswerError).toBeDefined()
-    await userWrote(taskId, 'stop asking me about the alpha list')
-    const prepared = await prepareAskAnswer(vpId, taskId, 'Drop it.', 'stop asking me about the alpha list', undefined, { withdraw: true })
+    await userWrote(taskId, 'no more about the pond bench')
+    const prepared = await prepareAskAnswer(vpId, taskId, 'Drop it.', 'no more about the pond bench', undefined, { withdraw: true })
     expect(prepared.line).toContain('withdrew this ask for good')
     await prepared.commit()
     const answers = (await getTask(taskId)).asks_answered ?? []
@@ -144,7 +144,7 @@ describe('a report set through the writer, answered or withdrawn before', () => 
   it('the same decision with a new fact goes through the same-ask gate; nothing new is refused', async () => {
     const { setTaskReport } = await import('../../src/core/sessions/report-set.js')
     const { stampAskDecision, reportDecision } = await import('../../src/core/ask-decision.js')
-    const { askKey } = await import('../../src/core/same-ask.js')
+    const { exactWords } = await import('../../src/core/same-ask.js')
     const ask = 'Approve testing the new build on the shared garden tablet?'
     // What the card says under its question;
     // plain words with no link, so the decision's facts stay the same (askFactsOf).
@@ -154,7 +154,7 @@ describe('a report set through the writer, answered or withdrawn before', () => 
     const prev = stampAskDecision({ state: 'needs', ask, ask_more, at: new Date(now - 30 * 86_400_000).toISOString(), ask_own: { kind: 'user_own', why: 'Only the user lends the tablet' } } as never, null)
     const d = reportDecision(prev)!
     const t = (await addTask({ title: 'Tablet tests', project: 'Garden' } as never)).task
-    const answer = { ask, key: askKey(ask), askId: d.id, decisionKey: d.key, text: 'Not now', by: vpId, byTitle: 'Garden lead', at: prev.at, withdrawn: true }
+    const answer = { ask, key: exactWords(ask), askId: d.id, decisionKey: d.key, text: 'Not now', by: vpId, byTitle: 'Garden lead', at: prev.at, withdrawn: true }
     await updateTaskRaw(t.id, { phase: 'NEED_ACTION', status_report: prev, asks_answered: [answer] } as never, { source: 'test' })
     const base = { state: 'needs', ask, ask_more, user_kind: 'user_own', user_kind_why: 'Only the user lends the tablet' }
     // Nothing new: the withdrawn ask is refused, past the seven-day hold.
@@ -167,7 +167,7 @@ describe('a report set through the writer, answered or withdrawn before', () => 
   it('the user writing in the task after a withdrawal lifts it, on the status and at the report gate', async () => {
     const { setTaskReport } = await import('../../src/core/sessions/report-set.js')
     const { stampAskDecision, reportDecision } = await import('../../src/core/ask-decision.js')
-    const { askKey } = await import('../../src/core/same-ask.js')
+    const { exactWords } = await import('../../src/core/same-ask.js')
     const ask = 'Approve watering the shared garden beds twice a day?'
     const ask_more = 'Twice a day keeps the new seedlings alive through the hot week, and it doubles the water bill for the beds. '
       + 'I recommend twice a day until the end of the month, then back to once.'
@@ -178,7 +178,7 @@ describe('a report set through the writer, answered or withdrawn before', () => 
     const sid = '00000009-aaaa-4bbb-8ccc-dddddddddddd'
     await createSessionRecord(sid, t.id, 'Garden', WALNUT_HOME)
     await updateSessionRecord(sid, { process_status: 'idle' } as never)
-    const answer = { ask, key: askKey(ask), askId: d.id, decisionKey: d.key, text: 'Do not ask this again', by: vpId, byTitle: 'Garden lead', at: prev.at, withdrawn: true }
+    const answer = { ask, key: exactWords(ask), askId: d.id, decisionKey: d.key, text: 'The bench can stay where it is', by: vpId, byTitle: 'Garden lead', at: prev.at, withdrawn: true }
     await updateTaskRaw(t.id, { phase: 'NEED_ACTION', session_id: sid } as never, { source: 'test' })
     // Its last turn asked it again, after that phase move.
     await updateTaskRaw(t.id, { status_report: { ...prev, at: new Date(Date.now() + 1_000).toISOString() }, asks_answered: [answer] } as never, { source: 'test' })

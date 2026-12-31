@@ -2,13 +2,13 @@
  * A decision whose card leaves needs without his answer is asked again (2026-12-15, review of the
  * change that lets a needs card of the task's own session take the task's question,
  * thread-report-ask.ts keepAskOnThread). Once the card took it, the task's report asks nothing; if
- * the card then stops asking while the session is idle (an agent sets it pending or working, or closes
- * it, Walnut moves it with its work), nothing asked the decision any more: it was on no
+ * the card then stops asking while the session is idle (an agent sets it pending or working,
+ * Walnut moves it with its work), nothing asked the decision any more: it was on no
  * card, in no box. The rule held here, through the real routes (only the Claude CLI faked): while a
  * decision the task asked has no answer of his, it is asked in exactly one place he sees; when the
  * card that took it stops asking without his answer, the task's report asks it again at the next
  * status derive (ask-taken.ts askAgainIfCardLeft), and its place goes back on his request
- * card. His own answer, his own close or snooze, and a merge or move that carries the decision never
+ * card. His own answer, his own close or snooze, the task's own close with a reason, and a merge or move that carries the decision never
  * bring it back; and a card still waiting keeps it alone, one an agent snoozed too (only his own Snooze puts it aside).
  *
  * Invented garden data.
@@ -189,7 +189,6 @@ const AGENT_EXITS: Record<string, (id: string, card: string, sid: string) => Pro
   "an agent's thread_update to pending": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'pending', reply: 'Waiting for the frost to pass first.' }, sid),
   "an agent's thread_update to working": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { state: 'working', reply: 'Checking the soil in both beds again.' }, sid),
   "an agent's close as finished (acked)": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'acked', close_why: 'The beds were sorted in another card.' }, sid),
-  "an agent's close as no longer valid (dropped)": (id, card, sid) => call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'dropped', close_why: 'The seedlings need another week inside.' }, sid),
 }
 
 describe('the card that took the question leaves needs without his answer', () => {
@@ -214,6 +213,18 @@ describe('the card that took the question leaves needs without his answer', () =
       expect((await getTask(id)).status_report, exit).toEqual(before)
     })
   }
+
+  it("the task's own close as no longer valid, with a reason: that ends the question, and it is not asked again", async () => {
+    const sid = 'askback-exit-4'
+    const id = await taskWithSession('Leek beds 4', sid)
+    const { ask, askId } = await questionOnHisRequest('4', id, sid, 'leeks')
+    const card = await cardTakesIt(id, sid, '4', 'leeks', ask, askId)
+    const r = await call(`/tasks/${id}/threads/${card}`, 'PATCH', { close: 'dropped', close_why: 'The seedlings need another week inside.' }, sid)
+    expect(r.status, message(r)).toBe(200)
+    await expectNotAskedAgain(id, 'closed with a reason')
+    expect(await waiting(id)).toEqual([])
+    expect((await stored(id, card))?.closed).toMatchObject({ how: 'dropped', why: 'The seedlings need another week inside.' })
+  })
 
   it("Walnut moves the card with its work to the lead: asked there; when the lead's card leaves needs, asked again on the task", async () => {
     const sid = 'askback-move-6'

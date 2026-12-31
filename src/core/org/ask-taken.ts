@@ -22,7 +22,7 @@
  *     is marked with that card, thread-ended.ts askedNowOn) and that card asks him, or he closed it:
  *     the task said the new card asks what the old one did, so the old words never stand beside it;
  *   - the card went with its work to another node and waits on him there for it;
- *   - he closed the card himself or on his word (closedOnHisWord);
+ *   - he closed the card himself or on his word (closedOnHisWord), or the task's own session did and said why (closedWithReason), or ended that question alone there (overOnCard);
  *   - he wrote since the report asked, in words that name no other decision (sessions/person-inputs.ts; his own message on a card of the task, or his input to its
  *     session: the fact by which the task's status reads the ask as answered, user-status.ts askStands;
  *     with other decisions asked beside it, only his word about this one, below).
@@ -56,7 +56,7 @@ import { hisOwnMessage } from './thread-answer-facts.js';
 import { reportQuestionIds, speaksTo, spokeTimes } from '../sessions/person-inputs.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askedNowOn } from './thread-ended.js';
-import { askTakenBack, closedOnHisWord } from './thread-report-ask.js';
+import { askTakenBack, closedOnHisWord, overOnCard } from './thread-report-ask.js';
 import { saysWhatItAsks, takenAsksOf, takenWords, type AskTaken } from './ask-taken-report.js';
 import { asideNotByHim, asksHim, asksOwn, decisionOn } from './card-decision.js';
 import { isDecisionId } from '../ask-decision.js';
@@ -67,9 +67,9 @@ import { askedExactly } from './ask-alike.js';
 export { takenWords };
 
 /** Why the ask a card took is not asked again now (takenAskHeld). */
-export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'replaced' | 'moved' | 'his_close' | 'his_word';
+export type TakenHeld = 'none' | 'ended' | 'asks' | 'carried' | 'replaced' | 'moved' | 'his_close' | 'its_close' | 'his_word';
 
-type TakenTask = Pick<Task, 'id' | 'phase' | 'status'> & Partial<Pick<Task, 'status_report'>>;
+type TakenTask = Pick<Task, 'id' | 'phase' | 'status'> & Partial<Pick<Task, 'status_report' | 'result_report'>>;
 
 /** The card of the same file that asks now what `card` asked (`supersedes`, thread-ended.ts askedNowOn), or undefined. Pure. */
 export function replacedBy(card: OrgThread | undefined, threads: readonly OrgThread[]): OrgThread | undefined {
@@ -77,12 +77,12 @@ export function replacedBy(card: OrgThread | undefined, threads: readonly OrgThr
   return id ? threads.find((t) => t.id === id && t.id !== card.id) : undefined;
 }
 
-/** One of `threads`, whichever, asks him the taken question: by its decision id where both have one, the same words under another id being another decision; else in exactly its words with its choices (needsThreadOf). */
-function carrierOf(threads: readonly OrgThread[], taken: AskTaken): OrgThread | null {
+/** One of `threads`, whichever, asks him the taken question, and as what (card-decision.ts decisionOn: its own, or one it keeps beside it): by its decision id where both have one, the same words under another id being another decision; else in exactly its words with its choices. */
+function carrierOf(threads: readonly OrgThread[], taken: AskTaken): ReturnType<typeof decisionOn> {
   const words = takenWords(taken);
   for (let rest = threads; ;) {
     const on = decisionOn(rest, words);
-    if (!on || !holdsOther(on.as, taken.ask.ask_id) || stoodFor(on, taken.ask.ask_id)) return on?.card ?? null;
+    if (!on || !holdsOther(on.as, taken.ask.ask_id) || stoodFor(on, taken.ask.ask_id)) return on;
     rest = rest.filter((t) => t !== on.card);
   }
 }
@@ -94,6 +94,12 @@ const stoodFor = (on: { card: OrgThread; as: OrgThread }, id: string | undefined
 const carriesTaken = (threads: readonly OrgThread[], taken: AskTaken): boolean => !!carrierOf(threads, taken);
 /** The card holds a decision for certain, and it is not `id`. */
 const holdsOther = (t: OrgThread, id: string | undefined): boolean => isDecisionId(id) && isDecisionId(shownAskId(t)) && !holdsDecisionId(t, id);
+
+/**
+ * The task's own session closed the card with a reason (`close_why`): its word that the question is over, as Walnut asks it to end one that
+ * waits beside another (sessions/report-set.ts askKeptLine). Not a close of Walnut's or of another task, nor one with no reason: he would only see it gone.
+ */
+const closedWithReason = (t: OrgThread, taskId: string): boolean => t.closed?.by === `task:${taskId}` && !!t.closed.why?.trim();
 
 /** The card points the decision at another task's ask, which asks it (thread-task-ask.ts). */
 const pointsAway = (t: OrgThread | undefined): boolean => !!t && !t.closed && !t.movedTo && !!t.askOwner;
@@ -117,14 +123,17 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[], tak
   const asks = asksOwn(r) || saysWhatItAsks(r);
   const card = threads.find((t) => t.id === taken.thread);
   const carrier = carrierOf(threads, taken);
-  // He answered it there and the task has not written so yet: settled too.
-  if (asks && carrier && endedUnanswered(carrier, true)) return 'his_word';
+  // He answered it there and the task has not written so yet: settled too. His answer to another question of that card settles none kept beside it.
+  if (asks && carrier && carrier.as === carrier.card && endedUnanswered(carrier.card, true)) return 'his_word';
   if (carrier || pointsAway(card)) return asks ? 'asks' : 'carried';
   // Replaced by the task's own new card: that card asks him in its place (2026-12-15 review: the old
   // words came back beside the card the task said replaced them), or he closed it on his word.
   const by = replacedBy(card, threads);
   if (by && ((asksHim(by) && !asideNotByHim(by)) || closedOnHisWord(by))) return asks ? 'asks' : 'replaced';
   if (card && closedOnHisWord(card) && !card.movedTo) return 'his_close';
+  // One put aside for a newer card of the task is asked there, not over: that card's own case above.
+  if (card && !by && closedWithReason(card, task.id) && !card.movedTo) return 'its_close';
+  if (taken.thread && overOnCard(threads, taken.ask.ask_id)) return 'its_close';
   // His reply on that card ended the decision (threads_answer_before_ask): nothing puts it back by itself, only the task asking anew.
   if (card && answerBeforeAskNow() && !asksHim(card) && wroteSinceNeeds(card)) return 'his_word';
   // His answer on another card, of this task or of one above or below it, ended it on the card that took it.
@@ -204,7 +213,16 @@ async function heNamedIt(taskId: string, taken: AskTaken, all: readonly AskTaken
   const card = threads.find((t) => t.id === taken.thread), since = Date.parse(taken.asked_at ?? reportAt);
   if ((card && wroteSinceNeeds(card)) || threads.some((t) => wasAnsweredThere(t, taken.ask.ask_id, since)) || hisWordOn(taken, all, threads, card, since)) return true;
   const { getSessionsForTask } = await import('../session-tracker.js');
-  return spokeTimes(await getSessionsForTask(taskId), threads, reportQuestionIds(taken.ask), true).some((at) => inputAnswers(taken, at, reportAt));
+  // Named by its id, it is this one's whatever was asked since.
+  return spokeTimes(await getSessionsForTask(taskId), threads, reportQuestionIds(taken.ask), true).some((at) => inputAnswers({ asked_at: taken.asked_at }, at, reportAt));
+}
+
+/** He ended `taken`, which waits on no card beside the report's own: in words that name it, or, where no close left it to him, by any line in the chat since it was asked, whatever was asked after it. */
+async function heEndedLoose(task: TakenTask, taken: AskTaken, all: readonly AskTaken[], threads: readonly OrgThread[], reportAt: string): Promise<boolean> {
+  if (await heNamedIt(task.id, taken, all, threads, reportAt)) return true;
+  const [{ leftQuestion }, { getSessionsForTask }] = await Promise.all([import('../sessions/hold-box.js'), import('../session-tracker.js')]);
+  if (leftQuestion(task, { ...taken.ask, state: 'needs' })) return false;
+  return spokeTimes(await getSessionsForTask(task.id), threads, reportQuestionIds(taken.ask)).some((at) => inputAnswers({ asked_at: taken.asked_at }, at, reportAt));
 }
 
 /**
@@ -225,10 +243,11 @@ export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly Org
     for (const taken of all) {
       let held = takenAskHeld(task, list, taken);
       if (held === 'none' || held === 'ended') return false;
-      if (held === 'asks') continue;
+      // On no card (ask-beside-ask.ts), it ends as the report's own question does: a line of his in the chat speaks to every one the report asks.
+      if (held === 'asks') { if (!taken.thread && await heEndedLoose(task, taken, all, list, was.at)) settled.push(taken); continue; }
       if (held === 'moved') held = (await movedCarries(list.find((t) => t.id === taken.thread)!, taken)) ? 'carried' : null;
-      if (held === null && await heSpokeSince(task.id, taken, was.at, list)) held = 'his_word';
-      if (held === 'his_word' || held === 'his_close') settled.push(taken);
+      if (held === null && (await heSpokeSince(task.id, taken, was.at, list) || await heNamedIt(task.id, taken, all, list, was.at))) held = 'his_word';
+      if (held === 'his_word' || held === 'his_close' || held === 'its_close') settled.push(taken);
       else if (held === null) back ??= taken;
       // A line of his that names nothing takes it off the report, not off what a close left him: that asks it from now on.
       if (held === 'his_word' && !(await heNamedIt(task.id, taken, all, list, was.at))) unnamed.push(taken);

@@ -21,7 +21,6 @@
  */
 import { approvalAtWork, fallbackUserState, needsLineText, type BriefSectionTask, type TaskBrief, type UserState } from '../user-status.js';
 import { briefAskScope, briefAsksUser, briefSectionOf, headingSection, type BriefSectionKey } from './brief-structure.js';
-import { askShape, sameAskShape } from '../same-ask.js';
 import { statusReportAt } from '../report-written.js';
 import { statusDecision } from '../ask-decision.js';
 
@@ -66,70 +65,17 @@ export function briefMark(task: MarkTask): string {
   return decision ? `needs|#${decision.key}` : `needs|${clip(task.user_status?.ask)}`;
 }
 
-/**
- * What an ask asks of the user, apart from its words: where it lives (a session's question, a
- * letter, a Board choice and which one, a prompt, an error) and how he answers it (yes or no, a
- * choice among which options, his own words). The same identity in other words is the same ask.
- */
-function askIdentity(task: MarkTask): string {
-  const s = task.user_status;
-  const form = s?.askForm;
-  return [
-    s?.source ?? '',
-    s?.choice ? `${s.choice.board}/${s.choice.id}` : '',
-    form?.kind ?? '',
-    (form?.options ?? []).map((o) => o.id).sort().join(','),
-  ].join('|');
-}
-
-/** The prefix of a Needs you line's stored mark that keeps its ask's words (briefLineMark). */
-const NEEDS_MARK = 'n1:';
-/** The prefix of a Needs you line's mark that keeps its decision (ask-decision.ts) instead of its words. */
+/** The prefix of a Needs you line's mark that keeps its decision (ask-decision.ts) instead of a hash of its line. */
 const DECISION_MARK = 'n2:';
-const MARK_WORDS_MAX = 40;
 
-/**
- * The mark Walnut stores for a named line. A line that asks the user keeps what it asks and its
- * content words, hashed (NEEDS_MARK), so a later read tells a new ask from the same ask reworded
- * (naming a reworded ask as moved would cost a refresh turn that has nothing new to report). Any
- * other line keeps briefMark's hash.
- */
+/** The mark Walnut stores for a named line: of one that asks the user, the decision it asks with its facts (DECISION_MARK), whatever its words; of any other, briefMark's hash. */
 export function briefLineMark(task: MarkTask): string {
-  const mark = briefMark(task);
-  if (!mark.startsWith('needs|')) return markHash(mark);
-  // The decision it asks, whatever its words, so the same ask reworded does not count as moved.
-  const decision = statusDecision(task.user_status);
-  if (decision) return `${DECISION_MARK}${markHash(decision.key)}`;
-  return wordsLineMark(task);
+  const mark = briefMark(task), decision = mark.startsWith('needs|') ? statusDecision(task.user_status) : null;
+  return decision ? `${DECISION_MARK}${markHash(decision.key)}` : markHash(mark);
 }
 
-/** The mark of a Needs you line with no decision (a status an older Walnut derived): its words' shape. */
-function wordsLineMark(task: MarkTask): string {
-  // The ask's shape, its words hashed in order (numbers stay `#3`): sameAskShape compares them.
-  const shape = askShape(task.user_status?.ask, markHash);
-  return `${NEEDS_MARK}${markHash(askIdentity(task))}:${shape.neg ? 1 : 0}:${shape.words.slice(0, MARK_WORDS_MAX).join('.')}:${(shape.links ?? []).join('.')}`;
-}
-
-/**
- * Whether a named line moved since its mark was stored. A Needs you line still asking the same
- * thing (same identity, and sameAskShape) did not, whatever its wording; a mark stored before
- * NEEDS_MARK compares as it was written.
- */
-export function lineMoved(stored: string, task: MarkTask): boolean {
-  // Stored with its decision: moved when it asks another decision, the same with new facts, or none.
-  if (stored.startsWith(DECISION_MARK)) return briefLineMark(task) !== stored;
-  if (!stored.startsWith(NEEDS_MARK)) return markHash(briefMark(task)) !== stored;
-  // Stored by its words before decisions: read the line by its words now too.
-  const now = briefMark(task).startsWith('needs|') ? wordsLineMark(task) : briefLineMark(task);
-  if (!now.startsWith(NEEDS_MARK)) return true;
-  const read = (mark: string) => {
-    const [id, neg, words = '', links] = mark.slice(NEEDS_MARK.length).split(':');
-    return { id, shape: { neg: neg === '1', words: words.split('.').filter(Boolean), ...(links !== undefined ? { links: links.split('.').filter(Boolean) } : {}) } };
-  };
-  const was = read(stored);
-  const is = read(now);
-  return was.id !== is.id || !sameAskShape(was.shape, is.shape);
-}
+/** Whether a named line moved since its mark was stored: it asks another decision, the same with new facts, or none, or where the task stands moved. Pure. */
+export const lineMoved = (stored: string, task: MarkTask): boolean => briefLineMark(task) !== stored;
 
 /** A short stable hash of a mark, so a letter stores a few bytes per task (FNV-1a, 32 bit). */
 export function markHash(mark: string): string {

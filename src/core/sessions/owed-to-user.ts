@@ -29,7 +29,8 @@
  * What counts (OwedSource), all read from records, never from sentences: an open Progress item with
  * the note's fixed "You:" marker, the ask its status makes of the user (its own report, a letter, a
  * Board choice, a live prompt, a snoozed ask), an unanswered decision letter it sent, an unanswered
- * Board choice about it, and an org node's thread waiting on the user that names it (owed-waits.ts).
+ * Board choice about it, a card of its own that waits on the user, whichever report put it there, and an org node's
+ * thread waiting on the user that names it (owed-waits.ts).
  * A forced close past them by anyone but the task's lead quotes the user's own words (user_words):
  * only he settles what waits on him. A person's own
  * completion is never checked: they decided. Main and a lead are never held: they are never closed
@@ -40,14 +41,17 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { extractProgressLines } from '../task-progress.js';
 import { openOwed, type HeldDecision, type HeldPlace, type StructuredReply, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
-import type { UserStatus } from '../user-status.js';
+import type { StatusReport, UserStatus } from '../user-status.js';
 import { statusReportAt } from '../report-written.js';
 import { answeredAbove, answersOf, askedInWords } from '../same-ask.js';
+import { looseAsks } from '../ask-decision.js';
+import { APPROVAL_KINDS } from '../approval-kinds.js';
+import { withoutTaken } from '../org/ask-taken-report.js';
 import { userSaidLine } from './user-spoke.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { admitHeldRequests, type HeldRequestRefusal } from './requests-held.js';
 import { STATUS_REPORT_CHANNEL } from '../../lib/internal-lines.js';
-import { cut, endedByHim, heldAskOf, heldEnds, newItemBox, samePlace } from './hold-items.js';
+import { cut, endedByHim, heldAskOf, heldEnds, newItemBox, samePlace, stillAsked } from './hold-items.js';
 import { choiceItemText, letterItemText } from './hold-places.js';
 
 /** Every kind of thing a close owes the user. tests/e2e/owed-close.test.ts holds a close by each one. */
@@ -65,14 +69,12 @@ export const OWED_STATUS_SOURCES: Record<NonNullable<UserStatus['source']>, { ow
   choice: { owed: true, why: 'an unanswered Board choice about it' },
   prompt: { owed: true, why: 'a live prompt waits on the user' },
   error: { owed: false, why: 'a failed session is the machine\'s, and a close ends it' },
-  thread: { owed: false, why: 'a Thread waiting on the user is his own request to Main or a VP, which are never closed as work' },
+  thread: { owed: false, why: 'the status of Main or a VP, which are never closed as work; a task\'s own cards that wait on him are read one by one (owed-waits.ts ownCardWaits)' },
   approval: { owed: false, why: 'an approval is the asking step\'s own wait: it expires or is withdrawn on its own, and the corner card keeps it while it waits' },
 };
 
 /** The Progress labels of work not finished (task-progress.ts). */
 const OPEN_PROGRESS = new Set(['TODO', 'WIP', 'WAIT', 'BLOCKED']);
-
-const REASON_MIN = 10;
 
 /** The marker the note's Progress contract gives an item only the user can do (session-hooks/builtins.ts). */
 const USER_ITEM_RE = /^\s*[*_]{0,2}you[*_]{0,2}\s*:/i;
@@ -130,15 +132,17 @@ function askIdOf(task: Pick<Task, 'user_status' | 'status_report'>, ask: string)
 /** Everything the task still holds for the user. Each store that cannot be read adds nothing. */
 export async function owedToUser(task: Task): Promise<OwedItem[]> {
   const out: OwedItem[] = [];
-  const seen = new Set<string>();
   const add = (source: OwedSource, text: string | undefined, id?: string, place?: HeldPlace, asked?: HeldDecision, thread?: string) => {
     const t = (text ?? '').replace(/\s+/g, ' ').trim();
-    const key = t.toLowerCase();
-    if (t && !seen.has(key)) out.push({ source, text: t, ...(id ? { id } : {}), ...(place ? { place } : {}), ...(asked ? { asked } : {}) });
-    seen.add(key);
+    if (!t) return;
+    // One question by its id where both lines have one, else the same words.
+    const same = out.find((o) => (id && o.id ? o.id === id : askedInWords(o.text, t)));
+    // The status may show one before it knows its id.
+    if (same && id && !same.id) same.id = id;
+    const item: OwedItem = same ?? { source, text: t, ...(id ? { id } : {}), ...(place ? { place } : {}), ...(asked ? { asked } : {}) };
+    if (!same) out.push(item);
     // A card that asks what an item already says is that item's too: it goes quiet with it.
-    const item = thread && out.find((i) => i.text.toLowerCase() === key);
-    if (item) item.threads = [...(item.threads ?? []), thread];
+    if (thread) item.threads = [...(item.threads ?? []), thread];
   };
   // What he ended himself of the last hold (hold-items.ts endedByHim) is owed no more, though the line of the note that named
   // it, or the letter, the choice or the card he did not answer at its own place, still stands.
@@ -153,6 +157,8 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
   // The status of a letter or a Board choice says that one's own words: the item is it, and stands for it below too.
   const shown = ask && !holdsOwnAsk(task, ask) && !answeredForUser(task) && !endedOnReport(task, ask) ? { ask, source: task.user_status?.state === 'needs' ? task.user_status.source : undefined } : undefined;
   if (shown) add('ask', ask, askIdOf(task, shown.ask));
+  // What its report asks beside it on no card (org/ask-beside-ask.ts).
+  for (const q of looseAsks(task.status_report)) add('ask', q.ask, q.ask_id);
   const standsFor = (source: 'letter' | 'choice', words: string, place: HeldPlace): void => {
     const item = shown?.source === source ? out.find((i) => i.source === 'ask' && i.text === shown.ask.replace(/\s+/g, ' ').trim()) : undefined;
     if (item && !item.place && item.text === words.replace(/\s+/g, ' ').trim()) item.place = place;
@@ -176,8 +182,8 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
       standsFor('choice', c.title, place);
       if (!past(text, { place })) add('choice', text, undefined, place);
     }
-    const { threadWaitItems } = await import('./owed-waits.js');
-    for (const t of await threadWaitItems(task, all)) if (!past(t.text, { id: t.decision })) add('thread', t.text, t.decision, undefined, t.decision ? { task: t.node, id: t.decision } : undefined, `${t.node}/${t.id}`);
+    const { ownCardWaits, threadWaitItems } = await import('./owed-waits.js');
+    for (const t of [...await ownCardWaits(task), ...await threadWaitItems(task, all)]) if (!past(t.text, { id: t.decision })) add('thread', t.text, t.decision, undefined, t.decision ? { task: t.node, id: t.decision } : undefined, `${t.node}/${t.id}`);
   } catch { /* unread: nothing */ }
   // A hold stays until it is settled (a forced close with a reason, the not-done settle, a person's
   // close): what it named counts even after the line that named it changed, however an older Walnut
@@ -286,8 +292,8 @@ function ownNotDoneWriter(was: TaskResultReport | undefined, fields: StructuredR
   return was?.not_done_by ? null : writerOf(was);
 }
 
-function itemsText(items: readonly OwedItem[]): string {
-  return items.map((i, n) => `${n + 1}) ${i.text}`).join('; ');
+function itemsText(items: readonly OwedItem[], ids = false): string {
+  return items.map((i, n) => `${n + 1}) ${i.text}${ids && i.id ? ` (${i.id})` : ''}`).join('; ');
 }
 
 /** The closer's own not-done items of a report still open: not what a hold listed for the user. */
@@ -320,7 +326,9 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
   const at = new Date().toISOString();
   // Every hold carries its kind, so an answer in the user's place to one only he decides needs his words.
   const { keptHoldKind, newHoldKind } = await import('./owed-kind.js');
-  const k = newHoldKind(texts, { ask: task.status_report?.ask, kind: task.status_report?.ask_own?.kind });
+  // One of the kinds only he decides leads, also of a question the report asks beside its own.
+  const asks = [task.status_report, ...looseAsks(task.status_report)], its = asks.find((r) => APPROVAL_KINDS.has(r?.ask_own?.kind ?? '')) ?? asks[0];
+  const k = newHoldKind(texts, { ask: its?.ask, kind: its?.ask_own?.kind });
   const kindOf: Pick<TaskOwed, 'kind' | 'kind_why'> = { kind: k.kind, kind_why: k.why };
   const { updateTask, updateTaskRaw } = await import('../task-manager.js');
   let phaseRead: Task['phase'] | undefined;
@@ -340,18 +348,16 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
     const holdWriter: Writer = same ? { by: open!.by } : closerWriter;
     const mixed = (own.length > 0 && !sameWriter(ownNotDoneWriter(was, fields, closerWriter), writer))
       || (texts.length > 0 && !sameWriter(holdWriter, writer));
-    return {
-      result_report: {
-        via: 'complete', at, ...head,
-        not_done: [...new Set([...own, ...texts])],
-        ...(mixed ? { not_done_by: 'unknown' as const } : {}),
-        owed: ownedBy(same ? { ...open!, told, ...(Object.keys(asked).length ? { asked } : {}), ...cards, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
+    return leftToHold(cur.status_report, {
+      via: 'complete', at, ...head,
+      not_done: [...new Set([...own, ...texts])],
+      ...(mixed ? { not_done_by: 'unknown' as const } : {}),
+      owed: ownedBy(same ? { ...open!, told, ...(Object.keys(asked).length ? { asked } : {}), ...cards, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
           item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(Object.keys(asked).length ? { asked } : {}), ...cards, ...(open?.forms ? { forms: Object.fromEntries(Object.entries(open.forms).filter(([t]) => texts.includes(t))) } : {}), ...(ended.length ? { ended } : {}),
           // Its lines changed, the hold goes on: its lead is told only the new ones (owed-note-lines.ts).
           ...(fromNote && open?.fromNote && open.lead_told ? { lead_told: open.lead_told } : {}) },
           byLead && (!same || open!.toCloser === true), fromNote),
-      },
-    };
+    });
   }, { source: 'result-report', push: false });
   if (phaseRead === 'COMPLETE') return;
   if (changed && held) {
@@ -372,6 +378,14 @@ function heldItemsOf(held: TaskOwed): OwedItem[] {
     source: 'held', text, ...(held.ids?.[text] ? { id: held.ids[text] } : {}), ...(held.places?.[text] ? { place: held.places[text] } : {}),
     ...(held.asked?.[text] ? { asked: held.asked[text] } : {}), ...(held.threads?.[text] ? { threads: held.threads[text] } : {}),
   }));
+}
+
+/** The close is refused with `result`: what the report asked beside its own on no card is the hold's to ask from now on, so it is off the report, and he is asked it once (hold-items.ts heldForHim). */
+function leftToHold(r: StatusReport | undefined, result: TaskResultReport): Pick<Task, 'result_report' | 'status_report'> {
+  return looseAsks(r).reduce<Pick<Task, 'result_report' | 'status_report'>>((out, q) => {
+    const next = stillAsked(out.result_report, { id: q.ask_id, ask: q.ask }, q);
+    return next.result_report ? { result_report: next.result_report, status_report: withoutTaken(out.status_report ?? r!, q.ask_id) } : out;
+  }, { result_report: result });
 }
 
 /** The hold with `toCloser` and `fromNote` set or cleared (a key never left as undefined in the store). */
@@ -440,7 +454,7 @@ export async function admitSessionClose(
   // written since the hold named them, because only the user can say that an item is
   // no longer wanted. Its lead (closerLeads: Main, the lead of its team, a task above it)
   // settles its team's items itself, with a reason; another team's lead does not.
-  const forcing = opts.force === true && reason.length >= REASON_MIN && told;
+  const forcing = opts.force === true && !!reason && told;
   const { userWordsQuoted } = await import('./owed-waits.js');
   const hisWords = forcing && (byLead || await userWordsQuoted(task, opts.userWords, closer.taskId, held!.at).catch(() => false));
   if (forcing && hisWords) {
@@ -465,7 +479,7 @@ export async function admitSessionClose(
   const forcedUnquoted = forcing && !hisWords;
   const message = (fromNote
     ? `Not closed: the task's note still names the user in ${items.length} open line(s): ${itemsText(items)}. `
-    : `Not closed: the user still has ${items.length} thing(s) of this task to do or decide: ${itemsText(items)}. `
+    : `Not closed: the user still has ${items.length} thing(s) of this task to do or decide: ${itemsText(items, true)}. `
       + 'A task is done when what the user wanted has happened, not when his decision was handed on: while it waits on his answer it stays open, and his answer (in this task, or relayed by its lead) wakes it to carry on. ')
     + (failed
       ? `Recording this on the task failed (${cut(failed, 160)}), so it may not show as Partial yet; tell the user. `
@@ -485,8 +499,8 @@ export async function admitSessionClose(
     + (said?.words.length ? `${userSaidLine(said)} Read his words before you settle anything in his place. ` : '')
     + (fromNote && !byLead ? 'Closing again with the same items writes nothing more.'
       : byLead
-      ? `If they are already done or no longer needed, close it again with force:true and a reason (${REASON_MIN}+ characters) saying so; the reason is kept as how they were settled.`
-      : `Once the user answered them (or said they are no longer wanted) and you did what follows, close it again with force:true, a reason (${REASON_MIN}+ characters) and user_words quoting his message; until then end your turn with it open (its own Needs you ask, or WAITING on its lead to relay his answer). Done some other way: ask your lead to settle.`);
+      ? `If they are already done or no longer needed, close it again with force:true and a reason saying so; the reason is kept as how they were settled.`
+      : `Once the user answered them (or said they are no longer wanted) and you did what follows, close it again with force:true, a reason and user_words quoting his message; until then end your turn with it open (its own Needs you ask, or WAITING on its lead to relay his answer). Done some other way: ask your lead to settle.`);
   return { ok: false, code: 'owed_to_user', message, items };
 }
 

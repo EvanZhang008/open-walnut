@@ -9,7 +9,7 @@
 import { asksHim } from '../org/ask-alike.js';
 import { cardNow } from '../org/card-pointer.js';
 import type { OrgThread } from '../org/threads-model.js';
-import { askKey } from '../same-ask.js';
+import { askedInWords } from '../same-ask.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 import { mayBeTold } from './card-end.js';
@@ -83,7 +83,7 @@ export async function standingPlaceFor(task: Task, named: string, ask: string, a
   const prev = task.status_report?.decision_owner;
   const held = prev?.standing ? marks.filter((m) => m.with === prev.standing).at(-1) : undefined;
   if (held && prev && (held.node!.toLowerCase() === named || held.threadId?.toLowerCase() === named || prev.taskId.toLowerCase() === named)
-    && (!held.ended || (!!held.how && askKey(ask) === askKey(task.status_report?.ask)))) {
+    && (!held.ended || (!!held.how && askedInWords(ask, task.status_report?.ask)))) {
     const { mark: there, threads } = await followedPlace(held, threadsAt);
     return { node: prev.taskId, with: held.with, ...(await mayName(task, prev.taskId, held, there, threads, all) ? {} : { quiet: true }) };
   }

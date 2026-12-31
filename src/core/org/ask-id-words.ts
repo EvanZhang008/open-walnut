@@ -93,7 +93,7 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
  * writes from the source against this list, so a writer added later with no row fails it, and a
  * row of `words` must set the mark. Keyed `<file under src/core/org>#<enclosing function>`.
  *  - words: gives an id because words look alike; sets the mark (withAskId 'words', or passes 'words'). None does since 2026-12-28.
- *  - certain: mints a new id for this card, or the caller named it; likeness at most decides to keep
+ *  - certain: mints a new id for this card, or the caller named it; the very same words at most decide to keep
  *    the card's own id, never to give it another's.
  *  - carries: moves an id with its mark from one card or value to another, deciding nothing.
  *  - clears: takes the id off.
@@ -111,7 +111,7 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'held-thread-model.ts#askedAgain': { how: 'carries', why: 'his answer to its letter or Board choice was taken back unread: the card gets the id its question was filed with there, minted for this card' },
   'thread-questions-back.ts#asking': { how: 'carries', why: 'the message of a decision he settled comes back with the id his own answer names' },
   'thread-popup-rules.ts#stampAskIds': { how: 'certain', why: 'mints a card id (ak-) when a card enters needs, else keeps the id the card holds' },
-  'thread-popup-rules.ts#keepThreadDecisions': { how: 'certain', why: 'mints a new id when the card asks another question; likeness only keeps the card\'s own id' },
+  'thread-popup-rules.ts#keepThreadDecisions': { how: 'certain', why: 'mints a new id when the card asks another question; the writer\'s word, its id or the very same words keep the card\'s own' },
   'kept-served.ts#asQuestion': { how: 'view', why: 'the card as it asks one question it keeps open: that question\'s own id and mark, never stored' },
   'kept-served.ts#servedAsking': { how: 'view', why: 'the card as it is served, asking the question it keeps by that one\'s own id; never stored' },
   'card-decision.ts#giveOwnCardsDecisions': { how: 'certain', why: 'mints a new id for a card its own task\'s session puts before him with none' },
@@ -119,6 +119,9 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-report-ask.ts#markThreadDecision': { how: 'carries', why: 'stores the id with the how its caller decided (cardDecision, declareTaskDecision)' },
   'thread-report-ask.ts#declareTaskDecision': { how: 'certain', why: 'the session named it: a line already up, given again with decision="ask-..."' },
   'thread-report-ask.ts#askNowOnThread': { how: 'certain', why: 'the card asks the report\'s question with its choices word for word (ask-alike.ts sameDecisionExactly): the same decision; a card found only by the id it holds (needsThreadOf) is upgraded by that test alone, never by the report\'s ask_said; nor an id another card had (card-decision.ts hadByAnother)' },
+  'ask-beside-ask.ts#ownCardFor': { how: 'certain', why: 'the card Walnut keeps the task\'s older question on, under the id its report had for it' },
+  'ask-named-again.ts#underId': { how: 'carries', why: 'the task said its question is the one of that id, in the very words it asks: the card goes by that one\'s id' },
+  'ask-named-again.ts#placedBack': { how: 'clears', why: 'the report asks the card\'s question again, by the card\'s place: a card in needs no more' },
   'ask-on-reply.ts#askOnTurnReply': { how: 'certain', why: 'the card asks the report\'s own question, put there word for word in the same step: the same decision; a new id when another card had that one (card-decision.ts hadByAnother)' },
   'node-view-compute.ts#pointersOf': { how: 'view', why: 'a question left open on a card, put to the pointer rule (thread-task-ask.ts threadAskedIn) as the ask it is; never stored' },
   'held-ask-view.ts#heldOn': { how: 'view', why: 'the task\'s own question read on the card that holds its place; never stored' },
@@ -158,6 +161,12 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/thread-decision-words.ts#saidBeforeHeld': { how: 'own', why: 'whether the last message of the one card is the question it holds, so what was said before it is drawn beside it once' },
   'web/src/components/org/EachResponse.tsx#askOf': { how: 'own', why: 'which kept asking of the one card is the question that card asks now, watched on his screen under its own reply id' },
   'src/core/org/request-groups.ts#onPost': { how: 'own', why: 'whether his words answer a question kept under the first post of the same card: a place to draw them, by the id his answer names' },
+  'src/core/org/ask-threads.ts#standsOnItsQuestion': { how: 'own', why: 'the message the card itself stands on asks the question the card was opened for' },
+  'src/core/org/ask-named-again.ts#reportNow': { how: 'other', why: 'an answer given in his place goes by the id of the question its task says it is' },
+  'src/core/org/ask-named-again.ts#underId': { how: 'carries', why: 'everything the card holds of a question goes by the id its task says it has' },
+  'src/core/org/ask-named-again.ts#hisActOn': { how: 'own', why: 'the message of the card that asked that question, with what he did about it' },
+  'src/core/org/ask-named-again.ts#asksIn': { how: 'own', why: 'a message of the card that asks that question' },
+  'src/core/org/ask-named-again.ts#placedBack': { how: 'own', why: 'the open message of that question on its own card' },
   'src/core/org/answered-twins.ts#endedThere': { how: 'own', why: 'the message that ends is the one the card itself asks by; asksWhatHeSaid said it is the decision he answered, by the id both hold for certain' },
   'src/core/org/ask-in-words.ts#withoutSaidAsk': { how: 'own', why: 'whether the marked message is the one its own card asks by, so the card is served without its question too' },
   'src/core/org/thread-question-given.ts#given': { how: 'own', why: 'whether the message named on the card is the decision that card asks now, so the card takes its question too' },
@@ -271,6 +280,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/thread-card-answer.tsx#useThreadChoice': { how: 'carries', why: 'the id of the question his card draws, sent with his press' },
   'src/core/org/thread-requests-write.ts#placeReactions': { how: 'other', why: 'his answer finds the request of the same card that asked it' },
   'src/core/org/thread-capture.ts#closesNothing': { how: 'own', why: 'whether the question his Acknowledge names was over on the same card before it came' },
+  'src/core/org/ask-named-again.ts#byEarlierWords': { how: 'own', why: 'whether a message of the task\'s own cards that used these very words asks a question of its report that waits, by its id' },
+  'src/core/org/ask-alike.ts#endsAlone': { how: 'own', why: 'another question the same card asks beside the one that ends, whose id that write names' },
   'src/core/org/ask-alike.ts#stillAsks': { how: 'own', why: 'whether the card asks this very decision still, by the id his press on it carried' },
   'src/core/org/thread-requests-write.ts#actOnAsk': { how: 'other', why: 'a reply record of the same card' },
   'src/core/org/thread-requests-write.ts#askingOf': { how: 'own', why: 'which message of the card asks the decision the card holds, to keep its choices on and to read with his answer' },
@@ -285,6 +296,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/split-ask-id.ts#splitAskId': { how: 'own', why: 'whether the card names the question that waits on it, so a card split from its message takes the message\'s id' },
   'src/core/org/choice-reads.ts#questionMessage': { how: 'own', why: 'the card\'s own message that asked the question it shows, by that question\'s id' },
   'src/core/org/card-pointer.ts#splitOut': { how: 'other', why: 'the card a split put the pointed question on: a stored question with that id, never one given by its words, that says it was on the card pointed at' },
+  'src/core/org/card-pointer.ts#pointedOn': { how: 'own', why: 'which question of one card is the one that waited there as an old pointer with no id was set, among that card\'s own' },
   'src/core/org/card-pointer.ts#answersPointed': { how: 'own', why: 'which of the questions of one card his reply there is to: the id his reply names or was filed on, against the ids of that card\'s questions, and two wordings of one question there; whether a question is the pointed one is asked of the id shown (cardDecisionIdOf)' },
   'src/core/org/kept-served.ts#asQuestion': { how: 'own', why: 'the ids of the card\'s own questions, each handed on with its mark: holdsDecisionId judges them' },
   'src/core/org/kept-served.ts#asksNow': { how: 'own', why: 'a question of one card against a later wording of it kept beside it, all of that card' },
@@ -307,6 +319,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/report-said.ts#settlePlace': { how: 'other', why: 'the id on the message of the question the place asked, to keep under it what the place said' },
   'src/core/org/report-said.ts#sayUnderQuestion': { how: 'own', why: 'the card\'s own question, whose message says the report\'s words' },
   'src/core/org/report-said.ts#settleReport': { how: 'own', why: 'the same card\'s question before the write, whose message says the report\'s words no more, but for a write that asks another one' },
+  'src/core/org/thread-report-ask.ts#overOnCard': { how: 'own', why: 'the newest message of the task\'s open cards that asked its report\'s question, by its id: whether the task ended it there' },
   'src/core/org/thread-report-ask.ts#overByHisAct': { how: 'own', why: 'the message that asks the report\'s question, on any card of the task, by its id' },
   'src/core/org/his-answers.ts#closedAsksOn': { how: 'own', why: 'the question his own words on this card ended, by the id his message kept of it, held to the card with holdsDecisionId' },
   'src/core/org/thread-report-ask.ts#spokeSince': { how: 'own', why: 'his act on the message that asks the report\'s question, on the card that act was found on' },
@@ -388,6 +401,10 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-repick.ts#changedPicks': { how: 'other', why: 'his own messages on one question of the thread: which one took the place of which' },
   'src/core/org/thread-repick.ts#repickBy': { how: 'own', why: 'his changed pick keeps the id of the question it is on' },
   'src/core/sessions/ask-withdraw.ts#withdrawAskAnswer': { how: 'other', why: 'the id of the answer taken back, kept on the record of that' },
+  'src/core/sessions/ask-answer.ts#prepareAskAnswer': { how: 'other', why: 'the id its caller names the question by, handed on as given, and the one the answer is recorded under, for the question the report keeps beside its own' },
+  'src/core/org/ask-taken-report.ts#withoutAnswered': { how: 'other', why: 'the id a recorded answer is under, against the questions the task\'s report keeps: no card' },
+  'src/core/open-ask-kept.ts#overHere': { how: 'other', why: 'the ids of the answers the task has, or that were taken back: whether the id a reason names was a question of the task, no card' },
+  'src/core/sessions/session-send-core.ts#performSessionSend': { how: 'other', why: 'the same id, handed on as given' },
   'src/core/sessions/ask-answer.ts#questionOf': { how: 'other', why: 'the question an answer to a task was given to, against the items a close left on that task' },
   'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },
   'src/core/same-ask.ts#answersToDecision': { how: 'other', why: 'the answers recorded on a task for the decision its new report carries: what refuses that report' },

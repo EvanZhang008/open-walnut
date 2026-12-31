@@ -32,7 +32,7 @@ import { decisionBack } from '../../../src/core/org/thread-take-back.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { askKey } from '../../../src/core/same-ask.js'
+import { exactWords } from '../../../src/core/same-ask.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { tellFoldAnswered } from '../../../src/core/sessions/ask-answer.js'
 import { runCardAnswers, tellCardAnswered, tellCardFollowers } from '../../../src/core/sessions/card-answered.js'
@@ -95,7 +95,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   /** Each way a task hears of his pick on that card: `before` it, and what tells it after. */
   const ways: Record<string, { before?: () => Promise<void>; tell: () => Promise<unknown> }> = {
     'its own pointer to the card': {
-      before: async () => { await updateTaskRaw(other.id, { status_report: { state: 'needs', ask: 'The barrels wait for the roof.', at: ago(20), decision_owner: { taskId: roof.id, thread: CARD, decisionId: ASK_ID, askKey: askKey(ASK), at: ago(20) } } } as never, { source: 'test' }) },
+      before: async () => { await updateTaskRaw(other.id, { status_report: { state: 'needs', ask: 'The barrels wait for the roof.', at: ago(20), decision_owner: { taskId: roof.id, thread: CARD, decisionId: ASK_ID, askKey: exactWords(ASK), at: ago(20) } } } as never, { source: 'test' }) },
       tell: async () => expect(await tellCardAnswered(other.id)).toBe(true),
     },
     'the mark of a place it follows': {
@@ -154,7 +154,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     if (by === 'a mark') {
       await follow()
       await updateTaskRaw(other.id, (cur) => ({ standing_asks: cur.standing_asks!.map(({ decision: _d, ...m }) => m) }), { source: 'test' })
-    } else await updateTaskRaw(other.id, { status_report: { state: 'needs', ask: 'The barrels wait for the roof.', at: ago(20), decision_owner: { taskId: roof.id, thread: CARD, askKey: askKey(ASK), at: ago(20) } } } as never, { source: 'test' })
+    } else await updateTaskRaw(other.id, { status_report: { state: 'needs', ask: 'The barrels wait for the roof.', at: ago(20), decision_owner: { taskId: roof.id, thread: CARD, askKey: exactWords(ASK), at: ago(20) } } } as never, { source: 'test' })
     // The first question has no id of its own either.
     if (!withId) await edit(({ askId: _i, ...t }) => ({ ...t, messages: t.messages.map((m) => ({ ...m, replies: (m as { replies?: Array<Record<string, unknown>> }).replies?.map(({ askId: _k, ...r }) => r) })) }))
     await answer('Replace the sheet', withId ? ASK_ID : undefined)
@@ -385,7 +385,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   })
 
   // decision-twins.ts: his answer here ended a question of that task's own, and what it is to be told is kept from before that.
-  const owes = async () => oweAnswer(other.id, [{ node: roof.id, threadId: CARD, decision: ASK_ID, pick: '', owed: { at: (await card()).messages.at(-1)!.at, key: askKey(ASK), ask: ASK, cards: ['th-00000c4a0009'] } }])
+  const owes = async () => oweAnswer(other.id, [{ node: roof.id, threadId: CARD, decision: ASK_ID, pick: '', owed: { at: (await card()).messages.at(-1)!.at, key: exactWords(ASK), ask: ASK, cards: ['th-00000c4a0009'] } }])
   const owed = async () => (await getTask(other.id)).pick_follows?.filter((f) => f.owed) ?? []
 
   it('an answer that ended a question of its own is owed until its note went: a send that failed is tried again, once', async () => {

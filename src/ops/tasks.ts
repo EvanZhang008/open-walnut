@@ -945,11 +945,11 @@ const REPORT_CHANGE = z.object({
     .max(5).optional().describe('With single or multi: 1 to 5 options, a few words each; recommended marks your pick (shown first). One alone when the question has one answer ("Ready"): never a made-up second'),
   ask_more: z.string().max(2000).optional().describe('With needs: the detail behind the ask, shown under More'),
   ask_id: z.string().max(40).optional()
-    .describe('With needs: the id (ask-..., in task_get user_status.decision) of the question this is, in whatever words; left out, only the very same words are it; "new": another question, even in the same words. With close_why: which question is over'),
+    .describe('With needs: the id (ask-..., in task_get user_status.decision) of the question this is, in whatever words; left out or "new", other words are another question, and he sees both. With close_why on a report that asks nothing: which question is over'),
   ask_new: z.string().max(300).optional()
-    .describe('With needs, the same decision: what is really new about it (a new fact, option or deadline), one line. Other words are not new'),
+    .describe('With needs, the same decision: what is really new about it (a fact, option or deadline), one line: it asks him again, so leave it out when nothing is new'),
   close_why: z.string().max(200).optional()
-    .describe('With working or waiting: why the question the task asks the user is over though he has not answered it, one line he reads on its card. Left out, an unanswered question stays with him whatever the report says'),
+    .describe('Why the question the task asked the user before is over though he has not answered it, one line he reads on its card; beside a new question, led by the id of the old one ("ask-...: why"). Left out, it stays with him'),
   user_kind: z.enum(USER_KINDS).optional().describe(`With needs, set by a task: required. ${USER_KIND_PARAM}`),
   user_kind_why: z.string().max(300).optional().describe(USER_KIND_WHY_PARAM),
   user_kind_words: z.string().max(500).optional().describe(USER_KIND_WORDS_PARAM),
@@ -1010,7 +1010,7 @@ defineOp({
     description: z.string().optional().describe('Replaces the description; read it whole first (task_get fields ["description"])'),
     tags: z.array(z.string()).max(LIST_MAX).optional().describe('FULL replacement of the task tags, each key:value (e.g. team:marina, sev:2; a plain word is stored as label:<word>)'),
     force: z.boolean().optional().describe('With phase=COMPLETE on another task still in use or unfinished (409 task_in_use, the same check as task_complete): close it anyway. Needs `reason`'),
-    reason: z.string().min(10).max(500).optional().describe('With force: who asked for the close and why it is right'),
+    reason: z.string().min(1).max(500).optional().describe('With force: who asked for the close and why it is right'),
     parent_task_id: z.string().optional().describe('Adopt or release: set to your own task id to make an existing task a worker of yours (it keeps its project and folder; its stops, completions, errors and waits then reach you), or "" to release it.'),
     watched_at: z.string().nullable().optional().describe(WATCHED_AT_DESCRIPTION),
     background_at: z.string().nullable().optional().describe(BACKGROUND_AT_DESCRIPTION),
@@ -1614,7 +1614,7 @@ defineOp({
     not_done: z.union([z.string(), z.array(z.string()).max(LIST_MAX)]).optional().describe('What is NOT done or not verified (a list, or one per line). Non-empty = Partial'),
     score: REVIEW_SCORE_INPUT.optional().describe('A reviewer closing its own review: the verdict out of 10, e.g. {"function":8,"ux":7.5,"ui":9}, when its reply did not carry it (function: does it do what the user asked, correctly; ux: how it feels to use; ui: how it looks; or the text "8/7.5/9")'),
     force: z.boolean().optional().describe('Complete another task still in use (409 task_in_use), or a task whose items for the user were named by a 409 owed_to_user. Needs `reason`, and for owed items `user_words` unless you lead the task'),
-    reason: z.string().min(10).max(500).optional().describe('With force: who asked for the close and why it is right although the task is in use, or how the user\'s items were handled'),
+    reason: z.string().min(1).max(500).optional().describe('With force: who asked for the close and why it is right although the task is in use, or how the user\'s items were handled'),
     user_words: z.string().max(4000).optional().describe('With force past a 409 owed_to_user: the user\'s own message (task_history rows with sentBy "person", or his thread messages) that answered the items or said they are no longer wanted, quoted exactly'),
   },
   // POST /complete, NOT PATCH {status:'done'}: only completeTask() semantics
@@ -1660,8 +1660,8 @@ defineOp({
     'A task whose last result (a reply or task_complete) listed `not_done` reads as Partial on the Board, in the Brief ' +
     'and in its leader\'s open items. Once someone takes those items up (a new task, a follow-up) or decides they are not ' +
     'needed, call this so it stops reading Partial: how="taken" or "dropped", with a short note (where it went, or why not). ' +
-    'Items a close left for the user (409 owed_to_user) are settled with them, and then a session must give a note of 10+ ' +
-    'characters saying how the user\'s items were handled.',
+    'Items a close left for the user (409 owed_to_user) are settled with them, and then a session must give a note ' +
+    'saying how the user\'s items were handled.',
   // 2026-11-23: names agents sent for these in real use (72 hours of sessions): read as the declared ones.
   renamedInput: [{ from: 'reason', to: 'note' }],
   input: {
@@ -1687,7 +1687,7 @@ defineOp({
     'Main, a task it is under). A session says why in reason; the task hears it.',
   input: {
     id: z.string().min(1).describe('The task whose ask was answered (id or unique prefix)'),
-    reason: z.string().min(1).max(500).optional().describe('Why it is taken back (10+ characters from a session): the task is told it'),
+    reason: z.string().min(1).max(500).optional().describe('Why it is taken back (required from a session): the task is told it'),
     ask: z.string().min(1).max(500).optional().describe('Which ask\'s answer, when the task holds several (default: the one its status shows)'),
   },
   bind: { method: 'POST', path: '/tasks/:id/ask-answer/withdraw' },

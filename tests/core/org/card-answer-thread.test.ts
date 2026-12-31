@@ -190,9 +190,8 @@ describe('cardAnswerThread: the answer finds the thread that asked', () => {
     expect(cardAnswerThread(f.threads, more)?.id).toBe(id)
   })
 
-  it('punctuation is no other question: the quoted ask with its question mark dropped still finds its thread, one more word does not', () => {
-    const { f, id } = letterThread(emptyThreads(TASK), 0, ASK.replace('?', '!'))
-    expect(cardAnswerThread(f.threads, TAPPED)?.id).toBe(id)
+  it('one mark or one word more or fewer is not that question: his words stay in the chat, on no thread by a guess', () => {
+    expect(cardAnswerThread(letterThread(emptyThreads(TASK), 0, ASK.replace('?', '!')).f.threads, TAPPED)).toBeNull()
     expect(cardAnswerThread(letterThread(emptyThreads(TASK), 0, `Please: ${ASK}`).f.threads, TAPPED)).toBeNull()
   })
 

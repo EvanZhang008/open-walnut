@@ -1,7 +1,7 @@
 /**
  * The status sync's facts of the whole board (src/core/board-status-facts.ts) are worked out once for
- * the store's snapshot and shared by every pass of that generation (2026-12-05: a pass of one task
- * rebuilt the matter index and the teammates index of 8.6k rows, about 15 of its 18 MB of garbage).
+ * the store's snapshot and shared by every pass of that generation (a pass of one task
+ * once rebuilt the indexes of the whole board, most of its garbage).
  *
  * - a second pass over the same snapshot works out nothing; a list that is not the snapshot
  *   (a test's, a status check's) is worked out fresh each time; a snapshot of another generation
@@ -56,7 +56,6 @@ describe('the facts of a board list', () => {
     completeStatusFacts(a, snapshot, { snapshot: true });
     completeStatusFacts(b, snapshot, { snapshot: true });
     expect(_boardFactsBuiltForTesting()).toBe(before + 1);
-    expect(b.matter).toBe(a.matter);
     expect(b.openWorkers).toBe(a.openWorkers);
     expect(b.tasksById).toBe(a.tasksById);
     // A list the caller may edit (not the store's snapshot, or not frozen) is never kept.
@@ -80,13 +79,6 @@ describe('the facts of a board list', () => {
     expect([...shared.teamStopped!]).toEqual([...fresh.teamStopped!]);
     expect([...shared.projectLeads!]).toEqual([...fresh.projectLeads!]);
     expect(shared.hasMain).toBe(fresh.hasMain);
-    expect(shared.shownAsks!.map((t) => t.id)).toEqual(fresh.shownAsks!.map((t) => t.id));
-    const keys = [...BOARD.map((t) => t.id), 'garden-12', 'garden-13'];
-    const knownIn = (f: StatusFacts) => keys.filter((k) => f.matter!.known.has(k));
-    expect(knownIn(shared)).toEqual(knownIn(fresh));
-    expect(knownIn(shared)).toContain('garden-12');
-    for (const t of BOARD) expect(shared.matter!.own(t.id)).toEqual(fresh.matter!.own(t.id));
-    expect(shared.shownAsks!.length).toBe(2);
     expect(shared.openWorkers!.get('a')).toBe(2);
     const childrenOf = childrenByParent(BOARD);
     for (const t of BOARD) {
@@ -115,8 +107,6 @@ describe('a pass that writes onto copies of the tasks it derives (leader_status_
     expect(now.tasksById!.get('bb')).toBe(BOARD[2]);
     expect([...now.tasksById!.values()]).toEqual(list);
     expect(now.tasksById!.size).toBe(BOARD.length);
-    expect(now.shownAsks!.map((t) => t.id)).toEqual(old.shownAsks!.map((t) => t.id));
-    expect(now.shownAsks!.find((t) => t.id === 'a')).toBe(copies.get('a'));
     const kids = childrenInPass(tasksByParentOf(snapshot), copies);
     const oldKids = childrenByParent(list);
     expect(kids.get('a')).toEqual(oldKids.get('a'));

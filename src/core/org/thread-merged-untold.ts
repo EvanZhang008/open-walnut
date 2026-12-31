@@ -13,7 +13,7 @@ import { leftUntold } from '../sessions/pick-follow.js';
 import { sameDecisionId } from './ask-id-words.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { isAskThread } from './ask-thread-mark.js';
-import { askKey } from '../same-ask.js';
+import { exactWords } from '../same-ask.js';
 import { hisRepliesSince } from './card-pointer.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { repliesOn } from './thread-return.js';
@@ -53,7 +53,7 @@ export function mergedQuestions(t: OrgThread, node: string, rows: readonly OrgTh
   return repliesOn(t).flatMap((r) => {
     const by = r.by?.startsWith('task:') ? r.by.slice(5).split(' ')[0]! : undefined, from = r.was?.thread;
     if (r.kind !== 'ask' || !r.askId || !r.ask || !from || !by || by === node) return [];
-    const mergedAt = t.wasBy?.[from]?.at ?? r.at, key = askKey(r.ask);
+    const mergedAt = t.wasBy?.[from]?.at ?? r.at, key = exactWords(r.ask);
     const replies = hisRepliesSince(t, { taskId: node, thread: t.id, at: mergedAt, decisionId: r.askId, askKey: key });
     return [{ id: r.askId, ask: r.ask, key, asker: by, mergedAt, replies, told: toldOf(t, node, r.askId, replies, byId.get(by), rows.find((x) => x.id === from)) }];
   });

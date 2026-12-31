@@ -418,7 +418,8 @@ describe('a task with a question on a card and another in its report', () => {
 })
 
 describe('the same rule where another place reads whether he wrote since', () => {
-  it('a card took the report\'s question and closes with no answer of his; he had answered another card meanwhile: the question is asked again', async () => {
+  // His answer to another card answers nothing here. A close with a reason is the task's own word that the question is over; with none, he would only see it gone.
+  it('a card took the report\'s question and he answered another card meanwhile: the card is not closed with no reason, and with one its question is over', async () => {
     const B: Decision = { ask: 'Which mulch for the roses?', picks: ['Bark', 'Straw'] }
     const w = await node('Roses')
     await reportAsks(w, B)
@@ -427,8 +428,13 @@ describe('the same rule where another place reads whether he wrote since', () =>
     const other = await asking(w, 'The arch', { ask: 'Which paint for the arch?', picks: ['Red', 'Blue'] })
     await says(w, other, 'Red', 'named')
     await over(w, other)
-    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${took}`, { close: 'dropped', close_why: 'The roses have a card of their own.' }, w.sid))
-    await vi.waitFor(async () => { await syncUserStatuses(new Set([w.id])); expect((await getTask(w.id)).status_report?.ask).toBe(B.ask) }, SOON)
+    const close = (why: object) => call('PATCH', `/api/v1/tasks/${w.id}/threads/${took}`, { close: 'dropped', ...why }, w.sid)
+    const no = await close({})
+    expect(no.status, no.text).toBe(409)
+    await waits(w, took, B, 'thread')
+    went(await close({ close_why: 'The roses got their mulch in the spring.' }))
+    await vi.waitFor(async () => { await syncUserStatuses(new Set([w.id])); expect((await getTask(w.id)).status_report?.ask_taken).toBeUndefined() }, SOON)
+    expect((await getTask(w.id)).status_report?.ask).toBeUndefined()
   })
 
   it('a task left its question to another task; he answers another card there, and that task drops the question: it is asked on the first task again', async () => {

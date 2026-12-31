@@ -1,5 +1,5 @@
 /**
- * Every place that tests a card's state against `needs` is listed with what it asks (2026-12-26). A question he has not decided
+ * Every place that tests a card's state against `needs` is listed with what it asks. A question he has not decided
  * waits on him whatever state the agent gives its card later (src/core/org/undecided.ts), so "does he still owe a decision"
  * is asked of asksDecision or keptDecisions alone: a reader of the state only took a card he still owed for settled (it no
  * longer buzzed, a question another task followed read as gone, and Walnut could merge the card away by itself).
@@ -29,7 +29,7 @@ export const stateReads = (rel: string, source: string) => sitesIn(rel, source, 
  */
 type Asks = 'judge' | 'own' | 'line' | 'move' | 'words' | 'task' | 'old'
 const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
-  'src/core/ask-decision.ts': [3, 'task'],
+  'src/core/ask-decision.ts': [4, 'task'],
   // A task's status as the companion shows it: one that needs him in the copy stays that.
   'src/core/leader/status-here.ts': [1, 'task'],
   'src/core/org/reflection/day-words.ts': [1, 'task'],
@@ -37,8 +37,12 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/answered-twins.ts': [1, 'judge'],
   'src/core/org/answers-too.ts': [1, 'line'],
   // A report that only asked keeps no state once its question ended.
+  'src/core/sessions/ask-answer.ts': [3, 'task'],
   'src/core/sessions/decision-twins.ts': [1, 'judge'],
   'src/core/ask-repeat.ts': [3, 'task'],
+  'src/core/open-ask-kept.ts': [1, 'task'],
+  // A report that asks, and whether the card Walnut keeps its older question on asks it still.
+  'src/core/org/ask-named-again.ts': [3, 'own'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],
   'src/core/org/ask-alike.ts': [2, 'own'],
@@ -99,7 +103,8 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/pressed-question.ts': [1, 'own'],
   'src/core/org/held-send.ts': [1, 'own'],
   'src/core/org/thread-for-now-propose.ts': [1, 'words'],
-  'src/core/org/thread-groups.ts': [2, 'judge'],
+  // threadCounts: how many a card asks beside the one it is counted by.
+  'src/core/org/thread-groups.ts': [3, 'judge'],
   'src/core/org/request-replied.ts': [1, 'own'],
   // What this write made of the card: a question put is done with, and one that ended by its own item is no word of the agent's.
   'src/core/org/request-records.ts': [2, 'move'],
@@ -148,7 +153,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/undecided.ts': [4, 'judge'],
   'src/core/recent-answers.ts': [1, 'task'],
   'src/core/same-ask.ts': [2, 'task'],
-  'src/core/sessions/hold-items.ts': [6, 'task'],
+  'src/core/sessions/hold-items.ts': [3, 'task'],
   'src/core/sessions/owed-waits.ts': [1, 'judge'],
   'src/core/sessions/own-ask-write.ts': [2, 'task'],
   'src/core/sessions/pick-follow.ts': [1, 'own'],
@@ -164,7 +169,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/sessions/status-threads.ts': [1, 'words'],
   'src/core/sessions/user-spoke.ts': [2, 'task'],
   'src/core/status-consistency.ts': [1, 'task'],
-  'src/core/user-status-sync.ts': [6, 'task'],
+  'src/core/user-status-sync.ts': [5, 'task'],
   'src/core/user-status.ts': [3, 'task'],
   'src/core/worker-status.ts': [1, 'task'],
   'src/lib/card-chat-pieces.ts': [1, 'line'],

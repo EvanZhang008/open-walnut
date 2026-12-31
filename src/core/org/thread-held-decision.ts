@@ -23,7 +23,7 @@
  * pointer names (card-pointer.ts).
  */
 import { isDecisionId, memoryOf } from '../ask-decision.js';
-import { askedInWords, askKey, type RelativeAsk } from '../same-ask.js';
+import { askedInWords, type RelativeAsk } from '../same-ask.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -34,29 +34,39 @@ import type { OrgThread } from './threads-model.js';
  */
 export interface ThreadDecision {
   thread: string; ask: string; id?: string; open: boolean; heAt?: string;
+  /** When it was put before him, where the card says so. */
+  since?: string;
 }
 
 /** What a fold reads of a holder's threads: the decisions they carry, and the rows a pointer to a card reads (card-pointer.ts). */
 export interface HolderThreads { decisions: ThreadDecision[]; threads: readonly OrgThread[] }
 
-/** A decision as a fold or a pointer names it: its id, its words, or the key of its words. */
-export interface DecisionRef { id?: string; ask?: string; key?: string }
+/** A decision as a fold or a pointer names it: its id, its words, or the words a pointer keeps and when that was set (`at`). */
+export interface DecisionRef { id?: string; ask?: string; key?: string; at?: string }
 
 type HolderTask = Pick<Task, 'id' | 'status_report' | 'phase' | 'status'>;
 
 const closed = (t: Pick<Task, 'phase' | 'status'>) => t.phase === 'COMPLETE' || t.status === 'done';
 
-/** Whether this thread decision is the one named: by id when both have one, else its very words (askedInWords), or their key where a pointer keeps no more. */
+/** Whether this thread decision is the one named: by id when both have one, else its very words (askedInWords). */
 function carries(d: ThreadDecision, want: DecisionRef): boolean {
   if (d.id && isDecisionId(want.id)) return d.id.toLowerCase() === want.id.toLowerCase();
-  if (want.ask) return askedInWords(d.ask, want.ask);
-  return !!want.key && askKey(d.ask) === want.key;
+  return askedInWords(d.ask, want.ask ?? want.key);
 }
 
 /** The id of the holder's own decision in these words (its report's ask, or the one it remembers), if any. */
 function reportIdOf(task: HolderTask, ask: string): string | undefined {
   const mem = memoryOf(task.status_report);
-  return mem && isDecisionId(mem.id) && askKey(mem.ask) === askKey(ask) ? mem.id : undefined;
+  return mem && isDecisionId(mem.id) && askedInWords(mem.ask, ask) ? mem.id : undefined;
+}
+
+/**
+ * What a pointer an older Walnut set at `at` was made for, where its cut words name none: the one question of `list` that has waited since before then, or
+ * none where several have. Pure.
+ */
+export function oneWaitingAt<T>(list: readonly T[], at: string, since: (q: T) => string | undefined): T | undefined {
+  const before = list.filter((q) => { const s = since(q); return !!s && s <= at; });
+  return before.length === 1 ? before[0] : undefined;
 }
 
 /**
@@ -67,7 +77,9 @@ export function decisionOnThread(task: HolderTask | null | undefined, held: Hold
   if (!task || !held || closed(task)) return null;
   const open = held.decisions.filter((d) => d.open);
   if (!want) return open.length === 1 ? open[0]! : null;
-  return open.find((d) => carries(d, want)) ?? null;
+  const its = open.find((d) => carries(d, want));
+  if (its || want.id || !want.at) return its ?? null;
+  return oneWaitingAt(open, want.at, (d) => d.since) ?? null;
 }
 
 /** Whether the holder still holds a fold's `ask` (`decision`: the id the fold keeps) on such a thread. Pure. */

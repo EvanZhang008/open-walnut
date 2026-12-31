@@ -134,7 +134,6 @@ it('a report that asks nothing leaves the question with him, on the task and on 
   await derive(id)
   expect((await getTask(id)).user_status).toMatchObject({ state: 'needs', ask: ASK })
 
-  expect((await report(id, sid, { state: 'needs', ask: 'And the beans?', close_why: 'x' })).status).toBe(400)
   expect((await report(id, sid, { state: 'working', close_why: '  ' })).status).toBe(400)
   const over = await report(id, sid, { state: 'working', next: 'I plant.', close_why: 'The frost took the plants, nothing to choose.' })
   expect([over.status, over.body.ask_kept]).toEqual([200, undefined])
@@ -345,13 +344,18 @@ it.each([
   await updateTask(id, { phase: 'COMPLETE' }, { source: 'api' })
 }, 60_000)
 
-it('a new question replaces it; a completed task has nothing to ask; each says so on the card', async () => {
+it('a new question waits beside it, each on its card; a completed task has nothing to ask, and its card says so', async () => {
   const sid = 'kept-done-1', id = await asked('Herb bed', sid), first = await cardOf(id)
+  // One that keeps no Threads asks the older one over the chat (question-by-its-id.test.ts).
+  await updateTaskRaw(id, { threads_on: true } as never, { source: 'test' })
   const next = await report(id, sid, { state: 'needs', ask: 'Which of the two fences do you want painted green?', ask_id: 'new', user_kind: 'user_own', user_kind_why: 'it is his own garden' })
   expect(next.status, JSON.stringify(next.body)).toBe(200)
   await derive(id)
-  let all = (await readThreads(id)).threads
-  expect(all.find((t) => t.id === first.id)!.closed).toMatchObject({ by: 'agent', why: 'The task asks you something else now.' })
+  let all: OrgThread[] = []
+  // The new question's card is opened after the status pass, which does not wait for it.
+  await vi.waitFor(async () => { all = (await readThreads(id)).threads; expect(all).toHaveLength(2) }, { timeout: 10_000 })
+  expect(all.find((t) => t.id === first.id)).toMatchObject({ state: 'needs', ask: ASK })
+  expect(all.find((t) => t.id === first.id)!.closed).toBeUndefined()
   const second = all.find((t) => t.id !== first.id)!
   expect([second.closed, !!second.reportAsk]).toEqual([undefined, true])
   const before = await getTask(id)

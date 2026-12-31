@@ -65,6 +65,29 @@ describe('explicit decision roots', () => {
   });
 });
 
+describe('a pointer an older Walnut stored with no decision id, its words cut to some of them', () => {
+  // The real shape of such a key: the small words left out, plurals cut.
+  const ASK = 'Shall I order the oak boards for the raised bed?', KEY = 'order oak board raised bed';
+  const at = (h: number) => `2026-11-15T0${h}:00:00.000Z`;
+  const owner = (since: string, over: Partial<StatusReport> = {}) => task('b', {
+    status_report: { state: 'needs', ask: ASK, ask_id: 'ask-bbbb', ask_since: since, at: at(4), ...over }, user_status: { state: 'needs', source: 'session', ask: ASK, decision: { id: 'ask-bbbb', key: 'b' } } });
+  const see = (b: Task, ref: object = {}) => resolveDecisionOwner(task('a'), 'b', [root, task('a'), b], { taskId: 'b', askKey: KEY, at: at(2), ...ref });
+  it('holds while that task has asked this question since before the pointer was set, and not one it asked later', () => {
+    expect(see(owner(at(1)))).toMatchObject({ id: 'b', ask: ASK });
+    expect(see(owner(at(3)))).toBeUndefined();
+    expect(see(owner(at(1)), { at: undefined })).toBeUndefined();
+    expect(see(owner(at(1)), { decisionId: 'ask-cccc' })).toBeUndefined();
+  });
+  it('holds on a card of that task the same way, where one decision alone has waited since then', () => {
+    const b = task('b', { user_status: { state: 'working' } } as Partial<Task>);
+    const held = (...since: string[]) => () => ({ decisions: since.map((x, i) => ({ thread: `th-0a0b0c0${i}`, ask: `${ASK} (${i})`, open: true, since: x })), threads: [] });
+    const now = (...since: string[]) => resolveDecisionOwner(task('a'), 'b', [root, task('a'), b], { taskId: 'b', askKey: KEY, at: at(2) }, held(...since));
+    expect(now(at(1), at(3))).toMatchObject({ card: 'th-0a0b0c00' });
+    expect(now(at(3))).toBeUndefined();
+    expect(now(at(1), at(1))).toBeUndefined();
+  });
+});
+
 describe('a pointer to a task that shows what it left for him at its close', () => {
   const ref = { taskId: 'b', decisionId: 'ask-bbbb', askKey: 'k' };
   const b = task('b', { status_report: { ...report(''), same_as: undefined, ask_id: 'ask-bbbb' }, user_status: { state: 'needs', source: 'session', ask: 'Left for you when this task was closed: order the twine', heldAsk: true } });

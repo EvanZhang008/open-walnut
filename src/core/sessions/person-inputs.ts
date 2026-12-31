@@ -15,6 +15,7 @@
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import { wordsItemId } from '../action-needed.js';
+import { besideAsks } from '../ask-decision.js';
 import { hisOwnMessage, wentAs } from '../org/thread-answer-facts.js';
 import { askMarkId } from '../org/ask-thread-mark.js';
 import { spokeOf } from '../org/same-question.js';
@@ -23,13 +24,16 @@ import type { InputRecord } from './person-input-stamp.js';
 
 type Ids = readonly (string | undefined)[];
 
-/** The ids his answer to the question of report `r` may name it by: the decision's own, and the one its card goes by while it stands from an older report (action-needed.ts wordsItemId). Pure. */
-export const reportQuestionIds = (r: Pick<StatusReport, 'ask_id' | 'ask'>): Array<string | undefined> => [r.ask_id, ...(r.ask ? [wordsItemId(r.ask)] : [])];
+/** The ids his answer to the question of report `r` may name it by: the decision's own, those it was asked under before its task said they are one, and the one its card goes by while it stands from an older report (action-needed.ts wordsItemId). Pure. */
+export const reportQuestionIds = (r: Pick<StatusReport, 'ask_id' | 'ask' | 'ask_also'>): Array<string | undefined> => [r.ask_id, ...(r.ask_also ?? []), ...(r.ask ? [wordsItemId(r.ask)] : [])];
 
 const among = (to: readonly string[], ids: Ids): boolean => to.some((x) => ids.some((id) => id?.toLowerCase() === x.toLowerCase()));
 
 /** The report `r` asks him the question that goes by `id`. Pure. */
 export const asksByName = (r: StatusReport | null | undefined, id: string): r is StatusReport & { ask: string } => !!r?.ask && among([id], reportQuestionIds(r));
+
+/** The report `r` asks him the question that goes by `id`, or keeps it beside its own (ask-decision.ts besideAsks). Pure. */
+export const asksSomewhere = (r: StatusReport | null | undefined, id: string): boolean => [r, ...besideAsks(r)].some((x) => asksByName(x, id));
 
 /** His message `m` on card `t` speaks to the decision that goes by one of `ids`, or to every question. Pure. */
 export function speaksTo(t: OrgThread, m: OrgThread['messages'][number], ids: Ids): boolean {

@@ -154,7 +154,7 @@ describe('a session messages a COMPLETE task only with a reason (2026-10-14)', (
   const DONE_SID = 'ffffffff-3333-4333-8333-333333333333'
   const PEER_SID = 'ffffffff-4444-4444-8444-444444444444'
 
-  it('409 target_complete with the way on, 400 for a force with no usable reason, and through when forced', async () => {
+  it('409 target_complete with the way on, 400 for a force with no reason, and through when forced', async () => {
     const { task: done } = await addTask({ title: 'e2e finished work' })
     const { task: peer } = await addTask({ title: 'e2e peer' })
     await createSessionRecord(DONE_SID, done.id, '', '/work', { title: 'e2e finished work' })
@@ -171,9 +171,9 @@ describe('a session messages a COMPLETE task only with a reason (2026-10-14)', (
     expect(refused.json.error.message).toContain('force:true with reason:')
     expect(refused.json.taskId).toBe(done.id)
 
-    const short = await post('/api/v1/messages', { to: done.id, text: 'one more thing', force: true, reason: 'pls' }, caller)
-    expect(short.status).toBe(400)
-    expect(short.json.error.code).toBe('bad_request')
+    const blank = await post('/api/v1/messages', { to: done.id, text: 'one more thing', force: true, reason: '  ' }, caller)
+    expect(blank.status).toBe(400)
+    expect(blank.json.error.code).toBe('bad_request')
 
     const forced = await post('/api/v1/messages', {
       to: done.id, text: 'one more thing', force: true, reason: 'its output fails the new schema check',

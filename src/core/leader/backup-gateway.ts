@@ -238,7 +238,7 @@ function startTimeoutMs(frame: GatewayRequestFrame): number {
  * delivers a plain peer note, so a message with any of them is refused whole (needsPrimary), and the
  * host holds the call for the primary as it was made: delivered here it would lose them.
  */
-export const SEND_FIELDS_FOR_PRIMARY = ['answers_ask', 'withdraw_ask', 'hands_on', 'result', 'evidence', 'not_done', 'score', 'thread', 'user_words', 'wake'] as const
+export const SEND_FIELDS_FOR_PRIMARY = ['answers_ask', 'ask_id', 'withdraw_ask', 'hands_on', 'result', 'evidence', 'not_done', 'score', 'thread', 'user_words', 'wake'] as const
 
 /**
  * The SEND_FIELDS_FOR_PRIMARY of `args` whose value changes the message: one that says nothing

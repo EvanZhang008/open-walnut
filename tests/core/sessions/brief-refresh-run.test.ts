@@ -47,9 +47,9 @@ import { keepsBrief } from '../../../src/core/sessions/brief.js'
 
 const NOW = Date.parse('2026-10-31T17:00:00Z')
 const LETTER = '### Needs you\n- <task-ref id="w1" label="Review"/>: review section 3.\n### Working\n- None\n### Waiting\n- None'
-const worker = (ask?: string): Task => ({
+const worker = (ask?: string, decision = 'ask-doc001'): Task => ({
   id: 'w1', title: 'Review the doc', phase: ask ? 'NEED_ACTION' : 'WAITING', status: 'in_progress', project: 'Paper boats', parent_task_id: 'L',
-  user_status: ask ? { state: 'needs', source: 'session', ask } : { state: 'waiting', kind: 'task', waitingOn: 'The reviewer' },
+  user_status: ask ? { state: 'needs', source: 'session', ask, decision: { id: decision, key: `${decision}|r0|d|` } } : { state: 'waiting', kind: 'task', waitingOn: 'The reviewer' },
 }) as Task
 
 function seed(role: 'lead' | 'main', moved: boolean): void {
@@ -167,7 +167,7 @@ describe('a refresh restates only the Needs you items that changed', () => {
     expect(sends[1]!.text).toContain('do not repeat his Needs you list')
     expect(sends[1]!.text).toContain('<walnut-turn status="agent-ack"/>')
 
-    // The same ask in other words is no change: agent-ack, never "no change" said to the user.
+    // The same decision in other words is no change: agent-ack, never "no change" said to the user.
     stale()
     tasks.set('w1', worker('Please review section 3 of the doc'))
     expect((await look(2)).sent).toBe(true)
@@ -175,9 +175,9 @@ describe('a refresh restates only the Needs you items that changed', () => {
     expect(sends[2]!.text).toContain('<walnut-turn status="agent-ack"/>')
     expect(sends[2]!.text).toContain('never tell him "no change"')
 
-    // Asking more (another section) is a change.
+    // Another decision is a change.
     stale()
-    tasks.set('w1', worker('Review sections 3 and 4'))
+    tasks.set('w1', worker('Review sections 3 and 4', 'ask-doc002'))
     expect((await look(3)).sent).toBe(true)
     expect(sends[3]!.text).toContain('(w1): now asks another decision: "Review sections 3 and 4"')
     expect(sends[3]!.text).toContain('only the Needs you changes above')
@@ -189,18 +189,14 @@ describe('a refresh restates only the Needs you items that changed', () => {
     expect(tasks.get('L')!.brief_refresh?.told).toEqual({})
   })
 
-  // Rewording alone is never a change, however often it happens: one
-  // task's ask in four wordings, then a different ask. Chinese text as \\u escapes.
-  it('four wordings of one ask are no change; a different ask is', async () => {
+  it('one decision in four wordings is no change by its key; another decision is, and so are other words with no key', async () => {
     const { needsChanges } = await import('../../../src/core/sessions/brief-refresh.js')
-    const chain = [
-      'B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u4ee5\u540e\u7531\u6211\u4eec\u753b\u8349\u56fe\uff0c\u4f60\u4eb2\u624b\u5728\u624b\u5e15\u4e0a\u7ee3\u5b57\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
-      '\u4ee5\u540e B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u7531\u6211\u4eec\u753b\u597d\u8349\u56fe\uff0c\u4f60\u81ea\u5df1\u5728\u624b\u5e15\u4e0a\u7ee3\u5b57\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
-      'B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u6539\u6210\u6211\u4eec\u753b\u8349\u56fe\u3001\u4f60\u81ea\u5df1\u624b\u7ee3\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
-      '\u4ee5\u540e B \u4e0a\u7684\u4e66\u7b7e\u548c\u6807\u724c\u6539\u6210\u6211\u4eec\u753b\u8349\u56fe\u3001\u4f60\u4eb2\u624b\u7ee3\u5b57\u6302\u51fa\u53bb\uff0c\u884c\u5417\uff1f',
-    ]
-    for (let i = 0; i + 1 < chain.length; i++) expect(needsChanges({ x: chain[i + 1]! }, { x: chain[i]! })).toEqual([])
-    expect(needsChanges({ x: '\u8bf7\u7528\u6c34\u58f6\u6d47\u4e00\u6b21\u6e29\u5ba4\u95e8\u53e3\u5c0f\u756a\u8304' }, { x: chain[3]! })).toEqual([{ id: 'x', kind: 'changed', ask: '\u8bf7\u7528\u6c34\u58f6\u6d47\u4e00\u6b21\u6e29\u5ba4\u95e8\u53e3\u5c0f\u756a\u8304' }])
+    const chain = ['Which bed do the beans go in?', 'The beans: which bed shall they have?', 'Beans in the south bed or the east bed?', 'Where shall we plant the beans?']
+    const key = { x: 'ask-beans1|r0|d|' }
+    for (let i = 0; i + 1 < chain.length; i++) expect(needsChanges({ x: chain[i + 1]! }, { x: chain[i]! }, key, key)).toEqual([])
+    expect(needsChanges({ x: 'What colour is the shed?' }, { x: chain[3]! }, { x: 'ask-shed01|r0|d|' }, key)).toEqual([{ id: 'x', kind: 'changed', ask: 'What colour is the shed?' }])
+    expect(needsChanges({ x: chain[1]! }, { x: chain[0]! })).toEqual([{ id: 'x', kind: 'changed', ask: chain[1] }])
+    expect(needsChanges({ x: ` ${chain[0]!.toUpperCase()}` }, { x: chain[0]! })).toEqual([])
   })
 
   it('a note that never arrived keeps the earlier list, so the next one still names the change', async () => {

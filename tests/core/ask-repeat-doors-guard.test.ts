@@ -44,7 +44,11 @@ const OP_DOORS: Record<string, string> = {
 /** Writers of status_report that are no op door, and how each is covered. */
 const TURN_END = 'src/core/sessions/status-question.ts'
 const NO_NEW_ASK: Record<string, string> = {
+  'src/core/org/ask-named-again.ts': 'brings back, under its id, a question the task asked before that waits on him still; the report that names it is checked as any',
   'src/core/org/thread-report-ask.ts': 'takes a task\'s own ask off its report for its needs card, and brings the same ask back: checked when it was first written',
+  'src/core/sessions/ask-answer.ts': 'takes the answered question that waits beside the report\'s own off it: asks nothing',
+  'src/core/sessions/owed-to-user.ts': 'a refused close takes over the question that waits beside the report\'s own, off it: asks nothing new',
+  'src/core/sessions/ask-withdraw.ts': 'puts that same question back when the answer given for him is taken back: checked when it was first written',
 }
 
 describe('every door that asks him a decision reads what he answered', () => {
@@ -60,8 +64,8 @@ describe('every door that asks him a decision reads what he answered', () => {
   it('refuseSameAsk ends with refuseRepeat, after its other checks', () => {
     const src = code('src/core/same-ask-tree.ts')
     const body = src.slice(src.indexOf('export async function refuseSameAsk('), src.indexOf('export function ownShownAsk('))
-    expect(body).toMatch(/matterReportMessage\([\s\S]*refuseRepeat\(/)
-    // Only the explicit reason, a tree hit or an unreadable tree return before it.
+    expect(body).toMatch(/answeredAskMessage\([\s\S]*refuseRepeat\(/)
+    // Only the explicit reason or an unreadable store returns before it.
     expect(body.slice(body.indexOf('refuseRepeat(')).match(/\breturn\b/g) ?? []).toEqual([])
     expect(body.slice(0, body.indexOf('refuseRepeat(')).match(/\breturn\b/g)?.length, 'the three below, and the one that calls it').toBe(4)
     // A return added before it would skip the lookup for some ask: the three of today (no text, the tree unreadable, the reason given) and no more.
@@ -106,7 +110,8 @@ describe('every door that asks him a decision reads what he answered', () => {
     expect(code('src/core/ask-repeat.ts')).toMatch(/const tells = !opts\.inConversation && !named\?\.unread && !\(await heardBefore\(opts\.taskId, answer\)\);[\s\S]*await tellAnswered\(/)
     expect(src).toMatch(/afterStore = again\.after[\s\S]*applyStatusAnswer\([\s\S]*if \(stored\) await afterStore\?\.\(\)/)
     expect(filesWith(/\baskAgainIfRepeat\(/).filter((f) => f !== 'src/core/ask-repeat.ts')).toEqual([TURN_END])
-    expect(filesWith(/\bansweredAlready\(/)).toEqual(['src/core/ask-repeat.ts'])
+    // ask-named-again.ts refuses nothing: his answer to a question ends the older one its task says is the same, and the door tells it.
+    expect(filesWith(/\bansweredAlready\(/)).toEqual(['src/core/ask-repeat.ts', 'src/core/org/ask-named-again.ts'])
   })
 
   it('the card door turns no card away for what he answered or is asked', () => {

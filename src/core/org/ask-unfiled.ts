@@ -130,8 +130,8 @@ export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread
 }
 
 /**
- * A message a question held for him (fileAsks) is his to read again once no question that waits says its words, unless he answered
- * the one that did, for then he decided on them: void, or asked again in other words, the question took unread words with it. A card
+ * A message a question held for him (fileAsks: `acted.in`, the question's time) is his to read again once that question waits no more
+ * as it was, unless he answered it, for then he decided on the words: void, or its words changed, it took unread words with it. A card
  * that closes ends everything on it its own way (thread-close-handled.ts).
  */
 export function releaseHeld(e: Edit, before: OrgThread | undefined): void {
@@ -141,9 +141,9 @@ export function releaseHeld(e: Edit, before: OrgThread | undefined): void {
   const all = e.keys().flatMap((k) => e.head(k)!.replies()), asks = all.filter((r) => r.kind === 'ask');
   const same = (a: ThreadReply, b: ThreadReply): boolean => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
   const free = (r: ThreadReply): boolean => {
-    // Held by a question of this card (by its time), which may have been asked again since in words that hold these too.
-    const held = r.kind !== 'ask' && r.acted?.how === 'done' && asks.some((a) => a.at === r.acted!.in && standsIn(r.text, a.text)), by = held ? waited.find((a) => standsIn(r.text, a.text)) : undefined;
-    return !!by && !asks.some((a) => (decisionSettled(a) ? same(a, by) && hisOwnAct(a.acted?.how) : standsIn(r.text, a.text)));
+    // An explanation filed under the question (`placed`, ask-on-reply.ts) was never a message of its own.
+    const by = r.kind !== 'ask' && !r.placed && r.acted?.how === 'done' ? waited.find((a) => a.at === r.acted!.in) : undefined, now = by && asks.find((a) => same(a, by));
+    return !!by && !(now && (decisionSettled(now) ? hisOwnAct(now.acted?.how) : now.text === by.text));
   };
   for (const k of e.keys()) { const head = e.head(k)!, on = head.replies(); if (on.some(free)) head.set({ replies: on.map((r) => { if (!free(r)) return r; const { acted: _was, ...rest } = r; return rest; }) }); }
 }

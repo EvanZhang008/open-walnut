@@ -16,7 +16,7 @@ import { addTask, getTask, updateSummary, updateTaskRaw } from '../../../src/cor
 import { applyStatusAnswer } from '../../../src/core/sessions/status-question.js'
 import { reportOfChange, setTaskReport } from '../../../src/core/sessions/report-set.js'
 import { prepareAskAnswer } from '../../../src/core/sessions/ask-answer.js'
-import { answeredAbove, answersOf, askKey } from '../../../src/core/same-ask.js'
+import { answeredAbove, answersOf, exactWords } from '../../../src/core/same-ask.js'
 import { deriveUserStatus, type StatusReport } from '../../../src/core/user-status.js'
 import { projectTask } from '../../../src/core/task-projection.js'
 import { resultWriterOf } from '../../../src/core/peers/structured-reply.js'
@@ -172,7 +172,7 @@ describe('the status writer, derived', () => {
     const derived = deriveUserStatus({ phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', report, phaseChangedAt: AT }, NOW)
     expect(derived.state).toBe('needs')
     const out = answeredAbove(derived, [{
-      key: askKey(derived.ask!), ask: derived.ask!, text: 'Use the default name', by: 'main-task', byTitle: 'Main', at: AT, sessionId: 'sid-main',
+      key: exactWords(derived.ask!), ask: derived.ask!, text: 'Use the default name', by: 'main-task', byTitle: 'Main', at: AT, sessionId: 'sid-main',
     }], NOW)
     expect(out.answeredFor?.sessionId).toBe('sid-main')
     expect(out.reportSessionId).toBe('sid-worker')

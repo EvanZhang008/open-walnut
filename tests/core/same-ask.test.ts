@@ -4,7 +4,7 @@
  * Pure. Non-ASCII strings below are test data (CJK asks), written as \u escapes.
  */
 import { describe, it, expect } from 'vitest'
-import { answerFor, answerHolds, answeredAbove, askedInWords, askKey, foldSameAsk, keptAnswers, withdrawnAtOf, sameAskReworded, sameAskText, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
+import { answerFor, answerHolds, answeredAbove, askedInWords, exactWords, foldSameAsk, keptAnswers, withdrawnAtOf, sameAskReasonOf } from '../../src/core/same-ask.js'
 import { answerContextOf } from '../../src/core/ask-decision.js'
 import { relativeAsksIndex, teamKeysOf, teammatesIndex, treeAround, treeAsksOf } from '../../src/core/same-ask-tree.js'
 import { answeredHold, standsAbove, unansweredHold } from '../../src/core/sessions/ask-answer.js'
@@ -17,40 +17,16 @@ const ZH_A = '\u8981\u4e0d\u8981\u5efa\u4e09\u4e2a alpha \u6d4b\u8bd5\u8d26\u53f
 const ZH_B = '\u662f\u5426\u5efa\u4e09\u4e2a alpha \u6d4b\u8bd5\u8d26\u53f7'
 const ZH_OTHER = '\u8bf7\u5728\u5f00\u53d1\u673a\u4e0a\u91cd\u65b0\u767b\u5f55'
 
-describe('sameAskText', () => {
-  it('reads a reworded copy of one question as the same, in English and in CJK', () => {
-    expect(sameAskText('Should we create three alpha test accounts?', 'should we create three alpha test accounts')).toBe(true)
-    expect(sameAskText('Create the three alpha test accounts?', 'Should we create three alpha test accounts?')).toBe(true)
-    expect(sameAskText('Should we create 3 alpha test accounts?', 'Create 3 alpha test accounts?')).toBe(true)
-    expect(sameAskText(ZH_A, ZH_B)).toBe(true)
-  })
-
-  it('never folds two asks that differ in one content word (the 2026-11-04 review\'s pairs)', () => {
-    const pairs: Array<[string, string]> = [
-      ['Should I delete the staging database?', 'Should I delete the production database?'],
-      ['Rotate the API key for Slack?', 'Rotate the API key for GitHub?'],
-      ['Merge the PR to main?', 'Merge the PR to release?'],
-      ['Approve sending the email to the customer?', 'Approve sending the email to the vendor?'],
-      ['Approve the release', 'Approve the release notes and then publish the release to npm'],
-      ['Approve creating the three alpha test accounts', 'Approve creating the three alpha test accounts, so the alpha stages deploy before Monday'],
-    ]
-    for (const [a, b] of pairs) expect(sameAskText(a, b), `${a} / ${b}`).toBe(false)
-  })
-
-  it('reads the order and a "no", and never folds an ask of fewer than three content words by its words', () => {
-    expect(sameAskText('Copy the database from staging to production?', 'Copy the database from production to staging?')).toBe(false)
-    expect(sameAskText('Ship the release with no tests?', 'Ship the release with tests?')).toBe(false)
-    expect(sameAskText('Merge it?', 'Merge it?')).toBe(false)
-    expect(sameAskText('Approve the release?', 'Approve the release?')).toBe(false)
-    expect(sameAskText('Approve the npm release?', 'approve the npm release')).toBe(true)
-  })
-
-  it('never folds two different decisions, numbers that differ, or empty words', () => {
-    expect(sameAskText('Should we create three alpha test accounts?', 'Sign in again on the dev box?')).toBe(false)
-    expect(sameAskText(ZH_A, ZH_OTHER)).toBe(false)
-    expect(sameAskText('Approve change 1234?', 'Approve change 5678?')).toBe(false)
-    expect(sameAskText('', 'Approve?')).toBe(false)
-    expect(sameAskText('Approve?', 'Merge?')).toBe(false)
+describe('askedInWords', () => {
+  it('two questions with no id between them are one only word for word, case and spaces aside, in any language and at any length', () => {
+    for (const [a, b] of [
+      ['Create the three garden beds?', '  create THE three\n garden beds? '], ['Merge it?', 'merge it?'], [ZH_A, `${ZH_A} `],
+    ]) expect(askedInWords(a, b), `${a} | ${b}`).toBe(true)
+    for (const [a, b] of [
+      ['Create the three garden beds?', 'Should we create three garden beds?'], ['Create the three garden beds?', 'Create the three garden beds'],
+      ['Rotate the key for the shed?', 'Rotate the key for the gate?'], [ZH_A, ZH_B], [ZH_A, ZH_OTHER],
+      ['Mend the garden gate?', 'Mend the gate garden?'], ['?', '!'], ['', ''], [null, undefined],
+    ]) expect(askedInWords(a, b), `${a} | ${b}`).toBe(false)
   })
 })
 
@@ -133,7 +109,7 @@ describe('a fold stored by an older Walnut', () => {
   const W = 'Merge the finished pump change into the main line now?'
   const AT = '2026-12-28T09:00:00.000Z'
   const derived = { state: 'needs', source: 'session', ask: W, decision: { id: 'ask-2222', key: 'k2' } } as UserStatus
-  const stored = (over: Record<string, unknown> = {}) => ({ state: 'waiting', kind: 'task', sameAsk: { id: 'one', title: 'Pump one', ask: W, key: askKey(W), stamp: `report:${AT}`, at: AT, team: true, ...over } }) as UserStatus
+  const stored = (over: Record<string, unknown> = {}) => ({ state: 'waiting', kind: 'task', sameAsk: { id: 'one', title: 'Pump one', ask: W, key: exactWords(W), stamp: `report:${AT}`, at: AT, team: true, ...over } }) as UserStatus
   const see = (prev: UserStatus, report: Record<string, unknown> = {}, ctx: Record<string, unknown> = {}) =>
     foldSameAsk('two', derived, [], { report: { at: AT, ...report } as never, prev, stillAsks: () => true, ...ctx } as never)
 
@@ -141,15 +117,42 @@ describe('a fold stored by an older Walnut', () => {
     for (const over of [{}, { decision: 'ask-1111' }, { answered: true }]) expect(see(stored(over)), JSON.stringify(over)).toBe(derived)
   })
 
-  it('it holds on what makes two asks one: an id both hold, a shared matter, a word or a pointer of either task', () => {
+  it('it holds on what makes two asks one: an id both hold, a word or a pointer of either task; a ticket both name makes none', () => {
     const rests: Array<[string, UserStatus]> = [
       ['id', see(stored({ decision: 'ask-2222' }))],
-      ['matter', see(stored({ matter: 'BED-12' }))],
       ['its own word', see(stored(), { same_as: 'one' })],
-      ['its pointer', see(stored(), { decision_owner: { taskId: 'one', askKey: askKey(W) } })],
+      ['its pointer', see(stored(), { decision_owner: { taskId: 'one', askKey: exactWords(W) } })],
       ['the other task\'s word', see(stored(), {}, { declared: (id: string) => (id === 'one' ? { same_as: 'two' } : null) })],
     ]
     for (const [what, s] of rests) expect(s.sameAsk, what).toMatchObject({ id: 'one' })
+    expect(see(stored({ matter: 'BED-12', said: true }))).toBe(derived)
+  })
+
+  // The key an older Walnut kept for W: some of its words, the small ones left out and plurals cut.
+  const OLD_KEY = 'merge finished pump change into main line'
+  it('what he answered there stays answered, and what still waits there stays there: the record it was made for tells, never the words it keeps', () => {
+    const old = (over: Record<string, unknown> = {}) => stored({ key: OLD_KEY, decision: 'ask-2222', said: true, ...over })
+    expect(see(old({ answered: true })).sameAsk).toMatchObject({ id: 'one', answered: true, key: exactWords(W) })
+    expect(see(old()).sameAsk).toMatchObject({ id: 'one', at: AT })
+    // He wrote there after the fold, and it asks no more.
+    expect(see(old(), {}, { stillAsks: () => false, personInputAt: () => '2026-12-28T10:00:00.000Z' }).sameAsk).toMatchObject({ answered: true })
+    // Tied to words by an older build still: the report's time on the status it stored tells.
+    const byWords = { ...old({ stamp: `session:${OLD_KEY}`, answered: true }), at: AT } as UserStatus
+    expect(see(byWords).sameAsk).toMatchObject({ answered: true, stamp: `report:${AT}` })
+    // Made for an earlier report, its question is another one: his own again.
+    expect(see(old({ stamp: 'report:2026-12-27T09:00:00.000Z', answered: true }))).toBe(derived)
+  })
+  it('a Board choice is known by its id; an old fold is of the one asked at the first read after the update, unless that was written since', () => {
+    const own = { state: 'needs', source: 'choice', ask: W, choice: { board: 'garden', id: 'pump' }, decision: { id: 'ask-2222', key: 'k2' } } as UserStatus
+    const at = (choice: string, prev: UserStatus, checkedAt?: string) => foldSameAsk('two', { ...own, choice: { board: 'garden', id: choice }, ...(checkedAt ? { checkedAt } : {}) } as UserStatus, [], { report: null, prev, stillAsks: () => false } as never)
+    const old = stored({ key: OLD_KEY, stamp: `choice:${OLD_KEY}`, decision: 'ask-2222', said: true, answered: true })
+    const first = at('pump', old)
+    expect(at('pump', old, new Date(Date.parse(AT) - 60_000).toISOString()).sameAsk).toMatchObject({ answered: true })
+    // Other options, or another choice, put on the Board since: he has not answered those.
+    expect(at('pump', old, new Date(Date.parse(AT) + 60_000).toISOString()).sameAsk).toBeUndefined()
+    expect(first.sameAsk).toMatchObject({ answered: true, stamp: 'choice-id:garden/pump' })
+    expect(at('pump', first).sameAsk).toMatchObject({ answered: true })
+    expect(at('gate', first).sameAsk).toBeUndefined()
   })
 
   it('one this build makes says so, and outlives the record that made it', () => {
@@ -162,7 +165,7 @@ describe('a fold stored by an older Walnut', () => {
 
 describe('an answer to one decision in the words of another', () => {
   const W = 'Merge the finished gate change into the main line now?'
-  const answer = (askId?: string) => ({ key: askKey(W), ask: W, text: 'Yes', by: 'lead', byTitle: 'Lead', at: new Date().toISOString(), ...(askId ? { askId } : {}) })
+  const answer = (askId?: string) => ({ key: exactWords(W), ask: W, text: 'Yes', by: 'lead', byTitle: 'Lead', at: new Date().toISOString(), ...(askId ? { askId } : {}) })
   it('two ids that differ: no words are read; an id missing on either side: the same words count', () => {
     expect(answerHolds(answer('ask-1111'), W, Date.now(), { id: 'ask-2222' })).toBe(false)
     expect(answerHolds(answer('ask-1111'), W, Date.now(), { id: 'ASK-1111' })).toBe(true)
@@ -181,41 +184,16 @@ describe('an answer to one decision in the words of another', () => {
       ['Move the pots from the shed to the porch?', 'Move the pots to the shed from the porch?'],
       ['Mend the gate, and paint the fence?', 'Paint the fence?'],
     ]) {
-      const a = { ...answer(), ask: was!, key: askKey(was) }
+      const a = { ...answer(), ask: was!, key: exactWords(was) }
       expect(answerHolds(a, now), now).toBe(false)
       expect(answerHolds({ ...a, askId: 'ask-1111' }, now, Date.now(), { id: 'ask-1111' }), `${now}: an id kept from the words`).toBe(false)
     }
     expect(answerHolds(answer(), `  ${W.toUpperCase().replace(' ', '\n ')}`)).toBe(true)
   })
-  it('word for word sets case, spaces and punctuation aside, and drops or moves no word', () => {
-    for (const [a, b] of [
-      ['Mend the garden gate before the rain?', 'Mend the garden gate before the rain'],
-      ['Mend the garden gate before the rain?', 'mend the  garden gate\nbefore the rain!'],
-      ['Mend the "garden" gate, before the rain?', 'Mend the garden gate before the rain.'],
-      ['Mend the gate (the small one) \u2014 now?', 'Mend the gate the small one now?!'],
-      ['Mend Ann\u2019s gate?', "Mend Ann's gate"],
-      // Chinese, its marks full-width or left out: "Mend the garden gate, all right?"
-      ['\u4fee\u82b1\u56ed\u7684\u95e8\uff0c\u597d\u5417\uff1f', '\u4fee\u82b1\u56ed\u7684\u95e8 \u597d\u5417'],
-      ['\u4fee\u82b1\u56ed\u7684\u95e8\uff0c\u597d\u5417\uff1f', '\u4fee\u82b1\u56ed\u7684\u95e8\u597d\u5417?'],
-    ]) expect(askedInWords(a, b), `${a} | ${b}`).toBe(true)
-    for (const [a, b] of [
-      ['Mend the garden gate?', 'Please mend the garden gate?'],
-      ['Mend the garden gate?', 'Mend a garden gate?'],
-      ['Mend the garden gate?', 'Mend the gate garden?'],
-      ['Mend the garden gate?', 'Mend the garden gates?'],
-      // A mark that says a value or sits inside a word is no punctuation of the sentence.
-      ['Keep the greenhouse at -5?', 'Keep the greenhouse at 5?'],
-      ['Water 50% of the beds?', 'Water 50 of the beds?'],
-      ['Dig the pond 1.5 metres deep?', 'Dig the pond 15 metres deep?'],
-      ['Water at 10:30?', 'Water at 1030?'],
-      ['Plant row C#?', 'Plant row C?'],
-      ['?', '!'], ['', ''],
-    ]) expect(askedInWords(a, b), `${a} | ${b}`).toBe(false)
-  })
-  it('an answer holds, is kept once and is taken back whatever the punctuation; one more word or another order is another question', () => {
-    const bare = W.replace('?', ''), loud = W.replace('?', '!')
+  it('an answer holds, is kept once and is taken back whatever the case and the spaces; one more word or another order is another question', () => {
+    const bare = W.toLowerCase(), loud = ` ${W.toUpperCase()}`
     const gone = { ...answer('ask-1111'), at: '2026-11-01T00:00:00.000Z', withdrawn: true as const }
-    const back = (ask: string) => [{ key: askKey(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: gone.at, by: 'b', byTitle: 'B', at: gone.at, needsAgain: true, told: 'now' as const }]
+    const back = (ask: string) => [{ key: exactWords(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: gone.at, by: 'b', byTitle: 'B', at: gone.at, needsAgain: true, told: 'now' as const }]
     for (const now of [bare, loud]) {
       expect(answerHolds(answer('ask-1111'), now, Date.now(), { id: 'ask-1111' }), now).toBe(true)
       expect(answerHolds(gone, now), now).toBe(true)
@@ -256,7 +234,7 @@ describe('an answer to one decision in the words of another', () => {
   it('a second answer to one decision replaces the first in other words too, so taking it back asks him again', () => {
     const asked = 'Please merge the finished gate change into this main line now?'
     const first = { ...answer('ask-1111'), decisionKey: 'ask-1111|r0|d|' }
-    const second = { ...first, key: askKey(asked), ask: asked, text: 'No', askId: 'ASK-1111' }
+    const second = { ...first, key: exactWords(asked), ask: asked, text: 'No', askId: 'ASK-1111' }
     const kept = keptAnswers([first], second)
     expect(kept.map((a) => a.text)).toEqual(['No'])
     const status = { state: 'needs', source: 'session', ask: asked, decision: { id: 'ask-1111', key: 'ask-1111|r0|d|', said: true } } as const
@@ -301,15 +279,9 @@ describe('the tree around a task', () => {
     expect(treeAsksOf('child', left, []).map((a) => a.taskId)).toEqual(['grand', 'top'])
   })
 
-  it('the refusal of an ask about another team\'s matter names that task, the matter and where he answers it', () => {
-    const said = sameMatterMessage({ taskId: 'other', title: 'Pond liner', ask: 'Order the liner?', where: 'status', relation: 'elsewhere', matter: 'jira:POND-12' } as never, 'letter')
-    expect(said).toMatch(/^Not sent: "Pond liner" \(other\), in another team, already asks the user about /)
-    expect(said).toContain('"Order the liner?"')
-    expect(said).toContain('same_ask_reason')
-  })
-
-  it('takes a reason of ten characters or more, and none shorter', () => {
-    expect(sameAskReasonOf({ same_ask_reason: 'short' })).toBe('')
+  it('takes any reason that is there, at any length', () => {
+    expect(sameAskReasonOf({ same_ask_reason: '  ' })).toBe('')
+    expect(sameAskReasonOf({ same_ask_reason: 'new beds' })).toBe('new beds')
     expect(sameAskReasonOf({ same_ask_reason: '  a different account set  ' })).toBe('a different account set')
   })
 })
@@ -335,12 +307,6 @@ describe('the turn-end report', () => {
     expect(r).not.toHaveProperty('same_as_request')
     expect(!!r.ask_distinct).toBe(distinct)
     expect(r.ask).toBe('Create the accounts?')
-  })
-})
-
-describe('askKey', () => {
-  it('folds case, width and spacing', () => {
-    expect(askKey('  Create   THE accounts? ')).toBe(askKey('create the accounts'))
   })
 })
 
@@ -413,7 +379,7 @@ describe('foldSameAsk beside it in its team', () => {
   })
 
   it('withdrawnAtOf reads the task\'s own withdrawals of that ask, the newest', () => {
-    const w = (at: string, ask: string, via?: { id: string; title: string }) => ({ key: askKey(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: at, by: 'b', byTitle: 'B', at, needsAgain: true, told: 'now' as const, ...(via ? { via } : {}) })
+    const w = (at: string, ask: string, via?: { id: string; title: string }) => ({ key: exactWords(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: at, by: 'b', byTitle: 'B', at, needsAgain: true, told: 'now' as const, ...(via ? { via } : {}) })
     expect(withdrawnAtOf([w('2026-11-01T00:00:00.000Z', ASK), w('2026-11-02T00:00:00.000Z', ASK)], ASK)).toBe('2026-11-02T00:00:00.000Z')
     expect(withdrawnAtOf([w('2026-11-02T00:00:00.000Z', 'Rename the pear bucket to plum now?')], ASK)).toBeNull()
     // One told to a teammate is not that task's own.
@@ -422,13 +388,13 @@ describe('foldSameAsk beside it in its team', () => {
 
   it('withdrawnAtOf: an answer taken back to one question is none taken back to a part of it, or to one in close words', () => {
     const at = '2026-11-02T00:00:00.000Z'
-    const w = (ask: string, askId?: string) => [{ key: askKey(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: at, by: 'b', byTitle: 'B', at, needsAgain: true, told: 'now' as const, ...(askId ? { askId } : {}) }]
+    const w = (ask: string, askId?: string) => [{ key: exactWords(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: at, by: 'b', byTitle: 'B', at, needsAgain: true, told: 'now' as const, ...(askId ? { askId } : {}) }]
     const BOTH = 'Mend the garden gate and paint the shed door green?'
     expect(withdrawnAtOf(w(BOTH), 'Paint the shed door green?')).toBeNull()
     expect(withdrawnAtOf(w(BOTH), 'Mend the garden gate and paint the shed door green before the winter rain?')).toBeNull()
     // Its words, or their key (all a pointer keeps); a question with no word of its own by its words alone.
     expect(withdrawnAtOf(w(BOTH), ` ${BOTH.toUpperCase()}`)).toBe(at)
-    expect(withdrawnAtOf(w(BOTH), askKey(BOTH))).toBe(at)
+    expect(withdrawnAtOf(w(BOTH), exactWords(BOTH))).toBe(at)
     expect(withdrawnAtOf(w('Should we do it?'), 'Is it ok now?')).toBeNull()
     expect(withdrawnAtOf(w('Should we do it?'), 'Should we do it?')).toBe(at)
     // Both ids: they decide alone.
@@ -481,7 +447,7 @@ describe('the teams a task is in', () => {
 })
 
 describe('an ask answered above it', () => {
-  const answer = { key: askKey('Wait for the rollout before the next stage?'), ask: 'Wait for the rollout before the next stage?', text: 'Yes, wait up to ten minutes.', by: 'main', byTitle: 'Main', at: '2026-11-04T10:00:00.000Z' }
+  const answer = { key: exactWords('Wait for the rollout before the next stage?'), ask: 'Wait for the rollout before the next stage?', text: 'Yes, wait up to ten minutes.', by: 'main', byTitle: 'Main', at: '2026-11-04T10:00:00.000Z' }
   const NOW = Date.parse('2026-11-04T11:00:00.000Z')
 
   it('is no longer Needs you while the task asks the same, and says who answered', () => {

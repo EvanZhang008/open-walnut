@@ -372,12 +372,12 @@ async function sentTask(record: HintRecord, task: Task | undefined): Promise<Tas
  * wrote. None for words he put on a card, on a replica (the leader's records say what waits), with threads_answer_before_ask
  * off, or for Main and a lead, whose report asks him nothing. Never throws.
  */
-async function reportAsksOf(record: HintRecord | null | undefined, task: Task | undefined, opts: HintSendOptions): Promise<readonly ReportAsk[]> {
+async function reportAsksOf(record: HintRecord | null | undefined, task: Task | undefined, opts: HintSendOptions, words: string): Promise<readonly ReportAsk[]> {
   if (!record?.taskId || opts.threadId || !(opts.inChat ?? opts.sentBy === 'person')) return [];
   try {
     const [{ answerBeforeAskNow }, { isFollower }] = await Promise.all([import('../org/answer-before-ask-switch.js'), import('../server-role.js')]);
     const node = answerBeforeAskNow() && !isFollower() ? await sentTask(record, task) : undefined;
-    return node && !node.org_role ? await (await import('../sessions/report-asks-now.js')).reportAsksLineEnds(node, opts.holdBox?.ask) : [];
+    return node && !node.org_role ? await (await import('../sessions/report-asks-now.js')).reportAsksLineEnds(node, opts.holdBox?.ask, words) : [];
   } catch (err) {
     log.session.warn('message hints: the questions of the report were not read', { sessionId: record.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
     return [];
@@ -738,7 +738,7 @@ async function hintedSendInScope(
     // Its line's id is that row's too, unless the send named its own (batch-uuid.ts).
     if (rowId) opts = { ...opts, threadKey: rowId, userUuid: opts.userUuid ?? lineUuidFor([{ id: rowId }]) };
     // The user's words to an Org node become one of its Threads, whether or not its hint is on.
-    const reportAsks = usersWords ? await reportAsksOf(record, task, opts) : [];
+    const reportAsks = usersWords ? await reportAsksOf(record, task, opts, words) : [];
     const thread = usersWords ? await captureThread(record, task, words, reportAsks, opts) : null;
     opts.clock?.mark('hints.thread')
     // Any other task's chat: the user's words are kept until its turn-end status says they are answered.

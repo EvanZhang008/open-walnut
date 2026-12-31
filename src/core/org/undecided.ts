@@ -54,7 +54,7 @@ export const asksDecision = (t: AskingThread): boolean => !t.closed && (t.state 
  * other (2026-12-27: an agent's plain answer took a waiting letter's question off his card).
  */
 export function ofItem(r: ThreadReply, t: AskingThread, after?: AskingThread): boolean {
-  if (t.reportAsk && r.askId === t.reportAsk.id) return true;
+  if ([t.reportAsk, after?.reportAsk].some((place) => !!place && r.askId === place.id)) return true;
   type Item = { done?: boolean; off?: boolean } | undefined;
   const live = (i: Item, now?: Item) => !!i && !i.done && !(after && !!now && !now.done && !now.off);
   return t.state === 'needs' && (live(t.letter, after?.letter) || live(t.choice, after?.choice)) && (!r.askId || !t.askId || r.askId === t.askId);

@@ -6,8 +6,8 @@
  * ask for approval of words that are not the text. The session's own write is the deliberate one: report-set marks it
  * (`ask_by_self`), and every report a turn end stores (saveStatusAnswer, status-question.ts, for the
  * status question, the summary with status lines and a watch's mid-turn ask) keeps its ask while
- * the answer still asks and names no other decision. An answer that says the ask is another decision
- * (FOR_USER_ASK_ID: new, or another id) replaces it, and the mark goes with it. One that stops asking ends
+ * the answer still asks it: by its id, in its very words, or in no words. One that asks another decision
+ * (FOR_USER_ASK_ID: new or another id, or other words with no id) is stored as said, and this one waits beside it (org/ask-beside-ask.ts). One that stops asking ends
  * no unanswered question, whoever wrote it: that is open-ask-kept.ts, run after this.
  *
  * Once a person wrote in the task after the report that showed the ask, a turn end that asks nothing
@@ -41,6 +41,7 @@
  */
 import type { StatusReport } from '../user-status.js';
 import { readDeclared } from '../ask-decision.js';
+import { askedInWords } from '../same-ask.js';
 import type { TurnBound } from '../org/reply-card-op.js';
 import { THREAD_ID_RE } from '../org/threads-model.js';
 
@@ -77,10 +78,10 @@ export const OWN_ASK_FIELDS = [
   'ask_id', 'ask_new', 'same_as', 'ask_distinct', 'decision_owner', 'ask_by_self',
 ] as const satisfies ReadonlyArray<keyof StatusReport>;
 
-/** Whether the answer says its ask is another decision than the stored one. */
-function namesAnotherDecision(report: StatusReport, prev: StatusReport): boolean {
+/** Whether the answer asks another decision than the stored one: it says so, or it asks in other words and says no id. */
+function asksAnother(report: StatusReport, prev: StatusReport): boolean {
   const said = readDeclared(report.ask_id, report.ask_new);
-  return !!said.isNew || (!!said.id && said.id !== prev.ask_id);
+  return !!said.isNew || (said.id ? said.id !== prev.ask_id : !!report.ask?.trim() && !askedInWords(report.ask, prev.ask));
 }
 
 /** Whether the answer names the stored ask by its id: the one way it says which question it means. */
@@ -110,7 +111,7 @@ export function keepOwnAskWrite(report: StatusReport, prev: StatusReport | null 
   // (readStatusReport's kindless_ask), which the session's own ask did name.
   const stillAsks = report.state === 'needs' || report.kindless_ask === true;
   if (!stillAsks || !prev?.ask_by_self || prev.state !== 'needs' || !prev.ask || prev.session_id !== sessionId) return report;
-  if (namesAnotherDecision(report, prev)) return report;
+  if (asksAnother(report, prev)) return report;
   // A person wrote since the ask was shown, and this turn end asks nothing: the reply is for reading, the ask is over.
   if (wroteSince(personWroteAt, prev) && !asksItStill(report)) return report;
   const { waiting_kind: _kind, waiting_on: _on, ...rest } = report;

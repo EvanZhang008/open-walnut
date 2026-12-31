@@ -502,6 +502,8 @@ export interface ThreadReportAsk {
   heard?: true;
   /** The questions this one took the place of, the newest first, at most a few: his page may still draw one as he presses, and his answer is kept with the question he saw (pressed-question.ts). Added 2026-12-27. */
   was?: ThreadReportAsk[];
+  /** Other ids its task asked this same question under, before it said they are one (ask-named-again.ts): a press from a page that drew it so answers this one. */
+  also?: string[];
 }
 
 /**

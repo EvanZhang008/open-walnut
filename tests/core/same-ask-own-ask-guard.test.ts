@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ownShownAsk } from '../../src/core/same-ask-tree.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 
 const src = (f: string) => fs.readFileSync(path.resolve(__dirname, '../../src', f), 'utf8')
 const NOW = Date.parse('2026-11-30T12:00:00Z')
@@ -22,7 +22,7 @@ describe('every outlet of a new ask meets the task\'s own Needs you ask', () => 
     const HANDLED: Record<string, string> = {
       letter: 'a decision letter from a task whose own status asks the user is refused, whatever its words (ownAskNow)',
       choice: 'a Board choice is a decision of its own with an id of its own: beside the task\'s own ask both show, its words are never compared',
-      report: 'the report IS the task\'s own ask: a new one replaces it in the same place; one beside a card of its own that waits on him is written as it is, and both show unless the task names that card (same_as)',
+      report: 'the report IS the task\'s own ask: one with its id, or its very words, takes its place, and any other waits beside it on a card (org/ask-beside-ask.ts); one beside a card of its own that waits on him is written as it is, and both show unless the task names that card (same_as)',
     }
     expect(outlets, 'a new AskOutlet: say here how it meets the writer\'s own Needs you ask').toEqual(Object.keys(HANDLED).sort())
     const body = src('core/same-ask-tree.ts')
@@ -48,7 +48,7 @@ describe('every outlet of a new ask meets the task\'s own Needs you ask', () => 
     const working = { state: 'working' as const, at: report.at }
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', user_status: working, status_report: report } as never)).toBe(report.ask)
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', user_status: working, status_report: report } as never, { personAt: at(1) })).toBeNull()
-    const answer = { key: askKey(report.ask), ask: report.ask, text: 'Skip the list today', by: 'lead', byTitle: 'Lead', at: at(1) }
+    const answer = { key: exactWords(report.ask), ask: report.ask, text: 'Skip the list today', by: 'lead', byTitle: 'Lead', at: at(1) }
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', user_status: working, status_report: report, ask_answered: answer } as never, { nowMs: NOW + 120_000 })).toBeNull()
     // Main, a VP or a lead never reads Needs you for its own ask: it sends its decision letters.
     expect(ownShownAsk({ phase: 'IN_PROGRESS', status: 'in_progress', org_role: 'lead', user_status: working, status_report: report } as never)).toBeNull()

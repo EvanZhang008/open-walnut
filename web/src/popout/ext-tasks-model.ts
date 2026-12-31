@@ -5,7 +5,7 @@
  * read drawn with it, as everywhere); each task once.
  */
 import type { Task } from '@open-walnut/core';
-import { MARKED_ASK, NEEDS_CATEGORY_LABELS, lastWordsOfStatus, needsLineOf, shownState, stateWord, storedUserState } from '@open-walnut/user-status';
+import { MARKED_ASK, NEEDS_CATEGORY_LABELS, lastWordsOfStatus, moreWords, needsLineOf, shownState, stateWord, storedUserState } from '@open-walnut/user-status';
 import { taskUserState } from '@/utils/session-status';
 import { stateSectionNoNeeds } from '@/components/tasks/status-sections';
 import { keptWords } from './ext-ask-words';
@@ -47,7 +47,7 @@ export function taskWords(task: Task, words: string = keptWords(task.id)?.text ?
 /** What the task asks the person itself (its stored Needs you ask), or ''. */
 function askingWords(task: Task): string {
   const s = task.user_status;
-  return s && storedUserState(s) === 'needs' && s.ask !== MARKED_ASK ? oneLine(s.ask) : '';
+  return s && storedUserState(s) === 'needs' && s.ask !== MARKED_ASK ? oneLine(`${s.ask ?? ''}${moreWords(s)}`) : '';
 }
 
 /** A conversation with an agent: born one, or filed under an agent's "Ask ..." project (caller-placement isAskTask). */

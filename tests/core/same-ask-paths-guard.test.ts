@@ -70,6 +70,13 @@ describe('every write that asks the user is checked', () => {
       // The turn-end report is the task's own words: the question lists its tree's asks first, and
       // the shown status folds whatever it still asks twice.
       'src/core/sessions/status-question.ts': /sameAskQuestionFor\(/,
+      // Put no new ask on the user: an answer takes the question it is to off the stored report, and taking it back puts that very question there again.
+      'src/core/sessions/ask-answer.ts': /status_report: withoutTaken\(cur\.status_report!, answer\.askId\)/,
+      // A refused close takes over a question the report asks beside its own: asked by the hold, no more by the report.
+      'src/core/sessions/owed-to-user.ts': /status_report: withoutTaken\(out\.status_report \?\? r!, q\.ask_id\)/,
+      // Asks again, under its id, a question the task asked before that waits on him still; the report that names it is checked by its door.
+      'src/core/org/ask-named-again.ts': /return \{ status_report: own \? takenOff\(asks, withoutTaken\(r, one\.id\), '', at\) : asks/,
+      'src/core/sessions/ask-withdraw.ts': /status_report: takenAgain\(cur\.status_report, waited\)/,
       // Puts no new ask on the user: it takes a task's own ask off its report (asking nothing of its
       // own, withoutOwnAsk) for the needs thread of its own that asks the same decision, and brings that
       // ask back on the same report, checked when it was first written, once the card stops asking (askTakenBack).
@@ -156,7 +163,9 @@ describe('two questions are one decision only by an id or the agent\'s own word'
 describe('an ask answered above it', () => {
   it('only ask-answer.ts records an answer, and only through task_send answers_ask', () => {
     expect(filesWith(/[{,]\s*ask_answered\s*:/), 'a new writer of Task.ask_answered: go through sessions/ask-answer.ts (it checks the sender stands above the task and tells it once), or take one back through sessions/ask-withdraw.ts')
-      .toEqual(['src/core/sessions/ask-answer.ts', 'src/core/sessions/ask-withdraw.ts'])
+      .toEqual(['src/core/org/ask-named-again.ts', 'src/core/sessions/ask-answer.ts', 'src/core/sessions/ask-withdraw.ts'])
+    // Two questions the task says are one: the answers already there go by the id that stays, none is written.
+    expect(code('src/core/org/ask-named-again.ts')).toMatch(/cur\.ask_answered \? \{ ask_answered: its\(cur\.ask_answered\) \} : \{\}/)
     expect(code('src/core/sessions/session-send-core.ts')).toMatch(/export async function performSessionSend[\s\S]*?answersAsk[\s\S]*?prepareAskAnswer\([\s\S]*?performPlainSend\([\s\S]*?commit\(\)/)
     expect(code('src/web/routes/messages-v1.ts')).toContain('answersAsk: b.answers_ask === true')
     expect(code('src/ops/work.ts')).toContain('answers_ask:')

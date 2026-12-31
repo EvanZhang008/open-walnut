@@ -50,7 +50,6 @@ export async function unfinishedWork(task: Task, fields?: StructuredReply | null
   return out;
 }
 
-const REASON_MIN = 10;
 
 export async function admitCompleteOfOther(
   taskRef: string,
@@ -75,7 +74,7 @@ export async function admitCompleteOfOther(
     const reasons: CompleteBlock[] = [...inUse, ...await unfinishedWork(task, opts.fields, callerSid)];
     if (reasons.length === 0) return { ok: true, callerTaskId, callerSessionId };
     const reason = (opts.reason ?? '').trim();
-    if (opts.force === true && reason.length >= REASON_MIN) {
+    if (opts.force === true && reason) {
       log.session.info('task completed while in use: forced by a session', { taskId: task.id, callerTaskId, reasons: reasons.map((r) => r.code), reason });
       return { ok: true, callerTaskId, callerSessionId };
     }
@@ -84,7 +83,7 @@ export async function admitCompleteOfOther(
       ok: false,
       reasons,
       message: `"${task.title}" (${task.id}) is still in use or unfinished: ${clause(why)}. Leave it open (tell its session or the user what you found instead). `
-        + `If it must be closed anyway, call task_complete again with force:true and a reason (${REASON_MIN}+ characters) saying who asked for it and why.`,
+        + `If it must be closed anyway, call task_complete again with force:true and a reason saying who asked for it and why.`,
     };
   } catch (err) {
     // A check that cannot run never blocks a completion.

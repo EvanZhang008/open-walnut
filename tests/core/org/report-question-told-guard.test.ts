@@ -42,7 +42,9 @@ describe('the questions of the report his words end are told wherever his words 
   it('a message no thread takes says it too, and one place reads which questions wait', () => {
     expect(code('src/core/hints/hint-send.ts')).toMatch(/withReportEnded\(/)
     expect(callersOf('reportAsksLineEnds')).toEqual(['src/core/hints/hint-send.ts'])
-    expect(callersOf('reportAsksWaiting')).toEqual(['src/core/recent-answers.ts', 'src/core/sessions/report-asks-now.ts'])
+    expect(callersOf('reportAsksWaiting')).toEqual(['src/core/recent-answers.ts'])
+    // Both read one list of the report's questions, judged by one rule; so is the one his words name, which a refused close keeps.
+    expect(code('src/core/sessions/report-asks-now.ts').match(/\bwaitingOf\(/g)).toHaveLength(4)
   })
 
   it('each route that hears of a box in the chat (saidInHoldBox) says it to the note too, or the words would be told as ending another question', () => {

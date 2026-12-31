@@ -85,7 +85,7 @@ export function seenOf(task: Pick<Task, 'phase' | 'status' | 'user_status'>): Se
   // An approval asked while its turn runs (action-needed.ts) is the person's yes, shown with its
   // buttons on his own screens: for the task's leader it still works, no news up the org.
   const state: UserState = done ? 'done' : approvalAtWork(s) ? 'working' : s?.state ?? fallbackUserState(task.phase, task.status);
-  const words = state === 'needs' ? clip(wholeAskOf(s)) : state === 'waiting' || state === 'read' ? clip(s?.waitingOn) : '';
+  const words = state === 'needs' ? clip(wholeAskOf(s, WORDS_MAX)) : state === 'waiting' || state === 'read' ? clip(s?.waitingOn) : '';
   const onWhom = (w: Pick<UserStatus, 'state' | 'kind'> | undefined) => (w?.state === 'waiting' && w.kind && w.kind !== 'other' ? ` (${w.kind === 'you' ? 'on you' : w.kind === 'task' ? 'on another task' : w.kind === 'lead' ? 'on its lead' : w.kind})` : '');
   // A question to the user kept past its turn's report hides no move of the work (turn-said.ts). A wait on its machine is Walnut's own (isNews).
   const work = state === 'needs' && s?.work?.kind !== 'machine' ? s?.work : undefined;

@@ -53,7 +53,7 @@ import { sendLetter } from '../../src/core/human-inbox/store.js'
 import type { NewLetter } from '../../src/core/human-inbox/types.js'
 import { ENGINE_SWITCHED_PREFIX } from '../../src/core/sessions/engine-switch-marker.js'
 import { setBoardHtml } from '../../src/core/boards/board-store.js'
-import { askKey } from '../../src/core/same-ask.js'
+import { exactWords } from '../../src/core/same-ask.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { log } from '../../src/logging/index.js'
 
@@ -96,11 +96,11 @@ async function worker(title: string, team: { project: string; parent?: string } 
   return { id, sid: await newSession(id), title }
 }
 
-/** The turn-end status answer of `t`, stored the way a real one is. */
-async function turnEnd(t: { id: string; sid: string }, ask: string, o: { same?: string; askId?: string; more?: string } = {}): Promise<void> {
+/** The turn-end status answer of `t`, stored the way a real one is. `over`: it says the question it asked before is over, and why; else that one waits beside this one. */
+async function turnEnd(t: { id: string; sid: string }, ask: string, o: { same?: string; askId?: string; more?: string; over?: true } = {}): Promise<void> {
   const answer = readStatusReport([
     'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ask}`, `FOR_USER_ASK_OWN: irreversible: ${WHY}`, 'FOR_USER_ASK_NEW:',
-    ...(o.askId ? [`FOR_USER_ASK_ID: ${o.askId}`] : []), ...(o.same ? [`FOR_USER_ASK_SAME: ${o.same}`] : []), 'FOR_USER_NOW: the beds are ready',
+    ...(o.askId ? [`FOR_USER_ASK_ID: ${o.askId}`] : []), ...(o.same ? [`FOR_USER_ASK_SAME: ${o.same}`] : []), ...(o.over ? ['FOR_USER_ASK_CLOSE_WHY: It is settled another way.'] : []), 'FOR_USER_NOW: the beds are ready',
   ].join('\n'))!
   await new Promise((r) => setTimeout(r, 5))
   expect(await applyStatusAnswer(t.id, t.sid, answer, Date.now())).toBe(true)
@@ -184,11 +184,10 @@ afterEach(async () => {
 })
 beforeEach(() => { sent.length = 0; failFor.sid = '' })
 
-/** Every way the owner comes to ask him under another id, in other words or at another place, while the first ask is gone. */
+/** Every way the owner comes to ask him under another id, in other words or at another place, once the first ask is over. */
 const MOVES: Record<string, (keeper: Worker) => Promise<unknown>> = {
-  'its report, in other words': (k) => turnEnd(k, AGAIN),
-  'its report, the same words under a new id': (k) => turnEnd(k, FIRST, { askId: 'new' }),
-  'its report, written by the session that replaced its own': async (k) => { k.sid = await newSession(k.id, k.sid); await turnEnd(k, AGAIN) },
+  'its report, in other words': (k) => turnEnd(k, AGAIN, { over: true }),
+  'its report, written by the session that replaced its own': async (k) => { k.sid = await newSession(k.id, k.sid); await turnEnd(k, AGAIN, { over: true }) },
   'a card of its own': async (k) => { await putCard(k.id, card(k.id, 'th-90170001', AGAIN)); await turnEnd(k, AGAIN); await asksNothing(k) },
   'a card of its own, while it works on': async (k) => { await putCard(k.id, card(k.id, 'th-90170002', AGAIN)); await asksNothing(k) },
   'a letter': async (k) => {
@@ -218,7 +217,7 @@ const pointerOf = async (t: Worker) => (await getTask(t.id)).status_report?.deci
 
 /** His answer to `ask` recorded on the task, which then works on. */
 async function answered(keeper: Worker, ask: string): Promise<void> {
-  const a = { key: askKey(ask), ask, text: 'Signed this morning', by: 'human', byTitle: 'The user', at: new Date(Date.now() + 120_000).toISOString() }
+  const a = { key: exactWords(ask), ask, text: 'The blue one', by: 'human', byTitle: 'The user', at: new Date(Date.now() + 120_000).toISOString() }
   await updateTaskRaw(keeper.id, { ask_answered: a, asks_answered: [a] } as never, { source: 'test' })
   await asksNothing(keeper)
 }
@@ -245,6 +244,18 @@ describe('the owner asks under another id, elsewhere or in other words', () => {
     })
   }
 
+  it.each([
+    ['its report asks another question, with no word on the first', OTHER, undefined],
+    ['its report asks in other words, with no word that it is the same', AGAIN, undefined],
+    ['its report asks in the very same words', FIRST, 'new'],
+  ])('%s: the first still waits on him there, so the follower stays behind it', async (_how, ask, askId) => {
+    const { keeper, follower, since } = await pair('Still waits')
+    await turnEnd(keeper, ask, askId ? { askId } : {})
+    await behind(follower, keeper.id, since)
+    expect(await clock()).toEqual([])
+    expect(sentTo(follower)).toEqual([])
+  })
+
   // What the owner says of its card's question is of that one alone: the first, unanswered and with no word that it is over, still waits on him.
   it('a card of its own, with no word on the first: both are asked, and the follower stays behind the first', async () => {
     const { keeper, follower, since } = await pair('Both')
@@ -257,15 +268,15 @@ describe('the owner asks under another id, elsewhere or in other words', () => {
 
   it('naming that task again puts it back behind its new ask, and his answer there reaches it once', async () => {
     const { keeper, follower } = await pair('Again')
-    await turnEnd(keeper, AGAIN)
+    await turnEnd(keeper, AGAIN, { over: true })
     await onHim(follower)
     await turnEnd(follower, MINE, { same: keeper.id })
-    expect(await pointerOf(follower)).toMatchObject({ taskId: keeper.id, askKey: askKey(AGAIN) })
+    expect(await pointerOf(follower)).toMatchObject({ taskId: keeper.id, askKey: exactWords(AGAIN) })
     await behind(follower, keeper.id, cameUp.length)
     await answered(keeper, AGAIN)
     await clock()
     expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain('The user answered it for the user: "Signed this morning".')
+    expect(sentTo(follower)[0]).toContain('The user answered it for the user: "The blue one".')
   })
 
   for (const [how, end] of Object.entries({
@@ -276,7 +287,7 @@ describe('the owner asks under another id, elsewhere or in other words', () => {
   })) {
     it(`the other question ends (${how}): the follower is never told that this answered it`, async () => {
       const { keeper, follower } = await pair('Other ends')
-      await turnEnd(keeper, OTHER)
+      await turnEnd(keeper, OTHER, { over: true })
       await end(keeper)
       await clock()
       await onHim(follower)
@@ -295,7 +306,7 @@ describe('the owner asks under another id, elsewhere or in other words', () => {
     expect(r.status, r.text).toBe(200)
     await settle()
     await behind(follower, keeper.id, cameUp.length)
-    await turnEnd(keeper, AGAIN)
+    await turnEnd(keeper, AGAIN, { over: true })
     await onHim(follower)
     const items = ((await getTask(follower.id)).user_status?.actions ?? []).filter((a) => a.kind === 'ask')
     expect(items).toHaveLength(1)
@@ -304,7 +315,7 @@ describe('the owner asks under another id, elsewhere or in other words', () => {
 
   it('back to the first question after his words to the other one: a decision asked anew, and those words are no answer to it', async () => {
     const { keeper, follower } = await pair('Back')
-    await turnEnd(keeper, OTHER)
+    await turnEnd(keeper, OTHER, { over: true })
     await wroteFirst(keeper)
     await turnEnd(keeper, FIRST)
     await onHim(follower)
@@ -327,7 +338,7 @@ describe('he answered the decision it named', () => {
     expect(await runCardAnswers()).toEqual([])
     await settle()
     expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain('The user answered it for the user: "Signed this morning".')
+    expect(sentTo(follower)[0]).toContain('The user answered it for the user: "The blue one".')
     expect(cameUp.slice(since)).not.toContain(follower.id)
   })
 
@@ -340,7 +351,7 @@ describe('he answered the decision it named', () => {
     await clock()
     expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { answered: true } })
     expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain('The user answered it for the user: "Signed this morning".')
+    expect(sentTo(follower)[0]).toContain('The user answered it for the user: "The blue one".')
     expect(cameUp.slice(since)).not.toContain(follower.id)
   })
 
@@ -363,7 +374,7 @@ describe('a keeper kept local, and a follower of another project', () => {
     await clock()
     expect(sentTo(follower)).toHaveLength(1)
     const [note] = sentTo(follower)
-    for (const w of [keeper.title, keeper.id, 'Signed this morning']) expect(note).toContain(w)
+    for (const w of [keeper.title, keeper.id, 'The blue one']) expect(note).toContain(w)
     expect(note).not.toContain('read the answer (task_get')
   })
 
@@ -395,7 +406,7 @@ describe('chains and older records', () => {
     const { keeper: middle, follower: last } = await pair('Chain')
     const root = await worker('Chain root')
     await turnEnd(root, 'Sign the seed list for every bed?')
-    await turnEnd(middle, AGAIN, { same: root.id })
+    await turnEnd(middle, AGAIN, { same: root.id, over: true })
     await behind(middle, root.id, cameUp.length)
     await onHim(last)
   })
@@ -403,10 +414,10 @@ describe('chains and older records', () => {
   it('a pointer an older Walnut stored, with no id and no time, reads and holds the ask it named', async () => {
     const { keeper, follower, since } = await pair('Older')
     const r = (await getTask(follower.id)).status_report!
-    await updateTaskRaw(follower.id, { status_report: { ...r, decision_owner: { taskId: keeper.id, askKey: askKey(FIRST) } } } as never, { source: 'test' })
+    await updateTaskRaw(follower.id, { status_report: { ...r, decision_owner: { taskId: keeper.id, askKey: exactWords(FIRST) } } } as never, { source: 'test' })
     await settle()
     await behind(follower, keeper.id, since)
-    await turnEnd(keeper, AGAIN)
+    await turnEnd(keeper, AGAIN, { over: true })
     await onHim(follower)
   })
 
