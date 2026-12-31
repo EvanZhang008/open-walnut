@@ -144,6 +144,8 @@ export interface CardFollow {
   key: string;
   /** Told that nobody asks him there any more, the card still open: not told that again until he writes there. */
   quiet?: true;
+  /** The task's own question, brought onto that card by a merge (decision-twins.ts followMerged): kept until it is told his first words to it. */
+  asked?: { id: string; ask: string };
 }
 
 // pick-follow.ts

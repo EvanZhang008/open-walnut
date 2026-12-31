@@ -619,6 +619,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/org/thread-task-ask.ts': 'a legacy thread linked to a task has no shared decision id; a conservative match establishes an owner pointer, never an ask-change notification',
       'src/core/org/card-answer-thread.ts': 'his answer from a card quotes the ask in words and carries no decision id; the words find the thread that asked it, never an ask-change notification',
       'src/core/org/card-pointer.ts': 'a pointer to a card with no decision id: the exact saved key of the card\'s question; stable decision ids are compared first, and it tells no ask change',
+      'src/core/org/thread-merged-untold.ts': 'a count that writes nothing: the key only fills the pointer to a question brought by a merge, whose id is compared first',
       'src/core/decision-owner.ts': 'an explicit owner reference stored before decision ids uses the exact saved ask key; stable decision ids are compared first, never ask-change notifications',
     }
     const users = filesWith(WORDS)

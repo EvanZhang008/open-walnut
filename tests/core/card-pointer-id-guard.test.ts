@@ -22,6 +22,8 @@ const NO_READING: Record<string, string> = {
     'the cards of the report\'s own question, against the card he answered on: no stored pointer',
   "src/core/sessions/decision-twins.ts: const overBy = (r: StatusReport | null | undefined, g: TakenThere): boolean => { const at = r?.last_ask?.over?.there; return !!at && !r!.ask && g.thread === at.thread && g.task === at.task && g.at === at.at; };":
     'the place an ended question of the report keeps, against his answer that ended it, changed or taken back: no stored pointer',
+  "src/core/sessions/decision-twins.ts: return r.kind === 'ask' && r.askId && r.ask && !r.acted && r.was?.thread === gone && by && by !== node ? [{ by, asked: { id: r.askId, ask: r.ask } }] : [];":
+    'the card a question came from by a merge, against the one that merge took: no stored pointer',
   "src/core/sessions/report-set.ts: if (!r || !held || (held.thread ?? held.letter) !== place || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;":
     'the stored pointer found again under the lock, to mark that very one as told',
   "src/core/org/thread-report-ask.ts: const before = (await store.readThreads(taskId)).threads.find((t) => t.id === card.thread);":

@@ -20,18 +20,23 @@ import { withoutCredentials } from '../credential-text.js';
 import { asksHim } from '../org/ask-alike.js';
 import { goneOn, hisRepliesSince, pointerNow, pointsAtCard, repliesToPointed, type DecisionPointer } from '../org/card-pointer.js';
 import { decisionNamedIn } from '../org/thread-answer-facts.js';
+import { replyAsksDecision } from '../org/ask-id-words.js';
 import { namesAnother } from '../org/same-question.js';
+import { validReplies } from '../org/thread-requests.js';
 import { keptFromTask, keptWords } from '../org/thread-kept-from.js';
 import { optionOf, pickNow, type RepickThread } from '../org/thread-repick.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import type { Task } from '../types.js';
+import { followedPlace } from './standing-follow.js';
 import { cardFor, endWords, endsForGood, mayBeTold, pointedCard, quoted, repliedUnread, threadsReader, type CardEnd, type ThreadsOf } from './card-end.js';
 import type { CardFollow } from './task-record-types.js';
 
 /** His words on the card, at most this many characters: the newest end, where a long answer says what it decides. */
 const WORDS_MAX = 400;
+/** How much of the task's own question a note carries. */
+const ASK_MAX = 160;
 /** How many cards a task follows: the newest told. */
-const KEPT_MAX = 10;
+export const KEPT_MAX = 10;
 /** A card still open may be settled right after he answered: its end is told once the note with his words had this long to have its turn. */
 const TURN_MS = 30 * 60_000;
 
@@ -49,6 +54,9 @@ const readsOn = (f: CardFollow, node: string, threadId: string, rows: readonly O
 /** The card asks him another decision now, or did since the task was last told. The same one asked again is no end. */
 const wentOn = (card: OrgThread, f: CardFollow): boolean => goneOn(card, pointerOf(f)) && (asksHim(card) || (card.needsAt ?? '') > f.at);
 
+/** `card` holds a question asked under the id `id`. */
+const askedHere = (card: OrgThread, id: string): boolean => [card.opener, ...card.messages].some((h) => validReplies((h as { replies?: unknown } | undefined)?.replies).some((r) => replyAsksDecision(r, id)));
+
 /** His words on a followed card the task was not told, to the decision it follows. */
 const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at && !m.repick);
 
@@ -65,7 +73,15 @@ export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{
 }
 
 /** What a note about a card says: his words there (`again`: later ones than it was told), and how the card ended. With no new words, `before`: what it was told he wrote there, and `unread`: he may have written more, which cannot be told from other words where the card went (`lost`), or he replied to other words of the card (`other_words`, repliedUnread). `ref`: the decision his words are to. `readIt`: the call that reads them, and `lists`: the tasks the card lists (pointedCard). */
-interface CardNews { ref: DecisionPointer; readIt?: string; lists: readonly string[] | null | undefined; replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: 'lost' | 'other_words' }
+interface CardNews { ref: DecisionPointer; /** The task's own question that is asked there: left to that card by its report, or brought there by a merge (CardFollow.asked). */ asked?: { id?: string; ask: string }; readIt?: string; lists: readonly string[] | null | undefined; replies: readonly ThreadMessage[]; again?: boolean; end?: CardEnd | null; before?: readonly ThreadMessage[]; unread?: 'lost' | 'other_words' }
+
+/**
+ * The first line of a note on his words there: which question of the task they are to, by its id, with its words where `words`. With none known,
+ * and for later words of his (`again`), which may be to anything on that card, what the task said of the card.
+ */
+const wroteOn = (place: string, asked: CardNews['asked'], words: boolean, again?: boolean): string =>
+  asked && !again && (words || asked.id) ? `He replied to your question ${[asked.id, words ? `"${quoted(asked.ask, ASK_MAX)}"` : ''].filter(Boolean).join(' ')} on ${place}.`
+    : `He ${again ? 'wrote again' : 'replied'} on ${place}, which you said asks your decision.`;
 
 /** His words in one line, masked before the cut so no part of a value survives it, the newest end kept. */
 export function wordsOf(replies: readonly Pick<ThreadMessage, 'at' | 'text'>[]): { words: string; cut: boolean } {
@@ -90,7 +106,7 @@ function whatNow(end: CardEnd, unread: boolean, readIt: string | undefined): str
  * and, in place of its words, the call that reads it, which answers any session. Quoted then are only his
  * words that are to its own decision for certain (repliesToPointed): what it waits for. Pure.
  */
-function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, readIt, replies, again, end, before, unread }: CardNews, told: boolean): { from: string; note: string; body: string } {
+function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, asked, readIt, replies, again, end, before, unread }: CardNews, told: boolean): { from: string; note: string; body: string } {
   const place = cardFor(card, node, all, told);
   if (!replies.length && end) {
     const wrote = !before?.length ? '' : told ? `: "${wordsOf(before).words}"` : readIt ? ` (${readIt} reads that card)` : '';
@@ -115,7 +131,7 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, read
   // He changed his pick before the task heard of any: which of these words stands.
   const changed = his.find((m) => m.repick);
   const pick = changed && pickNow(card as unknown as RepickThread, decisionNamedIn(changed))?.label;
-  const head = `He ${again ? 'wrote again' : 'replied'} on ${place}, which you said asks your decision.`;
+  const head = wroteOn(place, asked, true, again);
   return {
     from: 'Walnut: your decision was answered', note: `he ${again ? 'wrote again' : 'answered'} on the card you pointed at`,
     // None of his words may be quoted, and none can be read: nothing there to act on.
@@ -138,8 +154,8 @@ function noteOf(card: OrgThread, node: string, all: readonly Task[], { ref, read
  * after it was named): its id and the one sentence, never his words there nor a call that names its task, which would
  * read nothing and tell where it lives.
  */
-function keptNote(id: string, { replies, again }: CardNews): { from: string; note: string; body: string } {
-  const head = replies.length ? `He ${again ? 'wrote again' : 'replied'} on card ${id}, which you said asks your decision.` : `Card ${id}, which you said asks your decision, no longer asks him.`;
+function keptNote(id: string, { asked, replies, again }: CardNews): { from: string; note: string; body: string } {
+  const head = replies.length ? wroteOn(`card ${id}`, asked, false, again) : `Card ${id}, which you said asks your decision, no longer asks him.`;
   return {
     from: 'Walnut: your decision was answered', note: replies.length ? 'he answered on the card you pointed at' : 'the card you pointed at ended',
     body: `${head} ${keptWords(id)} Nothing of it can be told here: if you still need your decision, ask him yourself, as a new one.`,
@@ -169,15 +185,16 @@ export async function sendPointerNote(task: Task, sid: string, { body, ...attrs 
 }
 
 /**
- * Put `to` where the task's follow of that card was told up to `from` (undefined: it has none; `to`
- * undefined: it follows no more), under the task's lock. False when the follow moved meanwhile.
+ * Put `to` where the task's follow `of` was told up to `from` (undefined: it has none; `to` undefined: it follows no more), under the
+ * task's lock. False when the follow moved meanwhile. A follow is known by its card and its decision: a task may have two questions on one
+ * card, and the answer to one ends no follow of the other.
  */
-async function swapFollow(taskId: string, node: string, threadId: string, from: string | undefined, to: CardFollow | undefined): Promise<boolean> {
+async function swapFollow(taskId: string, of: CardFollow, from: string | undefined, to: CardFollow | undefined): Promise<boolean> {
   const { updateTaskRaw } = await import('../task-manager.js');
   const swapped = await updateTaskRaw(taskId, (cur) => {
-    const kept = cur.card_follows ?? [];
-    if (kept.find((f) => isOn(f, node, threadId))?.at !== from) return null;
-    return { card_follows: [...kept.filter((f) => !isOn(f, node, threadId)), ...(to ? [to] : [])] };
+    const kept = cur.card_follows ?? [], isIt = (f: CardFollow): boolean => isOn(f, of.node, of.threadId) && f.decision?.toLowerCase() === of.decision?.toLowerCase();
+    if (kept.find(isIt)?.at !== from) return null;
+    return { card_follows: [...kept.filter((f) => !isIt(f)), ...(to ? [to] : [])] };
   }, { push: false, source: 'card-answered' });
   return swapped.changed;
 }
@@ -185,7 +202,7 @@ async function swapFollow(taskId: string, node: string, threadId: string, from: 
 /**
  * The task follows the card from the words it was just told (`on` false: it holds another decision by
  * now, so nothing there is left to follow): its older follow of it ends, by an id from before a merge
- * too (`rows`: that node's Threads), and so does every open standing mark there (standing-asks.ts), whose end note would tell it the same words.
+ * too (`rows`: that node's Threads), but for one of another question of its own there that was told nothing yet, and so does every open standing mark there (standing-asks.ts), whose end note would tell it the same words.
  */
 async function follow(taskId: string, to: CardFollow, on: boolean, rows: readonly OrgThread[]): Promise<void> {
   const { updateTaskRaw } = await import('../task-manager.js');
@@ -194,7 +211,7 @@ async function follow(taskId: string, to: CardFollow, on: boolean, rows: readonl
     const marks = cur.standing_asks ?? [];
     const there = (m: (typeof marks)[number]) => !m.ended && m.node === to.node && m.threadId === to.threadId;
     return {
-      card_follows: [...(cur.card_follows ?? []).filter((f) => !readsOn(f, to.node, to.threadId, rows)), ...(on ? [to] : [])].slice(-KEPT_MAX),
+      card_follows: [...(cur.card_follows ?? []).filter((f) => !readsOn(f, to.node, to.threadId, rows) || (!!f.asked && f.decision?.toLowerCase() !== to.decision?.toLowerCase())), ...(on ? [to] : [])].slice(-KEPT_MAX),
       ...(marks.some(there) ? { standing_asks: marks.map((m) => (there(m) ? { ...m, ended } : m)) } : {}),
     };
   }, { push: false, source: 'card-answered' });
@@ -224,8 +241,8 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
   const to = await sessionToTell(task, all);
   if (!to) return false;
   // One still open is told as answered: how it stands then is its task's next word (tellFollowed).
-  const over = endsForGood(end);
-  const send = await newsFor(task, to.sid, card, ref.taskId, all, { ref, lists, readIt, replies, ...(over ? { end } : {}) }, holder);
+  const over = endsForGood(end), own = task.status_report;
+  const send = await newsFor(task, to.sid, card, ref.taskId, all, { ref, ...(own?.ask?.trim() ? { asked: { ...(own.ask_id ? { id: own.ask_id } : {}), ask: own.ask } } : {}), lists, readIt, replies, ...(over ? { end } : {}) }, holder);
   // Marked first: two passes never send two notes.
   const { markCardAnswerTold } = await import('./report-set.js');
   const toldAt = new Date().toISOString();
@@ -241,14 +258,30 @@ export async function tellCardAnswered(taskId: string): Promise<boolean> {
   return true;
 }
 
+/** The follow `f` on the open card that holds its question since the card it names was moved or merged: told nothing yet, it goes where the question went. Null: no such card. */
+async function wentWith(f: CardFollow, threadsOf: ThreadsOf): Promise<CardFollow | null> {
+  const { mark, threads } = await followedPlace({ ask: '', with: '', at: '', node: f.node, threadId: f.threadId }, threadsOf);
+  const card = threads?.find((t) => t.id === mark.threadId);
+  if (!f.asked || !card || card.closed || card.movedTo || card.mergedInto || !askedHere(card, f.asked.id) || (mark.node === f.node && card.id === f.threadId)) return null;
+  return { ...f, node: mark.node!, threadId: card.id };
+}
+
 /** His new words on one card `task` follows, and how that card ended when the task waits on it, each told once. */
 async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], threadsOf: ThreadsOf): Promise<boolean> {
-  const drop = () => swapFollow(task.id, f.node, f.threadId, f.at, undefined);
+  const drop = () => swapFollow(task.id, f, f.at, undefined);
   if (task.phase === 'COMPLETE' || task.status === 'done') { await drop(); return false; }
   if (task.plugin_only) return false;
   const read = await pointedCard(task, pointerOf(f), all, threadsOf, (card) => wentOn(card, f));
   if (!read) return false;
   const { card, end, lost, lists, readIt, holder } = read;
+  if (f.asked && (end?.how === 'moved' || end?.how === 'merged')) {
+    const went = await wentWith(f, threadsOf);
+    // Its own card holds the question now: his words there reach its session by themselves.
+    if (went?.node === task.id) { await drop(); return false; }
+    if (went) return await swapFollow(task.id, f, f.at, went) && await tellFollowed(task, went, all, threadsOf);
+  }
+  // The merge is undone: the question stands on the card it came from.
+  if (f.asked && !end && !askedHere(card, f.asked.id)) { await drop(); return false; }
   const over = endsForGood(end);
   // An answer of his is told by that one rule, however he gave it (pick-follow.ts): a choice, or words the agent said answer it.
   const picks = pickNow(card as unknown as RepickThread, f.decision)?.options;
@@ -258,10 +291,10 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const back = !replies.length && !end ? card.messages.find((m) => m.at <= f.at && m.delivery?.withdrawn && m.delivery.at > f.at && !(f.decision && namesAnother(m, f.decision))) : undefined;
   if (back && asksHim(card) && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId)) {
     const to = await sessionToTell(task, all), next = { ...f, at: back.delivery!.at };
-    if (!to || !(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
+    if (!to || !(await swapFollow(task.id, f, f.at, next))) return false;
     const hidden = !(await mayBeTold(task, f.node, card.tasks, all));
     if (await sendPointerNote(task, to.sid, pickNote(card, f.node, all, back.text, undefined, hidden), { holder: f.node, threadId: card.id, takenBack: true })) return true;
-    await swapFollow(task.id, f.node, f.threadId, next.at, f);
+    await swapFollow(task.id, f, next.at, f);
     return false;
   }
   const ref = task.status_report?.decision_owner;
@@ -279,17 +312,21 @@ async function tellFollowed(task: Task, f: CardFollow, all: readonly Task[], thr
   const to = await sessionToTell(task, all);
   // In a turn it may be acting on his words right now, which takes its pointer off: the next pass sees.
   if (!to || (!replies.length && to.inTurn)) return false;
-  const { quiet: _told, ...open } = f;
+  const { quiet: _told, asked, ...open } = f;
   const next = over ? undefined : replies.length ? { ...open, at: newestAt(replies) } : { ...f, quiet: true as const };
   const its = pointerOf(f);
   const about = { ref: its, lists, readIt };
-  const news: CardNews = replies.length ? { ...about, replies, again: true, ...(over ? { end } : {}) }
+  const news: CardNews = replies.length ? { ...about, replies, ...(asked ? { asked } : { again: true }), ...(over ? { end } : {}) }
     : { ...about, replies, end, before: held && !task.pick_follows?.some((p) => p.node === f.node && p.threadId === f.threadId) ? hisRepliesSince(card, held) : [], ...(untold({ ...card, messages: [...lost] }, f).length ? { unread: 'lost' } : repliedUnread(card, its, held?.apart) ? { unread: 'other_words' } : {}) };
   const send = await newsFor(task, to.sid, card, f.node, all, news, holder);
   // Marked first: two passes never send two notes.
-  if (!(await swapFollow(task.id, f.node, f.threadId, f.at, next))) return false;
-  if (await send()) return true;
-  await swapFollow(task.id, f.node, f.threadId, next?.at, f);
+  if (!(await swapFollow(task.id, f, f.at, next))) return false;
+  if (await send()) {
+    // Another answer of his to it is told by that rule from here on, as after a pointer's first note.
+    if (asked && replies.length) await (await import('./pick-follow.js')).followPick(task.id, { node: f.node, threadId: card.id, at: newestAt(replies), decision: asked.id, ask: f.key });
+    return true;
+  }
+  await swapFollow(task.id, f, next?.at, f);
   return false;
 }
 

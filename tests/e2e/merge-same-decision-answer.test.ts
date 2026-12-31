@@ -35,7 +35,7 @@ import { _resetThreadsBackendForTesting, threadsDbOnNow } from '../../src/core/o
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
-import { boxWire } from '../../src/core/org/box-ref.js'
+import { boxWire, pressWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
 interface Node { id: string; sid: string; title: string }
@@ -232,7 +232,109 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     await picks(shed, above, WORDS)
     const notes = await vi.waitFor(async () => { const all = await notesOn(bed, above); expect(all).toHaveLength(1); return all }, SOON)
     expect(notes[0]).toContain(WORDS)
+    // Which question of its own his words are to: by its id and its words.
+    expect(notes[0]).toMatch(/He replied to your question ask-\w+ "Which net goes over the fruit cage\?" on card /)
     await nextReportAsksNothing(bed)
+  })
+
+  /** Bed asks `asked` on a card it wrote itself, not by its report; Shed merges that card into its own. Bed's questions stand on Shed's card after Shed's. */
+  async function ownMerged(...asked: Decision[]): Promise<{ shed: Node; bed: Node; above: string; below: string }> {
+    const garden = await node('Garden'), shed = await node('Shed', garden.id), bed = await node('Bed', shed.id)
+    const above = await cardAsks(shed, 'The fruit cage', CAGE), below = await cardAsks(bed, 'The nets', asked[0]!)
+    for (const d of asked.slice(1)) went(await call('PATCH', `/api/v1/tasks/${bed.id}/threads/${below}`, { state: 'needs', ask: d.ask, reply: REPLY, options: d.picks.map((label) => ({ label })), ...KIND, beside: true }, bed.sid))
+    went(await call('PATCH', `/api/v1/tasks/${bed.id}/threads/${below}`, { merge_into: above, decision: 'same', left_open: 'none' }, shed.sid))
+    return { shed, bed, above, below }
+  }
+  const asksThere = (w: Node, id: string, d: Decision): Promise<void> => vi.waitFor(async () => expect((asAsked(await cardOf(w, id) as never) as unknown as OrgThread).ask).toBe(d.ask), SOON)
+  const quiet = (): Promise<void> => new Promise((r) => setTimeout(r, 1500))
+
+  it.each([['a choice', NETS.picks[0]!], ['his own words', WORDS]])('the task below asked on a card it wrote itself: his answer there, %s, reaches it once, with the question it is to; his answer to the lead\'s question does not', async (_how, said) => {
+    const { shed, bed, above } = await ownMerged(NETS)
+    await picks(shed, above, CAGE.picks[1]!); await asksThere(shed, above, NETS); await quiet()
+    expect(await notesOn(bed, above)).toEqual([])
+    await picks(shed, above, said)
+    const notes = await vi.waitFor(async () => { const all = await notesOn(bed, above); expect(all).toHaveLength(1); return all }, SOON)
+    expect(notes[0]).toMatch(/He replied to your question ask-\w+ "Which net goes over the fruit cage\?" on card /); expect(notes[0]).toContain(said)
+    await quiet(); expect(await notesOn(bed, above)).toHaveLength(1)
+  })
+  it('the task below asked on a card it wrote itself, and the merge is taken back: it asks there again, and nothing on the lead\'s card reaches it', async () => {
+    const { shed, bed, above, below } = await ownMerged(NETS)
+    const change = (await cardsOf(shed)).flatMap((t) => ((t as OrgThread & { undoable?: Array<{ kind: string; at: string; thread?: string }> }).undoable ?? []).filter((u) => u.kind === 'merge').map((u) => ({ t, u })))[0]
+    went(await call('POST', `/api/v1/tasks/${shed.id}/threads/${change!.t.id}/undo`, change!.u))
+    await vi.waitFor(async () => expect(await asking(bed)).toEqual([below]), SOON)
+    await picks(shed, above, CAGE.picks[0]!); await quiet()
+    expect(await notesOn(bed, above)).toEqual([])
+    expect((await getTask(bed.id)).card_follows ?? []).toEqual([])
+  })
+  it('the task below asked on a card it wrote itself, and is completed: his answer there wakes it no more', async () => {
+    const { shed, bed, above } = await ownMerged(NETS)
+    await updateTaskRaw(bed.id, { phase: 'COMPLETE', status: 'done' } as never, { source: 'test' })
+    await picks(shed, above, CAGE.picks[0]!); await asksThere(shed, above, NETS); await picks(shed, above, NETS.picks[0]!); await quiet()
+    expect(await notesOn(bed, above)).toEqual([])
+  })
+  it('the task below asked on a card it wrote itself: he picks, takes it back and picks another: it is told the one that stands', async () => {
+    const { shed, bed, above } = await ownMerged(NETS)
+    await picks(shed, above, CAGE.picks[0]!); await asksThere(shed, above, NETS); await picks(shed, above, NETS.picks[0]!)
+    await vi.waitFor(async () => expect(await notesOn(bed, above)).toHaveLength(1), SOON)
+    went(await call('DELETE', `/api/v1/sessions/${shed.sid}/queue/${(await stored(shed, above))!.messages.at(-1)!.key!}`)); await asksThere(shed, above, NETS)
+    await picks(shed, above, NETS.picks[1]!)
+    const notes = await vi.waitFor(async () => { const all = await notesOn(bed, above); expect(all.at(-1)).toContain(NETS.picks[1]!); return all }, SOON)
+    await quiet(); expect(await notesOn(bed, above)).toHaveLength(notes.length)
+  })
+
+  const PATH: Decision = { ask: 'Which stone goes on the path to the cage?', picks: ['Slate', 'Gravel'] }
+  /** His answer as the page sends it: it names the question he had before him, and the choice when it is one. */
+  const says = async (w: Node, id: string, words: string): Promise<void> => {
+    const drawn = await cardOf(w, id), pick = drawn.options?.some((o) => o.label === words)
+    await send(w, words, { threadId: id, ...pressWire({ ask: drawn.askId!, ...(pick ? { pick: words } : {}) }), ...(pick ? {} : boxWire(keptQuestionOf(asAsked(drawn as never))?.box)) })
+    await vi.waitFor(async () => expect((await stored(w, id))?.messages.at(-1)?.text).toBe(words), SOON)
+  }
+  /** He answers what the card asks until it asks him nothing: each question by what `said` gives it. The questions, in the order he had them. */
+  const answersAll = async (w: Node, id: string, said: (ask: string) => string): Promise<string[]> => {
+    const had: string[] = []
+    for (let i = 0; i < 3; i++) {
+      const card = asAsked(await cardOf(w, id) as never) as unknown as OrgThread
+      had.push(card.ask!); await says(w, id, said(card.ask!))
+      if (i < 2) await vi.waitFor(async () => { const now = asAsked(await cardOf(w, id) as never) as unknown as OrgThread; expect(now.state).toBe('needs'); expect(had).not.toContain(now.ask) }, SOON)
+    }
+    return had
+  }
+  it.each([['choices', (a: string) => [CAGE, NETS, PATH].find((d) => d.ask === a)!.picks[0]!], ['his own words', (a: string) => `As you think best: ${a.split(' ')[1]}.`]])('the task below had two questions on its card: his answer to each, by %s, reaches it once', async (_how, said) => {
+    const { shed, bed, above } = await ownMerged(NETS, PATH)
+    expect((await answersAll(shed, above, said)).sort()).toEqual([CAGE, NETS, PATH].map((d) => d.ask).sort())
+    const notes = await vi.waitFor(async () => { const all = await notesOn(bed, above); expect(all).toHaveLength(2); return all }, SOON)
+    for (const d of [NETS, PATH]) expect(notes.filter((x) => x.includes(`"${d.ask}"`) && x.includes(said(d.ask))), d.ask).toHaveLength(1)
+    await quiet(); expect(await notesOn(bed, above)).toHaveLength(2)
+  })
+  it('the lead\'s card moves to another task before he answers: his answer there reaches the task below once, and a move onto that task itself needs no note', async () => {
+    const { shed, bed, above } = await ownMerged(NETS), third = await node('Third')
+    went(await call('POST', `/api/v1/tasks/${shed.id}/threads/${above}/move`, { to: third.id, why: 'The cage is theirs.' }))
+    await vi.waitFor(async () => expect((await getTask(bed.id)).card_follows).toMatchObject([{ node: third.id }]), SOON)
+    await picks(third, above, CAGE.picks[0]!); await asksThere(third, above, NETS); await quiet()
+    expect(await notesOn(bed, above)).toEqual([])
+    await picks(third, above, NETS.picks[1]!)
+    const notes = await vi.waitFor(async () => { const all = await notesOn(bed, above); expect(all).toHaveLength(1); return all }, SOON)
+    expect(notes[0]).toContain(NETS.picks[1]!); await quiet(); expect(await notesOn(bed, above)).toHaveLength(1)
+    const own = await ownMerged(NETS)
+    went(await call('POST', `/api/v1/tasks/${own.shed.id}/threads/${own.above}/move`, { to: own.bed.id, why: 'The cage is theirs.' }))
+    await vi.waitFor(async () => expect((await getTask(own.bed.id)).card_follows ?? []).toEqual([]), SOON)
+  })
+  it('the count of such questions whose task was never told: only one he answered with nothing following it, a private task\'s apart, and it writes nothing', async () => {
+    const { countClosedUnread } = await import('../../src/core/org/thread-closed-unread.js')
+    const count = async () => { const { merged, kept_local } = await countClosedUnread(); return { merged, kept: kept_local.merged } }
+    const was = await count()
+    /** As a merge left it before the task followed its question there. */
+    const older = async () => { const m = await ownMerged(NETS); await updateTaskRaw(m.bed.id, { card_follows: [] } as never, { source: 'test' }); return m }
+    const both = async ({ shed, above }: { shed: Node; above: string }) => { await picks(shed, above, CAGE.picks[0]!); await asksThere(shed, above, NETS); await picks(shed, above, NETS.picks[0]!) }
+    const told = await ownMerged(NETS), lost = await older(), waits = await older(), hidden = await older()
+    await updateTaskRaw(hidden.bed.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
+    await both(told); await both(lost); await both(hidden); await picks(waits.shed, waits.above, CAGE.picks[0]!)
+    await vi.waitFor(async () => expect(await notesOn(told.bed, told.above)).toHaveLength(1), SOON); await quiet()
+    const before = JSON.stringify(await cardsOf(lost.shed)), is = await count()
+    expect(is.merged).toEqual({ ...was.merged, brought: was.merged.brought + 3, answered: was.merged.answered + 2, told_otherwise: was.merged.told_otherwise + 1, never_told: { ...was.merged.never_told, last_7_days: was.merged.never_told.last_7_days + 1 } })
+    expect(is.kept).toMatchObject({ brought: was.kept.brought + 1, answered: was.kept.answered + 1, never_told: { last_7_days: was.kept.never_told.last_7_days + 1 } })
+    expect(await notesOn(lost.bed, lost.above)).toEqual([])
+    expect(JSON.stringify(await cardsOf(lost.shed))).toBe(before)
   })
 
   it('the merge is taken back: the task below asks its own question again at once, and his pick on the lead\'s card leaves it alone', async () => {

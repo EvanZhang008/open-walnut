@@ -40,13 +40,14 @@ import { cardAsk, isKeyOf, pointerTo, pointsAtCard, type DecisionPointer } from 
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { cardsShowAsks, placeGivenBack, placeWhereItStands, withHeldAsk } from '../org/thread-report-ask.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
+import { validReplies } from '../org/thread-requests.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey, sameAskReasonOf } from '../same-ask.js';
 import { taskByIdIn, treeAround } from '../same-ask-tree.js';
 import { askFieldsOf, besideQuestion } from '../turn-said.js';
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
-import { tellCardFollowers } from './card-answered.js';
+import { KEPT_MAX as FOLLOWS_MAX, tellCardFollowers } from './card-answered.js';
 import { mayBeTold, quoted } from './card-end.js';
 import { moveOwed, oweAnswer } from './pick-follow.js';
 import { openOwed, type HeldItemEnd } from '../peers/structured-reply.js';
@@ -344,6 +345,30 @@ export async function leftToMerged(node: string, keep: OrgThread, placeId: strin
     const { changeReportAsk } = await import('./report-set.js');
     await changeReportAsk(asker.id, (r) => (r.ask_id === placeId && !r.decision_owner ? { ...r, same_as: left.same_as, decision_owner: left.decision_owner } : null));
   } catch (err) { failed('a merged question was not left to the card that stays', node)(err); }
+}
+
+/**
+ * A merge brought the card `gone`, with questions that tasks other than `node` had put on it themselves, under the card `keep` of `node`. He answers
+ * them there, and his words go to the session of `node` alone: each such task follows its own question on that card (Task.card_follows), so that it is
+ * told them once, as its own answer (card-answered.ts), or it would wait for good. A question of its report is linked by leftToMerged. By ids alone.
+ * Never throws.
+ */
+export async function followMerged(node: string, keep: OrgThread, gone: string): Promise<void> {
+  try {
+    const brought = [keep.opener, ...keep.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).flatMap((r) => {
+      const by = r.by?.startsWith('task:') ? r.by.slice(5).split(' ')[0]! : undefined;
+      return r.kind === 'ask' && r.askId && r.ask && !r.acted && r.was?.thread === gone && by && by !== node ? [{ by, asked: { id: r.askId, ask: r.ask } }] : [];
+    });
+    if (!brought.length) return;
+    const { updateTaskRaw } = await import('../task-manager.js'), now = Date.now();
+    // A follow is known by its card and its time, so two questions of one task get two times.
+    for (const [i, { by, asked }] of brought.entries()) {
+      const at = new Date(now - i).toISOString();
+      await updateTaskRaw(by, (cur) => (sameDecisionId(cur.status_report?.ask_id, asked.id) ? {} : {
+        card_follows: [...(cur.card_follows ?? []).filter((f) => !(f.node === node && f.threadId === keep.id && sameDecisionId(f.decision, asked.id))), { node, threadId: keep.id, at, decision: asked.id, key: askKey(asked.ask), asked }].slice(-FOLLOWS_MAX),
+      }), { push: false, source: 'card-answered' });
+    }
+  } catch (err) { failed('a merged card\'s own question is not followed for its task', node)(err); }
 }
 
 /**

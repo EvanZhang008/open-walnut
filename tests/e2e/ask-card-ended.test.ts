@@ -494,6 +494,8 @@ async function lists(c: Case, who: Reader, over: Partial<OrgThread> = {}): Promi
   if (who === 'stranger') await toAnotherProject(c)
   await editCard(c.holder, c.th, (t) => ({ ...t, title: TITLE, tasks: [c.s.id, other], ...over }))
 }
+/** The question of the task's own report, as a note to it names it. */
+const itsQuestion = async (c: Case): Promise<string> => { const r = (await getTask(c.s.id)).status_report!; return `${r.ask_id} "${r.ask}"` }
 const byIds = (c: Case) => `ard ${c.th} of the task ${c.holder}`
 const byName = (c: Case, title = TITLE) => `ard ${c.th} "${title}" of "Planner of bed ${c.th.slice(-4)}" (${c.holder})`
 /** Nothing of the card, its task or his words there. */
@@ -583,7 +585,7 @@ describe('a card that lists another task and has another title since', { timeout
     await settle()
     await vi.waitFor(() => expect(notes(c)).toHaveLength(1), { timeout: 5000 })
     expect(notes(c)[0]).toContain([
-      `He replied on c${hides ? byIds(c) : byName(c)}, which you said asks your decision.`,
+      `He replied to your question ${await itsQuestion(c)} on c${hides ? byIds(c) : byName(c)}.`,
       'He wrote there: "Garlic, all of it."',
       'His reply ended that decision there. If it decides yours, act on it and do not ask him again; if you still need him after the card\'s task answered him, ask it as a new decision.',
     ].join('\n'))
@@ -774,14 +776,14 @@ describe('a card that lists another task and has another title since', { timeout
       expect(notes(c)).toHaveLength(1)
       const note = notes(c)[0]!
       tellsNothing(note)
-      expect(note).toContain(`He replied on c${byIds(c)}, which you said asks your decision.\nRead what he wrote there (${CALL(c)}).\n`)
+      expect(note).toContain(`He replied to your question ${await itsQuestion(c)} on c${byIds(c)}.\nRead what he wrote there (${CALL(c)}).\n`)
       expect(await runs(c, note)).toContain(SECRET)
       return
     }
     await replyOnThread({ viewer: c.holder, node: c.holder, threadId: c.th, text: 'Garlic, all of it.', askId: `ask-${c.th.slice(3)}`, by: 'human', at: now() })
     await hears(c)
     expect(notes(c)).toHaveLength(1)
-    expect(notes(c)[0]).toContain(`He replied on c${byIds(c)}, which you said asks your decision.\nHe wrote there: "Garlic, all of it." He wrote more there: read it (${CALL(c)}).\n`)
+    expect(notes(c)[0]).toContain(`He replied to your question ${await itsQuestion(c)} on c${byIds(c)}.\nHe wrote there: "Garlic, all of it." He wrote more there: read it (${CALL(c)}).\n`)
     tellsNothing(notes(c)[0]!)
     expect(await runs(c, notes(c)[0]!)).toContain(SECRET)
   })
@@ -820,5 +822,5 @@ it.each([true, false])('a VP of a project that syncs is itself kept from that se
   await replyOnThread({ viewer: vp, node: vp, threadId: c.th, text: 'Garlic, all of it.', askId: `ask-${c.th.slice(3)}`, by: 'human', at: now() })
   await settle()
   await vi.waitFor(() => expect(notes(c)).toHaveLength(1), { timeout: 5000 })
-  expect(notes(c)[0]).toContain(`He replied on card ${c.th} "${c.ask.slice(0, 40)}" of "${(await getTask(vp)).title}" (${vp}), which you said asks your decision.\nHe wrote there: "Garlic, all of it."\n`)
+  expect(notes(c)[0]).toContain(`He replied to your question ${await itsQuestion(c)} on card ${c.th} "${c.ask.slice(0, 40)}" of "${(await getTask(vp)).title}" (${vp}).\nHe wrote there: "Garlic, all of it."\n`)
 })

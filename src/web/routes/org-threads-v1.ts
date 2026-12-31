@@ -1335,6 +1335,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     }
     // Said to be one decision, the card that went held another task's question: that task's report is left to the card that stays.
     if (sameDecision && thread && before.place) await (await import('../../core/sessions/decision-twins.js')).leftToMerged(mergedOn?.task ?? task.id, thread, before.place)
+    if (thread) await (await import('../../core/sessions/decision-twins.js')).followMerged(mergedOn?.task ?? task.id, thread, goes)
   }
   if (mergeInto && leftOpen && !leftUnsaid && thread) {
     const on = mergedOn?.task ?? task.id
