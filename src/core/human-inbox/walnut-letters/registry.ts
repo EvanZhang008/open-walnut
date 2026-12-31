@@ -24,6 +24,7 @@ import { SSH_CERT_EXPIRY } from './ssh-cert-expiry.js';
 import { LEADER_TAKEOVER } from './leader-takeover.js';
 import { MAC_BATTERY_LOW } from './mac-battery-low.js';
 import { MACHINE_STOPPED } from './machine-stopped.js';
+import { SEND_KEPT_TASKS } from './send-kept-tasks.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const WALNUT_LETTER_KINDS: readonly WalnutLetterKind<any>[] = [
@@ -41,6 +42,7 @@ export const WALNUT_LETTER_KINDS: readonly WalnutLetterKind<any>[] = [
   LEADER_TAKEOVER,
   MAC_BATTERY_LOW,
   MACHINE_STOPPED,
+  SEND_KEPT_TASKS,
 ];
 
 /** Send sites whose words are not Walnut's own, each with why (repo-relative path -> reason). */

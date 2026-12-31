@@ -26,6 +26,9 @@ const LETTER_ASKS: Record<string, string> = {
   // 2026-11-21: the router's only letter, a question card that passed the person gate
   // (src/core/router/person-gate.ts): only the user can act, by a deadline, nowhere else.
   'src/core/router/service.ts': 'the user\'s own matter: only they can act on it by its deadline',
+  // Sending a task kept local as private cannot be undone and is the person's press alone; a
+  // session asks for a batch the user wants sent, never a kept task by itself.
+  'src/core/private-tasks/ask-to-send.ts': 'outward send: private-marked tasks leave for an outside service',
 }
 // Not a Walnut ask: a task's own letter (human_inbox_send, any actions it names) is the
 // task's words, held to the inbox rule (only the user's decisions) in its prompt and op help.

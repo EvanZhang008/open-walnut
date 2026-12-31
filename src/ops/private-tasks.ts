@@ -40,15 +40,28 @@ defineOp({
     + 'Walnut kept local (judged private, a private word, the check could not answer) or one made local. Sending it out '
     + 'is the user\'s decision and cannot be undone: only a session of the task itself may, and user_words is the one message '
     + 'in which the user asked for this very step, word for word (Walnut looks it up in its record of what they wrote there '
-    + 'since the task was kept local). A message about something else is no yes. No such message: leave it to them.',
+    + 'since the task was kept local). A message about something else is no yes. No such message: leave it to them. When '
+    + 'the user wants tasks sent that a check kept out by mistake, `ask: true` asks them instead, for this task and those '
+    + 'in `with`, in one letter Walnut writes: nothing is sent until they press Sync in it, and their answer comes back to '
+    + 'you. Never ask about tasks they did not ask to have synced: a task kept local is safe as it is.',
   input: {
     id: z.string().min(1).describe('The task (id or unique prefix)'),
-    user_words: z.string().min(1).describe('The user\'s message asking to send it out, word for word, in their language'),
+    user_words: z.string().min(1).optional().describe('The user\'s message asking to send it out, whole and word for word, in their language'),
+    ask: z.boolean().optional().describe('Ask the user in one letter instead of sending: a session of any task may'),
+    with: z.array(z.string().min(1)).max(99).optional().describe('With ask: the other kept tasks the same letter asks about (full ids)'),
   },
   handler: async (args, call) => {
     const body = await call('POST', `/tasks/${encodeURIComponent(String(args.id))}/sync-to-project`, {
-      user_words: args.user_words,
-    }) as { service?: string; sync_error?: string };
+      ...(args.user_words ? { user_words: args.user_words } : {}),
+      ...(args.ask ? { ask: true, ...(args.with ? { with: args.with } : {}) } : {}),
+    }) as { service?: string; sync_error?: string; asked?: { letterId: string; count: number } };
+    if (body.asked) {
+      return withOutcome(
+        body,
+        `The user has letter ${body.asked.letterId} about ${body.asked.count} task(s); nothing was sent.`,
+        'Their answer comes back to this session: nothing goes out before it.',
+      );
+    }
     return withOutcome(
       body,
       body.sync_error ? `The task now syncs to ${body.service}, but the first push failed: ${body.sync_error}` : `The task now syncs to ${body.service}.`,

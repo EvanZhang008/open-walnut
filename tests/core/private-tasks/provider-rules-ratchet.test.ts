@@ -60,9 +60,12 @@ describe('privacy checks read the rules of the provider', () => {
     for (const rel of Object.keys(EXEMPT)) expect(fs.existsSync(path.join(ROOT, rel)), rel).toBe(true);
   });
 
-  it('no private-tasks path sends the user a letter: a kept task is already safe', () => {
+  it('no private-tasks path sends the user a letter by itself: a kept task is already safe', () => {
     const senders = files.filter((f) => f.rel.startsWith('src/core/private-tasks/') && /\b(sendLetter|human_inbox_send)\b/.test(f.text)).map((f) => f.rel);
-    expect(senders).toEqual([]);
+    // The one letter: a session asks about tasks the user wants sent (ask-to-send.ts), from the route only.
+    expect(senders).toEqual(['src/core/private-tasks/ask-to-send.ts']);
+    const askers = files.filter((f) => /\baskToSend\(/.test(f.text) && f.rel !== 'src/core/private-tasks/ask-to-send.ts').map((f) => f.rel);
+    expect(askers).toEqual(['src/web/routes/private-tasks-v1.ts']);
     const digest = files.find((f) => f.rel === 'src/core/private-tasks/kept-digest.ts')!.text;
     expect(digest).toMatch(/DAY_MS = 24 \* 3600_000/);
   });

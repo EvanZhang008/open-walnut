@@ -1744,7 +1744,12 @@ these marks existed are not sent by themselves: Sync on the task sends it.
   the task itself may, and its `user_words` must quote one message (10+ characters) the user wrote
   since the task was kept local, as Walnut's record holds it; anything else gets
   `403 user_decision`. `409 already_synced`,
-  `project_local`, `project_conflict`. Op `task_sync_to_project`.
+  `project_local`, `project_conflict`. Op `task_sync_to_project`. With `{ "ask": true, "with"?:
+  [ids] }` a session sends nothing: one letter Walnut writes asks the user about the task and those
+  in `with` (100 at most) → `200 { "released": false, "service", "asked": { "letterId", "count",
+  "followers" } }`, and their press on it sends them all. `409 cannot_ask` names each task a press
+  could not send (the user's own Local, still being checked, asked about already, a text its
+  service refuses), and then no letter goes out.
 - `POST /api/v1/tasks/:id/outside-copy { "action": "archive"|"neutralize" }` changes the copy a
   task turned local left behind.
 - `POST /api/v1/projects/:name/make-local { "outside"?: "archive"|"keep", "limit"?: 1-200 }` →

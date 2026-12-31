@@ -12,8 +12,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('private-release-con
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { registry } from '../../src/core/integration-registry.js';
-import { addTask, ensureProject, getTask, setTaskSyncHold, settleBackgroundPushes, updateNote } from '../../src/core/task-manager.js';
+import { addTask, ensureProject, getTask, setTaskSyncHold, settleBackgroundPushes, updateNote, updateTaskRaw } from '../../src/core/task-manager.js';
 import { getConfig } from '../../src/core/config-manager.js';
+import { getLetter, listLetters } from '../../src/core/human-inbox/store.js';
 import { createSessionRecord } from '../../src/core/session-tracker.js';
 import { releaseHoldsOfUnsharedServices } from '../../src/core/private-tasks/provider-rules.js';
 import { tendHolds } from '../../src/core/private-tasks/hold-tending.js';
@@ -283,6 +284,85 @@ describe('a private task keeps its mark', () => {
       expect(await getTask(own.id)).toMatchObject({ source: 'local', sync_hold: { state: 'chosen' } });
     }
     await expectStillPrivate(own.id, 'Greenhouse six');
+  });
+});
+
+describe('one letter asks the user for several kept tasks', () => {
+  /** A task a check kept out, as the model marks one. */
+  async function kept(title: string, extra: Record<string, unknown> = {}) {
+    const t = await task(title, true);
+    await setTaskSyncHold(t.id, { target: PLUGIN, state: 'private', by: 'model', reason: 'It did not pass the AI rule: tiles', at: new Date().toISOString(), ...extra } as never);
+    return t;
+  }
+  const ask = (id: string, more: string[], sid?: string) => api(`/api/v1/tasks/${id}/sync-to-project`, { ask: true, with: more }, sid);
+  const answer = (letter: string, actionId: string, headers: Record<string, string> = {}) => fetch(`${root}/api/v1/human-inbox/${letter}/answer`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ actionId }),
+  });
+  const letters = async () => (await listLetters()).letters.length;
+
+  it('asking sends nothing; only the person\'s press does, for exactly the tasks listed', async () => {
+    const one = await kept('Lay the blue tiles');
+    const two = await kept('Lay the green tiles');
+    const apart = await kept('Lay the white tiles');
+    const follower = await kept('Buy grout for the blue tiles', { from_parent: true });
+    await updateTaskRaw(follower.id, { parent_task_id: one.id });
+    const asker = await task('Other work ask', false);
+
+    const r = await ask(one.id, [two.id, one.id], asker.sid);
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json).toMatchObject({ released: false, asked: { count: 2, followers: 1 } });
+    const letter = await getLetter(r.json.asked.letterId);
+    expect(letter.taskRefs).toEqual([one.id, two.id]);
+    expect(letter.actions!.map((a) => a.id)).toEqual(['sync', 'keep-local']);
+    expect(letter.actions![0].label).toContain('2');
+    await settle();
+    expect(sentText()).not.toContain('tiles');
+
+    // A task's answer in the user's place, a script's and a test run's send nothing.
+    await answer(letter.id, 'sync', { 'x-walnut-caller-sid': asker.sid });
+    await answer(letter.id, 'sync', { 'x-walnut-caller-kind': 'automation' });
+    await settle();
+    for (const t of [one, two]) expect(await getTask(t.id)).toMatchObject({ source: 'local', sync_hold: { state: 'private' } });
+    expect(sentText()).not.toContain('tiles');
+
+    expect((await answer(letter.id, 'sync')).status).toBeLessThan(300);
+    for (const t of [one, two]) await vi.waitFor(async () => expect((await getTask(t.id)).source).toBe(PLUGIN), { timeout: 5000 });
+    await settle();
+    expect(await getTask(apart.id), 'a kept task the letter did not list').toMatchObject({ source: 'local', sync_hold: { state: 'private' } });
+    expect(sentText()).not.toContain('white tiles');
+  });
+
+  it('asks nothing when one of them is no question a press can answer', async () => {
+    const held = await kept('Lay the grey tiles');
+    const chosen = await task('Greenhouse seven', true);
+    const asker = await task('Other work ask two', false);
+    const synced = await task('Other work ask three', false);
+    const before = await letters();
+    for (const other of [chosen.id, synced.id, 'no-such-task']) {
+      const r = await ask(held.id, [other], asker.sid);
+      expect(r.status, other).toBe(409);
+      expect(codeOf(r)).toBe('cannot_ask');
+      expect(JSON.stringify(r.json)).toContain(other);
+    }
+    expect((await ask(held.id, [])).status, 'the person has the menu').toBe(400);
+    expect(await letters()).toBe(before);
+    expect((await getTask(held.id)).sync_hold?.letter_id).toBeUndefined();
+
+    expect((await ask(held.id, [], asker.sid)).status).toBe(200);
+    const again = await ask(held.id, [], asker.sid);
+    expect(codeOf(again), 'asked once').toBe('cannot_ask');
+    expect(await letters()).toBe(before + 1);
+    await expectStillPrivate(chosen.id, 'Greenhouse seven');
+  });
+
+  it('Keep all local makes it the user\'s own choice', async () => {
+    const held = await kept('Lay the black tiles');
+    const asker = await task('Other work ask four', false);
+    const r = await ask(held.id, [], asker.sid);
+    expect((await answer(r.json.asked.letterId, 'keep-local')).status).toBeLessThan(300);
+    await vi.waitFor(async () => expect((await getTask(held.id)).sync_hold).toMatchObject({ state: 'chosen', by: 'user' }), { timeout: 5000 });
+    expect(codeOf(await ask(held.id, [], asker.sid))).toBe('cannot_ask');
+    expect(sentText()).not.toContain('black tiles');
   });
 });
 

@@ -10,6 +10,8 @@
  *        A local task gets its project's outside source and is sent there. Sending a task out is
  *        the user's decision: only a session of the task itself may, with user_words quoting one
  *        message of his that Walnut's record holds (private-tasks/release-consent.ts).
+ *        { ask: true, with?: [ids] } from a session sends nothing: one letter asks the user about
+ *        the task and those in `with`, and their press sends them (private-tasks/ask-to-send.ts).
  *   POST /api/v1/tasks/:id/outside-copy    { action: 'archive'|'neutralize' }
  *        Change the outside copy a task turned local left behind.
  *   POST /api/v1/projects/:name/make-local { outside?: 'archive'|'keep', limit? }
@@ -97,6 +99,18 @@ privateTasksV1Router.post('/tasks/:id/sync-to-project', route(async (req, res) =
   const task = await resolveTask(param(req.params.id))
   // Undefined is the person; a script or a call that names no session is no person (changed-by.ts).
   const sid = callerSidOrOutside(req)
+  if (body(req).ask === true) {
+    const asker = header(req, 'x-walnut-caller-sid')
+    if (!asker) throw new RouteError(400, 'bad_request', 'ask is for a session: the person sends a task from its menu')
+    const more = body(req).with
+    if (more !== undefined && (!Array.isArray(more) || more.some((id) => typeof id !== 'string'))) throw new RouteError(400, 'bad_request', 'with is a list of task ids')
+    const { askToSend } = await import('../../core/private-tasks/ask-to-send.js')
+    const asked = await askToSend([task.id, ...((more as string[] | undefined) ?? [])], asker)
+    if (!asked.ok) throw new RouteError(asked.code === 'bad_request' ? 400 : 409, asked.code, asked.refusal)
+    const { ok: _ok, service, ...rest } = asked
+    res.json({ released: false, service, asked: rest })
+    return
+  }
   const { releaseConsent } = await import('../../core/private-tasks/release-consent.js')
   const consent = await releaseConsent(task, sid, body(req).user_words)
   if (!consent.ok) {

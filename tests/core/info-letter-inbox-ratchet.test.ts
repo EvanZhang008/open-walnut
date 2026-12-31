@@ -66,6 +66,7 @@ const SITES: Record<string, string> = {
   'src/core/battery-alert.ts': 'Mac battery low: review (its kind)',
   'src/core/hosts/host-auth-alert.ts': 'host sign-in: review (its kind)',
   'src/core/hosts/host-exec-grant.ts': 'host exec ask: action_required (its kind)',
+  'src/core/private-tasks/ask-to-send.ts': 'send kept tasks: action_required (its kind)',
   'src/core/offline-merge/letter.ts': 'offline conflicts: review',
 }
 
