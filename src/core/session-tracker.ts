@@ -30,6 +30,7 @@ import {
   sessionStoreEpoch, storeClosedError, runInSessionStoreEpoch,
 } from './session-db.js';
 import { assignToTail } from './session-payload-layout.js';
+import { normalizeHostKey } from './host-key.js';
 import { BLANK_CHARS_SQL, promptChangesOf, promptChangesSetting, promptRefOf, promptsOf, promptStubOf, standingRef, type PromptChanges, type SessionPrompts } from './session-prompts.js';
 import { runSessionMigrationIfNeeded } from './session-db-migration.js';
 import { armPromptJob, disarmPromptJob } from './session-prompt-jobs.js';
@@ -158,6 +159,7 @@ function invalidateSessionStoreCache(): void {
   sessionStoreCache = null;
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
+  rowsByHost = null;
   clearWholeRecords();
 }
 
@@ -317,6 +319,7 @@ function patchSessionCacheRows(ids: ReadonlySet<string>): void {
   }
   if (removed.size > 0) sessionStoreCache = sessionStoreCache.filter((s) => !removed.has(s.claudeSessionId));
   sessionStoreGen += 1;
+  rowsByHost = null;
 }
 
 /**
@@ -348,6 +351,7 @@ export function _resetSessionTrackerForTesting(): void {
   trackerResets += 1;
   sessionInitialized = false;
   disarmPromptJob();
+  rowsByHost = null;
   sessionStoreCache = null;
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
@@ -1184,6 +1188,34 @@ export function onSessionStoreWrite(cb: () => void): () => void {
  */
 export async function sessionRowsForReplica(): Promise<readonly SessionRecord[]> {
   return [...await readStoreView()];
+}
+
+/** The store's rows by host (normalizeHostKey), made once per state of the snapshot and dropped when a write changes it. */
+let rowsByHost: { of: readonly SessionRecord[]; gen: number; by: Map<string, SessionRecord[]> } | null = null;
+let rowsByHostMade = 0;
+export function _rowsByHostMadeForTesting(): number { return rowsByHostMade; }
+
+/**
+ * The rows of sessionRowsForReplica whose host is one of `hostKeys` (normalizeHostKey), under its
+ * rule: READ ONLY. For work done once per host (host-slice.ts): a push round serves every connected
+ * host, and each walked all ~7.5k rows to keep its own few, up to 13% of the event loop while a
+ * hundred hosts were joining or leaving.
+ */
+export async function sessionRowsOnHosts(hostKeys: Iterable<string>): Promise<SessionRecord[]> {
+  const rows = await readStoreView();
+  // A write patches the list in place or replaces it, and moves the generation either way.
+  if (rowsByHost?.of !== rows || rowsByHost.gen !== sessionStoreGen) {
+    const by = new Map<string, SessionRecord[]>();
+    for (const s of rows) {
+      const key = normalizeHostKey(s.host);
+      const list = by.get(key);
+      if (list) list.push(s); else by.set(key, [s]);
+    }
+    rowsByHost = { of: rows, gen: sessionStoreGen, by };
+    rowsByHostMade += 1;
+  }
+  const { by } = rowsByHost;
+  return [...new Set(hostKeys)].flatMap((key) => by.get(key) ?? []);
 }
 
 /**

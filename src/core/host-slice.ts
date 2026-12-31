@@ -212,7 +212,7 @@ async function gatherHostSlice(list: readonly string[], now: number, memory: Mem
   let until = Infinity;
   const soon = (at: number | null): void => { if (at !== null && at > now && at < until) until = at; };
   const keys = new Set(list);
-  const [{ sessionRowsForReplica, isListableSession, withPromptFields }, { taskStoreSnapshot }, { tasksByIdOf, tasksByParentOf }, requests] = await Promise.all([
+  const [{ sessionRowsForReplica, sessionRowsOnHosts, isListableSession, withPromptFields }, { taskStoreSnapshot }, { tasksByIdOf, tasksByParentOf }, requests] = await Promise.all([
     import('./session-tracker.js'),
     import('./task-manager.js'),
     import('./same-ask-tree.js'),
@@ -222,14 +222,13 @@ async function gatherHostSlice(list: readonly string[], now: number, memory: Mem
   // The store's own rows, read only (a write replaces a row, never edits it): the slice keeps a
   // few hundred of about 7.5k, and a copy of every row per build was 830 whole-table copies in ten
   // minutes after a restart (2026-11-24, the sessionCopiesBy note), most of the server's garbage.
-  const allSessions = await sessionRowsForReplica();
+  const here = await sessionRowsOnHosts(keys);
   // A notice the server already has on its way into a session: the host must not add a second.
   const { getStore } = await import('./session-queue-store.js');
   const queues = (await getStore()).queues;
-  // The host first: a string test, where inHostCopy parses a date for each of ~7.5k rows.
-  const records = allSessions
+  const records = here
     .filter((s) => {
-      if (!keys.has(normalizeHostKey(s.host)) || !inHostCopy(s, now)) return false;
+      if (!inHostCopy(s, now)) return false;
       // It leaves the copy a week after it was last active.
       soon(Date.parse(s.lastActiveAt || s.startedAt || '') + SESSION_RECENCY_MS);
       return true;
@@ -304,7 +303,7 @@ async function gatherHostSlice(list: readonly string[], now: number, memory: Mem
     if (r.toSessionId && !sids.has(r.toSessionId)) others.add(r.toSessionId);
   }
   const hostOf = new Map<string, string>();
-  if (others.size > 0) for (const s of allSessions) if (others.has(s.claudeSessionId)) hostOf.set(s.claudeSessionId, displayHost(normalizeHostKey(s.host)));
+  if (others.size > 0) for (const s of await sessionRowsForReplica()) if (others.has(s.claudeSessionId)) hostOf.set(s.claudeSessionId, displayHost(normalizeHostKey(s.host)));
   const pending: OfflineSliceRequest[] = pendingRows.map((r) => {
     const fromHost = sids.has(r.fromSessionId) ? undefined : hostOf.get(r.fromSessionId);
     const toHost = !r.toSessionId || sids.has(r.toSessionId) ? undefined : hostOf.get(r.toSessionId);
