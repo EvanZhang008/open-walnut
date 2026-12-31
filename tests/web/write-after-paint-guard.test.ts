@@ -13,6 +13,7 @@ import { frameWrites, writesOf } from '../helpers/frame-write-scan'
 const DOOR = 'web/src/utils/write-after-paint.ts'
 /** The files that use after-paint.ts themselves: each waits only to draw, or to read what was drawn. */
 const DRAWS_ONLY: Record<string, string> = {
+  'web/src/components/notes/NotesTreePanel.tsx': 'the picked row of the notes list, a frame after the press that picked it',
   'web/src/components/org/useOrgThreads.ts': 'the node\'s lists drawn a frame after his words took a card (leave)',
   'web/src/components/sessions/written-replies.tsx': 'a chat\'s replies as written, the rows above the window drawn after those in it, then a read of what is left',
   'web/src/components/tasks/FirstListAfterPaint.tsx': 'the rest of the first list',

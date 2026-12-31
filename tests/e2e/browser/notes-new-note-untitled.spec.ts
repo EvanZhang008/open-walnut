@@ -332,6 +332,8 @@ test('a title another note has gets the next number, and that note is untouched'
   await test.step('the list is behind: New note takes neither the name of the note open nor one whose words are still held', async () => {
     const open = await newNote(page, () => page.getByTitle('New note', { exact: true }).click())
     await expect(treeRow(page, open)).toBeVisible()
+    // The row is drawn before the file is written: read it once the server has it.
+    await expect.poll(async () => (await request.get(notePath(open))).ok()).toBe(true)
     const now = await (await request.get(notePath(open))).json()
     expect((await request.put(notePath(open), { data: { content: `${now.content}Someone else wrote here.\n`, expectedHash: now.contentHash } })).ok()).toBe(true)
     await expect(editor(page)).toHaveText('Someone else wrote here.')
