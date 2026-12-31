@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { RESTORE_BESIDE, RESTORE_TALK, RESTORE_WORK, SAVE_BUILD, SAVE_DROP, SAVE_PUT } from '../../../src/core/pods/bucket-scripts.js'
-import { linesOf } from '../../../src/core/pods/scripts.js'
+import { linesOf, MAKE_COPY } from '../../../src/core/pods/scripts.js'
 
 let root: string
 const env = (home: string) => ({ PATH: process.env.PATH!, HOME: home, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Ada', GIT_AUTHOR_EMAIL: 'ada@example.com', GIT_COMMITTER_NAME: 'Ada', GIT_COMMITTER_EMAIL: 'ada@example.com' })
@@ -283,6 +283,145 @@ describe('a pod\'s copy', () => {
       g(a, ra, 'checkout', '-qb', 'work'); const sha = add(a, ra, 'mine'); g(a, ra, ...go)
       expect(over()).toEqual({ back: '1' })
       expect(g(b, rb, 'rev-parse', 'work')).toBe(sha)
+    })
+    describe('every branch and tag of a checkout is where it was, on a pod whose own start made some of the same names', () => {
+      const TASK = 'walnut/t'
+      const refs = (home: string, dir: string) => g(home, dir, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags').split('\n').filter((l) => !l.includes('walnut-base-'))
+      /** The task's checkout as a pod's start makes it, from the image's. */
+      const start = (home: string) => {
+        fs.rmSync(path.join(home, T), { recursive: true, force: true })
+        net(home, MAKE_COPY, ['demo', URL_, g(home, path.join(home, 'repos/demo'), 'rev-parse', 'origin/main'), '', path.join(home, T), TASK])
+      }
+      const save = () => { const out = net(a, SAVE_BUILD, [String(1024 ** 3)]); expect(out.badwork).toBeUndefined(); const at = path.join(root, 'copy'); fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at); execFileSync('tar', ['-C', at, '-xzf', `${out.dir}/work.tgz`]); return at }
+      const saved = (at: string, of: string) => fs.readdirSync(path.join(at, 'repos')).map((n) => path.join(at, 'repos', n)).find((d) => fs.readFileSync(path.join(d, 'path'), 'utf8').trim() === of)
+      const restore = (at: string) => { execFileSync('tar', ['-C', at, '-czf', path.join(root, 'copy.tgz'), '.']); fs.renameSync(a, `${a}.gone`); return net(b, RESTORE_WORK, [`file://${root}/copy.tgz`, rb]) }
+      beforeEach(() => {
+        start(a)
+        // The new pod's image was built later: its main is further on, and so is where the task's branch begins.
+        const other = path.join(root, 'later'); clone(a, URL_, other); add(a, other, 'later'); g(a, other, 'push', '-q', 'origin', 'HEAD:main')
+        fs.rmSync(path.join(b, 'repos'), { recursive: true }); clone(b, URL_, path.join(b, 'repos/demo')); start(b)
+      })
+      const elsewhere: Array<[string, string[]]> = [['on another branch', ['checkout', '-qb', 'side', 'HEAD~1']], ['on no branch', ['checkout', '-q', '--detach', 'HEAD~1']], ['on its task\'s branch', ['checkout', '-q', TASK]], ['on main', ['checkout', '-q', 'main']]]
+      it.each(elsewhere)('the checkout was %s', (_n, go) => {
+        // Work on the task's branch and on main, in the task's checkout and in the image's own; one branch at a commit the clone has.
+        for (const dir of [ra, path.join(a, 'repos/demo')]) {
+          g(a, dir, 'checkout', '-q', 'main'); add(a, dir, 'on main')
+          g(a, dir, 'checkout', '-q', '-B', TASK, 'main~1'); add(a, dir, 'on the task branch'); g(a, dir, 'branch', 'at-start', 'main~1')
+          g(a, dir, ...go)
+        }
+        const dirs = [`${T}/demo`, 'repos/demo']; const were = dirs.map((d) => [refs(a, path.join(a, d)), g(a, path.join(a, d), 'rev-parse', 'HEAD', '--abbrev-ref', 'HEAD')])
+        expect(restore(save())).toEqual({ back: '2' })
+        expect(dirs.map((d) => [refs(b, path.join(b, d)), g(b, path.join(b, d), 'rev-parse', 'HEAD', '--abbrev-ref', 'HEAD')])).toEqual(were)
+        for (const d of dirs) { expect(g(b, path.join(b, d), 'status', '--short')).toBe(''); expect(g(b, path.join(b, d), 'for-each-ref', 'refs/walnut-saved', 'refs/walnut-from')).toBe('') }
+        // The image's branches for the copies made from it stay: the task's checkout borrows from it.
+        expect(g(b, path.join(b, 'repos/demo'), 'branch', '--list', 'walnut-base-*')).not.toBe('')
+      })
+      it.each([[false], [true]])('a name of the new checkout stands in the way of one that was here (the one the checkout was on: %s)', (on) => {
+        g(a, ra, 'checkout', '-qb', 'tmp'); add(a, ra, 'mine'); g(a, ra, 'branch', '-D', TASK, 'main'); g(a, ra, 'branch', 'walnut'); g(a, ra, 'branch', 'main/x')
+        if (on) g(a, ra, 'checkout', '-q', 'walnut')
+        const were = refs(a, ra)
+        expect(restore(save())).toEqual({ back: '1' })
+        expect(refs(b, rb)).toEqual(were)
+      })
+      it('a branch that cannot be put back is named, with the commit it was at', () => {
+        const sha = add(a, ra, 'mine'); g(a, ra, 'checkout', '-q', '--detach', 'main'); const at = save()
+        fs.rmSync(path.join(saved(at, `${T}/demo`)!, 'commits.bundle'))
+        expect(restore(at)).toEqual({ back: '1', lost: `the branch ${TASK} (at ${sha}) of ${T}/demo` })
+      })
+      it('the branch the checkout was on, when it cannot be put back, is named once and the checkout stays on it', () => {
+        const sha = add(a, ra, 'mine'); const at = save()
+        fs.rmSync(path.join(saved(at, `${T}/demo`)!, 'commits.bundle'))
+        expect(restore(at)).toEqual({ back: '1', lost: `the branch it was on, ${TASK} (at ${sha}), of ${T}/demo` })
+        expect(g(b, rb, 'symbolic-ref', '--short', 'HEAD')).toBe(TASK); expect(g(b, rb, 'status', '--short')).toBe('')
+      })
+      it('a commit made while the copy was packed comes back with the checkout on its branch', () => {
+        const old = g(a, ra, 'rev-parse', 'HEAD'); const sha = add(a, ra, 'late'); const at = save(); const d = saved(at, `${T}/demo`)!
+        fs.writeFileSync(path.join(d, 'head'), `${old}\n`); fs.writeFileSync(path.join(d, 'heads'), fs.readFileSync(path.join(d, 'heads'), 'utf8').replace(sha, old))
+        expect(restore(at)).toEqual({ back: '1' })
+        expect([g(b, rb, 'rev-parse', 'HEAD'), g(b, rb, 'symbolic-ref', '--short', 'HEAD'), g(b, rb, 'status', '--short')]).toEqual([sha, TASK, ''])
+      })
+      it('a branch another checkout of the same repository stands on moves with that one\'s files', () => {
+        const own = path.join(a, 'repos/demo'); g(a, own, 'branch', 'beside'); g(a, own, 'checkout', '-q', 'beside'); const sha = add(a, own, 'mine'); g(a, own, 'checkout', '-q', 'main'); add(a, own, 'on main')
+        const back = path.join(b, 'repos/demo'); const wt = path.join(b, 'repos/demo-beside'); g(b, back, 'worktree', 'add', '-q', '-b', 'beside', wt)
+        expect(restore(save())).toEqual({ back: '2' })
+        expect([g(b, wt, 'rev-parse', 'HEAD'), g(b, wt, 'symbolic-ref', '--short', 'HEAD'), g(b, wt, 'status', '--short')]).toEqual([sha, 'beside', ''])
+      })
+      it('a tag whose commit is gone here keeps nothing else out of the copy', () => {
+        const own = path.join(a, 'repos/demo'); g(a, own, 'checkout', '-q', '--detach'); const gone = add(a, own, 'nightly'); g(a, own, 'checkout', '-q', 'main')
+        g(a, ra, 'update-ref', 'refs/tags/nightly', gone); g(a, own, 'reflog', 'expire', '--expire=now', '--all'); g(a, own, 'gc', '-q', '--prune=now')
+        expect(() => g(a, ra, 'cat-file', '-e', gone)).toThrow()
+        const sha = add(a, ra, 'mine')
+        expect(restore(save())).toEqual({ back: '1' })
+        expect(g(b, rb, 'rev-parse', TASK)).toBe(sha)
+      })
+      it('a repository that cannot be read whole is said, and never taken for one with nothing new', () => {
+        const under = add(a, ra, 'under'); add(a, ra, 'mine'); fs.rmSync(path.join(ra, '.git/objects', under.slice(0, 2), under.slice(2)), { force: true })
+        const out = net(a, SAVE_BUILD, [String(1024 ** 3)])
+        expect([out.badwork, out.shortwork]).toEqual([undefined, `the commits of ${T}/demo: it cannot be read whole there`])
+      })
+      it('a checkout on a branch with no commit yet is said to be missing its others', () => {
+        add(a, ra, 'mine'); g(a, ra, 'checkout', '-q', '--orphan', 'fresh')
+        expect(net(a, SAVE_BUILD, [String(1024 ** 3)]).shortwork).toBe(`the branches of ${T}/demo (it is on one with no commit yet): it cannot be read whole there`)
+      })
+      it('a second loss: a restore cut off and run again does not take the first one\'s mark for its own', () => {
+        add(a, ra, 'mine'); write(path.join(a, T, 'note.md'), 'kept\n')
+        for (const f of ['.work-back', '.work-back.lock', '.copying']) fs.writeFileSync(path.join(a, T, f), 'back=1\n')
+        const sha = g(a, ra, 'rev-parse', 'HEAD'); const at = save()
+        const listed = () => execFileSync('tar', ['-tf', path.join(at, 'files.tar')], { encoding: 'utf8' })
+        expect(listed()).toContain('note.md'); expect(listed()).not.toMatch(/work-back|copying/)
+        // A copy from before has them: they are left where they are.
+        execFileSync('tar', ['-C', a, '-cf', path.join(at, 'files.tar'), ...['.work-back', '.work-back.lock', '.copying', 'note.md'].map((f) => `${T}/${f}`)])
+        execFileSync('tar', ['-C', at, '-czf', path.join(root, 'copy.tgz'), '.'])
+        const cut = RESTORE_WORK.replace(/^export GIT_TERMINAL_PROMPT/m, 'exit 9\n$&'); expect(cut).not.toBe(RESTORE_WORK)
+        expect(() => net(b, cut, [`file://${root}/copy.tgz`, rb])).toThrow(/exit 9/)
+        expect(restore(at)).toEqual({ back: '1' })
+        expect(g(b, rb, 'rev-parse', TASK)).toBe(sha); expect(fs.readFileSync(path.join(b, T, 'note.md'), 'utf8')).toBe('kept\n')
+      })
+      it.each([['moved there since', true], ['there and it does not answer', false]])('the tags an image came with, %s, are not in the copy, and one made here is', (_n, answers) => {
+        const own = path.join(a, 'repos/demo')
+        g(a, own, 'tag', 'nightly', 'main'); g(a, own, 'tag', 'packed', 'main'); g(a, own, 'pack-refs', '--all'); g(a, own, 'tag', 'loose', 'main'); g(a, own, 'push', '-q', 'origin', '--tags')
+        fs.writeFileSync(path.join(a, '.walnut-seeded'), ''); start(a)
+        const other = path.join(root, 'mover'); clone(a, URL_, other); g(a, other, 'tag', '-f', 'nightly'); g(a, other, 'push', '-qf', 'origin', 'nightly')
+        if (!answers) fs.renameSync(hub, `${hub}.away`)
+        expect(saved(save(), 'repos/demo')).toBeUndefined(); expect(fs.existsSync(path.join(saved(save(), `${T}/demo`)!, 'tags'))).toBe(false)
+        g(a, own, 'tag', 'mine', 'main'); g(a, ra, 'tag', 'mine-too', 'main')
+        const at = save(); const names = (of: string) => fs.readFileSync(path.join(saved(at, of)!, 'tags'), 'utf8').trim().replace(/^\S+ /gm, '')
+        expect([names('repos/demo'), names(`${T}/demo`)]).toEqual(['refs/tags/mine', 'refs/tags/mine-too'])
+      })
+      it('a tag of the new clone in the way of one made here goes', () => {
+        g(a, ra, 'tag', 'v1/rc'); const were = refs(a, ra)
+        g(b, path.join(b, 'repos/demo'), 'tag', 'v1'); start(b)
+        expect(restore(save())).toEqual({ back: '1' })
+        expect(refs(b, rb)).toEqual(were)
+      })
+      it('tags made here come back wherever they point, one that took another\'s name too, and those of the origin are not sent', () => {
+        const other = path.join(root, 'release'); clone(a, URL_, other)
+        for (const t of ['v1', 'v2']) g(a, other, 'tag', '-a', t, '-m', t)
+        g(a, other, 'tag', 'v3'); g(a, other, 'push', '-q', 'origin', '--tags')
+        g(b, path.join(b, 'repos/demo'), 'fetch', '-q', '--tags', 'origin'); start(b)
+        for (const [dir, n] of [[ra, 't'], [path.join(a, 'repos/demo'), 'i']]) {
+          g(a, dir, 'fetch', '-q', '--tags', 'origin')
+          g(a, dir, 'tag', `${n}/at-main`, 'main'); g(a, dir, 'tag', '-a', `${n}-noted-at-main`, '-m', 'a note', 'main')
+          if (n === 't') { add(a, dir, 'mine'); g(a, dir, 'tag', 't/at-branch'); g(a, dir, 'tag', '-a', 't-noted-at-branch', '-m', 'a note'); g(a, dir, 'tag', '-f', 'v2'); g(a, dir, 'tag', '-d', 'v1') }
+        }
+        const were = [refs(a, ra), refs(a, path.join(a, 'repos/demo'))]; const at = save()
+        const names = (of: string) => fs.readFileSync(path.join(saved(at, of)!, 'tags'), 'utf8').trim().split('\n').map((l) => l.split(' refs/tags/')[1]).sort()
+        expect(names(`${T}/demo`)).toEqual(['t-noted-at-branch', 't-noted-at-main', 't/at-branch', 't/at-main', 'v2']); expect(names('repos/demo')).toEqual(['i-noted-at-main', 'i/at-main'])
+        expect(restore(at)).toEqual({ back: '2' })
+        const tags = (l: string[]) => l.filter((x) => x.startsWith('refs/tags/'))
+        // v1 came with the new clone: its origin has it.
+        expect(tags(refs(b, rb)).filter((x) => !x.startsWith('refs/tags/v1 '))).toEqual(tags(were[0])); expect(tags(refs(b, path.join(b, 'repos/demo')))).toEqual(tags(were[1]))
+      })
+      it('an image\'s checkout with the origin\'s tags and nothing done in it is still not in the copy', () => {
+        g(a, path.join(a, 'repos/demo'), 'tag', 'v1'); g(a, path.join(a, 'repos/demo'), 'push', '-q', 'origin', 'v1')
+        expect(saved(save(), 'repos/demo')).toBeUndefined()
+      })
+      it.each([[['tags']], [['tags', 'heads']]])('a copy made before %j was kept in it is put back too', (without) => {
+        add(a, ra, 'mine'); g(a, ra, 'tag', 'mine'); g(a, ra, 'checkout', '-q', 'main'); add(a, ra, 'on main'); g(a, ra, 'checkout', '-q', '--detach', 'HEAD~1'); const were = refs(a, ra); const at = save()
+        for (const f of without) fs.rmSync(path.join(saved(at, `${T}/demo`)!, f))
+        expect(restore(at)).toEqual({ back: '1' })
+        expect(refs(b, rb)).toEqual(were)
+      })
     })
     it('a clone of one branch alone sends what is past that branch, not its history', () => {
       g(a, ra, 'push', '-q', 'origin', 'HEAD:develop'); const side = path.join(a, T, 'side')

@@ -182,7 +182,7 @@ each turn of its session (when it was quiet 45 seconds) and before each sleep th
 - `talk`: its conversations (`~/.claude/projects`, `~/.codex/sessions`);
 - `work`: for each repository in the task directories, and each of the image's own in `~/repos` something
   was done in, the commits a new clone of it (or the image) would not bring, those only a tag names too (a
-  bundle), its stashes, what is not committed (a patch, and which of it is staged), and the files git
+  bundle), where each of its branches and of the tags made in it points (`heads`, `tags`), its stashes, what is not committed (a patch, and which of it is staged), and the files git
   neither tracks nor ignores; and the task directories' files outside any repository. Never packages,
   caches, ignored files, or Walnut's own data (notes, memory).
 
@@ -191,9 +191,13 @@ below where a task's own copy began. Any other branch there can be deleted befor
 no other remote is asked when a pod is made again; a checkout cloned from a folder of the pod is followed
 to where that one came from. A repository whose clone here names no main branch has its remote asked, at each
 save, which branches it has then. One whose commits come to more than 2 GB, or have no room on its disk, is
-copied without them, and the task's record says so. A tag its remote has is not copied. Put back, a repository
+copied without them, and the task's record says so. One that cannot be read whole here,
+or stands on a branch with no commit yet, is named there too. A tag is copied unless the image came with it or its
+remote has it as it is here; while the remote does not answer, one that was fetched counts as made here. Put back, a repository
 that lacks what its saved commits stand on gets it from that address (all of its history when it was cut), then
-from the image's checkout.
+from the image's checkout. Every branch and tag in the copy then points where it did, also where the new
+checkout had made one of that name at its own start (`main`, the task's branch); one that cannot be put back
+is named on the task with the commit it was at.
 
 A file named `.env` that git does not ignore is among them, as it is in the leader's own copy before a
 delete. A part whose file is the same as last time is not sent again; one that could not be packed whole
