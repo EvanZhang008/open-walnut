@@ -43,11 +43,28 @@ export function validMarkerIds(ids: unknown): string[] | string {
   return ids as string[]
 }
 
-/** Search `file` from its end for the marker of each id. A missing file has none. */
+/** What a Claude stream shows for a message that went in: its marker line. */
+const streamMarks = (id: string): string[] => ['"walnutMessageId":' + JSON.stringify(id)]
+
+/** The command id a message goes to an engine's worker under: as a prompt of its own, or into the running turn. */
+export const ACP_PROMPT_PREFIX = 'acp-prompt:'
+export const ACP_STEER_PREFIX = 'acp-steer:'
+
+/**
+ * What an engine worker's journal shows for a message the engine took (acp-worker/worker.ts opPrompt, opSteer): its
+ * accepted prompt, or its words put into the running turn. Its `prompt-intent` is no such proof: it comes before the
+ * engine is asked. A worker that died between the two closes that itself at its next start.
+ */
+export const journalMarks = (id: string): string[] => [
+  '"type":"prompt-accepted","commandId":' + JSON.stringify(ACP_PROMPT_PREFIX + id),
+  '"type":"steer-accepted","commandId":' + JSON.stringify(ACP_STEER_PREFIX + id),
+]
+
+/** Search `file` from its end for the marker of each id (any of `marksOf` it). A missing file has none. */
 export async function findDeliveryMarkers(
-  file: string, ids: string[], maxBytes = MARKER_FIND_MAX_BYTES, chunkBytes = MARKER_FIND_CHUNK_BYTES,
+  file: string, ids: string[], maxBytes = MARKER_FIND_MAX_BYTES, chunkBytes = MARKER_FIND_CHUNK_BYTES, marksOf: (id: string) => string[] = streamMarks,
 ): Promise<MarkerFindResult> {
-  const needles = new Map(ids.map((id) => [id, Buffer.from('"walnutMessageId":' + JSON.stringify(id))]))
+  const needles = new Map(ids.map((id) => [id, marksOf(id).map((m) => Buffer.from(m))]))
   const found = new Set<string>()
   let handle: fsp.FileHandle
   try {
@@ -59,7 +76,7 @@ export async function findDeliveryMarkers(
   try {
     const size = (await handle.stat()).size
     let overlap = 0
-    for (const needle of needles.values()) overlap = Math.max(overlap, needle.length)
+    for (const marks of needles.values()) for (const m of marks) overlap = Math.max(overlap, m.length)
     let end = size
     let scanned = 0
     while (end > 0 && found.size < needles.size && scanned < maxBytes) {
@@ -68,8 +85,8 @@ export async function findDeliveryMarkers(
       const readEnd = Math.min(size, end + overlap)
       const buf = Buffer.alloc(readEnd - start)
       await handle.read(buf, 0, buf.length, start)
-      for (const [id, needle] of needles) {
-        if (!found.has(id) && buf.indexOf(needle) !== -1) found.add(id)
+      for (const [id, marks] of needles) {
+        if (!found.has(id) && marks.some((m) => buf.indexOf(m) !== -1)) found.add(id)
       }
       scanned += end - start
       end = start

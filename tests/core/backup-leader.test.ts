@@ -31,6 +31,8 @@ function cluster(hostNames: string[], opts: {
   ownServerOf?: (host: string) => Promise<boolean>
   /** The live session limit of this box's own machine. */
   liveLimitOf?: () => Promise<number | null>
+  engineDirectOf?: (host: string) => Promise<boolean>
+  engineModesOf?: (host: string) => Promise<Record<string, string>>
   /** Held between a host granting a claim and its answer being read here. */
   claimAnswer?: () => Promise<void>
 } = {}) {
@@ -55,6 +57,8 @@ function cluster(hostNames: string[], opts: {
     ...(opts.takesWaits ? { takesWaits: opts.takesWaits } : {}),
     ...(opts.ownServerOf ? { ownServerOf: opts.ownServerOf } : {}),
     ...(opts.liveLimitOf ? { liveLimitOf: opts.liveLimitOf } : {}),
+    ...(opts.engineDirectOf ? { engineDirectOf: opts.engineDirectOf } : {}),
+    ...(opts.engineModesOf ? { engineModesOf: opts.engineModesOf } : {}),
     request: async (host, cmd, params) => {
       sent.push({ host, cmd, params })
       const h = hosts.get(host)
@@ -388,6 +392,35 @@ describe('backup leader: the waits in flight to the Mac when it takes the lead (
     const other = await lead({ ownServerOf: async () => false, liveLimitOf: async () => limit })
     await other.leader.tick()
     expect(other.sent.filter((s) => s.cmd === 'leader.witness').at(-1)!.params).toEqual({})
+  })
+
+  it('a claim says that a session of any engine is reached on that host, and each round says the switch as it is now', async () => {
+    let on = true
+    const c = await lead({ engineDirectOf: async (host) => host === 'devbox' && on })
+    const told = () => c.sent.filter((s) => s.cmd === 'leader.witness').at(-1)!.params
+    expect(claims(c)).toEqual([{ walnutId: WALNUT, epoch: 2, engineDirect: true }])
+    await c.leader.tick()
+    expect(told()).toEqual({ walnutId: WALNUT, epoch: 2, engineDirect: true })
+    on = false
+    await c.leader.tick()
+    expect(told()).toEqual({ walnutId: WALNUT, epoch: 2, engineDirect: false })
+    expect(claims(await lead({ engineDirectOf: async () => false }))).toEqual([{ walnutId: WALNUT, epoch: 2 }])
+  })
+
+  it('the modes of those sessions are said once in a lead: with the claim, or with the first round after the switch came on', async () => {
+    const engineModes = { 'sess-painter': 'plan' }
+    let on = true
+    const witnesses = (c: Awaited<ReturnType<typeof lead>>) => c.sent.filter((s) => s.cmd === 'leader.witness' && s.params.engineModes).map((s) => s.params.engineModes)
+    const c = await lead({ engineDirectOf: async () => on, engineModesOf: async () => engineModes })
+    expect(claims(c)).toEqual([{ walnutId: WALNUT, epoch: 2, engineDirect: true, engineModes }])
+    await c.leader.tick()
+    expect(witnesses(c)).toEqual([])
+    on = false
+    const later = await lead({ engineDirectOf: async () => on, engineModesOf: async () => engineModes })
+    expect(claims(later)).toEqual([{ walnutId: WALNUT, epoch: 2 }])
+    on = true
+    await later.leader.tick(); await later.leader.tick()
+    expect(witnesses(later)).toEqual([engineModes])
   })
 
   it('the claim says ownServer to the machine this box is the Walnut server of, and to no other', async () => {

@@ -19,6 +19,8 @@
  *   - "self-report-test"→ streams a deterministic labeled private report
  *   - "engine-retries-forever" → a retry notice (session_info_update, willRetry) every
  *     MOCK_ACP_RETRY_EVERY_MS (50) until cancelled; "engine-retries-deaf" ignores the cancel
+ *   - "engine-moves-mode by-mode|by-control <mode>" → the engine moves to that mode itself, and says so with
+ *     current_mode_update or with config_option_update
  *   - "engine-goes-quiet" → sends nothing until cancelled
  *   - "steady-progress <ms>" → a chunk every 100ms for <ms>, then end_turn
  *   - "steady-tool <ms>" → one tool call that runs <ms> with no update, then end_turn
@@ -279,6 +281,16 @@ async function handlePrompt(id, params) {
     notify('session/update', { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'steady-u1', status: 'completed' } });
     chunk(sessionId, 'steady done');
     reply(id, { stopReason: cancelled ? 'cancelled' : 'end_turn' });
+    return;
+  }
+  const moved = /engine-moves-mode (by-mode|by-control) (\S+)/.exec(text);
+  if (moved) {
+    sessionModes.set(sessionId, moved[2]);
+    notify('session/update', { sessionId, update: moved[1] === 'by-mode'
+      ? { sessionUpdate: 'current_mode_update', currentModeId: moved[2] }
+      : { sessionUpdate: 'config_option_update', configOptions: sessionConfigOptions(sessionId) } });
+    chunk(sessionId, 'moved');
+    reply(id, { stopReason: 'end_turn' });
     return;
   }
   if (text.includes('engine-goes-quiet')) {

@@ -212,7 +212,9 @@ async function degradedSessionDetail(sessionId: string): Promise<Record<string, 
       const { bridgeRequest, bridgeForHost } = await import('../ws/bridge-registry.js')
       if (bridgeForHost(hostAlias).connected) {
         // `status` is already bridge-allowlisted (the direct send path uses it).
-        const status = await bridgeRequest(hostAlias, 'status', { sid: sessionId }, 5_000)
+        // One of another engine is asked for as such only with its switch on (companion-own-server.ts).
+        const engine = row.engine && await (await import('../../core/leader/companion-own-server.js')).engineDirectOn(hostAlias) ? { engineDirect: true } : {}
+        const status = await bridgeRequest(hostAlias, 'status', { sid: sessionId, ...engine }, 5_000)
         if (status.exists === true) {
           // The daemon knows process liveness, not turn activity — so only
           // correct the projection where liveness contradicts it.
@@ -227,6 +229,8 @@ async function degradedSessionDetail(sessionId: string): Promise<Record<string, 
               ...(typeof pc.toolName === 'string' ? { toolName: pc.toolName } : {}),
               ...(pc.request.input && typeof pc.request.input === 'object' ? { input: pc.request.input } : {}),
               ...(typeof pc.request.decision_reason === 'string' ? { reason: pc.request.decision_reason } : {}),
+              // Another engine's own options (providers/engine-direct.ts), as the Mac lists them.
+              ...(Array.isArray(pc.request.acpOptions) ? { acpOptions: pc.request.acpOptions } : {}),
             }]
           }
         }

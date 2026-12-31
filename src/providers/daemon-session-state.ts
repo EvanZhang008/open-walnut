@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { TaskState, SessionData, WsData, DaemonCronRuntime } from './daemon-session-types.js'
-import { findDeliveryMarkers, validMarkerIds } from './marker-find-core.js'
+import { findDeliveryMarkers, journalMarks, validMarkerIds } from './marker-find-core.js'
 import { forEachBounded } from './fs-find-core.js'
 
 /** `list`'s file reads in flight at once (fs-find-core.ts forEachBounded). */
@@ -425,16 +425,17 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
   // here, newest bytes first, so only the ids found cross the bridge
   // (marker-find-core.ts). `ordered`: this daemon writes a send's markers inside
   // the delivery (send-markers-v1).
-  async function cmdMarkersFind(ws: W, id: number, cmd: Record<string, unknown>) {
+  // An engine session's record is its worker's journal (`engine`, engine-direct.ts).
+  async function cmdMarkersFind(ws: W, id: number, cmd: Record<string, unknown>, engine: { runtimeId: string } | null = null) {
     const sid = cmd.sid
     if (typeof sid !== 'string' || !sid || sid.includes('/') || sid.includes('\\') || sid.includes('..')) {
       return sendError(ws, id, 'markers.find: missing or invalid sid')
     }
     const ids = validMarkerIds(cmd.ids)
     if (typeof ids === 'string') return sendError(ws, id, ids)
-    const file = sessions.get(sid)?.jsonlPath || path.join(STREAMS_DIR, sid + '.jsonl')
+    const file = engine ? path.join(STREAMS_DIR, engine.runtimeId + '.acp.jsonl') : sessions.get(sid)?.jsonlPath || path.join(STREAMS_DIR, sid + '.jsonl')
     try {
-      const result = await findDeliveryMarkers(file, ids)
+      const result = engine ? await findDeliveryMarkers(file, ids, undefined, undefined, journalMarks) : await findDeliveryMarkers(file, ids)
       sendOk(ws, id, { ...result, ordered: true })
     } catch (err) {
       sendError(ws, id, 'markers.find failed: ' + (err as Error).message)

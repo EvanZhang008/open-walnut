@@ -28,6 +28,7 @@ import { CLOUD_BOX_DEFAULT_LIMIT, CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-bo
 import { opsAnsweredHere } from '../../replica/away-op-decisions.js'
 import { NEEDS_LEADER_MESSAGE } from '../replication/needs-leader.js'
 import { LEADER_DELIVER_START_CAPABILITY } from '../../providers/leader-core.js'
+import { ENGINE_DIRECT_CAPABILITY } from '../../providers/engine-direct-capability.js'
 import { isCompanionMachine } from './companion-machine.js'
 
 export const OWN_MACHINE_EXPERIMENT = 'companion_own_machine' as const
@@ -41,6 +42,27 @@ export { isCompanionMachine }
  */
 export async function startsStoppedSessions(host: string, linkHas: (host: string, capability: string) => boolean): Promise<boolean> {
   return linkHas(host, LEADER_DELIVER_START_CAPABILITY) && (await import('../replica-takeover.js')).leaderExperimentOn(OWN_MACHINE_EXPERIMENT)
+}
+
+/**
+ * Whether a session of any engine on `host` is reached there without the primary: the switch is on, and that
+ * host's process manager says it can (providers/engine-direct.ts). The one reader of both: the phone's messages
+ * (send-direct-gate.ts mayPassMac, sessions/direct-host-send.ts), its controls (host-session-control.ts target)
+ * and what this companion's lead tells that process manager (backup-leader.ts) ask here.
+ */
+export async function engineDirectOn(host: string): Promise<boolean> {
+  if (!(await (await import('../replica-takeover.js')).leaderExperimentOn('engine_direct'))) return false
+  return (await import('../../web/ws/bridge-registry.js')).bridgeHasCapability(host, ENGINE_DIRECT_CAPABILITY)
+}
+
+/**
+ * The mode each session of another engine on `host` is in, by the leader's own list: a leader that could not
+ * reach that host changed it here alone, and a start there in the older one could be a wider one
+ * (providers/daemon-acp-sessions.ts startAgain). Said with the claim, and with a message that may start one.
+ */
+export async function engineModesOn(host: string): Promise<Record<string, string>> {
+  const rows = (await (await import('../session-projection.js')).readSessionProjection())?.sessions ?? []
+  return Object.fromEntries(rows.filter((s) => s.host === host && s.engine).map((s) => [s.id, s.mode ?? 'default']))
 }
 
 /** This companion answers `host`'s calls as that machine's own Walnut server: its own machine, and the switch is on. */

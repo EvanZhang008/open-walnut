@@ -35,6 +35,12 @@
  *    of the session could run directly past a stop only this Mac knew).
  * The answer and the row's removal are one durable write, so no crash point
  * between them leaves a lie behind (gate r2, M3/M4).
+ *
+ * ## Taken again
+ *
+ * A message given back may find no other way: the session's own machine wrote nothing of it and says that only
+ * this Mac can start the session. The companion then makes it relay-only on its own disk and gives it back
+ * (`message.retake`): the fence of its id is lifted, and its next relay is taken as any other.
  */
 
 import { log } from '../../logging/index.js';
@@ -59,6 +65,16 @@ export type { WithdrawState } from '../relay-fates.js';
 export async function relayFate(messageId: string): Promise<import('../relay-fates.js').RelayFate | undefined> {
   const { relayFateOf } = await import('../session-message-queue.js');
   return relayFateOf(messageId);
+}
+
+/** The companion gives back a message that is this Mac's to deliver after all (see the file header). */
+export async function retakeMobileMessage(sessionId: string, messageId: string): Promise<{ state: 'open' | import('../relay-fates.js').RelayFate }> {
+  return withMobileMessageLock(messageId, async () => {
+    const { retakeRelayedMessage } = await import('../session-message-queue.js');
+    const state = await retakeRelayedMessage(messageId);
+    log.session.info('mobile relay: companion gave a message back; its relay is taken again', { sessionId, messageId, state });
+    return { state };
+  });
 }
 
 /** The companion's question for one relayed message (see the file header). */

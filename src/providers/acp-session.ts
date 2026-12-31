@@ -22,6 +22,8 @@
  * the legacy `claudeSessionId` record field). Never renamed, never conflated.
  */
 
+import { permissionOptionFor } from './acp-permission-option.js'
+import { ACP_PROMPT_PREFIX, ACP_STEER_PREFIX } from './marker-find-core.js'
 import { isSubagentLane } from '../core/subagents/types.js'
 import crypto from 'node:crypto'
 import os from 'node:os'
@@ -663,24 +665,7 @@ export function splitAcpModelId(modelId: string): { base: string; effort?: strin
 
 export { CONTROL_PROMPT_GUARD }
 
-/**
- * The option that answers a permission request with allow (allow_once, else another
- * allow kind) or reject (reject_once, else another reject kind); null when there is none.
- * Amendment options (accept_execpolicy_amendment, apply_network_policy_amendment:*) also
- * carry kind allow_always but mean "change durable policy", not "approve this call", so a
- * kind-based picker never selects one (reference study 2026-08-12).
- */
-export function permissionOptionFor(options: ReadonlyArray<{ optionId?: string; kind?: string }>, allow: boolean): string | null {
-  if (allow) {
-    const isAmendment = (o: { optionId?: string }) => typeof o.optionId === 'string' && o.optionId.includes('amendment')
-    return options.find((o) => o.kind === 'allow_once')?.optionId
-      ?? options.find((o) => o.kind?.startsWith('allow') && !isAmendment(o))?.optionId
-      ?? null
-  }
-  return options.find((o) => o.kind === 'reject_once')?.optionId
-    ?? options.find((o) => o.kind?.startsWith('reject'))?.optionId
-    ?? null
-}
+export { permissionOptionFor }
 
 /** A status question ended because the model reached for a tool; `partialText` is what it wrote first. */
 export class ControlToolRefusedError extends Error {
@@ -2032,6 +2017,11 @@ export class AcpSession {
     }
     this.persistPendingPermission()
     await this.autoAllowPending()
+    // A live worker taken back says which mode its settings are for, once they are: its host starts it again in no other while this server is away.
+    if ((startResp as { alive?: boolean }).alive === true) {
+      const row = await getSessionByClaudeId(this.trackingId()).catch(() => undefined)
+      if (row) void conn.send('acpState', { sid: this.runtimeId, walnutMode: row.mode ?? 'default' }).catch(() => {})
+    }
     stage('afterMs')
     log.session.info('acp: session established', {
       sessionId: this._providerSessionId, runtimeId: this.runtimeId, engine: this.engineId, host: this.host,
@@ -2327,15 +2317,16 @@ export class AcpSession {
    * Start (or lazily resume) the worker and send a prompt.
    * The daemon replays journal history from `fromOffset` on start; we pass our
    * consumed watermark so reconnects are gap-free without duplication.
+   * 'joined': the companion put it into a turn that ran while this server was away; it starts none.
    */
-  async send(message: string, walnutMessageId?: string): Promise<void> {
+  async send(message: string, walnutMessageId?: string): Promise<'joined' | void> {
     return this.sendAccepted(message, walnutMessageId)
   }
 
   async sendAccepted(
     message: string,
     walnutMessageId = `qm-acp-${crypto.randomBytes(8).toString('hex')}`,
-  ): Promise<void> {
+  ): Promise<'joined' | void> {
     // Its engine's switch turned off while it ran (engine-switch-gate.ts): no more turns reach the
     // CLI, and the worker still up is stopped, so turning the switch off stops what already runs.
     const { engineOffNow, EngineSwitchedOffError } = await import('../core/agents/engine-switch-gate.js')
@@ -2366,7 +2357,7 @@ export class AcpSession {
     await this.establish()
     const conn = await this.ensureConn()
 
-    const commandId = `acp-prompt:${walnutMessageId}`
+    const commandId = ACP_PROMPT_PREFIX + walnutMessageId
     // A compaction just seen is on the record before it is read here.
     await this._compactionNoted
     const rowBefore = await getSessionByClaudeId(this.trackingId()).catch(() => undefined)
@@ -2390,6 +2381,8 @@ export class AcpSession {
       walnutMessageId,
       text: lead ? `${lead}\n\n${message}` : message,
       ...this.budgetTarget(),
+      // The session's mode as this server's own list says it (daemon-acp-sessions.ts startAgain); a worker ignores it.
+      ...(sentOverRow?.row ? { walnutMode: sentOverRow.row.mode ?? 'default' } : {}),
     }).catch((err: unknown) => {
       // Not sent: no turn of it is to be judged (a retry reads the row again).
       this._sentOverPersonEnd.delete(commandId)
@@ -2410,6 +2403,11 @@ export class AcpSession {
         return this.sendAccepted(message, walnutMessageId)
       }
       throw new Error('acpSend failed: ' + sendResp.error)
+    }
+    // The companion put it into a turn that ran while this server was away: no turn of its own to wait for.
+    if ((sendResp as { result?: { steered?: boolean } }).result?.steered === true) {
+      this._sentOverPersonEnd.delete(commandId)
+      return 'joined'
     }
     if (owed) this._contextOwed = false
     // A context that could not be read was not sent: it stays due.
@@ -2465,7 +2463,7 @@ export class AcpSession {
     // turn): the message waits for the turn end and goes as the next prompt, once.
     if (this.steerRefusedThisTurn) return false
     const conn = await this.ensureConn()
-    const commandId = `acp-steer:${walnutMessageId}`
+    const commandId = ACP_STEER_PREFIX + walnutMessageId
     const resp = await this.ask(conn, 'acpSteer', {
       sid: this.runtimeId,
       commandId,

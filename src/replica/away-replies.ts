@@ -30,7 +30,7 @@ import { composeReplyText, readStructuredReply, scoreProblem } from '../core/pee
 import { createEnvelopeKit } from '../core/peers/envelope-kit.js'
 import { escapeSenderWords } from '../providers/offline-host-core.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
-import { notStarted, RESUME_TIMEOUT_MS, startsStopped } from './away-resume.js'
+import { notStarted, notTakenWords, RESUME_TIMEOUT_MS, startsStopped } from './away-resume.js'
 import type { NotDeliveredWhy } from './not-delivered-why.js'
 import type { AwaySendsDeps, HostSession } from './away-sends.js'
 import { answersLate } from '../core/session-request-status.js'
@@ -183,31 +183,35 @@ async function replyOne(ctx: ReplyContext, { find }: Requests, id: string, words
     const why = `The asking session (${asker.slice(0, 8)}) is not running on this host`
     // Stopped here: listed on this host, not running, and the request names no other host for it.
     const stopped = !!askerHere && !hit.row.fromHost && startsStopped(deps, online, b)
-    if (stopped) return await answerAsker(ctx, { ...given, start: true }) ?? notHere(ctx, why, mayHold, 'asker_not_running')
+    if (stopped) {
+      const r = await answerAsker(ctx, { ...given, start: true })
+      return 'notTaken' in r ? notHere(ctx, why, mayHold, 'asker_not_running') : r
+    }
     const relayed = !online && deps.capabilities()?.includes(PEER_RELAY_CAP) === true
       ? await relayToAsker(ctx, { id, asker, askerTask, text, mid, part, rest })
       : null
     return relayed ?? notHere(ctx, why, mayHold, askerHere ? 'asker_not_running' : 'asker_elsewhere')
   }
-  return await answerAsker(ctx, given) ?? notHere(ctx, `The user stopped the asking session (${asker.slice(0, 8)})`, mayHold, 'asker_not_running')
+  const r = await answerAsker(ctx, given)
+  return 'notTaken' in r ? notHere(ctx, notTakenWords(`the asking session (${asker.slice(0, 8)})`, r.notTaken), mayHold, 'asker_not_taking') : r
 }
 
 /**
  * The answer written into its asker's session on this host, live or (`start`) stopped and started with
- * it. Null: the daemon started none and wrote nothing (only with `start`).
+ * it. `notTaken`: nothing was written into it (it was not started, a turn runs that takes no words), and why.
  */
-async function answerAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; title: string | null; text: string; mid: string; part: number | undefined; rest: string[]; start?: boolean }): Promise<PortAnswer | null> {
+async function answerAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; title: string | null; text: string; mid: string; part: number | undefined; rest: string[]; start?: boolean }): Promise<PortAnswer | { notTaken: Parameters<typeof notTakenWords>[1] }> {
   const { b, me, sid, online, deps } = ctx
   const { id, asker, askerTask, title, text, mid, part, rest } = a
   // A person stopped it (person-stop.ts): the leader's queue holds the answer for their next words there.
-  if ((await deps.session(asker))?.personStopped) return null
+  if ((await deps.session(asker))?.personStopped) return { notTaken: 'user_stopped' }
   // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
   await attachJudgeFirst(asker, 'away-replies')
   const raw = await ctx.w.call('follower.peer', {
     kind: 'reply', online, ...(a.start ? { resume: true } : {}), ...(part === undefined ? {} : { part }), fromSessionId: sid, toSessionId: asker, requestId: id, text, messageId: mid,
     ...(me.taskId ? { replierTaskId: me.taskId } : {}), ...(b.score !== undefined ? { score: b.score } : {}), ...(rest.length ? { alsoSettle: rest } : {}),
   }, { timeoutMs: a.start ? RESUME_TIMEOUT_MS : ctx.timeoutMs })
-  if (notStarted(raw)) return null
+  if (notStarted(raw)) return { notTaken: raw }
   const r = ctx.peerAnswer(raw)
   if (!r.ok) return r.answer
   // Held once already (this call asked again after its hold): the hold's own answer.

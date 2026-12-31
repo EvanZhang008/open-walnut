@@ -108,8 +108,8 @@ describe('a note handed to a led session', () => {
     // Every refusal of its own names one of the kinds this box reads as not delivered (the room's own refusal aside: unknown, the safe side).
     const refusals = [...text.matchAll(/return fail\('([a-z_]+)'/g)].map((m) => m[1])
     expect([...new Set(refusals)].sort()).toEqual(['bad_request', 'not_found', 'not_running'])
-    // After the write was tried: `not_running` when it was not (the user stopped that session), else `internal`.
-    expect(text).toContain("return start ? notStarted(delivered.reason, delivered.code) : fail(delivered.personStopped ? 'not_running' : 'internal',")
+    // Asked for no start: `not_running` whenever nothing went in for certain, else what notDelivered says (`internal`, `hub_timeout`: unknown).
+    expect(text).toContain("return !start && delivered.notWritten ? fail('not_running', delivered.reason) : notDelivered(delivered, 'answer', start)")
     const own = fs.readFileSync(path.join(ROOT, 'src/core/leader/led-asks-tell.ts'), 'utf8')
     expect(own).toContain("const NOTHING_WRITTEN = new Set(['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request', 'queue_full'])")
   })

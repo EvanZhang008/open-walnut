@@ -141,7 +141,7 @@ describe('the program side', () => {
     expect(standalone).toMatch(/taskDirRoot: TASK_DIR_ROOT/)
     for (const cmd of ['taskdir.ensure', 'taskdir.list', 'taskdir.remove', 'taskdir.prune']) expect(standalone).toContain(`case '${cmd}'`)
     // The ACP spawn (Codex and other ACP engines) gets it too.
-    expect(standalone).toMatch(/cmdAcpStart[\s\S]{0,2500}WALNUT_TASK_DIR/)
+    expect(standalone).toMatch(/function startWorker[\s\S]{0,2500}WALNUT_TASK_DIR/)
     // The cloud bridge may never delete host files.
     const bridgeList = standalone.match(/const BRIDGE_ALLOWED_COMMANDS = new Set\(\[[\s\S]*?\n\]\)/)?.[0] ?? ''
     expect(bridgeList).toContain("'status'")

@@ -751,7 +751,7 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
     const pending = q.quiesce(undefined, { home: DATA }).then((r) => { reply = r })
     expect(t.fence.fenced).toBe(true)
     // A delivery after the fence is refused, and the one in flight keeps quiesce waiting.
-    expect(await t.daemon.deliverFromOfflineHost('s1', 'late', 'qm-2')).toEqual({ ok: false, reason: 'demo_stopping' })
+    expect(await t.daemon.deliverFromOfflineHost('s1', 'late', 'qm-2')).toEqual({ ok: false, reason: 'demo_stopping', notWritten: true })
     await new Promise((r) => setTimeout(r, 30))
     expect(reply).toBeUndefined()
     t.finishSend()
@@ -769,7 +769,7 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
     expect(settled).toBe(false)
     t.fence.fenced = true
     t.openGate()
-    expect(await delivered).toEqual({ ok: false, reason: 'demo_stopping' })
+    expect(await delivered).toEqual({ ok: false, reason: 'demo_stopping', notWritten: true })
     expect(t.sends).toEqual([])
     await tick()
     expect(settled).toBe(true)
@@ -778,7 +778,7 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
   it('once fenced a delivery is refused before the gate', async () => {
     const t = build(daemonText, true)
     t.fence.fenced = true
-    expect(await t.daemon.deliverFromOfflineHost('s1', 'hi', 'qm-1')).toEqual({ ok: false, reason: 'demo_stopping' })
+    expect(await t.daemon.deliverFromOfflineHost('s1', 'hi', 'qm-1')).toEqual({ ok: false, reason: 'demo_stopping', notWritten: true })
     expect(t.sends).toEqual([])
   })
 
@@ -801,7 +801,7 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
     const src = daemonText
     expect(src).toMatch(/fenced: (\(\) => |function \(\) \{ return )demoQuiesce\.fenced/)
     // `o`: a resend's options (a trigger fire again: dedupe by the line record, offline-host-core.ts).
-    expect(src).toMatch(/deliver: (\(sid, text, messageId, o\) => |function \(sid, text, messageId, o\) \{ return )deliverFromOfflineHost\(sid, text, messageId, o\)/)
+    expect(src).toMatch(/deliver: (function )?\(sid, text, messageId, o\)[\s\S]{0,300}?\bdeliverFromOfflineHost\(sid, text, messageId, o\)/)
     const body = extract(src, ['deliverFromOfflineHost'])
     const gate = body.indexOf('sessionStartGate.run(')
     const recheck = body.indexOf('if (demoQuiesce.fenced)', gate)

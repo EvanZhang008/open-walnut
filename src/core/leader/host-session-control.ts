@@ -16,8 +16,9 @@
  * The host's daemon applies each one (`leader.control`, 'leader-control-v1') at
  * the lead's epoch, for a session of that Walnut, the way `leader.settings`
  * applies a model (sessions/model-options-copy.ts). `target()` is null when the
- * companion does not lead the session's host, or the session is not Claude
- * Code's: the caller relays to the Mac as before.
+ * companion does not lead the session's host, or the session is of another engine
+ * than Claude Code and such a one is not reached there without the Mac
+ * (companion-own-server.ts engineDirectOn): the caller relays to the Mac as before.
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -42,6 +43,8 @@ export interface HostControlDeps {
   request: (host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>
   /** What the host's bridge hello said it can do. */
   hasCapability?: (host: string, capability: string) => boolean
+  /** Whether a session of another engine than Claude Code is controlled there without the Mac (companion-own-server.ts engineDirectOn). */
+  engineDirectOn?: (host: string) => Promise<boolean>
   /** The lead was refused as stale: let it go (backup-leader lostHost). */
   lostHost?: (host: string, why: string) => void
 }
@@ -75,6 +78,8 @@ const REFUSAL_STATUS: Record<string, [number, string]> = {
   // The host asked and has no answer yet: nobody is told it is done.
   not_confirmed: [503, 'stop_pending'],
   primary_too_old: [503, 'bridge_offline'],
+  // Only the Mac can: said with why.
+  needs_server: [503, 'needs_leader'],
 }
 
 /**
@@ -115,13 +120,14 @@ function aliasOf(host: string): string {
 }
 
 export function createHostSessionControl(deps: HostControlDeps) {
-  /** The session's host, when this companion leads it and the session is Claude Code's. */
+  /** The session's host, when this companion leads it and its process manager controls a session of that engine. */
   async function target(sessionId: string): Promise<LeadHost | null> {
     const projection = await deps.projection()
     const row = projection?.sessions.find((s) => s.id === sessionId)
-    if (!projection || !row || row.engine) return null
+    if (!projection || !row) return null
     const host = aliasOf(row.host)
     if (host === '__local__') return null
+    if (row.engine && !(await deps.engineDirectOn?.(host))) return null
     // A session its host judges answers through that host, never leader.control behind it (host-judged-direct.ts).
     const { directToDaemonAllowed } = await import('../session-channel/host-judged-direct.js')
     if (!(await directToDaemonAllowed(sessionId, 'leader.control'))) return null
@@ -182,6 +188,7 @@ export function createHostSessionControl(deps: HostControlDeps) {
     const r = await control(t, 'permission', {
       requestId: body.requestId,
       allow: body.allow,
+      ...(typeof body.optionId === 'string' ? { optionId: body.optionId } : {}),
       ...(body.message !== undefined ? { message: body.message } : {}),
       ...(answers !== undefined ? { answers } : {}),
     })
@@ -292,6 +299,7 @@ export async function getHostSessionControl(): Promise<ReturnType<typeof createH
     },
     request: async (host, cmd, params, timeoutMs) => (await import('../../web/ws/bridge-registry.js')).bridgeRequest(host, cmd, params, timeoutMs),
     hasCapability: bridgeHasCapability,
+    engineDirectOn: async (host) => (await import('./companion-own-server.js')).engineDirectOn(host),
     lostHost: (host, why) => {
       void import('./backup-leader.js').then(async ({ getBackupLeader }) => (await getBackupLeader())?.lostHost(host, why))
     },

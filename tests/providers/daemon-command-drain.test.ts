@@ -132,6 +132,8 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
     // own sendOk / sendError build and send it.
     okFrame: (...args: unknown[]) => replyCall('sendOk', args), errorFrame: (...args: unknown[]) => replyCall('sendError', args),
     SERVED_PUSHES: literalSet(source, 'SERVED_PUSHES'),
+    // The companion's commands for a session of another engine (engine-direct.ts): none is asked in this run.
+    ENGINE_COMMANDS: literalSet(source, 'ENGINE_COMMANDS'), engineAsked: () => null,
     isServerClient: compile<(ws: unknown) => boolean>(`return ${extract(source, 'isServerClient')};`, {}),
     servedWalnuts: { note: vi.fn() }, walnutScope: { askedHome: () => '' }, gatewayClientHomes: new WeakMap(),
     // Every command names its Walnut by its first home here (walnut-scope-core.ts): none is aliased in this run.
@@ -435,6 +437,7 @@ describe('daemon command drain', () => {
         setTimeout, clearTimeout, hostFix, logMsg: vi.fn(), BRIDGE_ALLOWED_COMMANDS: new Set(), resolveAgentCommand,
         // host.fix is a case of the dispatcher, no command of its table.
         answerFnOf: () => null,
+        ENGINE_COMMANDS: new Set(),
         cronRuntime: {
           pause: () => ({ drained: cronDrain, resume: () => { order.push('cronResume') } }),
           close: async () => { order.push('cronClose'); await cronDrain },
@@ -1112,7 +1115,7 @@ describe('standalone ACP command lifetime', () => {
   it.each(['cmdAcpStart', 'cmdAcpOp', 'cmdAcpStop'])('%s returns the operation promise to the dispatcher', async (name) => {
     const operation = deferred<Record<string, unknown>>()
     // acpStart puts the walnut shim on the worker's PATH by the one rule (walnutThroughGateway).
-    const rule = ['walnutThroughGateway', 'sessionWalnutApiUrl', 'sessionPathWithShim'].map((f) => extract(standalone, f)).join('\n')
+    const rule = ['walnutThroughGateway', 'sessionWalnutApiUrl', 'sessionPathWithShim', 'settingsOf', 'keepStart', 'settingsChanged', 'startWorker', 'runOp'].map((f) => extract(standalone, f).replace(/^export /, '')).join('\n')
     const handle = compile<(ws: unknown, id: number, cmd: unknown, op?: string) => Promise<unknown>>(`${rule}\n${extract(standalone, name)}\nreturn ${name};`, {
       acp: { acpStart: () => operation.promise, acpOp: () => operation.promise, acpStop: () => operation.promise },
       sendOk: vi.fn(), sendError: vi.fn(), safeSend: vi.fn(), GATEWAY_SOCK_PATH: '/fixture/gateway',
@@ -1140,7 +1143,7 @@ describe('standalone ACP command lifetime', () => {
       LAUNCH_SHIM_DIR: '/fixture/launch-bin', sessionPathDirs: () => '/fixture/launch-bin:/fixture/bin',
       SESSION_ADDED_ENV, SESSION_PATH_DIRS, blankSessionIdentity, sessionAddedEnv,
       // The branches this frame does not take: a refusal frame, and getState passes no budget gate.
-      sendFrame: vi.fn(), budgetGate: vi.fn(), BUDGET_CHECKING_TEXT: 'checking the session budget', logMsg: vi.fn(),
+      starts: new Map(), STARTS_KEPT: 1, sendFrame: vi.fn(), budgetGate: vi.fn(), BUDGET_CHECKING_TEXT: 'checking the session budget', logMsg: vi.fn(),
     })
     const result = handle({}, 1, { sid: 'fixture', cwd: '/fixture' }, 'getState')
     expect(typeof result?.then).toBe('function')

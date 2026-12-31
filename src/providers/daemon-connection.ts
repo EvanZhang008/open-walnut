@@ -11553,8 +11553,7 @@ export class DaemonConnection {
       // A stopped record worth a probe (the loop's reasoning below), and whether a record is one this
       // pass never touches: a stop not worth a probe, or an error it cannot recover.
       const rescuableStoppedOf = (s: Readonly<SessionRecord>): boolean => s.process_status === 'stopped'
-        && !isAcpEngine(s.engine)
-        && (only?.has(s.claudeSessionId) === true || isRescuableStoppedRecord(s as SessionRecord))
+        && (only?.has(s.claudeSessionId) === true || (!isAcpEngine(s.engine) && isRescuableStoppedRecord(s as SessionRecord)))
       const skipsRecovery = (s: Readonly<SessionRecord>): boolean =>
         (s.process_status === 'stopped' && !rescuableStoppedOf(s))
         || (s.process_status === 'error' && !isRecoverableSessionError(s as SessionRecord))
@@ -11617,8 +11616,10 @@ export class DaemonConnection {
         // cheaply refute — inc-1787511363340: a spawn whose `start` command
         // timed out was marked stopped, the command executed 15s later anyway,
         // and the live CLI ran 1.6h behind a record every loop here skipped.
-        // ACP records stay skipped: their liveness probe is acpState on
-        // acpRuntimeId, and the branch below would relabel a dead one 'idle'.
+        // ACP records stay skipped, unless their host said it started them
+        // again (engine-direct.ts): their liveness probe is acpState on
+        // acpRuntimeId, asked in the branch below, which leaves a stopped one
+        // with no worker as it is.
         const hostResumed = only?.has(s.claudeSessionId) === true
         const rescuableStopped = rescuableStoppedOf(s)
         // Already left out of `sessions`; kept as the loop's own guard.
@@ -11632,7 +11633,7 @@ export class DaemonConnection {
         // (a pid written onto a still-'stopped' record is immediately stripped
         // by the tracker's terminal-state PID clear).
         let rescuedPid: number | null = null
-        if (rescuableStopped) {
+        if (rescuableStopped && !isAcpEngine(s.engine)) {
           // Cheap registry probe FIRST: only a LIVE process justifies running
           // the full recovery flow on a record that already claims death. Dead,
           // unknown, or over budget → leave the record exactly as it is (no
@@ -11724,7 +11725,7 @@ export class DaemonConnection {
                 recoveredStatus,
               })
 
-            } else if (result.errorKind === 'no_worker') {
+            } else if (result.errorKind === 'no_worker' && s.process_status !== 'stopped') {
               // Its turn ran and its worker is gone with its host's restart: restart recovery is offered it
               // before the relabel, as a Claude Code session's death is below. Not a turn that ended while
               // nobody listened, whose idle worker was reaped since (sessions/cut-acp-turns.ts).

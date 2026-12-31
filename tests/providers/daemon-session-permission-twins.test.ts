@@ -60,7 +60,11 @@ function buildDaemon(initial: Pending | null = pending(), owner = '') {
     work.push(Promise.resolve(result))
     return result
   })
+  // The session of another engine this host runs (engine-direct.ts), when the test has one.
+  const engines = { engineOf: vi.fn((_sid: string): { home: string; sid: string; runtimeId: string } | null => null), answer: vi.fn(async (_row: unknown, _cmd: Command) => ({ ok: true, status: 'resolved', requestId: REQUEST, allow: true })) }
   const injected = {
+    engines,
+    ENGINE_COMMANDS: new Set(literals(SRC, 'ENGINE_COMMANDS')),
     sessions,
     liveSettings,
     core: { handleSendRawCommand: async (sid: string, line: string) => ({ ok: (await writes(sid, line)) === 'ok' }) },
@@ -135,7 +139,7 @@ function buildDaemon(initial: Pending | null = pending(), owner = '') {
     expect(unrelatedWrite).not.toHaveBeenCalled()
     return reply!
   }
-  return { call, sessions, writes, persistRegistry, pushSnapshot, liveSettings, run, unavailable: () => { available = false }, available: () => { available = true } }
+  return { call, engines, sessions, writes, persistRegistry, pushSnapshot, liveSettings, run, unavailable: () => { available = false }, available: () => { available = true } }
 }
 
 describe('bridge permission answer', () => {
@@ -147,6 +151,16 @@ describe('bridge permission answer', () => {
     // An older server's unnamed link keeps answering as before.
     const old = buildDaemon(pending(), '/fixture/walnut-a')
     expect(await old.call({})).toMatchObject({ ok: true, status: 'resolved' })
+  })
+
+  it('of a session of another engine goes to its worker, never as a line of Claude Code\'s', async () => {
+    const h = buildDaemon()
+    const row = { home: '/fixture/walnut-a', sid: SID, runtimeId: 'acp-fixture' }
+    h.engines.engineOf.mockReturnValue(row)
+    expect(await h.call({ optionId: 'allow-once' })).toMatchObject({ ok: true, status: 'resolved', allow: true })
+    expect(h.engines.answer).toHaveBeenCalledExactlyOnceWith(row, expect.objectContaining({ requestId: REQUEST, allow: true, optionId: 'allow-once' }))
+    expect(h.writes).not.toHaveBeenCalled()
+    expect(await h.call({}, 'bridge', '/fixture/walnut-b')).toMatchObject({ ok: false, errorKind: 'refused' })
   })
 
   it('allows exactly the current daemon-owned tool input and clears the prompt', async () => {

@@ -19,11 +19,19 @@ const k = vi.hoisted(() => ({
   /** What the host answers a relay: 'never' = a Mac that sleeps was handed it. */
   relay: 'never' as 'never' | Record<string, unknown>,
   relayed: [] as string[], askedMac: [] as string[],
+  /** What the Mac answers a question about one message; null: nothing. `told`: each question, in order. */
+  mac: null as null | ((action: string, messageId: string) => Record<string, unknown>), told: [] as string[],
   /** The ids the host has, in order; `silent`: it answers nothing. */
   took: [] as string[], silent: false, hostGone: false,
   /** The CLI runs; when it does not, the host resumes it, or says why it cannot. */
   alive: true, resume: { pid: 7 } as Record<string, unknown>, resumeMs: 0, engine: undefined as string | undefined,
+  /** What the host's process manager does not say it can do; `turn`: a turn runs that takes no words. */
+  lacks: [] as string[], turn: false,
+  /** The switch, and the engine requests the companion made with it. */
+  direct: true, asked: [] as string[],
   seenAt: 0,
+  /** The modes the last start named. */
+  modes: undefined as unknown,
 }))
 class BridgeOfflineError extends Error {}
 vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
@@ -36,15 +44,17 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
     if (cmd === 'session.message' && k.hostGone) throw new BridgeOfflineError('no bridge')
     if (cmd === 'session.message') { k.relayed.push(String(params.messageId)); return k.relay === 'never' ? new Promise(() => {}) : k.relay }
     if (k.silent) throw new Error('timed out')
+    if (params.engineDirect) k.asked.push(cmd)
     if (cmd === 'status') return { ok: true, exists: true, alive: k.alive, sendMarkers: true }
-    if (cmd === 'bridgeResume') { await new Promise((r) => setTimeout(r, k.resumeMs)); k.alive = !!k.resume.pid; return k.resume }
+    if (cmd === 'bridgeResume') { k.modes = params.engineModes; await new Promise((r) => setTimeout(r, k.resumeMs)); k.alive = !!k.resume.pid; return k.resume }
     if (cmd === 'appendUserMarker') { k.took.push(String(params.messageId)); return { ok: true } }
     if (cmd === 'markers.find') return { ok: true, complete: true, ordered: true, found: (params.ids as string[]).filter((id) => k.took.includes(id)) }
+    if (cmd === 'send' && k.turn) return { ok: false, reason: 'turn_active', notWritten: true, waits: 'passes' }
     if (cmd === 'send') { k.took.push(String(params.markers[0].messageId)); return { ok: true } }
     return { ok: true }
   },
   bridgeForHost: (host: string) => ({ connected: host !== '__local__' || k.linked }),
-  bridgeHasCapability: () => true,
+  bridgeHasCapability: (_host: string, name: string) => !k.lacks.includes(name),
   bridgeLastInbound: () => k.heardAt,
   bridgeHeardAt: () => k.heardAt,
   bridgeHosts: () => [],
@@ -52,9 +62,16 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 }))
 vi.mock('../../../src/web/routes/v1-control-relay.js', async (orig) => ({
   ...(await orig<object>()),
-  callPrimaryControl: async (_a: string, _s: string, p: { messageId: string }) => { k.askedMac.push(p.messageId); return { ok: false, failure: { kind: 'timeout' } } },
+  callPrimaryControl: async (action: string, _s: string, p: { messageId: string }) => {
+    k.askedMac.push(p.messageId); k.told.push(`${action} ${p.messageId}`)
+    return k.mac ? k.mac(action, p.messageId) : { ok: false, failure: { kind: 'bridge_offline' } }
+  },
 }))
-const ROW = { get engine() { return k.engine }, id: SID, host: 'some-other-box', hostLabel: 'Some Other Box', cwd: '/work', status: 'idle' }
+vi.mock('../../../src/core/replica-takeover.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/replica-takeover.js')>()
+  return { ...real, leaderExperimentOn: async (id: Parameters<typeof real.leaderExperimentOn>[0]) => (id === 'engine_direct' ? k.direct : real.leaderExperimentOn(id)) }
+})
+const ROW = { mode: 'plan', get engine() { return k.engine }, id: SID, host: 'some-other-box', hostLabel: 'Some Other Box', cwd: '/work', status: 'idle' }
 vi.mock('../../../src/core/session-projection.js', async (orig) => ({
   ...(await orig<object>()),
   readSessionProjection: async () => ({ version: 1, exportedAt: new Date().toISOString(), sessions: [ROW] }),
@@ -70,7 +87,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { MAC_RESTART_TAKES_MS, _resetMacHeardForTesting, macCannotTake } from '../../../src/core/leader/mac-heard.js'
 import { flushOnce } from '../../../src/core/send-queue-sweep.js'
-import { enqueueSessionSend, type BankOptions, listBankedSends, markRelayIntent, markSendOutcome, readSendOutcome } from '../../../src/core/send-queue.js'
+import { enqueueSessionSend, flushSendQueue, type BankOptions, listBankedSends, markRelayIntent, markSendOutcome, readSendOutcome } from '../../../src/core/send-queue.js'
 
 const app = express()
 app.use(express.json())
@@ -84,8 +101,8 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   _resetMacHeardForTesting(50)
-  k.relayed.length = 0; k.askedMac.length = 0; k.took.length = 0
-  k.awake = false; k.linked = true; k.relay = 'never'; k.silent = false; k.hostGone = false; k.alive = true; k.resume = { pid: 7 }; k.resumeMs = 0; k.engine = undefined
+  k.relayed.length = 0; k.askedMac.length = 0; k.took.length = 0; k.told.length = 0; k.mac = null
+  k.awake = false; k.linked = true; k.relay = 'never'; k.silent = false; k.hostGone = false; k.alive = true; k.resume = { pid: 7 }; k.resumeMs = 0; k.engine = undefined; k.lacks = []; k.turn = false; k.direct = true; k.asked.length = 0
   k.heardAt = Date.now() - 10_000; k.seenAt = Date.now() - 2_000
 })
 
@@ -159,11 +176,74 @@ describe('the Mac leaves a ping unanswered', () => {
     await vi.waitFor(() => expect(k.took).toEqual(['qm-mobile-j2']), { timeout: 15_000 })
   }, 30_000)
 
-  it('a session only the Mac can write to (another engine) is not sent past it', async () => {
+  it.each(['codex', 'goose'])('a session of %s goes there like any other, and once, also started again with the words', async (engine) => {
+    k.engine = engine
+    expect((await send('qm-mobile-e1')).body).toEqual({ messageId: 'qm-mobile-e1' })
+    await send('qm-mobile-e1')
+    k.alive = false
+    expect((await send('qm-mobile-e2')).body).toEqual({ messageId: 'qm-mobile-e2' })
+    expect([k.took, k.relayed, k.askedMac]).toEqual([['qm-mobile-e1', 'qm-mobile-e2'], [], []])
+  })
+
+  it('its turn runs and takes no words: held, and sent once when the turn is over', async () => {
+    k.engine = 'goose'; k.turn = true
+    const r = await send('qm-mobile-e3')
+    expect([r.status, r.body.queued]).toEqual([202, true])
+    await flushOnce()
+    expect(k.took).toEqual([])
+    k.turn = false
+    await vi.waitFor(async () => { await flushOnce(); expect(k.took).toEqual(['qm-mobile-e3']) }, { timeout: 15_000 })
+    expect(await listBankedSends()).toEqual([])
+  }, 30_000)
+
+  it('the host has it from before, though it stopped since: delivered, never told as a dead session', async () => {
+    k.engine = 'goose'; k.alive = false; k.resume = { ok: true, duplicate: true, pid: null }
+    expect((await send('qm-mobile-e4')).body).toEqual({ messageId: 'qm-mobile-e4' })
+    expect(await listBankedSends()).toEqual([])
+  })
+
+  it.each(['budget_paused', 'worker_adopting', 'turn_active', 'no_start_kept'])('a stopped session that does not take it now (%s): held, and sent when it does', async (reason) => {
+    k.engine = 'goose'; k.alive = false; k.resume = { ok: false, reason, notWritten: true, error: 'not now' }
+    const r = await send('qm-mobile-e5')
+    expect([r.status, r.body.queued]).toEqual([202, true])
+    k.resume = { pid: 7 }
+    await vi.waitFor(async () => { await flushOnce(); expect(k.took).toEqual(['qm-mobile-e5']) }, { timeout: 15_000 })
+  }, 30_000)
+
+  it('a turn runs that takes no words: the phone reads that, not that the machine could not take them', async () => {
+    k.engine = 'goose'; k.turn = true
+    expect((await send('qm-mobile-t1')).body).toMatchObject({ queued: true, waitingForName: ROW.host, heldNote: 'A turn is running in this session. Your message goes in when it ends.' })
+    k.turn = false
+    await flushSendQueue(ROW.host)
+    expect(k.took).toEqual(['qm-mobile-t1'])
+  }, 30_000)
+
+  it('its start may have taken the words: asked about, never sent again', async () => {
+    k.engine = 'goose'; k.alive = false; k.resume = { ok: false, reason: 'failed', written: 'line', error: 'no answer' }
+    const { deliverDirectToHost } = await import('../../../src/core/sessions/direct-host-send.js')
+    expect(await deliverDirectToHost({ host: ROW.host, sessionId: SID, text: 'hello', card: undefined, messageId: 'qm-mobile-e6', stopFence: null })).toMatchObject({ ok: false, kind: 'transport', ambiguous: true })
+  })
+
+  it('the switch off: a session of another engine is not sent past the Mac, and nothing is asked of the host as for one', async () => {
     const { mayPassMac } = await import('../../../src/core/send-direct-gate.js')
-    expect(await mayPassMac(SID, ROW.host)).toBe(true)
-    k.engine = 'codex'
+    k.engine = 'codex'; k.direct = false
     expect(await mayPassMac(SID, ROW.host)).toBe(false)
+    const { deliverDirectToHost } = await import('../../../src/core/sessions/direct-host-send.js')
+    await deliverDirectToHost({ host: ROW.host, sessionId: SID, text: 'hello', card: undefined, messageId: 'qm-mobile-e7', stopFence: null })
+    expect(k.asked).toEqual([])
+    k.direct = true
+    await deliverDirectToHost({ host: ROW.host, sessionId: SID, text: 'hello', card: undefined, messageId: 'qm-mobile-e8', stopFence: null })
+    expect(k.asked).toEqual(['status', 'send'])
+  })
+
+  it('an older process manager there cannot give another engine its words: not sent past the Mac', async () => {
+    const { mayPassMac } = await import('../../../src/core/send-direct-gate.js')
+    k.engine = 'codex'
+    expect(await mayPassMac(SID, ROW.host)).toBe(true)
+    k.lacks = ['engine-direct-v1']
+    expect(await mayPassMac(SID, ROW.host)).toBe(false)
+    k.engine = undefined
+    expect(await mayPassMac(SID, ROW.host)).toBe(true)
   })
 
   it('the machine itself does not answer: held, and the phone is told it waits for that machine, not the Mac', async () => {
@@ -295,4 +375,83 @@ it('every road that relays a phone message to the Mac, or holds one for it, asks
     }
   }
   expect(roads.sort()).toEqual(['core/send-direct-gate.ts', 'core/send-queue-sweep.ts', 'web/routes/cloud-send-direct.ts', 'web/routes/cloud-session-send.ts'])
+})
+
+/**
+ * The session's machine wrote nothing and says that only the Mac can start the session (engine-direct.ts
+ * REFUSAL_WAITS): the words are the Mac's as soon as it answers, whatever it said of their id before.
+ */
+describe('only the Mac can start the session', () => {
+  const NOT_HERE = { ok: false, reason: 'no_start_kept', notWritten: true, waits: 'primary', error: 'not known here' }
+  /** The ids the Mac refuses a relay of, since it gave them back. */
+  let fenced: Set<string>
+  beforeEach(() => {
+    k.engine = 'goose'; k.alive = false; k.resume = NOT_HERE; fenced = new Set()
+    k.mac = (action, id) => {
+      if (action === 'message.withdraw') { fenced.add(id); return { ok: true, result: { state: 'not-received' } } }
+      fenced.delete(id)
+      return { ok: true, result: { state: 'open' } }
+    }
+  })
+  /** A pass of the host's own drain: never beside one of its clock's. */
+  const pass = () => flushSendQueue(ROW.host)
+  const macIsBack = () => { k.awake = true; k.heardAt = Date.now(); k.relay = { ok: true } }
+
+  it('the phone reads that; with the Mac back the words are relayed to it, and those behind them follow in order', async () => {
+    const r = await send('qm-mobile-p1')
+    expect(r.body).toEqual({ messageId: 'qm-mobile-p1', queued: true, waitingFor: '', waitingForName: 'your Mac', heldNote: "Only your Mac can start this session again, and it isn't connected right now." })
+    await aMsLater()
+    await send('qm-mobile-p2')
+    await pass()
+    expect([k.took, k.relayed]).toEqual([[], []])
+    macIsBack()
+    await pass()
+    expect([k.relayed, k.took, await listBankedSends()]).toEqual([['qm-mobile-p1', 'qm-mobile-p2'], [], []])
+    expect(k.told, 'an id the Mac never gave back needs no word').toEqual([])
+    for (const id of ['qm-mobile-p1', 'qm-mobile-p2']) expect((await readSendOutcome(SID, id))?.state).toBe('relayed')
+  })
+
+  it('the Mac gave the words back while its link to that machine was down: it is asked to take them again before they are relayed', async () => {
+    macIsBack(); k.relay = { ok: false, error: 'no primary server connected' }
+    const r = await send('qm-mobile-p3')
+    expect(r.body).toMatchObject({ queued: true, waitingFor: '', heldNote: 'Only your Mac can start this session again.' })
+    expect(k.told[0]).toBe('message.withdraw qm-mobile-p3')
+    // Its link to that machine is still down: the words are not asked back from it again, and stay the Mac's.
+    await pass(); await pass()
+    expect([k.told, [...fenced]]).toEqual([['message.withdraw qm-mobile-p3', 'message.retake qm-mobile-p3'], []])
+    expect((await readSendOutcome(SID, 'qm-mobile-p3'))?.state).toBe('maybe-relayed')
+    k.relay = { ok: true }; k.relayed.length = 0
+    await pass()
+    expect([k.relayed, k.took, await listBankedSends()]).toEqual([['qm-mobile-p3'], [], []])
+  })
+
+  it('relay-only on disk before the Mac is asked, so an answer that is lost never leaves both ways open', async () => {
+    macIsBack()
+    await markSendOutcome(SID, 'qm-mobile-p4', 'withdrawn')
+    await bank('qm-mobile-p4', { provablyUnsent: true, heldBy: 'mac-starts' })
+    const { giveBackToMac } = await import('../../../src/core/send-direct-gate.js')
+    k.mac = () => ({ ok: false, failure: { kind: 'bridge_offline' } })
+    expect(await giveBackToMac({ sessionId: SID, messageId: 'qm-mobile-p4' })).toBe('unreachable')
+    expect((await readSendOutcome(SID, 'qm-mobile-p4'))?.state).toBe('maybe-relayed')
+    // The Mac lifted nothing and says so once more: the row finds its way all the same.
+    k.relay = { ok: false, errorKind: 'withdrawn', error: 'given back' }
+    k.mac = () => { k.relay = { ok: true }; return { ok: true, result: { state: 'open' } } }
+    await pass(); await pass()
+    expect([k.relayed.at(-1), k.took, await listBankedSends()]).toEqual(['qm-mobile-p4', [], []])
+  })
+
+  it('a Mac that does not know the question: the words stay the machine\'s, as before', async () => {
+    macIsBack()
+    k.mac = () => ({ ok: false, failure: { kind: 'error', status: 400, code: 'bad_request', message: 'Unknown control action' } })
+    await markSendOutcome(SID, 'qm-mobile-p5', 'withdrawn')
+    await bank('qm-mobile-p5', { provablyUnsent: true, heldBy: 'mac-starts' })
+    k.resume = { pid: 7 }
+    await pass()
+    expect([k.relayed, k.took]).toEqual([[], ['qm-mobile-p5']])
+  })
+
+  it('the machine is told the mode the session is in by the Mac\'s own list', async () => {
+    await send('qm-mobile-p6')
+    expect(k.modes).toEqual({ [SID]: 'plan' })
+  })
 })

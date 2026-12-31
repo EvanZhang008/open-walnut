@@ -439,12 +439,62 @@ Mac wakes ──► offline.drain ──► mode: the Mac's own mode write (plan
   it, so the phone's next message is fenced by the stop it saw; the Mac records
   the same id when it drains the host, so a message sent under it is not taken
   for one that predates the stop.
-- **Only Claude Code's sessions**: the projection names another agent's engine
-  (`engine`), and such a session is relayed to the Mac as before (its controls
-  are not Claude Code's lines). So is a session on the Mac itself, or on a host
-  nothing leads. The refusals read as the Mac's own (`not_found`, `cron_owner`,
-  `stop_pending`, `conflict`); an older daemon answers "not permitted over
-  bridge" (`session_control_needs_upgrade`).
+- **A session of any engine** (`engine-direct-v1`, `src/providers/engine-direct.ts`): the
+  projection names another agent's engine (`engine`), and the companion reaches such a
+  session where the host's process manager says it can. The host's own copy names the
+  worker behind the session; `status`, `send`, `bridgeResume`, `markers.find`,
+  `leader.deliver` and `leader.control` then go to that worker, and what it can do (words
+  into a running turn, an interrupt that keeps it) is asked of it, never read off the
+  engine's name. A message goes in under the command id the server itself uses, so a
+  second copy, the server's own included, is answered from the worker's journal; the
+  server reads that journal when it is back. A turn that takes no words answers
+  `turn_active`, and the message waits at the companion.
+  - **Its switch**: experiment `engine_direct` ("Reach every engine's sessions while your Mac is
+    away"), off by default, no restart needed. The companion reads it in one place
+    (`engineDirectOn`, `src/core/leader/companion-own-server.ts`), puts it on each request it makes
+    of a host for such a session (`engineDirect: true`), and says it with its `leader.claim` and
+    again with each `leader.witness`, as it does `liveLimit`. The process manager answers messages
+    between sessions of one machine and `leader.deliver` by that word, so after a change of the
+    switch the older word holds until the next renewal. Off, or never said: as before it existed,
+    for messages held already too. The look-up of markers and the worker's own duplicate check stay
+    on, so nothing delivered this way is given a second time.
+  - **Not delivered, and nothing written** (a turn that takes no words, a budget on hold, a worker
+    being recovered, a start that failed) is one answer, `notWritten`: another session's message, an
+    answer and an approval's telling are kept for the Mac, the companion tries its own again, a
+    trigger's message waits. Only words that may have been written are `internal`, and never sent again.
+    It holds for a Claude Code session too, with the switch off as well: when its pipe is full, its
+    budget is on hold or it just died, the message is certainly not written, and is kept until the
+    Mac is back (`notDelivered`, `src/providers/offline-host-core.ts`); before, its sender was told
+    `internal` and nothing kept it.
+  - **Each such reason names who the message waits for** (`REFUSAL_WAITS`, `src/providers/engine-direct.ts`;
+    a new reason does not compile without it), and the answer carries it (`waits`). `passes`: it ends by
+    itself (a turn, a budget, a worker being recovered), and the companion asks the host again.
+    `primary`: only the Mac can start the session or put it right (its start is not known here, its
+    conversation does not load, a setting is refused, its folder is gone). Nothing was given to an
+    engine for any of these. The phone reads that only the Mac can start it, the message goes to the Mac as
+    soon as it answers, and those behind it follow. If the Mac had given the message back and fenced
+    its id, the companion first makes it relay-only on its own disk and then asks the Mac to take it
+    again (`message.retake`); a Mac that does not know the question leaves it as it was. `final`: a
+    stop came after it.
+  - **A stopped session is started with the settings it last ran with**, read off its worker (when it
+    is taken back alive, at its first prompt, after each change). A worker that does not end up with
+    each of them, its permission mode among them, is stopped before it is given a word; settings that
+    could not be read start nothing (`no_start_kept`). A start that failed rests ten minutes. A start
+    made here that ends with no conversation ends its worker too, so the Mac finds none in its way.
+  - **A mode changed meanwhile**: the Mac says a session's mode with each message it sends, and once it
+    has taken a live worker back. The companion says the mode its own copy names, for every such session
+    with its claim (`engineModes`) and for one with a message that may start it. When the two differ,
+    nothing is started here (`mode_changed`): what the new mode means to the engine only the Mac knows.
+  - **A stop is a fence here too**: a message that names no stop, or an older one, is refused
+    `session_stopped`.
+- **What waits for the Mac, and says so**: a mode or model change of another engine's
+  session (what one means to an engine is kept on the server); a stopped one whose host's
+  process manager was itself restarted since it stopped (how it was started is kept in
+  memory only, for it can hold keys); a session on the Mac itself, or on a host nothing leads. A host
+  without the capability is not asked: the call is relayed to the Mac as before. The
+  refusals read as the Mac's own (`not_found`, `cron_owner`, `stop_pending`,
+  `conflict`); an older daemon answers "not permitted over bridge"
+  (`session_control_needs_upgrade`).
 - **Not here**: a card's seen mark, a thread's marks and a Board choice (the Mac's own records), and
   restart, retry and fork, which spawn a CLI: only the Mac validates a spawn.
 

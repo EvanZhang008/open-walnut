@@ -12,10 +12,11 @@ export const NOT_DELIVERED_WHY = {
   request_not_held: 'the request answered is in no record of this host: not its own, not the copy, not one its sessions opened',
   request_settled: 'the copy holds the request as answered or withdrawn: another answer to it is the leader\'s to judge',
   asker_not_running: 'the asking session is listed on this host, does not run, and was not started',
+  asker_not_taking: 'the asking session runs on this host and nothing was written into it: a turn that takes no words, a paused budget, or its person stopped it',
   asker_elsewhere: 'the asking session is not one of this host\'s, and the answer could not be relayed to its host',
   target_elsewhere: 'no session of the target runs on this host',
   target_acp: 'the target runs on an engine only the leader reaches',
-  target_not_started: 'the target is stopped on this host and was not started with the message',
+  target_not_started: 'the target on this host was given nothing: stopped and not started with the message, or running and taking none now (a turn that takes no words, a paused budget)',
   target_kept_local: 'the target is a task the leader keeps to itself',
   answer_for_user: 'an answer given for the user is recorded by the leader',
 } as const

@@ -35,7 +35,7 @@ import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
-  givenUpByPerson, fateOf, noteReworded, rewordedTo, settleAbsent, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
+  givenUpByPerson, fateOf, noteReworded, rewordedTo, settleAbsent, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, retakeIn, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
   noteRelayedHandOut,
 } from './relay-fates.js';
@@ -1094,7 +1094,7 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
     if (!next) return null;
 
     next.status = 'processing';
-    delete next.relayedAt; // never asked about: no companion hands such an engine a message (send-direct-gate.ts mayPassMac)
+    noteRelayedHandOut([next]);
     next.message = staleTriggerText(next.message, next.enqueuedAt, Date.now()) ?? next.message;
     if (routing && isFreshRow(next)) next.message = routing.apply(next.message, queue, undefined, next.sentBy === 'person');
     return { next, queueDepth: queue.length };
@@ -1357,6 +1357,11 @@ export async function deleteMessage(sessionId: string, messageId: string, opts?:
  */
 export async function withdrawRelayedMessage(sessionId: string, messageId: string): Promise<WithdrawState> {
   return mutateStore((s) => withdrawIn(s, sessionId, messageId), true, true);
+}
+
+/** The companion gives a message back to this queue: its fence is lifted in one durable write (relay-fates.ts retakeIn). */
+export async function retakeRelayedMessage(messageId: string): Promise<'open' | RelayFate> {
+  return mutateStore((s) => retakeIn(s, messageId), true, true);
 }
 
 /**

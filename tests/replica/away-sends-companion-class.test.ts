@@ -61,8 +61,6 @@ const STOPPED_HERE_HELD: Record<string, string> = {
   '\'too many offline writes\'': 'the caller\'s write brake, as for any away write',
   target_why: 'stoppedTarget\'s reason, classified above',
   full: 'noRoomToStart\'s reason, classified above',
-  'd.reason': 'the daemon\'s resume did not start it, classified below',
-  'delivered.reason': 'the daemon\'s resume did not start it, classified below',
   'r.reason': 'the daemon\'s resume did not start it, classified below',
   '\'the asking session runs on another host\'': 'the request itself names the asker\'s other host',
   // The daemon's resume: nothing was written for any of these.
@@ -106,7 +104,7 @@ const NOT_STARTED_WHEN: Record<string, string> = {
 const REPLIES_NOT_HERE: Record<string, Outcome> = {
   '`Request ${id} is not held by this host`': { via: 'held', why: 'no copy here holds the request, and the companion holds none either: only the Mac knows its asker' },
   'why': { via: 'companion', how: 'an asker stopped on this host is started with the answer (STOPPED_HERE_HELD names each reason it is not); the asker runs on another host: relayed through the companion by the daemon (follower-peer-relay-v1, followerRelayReply), settled here once; held for the Mac only when it cannot be relayed (not_relayed)' },
-  '`The user stopped the asking session (${asker.slice(0, 8)})`': { via: 'held', why: 'only the user\'s own words start a session they stopped: the Mac\'s queue keeps the answer for them (core/sessions/person-stop.ts)' },
+  'notTakenWords(`the asking session (${asker.slice(0, 8)})`, r.notTaken)': { via: 'held', why: 'it runs here and took nothing: only the user\'s own words start a session they stopped, and the Mac\'s queue keeps the answer for them (core/sessions/person-stop.ts); a turn that takes no words, or a paused budget, ends by itself' },
 }
 
 /** The routeSend needsPrimary() reasons, by code (core/leader/not-taken-why.ts). */
@@ -247,7 +245,7 @@ describe('a message not delivered on its host while the Mac is away: every reaso
     const sends = read('src/replica/away-sends.ts')
     expect(sends).toMatch(/if \(notStarted\(raw\)\) return hold\(/)
     expect(sends).toMatch(/stopped !== undefined \? \{ resume: true \}/)
-    expect(read('src/replica/away-replies.ts')).toMatch(/if \(stopped\) return await answerAsker\(ctx, \{ \.\.\.given, start: true \}\) \?\? notHere\(/)
+    expect(read('src/replica/away-replies.ts')).toMatch(/if \(stopped\) \{\n\s*const r = await answerAsker\(ctx, \{ \.\.\.given, start: true \}\)\n\s*return 'notTaken' in r \? notHere\(/)
     // The daemon's own answer: the same function, for a send and an answer; never a second way to start one.
     const core = read('src/providers/offline-host-core.ts')
     for (const fn of ['opTaskSend', 'opReply', 'followerDeliver']) expect(bodyAfter(core, `async function ${fn}(`), fn).toContain('startForMessage(')

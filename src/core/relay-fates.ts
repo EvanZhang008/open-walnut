@@ -269,6 +269,17 @@ export function withdrawIn(s: FateStore, sessionId: string, id: string, now = Da
 }
 
 /**
+ * The companion could deliver a fenced id no other way and gives it back (its own disk says relay-only first):
+ * the fence goes, so the next relay is taken. 'open': no fence stands. Any other fate stays: it ran, or a person removed it.
+ */
+export function retakeIn(s: FateStore, id: string, now = Date.now()): 'open' | RelayFate {
+  const fate = fateOf(s, id, now);
+  if (fate !== undefined && !isRelayFence(fate)) return fate;
+  if (s.relay) delete s.relay[id];
+  return 'open';
+}
+
+/**
  * When a relayed row now being handed out was sent (QueuedMessage.relayedAt), until its session's host
  * was asked about it (providers/taken-on-host.ts). The row itself loses the field in the write that
  * hands it out: once this server may have written the line, a delivery marker on the host can be its

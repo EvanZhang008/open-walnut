@@ -108,7 +108,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   'src/core/sessions/session-supervision.ts': { 'cron.supervision': ['gated', 2] },
   'src/providers/acp-session.ts': {
     acpCancel: ['legacy-only', 1], acpNewSession: ['legacy-only', 1], acpSend: ['legacy-only', 1], acpSetConfigOption: ['legacy-only', 4],
-    acpStart: ['legacy-only', 1], acpStop: ['legacy-only', 2], acpSubscribe: ['legacy-only', 1],
+    acpStart: ['legacy-only', 1], acpState: ['legacy-only', 1], acpStop: ['legacy-only', 2], acpSubscribe: ['legacy-only', 1],
   },
   // Probes (status, acpState) answer a host-judged session from the mirror; the reconnect scan takes judgedHereRecords.
   'src/providers/daemon-connection.ts': { acpState: ['gated', 2], getState: ['gated', 1], 'line.fate': ['gated', 1], status: ['gated', 4] },

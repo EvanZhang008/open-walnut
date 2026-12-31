@@ -1187,6 +1187,16 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'engine_direct',
+    category: 'hosts',
+    name: 'Reach every engine\'s sessions while your Mac is away',
+    summary: 'While your Mac is away, your messages and stops reach Codex and every other engine on another machine at once.',
+    description: 'A message you send to a Claude Code session on another machine goes there directly while your Mac is away. With this on, a session of any other engine (Codex, Gemini and the rest) is reached the same way: your message, an interrupt, a stop, your answer to a permission request and a message from another session, each once. A stopped session starts again with the settings it last ran with, never with more permission. A message for an engine that takes no words into a running turn waits for the turn to end, and changing the mode or model of such a session still waits for your Mac. It takes effect without a restart; a machine the cloud companion leads already hears of a change within seconds. Off: such a session is reached only through your Mac, as before. It keeps its own switch: "every experiment on" does not turn it on.',
+    default: false,
+    // It changes who starts and stops an engine's process while the Mac is away: only its own switch turns it on.
+    ownSwitchOnly: true,
+  },
+  {
     id: 'restart_handover',
     category: 'hosts',
     name: 'Restarts without a disconnect',

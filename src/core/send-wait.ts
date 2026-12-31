@@ -11,6 +11,8 @@
 /**
  *  - `host`      its host was not linked, or did not answer (a ping, a read, a picture save);
  *  - `refused`   its host answered and could not take it yet (a session it could not start);
+ *  - `turn`      its session is in a turn that takes no words: it goes in when that ends;
+ *  - `mac-starts` its host wrote nothing, and only the Mac can start the session or put it right;
  *  - `mac-copy`  it was handed to the Mac, whose yes is out or lost: the Mac takes it within
  *                seconds, or is proven gone and passed by within the minute (leader/mac-heard.ts
  *                macCannotTake). Said only once it took longer than SOON_MS;
@@ -18,7 +20,7 @@
  *                it holds and a person may have taken back;
  *  - `mac-link`  its host takes it only from the Mac, or the Mac holds it, and the two are not linked.
  */
-export type HeldBy = 'host' | 'refused' | 'mac-copy' | 'mac' | 'mac-link';
+export type HeldBy = 'host' | 'refused' | 'turn' | 'mac-starts' | 'mac-copy' | 'mac' | 'mac-link';
 
 /** `waitingFor` is the alias in v1 terms ("" = the Mac). */
 export interface HeldFor { waitingFor: string; waitingForName: string; heldNote: string }
@@ -46,6 +48,10 @@ export async function waitOf(row: HeldRow, now = Date.now()): Promise<HeldFor | 
       return host(`Can't reach ${name} right now.`);
     case 'refused':
       return host(`${sentenceStart(name)} could not take it yet. Walnut keeps trying.`);
+    case 'turn':
+      return host('A turn is running in this session. Your message goes in when it ends.');
+    case 'mac-starts':
+      return { waitingFor: '', waitingForName: 'your Mac', heldNote: `Only your Mac can start this session again${await macLinked() ? '' : ", and it isn't connected right now"}.` };
     case 'mac-copy':
     case 'mac':
     case 'mac-link': {
@@ -70,7 +76,7 @@ export async function waitOf(row: HeldRow, now = Date.now()): Promise<HeldFor | 
 
 /** How a direct delivery that sent nothing leaves its message. `mayPass`: its host can start and write the session without the Mac. */
 export function heldByDirect(
-  outcome: { kind: 'refused' } | { kind: 'transport'; offline: boolean; notSent?: true; sessionOnly?: true; notOwner?: true; hostJudged?: true },
+  outcome: { kind: 'refused' } | { kind: 'transport'; offline: boolean; notSent?: true; sessionOnly?: true; notOwner?: true; hostJudged?: true; macStarts?: true; inTurn?: true },
   mayPass: boolean,
 ): HeldBy | null {
   if (outcome.kind === 'refused') return mayPass ? 'refused' : 'mac-link';
@@ -80,7 +86,9 @@ export function heldByDirect(
   // Its task is moving to another session, which the Mac does.
   if (outcome.offline) return outcome.sessionOnly ? 'mac' : 'host';
   if (!outcome.notSent) return null;
+  if (outcome.macStarts) return 'mac-starts';
   if (!mayPass) return 'mac-link';
+  if (outcome.inTurn) return 'turn';
   return outcome.sessionOnly ? 'refused' : 'host';
 }
 

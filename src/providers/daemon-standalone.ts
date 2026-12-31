@@ -60,7 +60,7 @@ import { createClaudeInstall } from './claude-install-core.js'
 import { createClaudeDownload } from './claude-download-core.js'
 import { createDtachBuild } from './dtach-build-core.js'
 import { createClaudeCheck } from './claude-check-core.js'
-import { createOfflineHostCore, OFFLINE_MAX_RECORDS, type HostSlice, type LeaderDelivery, type OfflineTrigger } from './offline-host-core.js'
+import { createOfflineHostCore, OFFLINE_MAX_RECORDS, type DeliverResult, type HostSlice, type LeaderDelivery, type OfflineTrigger } from './offline-host-core.js'
 import { applyHostSliceDelta } from './host-slice-delta-core.js'
 import { createJournalMigration, createOfflineJournal } from './offline-journal-core.js'
 import { createHostJournal } from './host-journal-core.js'
@@ -72,7 +72,7 @@ import { createGatewayIdentity, type GatewaySocketFacts } from './gateway-identi
 import { createHeldCatalogs } from './held-catalogs-core.js'
 import { createLiveSettings } from './live-settings-core.js'
 import { createSessionActs, SEND_AGAIN } from './session-act-core.js'
-import { findDeliveryMarkers } from './marker-find-core.js'
+import { findDeliveryMarkers, journalMarks } from './marker-find-core.js'
 import { createOfflineSearch } from './offline-search-core.js'
 import { createBoardOffline } from './offline-board-core.js'
 import { createHostReplica } from './host-replica-core.js'
@@ -88,7 +88,7 @@ import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { withCardNote } from '../core/org/card-note.js'
-import { OWN_ANSWERS_CAPABILITY, OWN_TASK_WRITES_CAPABILITY, WAIT_HANDED_LINE, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
+import { OWN_ANSWERS_CAPABILITY, OWN_TASK_WRITES_CAPABILITY, WAIT_HANDED_LINE, claimEngineDirect, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead, saidEngineModes } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, execFileAwake, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -142,6 +142,7 @@ import { createDaemonSessionOwner } from './daemon-session-owner.js'
 import { createDaemonUsageBudget } from './daemon-usage-budget.js'
 import { createDaemonSessionResume } from './daemon-session-resume.js'
 import { createDaemonAcpSessions } from './daemon-acp-sessions.js'
+import { ENGINE_DIRECT_CAPABILITY, ENGINE_MODE_WAITS, REFUSAL_WAITS, createEngineDirect, type EngineRow } from './engine-direct.js'
 import { createDaemonSessionShell } from './daemon-session-shell.js'
 import { createDaemonSessionStart } from './daemon-session-start.js'
 import { createDaemonSessionCommands } from './daemon-session-commands.js'
@@ -1026,9 +1027,10 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * the caller as it is (follower-gateway-core.ts ASK_AGAIN_CAPABILITY).
  * leader-deliver-start-v1: a message the companion routes here may start a session stopped here
  * (leader-core.ts LEADER_DELIVER_START_CAPABILITY); leader-start-v1: LEADER_START_CAPABILITY there.
+ * engine-direct-v1: the direct commands and leader.control mean a session of any engine (engine-direct.ts).
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, ENGINE_DIRECT_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,
@@ -1922,6 +1924,7 @@ const acp = createAcpDaemon<ServerWebSocket<WsData>>({
   log: logMsg,
   // Called only after startup, when usageBudget exists.
   onTurnEnd: (sid) => usageBudget.observeRuntime(sid),
+  onSettingsChanged: (sid) => { void acpSessions.settingsChanged(sid) },
 })
 
 // Daemon NEVER auto-exits. It's a permanent process manager on the remote host.
@@ -2181,6 +2184,11 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
   // A command answered by function (commandAnswers): its Answer is the reply frame.
   const answerFn = answerFnOf(cmd.cmd)
   if (answerFn) return answerCommand(ws, cmd, answerFn, (answer) => sendAnswer(ws, id, answer))
+  // The companion's direct commands mean a session of any engine (engine-direct.ts).
+  if (ENGINE_COMMANDS.has(cmd.cmd as string)) {
+    const row = engineAsked(ws, cmd)
+    if (row) return daemonCommands.run(() => cmdEngine(ws, id, cmd, row))
+  }
   switch (cmd.cmd) {
     case 'start': return daemonCommands.run(() => primaryHeldByAct(ws, id as number, cmd) ? undefined : cmdStart(ws, id as number, cmd))
     case 'attach': return daemonCommands.run(() => cmdAttach(ws, id as number, cmd))
@@ -2202,7 +2210,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'cron.supervision': return daemonCommands.run(() => cmdCronSupervision(ws, id, cmd))
     case 'rename': return cmdRename(ws, id as number, cmd)
     case 'read-history': return cmdReadHistory(ws, id as number, cmd)
-    case 'markers.find': return cmdMarkersFind(ws, id as number, cmd)
+    case 'markers.find': return cmdMarkersFind(ws, id as number, cmd, typeof cmd.sid === 'string' ? engines.engineOf(cmd.sid) : null)
     case 'subscribe-agent': return cmdSubscribeAgent(ws, id as number, cmd)
     case 'unsubscribe-agent': return cmdUnsubscribeAgent(ws, id as number, cmd)
     case 'write-inbox': return cmdWriteInbox(ws, id as number, cmd)
@@ -2378,8 +2386,8 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'engine.signIn': return acp.engineSignIn.handle(cmd)
       .then((result) => sendOk(ws, id as number, { result }), (error) => sendError(ws, id as number, 'engine.signIn failed: ' + (error as Error).message))
     case 'acpStart': return cmdAcpStart(ws, id as number, cmd)
-    case 'acpSend': return cmdAcpOp(ws, id as number, cmd, 'prompt')
-    case 'acpSteer': return cmdAcpOp(ws, id as number, cmd, 'steer')
+    case 'acpSend': return primaryHeldByAct(ws, id as number, cmd) ? undefined : cmdAcpOp(ws, id as number, cmd, 'prompt')
+    case 'acpSteer': return primaryHeldByAct(ws, id as number, cmd) ? undefined : cmdAcpOp(ws, id as number, cmd, 'steer')
     case 'acpCancel': return cmdAcpOp(ws, id as number, cmd, 'cancel')
     case 'acpRespond': return cmdAcpOp(ws, id as number, cmd, 'permissionResponse')
     case 'acpSetConfigOption': return cmdAcpOp(ws, id as number, cmd, 'setConfigOption')
@@ -3037,10 +3045,10 @@ function fireLineUuid(messageId: string): string {
 }
 
 // A host delivery is a send outside the command drain: a Demo admits it (quiesce waits for it) and refuses it once fenced, also after it queued at the gate.
-function deliverFromOfflineHost(sid: string, text: string, messageId: string, o: { resend?: boolean; named?: boolean } = {}): Promise<{ ok: true; noticeLeftOut?: true } | { ok: false; reason: string }> {
-  if (demoQuiesce.fenced) return Promise.resolve({ ok: false as const, reason: 'demo_stopping' })
+function deliverFromOfflineHost(sid: string, text: string, messageId: string, o: { resend?: boolean; named?: boolean } = {}): Promise<DeliverResult> {
+  if (demoQuiesce.fenced) return Promise.resolve({ ok: false as const, reason: 'demo_stopping', notWritten: true as const })
   const work = () => sessionStartGate.run(sid, async () => {
-    if (demoQuiesce.fenced) return { ok: false as const, reason: 'demo_stopping' }
+    if (demoQuiesce.fenced) return { ok: false as const, reason: 'demo_stopping', notWritten: true as const }
     cancelTurnRetry(sid, 'superseded-by-send')
     // A resend (a trigger fire again) writes nothing when the line record says it went (send-dedupe-v1),
     // and goes under the fire's own uuid, the one a host resume gives it too (trigger-resume-once). A
@@ -3048,7 +3056,9 @@ function deliverFromOfflineHost(sid: string, text: string, messageId: string, o:
     const uuid = o.resend === true || o.named === true ? fireLineUuid(messageId) : undefined
     const r = await core.handleSendCommand(sid, text, uuid, [{ message: text, messageId }], { fromHost: true, dedupe: o.resend === true })
     if ('ok' in r && r.ok) return r.noticeLeftOut ? { ok: true as const, noticeLeftOut: true as const } : { ok: true as const }
-    return { ok: false as const, reason: 'reason' in r ? String(r.reason) : String((r as { error?: string }).error) }
+    // It names what went into the pipe once it tried the write (daemon-core.ts SendResult): none of it, and nothing was written.
+    const nothing = !('written' in r) || r.written === undefined || r.written === 'none'
+    return { ok: false as const, reason: 'reason' in r ? String(r.reason) : String((r as { error?: string }).error), ...(nothing ? { notWritten: true as const } : {}) }
   })
   return demoQuiesce.isDemo && !daemonCommands.closed ? daemonCommands.admit(work) : work()
 }
@@ -3141,20 +3151,22 @@ const hostJournal = createHostJournal({
     offLoopWrites: offLoopFiles ?? undefined,
     isLive: (sid) => sessions.get(sid)?.state === 'running',
     spawnedFor: (sid) => sessionHomeOf(sid),
-    turnActive: (sid) => sessions.get(sid)?.foldState.turnActive === true,
+    engineLive: (sid) => ofSession(sid, (row) => engines.turnNow(row) !== null, () => false),
+    engineDirect: (home) => leaderBook.backupLead(home)?.engineDirect === true,
+    turnActive: (sid) => ofSession(sid, (row) => engines.turnNow(row)?.active === true, () => sessions.get(sid)?.foldState.turnActive === true),
     pendingPrompt: (sid) => sessions.get(sid)?.pendingCtrl?.toolName ?? null,
     // The same gate and turn-retry reset a server send goes through (cmdSend).
-    deliver: (sid, text, messageId, o) => deliverFromOfflineHost(sid, text, messageId, o),
+    deliver: (sid, text, messageId, o) => ofSession(sid, (row) => deliverToEngine(row, text, messageId, false), () => deliverFromOfflineHost(sid, text, messageId, o)),
     // A stopped session started again for a trigger fire (trigger-host-resume-v1).
-    resume: (home, sid, text, messageId, taskId) => resumeForTrigger(home, sid, text, messageId, taskId),
+    resume: (home, sid, text, messageId, taskId) => ofSession(sid, (row) => deliverToEngine(row, text, messageId, true), () => resumeForTrigger(home, sid, text, messageId, taskId)),
     // A message's own line record, whichever process of the session it went into (trigger-resume-once).
-    reached: async (sid, messageId) => (await core.lineReachedBefore(path.join(STREAMS_DIR, sid + '.jsonl'), fireLineUuid(messageId), [messageId])) !== null,
+    reached: (sid, messageId) => ofSession(sid, async (row) => (await engines.taken(row, [messageId])).found.length > 0, async () => (await core.lineReachedBefore(path.join(STREAMS_DIR, sid + '.jsonl'), fireLineUuid(messageId), [messageId])) !== null),
     // A message that would start a stopped session meets the limit a task's start here does (replica/away-starts.ts).
     liveLimit: () => memoryLiveLimit(os.totalmem()),
     places: { ...startPlaces, limit: (home) => leaderBook.backupLead(home)?.liveLimit },
     // A stopped session's stream is still there: its size before the start is where a new request begins.
     streamOffset: (sid) => {
-      try { return fs.statSync(sessions.get(sid)?.jsonlPath ?? path.join(STREAMS_DIR, sid + '.jsonl')).size } catch { return undefined }
+      try { return fs.statSync(ofSession(sid, (row) => acp.journalPathFor(row.runtimeId), () => sessions.get(sid)?.jsonlPath ?? path.join(STREAMS_DIR, sid + '.jsonl'))).size } catch { return undefined }
     },
     quoteAnswer: async (sid, last, v) => {
       const s = sessions.get(sid)
@@ -3238,13 +3250,74 @@ const liveSettings = createLiveSettings({
   log: (level, msg, data) => logMsg(level, msg, data),
 })
 
+// A session of another engine than Claude Code, reached here while its server is away (engine-direct.ts).
+const engines = createEngineDirect({
+  engineOf: (sid) => offlineHost.engineOf(sid),
+  runOp: (cmd, op) => acpSessions.runOp(cmd, op),
+  startAgain: (runtimeId, sid) => acpSessions.startAgain(runtimeId, sid),
+  stopWorker: (runtimeId) => acp.acpStop(runtimeId),
+  heldBy: (runtimeId) => acp.heldBy(runtimeId),
+  turnOf: (runtimeId) => acp.turnOf(runtimeId),
+  taken: (runtimeId, ids) => findDeliveryMarkers(acp.journalPathFor(runtimeId), ids, undefined, undefined, journalMarks),
+  gate: (runtimeId, run) => sessionStartGate.run(runtimeId, run),
+  lastStop: (row) => offlineHost.pendingStopOf(row.home, row.sid),
+  sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms) }),
+  now: () => Date.now(),
+  log: (level, msg, fields) => logMsg(level, msg, fields),
+})
+
+/** The one place a session here is told apart: one of another engine by its worker, else Claude Code's by its CLI. */
+function ofSession<T>(sid: string, engine: (row: EngineRow) => T, claude: () => T): T {
+  const row = engines.engineOf(sid)
+  return row ? engine(row) : claude()
+}
+
+/** A leader's delivery to it, in the offline host's words. */
+async function deliverToEngine(row: EngineRow, text: string, messageId: string, start: boolean): Promise<DeliverResult> {
+  if (demoQuiesce.fenced) return { ok: false, reason: 'demo_stopping', code: 'demo_stopping', notWritten: true }
+  const r = await engines.deliver(row, text, messageId, { start })
+  return r.ok ? { ok: true } : { ok: false, reason: r.error, code: r.reason, ...(r.written ? { mayHaveRun: true as const } : { notWritten: true as const }) }
+}
+
+/** The engine session a command of the companion's names, when that companion means one (`engineDirect`, its switch: companion-own-server.ts) and speaks for its Walnut. */
+function engineAsked(ws: ServerWebSocket<WsData>, cmd: Record<string, unknown>): EngineRow | null {
+  if (ws.data?.origin !== 'bridge' || cmd.engineDirect !== true || typeof cmd.sid !== 'string' || BRIDGE_HIDDEN_CAPS.includes(ENGINE_DIRECT_CAPABILITY)) return null
+  const row = engines.engineOf(cmd.sid)
+  return row && bridgeSpeaksFor(ws, row.home) ? row : null
+}
+
+const ENGINE_COMMANDS = new Set(['status', 'send', 'bridgeResume', 'appendUserMarker'])
+
+/** Those commands of the companion's, for an engine session. */
+async function cmdEngine(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, row: EngineRow): Promise<void> {
+  if (cmd.cmd === 'status') return sendOk(ws, id, await engines.status(row))
+  // Its journal has the message's own record.
+  if (cmd.cmd === 'appendUserMarker') return sendOk(ws, id, { ok: true })
+  const messageId = typeof cmd.messageId === 'string' && cmd.messageId ? cmd.messageId : messageIdsOf(cmd)[0]
+  if (!messageId || typeof cmd.message !== 'string' || !cmd.message) return sendError(ws, id, `${cmd.cmd}: message and its messageId are required`)
+  const start = cmd.cmd === 'bridgeResume'
+  acpSessions.modesSaid(saidEngineModes(cmd) ?? {})
+  const r = await sessionActs.around(row.sid, [messageId], () => engines.deliver(row, cmd.message as string, messageId, { start, stopFence: typeof cmd.stopFence === 'string' ? cmd.stopFence : null }))
+  if (r.ok) {
+    if (cmd.person === true && !r.duplicate) sessionActs.spoke(row.home, row.sid)
+    if (r.pid !== undefined) offlineHost.noteEngineStarted(row.home, row.sid, messageId)
+    return sendOk(ws, id, { ok: true, pid: r.pid ?? engines.pidOf(row), ...(r.duplicate ? { duplicate: true } : {}) })
+  }
+  // Said either way: how much went in, or that nothing did, so its sender keeps it, and who it waits for (engine-direct.ts REFUSAL_WAITS).
+  const fate = { reason: r.reason, ...(r.written ? { written: r.written } : { notWritten: true, waits: REFUSAL_WAITS[r.reason] }) }
+  if (start) return sendError(ws, id, `bridgeResume: ${r.error}`, fate, 'info')
+  sendOk(ws, id, { ok: false, error: r.error, ...fate })
+}
+
 // What a person does to a session here through the companion while it leads: an interrupt, a change of
 // a queued message (session-act-core.ts), each kept for the primary as a `session-act` record.
 const sessionActs = createSessionActs({
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms) }),
-  ask: (sid, prefix, request, timeoutMs) => liveSettings.ask(sid, prefix, request, timeoutMs),
+  ask: (sid, prefix, request, timeoutMs) => ofSession(sid, (row) => engines.interrupt(row), () => liveSettings.ask(sid, prefix, request, timeoutMs)),
   turnOf: (sid) => {
+    const row = engines.engineOf(sid)
+    if (row) return engines.turnNow(row)
     const session = sessions.get(sid)
     if (!session || session.state === 'dead') return null
     const snap = assembleSessionSnapshot(session)
@@ -3253,7 +3326,7 @@ const sessionActs = createSessionActs({
       leftRunning: snap.gatingBgCount > 0 || (snap.detachedBgCount ?? 0) > 0 || snap.teamActive || snap.cronActive || (snap.wakeupAt ?? 0) > Date.now(),
     }
   },
-  markersOf: (sid, ids) => findDeliveryMarkers(sessions.get(sid)?.jsonlPath || path.join(STREAMS_DIR, sid + '.jsonl'), ids),
+  markersOf: (sid, ids) => ofSession(sid, (row) => engines.taken(row, ids), () => findDeliveryMarkers(sessions.get(sid)?.jsonlPath || path.join(STREAMS_DIR, sid + '.jsonl'), ids)),
   idsOfLines: (sid, uuids) => core.idsOfLines(sid, uuids),
   taken: (home) => offlineHost.takesSessionActs(home),
   journal: (home, record) => offlineHost.noteSessionAct(home, record),
@@ -3272,6 +3345,13 @@ function messageIdsOf(cmd: Record<string, unknown>): string[] {
  * answered, nothing written. `primary`: its line came through the companion, its own link here being down.
  */
 function primaryHeldByAct(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>): boolean {
+  // A message for an engine's worker (acp-session.ts): the session it belongs to, and its row, are named beside it.
+  if (cmd.cmd === 'acpSend' || cmd.cmd === 'acpSteer') {
+    if (!isServerClient(ws) || typeof cmd.budgetSid !== 'string' || typeof cmd.walnutMessageId !== 'string') return false
+    if (!sessionActs.holds(offlineHost.ownerOf(cmd.budgetSid) ?? undefined, cmd.budgetSid, [cmd.walnutMessageId])) return false
+    sendFrame(ws, { id, ok: false, error: 'what a person did to this session meanwhile is not taken yet', errorKind: SEND_AGAIN, why: 'session_act' })
+    return true
+  }
   if ((!isServerClient(ws) && cmd.primary !== true) || typeof cmd.sid !== 'string' || typeof cmd.message !== 'string' || !cmd.message) return false
   if (!sessionActs.holds(offlineHost.ownerOf(cmd.sid) ?? undefined, cmd.sid, messageIdsOf(cmd))) return false
   if (cmd.cmd === 'start') sendError(ws, id, 'start: what a person did to this session meanwhile is not taken yet', { errorKind: SEND_AGAIN, why: 'session_act' }, 'info')
@@ -4434,8 +4514,9 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
       return sendError(ws, id, 'leader.claim: another Walnut\'s lead', { errorKind: 'not_owner' })
     }
     const led = own ? !!leaderBook.backupLead(own) : leaderBook.anyBackupLead()
-    const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch, { ownServer: claimIsOwnServer(cmd), liveLimit: claimLiveLimit(cmd) })
+    const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch, { ownServer: claimIsOwnServer(cmd), liveLimit: claimLiveLimit(cmd), engineDirect: claimEngineDirect(cmd) })
     if (!r.ok) return sendFrame(ws, { id, ok: false, error: r.message, errorKind: r.code, epoch: r.epoch })
+    acpSessions.modesSaid(saidEngineModes(cmd) ?? {}, true)
     sendOk(ws, id, { epoch: r.record.epoch, holder: r.record.holder })
     // After the grant is on the link: the companion counts its lead from that answer, and answers
     // a wait handed to it only as the leader (backup-leader.ts claimSettled).
@@ -4472,7 +4553,10 @@ function cmdLeaderWitness(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   // A named bridge link hears only its own Walnut.
   const own = bridgeHomeOf(ws)
   const ownId = own ? leaderBook.recordOf(own)?.walnutId : undefined
-  if (ws.data?.origin === 'bridge' && (!own || ownId === cmd.walnutId)) leaderBook.backupLiveLimit(cmd.walnutId, cmd.epoch, claimLiveLimit(cmd))
+  if (ws.data?.origin === 'bridge' && (!own || ownId === cmd.walnutId)) {
+    leaderBook.backupSaid(cmd.walnutId, cmd.epoch, { liveLimit: claimLiveLimit(cmd), engineDirect: claimEngineDirect(cmd) })
+    acpSessions.modesSaid(saidEngineModes(cmd) ?? {})
+  }
   const walnuts = leaderBook.witness(primarySocketOpen).filter((w) => !own || w.walnutId === ownId)
   sendOk(ws, id, { walnuts, takeoverMs: LEADER_TAKEOVER_MS })
 }
@@ -4517,6 +4601,27 @@ async function cmdLeaderSettings(ws: ServerWebSocket<WsData>, id: number, cmd: R
  *   interrupt {actId, requestedAt, person?}            ends the running turn, the process stays
  *   queue {actId, requestedAt, messageId, change, text?}  removes or rewords a message the Mac still queues
  */
+const STOP_NEEDS = 'leader.control: a stop needs stopRequestId and requestedAt'
+function stopAskOf(cmd: Record<string, unknown>): { stopRequestId: string; requestedAt: string } {
+  return {
+    stopRequestId: typeof cmd.stopRequestId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cmd.stopRequestId) ? cmd.stopRequestId : '',
+    requestedAt: typeof cmd.requestedAt === 'string' && cmd.requestedAt.length <= 40 && Number.isFinite(Date.parse(cmd.requestedAt)) ? cmd.requestedAt : '',
+  }
+}
+
+/** A stop or a mode change of an engine session: leader.control's checks are made. */
+async function controlEngine(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, row: EngineRow): Promise<void> {
+  // What a mode means to an engine, and what it is allowed, is the server's to say (acp-permission-posture.ts).
+  if (cmd.action === 'mode') return sendError(ws, id, 'leader.control: ' + ENGINE_MODE_WAITS, { errorKind: 'needs_server' }, 'info')
+  const { stopRequestId, requestedAt } = stopAskOf(cmd)
+  if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
+  offlineHost.noteStop(row.home, row.sid, { id: stopRequestId, requestedAt })
+  logMsg('info', 'leader.control: stopping an engine session for the companion', { sid: row.sid, epoch: cmd.epoch, stopRequestId })
+  const r = await engines.stop(row)
+  if (r.ok) return sendOk(ws, id, r.fields)
+  sendError(ws, id, r.error, { errorKind: r.errorKind })
+}
+
 async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (ws.data?.origin !== 'bridge') return sendError(ws, id, 'leader.control: the cloud bridge only')
   const f = leaderBook.fence(cmd.walnutId, cmd.epoch)
@@ -4525,6 +4630,8 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
   const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
   if (!sid || offlineHost.ownerOf(sid) !== f.home) return sendError(ws, id, 'leader.control: not a session of this Walnut on this host')
   const session = sessions.get(sid)
+  const engine = engines.engineOf(sid)
+  if (engine && (cmd.action === 'mode' || cmd.action === 'stop')) return controlEngine(ws, id, cmd, engine)
   if (cmd.action === 'permission') {
     const r = await answerPermission(sid, cmd, 'leader.control')
     if (!r.ok) return sendError(ws, id, 'leader.control: ' + r.error, { errorKind: r.errorKind })
@@ -4541,9 +4648,8 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
   }
   if (cmd.action === 'stop') {
     // The stop's id and time come from the companion: the server records the same stop when it is back.
-    const stopRequestId = typeof cmd.stopRequestId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cmd.stopRequestId) ? cmd.stopRequestId : ''
-    const requestedAt = typeof cmd.requestedAt === 'string' && cmd.requestedAt.length <= 40 && Number.isFinite(Date.parse(cmd.requestedAt)) ? cmd.requestedAt : ''
-    if (!stopRequestId || !requestedAt) return sendError(ws, id, 'leader.control: a stop needs stopRequestId and requestedAt', { errorKind: 'bad_request' })
+    const { stopRequestId, requestedAt } = stopAskOf(cmd)
+    if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
     // As the Mac's terminate: a session that keeps scheduled jobs stops only when the user confirms.
     if (session && cmd.force !== true && assembleSessionSnapshot(session).cronActive) {
       return sendError(ws, id, 'leader.control: this session owns scheduled jobs; confirm the stop', { errorKind: 'cron_owner' })
@@ -4567,7 +4673,7 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
 async function cmdSessionPermission(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (ws.data?.origin !== 'bridge') return sendError(ws, id, 'session.permission: the cloud bridge only', { errorKind: 'refused' })
   if (!isJournalSid(cmd.sid)) return sendError(ws, id, 'session.permission: invalid sid', { errorKind: 'bad_request' })
-  const owner = sessionStartHomeOf(cmd.sid)
+  const owner = engines.engineOf(cmd.sid)?.home ?? sessionStartHomeOf(cmd.sid)
   if (owner && !bridgeSpeaksFor(ws, owner)) return sendError(ws, id, 'session.permission: not a session of this Walnut', { errorKind: 'refused' })
   const r = await answerPermission(cmd.sid, { requestId: cmd.requestId, allow: cmd.allow, message: cmd.message, answers: cmd.answers, optionId: cmd.optionId }, 'session.permission')
   if (!r.ok) return sendError(ws, id, 'session.permission: ' + r.error, { errorKind: r.errorKind })
@@ -4580,6 +4686,8 @@ async function cmdSessionPermission(ws: ServerWebSocket<WsData>, id: number, cmd
  * (sendRaw), and clear the prompt it answers.
  */
 async function answerPermission(sid: string, raw: Record<string, unknown>, label: string): Promise<{ ok: true; allow: boolean } | { ok: false; error: string; errorKind: string }> {
+  const engine = engines.engineOf(sid)
+  if (engine) return engines.answer(engine, raw)
   const session = sessions.get(sid)
   const pending = session?.pendingCtrl ? { reqId: session.pendingCtrl.reqId, request: session.pendingCtrl.request } : null
   const answer = liveSettings.permissionAnswer(pending, { requestId: raw.requestId, allow: raw.allow, message: raw.message, answers: raw.answers, optionId: raw.optionId }, sid)
@@ -8060,7 +8168,7 @@ const { BRIDGE_FILE, bridgeLinks, bridgeFileFor, bridgeLinkOf, bridgeLinkFor, se
   loadBridgeConfig, startBridges, stopBridges, bridgeConfigKey, cmdBridgeConfigure, stopBridge, startBridge, cmdBridgePeer, cmdBridgeStatus } = cloudBridge
 
 // ── Bridge relays: STT, launch, control, message, mobile events (daemon-bridge-relays.ts) ──
-const bridgeRelays = createDaemonBridgeRelays({ walnutScope, gatewayClientHomes, pickTrustedClient, noPrimaryError, answersForOtherWalnut, bridgeHomeOf, bridgeLinkFor,
+const bridgeRelays = createDaemonBridgeRelays({ walnutScope, gatewayClientHomes, pickTrustedClient, noPrimaryError, answersForOtherWalnut, bridgeHomeOf, bridgeLinkFor, stopNotTaken: (sid) => { const home = offlineHost.ownerOf(sid); return home ? offlineHost.pendingStopOf(home, sid) : undefined },
   wsId, setTimeout, clearTimeout, logMsg, sendOk, sendError, sendEvent, sendFrame })
 const { sttRelayPending, launchRelayPending, controlRelayPending, messageRelayPending, rerouteMessageRelays, cmdSttRelay, cmdSttResult, cmdLaunchRelay,
   cmdLaunchResult, cmdControlRelay, cmdControlResult, cmdMessageRelay, cmdMessageResult, cmdMobileEvent } = bridgeRelays

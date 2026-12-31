@@ -17,6 +17,14 @@ export function startsStopped(deps: { capabilities(): readonly string[] | null |
   return !online && deps.capabilities()?.includes(PEER_RESUME_CAP) === true && !holdsQuietly(ruleInputOf(b))
 }
 
+/** Why nothing was written into a session that runs here, for a sender who is told so: `it` names the session. */
+export function notTakenWords(it: string, r: ReplicaWriteResult | 'user_stopped'): string {
+  if (r === 'user_stopped') return `The user stopped ${it}`
+  const code = r.kind === 'refused' ? (r.detail as { code?: unknown } | undefined)?.code : undefined
+  if (code === 'turn_active') return `A turn is running in ${it}, and it takes no message before that ends`
+  return `Nothing was written into ${it} now`
+}
+
 /** The daemon started no session for it and wrote nothing (`not_started`): the call is held as before. */
 export function notStarted(r: ReplicaWriteResult): boolean {
   return r.kind === 'refused' && r.code === 'needs_leader' && (r.detail as { why?: unknown } | undefined)?.why === 'not_started'

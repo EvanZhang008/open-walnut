@@ -519,7 +519,11 @@ its own), through its own routes, over its copies and its journal:
   op ends as;
 - a task's `execution` reads the companion's copy of the Mac's sessions, the one the session list reads
   (`companion-sessions.ts` copiedSessionsOf), and a turn a person stopped from the phone is laid over that copy
-  and the task's stored status until something newer is known (`stopped-turns.ts`).
+  and the task's stored status until something newer is known (`stopped-turns.ts`);
+- the same two words say whether it reaches sessions of another engine there (`engineDirect`, experiment
+  `engine_direct`, off by default). A change of the switch reaches the host with the next `leader.witness`: until
+  then the older word holds. Off or never said: a message for one waits for the Mac, as before
+  (`docs/plan/walnut-control-plane.md`, "A session of any engine").
 Starting a new session there waits for the Mac but for the next paragraph. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
 

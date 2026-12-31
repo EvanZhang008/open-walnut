@@ -29,6 +29,8 @@ export interface DaemonBridgeRelaysDeps<W extends object> extends DaemonReplies<
   answersForOtherWalnut: (ws: W, home: string) => boolean
   bridgeHomeOf: (ws: W) => string
   bridgeLinkFor: (home: string) => BridgeLink<W> | null
+  /** The last stop asked for `sid` here that its server has not taken yet (offline-host-core.ts pendingStopOf). */
+  stopNotTaken: (sid: string) => string | undefined
   wsId: (ws: W) => number
   /** The runtime's timers. */
   setTimeout: typeof globalThis.setTimeout
@@ -39,7 +41,7 @@ export interface DaemonBridgeRelaysDeps<W extends object> extends DaemonReplies<
 }
 
 export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRelaysDeps<W>) {
-  const { walnutScope, gatewayClientHomes, pickTrustedClient, noPrimaryError, answersForOtherWalnut, bridgeHomeOf, bridgeLinkFor, wsId, setTimeout, clearTimeout, logMsg, sendOk, sendError, sendEvent, sendFrame } = deps
+  const { walnutScope, gatewayClientHomes, pickTrustedClient, noPrimaryError, answersForOtherWalnut, bridgeHomeOf, bridgeLinkFor, stopNotTaken, wsId, setTimeout, clearTimeout, logMsg, sendOk, sendError, sendEvent, sendFrame } = deps
 
   // ── STT relay: bridge audio → the connected walnut server's local engine ──
   // The daemon has no transcription engine of its own. A bridge `stt` request
@@ -315,6 +317,11 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     const target = picked.client
     if (!target) {
       return sendError(ws, id, noPrimaryError('session.message: no primary server connected', picked))
+    }
+    // Sent after a stop made here while the server was away, which it has not heard of yet: to it the message
+    // names a stop it does not know, and it would refuse it for good. Kept by its sender, and asked again.
+    if (typeof cmd.stopFence === 'string' && stopNotTaken(targetSid) === cmd.stopFence) {
+      return sendError(ws, id, 'session.message: the primary server has not taken this session\'s stop yet; ask again', { errorKind: 'not_stored' }, 'info')
     }
     const relayId = ++messageRelayCounter
     const timer = setTimeout(() => {

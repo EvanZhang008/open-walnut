@@ -111,6 +111,25 @@ export async function macSaysOfSend(op: { opId?: string; sessionId: string; mess
 }
 
 /**
+ * A message the Mac gave back, and the session's machine then wrote nothing of because only the Mac can start
+ * the session (providers/engine-direct.ts REFUSAL_WAITS): it is the Mac's again, whose refusal of its id is
+ * lifted (sessions/mobile-relay-ledger.ts retakeMobileMessage). Relay-only on disk BEFORE the Mac is asked: once
+ * it may take the id, no direct delivery starts unless the Mac gives it back again, so it never runs by both.
+ * 'given': relay it now. 'kept': a Mac that does not know the question; the id is the direct path's as before.
+ * 'unreachable': no word; it waits, relay-only.
+ */
+export async function giveBackToMac(op: { opId?: string; sessionId: string; messageId: string }): Promise<'given' | 'kept' | 'unreachable'> {
+  await markSendOutcome(op.sessionId, op.messageId, 'maybe-relayed');
+  if ((await readSendOutcome(op.sessionId, op.messageId))?.state !== 'maybe-relayed') return 'unreachable';
+  const { callPrimaryControl } = await import('../web/routes/v1-control-relay.js');
+  const reply = await callPrimaryControl('message.retake', op.sessionId, { messageId: op.messageId }, WITHDRAW_TIMEOUT_MS);
+  const said = reply.ok ? 'given' : reply.failure.kind === 'bridge_offline' ? 'unreachable' : 'kept';
+  if (said === 'kept') await markSendOutcome(op.sessionId, op.messageId, 'withdrawn');
+  log.session.info('send-queue: only the Mac can start the session; its message goes back to the Mac', { opId: op.opId, sessionId: op.sessionId, messageId: op.messageId, said });
+  return said;
+}
+
+/**
  * What the host's stream shows for some message ids. `complete`: the whole
  * stream was searched; `ordered`: the host's daemon writes a send's markers
  * inside the delivery (send-markers-v1). Both false for a tail read.
@@ -217,16 +236,17 @@ export type DirectGate = 'go' | 'hold' | 'mac-copy' | 'mac' | 'closed' | 'host-j
 
 /**
  * May a send of this session pass the Mac by (leader/mac-heard.ts macCannotTake)? Where the session
- * runs decides: on another machine than the Mac. Two kinds keep their own road: a session under its
- * host's own Walnut server (its words go into that server's queue), and one of an engine other than
- * Claude Code, which only the Mac can start or write to on such a host.
+ * runs decides: on another machine than the Mac. One kind keeps its own road: a session under its
+ * host's own Walnut server (its words go into that server's queue). One of an engine other than Claude
+ * Code goes there when the switch is on and that machine's process manager says it gives such a session its words itself (engineDirectOn).
  */
 export async function mayPassMac(sessionId: string, host: string): Promise<boolean> {
   if (host === '__local__') return false;
   const { hostJudgedAlias } = await import('./session-channel/host-judged-direct.js');
   if (await hostJudgedAlias(sessionId)) return false;
   const { readSessionProjection } = await import('./session-projection.js');
-  return !(await readSessionProjection())?.sessions.find((s) => s.id === sessionId)?.engine;
+  if (!(await readSessionProjection())?.sessions.find((s) => s.id === sessionId)?.engine) return true;
+  return (await import('./leader/companion-own-server.js')).engineDirectOn(host);
 }
 
 /**
@@ -252,9 +272,10 @@ export interface GatePass { macUnreachable: boolean; macGone?: boolean }
  * asked: it stays the relay's (directPathShut).
  * A Mac with no way to take the message (leader/mac-heard.ts macCannotTake) is never asked and never
  * waited for: only the session's own host decides. `MacSigns`: what this very send showed of the Mac.
+ * One its host left to the Mac (`heldBy` 'mac-starts') is the Mac's while it answers: never asked back for that host again.
  */
 export async function directDeliveryGate(
-  op: { opId?: string; host: string; sessionId: string; messageId: string },
+  op: { opId?: string; host: string; sessionId: string; messageId: string; heldBy?: HeldBy },
   opts: { mayBeOnMac: boolean; budgetMs?: number; pass?: GatePass } & MacSigns,
 ): Promise<DirectGate> {
   const end = Date.now() + (opts.budgetMs ?? WITHDRAW_TIMEOUT_MS + MARKER_READ_TIMEOUT_MS);
@@ -297,6 +318,7 @@ export async function directDeliveryGate(
     log.session.info('send-queue: the host has this message already; not sent again', { opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId });
     return 'delivered';
   }
+  if (op.heldBy === 'mac-starts') return 'mac';
   // A Mac that did not answer once this pass is not asked again for every row.
   // Nor is one with no link to this companion while the host says it has none to it either: no answer can come.
   const { macNow } = await import('./leader/mac-heard.js');

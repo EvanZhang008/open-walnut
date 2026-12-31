@@ -41,6 +41,7 @@ import { VERSION_MS, createHostEngineProbe, findHostBinary, resolveHostAcpArtifa
 import { createEngineSignIn } from './acp-engine-sign-in.js'
 import { firstRpcId, openSurviveChannel, prepareSurviveFiles, readSavedPos, removeSurviveFiles, survivePaths, type SurviveChannel } from './acp-survive.js'
 import { ROLLBACK_NOTE, installStopScript, processStart as psStart, registerRun, registryFile, unregisterRun } from './detached-registry.js'
+import type { EngineStartRefusal } from './engine-direct.js'
 import { handedOverHomeAt, homeHandedOverRefusal } from '../lib/leader-home-gate.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 
@@ -101,6 +102,8 @@ interface AcpWorkerEntry<W> {
   terminalVersion: number
   activeCommandId: string | null
   activeControlCommandId: string | null
+  /** Its last turn left commands running (the journal's newest `background-work`). */
+  leftRunning?: boolean
   /**
    * The worker ends a turn itself and lives on (its initialize said `_meta.walnut.gracefulCancel`):
    * a stop waits for that before tearing the process group down.
@@ -138,7 +141,7 @@ type PidRow = number | { pid: number; cmd?: string; adapter?: string; start?: st
 /** When this host booted, in minutes (uptime moves a little; two minutes apart is the same boot). */
 function bootMinute(): number { return Math.round((Date.now() / 1000 - os.uptime()) / 60) }
 
-interface WorkerRpcResponse { id: number; ok: boolean; result?: unknown; error?: { kind: string; message: string } }
+interface WorkerRpcResponse { id: number; ok: boolean; result?: unknown; error?: { kind: EngineStartRefusal; message: string } }
 
 export interface AcpDaemonDeps<W> {
   streamsDir: string
@@ -155,6 +158,8 @@ export interface AcpDaemonDeps<W> {
   setIntervalFn?: typeof setInterval
   /** A worker's turn ended (the session budget prices it at once). */
   onTurnEnd?: (sid: string) => void
+  /** The engine said its controls changed (its mode, its model); never throws. */
+  onSettingsChanged?: (sid: string) => void
   /** Who a pid is now (tests stub it); default asks `ps`. */
   processInfo?: (pid: number) => Promise<AcpProcessInfo>
   /** The commands of the processes in one process group, null when ps gives no answer (tests stub it). */
@@ -417,9 +422,12 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   function trackJournalLifecycle(entry: AcpWorkerEntry<W>, line: string): void {
     let record: {
       kind?: string
-      event?: { type?: string; commandId?: string }
+      event?: { type?: string; commandId?: string; running?: unknown }
     }
-    if (line.startsWith(FRAME_LINE_TEXT)) return // a frame: never a lifecycle fact (no parse)
+    if (line.startsWith(FRAME_LINE_TEXT)) { // a frame: never a lifecycle fact (no parse)
+      if (line.includes('"config_option_update"') || line.includes('"current_mode_update"')) deps.onSettingsChanged?.(entry.sid)
+      return
+    }
     try { record = JSON.parse(line) } catch { return }
     if (record.kind !== 'meta' || !record.event) return
     if (record.event.type === 'prompt-dispatched' || record.event.type === 'turn-started') {
@@ -441,6 +449,8 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       entry.activeControlCommandId = null
       writeBusyFile()
       if (entry.survive) void listSurvivor(entry)
+    } else if (record.event.type === 'background-work') {
+      entry.leftRunning = Array.isArray(record.event.running) && record.event.running.length > 0
     }
   }
 
@@ -647,7 +657,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     await adopting.get(sid)
     return !keptRows.has(sid) || workers.has(sid)
   }
-  const adoptingRefusal = (sid: string) => ({ ok: false as const, errorKind: 'worker_adopting', error: `the ACP session ${sid} is still being recovered after a restart of Walnut here (its surviving worker checked, or its journal closed); try again shortly` })
+  const adoptingRefusal = (sid: string) => ({ ok: false as const, errorKind: 'worker_adopting' as const, error: `the ACP session ${sid} is still being recovered after a restart of Walnut here (its surviving worker checked, or its journal closed); try again shortly` })
 
   /** The startup repair of `sid`'s journal, started now if its turn has not come yet; none once done. */
   function repairOf(sid: string): Promise<void> | undefined {
@@ -662,7 +672,8 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     try { return /^lstart=(.*)$/m.exec(await fs.promises.readFile(registryFile(registryDir, 'acp', sid), 'utf8'))?.[1] ?? null } catch { return null }
   }
 
-  async function acpStart(ws: W, params: AcpStartParams): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; errorKind?: string; refusal?: Record<string, unknown> }> {
+  /** `ws`: the socket that follows its journal; null: a start this process manager makes itself (engine-direct.ts), followed by whoever subscribes next. */
+  async function acpStart(ws: W | null, params: AcpStartParams): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; errorKind?: EngineStartRefusal; refusal?: Record<string, unknown> }> {
     const { sid, cwd, providerSessionId, mcpServers } = params
     let { workerCmd, adapterCmd, env } = params
     // leader-switch-home-stop-v1: no worker starts (nor is handed to a new subscriber) in a data home a leader
@@ -677,9 +688,11 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     await ending.get(sid)
     const existing = workers.get(sid)
     if (existing && existing.state === 'running') {
-      existing.subscribers.add(ws)
-      existing.orphanedSince = undefined
-      replayTo(ws, existing, params.fromOffset ?? 0)
+      if (ws) {
+        existing.subscribers.add(ws)
+        existing.orphanedSince = undefined
+        replayTo(ws, existing, params.fromOffset ?? 0)
+      }
       const state = await rpc(existing, 'getState')
       return {
         ok: true,
@@ -798,7 +811,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       sid, proc, pid: proc.pid, exited: () => proc.exitCode !== null || proc.signalCode !== null,
       send: (line, done) => { proc.stdin!.write(line, (err) => done(err ?? undefined)) },
       cwd, taskDir: env?.WALNUT_TASK_DIR || undefined, journalPath, pushOffset,
-      subscribers: new Set([ws]),
+      subscribers: new Set(ws ? [ws] : []),
       pendingRpc: new Map(),
       // A surviving worker's ids never repeat across daemon lives (acp-survive.ts firstRpcId).
       nextRpcId: survive ? firstRpcId() : 1,
@@ -850,7 +863,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     })
 
     // Replay any pre-existing journal history the subscriber asked for.
-    replayTo(ws, entry, params.fromOffset ?? 0)
+    if (ws) replayTo(ws, entry, params.fromOffset ?? 0)
 
     // initialize → new/load session
     const spawnedAt = Date.now()
@@ -885,7 +898,10 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       // load_failed is a real outcome the caller must decide on (fallback to
       // new session is walnut's call, with a visible warning) — keep worker
       // alive so the caller can issue newSession without a respawn.
+      // Only the session's server does (`ws`). A start this process manager made itself ends its own worker
+      // with it: left alive it would read as a running session, with no conversation, to whoever asks next.
       if (sessionResp.error?.kind === 'load_failed') {
+        if (!ws) reapWorker(sid, 'load-failed')
         return { ok: false, error: sessionResp.error.message, errorKind: 'load_failed' }
       }
       reapWorker(sid, 'session-setup-failed')
@@ -1226,6 +1242,13 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   function hasWorker(sid: string): boolean {
     const e = workers.get(sid)
     return !!e && e.state === 'running'
+  }
+
+  /** The worker's turn as its journal says it now; null: no live worker. `ended` counts the turns that ended. */
+  function turnOf(sid: string): { active: boolean; control: boolean; ended: number; leftRunning: boolean } | null {
+    const e = workers.get(sid)
+    if (!e || e.state !== 'running') return null
+    return { active: e.activeCommandId !== null, control: e.activeControlCommandId !== null, ended: e.terminalVersion, leftRunning: e.leftRunning === true }
   }
 
   /**
@@ -1682,6 +1705,8 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     subscribe,
     removeSubscriber,
     hasWorker,
+    turnOf,
+    journalPathFor,
     heldBy,
     listWorkers,
     startupRepair,

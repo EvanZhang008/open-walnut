@@ -89,5 +89,24 @@ export const OWN_TASK_WRITES_CAPABILITY = 'own.taskWrites'
  */
 export const OWN_ANSWERS_CAPABILITY = 'own.answers'
 
+/**
+ * The companion's word, in its `leader.claim` and again with each `leader.witness`, whether messages reach a
+ * session of any engine here without the primary (core/leader/companion-own-server.ts engineDirectOn).
+ * Undefined: it says nothing (an older companion).
+ */
+export function claimEngineDirect(cmd: { engineDirect?: unknown }): boolean | undefined {
+  return typeof cmd.engineDirect === 'boolean' ? cmd.engineDirect : undefined
+}
+
+/**
+ * Beside that word: the mode each such session is in, by its record id (companion-own-server.ts engineModesOn),
+ * so none is started here in an older one. With the claim, and with one message that may start its session.
+ */
+export function saidEngineModes(cmd: { engineModes?: unknown }): Record<string, string> | undefined {
+  const said = cmd.engineModes
+  if (!said || typeof said !== 'object' || Array.isArray(said)) return undefined
+  return Object.fromEntries(Object.entries(said).filter((e): e is [string, string] => typeof e[1] === 'string'))
+}
+
 /** The process manager's log line for each wait it hands over (a test reads the order of events by it). */
 export const WAIT_HANDED_LINE = 'gateway: the cloud companion leads; a wait in flight to the primary goes to it'

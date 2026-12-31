@@ -61,6 +61,13 @@ export interface BackupLeaderDeps {
    * to it while this lead lasts (providers/start-places.ts), and hears it again with each round (`leader.witness`). Null: not said, and it keeps its own rule.
    */
   liveLimitOf?: () => Promise<number | null>
+  /**
+   * Whether a session of any engine on `host` is reached there without the primary (companion-own-server.ts
+   * engineDirectOn). Said in the claim and again with each round, so the user's switch holds from the next one.
+   */
+  engineDirectOf?: (host: string) => Promise<boolean>
+  /** With its yes, once in a lead: the mode each such session is in (companion-own-server.ts engineModesOn). It cannot change while the primary is away. */
+  engineModesOf?: (host: string) => Promise<Record<string, string>>
 }
 
 export interface BackupLeaderStatus {
@@ -93,7 +100,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   let restartingUntil: number | null = null
   let lastDecision: string | null = null
   /** `goneSince`: the first tick that did not hear the host (cleared by its next good report). `ownServer`: claimed as that machine's own server. */
-  const leading = new Map<string, { epoch: number; since: number; goneSince?: number; ownServer?: true }>()
+  const leading = new Map<string, { epoch: number; since: number; goneSince?: number; ownServer?: true; modesSaid?: boolean }>()
   /** Claims on their way to a host, until this box recorded what the host answered (claimSettled). */
   const claiming = new Map<string, Promise<void>>()
   let ticking: Promise<void> | null = null
@@ -131,19 +138,36 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
   }
 
-  /** What a round says to this box's own machine while it leads it: the live limit as it is now, since this box's own sessions start and end. */
-  async function limitNow(host: string): Promise<Record<string, unknown>> {
+  const modesOf = async (host: string): Promise<{ engineModes?: Record<string, string> }> => {
+    const engineModes = deps.engineModesOf ? await deps.engineModesOf(host).catch(() => null) : null
+    return engineModes ? { engineModes } : {}
+  }
+
+  /**
+   * What a round says again to a host this box leads: whether a session of any engine is reached there (the
+   * switch as it is now), and to this box's own machine the live limit as it is now, since this box's own sessions start and end.
+   */
+  async function saidNow(host: string): Promise<Record<string, unknown>> {
     const l = leading.get(host)
-    if (!l?.ownServer || !deps.liveLimitOf || !walnutId) return {}
-    const liveLimit = await deps.liveLimitOf().catch(() => null)
-    return liveLimit === null ? {} : { walnutId, epoch: l.epoch, ownServer: true, liveLimit }
+    if (!l || !walnutId) return {}
+    const [liveLimit, engineDirect] = await Promise.all([
+      l.ownServer && deps.liveLimitOf ? deps.liveLimitOf().catch(() => null) : null,
+      deps.engineDirectOf ? deps.engineDirectOf(host).catch(() => null) : null,
+    ])
+    if (liveLimit === null && engineDirect === null) return {}
+    // The switch turned on in the middle of the lead: its claim did not say them.
+    const modes = engineDirect && !l.modesSaid ? await modesOf(host) : {}
+    return { walnutId, epoch: l.epoch, ...(liveLimit !== null ? { ownServer: true, liveLimit } : {}), ...(engineDirect !== null ? { engineDirect } : {}), ...modes }
   }
 
   async function witnesses(hosts: string[]): Promise<WitnessReport[]> {
     return Promise.all(hosts.map(async (host): Promise<WitnessReport> => {
       try {
-        const r = await deps.request(host, 'leader.witness', await limitNow(host), WITNESS_TIMEOUT_MS)
+        const said = await saidNow(host)
+        const r = await deps.request(host, 'leader.witness', said, WITNESS_TIMEOUT_MS)
         if (r.ok !== true) return { host, error: String(r.error ?? 'refused') }
+        const led = leading.get(host)
+        if (said.engineModes && led?.epoch === said.epoch) led!.modesSaid = true
         return { host, walnuts: Array.isArray(r.walnuts) ? r.walnuts as WitnessEntry[] : [] }
       } catch (err) {
         return { host, error: err instanceof Error ? err.message : String(err) }
@@ -234,12 +258,13 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
       const takesWaits = deps.takesWaits ? await deps.takesWaits(host).catch(() => false) : false
       const ownServer = deps.ownServerOf ? await deps.ownServerOf(host).catch(() => false) : false
       const liveLimit = ownServer && deps.liveLimitOf ? await deps.liveLimitOf().catch(() => null) : null
+      const engineDirect = deps.engineDirectOf ? await deps.engineDirectOf(host).catch(() => false) : false
       const r = await deps.request(host, 'leader.claim', {
-        walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}),
+        walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}), ...(ownServer ? { ownServer: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}), ...(engineDirect ? { engineDirect: true, ...await modesOf(host) } : {}),
       }, CLAIM_TIMEOUT_MS)
       if (r.ok === true && typeof r.epoch === 'number') {
-        leading.set(host, { epoch: r.epoch, since: deps.now(), ...(ownServer ? { ownServer: true as const } : {}) })
-        log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}) })
+        leading.set(host, { epoch: r.epoch, since: deps.now(), ...(ownServer ? { ownServer: true as const } : {}), ...(engineDirect ? { modesSaid: true } : {}) })
+        log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}), ...(liveLimit !== null ? { liveLimit } : {}), ...(engineDirect ? { engineDirect: true } : {}) })
       } else {
         log.leader.info('backup leader: claim refused', { host, epoch, code: r.errorKind ?? null, error: r.error ?? null })
       }
@@ -331,6 +356,8 @@ export async function getBackupLeader(): Promise<BackupLeader | null> {
       },
       ownServerOf: async (host) => (await import('./companion-own-server.js')).answersAsOwnServer(host),
       liveLimitOf: async () => (await import('./companion-own-server.js')).ownMachineLiveLimit(),
+      engineDirectOf: async (host) => (await import('./companion-own-server.js')).engineDirectOn(host),
+      engineModesOf: async (host) => (await import('./companion-own-server.js')).engineModesOn(host),
     })
   }
   return instance

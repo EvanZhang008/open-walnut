@@ -400,8 +400,9 @@ type GatewayResult = { ok: true; result: Record<string, unknown> } | { ok: false
 export type HoldWhen = 'nothing_took' | 'nobody_leads' | 'kept_local'
 
 // noticeLeftOut: the line went without its instruction notice, which the server's path just gave (daemon-core.ts createNoticeOnce).
-/** `code`: why a stopped session was not started (daemon-session-resume.ts), for the logs. `mayHaveRun`: a relay sent and never answered (hub_timeout): it may have been written there, so it is never sent again blindly. */
-export type DeliverResult = { ok: true; noticeLeftOut?: true } | { ok: false; reason: string; mayHaveRun?: true; code?: string; personStopped?: true }
+/** `code`: why a stopped session was not started (daemon-session-resume.ts), for the logs. `mayHaveRun`: a relay sent and never answered (hub_timeout): it may have been written there, so it is never sent again blindly. `notWritten`: nothing of it went in, for certain (offline-host-core.ts notDelivered); with neither, nobody knows. */
+export type DeliverResult = { ok: true; noticeLeftOut?: true } | DeliverFailure
+export interface DeliverFailure { ok: false; reason: string; mayHaveRun?: true; code?: string; notWritten?: true }
 
 /**
  * An answer relayed to its asker's host (followerRelayReply, opReply): where it went, under which
@@ -496,6 +497,14 @@ export interface OfflineHostDeps {
   log: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
   /** The daemon runs a live CLI for this sid. */
   isLive: (sid: string) => boolean
+  /**
+   * The worker of an ACP session lives here, and this host gives it a message itself while no server answers
+   * (engine-direct.ts). `deliver`, `resume`, `reached`, `turnActive` and `streamOffset` then
+   * mean that worker for its sid. Absent: such a session is the server's alone.
+   */
+  engineLive?: (sid: string) => boolean
+  /** The companion that leads this Walnut said such sessions are reached here (leader-core.ts engineDirect). Absent or false: they are the server's alone. */
+  engineDirect?: (home: string) => boolean
   /** The Walnut whose start or resume runs this sid here, by this host's own record of the spawn; '' when none is recorded. */
   spawnedFor?: (sid: string) => string
   /** The sid is mid-turn right now (its fold says a turn is open). */
@@ -1691,8 +1700,21 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     })
   }
 
+  /** A stopped ACP session was started here again with a message the companion sent it directly: the server looks at it when it is back. */
+  function noteEngineStarted(home: string, sid: string, messageId: string): void {
+    const taskId = sessionOf(home, sid)?.taskId
+    append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId })
+  }
+
   function noteStop(home: string, sid: string, stop: { id: string; requestedAt: string }): void {
     append(home, { kind: 'stop', sid, stopRequestId: stop.id, requestedAt: stop.requestedAt })
+  }
+
+  /** The last stop asked for `sid` that its server has not taken yet: what a message sent before it is refused by (engine-direct.ts). */
+  function pendingStopOf(home: string, sid: string): string | undefined {
+    let last: string | undefined
+    for (const r of recordsOf(home)) if (r.kind === 'stop' && r.sid === sid) last = r.stopRequestId
+    return last
   }
 
   /** The leading Mac takes a person's session acts later (session-act-core.ts). */
@@ -1902,17 +1924,33 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /**
    * A session this host delivers into itself: a CLI live in its registry, and never one the copy
-   * marks ACP (its runner is the server's ACP worker; a CLI under its id is a stray, 2026-11-10).
+   * marks ACP (its runner is the server's ACP worker; a CLI under its id is a stray, 2026-11-10):
+   * that one counts by its worker, and only while no server answers (engineHere).
    * Every same-host delivery decision reads this, never deps.isLive alone (tests/providers/acp-never-native-ratchet.test.ts).
    */
   function liveHere(home: string, sid: string): boolean {
+    if (engineHere(home, sid) && deps.engineLive!(sid)) return true
     return deps.isLive(sid) && !sessionOf(home, sid)?.acp
+  }
+
+  /** An ACP session this host gives a message to itself: no server answers its Walnut now, this daemon has the way, and the companion's claim said to use it. */
+  function engineHere(home: string, sid: string): boolean {
+    return !!deps.engineLive && deps.engineDirect?.(home) === true && sessionOf(home, sid)?.acp === true && !deps.serverAnswers?.(home)
+  }
+
+  /** The ACP session `sid` names in a copy here, and the worker that runs it (engine-direct.ts). */
+  function engineOf(sid: string): { home: string; sid: string; runtimeId: string } | null {
+    for (const [home, slice] of slices) {
+      const s = slice.sessions.find((x) => x.sid === sid)
+      if (s) return s.acp ? { home, sid, runtimeId: s.runtimeId ?? sid } : null
+    }
+    return null
   }
 
   /** This Walnut's sessions whose CLI this host delivers into now (liveHere): a trigger fire's candidates for the host's own server. */
   function liveSessionsOf(home: string): string[] {
     const all = (slices.get(home)?.sessions ?? []).concat(startedOf(home))
-    return [...new Set(all.map((s) => s.sid))].filter((sid) => liveHere(home, sid))
+    return [...new Set(all.filter((s) => !s.acp).map((s) => s.sid))].filter((sid) => liveHere(home, sid))
   }
 
   /** The session a gateway caller sid names: an ACP session's runtime id becomes its record id. */
@@ -1992,7 +2030,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     deps.log('info', 'offline host: a person stopped this session; the message is left to the leader', { home, sid })
     // As HELD_FOR_PERSON (host-trigger-target.ts), written out: this factory also runs from its text, with no imports.
-    return { ok: false, reason: 'the user stopped this session', personStopped: true }
+    return { ok: false, reason: 'the user stopped this session', notWritten: true }
   }
 
   async function deliverWithTaskRouting(home: string, sid: string, text: string, messageId: string, o?: { resend?: boolean; person?: boolean }): Promise<DeliverResult> {
@@ -2819,7 +2857,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const named = to.sid ? sessionOf(home, to.sid) : undefined
     if (to.sid && !named) return { why: 'not a session of this Walnut on this host' }
     const taskId = to.taskId ?? named?.taskId
-    const pick = triggerTargetOf(home, taskId, named)
+    const pick = triggerTargetOf(home, taskId, named, true)
     if (!pick.ok) return { why: pick.reason }
     if (to.sid && pick.sid !== to.sid) return { why: 'its task runs in another session now' }
     if (!pick.resume) return { why: 'that session runs already' }
@@ -2858,6 +2896,19 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   const notStarted = (why: string, code?: string) => fail('needs_leader', `${why}; the session was not started here`, { detail: { why: 'not_started', ...(code ? { code } : {}) } })
+  /**
+   * What a caller hears of a delivery that failed, one rule for every door here (another session's message, an
+   * answer, the leader's delivery, the host's own server's request). Nothing went in for certain (`notWritten`: a
+   * session the user stopped, one that died first, one of another engine whose turn takes no words, whose budget
+   * is paused, whose worker is being taken over): `needs_leader {why: 'not_started'}`, so the caller holds the call as for a session not
+   * started, and it goes in later. It may be there: told so, never held. Neither known: `internal`, never held.
+   */
+  function notDelivered(r: DeliverFailure, what: 'message' | 'answer', start: boolean): GatewayResult {
+    if (r.mayHaveRun) return startMayHaveRun(what)
+    if (start) return notStarted(r.reason, r.code)
+    if (r.notWritten) return fail('needs_leader', `${r.reason}; nothing was written into the session here`, { detail: { why: 'not_started', ...(r.code ? { code: r.code } : {}) } })
+    return fail('internal', `delivery failed: ${r.reason}`)
+  }
   const isNotStarted = (r: GatewayResult) => !r.ok && r.error.code === 'needs_leader' && (r.error.detail as { why?: unknown } | undefined)?.why === 'not_started'
 
   /**
@@ -2903,9 +2954,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return r
   }
 
-  /** What the caller hears of a message whose session was started for it and whose write broke off: it may be there. */
+  /** What the caller hears of a message whose write into its session (started for it, or running) broke off: it may be there. */
   function startMayHaveRunWords(what: 'message' | 'answer'): string {
-    return `The target session was stopped on this host and was started for this ${what}, but the write broke off: it may have been delivered. `
+    return `The write of this ${what} into the target session on this host broke off: it may have been delivered. `
       + `Do NOT send it again; read the target with task_get or task_history before you ask once more.`
   }
   /** Its answer: never held and never sent again (a retry is answered from the `unsure` record). */
@@ -3091,15 +3142,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (start) {
         return startForMessage(home, callerSid, { sid: row.fromSessionId }, async () => {
           const d = await deliverReply(home, { ...answer, start: true })
-          return d.ok ? ok({}) : d.mayHaveRun ? startMayHaveRun('answer') : notStarted(d.reason, d.code)
+          return d.ok ? ok({}) : notDelivered(d, 'answer', true)
         })
       }
       const delivered = await deliverReply(home, answer)
-      return delivered.ok ? ok({}) : delivered.personStopped ? notStarted(delivered.reason) : fail('internal', `delivery to the asking session failed: ${delivered.reason}`)
+      return delivered.ok ? ok({}) : notDelivered(delivered, 'answer', false)
     })
     // A retry of this same call came while the first ran: asked again, it answers from the first's record.
     if (sent === 'again') return opReply(home, callerSid, args, text, also)
-    if (isNotStarted(sent)) return notRunning()
+    if (!sent.ok && isNotStarted(sent)) return start ? notRunning() : needsServer(`The asking session takes no message now (${sent.error.message}); routing the answer later`)
     if (!sent.ok) return sent
     deps.log('info', 'offline host: reply delivered', { home, requestId: id, from: callerSid, to: row.fromSessionId, viaLeader: !!remoteHost, started: start })
     return ok({
@@ -3118,7 +3169,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const { task, error } = resolveTask(home, to)
     if (error) return { error }
     if (task) {
-      if (slice.sessions.some((s) => s.acp && s.sid === task.session_id)) {
+      if (task.session_id && sessionOf(home, task.session_id)?.acp && !engineHere(home, task.session_id)) {
         return { error: needsServer(`Task ${task.id} runs on an ACP engine; delivering to it`) }
       }
       const live = slice.sessions.filter((s) => s.taskId === task.id && liveHere(home, s.sid))
@@ -3208,8 +3259,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         host: slice.host, ...(row ? { requestId: row.id } : {}),
       }, { title: typeof args.title === 'string' ? args.title : undefined })
       const delivered = await deliverPeer(home, { fromSessionId: callerSid, toSessionId: to.sid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: rules.handOffOf(args, !!row), start })
-      if (!delivered.ok && delivered.mayHaveRun) return startMayHaveRun('message')
-      if (!delivered.ok) return start || delivered.personStopped ? notStarted(delivered.reason) : fail('internal', `delivery failed: ${delivered.reason}`)
+      if (!delivered.ok) return notDelivered(delivered, 'message', start)
       deps.log('info', 'offline host: message delivered', { home, from: callerSid, to: to.sid, requestId: row?.id, messageId: mid, started: start })
       return ok({
         delivery: 'queued', offline: true, targetSessionId: to.sid, targetTitle: to.title ?? null,
@@ -3229,7 +3279,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const denied = admitWrite(callerSid) ?? roomFor(home)
     if (denied) return denied
     const sent = await sendTo({ sid: target.sid!, title: target.title }, false)
-    return isNotStarted(sent) ? needsServer('The user stopped the target session; keeping the message for their next words there') : sent
+    return isNotStarted(sent) ? needsServer(`The target session takes no message now (${sent.ok ? '' : sent.error.message}); delivering it later`) : sent
   }
 
   // ── same-host messages while the server answers (handleLocal) ──
@@ -3718,8 +3768,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   ): Promise<GatewayResult> {
     const str = (v: unknown) => (typeof v === 'string' ? v : '')
     const { online, from, to, text, mid, leave, start } = p
-    const notWritten = (r: { reason: string; mayHaveRun?: true; code?: string; personStopped?: true }, what: 'message' | 'answer', words: string) => (r.mayHaveRun ? startMayHaveRun(what)
-      : start ? notStarted(r.reason, r.code) : online ? leave(`this host could not write it (${r.reason})`) : r.personStopped ? notStarted(r.reason, r.code) : fail('internal', `${words}: ${r.reason}`))
+    const notWritten = (r: DeliverFailure, what: 'message' | 'answer') => (online && !r.mayHaveRun && !start ? leave(`this host could not write it (${r.reason})`) : notDelivered(r, what, start))
     if (req.kind === 'send') {
       const ask = req.ask && typeof req.ask === 'object' && !Array.isArray(req.ask) ? req.ask as Record<string, unknown> : null
       const rqId = ask ? str(ask.id) : ''
@@ -3738,7 +3787,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const delivered = await deliverPeer(home, { fromSessionId: from, toSessionId: to, toTaskId, envelope: text, messageId: mid, row, online, opId, handOff: rules.handOffOf(req.handOff, !!row), start })
       if (!delivered.ok) {
         if (!delivered.mayHaveRun) peerSendFailed(from, to, mid)
-        return notWritten(delivered, 'message', 'delivery failed')
+        return notWritten(delivered, 'message')
       }
       deps.log('info', 'offline host: a follower\'s message delivered', { home, from, to, requestId: row?.id, messageId: mid, online, started: start })
       p.claim?.written(sentResult(home, { sid: to, taskId: toTaskId, title: sessionOf(home, to)?.title }, { requestId: row?.id, messageId: mid }))
@@ -3760,7 +3809,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // The asker's other requests this one answer settles (in_reply_to as a list): it reads it once.
       const also = Array.isArray(req.alsoSettle) ? req.alsoSettle.filter((x): x is string => typeof x === 'string' && /^rq-[a-f0-9]{6,}$/.test(x)) : []
       const answer = { fromSessionId: from, toSessionId: to, requestId, text, messageId: mid, replierTaskId: str(req.replierTaskId) || undefined, score: req.score, online, opId, start, also }
-      const write = async (): Promise<GatewayResult> => { const delivered = await deliverReply(home, answer); return delivered.ok ? ok({}) : notWritten(delivered, 'answer', 'delivery to the asking session failed') }
+      const write = async (): Promise<GatewayResult> => { const delivered = await deliverReply(home, answer); return delivered.ok ? ok({}) : notWritten(delivered, 'answer') }
       const sent = online ? await write() : await answerOnce(home, requestId, mid, write)
       if (sent === 'again') return followerWrite(home, req, opId, p)
       if (!sent.ok) return sent
@@ -5458,7 +5507,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * with no session here (the server starts one). A message to a stopped session asks the same
    * rule (stoppedTarget); `only`: that session, when it has no task to pick by.
    */
-  function triggerTargetOf(home: string, taskId: string | undefined, only?: OfflineSliceSession): HostTriggerTarget {
+  function triggerTargetOf(home: string, taskId: string | undefined, only?: OfflineSliceSession, message = false): HostTriggerTarget {
     const slice = slices.get(home)
     if (!slice) return { ok: false, reason: 'no host copy for this Walnut' }
     if (!deps.triggerTarget) return { ok: false, reason: 'this host\'s Walnut server has no rule for a trigger fire\'s session' }
@@ -5468,7 +5517,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const all = taskId ? slice.sessions.concat(startedOf(home)) : only ? [only] : []
     const here: HostTriggerSession[] = all
       .filter((s) => !taskId || s.taskId === taskId || (!!slot && s.sid === slot))
-      .map((s) => ({ sid: s.sid, live: liveHere(home, s.sid), ...(s.aside ? { aside: true } : {}), ...(s.noResume ? { noResume: true } : {}), ...(s.acp ? { acp: true } : {}) }))
+      .map((s) => ({ sid: s.sid, live: liveHere(home, s.sid), ...(s.aside ? { aside: true } : {}), ...(s.acp && message && engineHere(home, s.sid) ? {} : { ...(s.noResume ? { noResume: true } : {}), ...(s.acp ? { acp: true } : {}) }) }))
     return deps.triggerTarget(task, here, { resume: !!deps.resume })
   }
 
@@ -5576,7 +5625,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const writeText = async (start: boolean): Promise<GatewayResult> => {
           const delivered = await writeOrStart(home, { sid: toSid, text, messageId: mid, online: false, start })
           const unsure = !delivered.ok && delivered.mayHaveRun === true
-          if (!delivered.ok && !unsure) return start ? notStarted(delivered.reason, delivered.code) : fail(delivered.personStopped ? 'not_running' : 'internal', delivered.personStopped ? delivered.reason : `delivery failed: ${delivered.reason}`)
+          if (!delivered.ok && !unsure) return !start && delivered.notWritten ? fail('not_running', delivered.reason) : notDelivered(delivered, 'answer', start)
           append(home, {
             kind: 'delivery', fromSessionId: fromSid, toSessionId: toSid,
             messageId: mid, ...(typeof d.requestId === 'string' ? { requestId: d.requestId } : {}), ...(d.reply === true ? { reply: true } : peerOfText(text)), ...(unsure ? { unsure: true as const } : {}),
@@ -5642,8 +5691,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         }, { title: typeof title === 'string' ? title : undefined })
         // A leader's delivery from another host: the leader's own send route handed the thread on already.
         const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: undefined, start, ...(opId ? { opId } : {}) })
-        if (!delivered.ok && delivered.mayHaveRun) return startMayHaveRun('message')
-        if (!delivered.ok) return start ? notStarted(delivered.reason, delivered.code) : fail(delivered.personStopped ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
+        if (!delivered.ok) return notDelivered(delivered, 'message', start)
         deps.log('info', 'offline host: leader delivered a peer message', { home, from: from.sid, fromHost: from.host, to: targetSid, requestId: row?.id, messageId: mid, started: start })
         return ok({
           delivery: 'queued', targetSessionId: targetSid, targetTitle: targetTitle ?? null,
@@ -5706,8 +5754,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const by = typeof sender.handOffFrom === 'string' && sender.handOffFrom !== sid && sessionOf(home, sender.handOffFrom) ? sender.handOffFrom : ''
       const asked = by ? rules.handOffOf(sender.handOff, (sender.handOff as { asks?: unknown } | undefined)?.asks === true) : undefined
       const handOff: PeerHandOff | undefined = asked ? { ...asked, by } : undefined
-      // An ACP session is never resumed here as a CLI: the server's ACP worker delivers it.
-      if (sessionOf(home, sid)?.acp) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
+      // An ACP session is never resumed here as a CLI: its worker takes it (engine-direct.ts), or the server does.
+      if (sessionOf(home, sid)?.acp && !engineHere(home, sid)) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
       const mid = messageId(given)
       // A replica asking again after a lost answer (the same message id, write-port.ts):
       // the first delivery answers, the session never gets the words twice. A retry can
@@ -5751,7 +5799,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const denied = roomFor(home)
         if (denied) return denied
         const delivered = await deliverWithTaskRouting(home, sid, told, mid, { person: true })
-        if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
+        if (!delivered.ok) return fail(delivered.notWritten ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
         append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard, ...(handOff ? { handOff } : {}) })
         if (keep) keptWordsBound(home)
         deps.log('info', 'offline host: a person wrote to a session while no server leads', { home, to: sid, messageId: mid })
@@ -6141,7 +6189,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, engineOf, noteEngineStarted, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, pendingStopOf, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,
     /** The follower's trigger_test (follower.trigger.test): the check run once here, as this host's own trigger_test runs it. */
     followerTriggerTest: (home: string, req: { actor?: unknown; args?: unknown }): Promise<GatewayResult> => {

@@ -1134,6 +1134,8 @@ export type SessionControlAction =
   // The companion asks whether this Mac's queue holds a phone message it
   // relayed, removing a pending one (core/sessions/mobile-relay-ledger.ts).
   | 'message.withdraw'
+  // And gives one back that no other way could deliver: this Mac takes its relay again.
+  | 'message.retake'
   // Box-level family (sessionId ignored):
   | 'server.notifications' | 'server.notifications.mark-read' | 'server.notifications.dismiss'
   // Stage 4d: the companion console's mark-read (ids and dedupKeys, the console
@@ -1628,6 +1630,13 @@ async function runControlRelay(action: string, sessionId: unknown, params: unkno
         if (!/^qm-[A-Za-z0-9-]{1,64}$/.test(messageId)) throw new SessionControlError('messageId is required', 400);
         const { withdrawMobileMessage } = await import('./mobile-relay-ledger.js');
         result = await withdrawMobileMessage(sessionId, messageId);
+        break;
+      }
+      case 'message.retake': {
+        const messageId = typeof p.messageId === 'string' ? p.messageId : '';
+        if (!/^qm-[A-Za-z0-9-]{1,64}$/.test(messageId)) throw new SessionControlError('messageId is required', 400);
+        const { retakeMobileMessage } = await import('./mobile-relay-ledger.js');
+        result = await retakeMobileMessage(sessionId, messageId);
         break;
       }
       case 'saved': case 'saved.add': case 'saved.edit': case 'saved.delete':

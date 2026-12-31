@@ -16,6 +16,7 @@
  * mapping bugs into a process we can't hot-fix.
  */
 
+import { ACP_PROMPT_PREFIX, ACP_STEER_PREFIX } from '../marker-find-core.js'
 import crypto from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { Writable, Readable } from 'node:stream'
@@ -530,6 +531,9 @@ export class AcpWorker {
     // `repeated`: taken before, so nothing of this copy reaches the engine (the server's session context in front of it).
     const dup = this.checkDuplicate('prompt', params.commandId)
     if (dup) return { ...(dup as Record<string, unknown>), repeated: true }
+    // The same message went into a running turn before (the other road to this session, engine-direct.ts).
+    const steered = this.checkDuplicate('steer', ACP_STEER_PREFIX + params.walnutMessageId)
+    if (steered) return { ...(steered as Record<string, unknown>), repeated: true }
     await this.adapterTurnSettled()
     const conn = this.requireConn()
     if (!this.providerSessionId) throw <WorkerError>{ kind: 'no_session', message: 'no provider session — call newSession/loadSession first' }
@@ -670,7 +674,7 @@ export class AcpWorker {
    *   caller's queue redeliver (adapter-side turn is deduped by commandId).
    */
   private async opSteer(params: SteerParams): Promise<unknown> {
-    const dup = this.checkDuplicate('steer', params.commandId)
+    const dup = this.checkDuplicate('steer', params.commandId) ?? this.checkDuplicate('prompt', ACP_PROMPT_PREFIX + params.walnutMessageId)
     if (dup) return dup
     const conn = this.requireConn()
     if (!this.providerSessionId) throw <WorkerError>{ kind: 'no_session', message: 'no provider session — call newSession/loadSession first' }
@@ -1026,6 +1030,16 @@ export class AcpWorker {
           if (next.length > 0) {
             this.configOptions = next
             this.sessionResponse = { ...asObject(this.sessionResponse), configOptions: next }
+          }
+        } else if (update.sessionUpdate === 'current_mode_update') {
+          // A mode the provider moved to itself: the snapshot says it in its mode control, and where it names its mode beside its controls.
+          const response = asObject(this.sessionResponse)
+          const isMode = (o: { id: string; category?: string }) => o.id === 'mode' || o.category === 'mode'
+          const control = this.configOptions.some(isMode)
+          if (control) this.configOptions = this.configOptions.map((o) => (isMode(o) ? { ...o, currentValue: update.currentModeId } : o))
+          this.sessionResponse = {
+            ...response, ...(control ? { configOptions: this.configOptions } : {}),
+            ...(response.modes || !control ? { modes: { ...asObject(response.modes), currentModeId: update.currentModeId } } : {}),
           }
         }
         // Raw to journal; zero interpretation here.

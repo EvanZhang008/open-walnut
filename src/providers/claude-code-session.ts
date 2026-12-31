@@ -14725,13 +14725,14 @@ export class SessionRunner {
    */
   private acpContract(session: AcpSession): {
     establish: () => Promise<string>
-    send: (message: string, walnutMessageId: string) => Promise<void>
+    /** 'joined': it is in a turn that ran already, so no turn of its own comes to an end. */
+    send: (message: string, walnutMessageId: string) => Promise<'joined' | void>
     abortTurn: () => Promise<void>
     requestTurnCompleteSelfReport?: (prompt: string, timeoutMs: number) => Promise<string>
   } {
     const candidate = session as unknown as {
       establish?: () => Promise<string>
-      send?: (message: string, walnutMessageId: string) => Promise<void>
+      send?: (message: string, walnutMessageId: string) => Promise<'joined' | void>
       abortTurn?: () => Promise<void>
       requestTurnCompleteSelfReport?: (prompt: string, timeoutMs: number) => Promise<string>
     }
@@ -17353,6 +17354,8 @@ export class SessionRunner {
     const msgs = await markNextProcessing(sessionId)
     if (msgs.length === 0) return
     if (await this.parkIfRedeliveryLoop(sessionId, msgs)) return
+    // The companion may have given it to the session's own machine meanwhile, whatever the engine.
+    if (await this.settledOnHost(sessionId, msgs) === 'ended') return
     const [message] = msgs
     // ACP turns are worker-authoritative (journal turn-ended/interrupted facts)
     // and their identity never renames mid-turn — the 60s Claude-shaped safety
@@ -17367,8 +17370,10 @@ export class SessionRunner {
     })
     this.acpDeliverySettlements.set(sessionId, settlement)
     try {
-      await this.acpContract(session).send(message.message, message.id)
+      const joined = await this.acpContract(session).send(message.message, message.id) === 'joined'
       const deliverySessionId = session.sessionId ?? sessionId
+      // No turn end will clear it: left, the session reads as working until the safety timer.
+      if (joined) this.clearActiveProcessing(sessionId)
       // The durable prompt fact now owns recovery. Remove the queue copy before
       // releasing terminal drain; a terminal frame can race this exact await.
       await removeProcessed(deliverySessionId, [message.id])
@@ -17455,6 +17460,7 @@ export class SessionRunner {
         msgs = await markNextProcessing(sessionId)
         if (msgs.length === 0) return injected
         if (await this.parkIfRedeliveryLoop(sessionId, msgs)) return injected
+        if (await this.settledOnHost(sessionId, msgs) === 'ended') return injected
         message = msgs[0]
         deliverySessionId = session.sessionId ?? sessionId
         try {

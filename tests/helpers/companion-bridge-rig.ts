@@ -14,6 +14,8 @@ export interface CompanionBridge {
   port: number
   /** The process manager's link to it is up. */
   linked: () => boolean
+  /** What the process manager's hello on that link said it can do. */
+  capabilities: () => string[]
   /** One companion command over the link, answered by the process manager. */
   request: (cmd: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** The companion goes away: it takes no new link, and the open one is dropped. */
@@ -25,13 +27,14 @@ export async function startCompanionBridge(): Promise<CompanionBridge> {
   await new Promise<void>((r) => wss.on('listening', () => r()))
   let bridge: WebSocket | null = null
   let closed = false
+  let said: string[] = []
   const replies = new Map<number, (m: Record<string, unknown>) => void>()
   let nextId = 10_000
   wss.on('connection', (ws) => {
     ws.on('message', (d) => {
       let f: Record<string, unknown>
       try { f = JSON.parse(String(d)) } catch { return }
-      if (f.ev === 'hello') { bridge = ws; return }
+      if (f.ev === 'hello') { bridge = ws; said = Array.isArray(f.capabilities) ? f.capabilities as string[] : []; return }
       if (f.ev === 'bridge-ping') { try { ws.send(JSON.stringify({ id: nextId++, cmd: 'ping', ackSeq: f.seq })) } catch { /* closed */ } return }
       if (typeof f.id === 'number' && replies.has(f.id)) { const r = replies.get(f.id)!; replies.delete(f.id); r(f) }
     })
@@ -40,6 +43,7 @@ export async function startCompanionBridge(): Promise<CompanionBridge> {
   return {
     port: (wss.address() as net.AddressInfo).port,
     linked: () => bridge !== null,
+    capabilities: () => said,
     request: (cmd, params) => {
       const id = nextId++
       return new Promise((resolve, reject) => {

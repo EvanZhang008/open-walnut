@@ -136,14 +136,33 @@ describe('leader book: the companion asks for the lead', () => {
     b.configure({ home: HOME, walnutId: WALNUT, backup: true })
     clock.now += T * 2
     b.backupClaim(WALNUT, 2, { ownServer: true, liveLimit: 0 })
-    b.backupLiveLimit(WALNUT, 1, 3)
-    b.backupLiveLimit(WALNUT, 2, undefined)
+    b.backupSaid(WALNUT, 1, { liveLimit: 3 })
+    b.backupSaid(WALNUT, 2, {})
     expect(b.backupLead(HOME)).toMatchObject({ epoch: 2, liveLimit: 0 })
-    b.backupLiveLimit(WALNUT, 2, 2)
+    b.backupSaid(WALNUT, 2, { liveLimit: 2 })
     expect(b.backupLead(HOME)).toMatchObject({ epoch: 2, liveLimit: 2 })
     b.primaryClaim(HOME)
-    b.backupLiveLimit(WALNUT, 2, 3)
+    b.backupSaid(WALNUT, 2, { liveLimit: 3 })
     expect(b.recordOf(HOME)).not.toHaveProperty('liveLimit')
+  })
+
+  it('its word on sessions of any engine holds for that lead, is said again without a new claim, and an older companion says none', () => {
+    const { b, clock, dir } = book()
+    b.configure({ home: HOME, walnutId: WALNUT, backup: true })
+    clock.now += T * 2
+    b.backupClaim(WALNUT, 2, { engineDirect: true })
+    expect(book({ dir }).b.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 2, engineDirect: true })
+    for (const said of [{}, { liveLimit: 3 }]) b.backupSaid(WALNUT, 2, said)
+    expect(b.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 2, engineDirect: true })
+    b.backupSaid(WALNUT, 1, { engineDirect: false })
+    expect(b.backupLead(HOME)).toHaveProperty('engineDirect')
+    b.backupSaid(WALNUT, 2, { engineDirect: false })
+    expect(book({ dir }).b.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 2 })
+    b.backupSaid(WALNUT, 2, { engineDirect: true })
+    expect(b.primaryClaim(HOME)).not.toHaveProperty('engineDirect')
+    clock.now += T * 2
+    b.backupClaim(WALNUT, 4)
+    expect(b.backupLead(HOME)).not.toHaveProperty('engineDirect')
   })
 
   it('needs the user to have allowed it', () => {

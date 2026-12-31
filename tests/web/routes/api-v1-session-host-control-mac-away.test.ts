@@ -36,6 +36,12 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   setMobileEventHandler: () => {},
 }))
 
+const direct = vi.hoisted(() => ({ on: false }))
+vi.mock('../../../src/core/replica-takeover.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/replica-takeover.js')>()
+  return { ...real, leaderExperimentOn: async (id: Parameters<typeof real.leaderExperimentOn>[0]) => (id === 'engine_direct' ? direct.on : real.leaderExperimentOn(id)) }
+})
+
 const leader = vi.hoisted(() => ({
   lastSeenAt: 0,
   leads: new Map<string, { walnutId: string; epoch: number }>(),
@@ -334,6 +340,52 @@ describe('a queued message the Mac holds, while the companion leads the session\
     hostAnswers({ 'control:queue': () => ({ ok: false, error: 'no whole search', errorKind: 'not_confirmed' }) })
     const unsure = await request(createApp()).delete(`/api/v1/sessions/${B}/queue/qm-1`)
     expect([unsure.status, unsure.body.error.code]).toEqual([503, 'bridge_offline'])
+  })
+})
+
+describe('a session of another engine, its host\'s process manager saying it controls one', () => {
+  beforeEach(() => { hostCaps.add('engine-direct-v1'); direct.on = true })
+  afterEach(() => { direct.on = false })
+
+  it('the switch off: nothing of it is asked of the host, its controls are the Mac\'s', async () => {
+    direct.on = false
+    hostAnswers({ status: () => ({ ok: true, exists: false }) })
+    const app = createApp()
+    expect((await request(app).post(`/api/v1/sessions/${X}/interrupt`).send({})).status).toBe(503)
+    expect((await request(app).post(`/api/v1/sessions/${X}/permission`).send({ requestId: 'perm-1', allow: true })).status).toBe(503)
+    expect((await request(app).get(`/api/v1/sessions/${X}`)).body).toMatchObject({ session: { process_status: 'idle' }, pendingPermissions: [] })
+    expect(hostCalls('devbox').map((c) => [c[1], (c[2] as { engineDirect?: unknown }).engineDirect])).toEqual([['status', undefined]])
+  })
+
+  it('takes a permission answer, a stop, an interrupt and a queue change, each at the lead\'s epoch', async () => {
+    hostAnswers({
+      'control:permission': (p) => ({ ok: true, status: 'resolved', requestId: p.requestId, allow: p.allow }),
+      'control:interrupt': () => ({ ok: true, wasRunning: true }),
+      'control:queue': () => ({ ok: true }),
+      'control:stop': () => ({ ok: true, stopped: true }),
+    })
+    const app = createApp()
+    expect((await request(app).post(`/api/v1/sessions/${X}/permission`).send({ requestId: 'perm-1', allow: true, optionId: 'allow-once' })).status).toBe(200)
+    expect((await request(app).post(`/api/v1/sessions/${X}/interrupt`).send({})).body).toMatchObject({ status: 'interrupted', wasRunning: true })
+    expect((await request(app).delete(`/api/v1/sessions/${X}/queue/qm-1`)).status).toBe(200)
+    expect((await request(app).post(`/api/v1/sessions/${X}/terminate`).send({})).body).toMatchObject({ status: 'terminated' })
+    const asked = hostCalls('devbox').filter((c) => c[1] === 'leader.control').map((c) => c[2] as Record<string, unknown>)
+    expect(asked.map((a) => [a.action, a.sid, a.epoch])).toEqual([['permission', X, 3], ['interrupt', X, 3], ['queue', X, 3], ['stop', X, 3]])
+    expect(asked[0].optionId).toBe('allow-once')
+    expect(macCalls()).toHaveLength(0)
+  })
+
+  it('the detail shows what it asks, with the options an answer can name', async () => {
+    const acpOptions = [{ optionId: 'allow-once', kind: 'allow_once', name: 'Allow once' }]
+    hostAnswers({ status: () => ({ ok: true, exists: true, alive: true, pendingCtrl: { reqId: 'perm-1', toolName: 'list files', receivedAt: 1, request: { subtype: 'can_use_tool', tool_name: 'list files', input: { command: 'ls docs/' }, acpOptions } } }) })
+    const detail = await request(createApp()).get(`/api/v1/sessions/${X}`)
+    expect(detail.body.pendingPermissions).toEqual([{ requestId: 'perm-1', toolName: 'list files', input: { command: 'ls docs/' }, acpOptions }])
+  })
+
+  it('what only its server can do is said with the host\'s sentence', async () => {
+    hostAnswers({ 'control:mode': () => ({ ok: false, errorKind: 'needs_server', error: 'its mode waits for its own Walnut' }) })
+    const res = await request(createApp()).post(`/api/v1/sessions/${X}/controls`).send({ id: 'mode', value: 'plan' })
+    expect([res.status, res.body.error]).toMatchObject([503, { code: 'needs_leader', message: 'its mode waits for its own Walnut' }])
   })
 })
 

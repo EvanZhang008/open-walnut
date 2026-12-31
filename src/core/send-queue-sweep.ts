@@ -36,7 +36,7 @@ import {
 } from './send-outcomes.js';
 import { macCannotTake, macGoneMeanwhile } from './leader/mac-heard.js';
 import { rowHand } from './send-queue-hand.js';
-import { directDeliveryGate, heldByRelay, macSaysOfSend, mayPassMac, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
+import { directDeliveryGate, giveBackToMac, heldByRelay, macSaysOfSend, mayPassMac, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
 
 /** Delivery attempts per pass (rows that only wait behind a held one do not count). */
 const FLUSH_ATTEMPTS_MAX = 50;
@@ -293,10 +293,17 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
       else if (outcome === 'hold-session') { heldSessions.add(op.sessionId); waitingSoon = true; }
       continue;
     }
+    // The Mac gave it back, and its host then said that only the Mac can start the session: the Mac's again.
+    let withdrawn = prior?.state === 'withdrawn';
+    if (withdrawn && !passMac && op.heldBy === 'mac-starts') {
+      const said = await giveBackToMac(op);
+      if (said === 'unreachable') { heldSessions.add(op.sessionId); waitingSoon = true; continue; }
+      withdrawn = said === 'kept';
+    }
     // The Mac gave it back and fenced it: only the direct path may deliver it,
     // and a relay of it would be refused there (mobile-relay-ledger.ts).
-    if (prior?.state === 'withdrawn' || passMac) {
-      const outcome = await deliverBankedDirect(op, file, { freed: prior?.state === 'withdrawn', pass });
+    if (withdrawn || passMac) {
+      const outcome = await deliverBankedDirect(op, file, { freed: withdrawn, pass });
       if (outcome === 'delivered') sent++;
       else if (outcome === 'hold-session') { heldSessions.add(op.sessionId); waitingSoon = true; }
       else if (outcome === 'hold-host') { holdHost(op); waitingSoon = true; }
@@ -566,7 +573,7 @@ async function deliverBankedDirect(
       const by: Record<typeof gate, HeldBy | null> = {
         hold: null, 'mac-copy': 'mac-copy', mac: opts.hostHasNoMac ? 'mac-link' : 'mac', closed: 'mac-link', 'host-judges': 'host', 'host-silent': 'host', 'host-unread': 'host',
       };
-      await noteHeldBy(op, by[gate]);
+      await noteHeldBy(op, gate === 'mac' && op.heldBy === 'mac-starts' ? 'mac-starts' : by[gate]);
       // The host did not answer: its other rows would wait on it the same way. Anything else is this
       // session's alone ('closed': it stays the relay's).
       return gate === 'host-silent' ? 'hold-host' : 'hold-session';

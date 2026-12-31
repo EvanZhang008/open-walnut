@@ -53,9 +53,19 @@ export type DirectSendOutcome =
    * any byte): the message may be held and tried again later. `sessionOnly`: what kept it
    * out is this session's (another Walnut's, a prompt waiting, a write refused), so the
    * host's other sessions are not held behind it (send-queue-sweep.ts). `notOwner`: the host
-   * takes this session only through another Walnut's relay, never by this path.
+   * takes this session only through another Walnut's relay, never by this path. `macStarts`: only the
+   * session's server can start it or put it right (providers/engine-direct.ts REFUSAL_WAITS): the message is the
+   * Mac's to deliver once it answers (send-queue-sweep.ts). `inTurn`: it goes in when the running turn ends.
    */
-  | { ok: false; kind: 'transport'; offline: boolean; ambiguous: boolean; message: string; hostJudged?: true; notSent?: true; sessionOnly?: true; notOwner?: true };
+  | { ok: false; kind: 'transport'; offline: boolean; ambiguous: boolean; message: string; hostJudged?: true; notSent?: true; sessionOnly?: true; notOwner?: true; macStarts?: true; inTurn?: true };
+
+/** The host's answer that it wrote nothing: the message is kept, and what it waits for is the host's word. */
+function notWrittenThere(r: Record<string, unknown>, message: string): DirectSendOutcome {
+  return {
+    ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true, sessionOnly: true, message,
+    ...(r.waits === 'primary' ? { macStarts: true as const } : {}), ...(r.reason === 'turn_active' ? { inTurn: true as const } : {}),
+  };
+}
 
 export interface DirectSendInput {
   host: string;
@@ -150,6 +160,9 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
   const { host, sessionId, messageId, stopFence } = input;
   const { bridgeRequest, BridgeOfflineError } = await import('../../web/ws/bridge-registry.js');
   const { markDirectIntent, clearDirectIntent } = await import('../send-outcomes.js');
+  // Said with each request: the host answers for a session of another engine only a companion whose switch is on.
+  const { engineDirectOn, engineModesOn } = await import('../leader/companion-own-server.js');
+  const engine = await engineDirectOn(host) ? { engineDirect: true } : {};
   const stopped = await overtakenByStop(input);
   if (stopped) return stopped;
   // `delivering` = a request that can start the turn is out (send / bridgeResume).
@@ -167,7 +180,7 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
   try {
     // Liveness precheck: a gone CLI (dead record, or a record the daemon lost)
     // gets a bridgeResume instead of a 409.
-    let status = await bridgeRequest(host, 'status', { sid: sessionId });
+    let status = await bridgeRequest(host, 'status', { sid: sessionId, ...engine });
     // Just-launched race (caught by the live suite, 2026-08-07): the spawn on the
     // primary is ASYNC, so a send fired right after the 201 finds no session yet
     // and the daemon rightly refuses a resume (no jsonl). While the launch seed is
@@ -178,7 +191,7 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
         const deadline = Date.now() + SPAWN_WAIT_MAX_MS;
         while (Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, SPAWN_POLL_MS));
-          status = await bridgeRequest(host, 'status', { sid: sessionId });
+          status = await bridgeRequest(host, 'status', { sid: sessionId, ...engine });
           if (status.exists === true) break;
         }
         log.web.info('mobile send waited for just-launched spawn', { sessionId, host, spawned: status.exists === true });
@@ -212,7 +225,7 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
         sid: sessionId, message: text, stopFence,
         // `dedupe`: the running CLI may have it from the Mac already; nothing is written then.
         uuid: lineUuid,
-        ...person,
+        ...person, ...engine,
         ...(ordered ? { markers: [{ message: text, messageId }], dedupe: true } : {}),
       });
       if (sent.ok !== true) {
@@ -232,22 +245,26 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
           });
           return { ok: false, kind: 'transport', offline: false, ambiguous: true, message: `Send failed part way (${written} written): ${reason}` };
         }
-        if (reason === 'ENXIO' || reason === 'session_dead' || reason === 'not_found') {
+        // Its host says nothing of it went in, whatever the reason: kept, and tried again (a session of another engine, engine-direct.ts).
+        if (sent.notWritten !== true && (reason === 'ENXIO' || reason === 'session_dead' || reason === 'not_found')) {
           return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_dead', message: 'Session process died mid-send' });
         }
         // The daemon answered, and did not write the line.
-        return notStarted({ ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true, sessionOnly: true, message: `Send failed: ${reason}` });
+        return notStarted(notWrittenThere(sent, `Send failed: ${reason}`));
       }
-      if (!ordered) await bridgeRequest(host, 'appendUserMarker', { sid: sessionId, message: text, messageId }).catch(() => {});
+      if (!ordered) await bridgeRequest(host, 'appendUserMarker', { sid: sessionId, message: text, messageId, ...engine }).catch(() => {});
       log.web.info('mobile session send via bridge (direct)', { sessionId, host, messageId, path: 'live' });
       return { ok: true, path: 'live' };
     }
     // Dead or lost: resume. The daemon rebuilds argv from its stored record when it
     // survived, else from the cwd/model hints; the message is the initial stdin
     // line, same as the Mac's --resume spawn path in session-runner.
+    // A session of another engine starts there in the mode the Mac's list says, or waits for the Mac.
+    const mode = engine.engineDirect ? (await engineModesOn(host))[sessionId] : undefined;
     await startDelivering();
     const resumed = await bridgeRequest(host, 'bridgeResume', {
-      sid: sessionId, message: text, uuid: lineUuid, cwd: input.cwd, model: input.model, stopFence, ...person,
+      sid: sessionId, message: text, uuid: lineUuid, messageId, cwd: input.cwd, model: input.model, stopFence, ...person, ...engine,
+      ...(mode !== undefined ? { engineModes: { [sessionId]: mode } } : {}),
     }, 30_000);
     if (resumed.reason === 'session_stopped') {
       return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_stopped', message: 'Message predates the latest stop; send a new message to continue' });
@@ -256,12 +273,24 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
       // Another Walnut's session: this host takes it only through that Walnut, so it is no death.
       return notStarted({ ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true, sessionOnly: true, notOwner: true, message: String(resumed.error ?? 'a session of another Walnut') });
     }
+    // The session has it from before; it was stopped since, and nothing was started for it.
+    if (!resumed.pid && resumed.ok === true && resumed.duplicate === true) return { ok: true, path: 'resumed' };
+    // A session of another engine: how much of it went in (engine-direct.ts). It may be there, or nothing is
+    // and it is kept: its budget is paused, its worker is being taken over, a turn runs, only the Mac can start it.
+    if (!resumed.pid && typeof resumed.written === 'string') {
+      log.web.warn('direct send failed after the resumed session may have taken it: its fate is unknown', { sessionId, host, messageId, reason: resumed.reason });
+      return { ok: false, kind: 'transport', offline: false, ambiguous: true, message: String(resumed.error ?? resumed.reason) };
+    }
+    if (!resumed.pid && resumed.notWritten === true) {
+      log.web.info('direct send held: the stopped session does not take it now', { sessionId, host, messageId, reason: resumed.reason, waits: resumed.waits });
+      return notStarted(notWrittenThere(resumed, String(resumed.error ?? resumed.reason)));
+    }
     if (!resumed.pid) {
       return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_dead', message: String(resumed.error ?? 'resume failed') });
     }
     // The Mac reads this marker when it is back and still holds a copy (providers/taken-on-host.ts): a lost one is tried again.
     for (let tries = 1; tries <= MARKER_TRIES; tries++) {
-      if (await bridgeRequest(host, 'appendUserMarker', { sid: sessionId, message: text, messageId }).then((r) => r.ok !== false, () => false)) break;
+      if (await bridgeRequest(host, 'appendUserMarker', { sid: sessionId, message: text, messageId, ...engine }).then((r) => r.ok !== false, () => false)) break;
       if (tries < MARKER_TRIES) await new Promise((r) => setTimeout(r, MARKER_RETRY_MS));
       else log.web.warn('a resumed session has the message, its marker could not be written', { sessionId, host, messageId });
     }

@@ -100,6 +100,24 @@ describe('message.withdraw on the Mac', () => {
     expect((await getQueue(SID)).map((m) => [m.id, m.status])).toEqual([['qm-mobile-wd0000000004', 'processing']])
   })
 
+  it('a message given back again (message.retake) is taken by its next relay, once; one that ran or was removed here is not', async () => {
+    const { conn, sent } = makeConn()
+    const retake = (messageId: string) => handleSessionControlRelay('message.retake', SID, { messageId })
+    await relay(conn, 'qm-mobile-wd0000000005', 6)
+    await withdraw('qm-mobile-wd0000000005')
+    await withdraw('qm-mobile-wd0000000006')
+    for (const id of ['qm-mobile-wd0000000005', 'qm-mobile-wd0000000006']) expect(await retake(id)).toEqual({ ok: true, result: { state: 'open' } })
+    // The fence is lifted on disk, not in memory alone.
+    resetCache()
+    for (const [i, id] of ['qm-mobile-wd0000000005', 'qm-mobile-wd0000000006', 'qm-mobile-wd0000000005'].entries()) await relay(conn, id, 7 + i)
+    expect((await getQueue(SID)).map((m) => m.id)).toEqual(['qm-mobile-wd0000000005', 'qm-mobile-wd0000000006'])
+    expect(sent.slice(-3).map((f) => f.params.errorKind)).toEqual([undefined, undefined, undefined])
+    await removeProcessed(SID, (await markNextProcessing(SID)).map((m) => m.id))
+    expect(await retake('qm-mobile-wd0000000005')).toEqual({ ok: true, result: { state: 'taken' } })
+    await relay(conn, 'qm-mobile-wd0000000005', 10)
+    expect((await getQueue(SID)).filter((m) => m.id === 'qm-mobile-wd0000000005')).toEqual([])
+  })
+
   it('refuses a message id that is not a phone message id', async () => {
     const res = await handleSessionControlRelay('message.withdraw', SID, { messageId: '../x' })
     expect(res).toMatchObject({ ok: false, errorKind: 'bad_request' })

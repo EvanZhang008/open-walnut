@@ -504,6 +504,9 @@ SOURCES=(
   src/providers/line-fate-core.ts
   src/providers/stream-lean-tail-core.ts
   src/providers/marker-find-core.ts
+  src/providers/engine-direct.ts
+  src/providers/engine-direct-capability.ts
+  src/providers/acp-permission-option.ts
   src/providers/replica-logs-core.ts
   src/providers/transfer-core.ts
   src/providers/write-part-frame.ts
