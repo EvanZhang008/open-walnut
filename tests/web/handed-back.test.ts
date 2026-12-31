@@ -131,7 +131,7 @@ describe('a message a Stop hands back', () => {
     expect(queueRowView(stored, SID, NO_LINE_WORDS).words).toBe(words)
     expect(queueRowBubble({ ...stored })?.text).toBe(words)
     // The relay is the one sender whose message holds such a block: it names the words apart.
-    const relays = callsOf(readFileSync('src/providers/daemon-connection.ts', 'utf8'), 'sendMessageToSession').filter((c) => /\bsource: 'mobile'/.test(c))
+    const relays = callsOf(readFileSync('src/providers/daemon-connection.ts', 'utf8'), 'sendMessageToSession').filter((c) => /\bsource: relayedSourceOf\('mobile'/.test(c))
     expect(relays).toEqual([expect.stringMatching(/\{ words \}/)])
   })
 

@@ -150,6 +150,7 @@ describe('ratchet: who writes in his name asks about both kinds', () => {
     const allowed: Record<string, string> = {
       'src/core/sessions/automated-client.ts': 'defines it',
       'src/core/sessions/stand-in-client.ts': 'the shared question',
+      'src/core/sessions/relayed-asker.ts': 'names each kind to the leader, which asks the shared question in its scope',
       'src/web/routes/person-caller.ts': 'isPersonCaller and noSessionReaches, the reach forms',
       'src/web/middleware/this-machine.ts': 'the person at this machine: a gate',
       'src/integrations/calendar/routes.ts': 'a yes given at this Mac: a gate',
