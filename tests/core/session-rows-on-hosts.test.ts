@@ -77,3 +77,23 @@ describe('sessionRowsOnHosts', () => {
     expect(_rowsByHostMadeForTesting() - before).toBe(1);
   });
 });
+
+describe('sessionRowsForReplica', () => {
+  it('hands every caller one list until a write, and that list stays as it was', async () => {
+    const sid = await make('farbox');
+    const list = await sessionRowsForReplica();
+    expect(await sessionRowsForReplica()).toBe(list);
+    const before = [...list];
+    await updateSessionRecord(sid, { title: 'Moved on' });
+    const next = await sessionRowsForReplica();
+    expect(next).not.toBe(list);
+    expect(next.find((s) => s.claudeSessionId === sid)?.title).toBe('Moved on');
+    const added = await make('farbox');
+    expect((await sessionRowsForReplica()).some((s) => s.claudeSessionId === added)).toBe(true);
+    await deleteSessionRecords(new Set([added]), 'test');
+    expect((await sessionRowsForReplica()).some((s) => s.claudeSessionId === added)).toBe(false);
+    // What the first caller holds never moved under it.
+    expect(list).toHaveLength(before.length);
+    expect(list.every((row, i) => row === before[i])).toBe(true);
+  });
+});

@@ -160,6 +160,7 @@ function invalidateSessionStoreCache(): void {
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
   rowsByHost = null;
+  replicaRows = null;
   clearWholeRecords();
 }
 
@@ -320,6 +321,7 @@ function patchSessionCacheRows(ids: ReadonlySet<string>): void {
   if (removed.size > 0) sessionStoreCache = sessionStoreCache.filter((s) => !removed.has(s.claudeSessionId));
   sessionStoreGen += 1;
   rowsByHost = null;
+  replicaRows = null;
 }
 
 /**
@@ -352,6 +354,7 @@ export function _resetSessionTrackerForTesting(): void {
   sessionInitialized = false;
   disarmPromptJob();
   rowsByHost = null;
+  replicaRows = null;
   sessionStoreCache = null;
   sessionStoreCacheDataVersion = null;
   sessionStoreGen += 1;
@@ -1183,12 +1186,18 @@ export function onSessionStoreWrite(cb: () => void): () => void {
 /**
  * Every row of the store as the canonical cached objects (the sessions copy
  * hashes each one once and keeps the hash against the object, which a write
- * replaces). READ ONLY: never mutate a row or the array, and collect what you
- * need before any await (a write patches the array in place).
+ * replaces). READ ONLY: never mutate a row or the array.
+ *
+ * One list per state of the store, shared by every caller of it: a write patches the store's own
+ * array in place and never this one, so it stays as it was over an await. Each ask copied the whole
+ * list (thousands of rows), and a leader with fifty hosts asks for each of their rounds.
  */
 export async function sessionRowsForReplica(): Promise<readonly SessionRecord[]> {
-  return [...await readStoreView()];
+  const rows = await readStoreView();
+  if (replicaRows?.of !== rows || replicaRows.gen !== sessionStoreGen) replicaRows = { of: rows, gen: sessionStoreGen, list: [...rows] };
+  return replicaRows.list;
 }
+let replicaRows: { of: readonly SessionRecord[]; gen: number; list: readonly SessionRecord[] } | null = null;
 
 /** The store's rows by host (normalizeHostKey), made once per state of the snapshot and dropped when a write changes it. */
 let rowsByHost: { of: readonly SessionRecord[]; gen: number; by: Map<string, SessionRecord[]> } | null = null;

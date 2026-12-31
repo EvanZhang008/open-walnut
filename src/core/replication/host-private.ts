@@ -386,7 +386,7 @@ export async function hostPrivacyNow(tasks?: ReadonlyArray<PrivacyTask>): Promis
     const last = rowsMemo
     if (last && sameRows(last.tasks, tasks) && sameRows(last.sessions, sessions)) return { ...last.value, derived: new Map() }
     const value = hostPrivacyOf(tasks, sessions)
-    rowsMemo = { tasks: [...tasks], sessions: [...sessions], value }
+    rowsMemo = { tasks: [...tasks], sessions, value }
     return { ...value, derived: new Map() }
   }
   const tm = await import('../task-manager.js')
@@ -414,10 +414,11 @@ export async function hostPrivacyNow(tasks?: ReadonlyArray<PrivacyTask>): Promis
 }
 
 let privacyMemo: { taskGen: number; sessionGen: number | null; value: HostPrivacy } | null = null
-/** The last answer for rows the caller read, with copies of the two lists it was for. */
+/** The last answer for rows the caller read, with a copy of its list and the session list of that moment (never changed: sessionRowsForReplica). */
 let rowsMemo: { tasks: readonly unknown[]; sessions: readonly unknown[]; value: HostPrivacy } | null = null
 /** The same objects in the same places. */
 function sameRows(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
   return true
