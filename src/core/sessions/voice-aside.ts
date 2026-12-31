@@ -33,6 +33,7 @@ import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { goneIdsOf } from '../session-channel/held-gone.js';
 import { noteVoiceCut, pendingVoiceCut, settleVoiceCut } from './voice-cut.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
+import { spokenPart } from '../tts/spoken-text.js';
 import { SAID_ALOUD_OUTCOME } from '../../lib/history-session-envelope.js';
 
 const besideFlag = experimentCache('voice_answer_beside');
@@ -49,8 +50,6 @@ const ANSWER_MS = 20_000;
 const STORE_MS = 2_000;
 /** With less than this left no side question is asked: the quickest took about 2.5 s. */
 const SHORTEST_ASK_MS = 3_000 + STORE_MS;
-/** What is read aloud is one or two sentences; anything past this is not an answer to say. */
-const WORDS_MAX = 600;
 /** How much of the message the notice quotes: enough to know which one it was. */
 const QUOTED = 120;
 /** The sends remembered, all sessions together: only the ones of a running step are ever asked about. */
@@ -84,10 +83,10 @@ export function saidAloudNote(words: string, asked: string, id?: string, instead
   return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: SAID_ALOUD_OUTCOME, note, answers: id, instead }, body: words });
 }
 
-/** One line of plain words, or null when the answer is nothing to say. Lines meant for Walnut go first: on one line with the words no client can tell them. */
+/** One line of plain words, or null when the answer is nothing to say. Lines meant for Walnut, and what stands below a `---` line, go first: on one line with the words no client can tell them. */
 function speakable(answer: string): string | null {
-  const words = stripTurnMarker(answer).replace(/\s+/g, ' ').trim();
-  return words && words.length <= WORDS_MAX ? words : null;
+  const words = spokenPart(stripTurnMarker(answer)).head.replace(/\s+/g, ' ').trim();
+  return words || null;
 }
 
 /**

@@ -8,7 +8,7 @@
  *   PUT  /voice/settings { speed? } → the same, with `was` when it changed; heard from the next sentence on
  *   POST /voice/ack                 → { kind: 'none', say: null }: gone, kept for apps installed before 2026-12-28
  *   POST /voice/spoken { text, piece?, language? }
- *                                   → { text, language, truncated, chunks, rest? } | { text: null }
+ *                                   → { text, language, truncated, chunks } | { text: null }
  *   POST /voice/speak  { text, language?, previousText?, nextText?, stream?, engine?, voice? }
  *                                   → 200 audio/mpeg (ElevenLabs, streamed as it is made) or audio/wav (the local voice, whole);
  *                                     with stream: true the local voice answers audio/L16 as it is made.
@@ -25,14 +25,12 @@
  * model wrote them (`voice/ack`); `ack: false` tells an app installed before that to ask for none.
  *
  * `spoken` turns a reply into what is said (src/core/tts/spoken-text.ts: the part
- * before `---`, no code, tables or paths, about 40 seconds at most) and cuts it in
- * pieces (`rest`, only when truncated, is the rest-on-screen line it appended); a
+ * before `---`, no code, tables or paths; all of it, however long) and cuts it in
+ * pieces; a
  * client then asks `speak` for each piece, the next one while the first plays.
  * `piece: true` marks one part of an answer still streaming (the web reads the
- * answer sentence by sentence as it is written): cleaned the same way, with no
- * length budget and no rest line. `language` (a BCP-47 tag) says which language the
- * answer is said in, so the rest line matches what was said (a client reading a
- * streamed Chinese answer whose detail is English). With `engine: "device"` the client speaks the pieces with its own system
+ * answer sentence by sentence as it is written): cleaned the same way.
+ * `language` (a BCP-47 tag) says which language the answer is said in. With `engine: "device"` the client speaks the pieces with its own system
  * voice and never calls `speak`.
  *
  * Chinese may have an engine of its own (the experimental local voice, which reads
@@ -205,7 +203,7 @@ voiceV1Router.post('/voice/spoken', (req: Request, res: Response) => {
     sendError(res, 400, 'bad_request', `text is longer than ${MAX_REPLY_CHARS} characters`)
     return
   }
-  const spoken = piece ? prepareSpokenPiece(text) : prepareSpokenText(text, undefined, language as string | undefined)
+  const spoken = piece ? prepareSpokenPiece(text) : prepareSpokenText(text, language as string | undefined)
   res.json(spoken ?? { text: null })
 })
 

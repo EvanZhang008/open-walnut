@@ -82,12 +82,11 @@ vi.mock('../../../web/src/api/voice', () => ({
     constructor(message: string, readonly status: number, readonly fallback: boolean, readonly code = '') { super(message) }
   },
   // The server's cleaning, simplified: the words as they are, their language from the words.
-  spokenReply: async (text: string, opts: { piece?: boolean; language?: string } = {}) => {
+  spokenReply: async (text: string, _opts: { piece?: boolean } = {}) => {
     const head = text.split('\n---')[0]!.replace(/\n/g, ' ').trim()
     if (!head) return null
-    const language = opts.language ?? (/[\u4e00-\u9fff]{2}/.test(head) ? 'zh-CN' : 'en-US')
-    if (opts.piece || !text.includes('\n---')) return { text: head, language, truncated: false, chunks: [head] }
-    return { text: `${head} REST`, language, truncated: true, chunks: [head, 'REST'], rest: 'REST' }
+    const language = (/[\u4e00-\u9fff]{2}/.test(head) ? 'zh-CN' : 'en-US')
+    return { text: head, language, truncated: text.includes('\n---'), chunks: [head] }
   },
 }))
 vi.mock('../../../web/src/api/reply-language', () => ({ replyHoldScript: () => null }))
@@ -504,21 +503,21 @@ describe('the answer reader names the turn on everything it hands out', () => {
     expect(answer.last()).toMatchObject({ language: 'zh-CN', turn: turns[0] })
   })
 
-  it('pieces, the rest line, a run of kept pieces, Replay and a result read whole all carry their turn', async () => {
+  it('pieces, a run of kept pieces, Replay and a result read whole all carry their turn', async () => {
     const { answer, handed, delta, result } = conversation(false)
-    // A streamed turn that was cut at a rule: two pieces and the rest line.
+    // A streamed turn with a rule in it: two pieces.
     answer.sent()
     delta('First part is here. ', 'm1')
     delta('Second part.\n---\nDetail.', 'm1')
     result('First part is here. Second part.\n---\nDetail.')
     await settle()
-    expect(handed.map((r) => r.text)).toEqual(['First part is here.', 'Second part.', 'REST'])
+    expect(handed.map((r) => r.text)).toEqual(['First part is here.', 'Second part.'])
     const turn = handed[0]!.turn
     expect(typeof turn).toBe('number')
-    expect(handed.map((r) => r.turn)).toEqual([turn, turn, turn])
+    expect(handed.map((r) => r.turn)).toEqual([turn, turn])
     // Pieces kept while the person had the floor, said as one run; and Replay.
     expect(answer.wordsFor('First part is here. Second part.')).toMatchObject({ chunks: ['First part is here.', 'Second part.'], turn })
-    expect(answer.last()).toMatchObject({ chunks: ['First part is here.', 'Second part.', 'REST'], turn })
+    expect(answer.last()).toMatchObject({ chunks: ['First part is here.', 'Second part.'], turn })
     // Nothing of the next answer streamed: read whole, a turn of its own.
     answer.sent()
     result('All tests passed.')

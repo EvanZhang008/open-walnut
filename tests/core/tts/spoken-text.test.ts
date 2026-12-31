@@ -4,7 +4,7 @@
  * Non-ASCII test data is written with \u escapes (repo language rule).
  */
 import { describe, expect, it } from 'vitest'
-import { chunksOf, estimatedSeconds, languageOf, plain, prepareSpokenPiece, prepareSpokenText, REST_ON_SCREEN, sentences, shortenPaths, spokenPart } from '../../../src/core/tts/spoken-text.js'
+import { chunksOf, estimatedSeconds, languageOf, plain, prepareSpokenPiece, prepareSpokenText, sentences, shortenPaths, spokenPart } from '../../../src/core/tts/spoken-text.js'
 
 // "Done, all tests passed." / "Details are on screen." in Chinese.
 const ZH_DONE = '\u597d\u7684\uff0c\u6d4b\u8bd5\u90fd\u901a\u8fc7\u4e86\u3002'
@@ -13,16 +13,18 @@ const ZH_DETAIL = '\u8be6\u60c5\u5728\u5c4f\u5e55\u4e0a\u3002'
 describe('spoken part', () => {
   it('reads only what comes before a line holding only ---', () => {
     const r = prepareSpokenText(`I fixed the login bug and the tests pass.\n\n---\n\n## Detail\n\n\`\`\`ts\nconst x = 1\n\`\`\``)!
-    // Walnut says the rest is on screen, never the session (the phone adds its own line too).
-    expect(r.text).toBe('I fixed the login bug and the tests pass. The rest is on screen.')
+    expect(r.text).toBe('I fixed the login bug and the tests pass.')
     expect(r.truncated).toBe(true)
   })
 
-  it('says it in the answer\'s language, and never after an answer with no detail', () => {
-    const zh = prepareSpokenText(`${ZH_DONE}\n\n---\n\n| a | b |`)!
-    expect(zh.text).toBe(`${ZH_DONE}${ZH_DETAIL}`)
-    expect(zh.language.startsWith('zh')).toBe(true)
-    expect(prepareSpokenText(ZH_DONE)!.text).toBe(ZH_DONE)
+  it('adds no words of its own, whatever stands below the line: a card line nobody sees, or a table', () => {
+    for (const below of ['<walnut-card thread="th-0123456789ab" state="done" latest="Fixed."/>', '| a | b |']) {
+      expect(prepareSpokenText(`${ZH_DONE}\n\n---\n\n${below}`)).toEqual({ text: ZH_DONE, language: 'zh-CN', truncated: true, chunks: [ZH_DONE] })
+    }
+  })
+
+  it('a reply that is only a page gives the words in it, never a line that points to the screen', () => {
+    expect(prepareSpokenText('<div style="color:green">The build passed.</div>')?.text).toBe('The build passed.')
   })
 
   it('a reply that opens with a rule is read whole, never silent', () => {
@@ -95,14 +97,21 @@ describe('language', () => {
   })
 })
 
-describe('length budget', () => {
-  it('cuts at a sentence end and says the rest is on screen', () => {
-    const long = Array.from({ length: 40 }, (_, i) => `Sentence number ${i} is here.`).join(' ')
+describe('no length limit', () => {
+  it('a text of many minutes is given whole, in pieces a voice engine takes', () => {
+    const long = Array.from({ length: 400 }, (_, i) => `Sentence number ${i} is here.`).join(' ')
     const r = prepareSpokenText(long)!
-    expect(r.truncated).toBe(true)
-    expect(r.text.endsWith(REST_ON_SCREEN)).toBe(true)
-    expect(estimatedSeconds(r.text)).toBeLessThanOrEqual(42)
-    expect(r.text).toMatch(/here\. The rest is on screen\.$/)
+    expect(r).toMatchObject({ text: long, truncated: false })
+    expect(r.chunks.join(' ')).toBe(long)
+    expect(estimatedSeconds(long)).toBeGreaterThan(600)
+  })
+
+  it('a sentence that never ends, with no comma, still comes in pieces, every word of it', () => {
+    for (const endless of [Array.from({ length: 3000 }, (_, i) => `word${i}`).join(' '), ZH_DONE.slice(3, 9).repeat(600)]) {
+      const chunks = chunksOf(endless)
+      expect(Math.max(...chunks.map((c) => c.length))).toBeLessThan(500)
+      expect(chunks.join('').replace(/ /g, '')).toBe(endless.replace(/ /g, ''))
+    }
   })
 
   it('a short reply is whole and not truncated', () => {
@@ -130,6 +139,13 @@ describe('pieces', () => {
     expect(sentences('Version 2.5 is out. Try it.')).toEqual(['Version 2.5 is out.', ' Try it.'])
   })
 
+  it('words with no place to cut never make a piece longer than a voice engine takes', () => {
+    const run = 'a'.repeat(4500)
+    const chunks = chunksOf(run)
+    expect(chunks.join('')).toBe(run)
+    expect(Math.max(...chunks.map((c) => c.length))).toBeLessThanOrEqual(1000)
+  })
+
   it('a very long sentence is cut at a comma', () => {
     const clause = 'and then we looked at the next part of the list'
     const chunks = chunksOf(`${Array.from({ length: 6 }, () => clause).join(', ')}.`)
@@ -138,23 +154,13 @@ describe('pieces', () => {
   })
 })
 
-describe('rest line and streaming pieces', () => {
-  it('a cut reply names the line it appended in rest; an uncut one has no rest', () => {
-    const cut = prepareSpokenText('Done.\n\n---\n\nDetail.')!
-    expect(cut.rest).toBe(REST_ON_SCREEN)
-    expect(cut.text.endsWith(cut.rest!)).toBe(true)
-    expect(prepareSpokenText(`${ZH_DONE}\n\n---\n\n| a |`)!.rest).toBe(ZH_DETAIL)
-    expect('rest' in prepareSpokenText('Done.')!).toBe(false)
-  })
-
-  it('a piece is cleaned like a reply with no budget and no rest line', () => {
+describe('streaming pieces', () => {
+  it('a piece is cleaned like a reply', () => {
     const long = 'We are still reading the log file line by line. '.repeat(30)
     expect(estimatedSeconds(long)).toBeGreaterThan(40)
     const piece = prepareSpokenPiece(`**Now** ${long}`)!
     expect(piece.truncated).toBe(false)
-    expect(piece.rest).toBeUndefined()
     expect(piece.text.startsWith('Now We are still')).toBe(true)
-    expect(piece.text).not.toContain(REST_ON_SCREEN)
     expect(prepareSpokenPiece(ZH_DONE)!.language).toBe('zh-CN')
     expect(prepareSpokenPiece('```\nx\n```')).toBeNull()
   })

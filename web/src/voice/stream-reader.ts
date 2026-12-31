@@ -8,9 +8,8 @@
  * newline. What it releases is raw text; the server cleans it into plain speech
  * (POST /api/v1/voice/spoken with `piece: true`).
  *
- *   - a line holding only `---` ends what is read of that message (the detail below
- *     it stays on screen), and the reader records that it cut, so the rest-on-screen
- *     line is said once at the end; a rule with nothing said before it is not a cut (the
+ *   - a line holding only `---` ends what is read of that message: the session put what is not
+ *     for the ear below it, and nothing is said about that; a rule with nothing said before it is no end (the
  *     server's spokenPart rule): a message that opens with a table, a picture or a page
  *     and puts its words below the rule is read from there, never left silent;
  *   - front matter at the very top (`---`, `key: value` lines, `---`) is not read: a message
@@ -26,12 +25,14 @@
  *     included, so a full stop inside one never ends a sentence there; `<style>`,
  *     `<script>` and `<svg>` are skipped to their closing tag, a widget (`<div>`,
  *     `<table>`, a list) to its own closing tag or the next blank line; any other tag is
- *     only taken out. A page of markup spends none of the budget;
+ *     only taken out;
  *   - a list number ("1. Open the file") and an abbreviation ("Dr.", "e.g.") are not
  *     sentence ends, and a closing quote or bracket goes with the sentence it closes;
  *   - a message's unfinished last sentence is released when the message closes: a
  *     tool call starts, another message begins, or the turn ends;
- *   - a running estimate of spoken seconds stops it at the budget (a cut too);
+ *   - nothing is left out for its length: how much is said is the session's own choice, made on what the
+ *     person asked. Never add a limit here: a clock cannot tell a short answer that ran long from a text
+ *     they asked to hear whole, and a listener who cannot look at a screen loses the end of both;
  *   - `missed()` (the connection dropped while the turn ran, usually a restart): a message begun
  *     before it goes on only from its whole text, sent again or in the turn's result, and only what
  *     that has beyond the words already read is read: nothing twice, nothing left out, in order;
@@ -41,10 +42,8 @@
 
 import { blockEnd, codeSpanEnd, frontMatterEnd, opens, rawEnd, scanFrom, tagAt, type ElementScan } from '@open-walnut/spoken-markup';
 
-export const STREAM_BUDGET_SECONDS = 40;
-
-/** Seconds a voice takes, roughly: about 4 Chinese characters or 2.5 English words a second
- *  (the server's src/core/tts/spoken-text.ts estimatedSeconds). */
+/** Seconds a voice takes, roughly: about 4 Chinese characters or 2.5 English words a second.
+ *  Only for where the voice is in a piece, never for how much is read. */
 export function estimatedSeconds(text: string): number {
   let cjk = 0, words = 0, inWord = false;
   for (const ch of text) {
@@ -94,7 +93,7 @@ interface Message {
   /** Index just after the `---` line that ended its spoken part, or -1. */
   ruleEnd: number;
   muted: boolean;
-  /** Something of this message could be said (released, or held back only by a mute or the budget). */
+  /** Something of this message could be said (released, or held back only by a mute). */
   spoke: boolean;
   /** Inside an element that is skipped whole (a widget, a style block): where the search for its end is. */
   skip: (ElementScan & { raw: boolean }) | null;
@@ -144,8 +143,6 @@ export interface Sent { at: number; muted: boolean; began: boolean }
 export class StreamReader {
   private readonly messages: Message[] = [];
   private readonly open = new Map<string, Message>();
-  private seconds = 0;
-  private overBudget = false;
   private muteNew = false;
   /** Increments of this turn were missed. */
   private gap = false;
@@ -157,8 +154,6 @@ export class StreamReader {
   released = 0;
   /** The messages sent that this turn answers or ran under, but for those refused (`takeBack`). */
   private sends: Sent[] = [];
-
-  constructor(private readonly budgetSeconds = STREAM_BUDGET_SECONDS) {}
 
   /** `delta` of message `msgId` arrived; returns the segments that can be said now. */
   feed(msgId: string | undefined, delta: string): string[] {
@@ -303,20 +298,9 @@ export class StreamReader {
     return this.messages.length === 0;
   }
 
-  /**
-   * Something was left out: a `---` rule with detail after it, the budget ran out, or the turn
-   * was nothing but a widget or a page (nothing of it could be said, so the line that says the
-   * rest is on screen is all there is to say).
-   */
-  get cut(): boolean {
-    return this.overBudget
-      || this.messages.some((m) => !m.muted && m.ruleEnd >= 0 && m.text.slice(m.ruleEnd).trim() !== '')
-      || (this.released === 0 && this.messages.some((m) => !m.muted && m.skipped));
-  }
-
-  /** Every message's text, for the server to find the rest-on-screen line in. */
-  allText(): string {
-    return this.messages.map((m) => m.text).join('\n\n');
+  /** Nothing of it could be said as it streamed, and it holds a widget or a page: the words in that are its answer. */
+  get onlyPage(): boolean {
+    return this.released === 0 && this.messages.some((m) => !m.muted && m.skipped);
   }
 
   /** Whether the turn's final text (`result`) was read as it streamed, muted, or never seen. */
@@ -345,10 +329,7 @@ export class StreamReader {
       // A table row has no spoken form.
       if (!speakable(s) || t.slice(m.lineStart, m.lineStart + 64).trimStart().startsWith('|')) return;
       m.spoke = true;
-      if (m.muted || this.overBudget) return;
-      const secs = estimatedSeconds(s);
-      if (this.seconds > 0 && this.seconds + secs > this.budgetSeconds) { this.overBudget = true; return; }
-      this.seconds += secs;
+      if (m.muted) return;
       this.released++;
       out.push(s);
     };

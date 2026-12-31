@@ -10,7 +10,8 @@ import { StreamReader } from '../../../web/src/voice/stream-reader'
 import { joinSpoken } from '../../../web/src/voice/conversation-machine'
 import { prepareSpokenPiece, prepareSpokenText } from '../../../src/core/tts/spoken-text'
 
-interface Case { name: string; raw: string; spoken: string | null }
+/** `spoken`: every reader's; `read`, where given, is what the server and the web say (the phone still adds its own line). */
+interface Case { name: string; raw: string; spoken: string | null; read?: string }
 const CASES = (JSON.parse(readFileSync('tests/fixtures/spoken-text/cases.json', 'utf8')) as { cases: Case[] }).cases
 
 /** What the web says of `raw` arriving `size` characters at a time. */
@@ -20,14 +21,14 @@ function streamed(raw: string, size: number): string | null {
   for (let i = 0; i < raw.length; i += size) segments.push(...reader.feed('m', raw.slice(i, i + size)))
   segments.push(...reader.finish())
   const said = segments.map((s) => prepareSpokenPiece(s)?.text).filter((s): s is string => !!s)
-  // The line after a cut comes from the server, asked with everything the turn wrote.
-  if (reader.cut) { const rest = prepareSpokenText(reader.allText())?.rest; if (rest) said.push(rest) }
+  // Only a page: the words in it, from the server.
+  if (reader.onlyPage) { const page = prepareSpokenText(raw)?.text; if (page) said.push(page) }
   return said.length ? said.reduce(joinSpoken) : null
 }
 
 describe('spoken text: the shared cases, read as they stream on the web', () => {
   it.each(CASES.flatMap((c) => [1, 7, 100_000].map((size) => [c.name, size, c] as const)))('%s, %i characters at a time', (_name, size, c) => {
-    expect(streamed(c.raw, size)).toBe(c.spoken)
+    expect(streamed(c.raw, size)).toBe(c.read ?? c.spoken)
   })
 
   it('nothing inside a tag is ever handed on, whatever the part size', () => {

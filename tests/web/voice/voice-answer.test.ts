@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-interface SpokenCall { text: string; opts: { piece?: boolean; language?: string } }
+interface SpokenCall { text: string; opts: { piece?: boolean } }
 const calls: SpokenCall[] = []
 /** When set, the next calls wait for `release()`: a slow server. */
 let gate: Promise<void> | null = null
@@ -14,17 +14,16 @@ let gate: Promise<void> | null = null
 const fails: Error[] = []
 let lost = 0
 vi.mock('../../../web/src/api/voice', () => ({
-  spokenReply: async (text: string, opts: { piece?: boolean; language?: string } = {}) => {
+  spokenReply: async (text: string, opts: { piece?: boolean } = {}) => {
     calls.push({ text, opts })
     if (gate) await gate
     if (fails.length) throw fails.shift()
-    // The server's rules, simplified: the part before a rule, its language from the words.
+    // The server's rules, simplified: the part before a rule, its language from the words; a page has words only for a whole reply.
+    if (text.startsWith('<div>')) return opts.piece ? null : { text: 'In the page.', language: 'en-US', truncated: false, chunks: ['In the page.'] }
     const head = text.split('\n---')[0]!.replace(/\n/g, ' ').trim()
     if (!head) return null
-    const language = opts.language ?? (/[\u4e00-\u9fff]{2}/.test(head) ? 'zh-CN' : 'en-US')
-    if (opts.piece || !text.includes('\n---')) return { text: head, language, truncated: false, chunks: [head] }
-    const rest = language.startsWith('zh') ? 'ZH-REST' : 'The rest is on screen.'
-    return { text: `${head} ${rest}`, language, truncated: true, chunks: [head, rest], rest }
+    const language = (/[\u4e00-\u9fff]{2}/.test(head) ? 'zh-CN' : 'en-US')
+    return { text: head, language, truncated: text.includes('\n---'), chunks: [head] }
   },
   speakPiece: async () => new ArrayBuffer(0),
   SpeakError: class extends Error {},
@@ -50,6 +49,42 @@ function setup(state: Partial<VoiceState> = {}, host: Partial<VoiceAnswerHost> =
 }
 
 beforeEach(() => { fails.length = 0; lost = 0; calls.length = 0; gate = null; holdScript = null })
+
+describe('every word written for the ear is said, and none of Walnut\'s own', () => {
+  const LINES = Array.from({ length: 300 }, (_, i) => `Line ${i} of the tale is here.`)
+
+  it.each([['a voice message', true], ['no message of theirs', false]])('a text of many minutes, for %s: to its last sentence, then nothing', async (_name, asked) => {
+    const { answer, events, delta, result } = setup(asked ? {} : { phase: 'listening', turn: false })
+    if (asked) answer.sent()
+    for (const line of LINES) delta(`${line} `)
+    delta('\n\n---\n\nThe source.')
+    result(`${LINES.join(' ')} \n\n---\n\nThe source.`)
+    await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'reply', spoken: null, streamed: true }))
+    expect(events.slice(0, -1).map((e) => (e as { spoken: string }).spoken)).toEqual(LINES)
+    // Pieces kept under a take are found again as that run, not as the whole answer from its top.
+    const kept = LINES.slice(40).join(' ')
+    expect(answer.wordsFor(kept)?.text).toBe(kept)
+  })
+
+  it('a card line below the rule, which nobody sees, adds nothing', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    const text = 'All tests passed.\n---\n<walnut-card thread="th-0123456789ab" state="done" latest="Passed."/>'
+    delta(text)
+    result(text)
+    await settle()
+    expect(events).toEqual([{ type: 'piece', spoken: 'All tests passed.' }, { type: 'reply', spoken: null, streamed: true }])
+  })
+
+  it('an answer that is only a page: the words in it', async () => {
+    const { answer, events, delta, result } = setup()
+    answer.sent()
+    delta('<div>\n<b>In the page</b>\n</div>')
+    result('<div>\n<b>In the page</b>\n</div>')
+    await settle()
+    expect(events).toEqual([{ type: 'reply', spoken: 'In the page.' }])
+  })
+})
 
 describe('the server is away while an answer streams', () => {
   const down = () => new TypeError('Failed to fetch')
@@ -362,6 +397,16 @@ describe('voice answer', () => {
     expect(answer.wordsFor('Third part.')?.chunks).toEqual(['Third part.'])
   })
 
+  it('a line said twice does not lose the run: a long text goes on from where a noise held it, not from its top', async () => {
+    const { answer, delta } = setup()
+    answer.sent()
+    for (const line of ['Once there was a mill.', 'The wheel turned.', 'It rained all day.', 'The wheel turned.', 'The wheel turned.', 'Then it stopped.']) delta(`${line} `)
+    await settle()
+    const kept = 'The wheel turned. It rained all day. The wheel turned. The wheel turned. Then it stopped.'
+    expect(answer.wordsFor(kept)?.text).toBe(kept)
+    expect(answer.wordsFor('The wheel turned. The wheel turned.')?.chunks).toHaveLength(2)
+  })
+
   // "OK." asked for alone got the English voice, and the Chinese answer after it was pinned to that voice.
   it('first words too few to tell their language wait for the next ones: the turn\'s first piece is in its language', async () => {
     const { answer, events, delta } = setup()
@@ -414,7 +459,7 @@ describe('voice answer', () => {
     expect(cut.events).toEqual([{ type: 'piece', spoken: zh }])
   })
 
-  it('a streamed result is not read again; a cut adds the rest line in the language that was said', async () => {
+  it('a streamed result is not read again, and what stands below the rule is not mentioned', async () => {
     const { answer, events, delta, result } = setup()
     answer.sent()
     const zh = '\u597d\u3002'
@@ -424,10 +469,9 @@ describe('voice answer', () => {
     result(`${zh}${zhMore}\n\n---\n\nEnglish detail text that is long.`)
     await settle()
     expect(events.map((e) => e.type)).toEqual(['piece', 'piece', 'reply'])
-    expect(events[2]).toEqual({ type: 'reply', spoken: 'ZH-REST', streamed: true })
-    // One character was enough for a Chinese voice, and the rest line was asked in it.
+    expect(events[2]).toEqual({ type: 'reply', spoken: null, streamed: true })
+    // One character was enough for a Chinese voice.
     expect(answer.wordsFor(zh)?.language).toBe('zh-CN')
-    expect(calls.at(-1)!.opts.language).toBe('zh-CN')
   })
 
   it('the same words twice: a new turn is read, a true repeat with no turn running is not', async () => {
@@ -507,7 +551,7 @@ describe('voice answer', () => {
     expect(read).toEqual(['m1', 'm2'])
   })
 
-  it('a barge-in while the turn is finishing drops its last pieces and its rest line', async () => {
+  it('a barge-in while the turn is finishing drops its last pieces', async () => {
     const { answer, events, delta, result } = setup()
     answer.sent()
     delta('It was said already. Last words')
@@ -521,19 +565,6 @@ describe('voice answer', () => {
     open()
     await settle()
     expect(events).toEqual([{ type: 'piece', spoken: 'It was said already.' }, { type: 'reply', spoken: null, streamed: true }])
-    // The same for a rest line still on its way.
-    const b = setup()
-    b.answer.sent()
-    b.delta('It was said already. ')
-    await settle()
-    gate = new Promise((r) => { open = r })
-    b.result('Missed.\n---\ndetail')
-    await settle()
-    b.answer.mute()
-    gate = null
-    open()
-    await settle()
-    expect(b.events.at(-1)).toEqual({ type: 'reply', spoken: null, streamed: true })
   })
 
   it('a result that matches no streamed message is never read whole after its pieces', async () => {
@@ -544,13 +575,13 @@ describe('voice answer', () => {
     result('The build passed and here is more.')
     await settle()
     expect(events).toEqual([{ type: 'piece', spoken: 'Checking now.' }, { type: 'reply', spoken: null, streamed: true }])
-    // With a cut in it, only its rest line.
+    // Nothing of Walnut's is said about it either.
     const b = setup()
     b.answer.sent()
     b.delta('Checking now. ', 'm1')
     b.result('Missed words.\n---\ndetail')
     await settle()
-    expect(b.events.at(-1)).toEqual({ type: 'reply', spoken: 'The rest is on screen.', streamed: true })
+    expect(b.events.at(-1)).toEqual({ type: 'reply', spoken: null, streamed: true })
   })
 
   it('nothing streamed: the whole answer, as before', async () => {

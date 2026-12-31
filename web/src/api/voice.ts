@@ -30,8 +30,6 @@ export interface SpokenReply {
   language: string;
   truncated: boolean;
   chunks: string[];
-  /** Only when truncated: the rest-on-screen line that ends `text`. */
-  rest?: string;
   /**
    * The answer these words belong to, set by this client (voice/voice-answer.ts),
    * never by the server: the speaker reads everything of one answer with one voice.
@@ -108,11 +106,10 @@ export function warmUpVoice(): Promise<VoiceStatus> {
 
 /**
  * What to say for a reply, or null when nothing in it can be said (only code, a table).
- * `piece`: the text is one part of an answer still streaming (no length budget, no rest line).
- * `language`: the language it is said in (the rest line follows it), instead of the one detected.
+ * `piece`: the text is one part of an answer still streaming (null when nothing in it can be said, where a whole reply gives the words of its page).
  */
-export async function spokenReply(text: string, opts: { piece?: boolean; language?: string } = {}): Promise<SpokenReply | null> {
-  const body = { text, ...(opts.piece ? { piece: true } : {}), ...(opts.language ? { language: opts.language } : {}) };
+export async function spokenReply(text: string, opts: { piece?: boolean } = {}): Promise<SpokenReply | null> {
+  const body = { text, ...(opts.piece ? { piece: true } : {}) };
   const res = await apiPost<SpokenReply | { text: null }>('/api/v1/voice/spoken', body, { timeoutMs: 8000 });
   return res.text === null ? null : res as SpokenReply;
 }

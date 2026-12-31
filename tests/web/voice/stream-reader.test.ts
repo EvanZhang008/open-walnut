@@ -75,12 +75,10 @@ describe('stream reader', () => {
     const r = new StreamReader()
     expect(feedChars(r, 'm', '---\nanswer: yes, it passed.\n---\n')).toEqual([])
     expect(r.finish()).toEqual(['answer: yes, it passed.'])
-    expect(r.cut).toBe(false)
-    // A table below it cannot be said: the front matter is read, and the table is the rest on screen.
+    // A table below it cannot be said: the front matter is read.
     const table = new StreamReader()
     expect(feedChars(table, 'm', '---\ntitle: Plan\n---\n| a | b |\n|---|---|\n| 1 | 2 |')).toEqual([])
     expect(table.finish()).toEqual(['title: Plan'])
-    expect(table.cut).toBe(true)
     // The same when another message closes it.
     const two = new StreamReader()
     expect(feedChars(two, 'm1', '---\nanswer: yes.\n---')).toEqual([])
@@ -89,12 +87,11 @@ describe('stream reader', () => {
     const words = new StreamReader()
     expect(feedChars(words, 'm', '---\nsummary: the build passed.\n---\nDetail here.\n')).toEqual(['Detail here.'])
     expect(words.finish()).toEqual([])
-    // Muted, it stays unsaid and is no cut.
+    // Muted, it stays unsaid.
     const muted = new StreamReader()
     feedChars(muted, 'm', '---\nanswer: yes.\n---\n| a |')
     muted.mute()
     expect(muted.finish()).toEqual([])
-    expect(muted.cut).toBe(false)
   })
 
   it('a name between angle brackets alone on its line, or right after a tag, is taken out; a placeholder is handed on', () => {
@@ -120,12 +117,11 @@ describe('stream reader', () => {
     expect(feedChars(new StreamReader(), 'm', 'Run git push origin <branch> now.\n')).toEqual(['Run git push origin <branch> now.'])
   })
 
-  it('stops at a line holding only ---, records the cut, reads nothing after it', () => {
+  it('stops at a line holding only ---, and reads nothing after it', () => {
     const r = new StreamReader()
     const out = feedChars(r, 'm', 'All done. Two fixes.\n\n---\n\n## Detail\nMore text here. And more.')
     expect(out).toEqual(['All done.', 'Two fixes.'])
     expect(r.finish()).toEqual([])
-    expect(r.cut).toBe(true)
   })
 
   // In voice mode the part read aloud has to carry the answer to the question.
@@ -145,11 +141,10 @@ describe('stream reader', () => {
       const r = new StreamReader()
       const out = [...feedChars(r, 'm', `${lead}\n\n---\n\n${WORDS}`), ...r.finish()]
       expect(out).toEqual(['The build passed.', 'Two warnings remain.'])
-      expect(r.cut).toBe(false)
     })
 
-    it.each(leads)('%s after the words is never read, and spends none of the budget', (_name, lead) => {
-      const r = new StreamReader(4)
+    it.each(leads)('%s after the words is never read', (_name, lead) => {
+      const r = new StreamReader()
       const out = [...feedChars(r, 'm', `${WORDS}\n\n${lead}\n\nAnd one more thing.`), ...r.finish()]
       expect(out).toEqual(['The build passed.', 'Two warnings remain.', 'And one more thing.'])
     })
@@ -160,27 +155,19 @@ describe('stream reader', () => {
       expect(out).toEqual(['The build passed.'])
     })
 
-    it('tags inside a sentence are taken out before it is timed: a long attribute spends no budget', () => {
-      const r = new StreamReader(3)
-      const long = `Zero. <span style="${'color:red;'.repeat(40)}">One two three.</span> Four five six. `
-      // 2.8 s of words; counted with its markup the second sentence alone was over the budget of 3.
-      expect([...r.feed('m', long), ...r.finish()]).toEqual(['Zero.', 'One two three. Four five six.'])
-      expect(r.cut).toBe(false)
-    })
-
-    it('a turn that is nothing but a widget counts as cut, so the line that says the rest is on screen is said', () => {
+    it('a turn that is nothing but a widget says so: the words in it are its answer', () => {
       const only = new StreamReader()
       expect([...feedChars(only, 'm', '<div style="color:green">The build passed.</div>'), ...only.finish()]).toEqual([])
-      expect(only.cut).toBe(true)
-      // With words said, a skipped widget is no cut: nothing more is announced.
+      expect(only.onlyPage).toBe(true)
+      // With words said, a skipped widget is not the answer.
       const withWords = new StreamReader()
       expect([...feedChars(withWords, 'm', 'Done now.\n<div>\n<b>1</b>\n</div>'), ...withWords.finish()]).toEqual(['Done now.'])
-      expect(withWords.cut).toBe(false)
-      // A muted turn announces nothing.
+      expect(withWords.onlyPage).toBe(false)
+      // A muted turn says nothing.
       const muted = new StreamReader()
       muted.feed('m', '<div>\n<b>1</b>\n</div>')
       muted.mute()
-      expect(muted.cut).toBe(false)
+      expect(muted.onlyPage).toBe(false)
     })
 
     it('a line that starts with a less-than sign and is no tag is read', () => {
@@ -189,14 +176,12 @@ describe('stream reader', () => {
     })
   })
 
-  it('a rule with nothing after it is not a cut; a rule that opens the message is not a rule', () => {
+  it('a rule that ends the message is not said; one that opens it is not a rule', () => {
     const tail = new StreamReader()
     expect(tail.feed('m', 'Done.\n---')).toEqual(['Done.'])
     expect(tail.finish()).toEqual([])
-    expect(tail.cut).toBe(false)
     const opens = new StreamReader()
     expect(opens.feed('m', '---\nHello there. ')).toEqual(['Hello there.'])
-    expect(opens.cut).toBe(false)
   })
 
   it('a line that starts like a rule but is not one is read', () => {
@@ -243,20 +228,13 @@ describe('stream reader', () => {
     expect(r.feed('b', 'Here it is. ')).toEqual(['One moment', 'Here it is.'])
   })
 
-  it('stops at the budget and records the cut', () => {
-    const r = new StreamReader(3)
-    // Each sentence is 4 words, 1.6 s.
-    expect(r.feed('m', 'One two three four. Five six seven eight. Nine ten eleven twelve. ')).toEqual(['One two three four.'])
-    expect(r.cut).toBe(true)
-    expect(r.feed('m', 'More. ')).toEqual([])
-    expect(r.closeOpen()).toEqual([])
-    expect(r.feed('n', 'Another message. ')).toEqual([])
-  })
-
-  it('the first sentence goes even when it alone is longer than the budget', () => {
-    const r = new StreamReader(1)
-    expect(r.feed('m', 'A first sentence of many words. Next. ')).toEqual(['A first sentence of many words.'])
-    expect(r.cut).toBe(true)
+  it('has no length limit: a text of many minutes is handed on to its last sentence, in one message or in several', () => {
+    const lines = Array.from({ length: 400 }, (_, i) => `Line ${i} of the tale is here.`)
+    expect(estimatedSeconds(lines.join(' '))).toBeGreaterThan(600)
+    const one = new StreamReader()
+    expect([...feedChars(one, 'm', lines.join(' ')), ...one.finish()]).toEqual(lines)
+    const several = new StreamReader()
+    expect([...lines.flatMap((line, i) => several.feed(`m${i % 7}-${i}`, line)), ...several.finish()]).toEqual(lines)
   })
 
   it('mute stops what is open and what comes next, until resume; the result says which', () => {
@@ -274,21 +252,12 @@ describe('stream reader', () => {
     expect(r.outcome('Never streamed.')).toBe('unseen')
   })
 
-  it('a muted message with a rule is not a cut (nothing is said after it)', () => {
-    const r = new StreamReader()
-    r.feed('a', 'Hi.\n')
-    r.mute()
-    r.feed('a', '---\ndetail')
-    expect(r.cut).toBe(false)
-  })
-
   it('outcome matches the result by its words, whatever the spacing', () => {
     const r = new StreamReader()
     r.feed('a', 'Checking.')
     r.closeOpen()
     r.feed('b', 'All   good.\n\n---\nDetail')
     expect(r.outcome('All good.\n---\nDetail')).toBe('read')
-    expect(r.allText()).toBe('Checking.\n\nAll   good.\n\n---\nDetail')
   })
 
   it('text that is only marks is not released', () => {

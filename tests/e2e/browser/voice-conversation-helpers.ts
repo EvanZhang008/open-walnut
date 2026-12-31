@@ -1025,17 +1025,45 @@ export function registerVoiceConversationScenarios(): void {
     await delta(final, 'msg-voice-b')
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
     await answer(page, final)
-    // Each sentence once, never the table, and the rest-on-screen line last.
-    await expect.poll(() => captured.speaks.length, { timeout: 20_000 }).toBe(4)
-    expect(captured.speaks).toEqual(['Got it, I will check the build now.', 'The build passed.', 'Two warnings remain.', 'The rest is on screen.'])
+    // Each sentence once, never the table, and nothing of Walnut's own after them.
+    await expect.poll(() => captured.speaks.length, { timeout: 20_000 }).toBe(3)
+    expect(captured.speaks).toEqual(['Got it, I will check the build now.', 'The build passed.', 'Two warnings remain.'])
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
     await page.waitForTimeout(500)
-    expect(captured.speaks).toHaveLength(4)
+    expect(captured.speaks).toHaveLength(3)
 
     // Replay reads the whole turn again.
     await column.getByTestId('voice-replay').click()
-    await expect.poll(() => captured.speaks.length, { timeout: 20_000 }).toBe(8)
-    expect(captured.speaks.slice(4)).toEqual(captured.speaks.slice(0, 4))
+    await expect.poll(() => captured.speaks.length, { timeout: 20_000 }).toBe(6)
+    expect(captured.speaks.slice(3)).toEqual(captured.speaks.slice(0, 3))
+  })
+
+  // 2026-12-31, real use: reading stopped at about 40 seconds, and Walnut then said "The rest is on screen."
+  test('an answer of two minutes is read to its last word, streamed or whole, with nothing of Walnut\'s own after it', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true })
+    // Each piece sounds for a moment only: what counts is what is said, not how long this test listens.
+    await page.route('**/api/v1/voice/speak', (route) => {
+      captured.speaks.push(JSON.parse(route.request().postData() ?? '{}').text)
+      return route.fulfill({ status: 200, contentType: 'audio/mpeg', body: silentWav(150) })
+    })
+    // About 4 seconds each for a voice.
+    const lines = (of: string) => Array.from({ length: 30 }, (_, i) => `Part ${i + 1} of the ${of} tells how the old mill was built.`)
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const story = lines('story')
+    for (const line of story) await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: `${line} `, msgId: 'msg-voice-long', taskId: '' })
+    await answer(page, `${story.join(' ')}\n\n---\n\nNotes.`)
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 40_000 }).toBe(story.join(' '))
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    // One that never streamed (the connection was away) is read from its result.
+    captured.speaks.length = 0
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const letter = lines('letter')
+    await answer(page, letter.join(' '))
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 40_000 }).toBe(letter.join(' '))
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
   // 2026-12-28, real use: a first sentence this short was held for its language until the whole tool call was written, 1.2 to 3.0 s.

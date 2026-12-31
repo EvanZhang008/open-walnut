@@ -249,10 +249,15 @@ describe('answerBeside', () => {
   })
 
   it('says nothing that is no answer, and a failed question does not hold up the next one', async () => {
-    for (const nothing of ['  ', 'x'.repeat(601)]) {
-      sid = `aside-${++n}`
-      expect(await session([nothing], { u1: 200 }).say('u1', 'Hi')).toEqual({ why: 'nothing' })
-    }
+    sid = `aside-${++n}`
+    expect(await session(['  '], { u1: 200 }).say('u1', 'Hi')).toEqual({ why: 'nothing' })
+    // How long it is, is the session's to judge: a long one is said whole.
+    sid = `aside-${++n}`
+    const long = 'A long answer. '.repeat(100).trim()
+    expect(await session([long], { u1: 200 }).say('u1', 'Hi')).toEqual({ words: long })
+    // What it put below the line is not for the ear.
+    sid = `aside-${++n}`
+    expect(await session(['On it.\n\n---\n\nNotes.'], { u1: 200 }).say('u1', 'Hi')).toEqual({ words: 'On it.' })
     sid = `aside-${++n}`
     const s = session([new Error('timed out'), 'Here.'], { u1: 200, u2: 300 })
     await expect(s.say('u1', 'Hi')).rejects.toThrow('timed out')

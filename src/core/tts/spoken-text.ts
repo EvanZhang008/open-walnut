@@ -3,12 +3,16 @@
  *
  * A session's reply is written to be READ: markdown, code, tables, file paths.
  * Read aloud as-is, that is a minute of "asterisk asterisk" and "slash Users
- * slash". A voice send asks the session for a short spoken answer first, with any
+ * slash". A voice send asks the session for a spoken answer first, with any
  * detail below a line holding only `---` (src/core/sessions/voice-reply.ts), so
  * the first rule is to read only what comes before that line. A reply that
  * ignores the shape (a turn the session started on its own) still has to sound
- * right, so the rest turns any reply into plain sentences and stops at about
- * `SPOKEN_BUDGET_SECONDS` of speech, saying the rest is on screen.
+ * right, so the rest turns any reply into plain sentences.
+ *
+ * All of them are read. How long an answer is for the ear is the session's to
+ * judge from what was asked: no length limit here, and no line of Walnut's own
+ * after it ("the rest is on screen"), which sent a person who could not look at
+ * a screen to one, after a part of the words written for them.
  *
  * The server's copy of ios-native/Walnut/Core/SpokenText.swift, so every client
  * (the web, and the phone through POST /api/v1/voice/spoken) reads the same words.
@@ -22,61 +26,31 @@ export interface SpokenText {
   text: string;
   /** BCP-47 tag for the voice ("zh-CN", "en-US", "ja-JP"). */
   language: string;
-  /** Something was left out (the part after `---`, or the budget ran out). */
+  /** Something stands below the `---` line, which is not said. */
   truncated: boolean;
   /** `text` split into speakable pieces, in order: a client synthesizes the first
    *  while the next ones are fetched, so the voice starts after one short piece. */
   chunks: string[];
-  /** Only when `truncated`: the line said after the cut (`restOnScreen`), so a client that
-   *  already said the rest of the answer as it streamed can say only this line. */
-  rest?: string;
-}
-
-/** About how long one answer may take to say. */
-export const SPOKEN_BUDGET_SECONDS = 40;
-
-/** Said after a cut (at the `---` rule or by the length budget), in the answer's own language. */
-export const REST_ON_SCREEN = 'The rest is on screen.';
-/** The same in Chinese: "the details are on screen." */
-const REST_ON_SCREEN_ZH = '\u8be6\u60c5\u5728\u5c4f\u5e55\u4e0a\u3002';
-
-export function restOnScreen(language: string): string {
-  return language.toLowerCase().startsWith('zh') ? REST_ON_SCREEN_ZH : REST_ON_SCREEN;
 }
 
 /** The longest chunk, in estimated seconds of speech, before it is cut at a clause. */
 const CHUNK_SECONDS = 8;
+/** The most characters in a chunk, for words that show no place to cut (a script with no spaces): a voice engine takes 2,000. */
+const CHUNK_CHARS = 1000;
 
-/** nil when nothing speakable is left (a reply that was only code or a table). */
+/** null when nothing speakable is left (a reply that was only code or a table). */
 /** `language` (BCP-47): the language it is said in, when the caller knows it better than the text shows. */
-export function prepareSpokenText(raw: string, budgetSeconds = SPOKEN_BUDGET_SECONDS, language?: string): SpokenText | null {
+export function prepareSpokenText(raw: string, language?: string): SpokenText | null {
   const { head, cutAtRule } = spokenPart(raw);
-  const plainText = plain(head);
-  if (!plainText) {
-    // Nothing but a widget or a page: its words are on screen, and saying so beats silence.
-    const inside = plain(head, false);
-    if (!inside) return null;
-    language ??= languageOf(inside);
-    const rest = restOnScreen(language);
-    return { text: rest, language, truncated: true, chunks: [rest], rest };
-  }
-  language ??= languageOf(plainText);
-  const { text: capped, cut } = cap(plainText, budgetSeconds);
-  // Any cut says the rest is on screen, here and not in the session's words: the phone
-  // (ios-native SpokenText) adds its own line at a cut, so a session that said it too
-  // would be heard saying it twice there.
-  const truncated = cutAtRule || cut;
-  if (!truncated) return { text: capped, language, truncated, chunks: chunksOf(capped) };
-  const rest = restOnScreen(language);
-  const text = `${capped}${language.toLowerCase().startsWith('zh') ? '' : ' '}${rest}`;
-  return { text, language, truncated, chunks: chunksOf(text), rest };
+  // Nothing but a widget or a page: the words in it are the answer, and saying them beats silence.
+  const text = plain(head) || plain(head, false);
+  if (!text) return null;
+  return { text, language: language ?? languageOf(text), truncated: cutAtRule, chunks: chunksOf(text) };
 }
 
 /**
  * One part of an answer that is still streaming (web/src/voice/stream-reader.ts picks
- * the sentences): cleaned like a reply, but with no length budget and no rest line,
- * since the reader keeps the budget for the whole turn and the rest line is said once,
- * at the end. Null when nothing in it can be said.
+ * the sentences): cleaned like a reply. Null when nothing in it can be said.
  */
 export function prepareSpokenPiece(raw: string): SpokenText | null {
   const text = plain(spokenPart(raw).head);
@@ -223,26 +197,6 @@ export function estimatedSeconds(text: string): number {
   return cjk * 0.25 + words * 0.4;
 }
 
-/** Whole sentences while they fit; a first sentence that alone is too long is cut at a character. */
-export function cap(text: string, budget: number): { text: string; cut: boolean } {
-  if (estimatedSeconds(text) <= budget) return { text, cut: false };
-  let kept = '';
-  for (const sentence of sentences(text)) {
-    const candidate = kept + sentence;
-    if (estimatedSeconds(candidate) > budget) break;
-    kept = candidate;
-  }
-  if (!kept.trim()) {
-    let cut = '';
-    for (const ch of text) {
-      if (estimatedSeconds(cut + ch) > budget) break;
-      cut += ch;
-    }
-    kept = cut;
-  }
-  return { text: kept.trim(), cut: true };
-}
-
 /** Split after each sentence end, keeping the terminator with its sentence. */
 export function sentences(text: string): string[] {
   const ends = new Set([...CJK_SENTENCE_ENDS, '.', '!', '?', ';']);
@@ -283,11 +237,14 @@ export function chunksOf(text: string): string[] {
   for (const raw of sentences(text)) {
     const s = raw.trim();
     if (!s) continue;
-    if (estimatedSeconds(s) <= CHUNK_SECONDS) { pieces.push(s); continue; }
+    if (s.length <= CHUNK_CHARS && estimatedSeconds(s) <= CHUNK_SECONDS) { pieces.push(s); continue; }
     let current = '';
     for (const ch of s) {
       current += ch;
-      if (CLAUSE_ENDS.has(ch) && estimatedSeconds(current) >= CHUNK_SECONDS / 2) {
+      // At a comma; one that never comes is not waited for, or the piece grows past what a voice engine takes.
+      if ((CLAUSE_ENDS.has(ch) && estimatedSeconds(current) >= CHUNK_SECONDS / 2)
+        || ((ch === ' ' || containsCJK(ch)) && estimatedSeconds(current) >= CHUNK_SECONDS * 2)
+        || current.length >= CHUNK_CHARS) {
         pieces.push(current.trim());
         current = '';
       }
@@ -298,7 +255,7 @@ export function chunksOf(text: string): string[] {
   const out: string[] = [];
   for (const p of pieces) {
     const last = out[out.length - 1];
-    if (out.length >= 2 && last !== undefined && estimatedSeconds(last + p) <= CHUNK_SECONDS * 2) {
+    if (out.length >= 2 && last !== undefined && last.length + p.length < CHUNK_CHARS && estimatedSeconds(last + p) <= CHUNK_SECONDS * 2) {
       out[out.length - 1] = joinPieces(last, p);
     } else {
       out.push(p);

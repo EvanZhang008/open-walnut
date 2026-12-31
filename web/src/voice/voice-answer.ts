@@ -5,8 +5,10 @@
  * one StreamReader per turn (stream-reader.ts picks the sentences that can be said
  * now), has the server clean each part (POST /api/v1/voice/spoken, `piece: true`),
  * strictly in order, and hands it to the conversation as a `piece`. At the turn's
- * end it adds the rest-on-screen line when the reader cut something, and falls back
- * to reading the whole result when none of it streamed (events missed, an error).
+ * end it falls back to reading the whole result when none of it streamed (events
+ * missed, an error) or none of it could be said (only a page). Every word said is the
+ * session's: nothing is left out for its length, and nothing of Walnut's is added
+ * (no "the rest is on screen": the person may not be able to look at one).
  *
  * A reply that does not read in the user's language is not said while it streams
  * (src/lib/reply-language-live.ts): the turn-end check may send it back to be
@@ -14,7 +16,7 @@
  * the turn's end shows it stays; a reply sent back is never said.
  *
  * Every turn has an id, stamped on every `SpokenReply` handed out for it (its
- * pieces, its rest line, a result read whole, the runs and the Replay joined from
+ * pieces, a result read whole, the runs and the Replay joined from
  * them): the speaker reads all the words of one turn with one voice (voice-speaker.ts).
  *
  * No React here: useVoiceConversation makes one and forwards the events to it.
@@ -73,9 +75,9 @@ interface StreamEvent {
   interrupted?: boolean;
 }
 
-const ERROR_LINE = 'Something went wrong. The details are on screen.';
-/** The words of the pieces said lately, by their text, for the speaker. */
-const KEPT_WORDS = 64;
+const ERROR_LINE = 'Something went wrong, and this answer did not finish.';
+/** The pieces said lately, for the speaker: more pieces than a text of an hour has. */
+const KEPT_WORDS = 1000;
 /** A result with the same words this soon after the last one, with no turn running: announced twice. */
 const REPEAT_MS = 60_000;
 /** The same, right after the next send and before any of its text: still the old one announced again. */
@@ -122,7 +124,7 @@ interface Late { kind: 'onDelta' | 'onToolUse' | 'onResult' | 'onSentBack'; data
 
 export class VoiceAnswer {
   private turn: Turn | null = null;
-  /** A turn whose result is still being finished (its last pieces, its rest line): a barge-in mutes it too. */
+  /** A turn whose result is still being finished (its last pieces): a barge-in mutes it too. */
   private ending: Turn | null = null;
   /** What the session said last beside a running step (`sayBeside`): a voice of its own, muted with the turn. */
   private beside: Turn | null = null;
@@ -134,7 +136,8 @@ export class VoiceAnswer {
   private asked = 0;
   /** The message whose words were held (`hold`) at a drop: they come again with its whole text. */
   private heldId: string | undefined;
-  private readonly words = new Map<string, SpokenReply>();
+  /** Said lately, in order, a line said twice twice: a run of them (`runFor`) is found only as it was said. */
+  private readonly words: SpokenReply[] = [];
   private lastReply: SpokenReply | null = null;
   /** The bar's Stop ended the turn: its interrupted result is never read. */
   private stopped = false;
@@ -195,18 +198,19 @@ export class VoiceAnswer {
 
   /** The words to say for a `speak` or `enqueue` effect. */
   wordsFor(text: string): SpokenReply | null {
-    return this.words.get(text) ?? this.runFor(text) ?? this.last();
+    return this.words.filter((r) => r.text === text).at(-1) ?? this.runFor(text) ?? this.last();
   }
 
   /** Pieces kept while the person had the floor are said as one: the run of kept pieces these words are. */
   private runFor(text: string): SpokenReply | null {
-    const kept = [...this.words.values()];
+    const kept = this.words;
     for (let end = kept.length - 1; end >= 0; end--) {
       if (!text.endsWith(kept[end]!.text)) continue;
-      for (let start = end - 1; start >= 0; start--) {
-        const run = joined(kept.slice(start, end + 1))!;
-        if (run.text === text) return run;
-        if (run.text.length >= text.length) break;
+      // (The reply is made once, when the words are the same: a text read out is hundreds of pieces.)
+      let run = kept[end]!.text;
+      for (let start = end - 1; start >= 0 && run.length < text.length; start--) {
+        run = joinSpoken(kept[start]!.text, run);
+        if (run === text) return joined(kept.slice(start, end + 1));
       }
     }
     return null;
@@ -385,6 +389,7 @@ export class VoiceAnswer {
     if (next && turn) next.reader.takeOver(turn.reader);
     this.turn = next;
     this.ending = turn;
+    const onlyPage = !ev.isError && !!turn?.reader.onlyPage;
     const muteCount = turn?.reader.muteCount ?? 0;
     const muted = () => !!turn && turn.reader.muteCount !== muteCount;
     const gen = this.host.gen();
@@ -393,33 +398,21 @@ export class VoiceAnswer {
     this.then(async () => {
       try {
         if (gen !== this.host.gen()) return;
-        if (turn && (outcome !== 'unseen' || turn.said.length)) {
-          // Said as it streamed (or talked over): at most the rest-on-screen line is left. A result
-          // that matches no streamed message (a missed increment, a turn picked up part way through) is never
-          // read whole again after its pieces: only its rest line, when it has a cut.
-          let line: SpokenReply | null = null;
-          const source = outcome === 'read' ? (turn.reader.cut ? turn.reader.allText() : null) : outcome === 'unseen' ? text : null;
-          const language = turn.language ?? clearLanguage(turn.said.map((r) => r.text).join(' ')) ?? turn.said[0]?.language;
-          if (source !== null && !muted()) {
-            try {
-              const rest = (await spokenReply(source, language ? { language } : {}))?.rest;
-              if (rest) line = { text: rest, language: language ?? 'en-US', truncated: false, chunks: [rest], turn: turn.id };
-            } catch (err) { this.warn('rest line failed', err); }
-            if (gen !== this.host.gen()) return;
-          }
-          if (muted()) line = null;
-          if (line) { turn.said.push(line); this.keep(line); }
+        if (turn && !onlyPage && (outcome !== 'unseen' || turn.said.length)) {
+          // Said as it streamed (or talked over). A result that matches no streamed message (a missed
+          // increment, a turn picked up part way through) is never read whole again after its pieces.
           this.lastReply = joined(turn.said) ?? this.lastReply;
-          this.host.dispatch({ type: 'reply', spoken: line?.text ?? null, streamed: true, ...more() });
+          this.host.dispatch({ type: 'reply', spoken: null, streamed: true, ...more() });
           return;
         }
-        // Nothing of it streamed: the whole answer, as before.
+        // Nothing of it streamed, or it is only a page: the whole answer.
         let reply: SpokenReply | null = null;
         try { reply = await this.clean(text, {}, () => gen === this.host.gen()); } catch (err) {
           this.warn('spoken text failed', err);
           if (gen === this.host.gen()) this.host.lost?.();
         }
         if (gen !== this.host.gen()) return;
+        if (muted()) reply = null;
         // A result with no turn of its own (nothing of it streamed, no send seen) is a turn all the same.
         if (reply) reply = { ...reply, turn: turn?.id ?? nextTurnId() };
         if (reply) { this.lastReply = reply; this.keep(reply); }
@@ -490,9 +483,8 @@ export class VoiceAnswer {
   }
 
   private keep(reply: SpokenReply): void {
-    this.words.delete(reply.text);
-    this.words.set(reply.text, reply);
-    while (this.words.size > KEPT_WORDS) this.words.delete(this.words.keys().next().value!);
+    this.words.push(reply);
+    if (this.words.length > KEPT_WORDS) this.words.shift();
   }
 
   private warn(message: string, err: unknown): void {
