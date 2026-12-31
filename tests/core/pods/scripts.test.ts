@@ -4,6 +4,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { DAEMON_BOOT_SCRIPT_NAME } from '../../../src/providers/daemon-service-config.js'
+import { PROBATION_SCRIPT_NAME } from '../../../src/providers/daemon-update-probation.js'
+import { STANDIN_SCRIPT_NAME } from '../../../src/providers/daemon-update-standin.js'
 import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, SETUP_DIR, SETUP_WAIT, START_SETUP, WHAT_RUNS } from '../../../src/core/pods/scripts.js'
 
 let root: string
@@ -200,6 +203,20 @@ describe('what runs in a pod', () => {
     '90 1 /home/w/.local/share/coderelay/bin/coderelay serve', '91 1 /home/w/.local/share/open-walnut/daemon/versions/abc/daemon --service', '92 91 bash', '93 91 -bash', '94 91 /bin/bash -l',
   ]
   it('Walnut\'s own programs and idle shells are nothing', () => { expect(said(OWN)).toBe('') })
+  it('nor is any script Walnut keeps in its install root, with what it starts', () => {
+    for (const name of [DAEMON_BOOT_SCRIPT_NAME, PROBATION_SCRIPT_NAME, STANDIN_SCRIPT_NAME]) {
+      expect(said([...OWN, `500 1 /bin/sh /home/w/.local/share/open-walnut/daemon/${name} /home/w/.cache/open-walnut 900 5 /tmp/u`, '501 500 sleep 5', '502 500 date +%s', `503 500 /bin/sh /home/w/.local/share/open-walnut/daemon/${name} /home/w/.cache/open-walnut 900 5 /tmp/u`, '504 503 cksum']), name).toBe('')
+    }
+    // A second set of services has an install root of its own.
+    expect(said([...OWN, '505 1 /bin/sh /home/w/.open-walnut-host/walnuts/0123456789abcdef/daemon/daemon-boot.sh', '506 505 sleep 1', '507 505 date +%s'])).toBe('')
+    // A folder of the task's with such a name is no install root, and ssh is no shell.
+    expect(said([...OWN, '508 91 sh /home/w/.local/state/open-walnut/tasks/t1/open-walnut/daemon/e2e.sh', '509 508 node server.js'])).toMatch(/e2e[.]sh[^]*server[.]js|server[.]js[^]*e2e[.]sh/)
+    expect(said([...OWN, '508 91 ssh /home/w/.local/share/open-walnut/daemon/a.sh'])).toContain('ssh')
+    // A command that only names one is the task's, and so is what it starts.
+    const reads = ['510 91 /bin/bash -c cat /home/w/.local/share/open-walnut/daemon/daemon-probation.sh && make all', '511 510 make all']
+    expect(said([...OWN, ...reads])).toContain('make all')
+    expect(said([...OWN, '520 91 bash /home/w/.local/state/open-walnut/tasks/t1/run.sh', '521 520 sleep 600'])).toContain('sleep 600')
+  })
   it('a session and a command are seen, whatever Walnut paths their arguments name', () => {
     expect(said([...OWN, '200 91 /home/w/.local/share/claude/versions/2.1/claude -p --settings /home/w/.local/share/open-walnut/hooks.json'])).toContain('claude')
     expect(said([...OWN, '201 91 bash -c cd ~/open-walnut && bun run test'])).toContain('bun run test')

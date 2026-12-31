@@ -28,6 +28,8 @@ export const LOOK_MS = 5_000
 export const PROGRAMS_MS = 15_000
 /** No look for this long: the pod slept (its clock jumped over that time) or stood still. Its quiet starts anew. */
 export const GAP_MS = 60_000
+/** A changed reason for being at work is logged at most this often. */
+const SAY_MS = 60_000
 
 export interface DaemonPodQuietDeps<W extends object> {
   daemonEnv: DaemonEnv
@@ -71,6 +73,7 @@ export function createDaemonPodQuiet<W extends object>(deps: DaemonPodQuietDeps<
   /** How far each session's stream had come: a turn shorter than a look still shows. */
   let moved = ''
   let said = ''
+  let saidAt = 0
 
   /** Work this process knows of itself, without asking the machine. */
   function known(at: number): string | null {
@@ -109,7 +112,10 @@ export function createDaemonPodQuiet<W extends object>(deps: DaemonPodQuietDeps<
   function busy(why: string): void {
     quietSince = null
     try { fs.rmSync(quietFile, { force: true }) } catch { /* old in a moment, and then it says nothing */ }
-    if (said !== 'busy') { said = 'busy'; logMsg('info', 'pod quiet: at work', { why }) }
+    // Why it stays awake changes while it does, and the newest reason is the one that holds it.
+    if (said === why || (said && said !== 'quiet' && now() - saidAt < SAY_MS)) return
+    said = why; saidAt = now()
+    logMsg('info', 'pod quiet: at work', { why })
   }
 
   /** One look. Idle only on a list of programs asked for after the last work this process knew of. */

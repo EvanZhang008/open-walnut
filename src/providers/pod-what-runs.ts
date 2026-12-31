@@ -5,6 +5,13 @@
 
 /** The script that keeps Walnut's own process manager running there, as a pattern of awk's. */
 const BOOT_SCRIPT = 'daemon-boot[.]sh'
+/**
+ * A shell that runs a script Walnut keeps in its install root (the boot script, the watch of a new build
+ * after an update, a stand-in), by where the script is: a new one needs no line here. What such a shell
+ * starts is Walnut's too. Only the script the shell runs counts, never one its arguments name or one in a
+ * `daemon` folder of the task's.
+ */
+const WALNUT_SCRIPT = '^([^ ]*\\/)?(ba|z|da)?sh [^ ]*\\/([.]local\\/share\\/open-walnut|[.]open-walnut-host\\/walnuts\\/[^\\/ ]+)\\/daemon\\/[^\\/ ]+[.]sh( |$)'
 
 /**
  * On a pod: what runs there besides Walnut's own programs, one line each (none: it may sleep).
@@ -24,7 +31,7 @@ ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_I
       if (p in up || par[p]==me) continue
       if (e ~ /\\/(walnut-net|coderelay)[^\\/]*$/ || (e ~ /\\/\\.?open-walnut(-host)?\\// && e !~ /\\/open-walnut\\/tasks\\//) || e ~ /(^|\\/)(tini|dtach|cron)$/) continue
       if (e ~ /(^|\\/)-?(ba|z|da)?sh$/ && (s ~ /${BOOT_SCRIPT}|walnut-pod-entrypoint/ || s !~ / [^-]/)) continue
-      if (e=="sleep" && a[par[p]] ~ /${BOOT_SCRIPT}/) continue
+      if (s ~ /${WALNUT_SCRIPT}/ || a[par[p]] ~ /${WALNUT_SCRIPT}/) continue
       print (ids ? p " " par[p] " " : "") substr(s, 1, 120)
     }
   }' | head -200
