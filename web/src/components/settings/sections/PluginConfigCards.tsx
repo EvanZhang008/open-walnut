@@ -14,6 +14,8 @@ import { Link } from 'react-router-dom';
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { SegmentedControl } from '../inputs/SegmentedControl';
+import { MicField } from '@/components/common/BoxMic';
+import '@/styles/settings-mic.css';
 import { SettingsGroup, SettingsRow, SettingsTag } from '../SettingsSection';
 import { couldntSave } from '../inputs/useOptimisticSetting';
 import { saveErrorMessage, useSettingsSaved } from '../settings-pane-context';
@@ -137,6 +139,25 @@ function HelpText({ text }: { text: string }) {
           : <Fragment key={i}>{part}</Fragment>
       )}
     </>
+  );
+}
+
+/** Words of several lines (`format: multiline`), with the mic every box a person writes in has. */
+function LongTextField({ id, draftKey, invalid, text, setText }: { id: string; draftKey: string; invalid: boolean; text: string; setText: (v: string) => void }) {
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  return (
+    <MicField fieldClassName="settings-mic-field" boxRef={boxRef} text={text} setText={setText}>
+      <textarea
+        ref={boxRef}
+        id={id}
+        data-draft-key={draftKey}
+        rows={3}
+        className="settings-input settings-input--long"
+        aria-invalid={invalid || undefined}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+    </MicField>
   );
 }
 
@@ -351,14 +372,12 @@ export function PluginConfigCards({ config, onSave, excludeIds = [], onlyIds, ba
                     help={help}
                     state={isMissing ? 'warning' : undefined}
                     control={
-                      <textarea
+                      <LongTextField
                         id={fieldId}
-                        data-draft-key={isSecretKey(key) ? undefined : pluginDraftKey(plugin.id)}
-                        rows={3}
-                        className="settings-input settings-input--long"
-                        aria-invalid={isMissing || undefined}
-                        value={(value as string) ?? ''}
-                        onChange={e => setField(plugin.id, key, e.target.value)}
+                        draftKey={pluginDraftKey(plugin.id)}
+                        invalid={isMissing}
+                        text={(value as string) ?? ''}
+                        setText={(v) => setField(plugin.id, key, v)}
                       />
                     }
                   />

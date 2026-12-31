@@ -40,7 +40,7 @@ export const OP_GROUPS: readonly OpGroupDef[] = [
     ops: [
       'task_list', 'task_get', 'task_get_bulk', 'task_create', 'task_update', 'task_complete', 'task_send',
       'task_history', 'task_start', 'task_stop', 'task_watch', 'task_dir', 'task_sessions', 'task_note_write',
-      'task_report_set', 'task_not_done_settle', 'project_list',
+      'task_report_set', 'task_not_done_settle', 'task_make_local', 'project_list',
       // Old names, still callable, never listed (registry.ts `deprecated`).
       'session_list', 'session_transcript', 'session_start', 'session_send',
     ],
@@ -82,7 +82,7 @@ export const OP_GROUPS: readonly OpGroupDef[] = [
   { id: 'alarms', title: 'Walnut\'s own health alarms', ops: ['health_monitor', 'health_alarm_set', 'health_monitor_settings'] },
   {
     id: 'projects', title: 'Projects and folders: create, settings, tracking, private copies, workspaces',
-    ops: ['task_make_local', 'task_sync_to_project', 'workspace_providers'],
+    ops: ['task_sync_to_project', 'workspace_providers'],
     prefixes: ['project_', 'folder_'],
   },
   { id: 'topics', title: 'Topics: group chats of tasks', prefixes: ['topic_'] },
