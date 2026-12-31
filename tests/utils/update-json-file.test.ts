@@ -10,11 +10,12 @@
  *   - a mutation that leaves the bytes the same writes nothing (2026-12-10: a reflection pass
  *     rewrote a 367 KB state file about every 7 s on the Mac, most writes the same bytes)
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { updateJsonFile, readJsonFile, jsonFileText } from '../../src/utils/fs.js';
+import { gated, holdWrites, setWriteGateEnabled } from '../../src/utils/write-gate.js';
 import { jsonIoTop, _resetJsonIoForTesting } from '../../src/core/observability/json-io.js';
 
 let tmpDir: string;
@@ -174,5 +175,87 @@ describe('updateJsonFile: an unchanged write keeps what its options promise', ()
     expect(told, 'the same bytes').toBe(1);
     await expect(updateJsonFile(file, { n: 0 }, () => { throw new Error('refused'); }, { onUnchanged })).rejects.toThrow('refused');
     expect(told, 'a refused mutation').toBe(1);
+  });
+});
+
+describe('updateJsonFile: changes that wait together share one write', () => {
+  type Cards = { cards: Record<string, string> };
+  const file = () => path.join(tmpDir, 'cards.json');
+  const writes = () => jsonIoTop(50).find((r) => r.file === file())?.writes ?? 0;
+
+  it('fifty hosts that each change their own card cost a write or two, not fifty', async () => {
+    await fsp.writeFile(file(), jsonFileText({ cards: {} }), 'utf-8');
+    _resetJsonIoForTesting();
+    const seen = await Promise.all(Array.from({ length: 50 }, (_, i) =>
+      updateJsonFile<Cards>(file(), { cards: {} }, (s) => { s.cards[`host-${i}`] = 'offline'; })));
+    expect(Object.keys((await readJsonFile<Cards>(file(), { cards: {} })).cards)).toHaveLength(50);
+    expect(writes()).toBeLessThanOrEqual(2);
+    // Each caller gets the file as its own change left it, in the order asked, and objects of its own.
+    expect(seen.map((s) => Object.keys(s.cards).length)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
+    expect(new Set(seen).size).toBe(50);
+  });
+
+  it('one that throws takes back only itself, even what it had changed in place', async () => {
+    await fsp.writeFile(file(), jsonFileText({ cards: { a: 'on' } }), 'utf-8');
+    const out = await Promise.allSettled([
+      updateJsonFile<Cards>(file(), { cards: {} }, (s) => { s.cards.b = 'on'; }),
+      updateJsonFile<Cards>(file(), { cards: {} }, (s) => { s.cards.a = 'half done'; throw new Error('refused'); }),
+      updateJsonFile<Cards>(file(), { cards: {} }, (s) => { s.cards.c = 'on'; }),
+    ]);
+    expect(out.map((o) => o.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+    expect(await readJsonFile(file(), null)).toEqual({ cards: { a: 'on', b: 'on', c: 'on' } });
+  });
+
+  it('the first of a missing file that throws leaves the next its own fallback', async () => {
+    const out = await Promise.allSettled([
+      updateJsonFile<Cards>(file(), { cards: {} }, () => { throw new Error('refused'); }),
+      updateJsonFile<Cards>(file(), { cards: { first: 'mine' } }, (s) => { s.cards.b = 'on'; }),
+    ]);
+    expect(out.map((o) => o.status)).toEqual(['rejected', 'fulfilled']);
+    expect(await readJsonFile(file(), null)).toEqual({ cards: { first: 'mine', b: 'on' } });
+  });
+
+  it('a file that cannot be read refuses every one of them, and is left as it is', async () => {
+    await fsp.writeFile(file(), '{ not json', 'utf-8');
+    const out = await Promise.allSettled([1, 2].map(() => updateJsonFile<Cards>(file(), { cards: {} }, () => undefined)));
+    expect(out.map((o) => o.status)).toEqual(['rejected', 'rejected']);
+    expect(await fsp.readFile(file(), 'utf-8')).toBe('{ not json');
+  });
+
+  it('a change asked for from inside a change, or after the file was read, lands in a later write', async () => {
+    await fsp.writeFile(file(), jsonFileText({ cards: {} }), 'utf-8');
+    let later: Promise<unknown> | undefined;
+    await updateJsonFile<Cards>(file(), { cards: {} }, (s) => {
+      s.cards.a = 'on';
+      later = updateJsonFile<Cards>(file(), { cards: {} }, (t) => { t.cards.b = t.cards.a!; });
+    });
+    await later;
+    expect(await readJsonFile(file(), null)).toEqual({ cards: { a: 'on', b: 'on' } });
+  });
+
+  it('each change runs in its own caller\'s async context', async () => {
+    const { AsyncLocalStorage } = await import('node:async_hooks');
+    const who = new AsyncLocalStorage<string>();
+    const seen: Array<string | undefined> = [];
+    const ask = () => updateJsonFile<Cards>(file(), { cards: {} }, () => { seen.push(who.getStore()); });
+    await Promise.all([who.run('first', ask), who.run('second', ask), ask()]);
+    expect(seen).toEqual(['first', 'second', undefined]);
+  });
+
+  it('a change from inside another locked section does not wait for one held at the write gate', async () => {
+    setWriteGateEnabled(true);
+    try {
+      let outside: Promise<unknown> | undefined;
+      // Under way when the hold comes; its own change comes after one from outside, which waits for the hold's end.
+      const section = gated(async () => {
+        await vi.waitFor(() => expect(outside).toBeDefined());
+        await updateJsonFile<Cards>(file(), { cards: {} }, (s) => { s.cards.inside = 'on'; });
+      });
+      const hold = holdWrites(async () => (await readJsonFile<Cards>(file(), { cards: {} })).cards, { drainMs: 5_000 });
+      outside = updateJsonFile<Cards>(file(), { cards: {} }, (s) => { s.cards.outside = 'on'; });
+      expect(await hold).toMatchObject({ drained: true, result: { inside: 'on' } });
+      await Promise.all([section, outside]);
+      expect(await readJsonFile(file(), null)).toEqual({ cards: { inside: 'on', outside: 'on' } });
+    } finally { setWriteGateEnabled(false); }
   });
 });

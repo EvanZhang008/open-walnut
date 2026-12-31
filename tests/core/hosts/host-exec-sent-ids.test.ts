@@ -21,7 +21,7 @@ const lines = () => fs.readFileSync(file(), 'utf8').split('\n').filter(Boolean)
 beforeEach(() => { resetSentIdsForTest(); fs.rmSync(file(), { force: true }) })
 
 describe('the sent ids on disk', () => {
-  it('drops rows older than a day and taken-back rows when read, and rewrites the file with what is left', async () => {
+  it('drops rows older than a day and taken-back rows when read', async () => {
     fs.mkdirSync(path.dirname(file()), { recursive: true })
     const day = 24 * 60 * 60_000
     fs.writeFileSync(file(), [
@@ -30,7 +30,24 @@ describe('the sent ids on disk', () => {
     expect(await sentIdOf('hx-old-0001')).toBeUndefined()
     expect(await sentIdOf('hx-gone-001')).toBeUndefined()
     expect(await sentIdOf('hx-keep-001')).toMatchObject({ jobId: 'hx-keep-001' })
-    expect(lines().map((l) => JSON.parse(l).jobId)).toEqual(['hx-keep-001'])
+  })
+
+  // 2026-12-31: some row has aged out at every start, so each start wrote the whole day's file, 20 MB.
+  it('a read writes the file again only once most of it is rows no longer kept', async () => {
+    fs.mkdirSync(path.dirname(file()), { recursive: true })
+    const old = Date.now() - 25 * 60 * 60_000
+    const write = (aged: number, kept: number) => fs.writeFileSync(file(), [
+      ...Array.from({ length: aged }, (_, i) => row(`hx-aged-${i}`, old)), ...Array.from({ length: kept }, (_, i) => row(`hx-kept-${i}`, Date.now())),
+    ].map((r) => JSON.stringify(r) + '\n').join(''))
+    write(100, 100)
+    const ino = fs.statSync(file()).ino
+    expect(await sentIdOf('hx-kept-7')).toBeDefined()
+    expect(await sentIdOf('hx-aged-7')).toBeUndefined()
+    expect(fs.statSync(file()).ino, 'half the file is still in use').toBe(ino)
+    resetSentIdsForTest()
+    write(300, 100)
+    expect(await sentIdOf('hx-kept-7')).toBeDefined()
+    expect(lines()).toHaveLength(100)
   })
 
   it('a noted id is found, and one taken back is not, across a restart', async () => {

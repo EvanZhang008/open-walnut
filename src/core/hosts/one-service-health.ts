@@ -39,6 +39,15 @@ export function noServiceOfferItem(hostKey: string, label: string, why: string):
   }
 }
 
+async function isPod(hostKey: string): Promise<boolean> {
+  try {
+    const [{ isPodHost }, { getConfigKept }] = await Promise.all([import('../pods/rows.js'), import('../config-kept.js')])
+    return isPodHost(hostKey, (await getConfigKept()).hosts ?? {})
+  } catch {
+    return false
+  }
+}
+
 /** The host's offer as decided now (experiments on). */
 export function noteServiceOffer(hostKey: string, w: ServiceModeWant): void {
   const key = serviceOfferKey(hostKey)
@@ -46,7 +55,9 @@ export function noteServiceOffer(hostKey: string, w: ServiceModeWant): void {
     if (lastWhy.get(hostKey) === w.why) return
     lastWhy.set(hostKey, w.why)
     const why = w.why
-    void conditions.raise(key, async () => noServiceOfferItem(hostKey, await hostLabel(hostKey), why))
+    // A task's pod is no machine a person watches (pods/rows.ts), and it lives for a few hours: with
+    // dozens of them each start of the server raised an item for every one, and took it back.
+    void conditions.raise(key, async () => (await isPod(hostKey)) ? null : noServiceOfferItem(hostKey, await hostLabel(hostKey), why))
     return
   }
   // Settled with no reason to report: offered, the host already serves, or the person turned its server off.

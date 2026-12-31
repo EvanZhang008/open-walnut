@@ -31,6 +31,8 @@ import {
   pruneResolvedErrorNotifications,
 } from '../../../src/core/notifications/store.js';
 
+import { jsonIoTop } from '../../../src/core/observability/json-io.js';
+
 const NOTIFICATIONS_FILE = path.join(WALNUT_HOME, 'notifications.json');
 
 beforeEach(() => {
@@ -1103,5 +1105,35 @@ describe('pruneResolvedErrorNotifications', () => {
     });
     expect((await pruneResolvedErrorNotifications(RETENTION, NOW)).pruned).toHaveLength(1);
     expect((await pruneResolvedErrorNotifications(RETENTION, NOW)).pruned).toHaveLength(0);
+  });
+});
+
+describe('many cards at once', () => {
+  const card = (i: number) => ({ kind: 'operation-error' as const, severity: 'info' as const, title: `machine ${i} is away`, dedupKey: `machine:${i}`, recoveryKey: `machine:${i}` });
+
+  // A queue of its own on top of updateJsonFile let each card replace the file by itself.
+  it('fifty machines that each raise a card, then recover it, write the file a few times, not a hundred', async () => {
+    const writes = () => jsonIoTop(50).find((r) => r.file === NOTIFICATIONS_FILE)?.writes ?? 0;
+    const before = writes();
+    await Promise.all(Array.from({ length: 50 }, (_, i) => upsertNotification(card(i))));
+    expect((await listNotifications()).feed.map((n) => n.dedupKey)).toEqual(Array.from({ length: 50 }, (_, i) => `machine:${i}`));
+    await Promise.all(Array.from({ length: 50 }, (_, i) => recoverNotifications([`machine:${i}`])));
+    expect((await listNotifications()).feed.filter((n) => n.resolved)).toHaveLength(50);
+    expect(writes() - before).toBeLessThanOrEqual(6);
+  });
+
+  it('a listing asked after a write holds it', async () => {
+    const write = upsertNotification(card(1));
+    expect((await listNotifications()).feed).toHaveLength(1);
+    await write;
+  });
+
+  it('a file that no longer parses is set aside once, and every card asked meanwhile is kept', async () => {
+    fs.writeFileSync(NOTIFICATIONS_FILE, '{ cut off');
+    const first = Promise.all([1, 2].map((i) => upsertNotification(card(i))));
+    const late = new Promise<void>((resolve, reject) => { setImmediate(() => { void upsertNotification(card(3)).then(() => resolve(), reject); }); });
+    await Promise.all([first, late]);
+    expect((await listNotifications()).feed.map((n) => n.dedupKey).sort()).toEqual(['machine:1', 'machine:2', 'machine:3']);
+    expect(fs.readFileSync(`${NOTIFICATIONS_FILE}.corrupt`, 'utf-8')).toBe('{ cut off');
   });
 });

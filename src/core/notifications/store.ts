@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
+import { withFileLock } from '../../utils/file-lock.js';
 import { readJsonFileKept } from '../../utils/json-kept.js';
 import { log } from '../../logging/index.js';
 import { conditionKeysOf } from './route-condition.js';
@@ -238,15 +239,14 @@ interface NotificationsStore {
 export type NewNotification = Omit<NotificationRecord, 'id' | 'timestamp' | 'read'> &
   Partial<Pick<NotificationRecord, 'id' | 'timestamp' | 'read'>>;
 
-// ── In-process write lock (same pattern as observability/incidents.ts) ──
+// ── Writes asked so far ──
 
-let writeLock: Promise<void> = Promise.resolve();
+let writesAsked: Promise<unknown> = Promise.resolve();
 
-function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
-  const prev = writeLock;
-  let release: () => void;
-  writeLock = new Promise<void>(r => { release = r; });
-  return prev.then(fn).finally(() => release!());
+/** Counted among the writes a listing waits for (listNotifications). */
+function asked<T>(write: Promise<T>): Promise<T> {
+  writesAsked = Promise.allSettled([writesAsked, write]);
+  return write;
 }
 
 // ── Read / Write ──
@@ -255,7 +255,9 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
 // chat-history, the log-error bridge, routes) and can be
 // touched from more than one process, so ALL read-modify-write cycles go
 // through updateJsonFile (cross-process file lock + fresh read + atomic write).
-// The in-process writeLock stays on top to keep same-process callers FIFO.
+// It takes this process's changes in the order they were asked, and those that wait together share
+// one write: nothing queues them one by one on top (2026-12-31: a queue here made each of the 50
+// hosts that connect at a start replace the 160 KB file for its own card).
 
 function emptyStore(): NotificationsStore {
   return { version: 1, notifications: [] };
@@ -274,10 +276,13 @@ function normalizeStore(raw: unknown): NotificationsStore {
  * so their lifecycle (a recovery, an expiry) still runs here and reaches the Mac.
  * Nothing else: the rest of that file is the Mac's. Once per process, never throws.
  */
-let seeded = !ON_COMPANION;
+let seeded: Promise<void> | null = null;
+/** One seeding every read and write waits for: a write before its end would make the file, and the cards would stay behind. */
 async function seedCompanionStore(): Promise<void> {
-  if (seeded) return;
-  seeded = true;
+  if (ON_COMPANION) await (seeded ??= seedFromShared());
+}
+
+async function seedFromShared(): Promise<void> {
   try {
     if (fs.existsSync(NOTIFICATIONS_FILE)) return;
     const shared = normalizeStore(await readJsonFile<unknown>(SHARED_NOTIFICATIONS_FILE, null));
@@ -401,7 +406,11 @@ export function onNotificationStoreWritten(fn: () => void): () => void {
  * Locked read-modify-write: mutate a FRESH store under the cross-process lock,
  * apply the cap + backup safety nets, persist, and return the callback's value.
  */
-async function withStore<R>(fn: (store: NotificationsStore) => R): Promise<R> {
+function withStore<R>(fn: (store: NotificationsStore) => R): Promise<R> {
+  return asked(changeStore(fn));
+}
+
+async function changeStore<R>(fn: (store: NotificationsStore) => R): Promise<R> {
   await seedCompanionStore();
   let out!: R;
   const apply = (raw: unknown): NotificationsStore => {
@@ -429,14 +438,25 @@ async function withStore<R>(fn: (store: NotificationsStore) => R): Promise<R> {
     if (!(err instanceof Error) || !/Failed to parse/.test(err.message)) throw err;
     // Corrupt store file — previous behavior was reset-to-empty. Move the bad
     // file aside (forensics) and retry once against the fresh fallback.
-    log.notif.warn('notifications: corrupt store — resetting', { error: errMsg(err) });
-    try { fs.renameSync(NOTIFICATIONS_FILE, `${NOTIFICATIONS_FILE}.corrupt`); } catch { /* already gone */ }
+    await setCorruptStoreAside(errMsg(err));
     await updateJsonFile<unknown>(NOTIFICATIONS_FILE, null, apply);
   }
   for (const fn of storeWritten) {
     try { fn(); } catch { /* a listener never fails the write */ }
   }
   return out;
+}
+
+/** Under the lock and read once more: another change may have set the bad file aside and written a good one since. */
+async function setCorruptStoreAside(error: string): Promise<void> {
+  await withFileLock(NOTIFICATIONS_FILE, async () => {
+    try {
+      const text = await fs.promises.readFile(NOTIFICATIONS_FILE, 'utf-8');
+      try { JSON.parse(text); return; } catch { /* still bad */ }
+      log.notif.warn('notifications: corrupt store — resetting', { error });
+      await fs.promises.rename(NOTIFICATIONS_FILE, `${NOTIFICATIONS_FILE}.corrupt`);
+    } catch { /* already gone */ }
+  });
 }
 
 function errMsg(err: unknown): string {
@@ -504,7 +524,7 @@ export const notificationMaskedStore: MaskedStore = {
 export async function addNotification(given: NewNotification): Promise<NotificationRecord> {
   const input = withoutCredentialWords(given);
   let inserted = false;
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const existing = store.notifications.find(n => n.dedupKey === input.dedupKey);
     if (existing) return existing;
     inserted = true;
@@ -521,7 +541,7 @@ export async function addNotification(given: NewNotification): Promise<Notificat
     };
     store.notifications.push(record);
     return record;
-  }));
+  });
   if (inserted) keepCardOriginals(given);
   if (inserted) reportOwnCards([{ mode: 'add', key: out.dedupKey, record: { ...out } }]);
   return out;
@@ -595,7 +615,7 @@ export async function upsertNotification(
       + 'recurrence (it would inflate count). Use addNotification (first-write-wins).',
     );
   }
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const idx = store.notifications.findIndex(n => n.dedupKey === input.dedupKey);
     const isError = input.kind === 'operation-error';
     if (idx === -1 && isError && store.dismissed?.length) {
@@ -675,7 +695,7 @@ export async function upsertNotification(
     // record after awaits, and a concurrent fold would otherwise mutate the
     // payload under them (count/body changing between read and send).
     return { record: { ...existing }, outcome: reopening ? 'reopened' as const : 'refreshed' as const };
-  }));
+  });
   if (out.outcome !== 'suppressed') {
     keepCardOriginals(given);
     reportOwnCards([{ mode: 'upsert', key: out.record.dedupKey, record: { ...out.record } }]);
@@ -692,10 +712,9 @@ export type UpsertOutcome = 'inserted' | 'refreshed' | 'reopened' | 'suppressed'
 
 /** The feed (newest-last insertion order) + count of unread entries. */
 export async function listNotifications(): Promise<{ feed: NotificationRecord[]; unreadCount: number }> {
-  return withWriteLock(async () => {
-    const { notifications } = await readStore();
-    return { feed: notifications, unreadCount: notifications.filter(n => !n.read).length };
-  });
+  await writesAsked;
+  const { notifications } = await readStore();
+  return { feed: notifications, unreadCount: notifications.filter(n => !n.read).length };
 }
 
 /** One record by its cross-layer identity (clients only reliably know the dedupKey). */
@@ -718,12 +737,12 @@ export async function findNotificationByIdOrKey(idOrKey: string): Promise<Notifi
  * when the record was dismissed in the meantime.
  */
 export async function attachNotificationFix(dedupKey: string, fix: NotificationFix): Promise<NotificationRecord | null> {
-  return withWriteLock(() => withStore((store) => {
+  return withStore((store) => {
     const existing = store.notifications.find(n => n.dedupKey === dedupKey);
     if (!existing) return null;
     existing.fix = { ...fix };
     return { ...existing };
-  }));
+  });
 }
 
 /**
@@ -737,7 +756,7 @@ export async function attachNotificationFix(dedupKey: string, fix: NotificationF
  * mirror) uses.
  */
 export async function markRead(ids?: string[], dedupKeys?: string[]): Promise<{ unreadCount: number }> {
-  return withWriteLock(() => withStore((store) => {
+  return withStore((store) => {
     const idSet = ids && ids.length > 0 ? new Set(ids) : null;
     // By dedupKey too: a live WS entry carries a frontend-local id, so a client
     // that just answered a reminder's button can only name it by its key.
@@ -750,7 +769,7 @@ export async function markRead(ids?: string[], dedupKeys?: string[]): Promise<{ 
       if (idSet?.has(n.id) || keySet?.has(n.dedupKey)) n.read = true;
     }
     return { unreadCount: store.notifications.filter(n => !n.read).length };
-  }));
+  });
 }
 
 /**
@@ -771,7 +790,7 @@ export async function updateLetterNotification(
 ): Promise<NotificationRecord | null> {
   if (!letterId) return null;
   const dedupKey = `letter:${letterId}`;
-  return withWriteLock(() => withStore((store) => {
+  return withStore((store) => {
     const idx = store.notifications.findIndex(
       n => n.kind === 'letter' && (n.letterId === letterId || n.dedupKey === dedupKey),
     );
@@ -788,7 +807,7 @@ export async function updateLetterNotification(
     // Shallow clone: callers broadcast this after awaits, and a concurrent write
     // would otherwise mutate the payload under them.
     return { ...rec };
-  }));
+  });
 }
 
 /**
@@ -807,7 +826,7 @@ export async function dismissNotifications(
   filter?: { ids?: string[]; dedupKeys?: string[] },
 ): Promise<{ unreadCount: number; removed: number }> {
   let gone: NotificationRecord[] = [];
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const before = store.notifications.length;
     const idSet = filter?.ids?.length ? new Set(filter.ids) : null;
     const keySet = filter?.dedupKeys?.length ? new Set(filter.dedupKeys) : null;
@@ -832,7 +851,7 @@ export async function dismissNotifications(
       unreadCount: store.notifications.filter(n => !n.read).length,
       removed: before - store.notifications.length,
     };
-  }));
+  });
   reportOwnCards(gone.map(n => ({ mode: 'remove' as const, key: n.dedupKey, record: { ...n } })));
   return out;
 }
@@ -847,7 +866,7 @@ export async function dismissNotifications(
 export async function replaceNotification(
   input: NewNotification,
 ): Promise<{ record: NotificationRecord; replaced: NotificationRecord | null }> {
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const idx = store.notifications.findIndex(n => n.dedupKey === input.dedupKey);
     const replaced = idx === -1 ? null : store.notifications.splice(idx, 1)[0];
     const record: NotificationRecord = {
@@ -858,7 +877,7 @@ export async function replaceNotification(
     };
     store.notifications.push(record);
     return { record: { ...record }, replaced };
-  }));
+  });
   reportOwnCards([{ mode: 'replace', key: out.record.dedupKey, record: { ...out.record } }]);
   return out;
 }
@@ -870,14 +889,14 @@ export async function replaceNotification(
  * revision never brings a notice back.
  */
 export async function reviseNotification(input: NewNotification): Promise<NotificationRecord | null> {
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const idx = store.notifications.findIndex(n => n.dedupKey === input.dedupKey);
     if (idx === -1) return null;
     const prev = store.notifications[idx]!;
     const record: NotificationRecord = { ...input, id: prev.id, timestamp: prev.timestamp, read: prev.read };
     store.notifications[idx] = record;
     return { ...record };
-  }));
+  });
   if (out) reportOwnCards([{ mode: 'replace', key: out.dedupKey, record: { ...out } }]);
   return out;
 }
@@ -891,10 +910,10 @@ export async function removeNotification(dedupKey: string): Promise<Notification
   // through to the locked path, which repairs it.
   const snapshot = await readStoreOrNull();
   if (snapshot && !snapshot.notifications.some(n => n.dedupKey === dedupKey)) return null;
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const idx = store.notifications.findIndex(n => n.dedupKey === dedupKey);
     return idx === -1 ? null : store.notifications.splice(idx, 1)[0];
-  }));
+  });
   if (out) reportOwnCards([{ mode: 'remove', key: out.dedupKey, record: { ...out } }]);
   return out;
 }
@@ -967,7 +986,7 @@ export async function recoverNotifications(
   )) {
     return { recovered: [] };
   }
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     // The condition recovered: a dismissal of it is over, and its next failure is news.
     if (store.dismissed?.length) store.dismissed = endDismissals(store.dismissed, keys, asOf);
     const recovered: NotificationRecord[] = [];
@@ -983,7 +1002,7 @@ export async function recoverNotifications(
       recovered.push({ ...rec });
     }
     return { recovered };
-  }));
+  });
   reportOwnCards(settled(out.recovered));
   return out;
 }
@@ -1025,7 +1044,7 @@ export async function expireErrorNotifications(
   if (snapshot && !snapshot.notifications.some(
     n => n.kind === 'operation-error' && !n.resolved && !!n.recoveryKey && keys.has(n.recoveryKey),
   )) return { expired: [] };
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const expired: NotificationRecord[] = [];
     for (const rec of store.notifications) {
       if (rec.kind !== 'operation-error' || rec.resolved) continue;
@@ -1036,7 +1055,7 @@ export async function expireErrorNotifications(
       expired.push({ ...rec });
     }
     return { expired };
-  }));
+  });
   reportOwnCards(settled(out.expired));
   return out;
 }
@@ -1063,7 +1082,7 @@ export async function expireOwnCardsOfUnloadedPlugins(
   };
   const snapshot = await readStoreOrNull();
   if (snapshot && !snapshot.notifications.some(stale)) return { expired: [] };
-  const out = await withWriteLock(() => withStore((store) => {
+  const out = await withStore((store) => {
     const expired: NotificationRecord[] = [];
     for (const rec of store.notifications) {
       if (!stale(rec)) continue;
@@ -1073,7 +1092,7 @@ export async function expireOwnCardsOfUnloadedPlugins(
       expired.push({ ...rec });
     }
     return { expired };
-  }));
+  });
   reportOwnCards(settled(out.expired));
   return out;
 }
@@ -1101,7 +1120,7 @@ export async function expireKeylessErrorNotifications(
   now = Date.now(),
 ): Promise<{ expired: NotificationRecord[] }> {
   const cutoff = now - olderThanMs;
-  return withWriteLock(() => withStore((store) => {
+  return withStore((store) => {
     const expired: NotificationRecord[] = [];
     for (const rec of store.notifications) {
       if (rec.kind !== 'operation-error' || rec.resolved) continue;
@@ -1115,7 +1134,7 @@ export async function expireKeylessErrorNotifications(
       expired.push({ ...rec });
     }
     return { expired };
-  }));
+  });
 }
 
 /** Walnut's own wording for a task change whose sync push failed (TaskSyncError);
@@ -1141,7 +1160,7 @@ export async function adoptKeylessTaskSyncCards(): Promise<{ adopted: Notificati
     return id && id !== 'local' ? `plugin:${id}` : null;
   };
   if (pre && !pre.notifications.some((rec) => wants(rec) !== null)) return { adopted: [] };
-  return withWriteLock(() => withStore((store) => {
+  return withStore((store) => {
     const adopted: NotificationRecord[] = [];
     for (const rec of store.notifications) {
       const key = wants(rec);
@@ -1150,7 +1169,7 @@ export async function adoptKeylessTaskSyncCards(): Promise<{ adopted: Notificati
       adopted.push({ ...rec });
     }
     return { adopted };
-  }));
+  });
 }
 
 /**
@@ -1174,7 +1193,7 @@ export async function expireQuietErrorNotifications(
   )) {
     return { expired: [] };
   }
-  return withWriteLock(() => withStore((store) => {
+  return withStore((store) => {
     const expired: NotificationRecord[] = [];
     for (const rec of store.notifications) {
       if (rec.kind !== 'operation-error' || rec.resolved) continue;
@@ -1186,7 +1205,7 @@ export async function expireQuietErrorNotifications(
       expired.push({ ...rec });
     }
     return { expired };
-  }));
+  });
 }
 
 /**
@@ -1216,18 +1235,18 @@ export async function pruneResolvedErrorNotifications(
   // usually with nothing to prune. Unreadable store → locked path repairs it.
   const snapshot = await readStoreOrNull();
   if (snapshot && !snapshot.notifications.some(stale)) return { pruned: [] };
-  return withWriteLock(() => withStore((store) => {
+  return withStore((store) => {
     const pruned = store.notifications.filter(stale).map(n => ({ ...n }));
     store.notifications = store.notifications.filter(n => !stale(n));
     return { pruned };
-  }));
+  });
 }
 
 export async function resolvePermissionNotification(
   requestId: string,
   resolved: 'allowed' | 'denied' | 'expired',
 ): Promise<void> {
-  const changed = await withWriteLock(() => withStore((store): NotificationRecord | null => {
+  const changed = await withStore((store): NotificationRecord | null => {
     const rec = store.notifications.find(n => n.dedupKey === `perm:${requestId}`);
     if (!rec || rec.resolved === resolved) return null;
     rec.resolved = resolved;
@@ -1237,7 +1256,7 @@ export async function resolvePermissionNotification(
     // optimistic client-side stamp — keep the two in sync.
     rec.severity = resolved === 'allowed' ? 'success' : 'info';
     return { ...rec };
-  }));
+  });
   if (changed) reportOwnCards(settled([changed]));
 }
 
@@ -1257,5 +1276,5 @@ export async function dismissedConditionKeys(now: number = Date.now()): Promise<
 }
 
 export function mutateNotificationStore<R>(fn: (store: { notifications: NotificationRecord[]; dismissed?: DismissedCondition[] }) => R): Promise<R> {
-  return withWriteLock(() => withStore(fn));
+  return withStore(fn);
 }

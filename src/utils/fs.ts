@@ -2,9 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { AsyncResource } from 'node:async_hooks';
 import { log } from '../logging/index.js';
 import { withFileLock } from './file-lock.js';
-import { enterWrite, gated } from './write-gate.js';
+import { asInsideWriteGate, enterWrite, gated, insideWriteGate } from './write-gate.js';
 import { selfHealDataDirJson } from './json-conflict-recovery.js';
 import { noteJsonIo, noteJsonWriteSkipped } from '../core/observability/json-io.js';
 import { noteDiskWrite, noteDiskWriteSkipped } from '../core/observability/disk-writes.js';
@@ -352,7 +353,8 @@ export async function readJsonFileAndText<T>(
  * read a FRESH copy (fallback when missing) → `mutate(current)`. A returned
  * value is persisted; returning `undefined` means "mutated in place", so
  * `current` itself is persisted. The write goes through the atomic
- * `writeJsonFile`. Returns the persisted value.
+ * `writeJsonFile`. Returns the persisted value. Changes that wait for the lock at the same time
+ * share one write (openGroups below).
  *
  * A mutation that leaves the file's text as it was read writes nothing (below);
  * another text is always written, whatever this process remembers of the file.
@@ -361,26 +363,96 @@ export async function readJsonFileAndText<T>(
  * a copy of `fallback`, never `fallback` itself, so mutating in place cannot
  * poison a shared fallback object for every later read (see `safeClone`).
  */
-export async function updateJsonFile<T>(
+export function updateJsonFile<T>(
   filePath: string,
   fallback: T,
   mutate: (current: T) => T | Promise<T> | undefined | Promise<undefined>,
   /** `onUnchanged`: told when the text was as read, so the file was not replaced (a reader's kept parse of it still holds). */
   { onUnchanged, ...options }: Pick<WriteOptions, 'mode' | 'durable'> & { onUnchanged?: () => void } = {},
 ): Promise<T> {
-  return withFileLock(filePath, async () => {
-    const { value: current, text: before } = await readJsonFileAndText<T>(filePath, fallback);
-    const result = await mutate(current);
-    const next = result === undefined ? current : result;
+  return new Promise<T>((resolve, reject) => {
+    const change: JsonChange = {
+      fallback, onUnchanged, reject,
+      resolve: resolve as (value: unknown) => void,
+      // Runs in its own caller's async context, not in that of the call that opened the group.
+      mutate: AsyncResource.bind((current: unknown) => asInsideWriteGate(() => (mutate as JsonChange['mutate'])(current))),
+    };
+    // A change from inside another locked section passes a closed write gate, so it never joins one that waits there.
+    const key = [path.resolve(filePath), options.mode, options.durable, insideWriteGate()].join('\0');
+    const open = openGroups.get(key);
+    if (open) { open.push(change); return; }
+    const group = [change];
+    openGroups.set(key, group);
+    // Closed as the file is read: a change asked for later belongs to the next group.
+    const close = (): void => { if (openGroups.get(key) === group) openGroups.delete(key); };
+    withFileLock(filePath, () => { close(); return applyChanges(filePath, group, options); }).then(
+      (settle) => settle(),
+      (err: unknown) => { close(); for (const c of group) c.reject(err); },
+    );
+  });
+}
+
+interface JsonChange {
+  fallback: unknown;
+  mutate: (current: unknown) => unknown;
+  onUnchanged?: () => void;
+  resolve: (value: unknown) => void;
+  reject: (err: unknown) => void;
+}
+
+/**
+ * The changes that wait for a file's lock, by file and write options: they share one write.
+ *
+ * Why (2026-12-31): when many hosts connect at once each changes its own card, so one 160 KB file was
+ * replaced 50 times within a second, 750 times an hour. Nothing else changes for a caller: its
+ * mutation sees the file as the one before it left it, one that throws takes back only itself, and
+ * its promise settles once the file holds its change and the lock is free.
+ */
+const openGroups = new Map<string, JsonChange[]>();
+const GROUP_TURN_MS = 10;
+/** The loop's own, taken as this module loads: a test's fake timers never hold a write back. */
+const loopImmediate = globalThis.setImmediate;
+
+/** Under the lock: the group's changes in the order they were asked, then one write. Returns what tells the callers. */
+async function applyChanges(filePath: string, group: readonly JsonChange[], options: Pick<WriteOptions, 'mode' | 'durable'>): Promise<() => void> {
+  let before: string | null = null;
+  let text: string | null = null;
+  const tell: Array<() => void> = [];
+  const landed: JsonChange[] = [];
+  let turnFrom = performance.now();
+  for (const change of group) {
+    // A long group of a large file gives the loop its turn between two changes.
+    if (performance.now() - turnFrom > GROUP_TURN_MS) {
+      await new Promise<void>((next) => { loopImmediate(next); });
+      turnFrom = performance.now();
+    }
+    let current: unknown;
+    if (text === null) {
+      ({ value: current, text } = await readJsonFileAndText<unknown>(filePath, change.fallback));
+      before = text;
+    } else {
+      // Parsed again: no two callers ever hold the same objects.
+      current = JSON.parse(text);
+    }
+    try {
+      const result = await change.mutate(current);
+      const next = result === undefined ? current : result;
+      text = jsonFileText(next);
+      landed.push(change);
+      tell.push(() => change.resolve(next));
+    } catch (err) {
+      tell.push(() => change.reject(err));
+    }
+  }
+  if (landed.length && text !== null) {
     // A mutation that changed nothing writes nothing (2026-12-10 on the Mac: a reflection pass rewrote
     // its node's 367 KB state about every 7 s, most of the writes the same bytes, each one a new file
     // for the file watchers and the data repo to see). The bytes are compared, never the objects.
-    const text = jsonFileText(next);
     // The text read under the lock decides, never what writeTextFile remembers of the file.
     if (text !== before) await writeJsonText(filePath, text, { ...options, always: true });
-    else { await keepUnchanged(filePath, text, options); onUnchanged?.(); }
-    return next;
-  });
+    else { await keepUnchanged(filePath, text, options); for (const c of landed) c.onUnchanged?.(); }
+  }
+  return () => { for (const t of tell) t(); };
 }
 
 /**

@@ -24,6 +24,7 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..')
 /** Files that read through getConfigKept: how many calls, what they read, why it may lag a few polls. */
 const KEPT_READERS: Record<string, [number, string, string]> = {
   'src/core/hints/hint-send.ts': [2, 'session.hints', 'which hints a person\'s send carries and their words, and whether the queue\'s net adds the sent-from one'],
+  'src/core/hosts/one-service-health.ts': [1, 'hosts', 'whether a machine is a pod, which gets no Walnut Health item: the item only informs'],
   'src/core/human-inbox/walnut-letters/languages.ts': [1, 'session reply language, agent.language', 'the language a letter is written in (a send\'s thread filing asks it several times)'],
   'src/core/pods/rows.ts': [1, 'hosts', 'which of the folders offered for a new task lie in a pod: a list to pick from, and the start itself reads the file'],
   'src/web/routes/hosts.ts': [1, 'hosts', 'GET /api/hosts/status: the folder picker\'s rows; it dials nothing, and a dial reads the file (hosts/link.ts)'],

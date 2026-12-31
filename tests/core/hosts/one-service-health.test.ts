@@ -55,6 +55,13 @@ describe('Walnut Health for a host with no offer', () => {
     await vi.waitFor(() => expect(recovered).toEqual([[serviceOfferKey('devbox')]]), { timeout: 10_000 })
   })
 
+  it('is never raised for a pod: nobody watches one, and there are dozens', async () => {
+    noteServiceOffer('pod-2f6c1c1e-0d5b-4f39-9a53-6f0f5f1f7a10', { want: null, why: 'not known yet' })
+    noteServiceOffer('devbox', { want: null, why: 'not known yet' })
+    await settle()
+    expect(raised.map((i) => i.host)).toEqual(['devbox'])
+  })
+
   // Review of the default flip (L3): a host whose server the person turned off has no reason to report,
   // and an item raised for it before (another reason) recovers.
   it('no reason (the person turned the host\'s server off) raises nothing and recovers an older item', async () => {

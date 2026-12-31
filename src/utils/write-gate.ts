@@ -54,6 +54,14 @@ export function gated<T>(fn: () => Promise<T>): Promise<T> {
   })()
 }
 
+/** Is this code inside a gated section (or the hold), so its own writes pass a closed gate? */
+export const insideWriteGate = (): boolean => !!inside.getStore()
+
+/** Run `fn` as the part of the gated section it is, when it runs in another caller's async context (fs.ts updateJsonFile). */
+export function asInsideWriteGate<T>(fn: () => T): T {
+  return enabled ? inside.run(true, fn) : fn()
+}
+
 export interface HoldResult<T> {
   /** False when the writes under way did not end within `drainMs`: `fn` did not run. */
   drained: boolean

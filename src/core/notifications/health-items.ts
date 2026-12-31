@@ -76,10 +76,11 @@ export function healthConditions(source: string) {
   }
   return {
     /** Raise (or count again) the condition's item. */
-    raise(key: string, item: () => Promise<NewNotification>): Promise<void> {
+    raise(key: string, item: () => Promise<NewNotification | null>): Promise<void> {
       return inTurn(key, async () => {
         // A condition is recovered by its key (recover below), so its item carries it.
         const it = await item()
+        if (!it) return // nothing to say of this one after all
         if (await raiseHealthItem({ ...it, recoveryKey: it.recoveryKey ?? key }, source)) told.set(key, 'raised')
       })
     },

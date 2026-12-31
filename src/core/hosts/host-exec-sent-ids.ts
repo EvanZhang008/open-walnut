@@ -12,7 +12,7 @@
  *
  * Written before exec.run goes (a crash right after it still leaves the id on record) and taken back
  * when the host refused the run, or says later that the run never started (host-exec-jobs.ts
- * forgetNeverStarted): nothing ran. Rows older than a day are dropped when the file is read and
+ * forgetNeverStarted): nothing ran. Rows older than a day are passed over when the file is read and
  * on every write, and the file is rewritten compactly when it holds far more lines than rows.
  */
 import fs from 'node:fs'
@@ -29,6 +29,11 @@ let loaded: Promise<Map<string, SentId>> | null = null
 /** Lines in the file now (a row, or a taken-back mark): the file is rewritten once it holds this much more than the rows left. */
 let fileLines = 0
 const SLACK_LINES = 50
+/**
+ * Half the file or more is rows no longer kept. One rule for a read and a write: a read that rewrote the file for
+ * any row aged out since wrote all of it, 20 MB, at every start of the server (2026-12-31: 46 starts in a day).
+ */
+const tooLong = (rows: Map<string, SentId>): boolean => fileLines > rows.size * 2 + SLACK_LINES
 
 async function load(): Promise<Map<string, SentId>> {
   loaded ??= (async () => {
@@ -47,9 +52,8 @@ async function load(): Promise<Map<string, SentId>> {
         } catch { /* a cut line */ }
       }
     } catch { /* none yet */ }
-    // Rows that aged out or were taken back are dropped from the file too, so it never grows without end.
     fileLines = lines
-    if (lines > rows.size) await rewrite(rows)
+    if (tooLong(rows)) await rewrite(rows)
     return rows
   })()
   return loaded
@@ -86,7 +90,7 @@ export async function noteSentId(run: SentId): Promise<void> {
   for (const [id, r] of rows) if (r.startedAt < cutoff) rows.delete(id)
   const row = { ...run, command: run.command.slice(0, 200) }
   rows.set(run.jobId, row)
-  if (fileLines > rows.size * 2 + SLACK_LINES) await rewrite(rows)
+  if (tooLong(rows)) await rewrite(rows)
   else await append(row)
 }
 
