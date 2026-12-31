@@ -224,7 +224,12 @@ async function openCard(page: Page, width: Width, id: string, on = true, whole =
   await expect(view).toBeVisible({ timeout: 30_000 })
   await expect(view.locator('[data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
   // At 1280 the cards are walked in their wide layout: the column of places beside them (ThreadPlaces.tsx) leaves them a narrow one, walked at 390.
-  if (width === 1280) await view.getByTestId('thread-places-away').click()
+  // Put away once, it stays away on this page.
+  if (width === 1280) {
+    const away = view.getByTestId('thread-places-away')
+    if (await away.count()) await away.click()
+    await expect(view.getByTestId('thread-places-column')).toHaveCount(0)
+  }
   const card = view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
   for (let i = 0; i < 6 && !(await card.count()); i++) {
     const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
@@ -248,6 +253,15 @@ const replyField = (box: Locator) => box.getByTestId('org-thread-box-reply-field
 const ackKey = (box: Locator) => box.getByTestId('org-thread-entry-ack')
 const batch = (card: Locator) => card.getByTestId('org-thread-ack-all')
 /** How many answers the batch key reads now (none yet: no key). */
+/** He scrolls through the card: an answer that was not on his screen is read by no key for several (had-on-screen.ts). */
+async function looksThrough(card: Locator): Promise<void> {
+  const unseen = card.locator('[data-not-on-screen]')
+  await expect(async () => {
+    if (await unseen.count()) await unseen.first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await expect(unseen).toHaveCount(0, { timeout: 500 })
+  }).toPass({ timeout: 15_000 })
+  await expect(batch(card)).toHaveCount(1)
+}
 const counts = async (card: Locator) => ((await batch(card).count()) ? Number(await batch(card).getAttribute('data-n')) : 0)
 /** The card's one field at its end: the node's own card's, or a task below's. */
 /** Where he writes on a card: his own answer to the decision it asks, else the card's field at its end. */
@@ -883,6 +897,7 @@ for (const width of WIDTHS) {
     for (const [n, press] of [[ALL, 'key'], [ASKED, 'field'], [SHORT, 'field']] as const) {
       const id = threadId(width, n), card = await openCard(page, width, id), words = `And the gate, card ${n}?`
       if (press === 'field') await cardField(card).fill(words)
+      if (press === 'key') await looksThrough(card)
       await card.evaluate((el) => {
         el.scrollIntoView({ block: 'start' })
         let s = el.parentElement!
