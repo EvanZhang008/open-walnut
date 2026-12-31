@@ -50,8 +50,12 @@ const PROJECT = `Garden sweep ${STAMP}`
 const OUT = process.env.SWEEP_OUT ?? 'test-results/thread-sweep'
 const V: View = { width: 1440, height: 900, theme: 'light' }
 const ON = [...PROD, SWEEP_ID]
-/** What the server itself reads here: a reply card's reads, and the sweep's routes. */
-const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, [SWEEP_ID]: true }
+/**
+ * What the server itself reads here: a reply card's reads, the sweep's routes, and the box a Follow up was typed in. The page has
+ * threads_box_input on (PROD); with it off on the server, the words are filed without the update they answer, the update stays
+ * unread there, and the bar goes back from 2 to 3 about 0.1 s after the press (the check at "2 need you" then passes only inside that gap).
+ */
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_pop_up: true, threads_feed_stable: true, threads_box_input: true, [SWEEP_ID]: true }
 const T = { decide: 'th-00000000c5d1', one: 'th-00000000c5a1', two: 'th-00000000c5b1', long: 'th-00000000c5e1', folded: 'th-00000000c5f1', seen: 'th-00000000c5c1', old1: 'th-00000000c601', old2: 'th-00000000c602', away: 'th-00000000c6a1' }
 const OPTIONS = [
   { id: 'o-sat', label: 'Saturday, two cubic metres', detail: 'Fits the bed you clear this week', recommended: true },
