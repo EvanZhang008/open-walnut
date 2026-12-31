@@ -586,7 +586,8 @@ test('he replies under an answer whose Request has had news since: the words ove
   await answer.getByTestId('org-thread-box-reply').first().click()
   const field = answer.getByTestId('org-thread-box-follow-input').first()
   await field.fill('Mulch them after the frost')
-  await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - b.clientHeight * 0.75 }, BOX())
+  // The unread answer over it has begun behind the card's head: one with its first line in sight keeps it there, and the field goes down instead.
+  await field.evaluate((el, sel) => { const b = document.querySelector<HTMLElement>(sel)!; b.scrollTop += el.getBoundingClientRect().top - b.getBoundingClientRect().top - b.clientHeight * 0.62 }, BOX())
   await field.focus()
   await rests(page, 1000)
   const { card: read } = await watch(page)
