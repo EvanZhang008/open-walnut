@@ -64,7 +64,6 @@
   "tests/e2e/browser/cloud-host.spec.ts": 1,
   "tests/e2e/browser/code-block-actions-helpers.ts": 5,
   "tests/e2e/browser/codex-interrupt-send.spec.ts": 1,
-  "tests/e2e/browser/codex-test-audit.ts": 1,
   "tests/e2e/browser/column-complete-close.spec.ts": 4,
   "tests/e2e/browser/compact-context.spec.ts": 3,
   "tests/e2e/browser/compaction-one-row.spec.ts": 2,

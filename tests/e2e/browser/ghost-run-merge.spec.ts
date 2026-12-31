@@ -237,7 +237,8 @@ test.describe('Session timeline collapsed rows', () => {
           sessionId: SESSION_ID, delta: 'Visible progress between tool runs.', msgId: 'dense_progress',
         })
       }
-      for (const [j, name] of names.entries()) await completedTool(page, name, `dense_main_${i}_${j}`)
+      // The words and the first call after them are one message of the model: only such words fold with the calls.
+      for (const [j, name] of names.entries()) await completedTool(page, name, `dense_main_${i}_${j}`, undefined, i === 2 && j === 0 ? 'dense_progress' : undefined)
       await completedTool(page, 'Bash', `dense_child_${i}`, 'dense_background')
     }
     const rows = runsIn(await openTurn(panel))
@@ -279,7 +280,7 @@ test.describe('Session timeline collapsed rows', () => {
     await expect(panel.locator('.session-history')).toContainText('Parent turn.')
     await completedTool(page, 'Bash', 'before_prose')
     await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'Visible progress.', msgId: 'main_prose' })
-    await completedTool(page, 'Bash', 'before_thinking')
+    await completedTool(page, 'Bash', 'before_thinking', undefined, 'main_prose')
     await injectEvent(page, 'session:thinking-delta', { sessionId: SESSION_ID, delta: 'Visible thinking.', msgId: 'main_thinking' })
     // Reasoning is a run MEMBER, not a boundary: the row it streams into pulses,
     // and no top-level "Thinking ›" row appears (thinking-run-merge.spec.ts).

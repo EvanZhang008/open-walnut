@@ -13,7 +13,8 @@ const MIN = 60_000
 const HOUR = 3_600_000
 
 export const HEALTH_SPIKE_SIG = 'session: DaemonConnection: gateway relay refused'
-export const HEALTH_HOST = 'devbox'
+/** A host the fixture's config.yaml holds: the monitor drops the alarms of a host the settings do not have (gone-hosts.ts). */
+export const HEALTH_HOST = 'fixture-remote'
 
 const sid = signatureId
 

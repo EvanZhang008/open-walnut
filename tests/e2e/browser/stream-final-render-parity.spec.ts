@@ -212,7 +212,7 @@ async function runParity(page: Page, placement: Placement, length: Length, midRe
   if (placement === 'after-tool') {
     await injectEvent(page, 'session:text-delta', { sessionId: SESSION_ID, delta: 'Let me check.', msgId: 'msg-lead' });
     await page.waitForTimeout(200);
-    await injectEvent(page, 'session:tool-use', { sessionId: SESSION_ID, toolName: 'Bash', toolUseId: tool.toolUseId, input: tool.input });
+    await injectEvent(page, 'session:tool-use', { sessionId: SESSION_ID, toolName: 'Bash', toolUseId: tool.toolUseId, input: tool.input, msgId: 'msg-lead' });
     await injectEvent(page, 'session:tool-result', { sessionId: SESSION_ID, toolUseId: tool.toolUseId, result: 'hi' });
   }
   if (midRead) {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, type Page, type Request } from '@playwright/test'
@@ -81,6 +82,14 @@ async function persistedBrowserErrors(
 }
 
 /** The tab id this page's log lines carry (null when the page cannot say). */
+/** Whether a log file holds a line with `mark` since the snapshot. */
+async function logged(walnutHome: string, snapshot: LogSnapshot, mark: string): Promise<boolean> {
+  for (const file of await logFiles(walnutHome)) {
+    if ((await fs.readFile(file)).subarray(snapshot.sizes.get(file) ?? 0).includes(mark)) return true
+  }
+  return false
+}
+
 async function pageLogTab(page: Page): Promise<string | null> {
   // Same key as LOG_TAB_KEY in web/src/utils/browser-logger.ts.
   return page.evaluate(() => sessionStorage.getItem('walnut-log-tab')).catch(() => null)
@@ -266,9 +275,11 @@ export async function installBrowserAudit(page: Page, walnutHome: string): Promi
 
       // One line of this page's own, so the tab filter below always has one to find
       // (a short spec may forward nothing else).
-      await page.evaluate(() => console.info('[audit] browser log probe')).catch(() => {})
-      // Browser logger flushes every two seconds over the real WebSocket route.
-      await page.waitForTimeout(2_200)
+      const probe = `[audit] browser log probe ${randomUUID()}`
+      await page.evaluate((line) => console.info(line), probe)
+      // The browser logger sends its lines in order every two seconds over the real WebSocket route: once
+      // this one is in the server's log, so is every line before it.
+      await expect.poll(() => logged(walnutHome, baseline, probe), { message: 'the page\'s log reached the server', timeout: 30_000 }).toBe(true)
       expect(
         consoleErrors.filter((message) =>
           !isExpectedNavigationAbort(message) && !allowances.consoleError?.(message)),

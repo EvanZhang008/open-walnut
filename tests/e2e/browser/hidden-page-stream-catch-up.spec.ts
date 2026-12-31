@@ -72,7 +72,7 @@ test('a chat streaming while the page is hidden draws nothing, and shows every w
   const { history, drawsHidden } = await openStreamingThenHide(page, true)
   const subscribesHidden = await subscribes(page)
   for (let i = 0; i < 40; i += 1) await injectEvent(page, 'session:text-delta', delta(`HS_HIDDEN_${i} `, 'hs-a1'))
-  await injectEvent(page, 'session:tool-use', { sessionId: MOCK_SESSION_ID, taskId: 'pw-task-mock-session', toolName: 'Bash', toolUseId: 'hs-tool-1', input: { command: 'echo HS_TOOL' }, msgId: 'hs-a1' })
+  await injectEvent(page, 'session:tool-use', { sessionId: MOCK_SESSION_ID, taskId: 'pw-task-mock-session', toolName: 'Bash', toolUseId: 'hs-tool-1', input: { command: 'echo HS_TOOL' }, msgId: 'hs-t1' })
   await injectEvent(page, 'session:tool-result', { sessionId: MOCK_SESSION_ID, taskId: 'pw-task-mock-session', toolUseId: 'hs-tool-1', result: 'HS_TOOL' })
   for (let i = 0; i < 20; i += 1) await injectEvent(page, 'session:text-delta', delta(`HS_LATER_${i} `, 'hs-a2'))
   // A negative: a chat that drew the deltas would do so within the stream's 150 ms flush.
