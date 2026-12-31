@@ -214,7 +214,7 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     expect(callers).toEqual(['core/sessions/hold-box.ts'])
     const holdBox = read('src/core/sessions/hold-box.ts')
     expect(bodyOf(holdBox, 'export async function heldTakenBack(')).toMatch(/takeBackReply\(/)
-    expect(bodyOf(holdBox, 'export async function holdBoxTakenBack(')).toMatch(/heldTakenBack\(taskId, \(e\) => !!e\.row && rows\.includes\(e\.row\)\)/)
+    expect(bodyOf(holdBox, 'export async function holdBoxTakenBack(')).toMatch(/heldTakenBack\(taskId, \(e\) => !!e\.row && rows\.includes\(e\.row\), byHim\)/)
     expect(bodyOf(read('src/core/sessions/decision-twins.ts'), 'async function heldMoved(')).toMatch(/e\.by === 'human' && gone\.has\(e\.at\)/)
     // wordsTakenBack marks only words with no delivery of their own, and runs only where those two do and from the chat twin in the listener.
     expect(reply.match(/noteWordsTakenBack\(/g)).toHaveLength(3)
