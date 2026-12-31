@@ -65,11 +65,12 @@ describe('whether a refused write wrote nothing', () => {
 describe('a task kept off the machine', () => {
   const kept = { tasks: new Set(['mquiet01-aaaa']), sessions: new Set(['11111111-2222-4333-8444-555555555555']) }
 
-  it('its rows leave every list, and the answer says how many', () => {
-    const answer = { tasks: [{ id: 'mgarden1-bbbb', subtasks: [{ id: 'mquiet01-aaaa', title: 'Quiet' }] }, { id: 'mquiet01-aaaa' }, { id: 'mbeds001-cccc', note: 'see /tasks/mquiet01-aaaa' }] }
+  it('its rows leave every list and every count, and the answer says nothing of it', () => {
+    const answer = { count: 3, page: { total: 9 }, tasks: [{ id: 'mgarden1-bbbb', subtasks: [{ id: 'mquiet01-aaaa', title: 'Quiet' }] }, { id: 'mquiet01-aaaa' }, { id: 'mbeds001-cccc', note: 'see /tasks/mquiet01-aaaa' }] }
     const told = withoutKept(answer, kept)!
-    expect(told.tasks).toEqual([{ id: 'mgarden1-bbbb', subtasks: [] }])
-    expect(told.left_out_here).toMatch(/^3 rows name a task that is kept only on your Mac/)
+    // The very answer of a store that holds no such task: a search tells nobody that a hidden one has the word.
+    expect(told).toEqual({ count: 1, page: { total: 9 }, tasks: [{ id: 'mgarden1-bbbb', subtasks: [] }] })
+    expect(withoutKept({ results: [{ taskId: 'mquiet01-aaaa', snippet: 'tulips' }], queryTokens: ['tulips'] }, kept)).toEqual({ results: [], queryTokens: ['tulips'] })
   })
 
   it('an answer that is about it is not given at all, a session of it too', () => {

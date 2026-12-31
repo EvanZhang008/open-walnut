@@ -162,25 +162,31 @@ function names(v: unknown, kept: KeptOff): boolean {
   return false
 }
 
+/** The numbers beside a list that count its rows, lowered with it. */
+const ROW_COUNTS = ['count', 'total', 'shown', 'matched'] as const
+
 /**
  * An answer without the rows that name a kept task (its text or a path in it too, as a host's copies
  * leave such a file out: replication/host-private.ts textKeptFromHosts): each list loses those rows,
- * at any depth, and the answer says how many. Null: what is left still names one, so none is given.
+ * at any depth, and the numbers that count them. The answer says nothing of it: a search for a word
+ * that says "one more row, kept from you" has told that a hidden task holds that word. Null: what is
+ * left still names one, so none is given.
  */
 export function withoutKept(answer: Record<string, unknown>, kept: KeptOff): Record<string, unknown> | null {
   if (kept.tasks.size === 0 && kept.sessions.size === 0) return answer
-  let left = 0
   const strip = (v: unknown): unknown => {
-    if (Array.isArray(v)) {
-      // A row is dropped for what it says itself; its own lists are stripped first.
-      const rows = v.map(strip).filter((x) => !names(x, kept))
-      left += v.length - rows.length
-      return rows
+    // A row is dropped for what it says itself; its own lists are stripped first.
+    if (Array.isArray(v)) return v.map(strip).filter((x) => !names(x, kept))
+    if (!v || typeof v !== 'object') return v
+    const out: Record<string, unknown> = {}
+    let left = 0
+    for (const [k, x] of Object.entries(v)) {
+      out[k] = strip(x)
+      if (Array.isArray(x)) left += x.length - (out[k] as unknown[]).length
     }
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, strip(x)]))
-    return v
+    if (left) for (const k of ROW_COUNTS) if (typeof out[k] === 'number') out[k] = Math.max(0, (out[k] as number) - left)
+    return out
   }
   const out = strip(answer) as Record<string, unknown>
-  if (names(out, kept)) return null
-  return left ? { ...out, left_out_here: `${left} ${left === 1 ? 'row names' : 'rows name'} a task that is kept only on your Mac and ${left === 1 ? 'is' : 'are'} left out here; the counts may include ${left === 1 ? 'it' : 'them'}.` } : out
+  return names(out, kept) ? null : out
 }
