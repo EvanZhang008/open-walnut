@@ -823,7 +823,7 @@ async function releaseHeld(parentTaskId: string, why: 'parent-turn' | 'settled' 
     // parent is never woken for a notice. It reads which subtasks closed when it next runs (open_items);
     // a child's last stop is told nowhere else, so that one waits for the parent's next turn, a day at most.
     if (why !== 'parent-turn') {
-      const n = why === 'too-old' ? await batch.dropHeld(parentTaskId) : (await takeHeldCompletions(parentTaskId)).length;
+      const n = why === 'too-old' ? await batch.dropHeldOld(parentTaskId, now) : (await takeHeldCompletions(parentTaskId)).length;
       if (n) log.session.info('held subtask notices dropped: the parent can no longer hear', { parentTaskId, why, count: n });
     }
     return 0;
@@ -835,7 +835,7 @@ async function releaseHeld(parentTaskId: string, why: 'parent-turn' | 'settled' 
   const held = [...(riding || dest.process_status === 'running' ? await takeHeldStops(parentTaskId, riding, now) : []), ...completions];
   if (held.length === 0) {
     // A stop alone never wakes an idle parent, and a day old it is no news: task_get says where the child stands.
-    if (why === 'too-old') await batch.dropHeld(parentTaskId);
+    if (why === 'too-old') await batch.dropHeldOld(parentTaskId, now);
     return 0;
   }
   log.session.info('held subtask notices released', { parentTaskId, why, children: held.map((n) => n.child.id) });
@@ -858,7 +858,7 @@ async function sweepHeld(now = Date.now()): Promise<void> {
       const { getTask } = await import('../task-manager.js');
       const parent = await getTask(h.parentTaskId).catch(() => null);
       const dest = parent && parent.phase !== 'COMPLETE' ? await resolveParentDestination(parent) : null;
-      if (!dest) { await releaseHeld(h.parentTaskId, old ? 'too-old' : 'gone'); continue; }
+      if (!dest) { await releaseHeld(h.parentTaskId, old ? 'too-old' : 'gone', now); continue; }
       const idleSince = Date.parse(dest.last_status_change ?? dest.lastActiveAt ?? '');
       const nearReap = dest.process_status !== 'running' && Number.isFinite(idleSince) && awakeBetween(idleSince, now) >= batch.RELEASE_BEFORE_REAP_MS;
       if (old || nearReap || batch.teamSettled(await batch.openSiblings(h.parentTaskId))) {

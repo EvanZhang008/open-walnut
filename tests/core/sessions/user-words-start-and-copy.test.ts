@@ -111,6 +111,14 @@ describe('words that pass no chat send', () => {
     expect(kept(lineUuidFor([{ id: 'qm-2' }, { id: 'qm-3' }]))).toEqual(['plant the beds', 'take the old shed down'])
   })
 
+  it('one sent with no line of its own (the phone, the first words) keeps the line its row will have, so going back to a row nobody filed leaves it', async () => {
+    const task = await newTask()
+    await (await prepareUserAskCapture({ task, message: 'paint the shed green', inChat: true, sid: 's-1', key: 'qm-1', now: 1_000_000 }))!.commit()
+    const { asks } = await readUserAsks(task.id)
+    expect(asks[0]!.line).toBe(lineUuidFor([{ id: 'qm-1' }]))
+    expect(keptByRewind(asks, { ids: ['a press'], timestamp: new Date(1_060_000).toISOString() })).toHaveLength(1)
+  })
+
   it('a row that names none of his messages is placed by its time: what he took back goes, what he wrote before it stays; one with neither drops nothing', () => {
     const asks = [0, 1, 2].map((i) => ({ id: `ua-000${i}`, at: new Date(i * 60_000).toISOString(), text: 'go on', via: 'chat' as const, state: 'closed' as const }))
     // Filed before lines were kept: the newest one before the row is the row's own.

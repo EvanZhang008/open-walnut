@@ -204,6 +204,17 @@ export async function dropHeld(parentTaskId: string): Promise<number> {
   return n;
 }
 
+/** Drop what was queued HOLD_MAX_MS ago or earlier; what stays is as old as its own oldest. Returns how many went. */
+export async function dropHeldOld(parentTaskId: string, now = Date.now()): Promise<number> {
+  const file = await load();
+  const held = (file[parentTaskId] as HeldEntry<{ queuedAt?: number }> | undefined)?.notices ?? [];
+  const left = held.filter((n) => n.queuedAt !== undefined && now - n.queuedAt < HOLD_MAX_MS);
+  if (!left.length) return dropHeld(parentTaskId);
+  file[parentTaskId] = { notices: left, since: new Date(Math.min(...left.map((n) => n.queuedAt!))).toISOString() };
+  void save();
+  return held.length - left.length;
+}
+
 export async function heldParents(): Promise<{ parentTaskId: string; since: string; count: number }[]> {
   const file = await load();
   return Object.entries(file).map(([parentTaskId, e]) => ({ parentTaskId, since: e.since, count: e.notices.length }));

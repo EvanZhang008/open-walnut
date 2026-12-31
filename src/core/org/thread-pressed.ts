@@ -6,7 +6,7 @@
  */
 import type { AskForm, AskOption, UserStatus } from '../user-status.js';
 import { cardAnswerReadings } from '../user-status.js';
-import { buttonsIn, type PressedButton } from '../pressed-button.js';
+import { buttonsIn, buttonsOfQuestion, type PressedButton } from '../pressed-button.js';
 import { cardAnswerFit } from './card-answer-thread.js';
 import { pressedQuestion } from './pressed-question.js';
 import { optionOf } from './thread-repick.js';
@@ -31,7 +31,7 @@ export function pressedOnThread(t: OrgThread, text: string, took?: ThreadMessage
     { on: 'question', options: (t.reportAsk?.options ?? []).map((label) => ({ label })) },
   ];
   for (const p of shown) {
-    const said = buttonsIn(frame ?? text, labelsOf(p.options), { card: frame !== undefined, several: p.on === 'question' && !!t.reportAsk?.several });
+    const how = { card: frame !== undefined }, said = p.on === 'question' ? buttonsOfQuestion(frame ?? text, labelsOf(p.options), how, t.reportAsk?.several) : buttonsIn(frame ?? text, labelsOf(p.options), how);
     if (said) return { ...p, ...said };
   }
   return undefined;

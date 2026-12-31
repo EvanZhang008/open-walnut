@@ -136,3 +136,11 @@ export function pressedButtonLine(press: PressedButton, who = 'the user'): strin
   for (let n = options.length - 1; n > 1; n--) { const text = line(LABEL_CUTS.at(-1)!, 0, n); if (fits(text)) return text; }
   return line(LABEL_CUTS.at(-1)!, 0, 1);
 }
+
+/** buttonsIn for the question of a report. A card stored before it kept `several` does not say so: there, labels alone, more than one, are the ones he ticked. Pure. */
+export function buttonsOfQuestion(text: string, labels: readonly string[], how: { card?: boolean }, several: true | undefined): ButtonsSaid | null {
+  const said = buttonsIn(text, labels, { ...how, ...(several ? { several } : {}) });
+  if (said || several) return said;
+  const all = buttonsIn(text, labels, { ...how, several: true });
+  return all && all.picked.length > 1 && !all.more ? all : null;
+}

@@ -129,6 +129,8 @@ export async function prepareUserAskCapture(input: {
   // His Acknowledge of a decision asks nothing: no answer is owed for it (org/decision-ack.ts).
   if (!words || isDecisionAck(words.text) || (!words.text && !words.images.length)) return null;
   const at = new Date(input.now ?? Date.now()).toISOString();
+  // Sent with no line of its own (the phone, a task's first words), it goes out under the one its row's id makes.
+  const line = input.line ?? (input.key ? lineUuidFor([{ id: input.key }]) : undefined);
   return {
     async commit() {
       try {
@@ -138,7 +140,7 @@ export async function prepareUserAskCapture(input: {
           ...(words.about ? { about: words.about } : {}),
           ...(input.sid ? { sid: input.sid } : {}),
           ...(input.key ? { key: input.key } : {}),
-          ...(input.line ? { line: input.line } : {}),
+          ...(line ? { line } : {}),
           ...(input.thread?.id ? { card: [input.thread.id, input.thread.ask, input.thread.box].filter(Boolean).join(' ') } : words.letter ? { card: words.letter } : {}),
         }).file);
         // His words are in the task's search document: refresh it (no-op without the index).

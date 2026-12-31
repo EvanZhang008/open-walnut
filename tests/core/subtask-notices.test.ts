@@ -67,7 +67,7 @@ import {
 } from '../../src/core/sessions/subtask-notices.js';
 import { _clearHeldNotices, pendingHeldNotices } from '../../src/core/sessions/held-notices.js';
 import { isTaskReport } from '../../src/core/sessions/line-taken.js';
-import { heldParents, resetHeld } from '../../src/core/sessions/subtask-batch.js';
+import { heldParents, holdNotices, resetHeld } from '../../src/core/sessions/subtask-batch.js';
 import { bus, EventNames } from '../../src/core/event-bus.js';
 import { noteTaskInput, resetTaskInputClockForTest } from '../../src/core/sessions/task-input-clock.js';
 import { REQUESTS_FILE, createSessionRequest, getSessionRequest } from '../../src/core/session-requests.js';
@@ -405,6 +405,15 @@ describe('delivery to the parent', () => {
       expect(await heldParents()).toEqual([]);
     });
 
+    it('beside one a day old, a newer one stays', async () => {
+      await pastTheLimit();
+      const later = Date.now() + 25 * 60 * 60_000;
+      sessions = [rec(PARENT_SID, { process_status: 'stopped' })];
+      await holdNotices('parent-1', [notice({ child: { id: 'child-b', title: 'B' }, queuedAt: later - 60_000, notBefore: later })]);
+      await sweepHeldSubtaskNotices(later);
+      expect(await heldParents()).toEqual([expect.objectContaining({ count: 1, since: new Date(later - 60_000).toISOString() })]);
+    });
+
     it('it stays while the child is in a newer turn, whose own stop replaces it', async () => {
       await pastTheLimit();
       const later = Date.now() + STOPS_WINDOW_MS + 1000;
@@ -466,8 +475,8 @@ describe('delivery to the parent', () => {
     sessions = [rec(PARENT_SID, { process_status: 'running', pendingPermission: { requestId: 'p', toolName: 'Bash', receivedAt: NOW } })];
     await queueSubtaskNotice(notice());
     await vi.advanceTimersByTimeAsync(COALESCE_MS + 10);
+    await vi.waitFor(() => expect(enqueueMessage).toHaveBeenCalledTimes(1));
     expect(sendMessageToSession).not.toHaveBeenCalled();
-    expect(enqueueMessage).toHaveBeenCalledTimes(1);
     expect(enqueueMessage.mock.calls[0][2].id).toMatch(/^sn-child-a-stopped-[0-9a-f-]{36}$/);
   });
 

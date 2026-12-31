@@ -1959,7 +1959,10 @@ final class SessionConversationStore {
         )
         optimistic.pending = true
         optimistic.clientMessageId = SendRetryPolicy.newMessageId()
-        DictatedTakes.claim(surface: ComposerSurfaceID.session(sessionId).raw, message: optimistic.clientMessageId)
+        // The takes in the box belong to the box's own send, not to a spoken turn or a saved message sent beside it.
+        if !voice && savedClaim == nil {
+            DictatedTakes.claim(surface: ComposerSurfaceID.session(sessionId).raw, message: optimistic.clientMessageId)
+        }
         // Spoken (voice mode): every attempt of this bubble, retries included,
         // goes out with `voice: true`.
         if voice {

@@ -46,7 +46,9 @@ describe('on the card that holds the task\'s question, several are a press only 
   it('reads the card\'s own word for it', () => {
     expect(pressedOnThread(card(), 'Oak')?.picked).toEqual(['Oak'])
     expect(pressedOnThread(card(), `Answer to "${ASK}": Oak, but only the front`)).toBeUndefined()
-    expect(pressedOnThread(card(), `Answer to "${ASK}": Oak, Pine`)).toBeUndefined()
+    // A card stored before it kept the word: labels and nothing else are what he ticked.
+    expect(pressedOnThread(card(), `Answer to "${ASK}": Oak, Pine`)?.picked).toEqual(['Oak', 'Pine'])
+    expect(pressedOnThread(card(), `Answer to "${ASK}": Oak, Pine\nonly the front`)).toBeUndefined()
     expect(pressedOnThread(card(true), `Answer to "${ASK}": Oak, Pine`)?.picked).toEqual(['Oak', 'Pine'])
     expect(pressedOnThread(card(true), `Answer to "${ASK}": Oak, but only the front`)).toBeUndefined()
   })
