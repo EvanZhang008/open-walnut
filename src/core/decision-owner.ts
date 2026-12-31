@@ -248,7 +248,7 @@ export function ownerChain(id: string, byId: ReadonlyMap<string, Task>): Task[] 
 
 /**
  * The card `threadId` names now (cardNow), and the task that holds it: on a Threads list in the asker's reach, or on any other
- * whose card has the asker on it (`far`): the card lists it, or the asker put up the question there and may be told that card,
+ * whose card has the asker on it (`far`): the card lists it, or the asker put up the question there, or left it there before, and may be told that card,
  * without which it could not read his answer. With neither, a card it has nothing to do with could take its question off him. `goesOn`: it asks what the card of that id asked (askedOnThrough).
  * A card kept from the asker (hiddenFrom) is none: it is refused in the words of an id nothing has.
  */
@@ -269,7 +269,9 @@ async function cardInReach(task: Task, threadId: string, all: readonly Task[]): 
   if (!owner || !sameTaskArea(task, owner)) return null;
   const rows = await readThreads(owner.id).then((f) => f.threads, () => []);
   const card = cardNow(askThreadsServed(owner, rows), threadId);
-  const on = !!card && !card.movedTo && (cardsFor([card], task.id).naming.length > 0 || (putQuestionOn(card, task.id) && await mayBeTold(task, owner.id, card.tasks, all) && !(await keptFromTask(task.id, owner.id, card))));
+  // Asked there again once he replied, it is its card's own agent that asks: the task left that question there before.
+  const held = task.status_report?.decision_owner, left = !!card && !!held && !held.apart && pointsAtCard(held, owner.id, card.id, rows) && !goneOn(card, held);
+  const on = !!card && !card.movedTo && (cardsFor([card], task.id).naming.length > 0 || ((left || putQuestionOn(card, task.id)) && await mayBeTold(task, owner.id, card.tasks, all) && !(await keptFromTask(task.id, owner.id, card))));
   return card && on ? { owner, card, goesOn: askedOnThrough(rows, threadId, card), far: true } : null;
 }
 

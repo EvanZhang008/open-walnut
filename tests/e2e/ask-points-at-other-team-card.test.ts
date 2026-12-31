@@ -40,6 +40,7 @@ import { SessionHealthMonitor } from '../../src/core/session-health-monitor.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { syncUserStatuses, settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
+import { saidInHoldBox } from '../../src/core/sessions/hold-box.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 
 type Own = { id: string; sid: string; title: string }
@@ -258,6 +259,47 @@ describe('a task leaves its decision to a card of another team', () => {
       expect((await pointAt(s, id)).status).toBe(409)
     } finally { await updateTaskRaw(other, { sync_hold: null } as never, { source: 'test' }) }
     expect((await pointAt(s, id)).status).toBe(200)
+  })
+
+  it('he asks back there and that lead asks the same question again: a task the card does not list may leave it there again', async () => {
+    const s = await subtask('Tansy edge')
+    const id = await wroteOn(s, 'Which side is the tansy on?', 'Cut the tansy back?')
+    await changeCard(id, { tasks: [] })
+    expect((await pointAt(s, id)).status).toBe(200)
+    await waitsThere(s, id)
+    await replyOnThread({ viewer: other, node: other, threadId: id, text: 'Which side do you mean?', askId: (await cardOf(id)).askId!, by: 'human', at: new Date().toISOString() })
+    await settle()
+    await vi.waitFor(() => expect(sentTo(s.sid)).toHaveLength(1), { timeout: 10_000 })
+    const sid = '99999999-aaaa-4bbb-8ccc-eeeeeeeeeeee'
+    await createSessionRecord(sid, other, 'Orchard', WALNUT_HOME)
+    for (const body of [{ state: 'answered', reply: 'The north side, by the shed.' }, { state: 'needs', reply: 'The north side. Cut the tansy back?', ask: 'Cut the tansy back?', options: [{ label: 'Yes, this week', recommended: true }, { label: 'No, leave it' }], ...KIND }]) {
+      const r = await call('PATCH', `/api/v1/tasks/${other}/threads/${id}`, body, sid)
+      expect(r.status, r.text).toBe(200)
+    }
+    await settle()
+    const r = await pointAt(s, id)
+    expect(r.status, r.text).toBe(200)
+    await waitsThere(s, id)
+    // Another question on that card is none it left there.
+    await changeCard(id, { ask: 'Sell the tansy at the gate?', askId: 'ask-tans0009', reply: 'Sell the tansy at the gate?' })
+    expect((await pointAt(s, id)).status).toBe(409)
+  })
+
+  it('what he says in the box a close left him goes on that card only where its lead may be told it', async () => {
+    const HOLD = { target: 'local', state: 'private', by: 'user', at: ago(1) }
+    for (const [n, own] of [false, true].entries()) {
+      const s = await subtask(`Thyme path ${n}`), id = `th-0c0d00d${n}`
+      await putCard(card(id, `ask-thym000${n}`, `Lay the thyme path ${n}?`, [s.id]))
+      expect((await pointAt(s, id)).status).toBe(200)
+      await waitsThere(s, id)
+      const r = (await getTask(s.id)).status_report!, item = r.ask!
+      await updateTaskRaw(s.id, { ...(own ? { sync_hold: HOLD } : {}), result_report: { result: 'Dug.', at: ago(2), by: `task:${s.id}`, not_done: [item], owed: { items: [item], ask: item, at: ago(2), by: `task:${s.id}`, ids: { [item]: r.ask_id! }, item_ids: { [item]: `hold-00000000000${n}` } } } } as never, { source: 'test' })
+      expect(await saidInHoldBox(s.id, { id: `qm-thyme-${n}`, sessionId: s.sid, text: 'Lay it in flat stones.' }, { ask: `hold-00000000000${n}` } as never)).toBe(true)
+      const now = await cardOf(id)
+      expect(JSON.stringify(now).includes('flat stones'), `private: ${own}`).toBe(!own)
+      // Not said there, the question is still before him on the card: it is never lost.
+      expect(now.state === 'needs' && !now.closed, `private: ${own}`).toBe(own)
+    }
   })
 
   it('a card its private task keeps from this one: refused word for word as an id nothing has, and the turn-end question does not name it', async () => {

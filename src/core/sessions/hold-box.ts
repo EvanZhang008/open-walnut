@@ -10,7 +10,7 @@
  * An item that is a decision a card elsewhere asks (hold-items.ts askedElsewhere: the card of a lead the report left it to, or one
  * that names this task) is that decision: his words are filed on that card too, as a reply typed in its own box is
  * (org/thread-reply.ts replyOnThread), so the card reads answered and whoever waits on it is told. By the id alone: with the card
- * closed, or asking that decision no more, his words are to this task only. Taken back here, they are taken back there.
+ * closed, or asking that decision no more, or with a task that may not be told them, his words are to this task only. Taken back here, they are taken back there.
  *
  * An older page and the phone name nothing: their words are a line in the chat, and end no item. But for a question the hold keeps
  * with its choices (TaskOwed.forms), which is asked beside another: the sentence their words are framed in
@@ -54,12 +54,24 @@ const framesOf = (item: string): string[] => [item, heldWords(item), askFormFrom
 /** What he sent from a box: the queue row it went as, its words and pictures, and when, where this leader hears of it later. */
 interface SentWords { id: string; sessionId: string; text: string; images?: string[]; at?: string }
 
+/**
+ * Whether the task `holder`, and so its card, may be told what he said to `taskId` (same-ask-tree.ts toldIn: a task above it always, another
+ * team's never what a private one, or one under it, was told). Where it may not, his words stay in the task they were said to, and that card goes on asking.
+ */
+async function toldOnCard(taskId: string, holder: string): Promise<boolean> {
+  const [{ taskStoreSnapshot }, { toldTo, treeAround }, { keptFromTask }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js'), import('../org/thread-kept-from.js')]);
+  const all = await taskStoreSnapshot(), above = treeAround(taskId, all, { allOpen: true }).some((r) => r.relation === 'ancestor' && r.task.id === holder);
+  const may = await toldTo(holder, all)({ taskId }) && (above || !(await keptFromTask(holder, taskId, undefined)));
+  if (!may) log.session.info('words in the box of a thing a close left him stay off the card that asks it: its task may not be told them', { taskId, holder });
+  return may;
+}
+
 /** His words in the box of `item`, filed on the card that asks that decision, under the row they went to `taskId` as. The task has them from its box, so no line tells it. */
 async function answerOnCard(taskId: string, sent: SentWords, { item, asked }: { item: string; asked: HeldDecision }, at: string): Promise<void> {
   const [{ readThreads }, { askingById }, { replyOnThread }] = await Promise.all([import('../org/threads-store.js'), import('../org/answered-twins.js'), import('../org/thread-reply.js')]);
   // A letter or a Board choice is answered at its own place alone.
   const card = (await readThreads(asked.task)).threads.find((t) => !t.letter && !t.choice && askingById(t, asked.id));
-  if (!card) return;
+  if (!card || !(await toldOnCard(taskId, asked.task))) return;
   await replyOnThread({ viewer: taskId, node: asked.task, threadId: card.id, text: cardAnswerWordsOn(sent.text, framesOf(item)), ...(sent.images?.length ? { images: sent.images } : {}), askId: asked.id, by: 'human', at, key: sent.id, viewerHeard: true });
 }
 
