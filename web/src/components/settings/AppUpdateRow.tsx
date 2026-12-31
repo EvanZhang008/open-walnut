@@ -39,7 +39,7 @@ export function AppUpdateRow() {
       data-testid="settings-app-update-row"
       control={state.enabled &&
         <StableButton label={label} labels={LABELS} onClick={() => { void run(); }} disabled={disabled}
-          secondary testId="settings-app-update-btn" ariaLabel={label} />
+          testId="settings-app-update-btn" ariaLabel={label} />
       }
     />
   );

@@ -79,7 +79,7 @@ export function MacEditionRow() {
     <SettingsRow label={words.label} help={help} data-testid="settings-mac-edition-row"
       control={<StableButton label={label} labels={LABELS} onClick={() => { void press(); }}
         disabled={running !== null || state.status === 'downloading' || state.status === 'checking'}
-        secondary testId="settings-mac-edition-btn" ariaLabel={`${words.label}: ${label}`} />} />
+        testId="settings-mac-edition-btn" ariaLabel={`${words.label}: ${label}`} />} />
     {held && <UnsavedWorkDialog work={held} verb="restart" onCancel={() => setHeld(null)}
       onAnyway={() => { const { otherWindows } = held; setHeld(null); void restart(true, otherWindows); }} />}
   </>;
