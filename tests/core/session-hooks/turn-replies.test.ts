@@ -7,8 +7,9 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { EventNames } from '../../../src/core/event-bus.js'
-import { deriveSessionHookPoints, dropSentBackReplies, noteTurnReply, peekTurnWindow, REPLY_MAX_CHARS, REPLIES_MAX } from '../../../src/core/session-hooks/derive/session.js'
+import { deriveSessionHookPoints, dropSentBackReplies, noteTurnReply, peekTurnWindow, REPLY_MAX_CHARS, REPLIES_MAX, withWholeLast } from '../../../src/core/session-hooks/derive/session.js'
 import { markMessage, MESSAGES_MAX } from '../../../src/core/session-hooks/derive/turn-marks.js'
+import { withEarlierParts } from '../../../src/core/org/reply-card-earlier.js'
 import { REPLY_PART_MAX } from '../../../src/core/org/reply-part.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000b001'
@@ -40,6 +41,24 @@ describe('the turn\'s messages at its end', () => {
     s.words('Fence: posts in.', 'm1')
     expect(s.end()).toHaveLength(1)
     expect(s.end()).toEqual([])
+  })
+
+  it('the first words of a turn taken by an end of the turn before heard again: its reply is still handed whole, so no piece of a card line reads as words', () => {
+    const s = session()
+    const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="wip" latest="Counting the rows"/>'
+    s.words('Fence: posts in.', 'm1')
+    s.end()
+    s.words('<walnut-card ', 'm2')
+    s.end()
+    s.words(line.slice('<walnut-card '.length), 'm2')
+    const got = s.run(EventNames.SESSION_RESULT, { result: line, isError: false, turnGen: 2 }).find((p) => p.hookPoint === 'onTurnComplete')!.extraPayload as { replies: string[] }
+    expect(got.replies).toEqual([line])
+    expect(withEarlierParts([{ thread: 'th-aaaaaaaaaaaa', state: 'working' } as never], got.replies)).toEqual([{ thread: 'th-aaaaaaaaaaaa', state: 'working' }])
+  })
+
+  it('a result that says other words than the last message leaves the messages as they streamed', () => {
+    expect(withWholeLast(['Fence: posts in.', 'Seeds: Friday.'], 'Watered.')).toEqual(['Fence: posts in.', 'Seeds: Friday.'])
+    expect(withWholeLast([], 'Watered.')).toEqual([])
   })
 
   it('a replayed delta (a reconnect) and a subagent\'s lane are not the user\'s reading', () => {

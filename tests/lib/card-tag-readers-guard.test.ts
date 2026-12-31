@@ -438,8 +438,8 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
   // message is an emoji alone (org/message-reactions.ts turnLeft: a yes or no, nothing shown).
   'src/core/session-hooks/builtins.ts': { lines: 5, drops: 'noticeOfSaid' },
   'src/core/session-hooks/derive/session.ts': {
-    lines: 5,
-    fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words, a follow-up settle\'s own result text) and keys the words an end was read with (heardBefore: length and hash, nothing shown): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
+    lines: 6,
+    fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words, a follow-up settle\'s own result text), gives the turn\'s last message whole from it (withWholeLast: with its lines, as the window has them) and keys the words an end was read with (heardBefore: length and hash, nothing shown): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
   },
   // Read only to tell whether the turn's words are the agent-ack line alone; nothing shows them.
   'src/core/sessions/ack-on-person.ts': { lines: 1, drops: 'stripInternalLines' },

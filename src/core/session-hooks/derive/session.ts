@@ -201,6 +201,16 @@ function takeReplies(state: SessionState): string[] {
   return out;
 }
 
+/**
+ * `replies` with the last one as the turn's `result` has it, where the window holds only its end. An end of the turn before, heard a
+ * second time as this one's first words came, took those words with it (takeReplies): what was left of a card line then read as words
+ * of the reply, and a card held them as its answer. Pure.
+ */
+export function withWholeLast(replies: string[], result: unknown): string[] {
+  const last = replies.at(-1)?.trimEnd(), whole = typeof result === 'string' ? result.trimEnd() : '';
+  return last && whole.length > last.length && whole.length <= REPLY_MAX_CHARS && whole.endsWith(last) ? [...replies.slice(0, -1), whole] : replies;
+}
+
 /** The turn's message ids (replyIds), taken with its replies: call before takeReplies. */
 function takeReplyIds(state: SessionState): string[] {
   return state.replyIds ? [...state.replyIds] : [];
@@ -418,8 +428,8 @@ export function deriveSessionHookPoints(
       // types.ts firesWithheld); the turn's own end comes when that work is over (review round 1, S1).
       const state = getOrCreateSessionState(states, sessionId);
       const replyIds = takeReplyIds(state);
-      const replies = takeReplies(state);
       const result = settledResult(data);
+      const replies = withWholeLast(takeReplies(state), result);
       const endedOnError = state.endedOnError === true;
       state.endedOnError = undefined;
       const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), isOwnEnd(data.source) ? 'followup' : 'seen', endGen(data), replies.length > 0);
@@ -478,7 +488,7 @@ export function deriveSessionHookPoints(
       const state = getOrCreateSessionState(states, sessionId);
 
       const replyIds = takeReplyIds(state);
-      const replies = takeReplies(state);
+      const replies = withWholeLast(takeReplies(state), data.result);
       // The same words an earlier end of this turn was read with: this is that end heard again.
       const heard = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data), replies.length > 0);
       // The runner knows its withheld result said these words (its said line survives a restart, the
