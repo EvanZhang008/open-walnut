@@ -10,6 +10,7 @@
  */
 import path from 'node:path'
 import ts from 'typescript'
+import { typeImportsHost } from './type-imports-host.js'
 
 export interface ConfigStringField {
   path: string[]
@@ -20,24 +21,6 @@ export interface ConfigStringField {
 }
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-
-/** The module name of `import type`, `import { type X }`, `export ... from` or `import('...')` in a type. */
-function namesATypeImport(name: ts.StringLiteralLike): boolean {
-  const from = name.parent
-  if (ts.isLiteralTypeNode(from) || ts.isExportDeclaration(from)) return true
-  if (!ts.isImportDeclaration(from) || !from.importClause) return false
-  const { isTypeOnly, namedBindings } = from.importClause
-  return isTypeOnly || (!!namedBindings && ts.isNamedImports(namedBindings) && namedBindings.elements.some((e) => e.isTypeOnly))
-}
-
-/** A compiler host that finds the modules imported as types and no other. */
-function typeImportsHost(options: ts.CompilerOptions): ts.CompilerHost {
-  const host = ts.createCompilerHost(options, true)
-  const cache = ts.createModuleResolutionCache(ROOT, (f) => f, options)
-  host.resolveModuleNameLiterals = (names, file, redirected, opts) => names.map((name) =>
-    namesATypeImport(name) ? ts.resolveModuleName(name.text, file, opts, host, cache, redirected) : { resolvedModule: undefined })
-  return host
-}
 
 export function configStringFields(): ConfigStringField[] {
   const file = path.join(ROOT, 'src/core/types.ts')

@@ -9,6 +9,7 @@
 import path from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { typeImportsHost } from '../../../helpers/type-imports-host.js'
 import { fieldId, TASK_HOST_FIELDS, TASK_HOST_NAMES_NOT_MACHINES } from '../../../../src/core/leader/switch/task-host-fields.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
@@ -16,10 +17,11 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 /** Every property path of Task whose name says host (`a.b.host`, `a.to_host`, `a.wait_for_host`). */
 function hostPathsOfTask(): string[] {
   const file = path.join(ROOT, 'src/core/types.ts')
-  const program = ts.createProgram([file], {
+  const options: ts.CompilerOptions = {
     strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, noEmit: true,
-  })
+    moduleResolution: ts.ModuleResolutionKind.Bundler, skipLibCheck: true, noEmit: true, types: ['node'],
+  }
+  const program = ts.createProgram([file], options, typeImportsHost(options))
   const checker = program.getTypeChecker()
   let task: ts.Type | undefined
   ts.forEachChild(program.getSourceFile(file)!, (n) => {
@@ -30,6 +32,7 @@ function hostPathsOfTask(): string[] {
   const scalar = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void
   const walk = (t: ts.Type, at: string, seen: Set<ts.Type>) => {
     for (const u of t.isUnion() ? t.types : [t]) {
+      if (u.flags & ts.TypeFlags.Any) throw new Error(`task field ${at} reads as any: import its type with "import type", or give it one`)
       if (u.flags & scalar || seen.has(u)) continue
       const next = new Set(seen).add(u)
       if (checker.isArrayType(u)) { const el = checker.getTypeArguments(u as ts.TypeReference)[0]; if (el) walk(el, at, next); continue }
