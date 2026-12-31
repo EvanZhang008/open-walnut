@@ -228,11 +228,11 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
 }
 /** The answer his Enter reads next in the Card view (OneCardView.tsx), one at each press, and what it ends with: never the whole card's key, which reads what he has not seen. Null: none has a key of its own. */
 export function nextReadOf(frame: Element): { key: HTMLButtonElement; answer: Element } | null {
-  for (const ids of [SWEEP_ANSWER_KEYS, SWEEP_BOX_KEYS]) {
-    const key = [...frame.querySelectorAll<HTMLButtonElement>(ids.map((id) => `button[data-testid="${id}"]`).join(', '))].find((b) => pressable(b) && shownKey(b) && !isUnopened(b));
-    if (key) return { key, answer: key.closest('.org-request-response, .org-thread-box') ?? key };
-  }
-  return null;
+  const of = (ids: readonly string[]) => ids.map((id) => `button[data-testid="${id}"]`).join(', '), box = (b: Element) => b.closest('.org-request-response, .org-thread-box');
+  const keys = [...frame.querySelectorAll<HTMLButtonElement>(of([...SWEEP_ANSWER_KEYS, ...SWEEP_BOX_KEYS]))].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b)), each = keys.filter((b) => b.matches(of(SWEEP_ANSWER_KEYS)));
+  // The topmost on the card, whichever kind of key it has; a box whose answers have keys of their own is read by those.
+  const key = keys.find((b) => each.includes(b) || !each.some((x) => box(b)?.contains(x)));
+  return key ? { key, answer: box(key) ?? key } : null;
 }
 /** An answer of the card is left that he has not had on his screen: Enter reads it once he has been there. */
 export const unseenLeft = (frame: Element): boolean => !!frame.querySelector(`[${UNSEEN}]`);
@@ -272,11 +272,13 @@ export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option)';
 const NOT_ASKED = '[inert], [data-ack-stay-box], [data-ack-stay], .org-decided-options, .org-thread-box-choices[data-answered]';
 
 /** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). With an answer marked, that one's own: none where it asks nothing, nor with several and none marked. */
-export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {
+export function sweepOptionsOf(frame: Element, /** With those of a question he has not answered yet in a Request his other presses greyed (the Card view: that one is his still). */ beside = false): HTMLButtonElement[] {
   const marked = markedIn(frame);
   if ((marked && !marked.matches(LIGHT_DECIDES)) || unmarkedMany(frame)) return [];
-  return  [...(marked ?? frame).querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest(NOT_ASKED));
+  return  [...(marked ?? frame).querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest(NOT_ASKED) || (beside && asksStill(b)));
 }
+/** `el` is of a question kept open beside a thread's own that he has not answered, in a box or a Request greyed by what he did to the rest of it. */
+export const asksStill = (el: Element): boolean => !!el.closest('[data-testid="org-thread-kept-answer"]:not([data-answered])') && !el.closest('[inert], [data-ack-stay]');
 /** The options of the newest decision he answered on it, where he came back to change it by his own press (OneCardView.tsx): nowhere else does a number change one. */
 export function decidedOptionsOf(frame: Element): HTMLButtonElement[] {
   const picks = [...frame.querySelectorAll<HTMLElement>(`${SWEEP_OPTION}[aria-pressed="true"]`)].filter((el) => el.getClientRects().length > 0);

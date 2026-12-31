@@ -3,8 +3,9 @@
  * Acknowledge, 1 to 9 the options of one question, 0 goes to the field for words of his own. What each would act on now is marked
  * in the page (styles/one-card-view.css draws the key on it), so he never presses one whose doing he cannot see named.
  */
+import { insideAwayHome } from '@/utils/home-away';
 import { UNSEEN } from './had-on-screen';
-import { decidedOptionsOf, nextReadOf, pressable, shownKey, sweepAckOf, sweepOptionsOf, unopenedLeft } from './thread-sweep-frame';
+import { asksStill, decidedOptionsOf, nextReadOf, pressable, shownKey, sweepAckOf, sweepOptionsOf, unopenedLeft } from './thread-sweep-frame';
 
 export interface CardKeys {
   /** What Enter presses, and the answer or question it ends. `closes`: it closes a question he has not decided. */
@@ -22,18 +23,18 @@ const FIELDS = '.reply-composer textarea, .reply-open-plain';
 const drawn = (el: Element): boolean => el.getClientRects().length > 0;
 const inView = (body: Element, el: Element): boolean => { const a = el.getBoundingClientRect(), b = body.getBoundingClientRect(); return a.bottom > b.top + 8 && a.top < b.bottom - 8; };
 /** A field takes his words: never one of a card greyed by his press, but its Reply does. */
-const takes = (el: HTMLElement): boolean => drawn(el) && !(el as HTMLTextAreaElement).disabled && !el.closest('[inert]') && (el.matches('.reply-open-plain') || !!el.closest('.reply-open') || !el.closest('[data-ack-stay-box], .org-thread[data-ack-stay]'));
+const takes = (el: HTMLElement): boolean => drawn(el) && !(el as HTMLTextAreaElement).disabled && !el.closest('[inert]') && (el.matches('.reply-open-plain') || !!el.closest('.reply-open') || asksStill(el) || !el.closest('[data-ack-stay-box], .org-thread[data-ack-stay]'));
 
 /** `back`: he came back to this card to change what he chose. */
 export function cardKeysOf(body: Element, back: boolean): CardKeys {
-  const all = back ? decidedOptionsOf(body) : sweepOptionsOf(body);
+  const all = back ? decidedOptionsOf(body) : sweepOptionsOf(body, true);
   // Several questions on one thread: the numbers are those of the one he looks at.
   const near = all.find((b) => inView(body, b)) ?? all[0], row = near?.closest(OPTIONS);
   const of1 = row ? all.filter((b) => b.closest(OPTIONS) === row) : [], options = of1.some(pressable) ? of1 : [];
   const read = nextReadOf(body), many = read ? undefined : sweepAckOf(body)?.keys[0];
   const own = row?.closest('.org-thread-box, [data-each]')?.querySelector<HTMLButtonElement>(DECISION_ACK), acks = [...(own ? [own] : []), ...body.querySelectorAll<HTMLButtonElement>(DECISION_ACK)];
   // A long answer beside it he has not opened: there is still something to read, so no key closes the question.
-  const close = read || many || unopenedLeft(body) ? undefined : acks.find((b) => pressable(b) && shownKey(b));
+  const close = read || many || unopenedLeft(body) ? undefined : acks.find((b) => pressable(b) && (shownKey(b) || (asksStill(b) && !insideAwayHome(b) && getComputedStyle(b).visibility !== 'hidden')));
   const enter = read ? { key: read.key, of: read.answer, closes: false } : many ? { key: many, of: many, closes: false } : close ? { key: close, of: close.closest(BOX) ?? close, closes: true } : null;
   const fields = [...body.querySelectorAll<HTMLElement>(FIELDS)].filter(takes);
   const of = row ?? enter?.of, from = of?.closest(BOX) ?? of;

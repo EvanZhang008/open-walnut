@@ -276,7 +276,7 @@ function heldAgain(w: KeptWrite): Hold | undefined {
 /** The threads of the presses taken over so and not given to anyone yet (claimHold). */
 export const heldOver = (): string[] => holds.filter((h) => h.over && !h.claimed && heldUntil(h.id) !== null).map((h) => h.thread);
 /** The threads with an answer of his that has not gone yet, whichever page made it. */
-export const heldThreads = (): ReadonlySet<string> => new Set(keptWrites().flatMap((w) => (w.thread && !w.refused && !w.unheard && heldFor(w) > 0 ? [w.thread] : [])));
+export const heldThreads = (): ReadonlySet<string> => new Set(keptWrites().flatMap((w) => (w.thread && !w.refused && !w.unheard && heldFor(w) > 0 && !ownHold(w)?.back ? [w.thread] : [])));
 /** What the press of `hold` chose, as the card says it: known from the write itself, so after a reload too. */
 export const heldPick = (hold: string): string => { const b = keptWrites().find((w) => w.hold === hold)?.body, pick = b?.threadPick; return typeof pick === 'string' ? `Chose ${pick}` : ''; };
 /** The hold of the press he just made on `thread`, for who undoes it; each is given once, so what he does there next has none. */
@@ -382,6 +382,10 @@ const locks = (): LockManager | undefined => (typeof navigator === 'undefined' ?
 const wrote = new Map<string, number>();
 export const wordsOn = (thread: string | undefined): number => (thread && wrote.get(thread)) || 0;
 
+/** How often this page sent anything on each thread: a press of his that is on its way is counted, whatever it waits for. */
+const sentOn = new Map<string, number>();
+export const writesOn = (thread: string | undefined): number => (thread && sentOn.get(thread)) || 0;
+
 /** Send `made`, kept from now until the server answered. Rejects only with the server's refusal, or as too late. */
 let presses = 0;
 export function keepWrite<T>(made: NewKept, opts: KeptOpts = {}): Promise<T> {
@@ -390,6 +394,7 @@ export function keepWrite<T>(made: NewKept, opts: KeptOpts = {}): Promise<T> {
   const hold = holdOf(made);
   if (hold) hold.wrote = true;
   if (made.thread && made.how === 'reply') wrote.set(made.thread, wordsOn(made.thread) + 1);
+  if (made.thread) sentOn.set(made.thread, writesOn(made.thread) + 1);
   if (made.thread && !hold?.back) tookBack.delete(made.thread);
   const w: KeptWrite = { ...made, ...(voice ? { voice } : {}), ...(hold ? { after: new Date(hold.after).toISOString(), hold: hold.id } : {}), id, opId: id, at: new Date().toISOString(), n: ++presses };
   // Not on the disk (storage off or full): then a reload would lose it, and is told so.

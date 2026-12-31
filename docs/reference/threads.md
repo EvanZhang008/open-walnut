@@ -2893,6 +2893,10 @@ List.
   is out of sight, its cap is on the one of these that leads there. An Enter within
   1.5 seconds of the one that brought a question, or its end, lights its choices up instead of closing it, once: the next calm one closes it (`READ_MS`, our own number: a calm reader presses about once a second), and one of a fast row never does. Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
   shown before an option of it, or a key that reads all of it, takes a press.
+- **Several questions on one thread**: a pick on one leaves the card where it is, also when it goes out later by itself. One he comes back
+  to is drawn as its thread stands now, so a question he took back asks again with its numbers, and one he answered
+  keeps its mark. While one is open the card stays, and his press brings its choices in sight. Enter and 0 both take the topmost answer he
+  has not read. What he handled stays one line until he opens it.
 - **His place** (`card-at`, kept per node with the view, `view-memory.ts`): he comes back to the card he was on from the List,
   another page and a reload, the keys the card's again; the grey of a press on the card on show does not end by the clock (`stay-minute.ts`), so nothing on it changes while he looks; to another thing of its thread where that one is done with, else to the first.
 - **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view. A whole thread

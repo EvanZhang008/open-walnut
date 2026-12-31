@@ -177,7 +177,7 @@ export function pressedAck(m: AckStays, c: Conversation, b: CardBox<OrgThreadMes
 }
 
 /** Greyed at his press, its Undo on it: read already, though drawn as it stood. One that asks him another thing since is not: only what he answered is grey in it. */
-export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) && !asksBeside(m, c) && boxesIn(c).every((b) => b.kind === 'decision' || !boxHoldsUnread(c.t, b, (k) => boxGreyed(m, c.t.id, k.id, k.at))) : pressedAll(m, c)));
+export const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || (c.b.kind === 'decision' ? boxGreyed(m, c.t.id, DECISION_BOX) && !asksAnew(m.stays.get(c.t.id), c.t) && !asksBeside(m, c) && boxesIn(c).every((b) => b.kind === 'decision' || !boxHoldsUnread(c.t, b, (k) => boxGreyed(m, c.t.id, k.id, k.at))) : pressedAll(m, c) && !asksBeside(m, c)));
 /** An older question stands open in it beside the one he answered: he answered the newer first, and that one is his still. */
 function asksBeside(m: AckStays, c: Conversation): boolean {
   const row = m.stays.get(c.t.id)?.row, own = row ? besideBox(row, true).filter(({ r }) => !gaveTo(row, r) && !gaveTo(c.t, r)) : [];
@@ -193,7 +193,7 @@ function pressedAll(m: AckStays, c: Conversation): boolean {
 const isLine = (c: Conversation, at: { light: boolean; greyed: boolean; open: boolean; kept: boolean; first: boolean }): boolean => (c.read || at.greyed) && !at.open && !at.kept && !(at.first && leftWords(c.t)) && !wroteIn(c, at.first);
 
 /** One conversation as this list and the Card view (OneCardView.tsx) draw it. */
-export const TimeItem = memo(function TimeItem(p: ItemProps & FieldProps & { whole: (t: OrgThread) => ReactNode; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
+export const TimeItem = memo(function TimeItem(p: ItemProps & FieldProps & { whole: (t: OrgThread) => ReactNode; /** Open by no press of his on its line (the Card view): what is handled in it stands as one line, till he opens that. */ folds?: boolean; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
   const { open } = p, came = useHeld(), its = useRef({ held: came, line: false });
   const pressed = useAckStaysOf((m) => boxesIn(p.c).map((b) => { const a = pressedAck(m, p.c, b); return a ? `${a.id} ${a.at}` : ''; }).join('\n'));
   const c = useMemo((): Conversation => {
@@ -211,7 +211,7 @@ export const TimeItem = memo(function TimeItem(p: ItemProps & FieldProps & { who
   if (!line && its.current.line) its.current.held = heldAgain();
   its.current.line = line;
   const { held } = its.current;
-  held.opened = open;
+  held.opened = open && !p.folds;
   // A thread of a task below is its one card, as in the List.
   if (!c.b) return <>{p.whole(c.t)}</>;
   return (

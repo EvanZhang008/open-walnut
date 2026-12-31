@@ -38,8 +38,18 @@ const LONG = Array.from({ length: 24 }, (_, i) => `Bed ${i + 1}: every plant in 
 const TABLE = '| Plant | Ordered | Packed |\n|---|---|---|\n| Lavender | 6 | 6 |\n| Salvia | 5 | 4 |\n| Fennel | 3 | 2 |'
 interface Lead { project: string; id: string; made: string[] }
 const leads = new Map<Width, Lead>(), more = new Map<Width, Lead>(), third = new Map<Width, Lead>(), fourth = new Map<Width, Lead>()
-const APART = 'The shed', HEDGE = 'The long hedge', POLES = 'Bean poles', ROWS = 'Bean rows', MAIL = 'The note to the street', STAKES = 'Vine stakes', PAILS = 'The pails'
+const APART = 'The shed', HEDGE = 'The long hedge', POLES = 'Bean poles', ROWS = 'Bean rows', MAIL = 'The note to the street', STAKES = 'Vine stakes', PAILS = 'The pails', CROCKS = 'The crocks', MESH = 'The mesh', GATE = 'The gate'
 let release: RestoreServerFlags | undefined
+/** Two questions of one thread, the older kept open beside its own; `apart`: each on a Request of its own, the older under a long answer he has not read. */
+function pail(w: Width, x: string, apart: boolean, now: number) {
+  const ago = (min: number) => new Date(now - min * 60_000).toISOString(), k = `${w === 390 ? 'b' : 'a'}${x}`
+  const said = (n: number, min: number, o: object) => ({ id: `rp-0fd0000${k}${n}`, name: `A${n}`, at: ago(min), filedAt: ago(min), kind: 'answer', from: 'answer', placed: true, ...o })
+  const ask = (n: number, min: number, q: string, options: string[], o: object = {}) => said(n, min, { kind: 'ask', from: 'ask', text: `About it: ${q}`, ask: q, askId: `ak-0fd0000${k}${n}`, options, ...o })
+  const older = ask(2, 30, 'Zinc or wood for the last pail?', ['Zinc', 'Wood'], { undecided: true, keptOpen: ago(20) }), newer = ask(3, 20, 'Which pail for the well?', ['The small one', 'The deep one'])
+  const req = (n: number, min: number, text: string, asks: string, replies: object[]) => ({ id: `tm-0fd0000${k}${n}`, at: ago(min), text, via: 'chat', readsNothing: true, req: n, round: 'A', asks, replies })
+  return { id: `th-0d${k}00000000`, title: `Pail ${x}`, titled: true, state: 'needs', createdAt: ago(600), updatedAt: ago(20), ask: 'Which pail for the well?', askId: `ak-0fd0000${k}3`, needsAt: ago(20), reply: 'About it: Which pail for the well?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes',
+    messages: apart ? [req(1, 60, 'how are the pails', 'How are the pails?', [said(1, 40, { text: `Nine are whole.\n\n${LONG}` }), older]), req(2, 25, 'and the well', 'And the well?', [newer])] : [req(1, 60, 'how are the pails', 'How are the pails?', [said(1, 40, { text: 'Nine are whole.' }), older, newer])] }
+}
 test.setTimeout(240_000)
 
 test.beforeAll(async ({ request }) => {
@@ -106,6 +116,12 @@ test.beforeAll(async ({ request }) => {
         state: 'needs', ask: 'May the wire rust?', askId: `ak-0fc0000${k}94`, needsAt: ago(20), reply: 'About it: May the wire rust?', replyAt: ago(20), options: ['It may', 'It may not'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
       { ...thread(5, PAILS, [asked(9, 50, 'how are the pails doing', 'How are the pails doing?', [said(9, 'A1', 40, 'Nine pails are whole.'), question(2, 30, 'Zinc or wood for the last pail?', ['Zinc', 'Wood'], { undecided: true, keptOpen: ago(20) }), question(3, 20, 'Which pail for the well?', ['The small one', 'The deep one'])])], 20),
         state: 'needs', ask: 'Which pail for the well?', askId: `ak-0fc0000${k}93`, needsAt: ago(20), reply: 'About it: Which pail for the well?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
+      ...['1', '2', '3', '4', '5', '6'].map((x) => pail(w, x, false, now)), ...['a', 'b'].map((x) => pail(w, x, true, now)),
+      { ...thread(3, MESH, [asked(3, 90, 'tell me about the mesh', 'Which mesh for the frames?', [{ ...said(3, 'A1', 60, `The mesh keeps birds out.\n\n${LONG}`), ...read }, question(5, 19, 'Which mesh for the frames?', ['Fine mesh', 'Wide mesh'])])], 19),
+        state: 'needs', ask: 'Which mesh for the frames?', askId: `ak-0fc0000${k}95`, needsAt: ago(19), reply: 'About it: Which mesh for the frames?', replyAt: ago(19), options: ['Fine mesh', 'Wide mesh'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
+      { ...thread(2, GATE, [asked(7, 60, 'how is the gate', 'How is the gate?', [question(6, 30, 'Which paint for the gate?', ['Red paint', 'Blue paint'])]), asked(8, 25, 'and the hinge', 'And the hinge?', [said(8, 'A1', 18, `The hinge is new.\n\n${LONG}`)])], 18),
+        state: 'needs', ask: 'Which paint for the gate?', askId: `ak-0fc0000${k}96`, needsAt: ago(30), reply: 'About it: Which paint for the gate?', replyAt: ago(30), options: ['Red paint', 'Blue paint'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' },
+      thread(4, CROCKS, [asked(1, 70, 'are the crocks washed', 'Are the crocks washed?', [said(1, 'A1', 60, 'They are washed.')]), asked(2, 50, 'and the lids', 'And the lids?', [said(2, 'A1', 45, 'Two lids are cracked.'), said(2, 'A2', 40, 'New ones come on Friday.')])], 40),
     ] }))
     await startNode(request, four)
   }
@@ -972,5 +988,115 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(foot.getByTestId('one-card-goes')).toBeVisible()
     await still(page, 'w-waits', w)
     await expect.poll(() => words(ends), { timeout: 30_000 }).toContain('Leave the wall')
+  })
+  test('two questions of one thread: the card goes by no press but his, each keeps its pick and its Undo, and none is left unseen', async ({ page, request }) => {
+    test.setTimeout(400_000)
+    const l = fourth.get(w)!, foot = at(page, 'one-card-did'), body = at(page, 'one-card-body'), k = w === 390 ? 'b' : 'a'
+    const said = async (x: string) => ((await (await request.get(`/api/v1/tasks/${l.id}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === `th-0d${k}${x}00000000`)!.messages.map((m) => m.text).join('\n')
+    const name = (x: string) => thing(page).getByText(`Pail ${x}`, { exact: true })
+    const go = async (el: Locator) => { await expect(async () => { if (!(await el.count())) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 4) } expect(await el.count()).toBeGreaterThan(0) }).toPass({ timeout: 60_000 }); await framesDrawn(page, 60) }
+    const option = (label: string) => thing(page).locator('.org-answer-options button').filter({ hasText: label }).last()
+    const chosen = (label: string) => expect(option(label)).toHaveAttribute('data-chosen', 'true')
+    await open(page, w, tid(w, 4), l)
+    // Two answers he has not read, one Request over the other: every key is for the upper one, whatever it is made of.
+    await at(page, 'org-threads-card-thread').click()
+    await body.focus()
+    await go(thing(page).getByText(CROCKS, { exact: true }))
+    const top = await thing(page).getByText('They are washed.').evaluate((el) => { const box = el.closest('.org-request, li')!; return { enter: !!box.querySelector('[data-cap="enter"]'), words: !!box.querySelector('[data-cap="0"]') } })
+    expect(top).toEqual({ enter: true, words: true })
+    await still(page, 'x-top', w)
+
+    // His question in sight and an answer he has not read under it: that is said, and Enter goes there first.
+    await go(thing(page).getByText(GATE, { exact: true }))
+    await expect.poll(() => inPane(page, option('Blue paint'))).toBe(true)
+    await expect(at(page, 'one-card-below')).toHaveText(/More below/)
+    await still(page, 'x-under', w)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => inPane(page, thing(page).getByText('The hinge is new.'))).toBe(true)
+    await expect(thing(page).getByText('Acknowledged')).toHaveCount(0)
+
+    // One Request that waits, opened as its card comes: what is handled in it is one line, so the question is what he sees.
+    await at(page, 'org-threads-card-request').click()
+    await body.focus()
+    await go(thing(page).getByText(MESH, { exact: true }))
+    await expect(thing(page).getByText('Acknowledged').first()).toBeVisible()
+    await expect(thing(page).getByText('Bed 12:')).toHaveCount(0)
+    await expect.poll(() => inPane(page, option('Fine mesh'))).toBe(true)
+    await still(page, 'x-folds', w)
+
+    for (const [way, [older, taken, both], apart] of [['thread', ['1', '2', '3'], 'a'], ['request', ['4', '5', '6'], null]] as const) {
+      // The switch of the ways stands where "Unread above" is said while something is.
+      await body.focus()
+      if (way === 'request') await go(name(older))
+      await at(page, `org-threads-card-${way}`).click()
+      await body.focus()
+      // The older first, which waits its seconds, then the newer: back on it at once, the card stays as the older one goes out.
+      await go(name(older))
+      await option('Zinc').click()
+      await expect(foot.getByTestId('one-card-goes')).toBeVisible()
+      await option('The small one').click()
+      await expect(name(older)).toHaveCount(0)
+      await page.keyboard.press('z')
+      await expect(name(older)).toBeVisible()
+      await expect.poll(() => said(older), { timeout: 40_000 }).toMatch(/Zinc[^]*The small one/)
+      await framesDrawn(page, 60)
+      await expect(name(older), 'he pressed nothing').toBeVisible()
+      await chosen('Zinc')
+      await chosen('The small one')
+      await expect(at(page, 'one-card-note')).toHaveCount(0)
+
+      // The newer, then the older, which he takes back: it asks him again, on this card and when he comes round to it.
+      await go(name(taken))
+      await option('The small one').click()
+      await expect(foot).toContainText('Chose The small one')
+      await expect.poll(() => said(taken), { timeout: 40_000 }).toContain('The small one')
+      // The other one is his still: the numbers are its options'.
+      await expect.poll(() => option('Zinc').evaluate((b) => b.closest('.org-answer-options')!.hasAttribute('data-picks'))).toBe(true)
+      await page.keyboard.press('1')
+      await expect(name(taken)).toHaveCount(0)
+      await page.keyboard.press('z')
+      await expect(name(taken)).toBeVisible()
+      await expect(option('Zinc')).toBeEnabled()
+      await expect(option('Zinc')).not.toHaveAttribute('data-chosen', 'true')
+      await still(page, `x-${way}-taken-back`, w)
+      await page.keyboard.press('ArrowRight')
+      await expect(name(taken)).toHaveCount(0)
+      await go(name(taken))
+      await expect(option('Zinc')).toBeEnabled()
+      expect(await said(taken)).not.toContain('Zinc')
+
+      // Both went: back on it each has its pick, and another pick of either waits under its own name, with its Undo, and arrives.
+      await go(name(both))
+      await option('Zinc').click()
+      await expect(foot.getByTestId('one-card-goes')).toBeVisible()
+      await option('The small one').click()
+      await expect.poll(() => said(both), { timeout: 40_000 }).toMatch(/Zinc[^]*The small one/)
+      await expect(foot.getByTestId('one-card-goes')).toHaveCount(0, { timeout: 20_000 })
+      await foot.locator('.one-card-did-one').last().getByRole('button').click()
+      await expect(name(both)).toBeVisible()
+      await framesDrawn(page, 60)
+      await chosen('Zinc')
+      await chosen('The small one')
+      await still(page, `x-${way}-both`, w)
+      await option('The deep one').click()
+      await expect(foot).toContainText('Chose The deep one')
+      await expect(foot.getByRole('button', { name: 'Undo' })).toHaveCount(1)
+      await expect.poll(() => said(both), { timeout: 40_000 }).toContain('The deep one')
+
+      // An unread answer over the older question: Enter reads it, and the card stays with that question in sight.
+      if (!apart) continue
+      await go(name(apart))
+      await option('The small one').click()
+      await expect(foot).toContainText(`Pail ${apart} \u00b7 Chose The small one`)
+      await expect(async () => { const did = async () => /Acknowledged/.test((await foot.textContent())!); if (!(await did())) await page.keyboard.press('Enter'); await framesDrawn(page, 20); expect(await did()).toBe(true) }).toPass({ timeout: 60_000 })
+      await framesDrawn(page, 60)
+      await expect(name(apart)).toBeVisible()
+      await expect.poll(() => inPane(page, option('Zinc'))).toBe(true)
+      await expect(option('Zinc')).toBeEnabled()
+      await still(page, 'x-left', w)
+      await page.keyboard.press('2')
+      await expect(foot).toContainText(`Pail ${apart} \u00b7 Chose Wood`)
+      await expect(foot.getByTestId('one-card-goes')).toHaveCount(0, { timeout: 40_000 })
+    }
   })
 })
