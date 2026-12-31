@@ -38,6 +38,8 @@ let proxy: net.Server | null = null; let macAway = false
 let shut = ''
 /** `/bridge` is both the companion's journal and the link its task queue goes over. */
 const COMPANION_DOOR = '/bridge', MACHINE_DOOR = '/daemon-tunnel'
+/** The link of this machine's own process manager to the restarted companion comes later: until it does, the companion does not lead that machine again. */
+let ownLinkLate = false
 const sockets = new Set<net.Socket>()
 const macLeaves = () => { macAway = true; for (const s of sockets) s.destroy(); sockets.clear() }
 const macReturns = (without = '') => { shut = without; macAway = false }
@@ -111,6 +113,7 @@ beforeAll(async () => {
     client.once('data', (opening) => {
       client.pause()
       const ofMac = [replica.tokens.mac, replica.tokens.primaryMachine].some((t) => opening.includes(t))
+      if (!ofMac && ownLinkLate && opening.includes(`GET ${COMPANION_DOOR}`)) { client.destroy(); return }
       if (ofMac && (macAway || (shut && opening.includes(shut)))) { client.destroy(); return }
       const up = net.connect(replica.port, '127.0.0.1')
       if (ofMac) { sockets.add(client); sockets.add(up) }
@@ -237,17 +240,19 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     const sid = String(started.body.sessionId)
     await waitFor(() => stream(sid).includes('"state":"running"'), 60_000, 'it to run')
 
+    ownLinkLate = true
     await replica.restart()
     const devbox = await linkFar()
-    const heard: Array<Record<string, any>> = []
-    await waitFor(async () => {
-      const r = await devbox.call('task_start', { id })
-      // Not led yet at all: that machine's own answer, and nothing was taken.
-      if (r.code !== 'hub_unreachable') heard.push(r)
-      return r.api?.code === 'session_exists'
-    }, 120_000, 'the other machine to hear that it runs')
-    expect(heard.filter((r) => r.ok || !['start_not_known', 'session_exists'].includes(String(r.api?.code)))).toEqual([])
-    expect(heard.at(-1)!.detail).toMatchObject({ sessionId: sid })
+    // Until the companion leads that machine it takes nothing of its calls (`hub_unreachable`).
+    const asks = () => waitFor(async () => { const r = await devbox.call('task_start', { id }); return r.code === 'hub_unreachable' ? null : r }, 60_000, 'an answer to the other machine')
+    const early = await asks()
+    expect(await leads()).toBe(false)
+    expect(early, JSON.stringify(early)).toMatchObject({ ok: false, api: { status: 503, code: 'start_not_known' } })
+    expect(companionHolds(id)).toEqual(['task-create'])
+    ownLinkLate = false
+    await waitFor(leads, 120_000, 'the companion to lead its machine again')
+    const late = await asks()
+    expect(late, JSON.stringify(late)).toMatchObject({ ok: false, api: { status: 409, code: 'session_exists' }, detail: { sessionId: sid } })
     expect(companionHolds(id)).toEqual(['task-create'])
 
     // The Mac is back, and cannot read this machine's journal yet.
@@ -263,6 +268,7 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     // The very process that was started: one start, no end, still in its turn.
     expect(count(stream(sid), '"subtype":"init"')).toBe(1)
     expect(count(stream(sid), '"type":"result"')).toBe(0)
-    expect((await getSessionByClaudeId(sid))!.process_status).toBe('running')
+    await waitFor(async () => (await getSessionByClaudeId(sid))!.process_status === 'running', 30_000, 'the Mac to find it running')
+    expect(count(stream(sid), '"type":"result"')).toBe(0)
   }, 900_000)
 })
