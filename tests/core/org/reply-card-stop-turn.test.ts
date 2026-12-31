@@ -226,7 +226,7 @@ describe('the Stop check reads the whole turn for the lines his message is owed'
 
 // A line the check sent back and that still fails at the turn's end is told there short, once the session read the check (reply-card-again.ts).
 describe('a line the check sends back is kept for the turn\'s end, with the message it was read in', () => {
-  const BAD = `<walnut-card thread="${BED}" state="finished"/>`
+  const BAD = `<walnut-card thread="${BED}" needs="you"/>`
   const REPLY = `Thirty centimetres.\n\n${BAD}`
 
   it('under the key the turn\'s end gives its refusal; read only when the turn went on after that message', async () => {

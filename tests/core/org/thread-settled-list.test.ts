@@ -358,7 +358,12 @@ it('made-up threads: any list adds up, and only what it names is changed', () =>
     const list = some.map((reply) => ({ thread: kept.id, reply, ...(random() < 0.3 ? { in: ids.at(-1)! } : {}), ...(reply.startsWith('rp-twin') ? { same: twin!.id } : {}) }))
     const x = inShape(kept, read, MADE_UP_NOW, ['settled'], { named: new Set(), settle: { [kept.id]: list } }), after = storedReplies(x.made)
     expect([x.faults, JSON.stringify(kept)], String(i)).toEqual([[], was])
-    for (const r of after) if (JSON.stringify(r) !== JSON.stringify(before.get(String(r.id)))) expect([x.settled!.marked.includes(String(r.id)), { ...r, acted: 0 }], String(i)).toEqual([true, { ...before.get(String(r.id)), acted: 0 }])
+    // The one that stays keeps the id of the twin folded into it (tookIds), so whoever names that one still finds the words; a fold alone marks nothing.
+    const gone = ids.filter((id) => !after.some((r) => r.id === id))
+    for (const r of after) {
+      const old = before.get(String(r.id))!, took = r.id === twin?.id && gone.length ? { tookIds: gone } : {}
+      if (JSON.stringify(r) !== JSON.stringify({ ...old, ...took })) expect([x.settled!.marked.includes(String(r.id)), { ...r, acted: 0 }], String(i)).toEqual([true, { ...old, ...took, acted: 0 }])
+    }
     expect(after.length + (x.settled?.joined.length ?? 0), String(i)).toBe(before.size)
     marked += x.settled?.marked.length ?? 0; folded += x.settled?.joined.length ?? 0
   }

@@ -356,7 +356,7 @@ describe('the same refusal again', () => {
     })
 
     it('an unreadable line that asked him to decide is marked so', () => {
-      const reads = readCardTurn([`The fence.\n\n<walnut-card thread="${FENCE}" state="needs" ask="Oak or pine?" colour="red"/>`], { reply: true })
+      const reads = readCardTurn([`The fence.\n\n<walnut-card thread="${FENCE}" state="needs" options="Oak; Pine"/>`], { reply: true })
       expect(readRefusals(reads)[0]).toMatchObject({ kind: 'unread', thread: FENCE, asks: true })
     })
   })
