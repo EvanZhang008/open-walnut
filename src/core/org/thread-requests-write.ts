@@ -621,12 +621,14 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       if (m.answer || saidUnder(m)) spoke = true;
       if (m.req !== undefined || m.reactsTo) { pending = null; return; }
       // His words that name a choice of an open decision are his choice, whichever door filed them,
-      // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice.
-      const own = m.answers?.ask_id || !mayAnswer(m) ? null : boxAsk(e, m, curThreads.get(e.t.id));
+      // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice. An agent's
+      // words are neither his choice nor his reaction, whatever they say (threads-model.ts fileMessage).
+      const agents = !personsReply(m) || (!!m.by && m.by !== 'human');
+      const own = m.answers?.ask_id || !mayAnswer(m) || agents ? null : boxAsk(e, m, curThreads.get(e.t.id));
       if (own) { reactions.push({ e, id: m.id, how: 'choice', ask: own, again: true }); pending = null; return; }
-      const named = m.answers?.ask_id || !mayAnswer(m) ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
+      const named = m.answers?.ask_id || !mayAnswer(m) || agents ? null : askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
       if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
-      const how = reactionOf(m, earlierSpoke);
+      const how = agents ? null : reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
       const prev = e.msgs[i - 1];
       // His words from one card of the retired request view (a Reply, a Follow up, a Branch out: `reReplies`)

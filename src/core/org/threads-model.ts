@@ -111,7 +111,7 @@ import { hadOn, lastReactionAt, reactedSince } from './thread-reacted.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
-import { keptById, keptDecisions } from './undecided.js';
+import { asksDecision, keptById, keptDecisions } from './undecided.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { withoutAsk } from './thread-text-stands.js';
 import { endsOnQuestion, reopenSettled, settledByWalnut } from './thread-settle.js';
@@ -1093,8 +1093,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const target = named ?? reaction;
   // Words that are not his (an agent's, an automation's or a test run's reply on an owner's card, which
   // the reply route files with its writer: thread-reply.ts `delivery.by`) move the card as any reply
-  // does (an agent may do what he does: its answer in his place settles the decision, a guard holds
-  // it: tests/core/org/thread-choice-no-request.test.ts), but nothing of them is his: the card is
+  // does, but never answer a decision there (they stand beside it, below; a guard holds it:
+  // tests/core/org/thread-choice-no-request.test.ts AGENT_WORDS), and nothing of them is his: the card is
   // written by that writer, no reaction, read or act of his is recorded (for example, an automated
   // browser's press and a lead's reply each wrote the card `by: 'human'`, as his answer). On a closed
   // card (closed, or merged into one not here) they are refused: nothing would deliver them there
@@ -1148,7 +1148,14 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const chatOnDecision = !chose && !notHis && choiceReadsNow() && input.via === 'chat' && !inBox && !!named && named === target && isOpen(named) && named.state === 'needs' && readsNothingNow(text);
   if (chatOnDecision) message.readsNothing = true;
   // His chat words on a card that asks him stand beside the question, unless the send says which one it answers (`said`; asked-answer.ts).
-  const ruled = !notHis && !inBox && !!named && named === target && isOpen(named) && !input.onCard && !said ? judged(named, message) : message, beside = !!ruled.beside;
+  // An agent's words never answer him by themselves, whatever they say (a choice's label too): on a card that asks him they stand
+  // beside it as that agent's. Only an agent that says they are his answer, with words Walnut finds in what he wrote, ends it
+  // (answer-said.ts: thread_file `answers`, a line's words=, thread_update `user_words`).
+  const agentWords = notHis || (!!input.writer && input.writer !== 'human');
+  // A question left open on a card at work or answered still asks him (undecided.ts asksDecision), as the route reads it.
+  const besideAgent = agentWords && !!named && isOpen(named) && (asksDecision(named) || taskAsks);
+  const ruled = besideAgent ? besideAsWritten(message, (notHis ? input.delivery!.by! : input.writer!) as ThreadWriter)
+    : !notHis && !inBox && !!named && named === target && isOpen(named) && !input.onCard && !said ? judged(named, message) : message, beside = !!ruled.beside;
   if (ruled !== message) Object.assign(message, ruled);
   if (!beside && answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && (said ? said.pick !== undefined : (asksThere(named) || (taskAsks && !inBox)) && picksChoice(named, text))) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).

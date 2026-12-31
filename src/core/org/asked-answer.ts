@@ -90,9 +90,9 @@ export function judged(t: OrgThread, m: ThreadMessage): ThreadMessage {
 }
 
 /**
- * A message that is not his answer, beside the decision it stands by: words a task the thread is kept from may only add
- * (thread-kept-write.ts). It answers nothing and reads as `by` wrote it; without this such words would be filed as his and
- * end his decision. Pure.
+ * A message that is not his answer, beside the decision it stands by: an agent's words, or words a task the thread is kept
+ * from may only add (thread-kept-write.ts). It answers nothing and reads as `by` wrote it; without this an agent's words
+ * would be filed as his and end his decision. Pure.
  */
 export function besideAsWritten(m: ThreadMessage, by?: ThreadMessage['by']): ThreadMessage {
   return { ...m, beside: true, readsNothing: true, ...(by ? { by } : {}) };

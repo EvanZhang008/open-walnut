@@ -23,7 +23,7 @@ export type KeptAsk = 'read' | 'take'
 
 /**
  * Whether the caller of `req`, calling as task `viewer` (the route's task), is kept from the thread that `lives` names. A
- * session counts as its own task, never as the id it types (main, 2026-12-31): a task named on the thread has it through any
+ * session counts as its own task, never as the id it types (an id is easy to type, a session is not): a task named on the thread has it through any
  * id Walnut gave it (ask-card-ended's moved cards); to `read`, the private task's own id named in the call still reads it,
  * as task_get gives as much, but the id of a task it was handed to does not, for that hand-off was to that task only; to
  * `take`, only its own task counts. A session Walnut cannot place is kept from every private thread; a script with no

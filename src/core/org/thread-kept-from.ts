@@ -1,5 +1,5 @@
 /**
- * Who has a thread a task keeps private (main, 2026-12-31), the one rule every door asks: the private task itself, a task
+ * Who has a thread a task keeps private, the one rule every door asks: the private task itself, a task
  * the thread was handed to (named on it, `tasks`, by the private task or by one that has it already), Main, and he himself on his
  * page (the route's gate: web/routes/thread-kept-gate.ts). Every other task is kept from it: it may add plain messages there
  * and nothing else (the store's rule, thread-kept-write.ts), it is told the id alone, and no refusal quotes its question,
@@ -16,7 +16,7 @@ export async function keptFromTask(viewer: string, node: string | undefined, thr
   return keptNodeFrom(viewer, node);
 }
 
-/** Whether every thread on `node` is kept from task `viewer` but those handed to it: Main has them all (main, 2026-12-31). */
+/** Whether every thread on `node` is kept from task `viewer` but those handed to it: Main has them all, as it leads every task. */
 export async function keptNodeFrom(viewer: string, node: string): Promise<boolean> {
   if (node === viewer || !(await (await import('./thread-popup.js')).keptFromViewer(viewer))(node)) return false;
   if (!viewer) return true;

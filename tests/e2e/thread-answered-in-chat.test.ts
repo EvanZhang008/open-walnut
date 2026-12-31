@@ -320,7 +320,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     await asksOn(id)
   }, 180_000)
 
-  it('the ops say it too: thread_update user_words, and thread_file answers; words not his are refused whole', async () => {
+  it('the ops say it too: thread_update user_words, and thread_file answers; words not his answer nothing', async () => {
     const id = await asked(`Trellis${N}`, `Is the trellis steel or cane${N}?`, ['Steel', 'Cane']), words = `the natural one please${N}`
     await chats(id, [words], 'state="wip" latest="Looking"')
     const no = await op('thread_update', { id, user_words: 'He said cane, I think', reply: 'Cane it is.', state: 'done' })
@@ -332,13 +332,14 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
     expect((await shown(id)).status5.thread, 'the answer is his to read').toBe('read')
 
     const other = await asked(`Compost${N}`, `Is the compost bin wood or wire${N}?`, ['Wood', 'Wire']), told = `whatever breathes best${N}`
-    // The agent's own text is never filed as his to pass: not his, or from before he was asked, it is refused as a line is.
+    // The agent's own text never answers him: not his, or from before he was asked, it stands beside the question as the
+    // agent's, which still asks him, and the answer says why.
     for (const [text, why] of [['Wood', 'no message of his says'], [words, 'before it was asked']] as const) {
       const no = await op('thread_file', { text, thread: other, answers: true })
-      expect([no.ok, JSON.stringify(no)], text).toEqual([false, expect.stringContaining(why)])
+      expect([no.ok, JSON.stringify(no)], text).toEqual([true, expect.stringContaining(why)])
+      await asksOn(other)
     }
-    expect((await thread(other)).messages).toEqual([])
-    await asksOn(other)
+    expect((await thread(other)).messages.map((m) => [m.text, m.beside])).toEqual([['Wood', true], [words, true]])
     // Filed with no word that it answers, his message stands beside the question; said to answer, it is that message.
     await say(told); await questionAfter(await turnEnds(await cliTakesAndAnswers(), 'I see.'))
     expect((await op('thread_file', { text: told, thread: other })).ok).toBe(true)

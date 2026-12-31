@@ -133,7 +133,7 @@ import { withoutSaidAsk } from '../../core/org/ask-in-words.js'
 import { livesOn, namedPlace, refuseMergedWords, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
-import { askerOf, livesOnNode, refuseKept, refuseKeptIds, shownUnlessKept } from './thread-kept-gate.js'
+import { askerOf, keptFromCaller, livesOnNode, refuseKept, refuseKeptIds, shownUnlessKept } from './thread-kept-gate.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
@@ -757,6 +757,25 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', fromCopyOr(leaderOnly), rou
   res.json({ task_id: task.id, ...mergedFrom, thread: { ...layers?.get(thread.id), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...unreadField(req, thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(went ? { went } : {}) } })
 }))
 
+/**
+ * What an agent's words do on a card that asks him (an answer in his name that he never gave would act for him): with
+ * `answers`, and words Walnut finds in a message he wrote after it was asked, that message answers it (`answered`, nothing
+ * else filed); else they are filed beside it as the agent's, and `words` tells the agent so and which field ends it. Never
+ * an answer on a card kept from the caller (core/org/thread-kept-write.ts). Nothing on a card that asks him nothing.
+ */
+async function agentAnswer(req: Request, viewer: string, node: string, id: string, text: string, answers: boolean, lives: Parameters<typeof keptFromCaller>[2]): Promise<{ answered?: OrgThread; words?: string }> {
+  // On a card kept from the caller its words are added and nothing is said of the card.
+  if (await keptFromCaller(req, viewer, lives, 'take')) return {}
+  const t = (await readThreads(node)).threads.find((x) => x.id === id)
+  const asks = !!t && (await import('../../core/org/undecided.js')).asksDecision(t)
+  if (answers) {
+    const no = await (await import('../../core/org/answer-said.js')).answerSaid(node, id, text, { writer: viewer })
+    if (!no) return { answered: (await readThreads(node)).threads.find((x) => x.id === id)! }
+    return { words: no.none ? `Filed; it answered nothing: ${clause(no.why)}.` : `Filed beside the decision, which still asks him: ${clause(no.why)}.` }
+  }
+  return asks ? { words: `Filed beside the decision, which still asks him: your words answer it only with answers: true, when they quote a message he wrote after it was asked.` } : {}
+}
+
 orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res) => {
   const { task, askOnly } = await nodeOrAskTask(req)
   const b = body(req)
@@ -791,6 +810,13 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
   if (there) {
     const { replyOnThread } = await import('../../core/org/thread-reply.js')
     const by = await writerOf(req)
+    // An agent's words answer the decision there only when it says so and Walnut finds them in what he wrote (core/org/answer-said.ts);
+    // else they stand beside it, and it still asks him. Never on a card kept from the caller: there it adds words alone.
+    const beside = by === 'human' ? undefined : await agentAnswer(req, task.id, there.node, thread!, text, b.answers === true, there)
+    if (beside?.answered) {
+      res.json(await shownUnlessKept(req, task.id, there, thread!, async () => ({ task_id: task.id, thread: await inItsTree(there.node, beside.answered!), created: false, duplicate: true })))
+      return
+    }
     // A reply whose own time is older than its arrival by more than LIVE_SEND_MS was held on the way: his card may be older than the thread (core/org/reads-nothing.ts sentLive).
     const notLive = Date.now() - Date.parse(atIso) > LIVE_SEND_MS
     // `threadRe`, `threadReAt` (additive): the box of the card he typed in (core/org/box-ref.ts): his words follow that box and never answer the decision.
@@ -803,23 +829,22 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     // Filed on a thread kept from this task: its id and the one sentence (thread-kept-gate.ts).
     res.status(r.created ? 201 : 200).json(await shownUnlessKept(req, task.id, there, thread!, async () => {
       const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
-      return { task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery }
-    }, { message: { id: r.message.id }, created: r.created, duplicate: r.duplicate }))
+      return { task_id: task.id, thread: await inItsTree(r.node, r.thread), message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery, ...(beside?.words ? { words: beside.words } : {}) }
+    }, { message: { id: r.message.id }, created: r.created, duplicate: r.duplicate, ...(beside?.words ? { words: beside.words } : {}) }))
     return
   }
   // Freedom first: a filing always goes through on its first call, whatever is open.
   const filer = await writerOf(req)
   // The agent says his words answer the decision waiting there: read against what he wrote, never filed to pass (core/org/answer-said.ts).
   let unended: string | undefined
-  if (b.answers === true && thread && filer !== 'human') {
-    const id = await threadIdNowOrBelow(task.id, thread), no = await (await import('../../core/org/answer-said.js')).answerSaid(task.id, id, text, { writer: task.id })
-    if (no && !no.none) throw new ThreadError('bad_input', 409, `Nothing filed: ${clause(no.why)}.`)
-    if (!no) {
-      const now = (await readThreads(task.id)).threads.find((t) => t.id === id)!
-      res.json({ task_id: task.id, thread: await inItsTree(task.id, now), created: false, duplicate: true })
+  if (thread && filer !== 'human') {
+    const id = await threadIdNowOrBelow(task.id, thread)
+    const beside = await agentAnswer(req, task.id, task.id, id, text, b.answers === true, await livesOnNode(task.id, id))
+    if (beside.answered) {
+      res.json({ task_id: task.id, thread: await inItsTree(task.id, beside.answered), created: false, duplicate: true })
       return
     }
-    unended = `Filed; it answered nothing: ${clause(no.why)}.`
+    unended = beside.words
   }
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),

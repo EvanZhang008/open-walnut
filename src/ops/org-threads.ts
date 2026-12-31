@@ -652,7 +652,7 @@ defineOp({
     thread: THREAD_ID.optional().describe('Put it under this thread'),
     separate_reason: z.string().max(400).optional().describe('Optional: why his words are none of your open threads'),
     at: z.string().optional().describe('When he said it (ISO); default now'),
-    answers: z.boolean().optional().describe('With thread: they answer the decision waiting there, which ends. Without it, it keeps asking him'),
+    answers: z.boolean().optional().describe('With thread: you say they are his answer to the decision waiting there; it ends only if Walnut finds them in a message he wrote after it was asked. Without it, it keeps asking him'),
     task: TASK_ARG,
   },
   handler: async (args, call) => {
