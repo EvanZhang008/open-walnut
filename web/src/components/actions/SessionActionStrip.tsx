@@ -324,9 +324,10 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       el.toggleAttribute('data-whole', whole);
       // The line under his field (where his words go, one on its way) stands beside the card's tools, unless a key is there already (top-thread.css).
       el.toggleAttribute('data-note-beside', !el.querySelector('.top-thread-list > .org-thread > .org-thread-actions :is(.org-thread-foot-ack, .org-thread-ack-all, .org-thread-ack-all-room)'));
-      const same = last && last.card === card && last.room === room ? last : null;
+      const same = last && last.card === card && last.room === room ? last : null, other = last?.card === card && last.ask !== ask;
       const fitted = (level: () => RoomLevel): NonNullable<typeof last> => ({ level: level(), card, ask, room, height: el.getBoundingClientRect().height, cut: cutShort(el), said: saidHeight(el), whole, earlier, head: headHeight(el) });
-      if (same && (typingIn(el) || fieldTaken())) {
+      // Another question is another card to fit, his caret in its field or not: at the level of the one he answered its field and keys stood past the card's edge, over the chat (2026-12-31).
+      if (same && same.ask === ask && (typingIn(el) || fieldTaken())) {
         keepAsItStood(same, half);
         // His caret went with his words into a row this level has no room for: fitted anew, that row held at the card's end.
         if (el.hasAttribute('data-words-held') && !same.level.one) last = fitted(() => fitCard(h, half));
@@ -340,7 +341,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
         last = { ...same, height: el.getBoundingClientRect().height, cut: true, said: saidHeight(el), earlier };
       } else last = fitted(() => withUnsent(el, () => fitCard(h, half), holdsUnsent));
       keepHeld(el);
-      back(opened);
+      back(opened, other);
       seatAck(el);
       // A strip or a card that asks, coming in before the next fit, reads the room this one ended at.
       el.style.setProperty('--session-top-room-inside', el.style.getPropertyValue('--session-top-room'));

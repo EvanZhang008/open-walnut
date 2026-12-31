@@ -211,6 +211,19 @@ async function aboveChat(page: Page, request: APIRequestContext, task: string, t
   await closeMenus(page)
   return { panel, card: panel.getByTestId('top-thread').locator(`[data-thread-id="${threads[0]!.id}"]`).first() }
 }
+/** What stands past the edge of the card above the chat, or is cut in it: his field, its Acknowledge, and each option, by how far (px). An option may wait under a scroll of the options' own where the window is low (`scrolls`), but never half of the first. */
+const outside = (panel: Locator, scrolls: boolean) => panel.getByTestId('session-top').evaluate((top, low) => {
+  const card = top.querySelector('.top-thread')!.getBoundingClientRect(), box = card.bottom < top.getBoundingClientRect().bottom ? top.getBoundingClientRect() : card, out: string[] = []
+  const edge = Math.min(box.bottom, [...top.querySelectorAll('.top-thread-list > .org-thread')].map((x) => x.getBoundingClientRect().bottom)[0]!)
+  const say = (name: string, el: Element | null | undefined, inside = edge) => { const r = el?.getBoundingClientRect(); if (!r?.height) out.push(`${name}: not drawn`); else if (r.bottom > inside + 1) out.push(`${name}: ${Math.round(r.bottom - inside)} px past`) }
+  say('field', top.querySelector('.org-thread-box-choices textarea'))
+  say('Acknowledge', [...top.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Acknowledge' && b.getClientRects().length))
+  const options = [...top.querySelectorAll('[data-testid="org-answer-option"]')], cut = top.querySelector('.org-answer-options')!.getBoundingClientRect().bottom
+  // The lowest window draws none of them: the bar's key says how many and opens them.
+  if (low && options.every((o) => !o.getClientRects().length) && /\d choices/.test(top.querySelector('.top-thread-bar')?.textContent ?? '')) return out
+  options.slice(0, low ? 1 : undefined).forEach((o, i) => say(`option ${i + 1}`, o, Math.min(edge, cut)))
+  return out
+}, scrolls)
 const fieldOf = (card: Locator) => card.locator('.org-thread-box-choices textarea')
 const reads = (at: Locator) => at.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round) })
 
@@ -255,7 +268,14 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   await expect(card.getByTestId('org-answer-option').first()).toBeEnabled()
   await expect(more).toHaveCount(0)
   await expect(field).toHaveValue('')
+  // The whole of what he is asked next stands in the card, as it comes and once it is at rest.
+  await framesDrawn(page, 4)
+  const asItComes = await outside(panel, h < 900)
   await page.screenshot({ path: `${STILLS}/both-${w}x${h}-sent.png`, animations: 'disabled' })
+  expect(asItComes, 'out of the card as it comes').toEqual([])
+  await page.keyboard.press('Shift', { delay: 1_000 })
+  await page.screenshot({ path: `${STILLS}/both-${w}x${h}-rest.png`, animations: 'disabled' })
+  expect(await outside(panel, h < 900), 'out of the card a second later').toEqual([])
 })
 
 // His words for a question that is over are out of a small card, a key to them in the bar, and he answers the next one: a third comes beside it, or in its place.

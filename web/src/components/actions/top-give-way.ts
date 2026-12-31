@@ -327,9 +327,10 @@ export function markAsked(root: HTMLElement): boolean {
  * Where he scrolled each block that a measure draws whole, which starts it again at its top; answers how to put them back.
  * A boxed card's stack goes by where its newest answer stands: a row above it that a level hides or shows moves the
  * same scroll to other words (2026-12-28, 800 x 600: the answer stood 32 px low, one line and a half of it in sight).
- * `opened`: he opened what the decision said before, just now: its start comes into sight (earlierInSight).
+ * `opened`: he opened what the decision said before, just now: its start comes into sight (earlierInSight). `other`: the card asks another
+ * question now, read from its start: where he had scrolled the card for the one before says nothing of it.
  */
-export function keepScrolls(top: HTMLElement): (opened?: boolean) => void {
+export function keepScrolls(top: HTMLElement): (opened?: boolean, other?: boolean) => void {
   const at = [...top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${SAID_BLOCK}, ${OPTIONS_BLOCK}, ${ASKED_BLOCK}, textarea), ${CARD}`)].map((b) => [b, b.scrollTop] as const).filter(([, y]) => y > 0);
   const ground = top.querySelector<HTMLElement>('.top-thread-list .org-thread-boxes-ground'), card = top.querySelector<HTMLElement>(CARD);
   // What he reads the answer in: the stack, or the card where that is one scroller. The level may change which, and his place goes with him
@@ -339,8 +340,8 @@ export function keepScrolls(top: HTMLElement): (opened?: boolean) => void {
   const answer = ground && was && was.scrollTop > 0 ? newestAnswer(ground)?.el : undefined;
   const place = (box: HTMLElement) => answer!.getBoundingClientRect().top - box.getBoundingClientRect().top;
   const stood = answer ? place(was!) : 0;
-  return (opened = false) => {
-    for (const [b, y] of at) if (b.scrollTop !== y) b.scrollTop = y;
+  return (opened = false, other = false) => {
+    for (const [b, y] of at) { const to = other && b === card ? 0 : y; if (b.scrollTop !== to) b.scrollTop = to; }
     const now = answer ? reader() : null;
     if (now && now.clientHeight > 0 && Math.abs(place(now) - stood) >= 1) now.scrollTop += place(now) - stood;
     if (opened) earlierInSight(top, () => Math.min(...heldRows(top).map((k) => k.getBoundingClientRect().top)));
