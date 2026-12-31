@@ -119,6 +119,8 @@ export class RemoteJudgedSession {
   get lastClaudeOutputAt(): number { return this.state.timestamps?.lastClaudeOutputAt ?? 0 }
   get lastMessageDeliveryAt(): number { return this.state.timestamps?.lastMessageDeliveryAt ?? 0 }
   get deliveryWait(): { reason: string; retryAt?: string } | null { return this.state.deliveryWait ?? null }
+  /** No Stop is counted here: a line held for a session its host runs ends by the Stop in the record (retryHeldSend, the queue's stop fence). */
+  get stopEpoch(): number { return 0 }
   /** A session its host holds has no pipe or process here. */
   get hasPipe(): boolean { return false }
   /** Whether its CLI ended is the host's to say: its own runner writes that turn end (claude-code-session.ts). */

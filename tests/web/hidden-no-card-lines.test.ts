@@ -31,11 +31,11 @@ const BEDS = 'th-00000000be01'
 const SOIL = 'th-00000000be02'
 const HEAD = `<${CARD_TAG_NAME}`
 const tag = (attrs: string) => `${HEAD} ${attrs}/>`
-const VALUE: Record<string, string> = { thread: BEDS, merge: SOIL, under: SOIL, state: 'needs', seen: 'true', decision: 'same', apart: 'true', continues: 'true' }
+const VALUE: Record<string, string> = { thread: BEDS, merge: SOIL, under: SOIL, state: 'needs', seen: 'true', decision: 'same', apart: 'true', continues: 'true', react: '\u{1F44D}', owed: 'yes' }
 const valueOf = (attr: string) => VALUE[attr] ?? 'The tomato beds are dug'
 
 /** The attributes, aliases and forms the shapes below were written for: a new one fails here until a shape covers it. */
-const COVERED_ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'covers', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'request', 'about']
+const COVERED_ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'covers', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'request', 'about', 'react', 'owed']
 const COVERED_ALIASES = ['since_you_wrote', 'user_kind', 'user_kind_why', 'user_words']
 const COVERED_FORMS = ['CARD_OPEN_FORM', 'CARD_TAG_FORM']
 
@@ -53,6 +53,7 @@ SHAPES.push(
   ['a merge line', tag(`thread="${SOIL}" merge="${BEDS}"`)],
   ['an opening with a made-up id', `${HEAD} open="th-1"/>`],
   ['a state line with a made-up id', tag('thread="th-1" state="answered"')],
+  ['an emoji with no thread', tag('react="\u{1F44D}"')],
   ['a line with no id at all', tag('thread="none" state="done"')],
   ['an attribute the parser does not know', tag(`thread="${BEDS}" color="green" state="done"`)],
   ['a tag closed with ">" alone', `${HEAD} thread="${BEDS}" state="done">`],

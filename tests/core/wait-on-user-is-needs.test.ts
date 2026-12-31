@@ -128,6 +128,7 @@ describe('guard: every Waiting on the user the derive can return', () => {
   // Each `kind: 'you'` (or a kind that can be 'you') in user-status.ts, by the words beside it.
   const ALLOWED: Record<string, string> = {
     'Your next message, or news from its teams': 'Main or a lead: its question stays in its chat',
+    'if (report?.reacted)': 'its turn put an emoji on the message and said nothing: there is nothing to read or to decide',
     'Its team was stopped': 'a team the user stopped waits for their resume, as a snooze does',
     "Its teams; its question to you is in its chat": 'orgNodeNeverNeeds: Main or a lead',
     'You, in its chat': 'orgNodeNeverNeeds: Main or a lead',
