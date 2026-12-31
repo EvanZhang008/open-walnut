@@ -33,6 +33,7 @@ import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMI
 import { isMainAgentTask } from './org/main-stays-active.js';
 import { reportAfterReopen } from './org/ask-taken-report.js';
 import { parkOnUserAsk, writerOf } from './user-ask-park.js';
+import { requeueTaskSearch } from './search/task-requeue.js';
 import { reportWithOwnMove, type MovingReport } from './user-status.js';
 import { tasksByIdOf } from './tasks-by-id.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
@@ -7228,6 +7229,8 @@ export async function addNote(idPrefix: string, content: string, opts: { walnutL
   // onto its own note (the replica's note copy is projection-blind). The entry goes as it was stored
   // here, under its time, so both ends hold the same words.
   bus.emit(EventNames.TASK_UPDATED, { task, fields: ['note'], appendNote: entry }, ['web-ui'], { source: 'internal' });
+  // Someone's entry (the task page's own box writes here): found at once. Walnut's own line waits.
+  if (!opts.walnutLine) requeueTaskSearch(task.id);
   return { task };
 }
 
@@ -7337,6 +7340,8 @@ export async function updateNote(idPrefix: string, content: string, opts: { keep
     throw new TaskSyncError(task.source, syncResult.error);
   }
   bus.emit(EventNames.TASK_UPDATED, { task, fields: ['note'] }, ['web-ui'], { source: 'internal' });
+  // Written by someone (not the summary at a turn's end, compareAndSetNote): found at once.
+  requeueTaskSearch(task.id);
   return { task };
 }
 

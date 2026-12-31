@@ -41,6 +41,8 @@ import { log } from '../../logging/index.js';
 import { isSqliteBusy } from '../../lib/sqlite.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { createIncrementalQueue, type IncrementalQueue } from './incremental-queue.js';
+import { createTaskHeadWatch, newestTaskDoc, tasksLeftWaiting } from './task-doc-wait.js';
+import type { Task } from '../types.js';
 import { clearTaskSearchRequeue, requeueTaskSearch, setTaskSearchRequeue } from './task-requeue.js';
 import { listPersonWordsTasks } from '../sessions/user-asks.js';
 import { EventNames, type EventBus } from '../event-bus.js';
@@ -1139,6 +1141,13 @@ const FOLLOWER_WARM_WAIT_MS = 20_000;
  * so only the last half hour of a session still at work is found late.
  */
 export const SESSION_REEMBED_MIN_INTERVAL_MS = 30 * 60_000;
+/**
+ * The same for a task's document (2026-12-31): each turn of its session ends with Walnut rewriting its
+ * summary and note, 2 to 4 writes, so a task at work was written into the index as often as its session
+ * would be without a cooldown: more documents a day than the sessions' own. Only those writes wait.
+ * What a person looks a task up by goes at once (task-doc-wait.ts), and a new task always did.
+ */
+export const TASK_REINDEX_MIN_INTERVAL_MS = 30 * 60_000;
 const DEBOUNCE_MS = 2_000;
 
 /** This machine ran an inference for the batch: not every passage was a follower's. */
@@ -1161,6 +1170,8 @@ export interface SearchV2WiringOptions {
    * test had written into it directly (2026-12-15, thread-index-isolation).
    */
   firstPassDelayMs?: number | null;
+  /** Between two writes of one task's document (default TASK_REINDEX_MIN_INTERVAL_MS). A test that writes them back to back says 0. */
+  taskMinIntervalMs?: number;
 }
 
 /** When the last catch-up of his words finished (epoch ms, host meta of the index). */
@@ -1275,6 +1286,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   // got its tasks and sessions (2026-12-10).
   const startedEmpty = !index.hasDocs();
   const buildsAtStart = fullBuilds;
+  // Asked here for the same reason: the first task written after the start is newer than the last stop.
+  const newestAtStart = newestTaskDoc(index.db);
   // Only the process that runs the backfill takes the record: a one-shot
   // process opening the index must not consume the next server's floor.
   const snap = takeVectorPassSnapshot(index);
@@ -1289,8 +1302,12 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
   const personWords = createPersonWordsCatchUp(index);
   // A sync refused during a late index build goes again when it ends, and logs nothing: the index
   // logs its refusals (onBeginBusy, one line a minute).
+  const taskIntervalMs = opts.taskMinIntervalMs ?? TASK_REINDEX_MIN_INTERVAL_MS;
   const taskQueue: IncrementalQueue = createIncrementalQueue({
     debounceMs: DEBOUNCE_MS,
+    minIntervalMs: taskIntervalMs,
+    // The document's own time (its task's last change when it was synced), as for a session below.
+    lastSyncedAt: (id) => index.getDoc('task', id)?.updatedAt,
     dispatch: async (ids) => { await syncOrAfterBuild(index, () => taskQueue, () => syncTasks(ids)); personWords.synced(ids); },
     onError: (err, retryInMs) => {
       if (err instanceof RefusedForLateIndexBuild) return;
@@ -1298,7 +1315,8 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     },
   });
   // His words filed in a task's chat are in its document (serializers.ts taskToDoc).
-  const requeue = (taskId: string) => taskQueue.enqueue(taskId, 'sync');
+  // At once: someone wrote them, and looks for them.
+  const requeue = (taskId: string) => taskQueue.enqueue(taskId, 'sync', { now: true });
   setTaskSearchRequeue(requeue);
   // A document indexed before it held his words takes them now. A file written while this server
   // ran was requeued by its own write (user-asks.ts), so a boot takes only the files written since
@@ -1320,14 +1338,16 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
     },
   });
 
+  const headChanged = createTaskHeadWatch((id) => index.getDoc('task', id));
   bus.subscribe('search-v2-task-sync', (event) => {
     if (event.name === EventNames.TASK_CREATED
       || event.name === EventNames.TASK_UPDATED
       || event.name === EventNames.TASK_COMPLETED) {
-      const data = event.data as { task?: { id?: string } | null; taskIds?: string[] };
-      for (const taskId of data.task?.id ? [data.task.id] : data.taskIds ?? []) {
-        if (taskId) taskQueue.enqueue(taskId, 'sync');
-      }
+      const data = event.data as { task?: Task | null; taskIds?: string[]; by?: { kind?: string } };
+      if (data.task?.id) {
+        const now = event.name !== EventNames.TASK_UPDATED || data.by?.kind === 'person' || headChanged(data.task);
+        taskQueue.enqueue(data.task.id, 'sync', { now });
+      } else for (const taskId of data.taskIds ?? []) if (taskId) taskQueue.enqueue(taskId, 'sync', { now: true });
     } else if (event.name === EventNames.TASK_DELETED) {
       const taskId = (event.data as { task?: { id?: string } })?.task?.id;
       if (taskId) taskQueue.enqueue(taskId, 'delete');
@@ -1690,6 +1710,12 @@ export function startSearchV2Wiring(bus: EventBus, opts: SearchV2WiringOptions =
           log.memory.warn('search-v2 backfill/sweep failed', {
             error: err instanceof Error ? err.message : String(err),
           });
+        }
+        try {
+          // Not marked now: each goes when the cooldown its document's time opened is over.
+          if (!builtNow && !stopped) for (const id of await tasksLeftWaiting(index.db, await taskStoreSnapshot(), newestAtStart, taskIntervalMs)) taskQueue.enqueue(id, 'sync');
+        } catch (err) {
+          log.memory.warn('search-v2: the tasks left waiting at the last stop were not read', { error: err instanceof Error ? err.message : String(err) });
         }
         // Each of these runs whatever became of the build or sweep above: a sweep that failed
         // (another connection's lock past the index's close, a full disk) cost this process its ledger

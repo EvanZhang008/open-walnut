@@ -59,10 +59,14 @@ export const CHECK_EVERY_MS = 10_000
  */
 export const CHECKPOINT_GAP_MS = VM_PAGE_BYTES > 4096 ? 60 * 60_000 : 0
 /**
- * A WAL holding this many times its threshold's pages is checkpointed whatever the gap: 8,000 pages
- * (32 MB) for most stores. A start after a crash reads the whole WAL back, and a stop copies it.
+ * A WAL holding this many times its threshold's pages is checkpointed whatever the gap: 16,000 pages
+ * (64 MB) for most stores. A start reads the whole WAL back (13 ms for 44 MB, lib/exit-leaving-wals.ts).
+ *
+ * It was 8 until 2026-12-31: the search index reached it every 20 minutes, a third of the gap, and its
+ * copies wrote more than its WAL. From 75 minutes of the live server's page numbers (search, notes,
+ * sessions and tasks), the copies of one cap against another: 262 MB at 8, 221 at 16, 210 at 24, 209 at 32.
  */
-export const HARD_CAP_FACTOR = 8
+export const HARD_CAP_FACTOR = 16
 /** A checkpoint this slow is logged: the time it would have held the loop. */
 export const SLOW_CHECKPOINT_MS = 1_000
 export const FAILS_BEFORE_FALLBACK = 3

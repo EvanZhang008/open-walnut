@@ -35,7 +35,7 @@ function toEpochMs(iso: string | undefined, fallback: number): number {
   return Number.isFinite(ms) ? ms : fallback;
 }
 
-function joinParts(parts: Array<string | undefined | null>): string {
+export function joinParts(parts: Array<string | undefined | null>): string {
   return parts.filter((p): p is string => Boolean(p && p.trim())).join('\n\n');
 }
 

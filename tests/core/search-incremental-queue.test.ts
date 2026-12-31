@@ -203,6 +203,30 @@ describe('search incremental retry queue', () => {
     }
   });
 
+  it('a change marked now bypasses the cooldown, and stays marked under a later one', async () => {
+    vi.useFakeTimers();
+    try {
+      const dispatch = vi.fn(async () => undefined);
+      const queue = createIncrementalQueue({ debounceMs: 10, minIntervalMs: 60_000, dispatch });
+      queue.enqueue('task-a', 'sync');
+      await vi.advanceTimersByTimeAsync(10);
+      queue.enqueue('task-a', 'sync', { now: true });
+      queue.enqueue('task-a', 'sync');
+      await vi.advanceTimersByTimeAsync(10);
+      expect(dispatch).toHaveBeenCalledTimes(2);
+
+      // The mark went with that sync: the next plain change waits again.
+      queue.enqueue('task-a', 'sync');
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(dispatch).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1_010);
+      expect(dispatch).toHaveBeenCalledTimes(3);
+      await queue.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('deletes bypass the cooldown', async () => {
     vi.useFakeTimers();
     try {

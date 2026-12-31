@@ -3,6 +3,8 @@ export type IncrementalOperation = 'sync' | 'delete';
 interface PendingChange {
   generation: number;
   operation: IncrementalOperation;
+  /** Goes at the next flush, whatever its ID's cooldown: kept until it is synced. */
+  now?: boolean;
 }
 
 export interface IncrementalQueueOptions {
@@ -38,7 +40,8 @@ const ASKED_MAX = 20_000;
 const LEARN_YIELD_EVERY = 50;
 
 export interface IncrementalQueue {
-  enqueue: (id: string, operation: IncrementalOperation) => void;
+  /** `now`: this change does not wait for the ID's cooldown (`minIntervalMs`). */
+  enqueue: (id: string, operation: IncrementalOperation, opts?: { now?: boolean }) => void;
   flushNow: () => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -87,7 +90,7 @@ export function createIncrementalQueue(
   /** Cooldown remaining for an ID; 0 = dispatchable now. Deletes always pass —
    *  removing a deleted entity from the index must not wait. */
   function holdMsFor(id: string, change: PendingChange, now: number): number {
-    if (minIntervalMs === 0 || change.operation === 'delete') return 0;
+    if (minIntervalMs === 0 || change.operation === 'delete' || change.now) return 0;
     const last = lastSyncedAt.get(id);
     if (last === undefined) return 0;
     return Math.max(0, last + minIntervalMs - now);
@@ -193,11 +196,13 @@ export function createIncrementalQueue(
   }
 
   return {
-    enqueue(id, operation) {
+    enqueue(id, operation, opts) {
       if (stopped || !id) return;
+      const now = opts?.now === true || pending.get(id)?.now === true;
       pending.set(id, {
         generation: ++generation,
         operation,
+        ...(now ? { now } : {}),
       });
       if (timer && retryNotBefore > Date.now()) return;
       if (timer) clearTimeout(timer);

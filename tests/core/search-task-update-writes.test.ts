@@ -167,7 +167,7 @@ beforeAll(async () => {
     const asks = Array.from({ length: 8 }, (_, k) => ({ id: `a-${k}`, at: new Date(now - k * 60_000).toISOString(), text: text(spread(400)), state: 'closed', via: 'chat' }));
     fs.writeFileSync(path.join(asksDir, `${id}.json`), JSON.stringify({ version: 1, taskId: id, asks }));
   }
-  wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
+  wiring = startSearchV2Wiring(bus, { taskMinIntervalMs: 0, firstPassDelayMs: null });
   await wiring.firstPass();
   // The requeue after the build: every task with his words, its spelling now against the whole vocabulary.
   await waitTaskWrites(WITH_WORDS, 0);
