@@ -83,6 +83,7 @@ function callers(name: string): string[] {
 /** Each pairing function, and every place that calls it, with what it pairs. */
 const PAIRING: Record<string, Record<string, string>> = {
   turnMessages: {
+    'src/core/org/card-line-below.ts > linesForBelow': 'his messages of the turn on a card another task holds, read with sawMessage as the writer\'s own card reads them',
     'src/core/org/reply-card.ts > applyReplyCards': 'his messages of the turn a line with request="#57" is read by, with sawMessage: one still queued is none',
     'src/core/org/reply-card.ts > writeCards x2': 'his messages of the turn that go in one Request, and whether it read a question of his there before its lines are written (readHis), read with sawMessage',
     'src/core/org/reply-card-lines.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',

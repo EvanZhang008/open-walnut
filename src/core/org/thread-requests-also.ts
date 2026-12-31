@@ -92,7 +92,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     // but for a turn that read no question of his: with several left waiting it stands for none.
     const free = place || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), stands = also.length && !free?.which.length ? null : free;
     // Words beside others that name none are for his newest question, and for those that wait with it; standing for none, they list none.
-    const beside = !place && !stands && also.length && said.kind === 'answer' && !isTold(said) ? standsWith(was, newest!, namedBy(lines)) : [];
+    const beside = !place && !stands && also.length && said.kind === 'answer' && !isTold(said) ? standsWith(was, newest!, namedBy(lines), w.readTo) : [];
     const { replaces, for: others = beside.length ? beside : undefined } = place ?? {};
     // A correction, and what is said after it, goes into no words before it.
     const alone = !!c.replaces || lines.slice(0, lines.indexOf(c)).some((x) => !!x.replaces);
@@ -122,9 +122,8 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
   if (!e.changed) return { t, refused };
   // His other questions there wait on, as after any words filed (unnamed-answer.ts).
   namedAlone(e, was as unknown as RequestThread, filed, w.filedAt);
-  // On a card another task holds no later write notes what this turn read and left (card-line-below.ts saidThere).
   const byLine = filed.some((f) => f.byLine);
-  keepAsWaited(e, was as unknown as RequestThread, w.filedAt, w.newsOnly && byLine ? w.at : w.readTo, byLine);
+  keepAsWaited(e, was as unknown as RequestThread, w.filedAt, w.readTo, byLine);
   const waits = read.late || (none && also.length) ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false, apart: byLine }, w.filedAt, undefined) : null;
   if (waits) refused.push(waitsSaid(t.id, waits));
   // What he wrote after goes back where it was.
@@ -156,24 +155,24 @@ export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag
 
 /**
  * The other questions words under the Request `key` stand for when their line names none: those that wait with his newest one there, asked together
- * (request-groups.ts answerStands), but one a line of the turn names (`named`). Unlisted on the reply (ThreadReply.for), only the card's state said they were
+ * (request-groups.ts answerStands), but one a line of the turn names (`named`) and one an earlier turn read and left (`readTo`: what the last one had read, when known). Unlisted on the reply (ThreadReply.for), only the card's state said they were
  * answered: his next question put the card at work, and they read "No reply yet" again. Pure.
  */
-function standsWith(was: OrgThread, key: string, named: ReadonlySet<number>): number[] {
+function standsWith(was: OrgThread, key: string, named: ReadonlySet<number>, readTo: string | undefined): number[] {
   const t = was as unknown as RequestThread, its = t.messages.filter((m) => m.req !== undefined && !m.reactsTo), newest = its.filter((m) => requestKey(m.req!, m.reqNode) === key).at(-1);
   if (!newest) return [];
   const stands = answerStands(asItWaits(t)), waits = new Set(waitsOnceBack(t, its.map((m) => m.id)));
-  return [...new Set(its.filter((m) => waits.has(m.id) && m.req !== newest.req && m.reqNode === newest.reqNode && !named.has(m.req!) && stands(newest.id, m.id)).map((m) => m.req!))];
+  return [...new Set(its.filter((m) => waits.has(m.id) && !(readTo && m.at <= readTo) && m.req !== newest.req && m.reqNode === newest.reqNode && !named.has(m.req!) && stands(newest.id, m.id)).map((m) => m.req!))];
 }
 
 /**
  * The line `c` for a card another task holds, the turn's only answer there, with the questions its words stand for where it names none. On the writer's
  * own card the part's filing lists them (reply-part-answers.ts). Pure.
  */
-export function withAllAnswered(t: OrgThread, c: CardTag, at: string, unread?: Unread): CardTag {
+export function withAllAnswered(t: OrgThread, c: CardTag, at: string, unread?: Unread, readTo?: string): CardTag {
   const line = replyPartText(c.part) ? saidOfLine({ ...c, thread: t.id }) : null;
   if (!line || line.kind !== 'answer' || isTold(line) || line.reqs?.length || line.replaces || c.also || c.byId || closesNow(c)) return c;
-  const was = asTurnRead(t, new Set(), { at, unread }).t, key = new Edit(was).askedBy(at), others = key ? standsWith(was, key, new Set()) : [];
+  const was = asTurnRead(t, new Set(), { at, unread }).t, key = new Edit(was).askedBy(at), others = key ? standsWith(was, key, new Set(), readTo) : [];
   return others.length ? { ...c, continues: [...others, splitRequestKey(key!).req], kept: true } : c;
 }
 

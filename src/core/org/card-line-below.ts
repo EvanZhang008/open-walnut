@@ -20,12 +20,15 @@ import { answeredBelow } from './reply-card-answers.js';
 import { notRead, queuedLines, queuedOnCards } from './reply-queued.js';
 import { readBefore } from './reply-turn-read.js';
 import { writtenByTurn } from './turn-wrote.js';
-import { readOfHis, replyPartText, type ReadOfHis } from './reply-part.js';
+import { readOfHis, replyPartText, turnMessages, type ReadOfHis } from './reply-part.js';
+import { sawMessage } from './reply-card-saw.js';
+import type { ReplyTurn } from './thread-question.js';
+import type { ThreadMessage } from './thread-message-types.js';
 import { onlyTold, saidOfLines, withStored, type SaidLine } from './reply-said.js';
 import { type SaidRefusal } from './thread-requests-said.js';
 import { idsLeft } from './request-by-id.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
-import { saysOfHis, writeRequestWords } from './request-words-write.js';
+import { writeRequestWords } from './request-words-write.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { noteLineWrote, type TurnBound } from './reply-card-op.js';
 import { movedAway, threadIdNow, type OrgThread, type ThreadPatch } from './threads-model.js';
@@ -33,7 +36,6 @@ import { closedWhy, closeReply, closesNow, needsPatch, unclosed } from './reply-
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { ownPlaces, withAllAnswered, writeAlso } from './thread-requests-also.js';
-import { unreadByNode } from './thread-requests-edit.js';
 import { carrierOf, placedOn } from './turn-words.js';
 import { untilError } from './reply-card-until.js';
 import { hisSnoozeNote, snoozeRaisedNote } from './thread-snooze-times.js';
@@ -56,11 +58,12 @@ const tldrOf = (c: CardTag): string | undefined => c.latest ?? (noNews(c) ? c.su
  * What the store is told of the reply a line writes there: the line's own word (reply-said.ts), under the id the
  * thread has now. None when no reply is written. A `done` line there is a result he has not read,
  * never stored acknowledged; a close on his words keeps it. `turn`: its end, what the turn before it had read, and what it read of his
- * there, so that words naming none of his are taken as on the writer's own card (answeredNone, onPress), and what an answer to one of them leaves waiting is noted.
+ * there, so that words naming none of his are taken as on the writer's own card (answeredNone, onPress).
  */
-function saidThere(c: CardTag, id: string, replied: boolean, turn?: { at: string; readTo: string | undefined; his: ReadOfHis | undefined }): SaidLine[] | undefined {
+function saidThere(c: CardTag, id: string, replied: boolean, turn?: { at: string; readTo: string | undefined; his: ReadOfHis }): SaidLine[] | undefined {
   const { at, readTo, his } = turn ?? {}, asksNone = his === 'none' ? { answeredNone: true as const } : his === 'press' ? { onPress: true as const } : {};
-  const read = c.continues?.length && !c.kept ? at : readTo;
+  // Where the turn began is not known: a line that names a message of his had all he wrote there by its end before it.
+  const read = readTo ?? (c.continues?.length && !c.kept ? at : undefined);
   const said = replied ? saidOfLines([{ ...c, thread: id }]).map((s) => ({ ...s, ...asksNone, ...(read ? { readTo: read } : {}) })) : undefined;
   return closesNow(c) ? said : said?.map(({ done: _d, ...s }) => s);
 }
@@ -114,10 +117,10 @@ export function belowPatchOn(t: OrgThread, c: CardTag, op?: TurnBound): ThreadPa
 /**
  * The lines left for this task's own write: each one for a thread another node holds is out, written
  * there, its refusal to `refuse`. `at`: the turn's end, which places its mark (turn-wrote.ts). An
- * outrun end (a newer one was read first) writes none there and says so. `after`: where the turn began; `held`: takes the
+ * outrun end (a newer one was read first) writes none there and says so. `turn`: the turn itself, where it began (reply-turn-read.ts replyTurnOf); `held`: takes the
  * threads read there, whose messages of his the turn read too (reply-turn-read.ts noteRead).
  */
-export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; trace?: string; op?: TurnBound; after?: string; held?: OrgThread[] } = {}): Promise<CardTag[]> {
+export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; trace?: string; op?: TurnBound; turn?: ReplyTurn; held?: OrgThread[] } = {}): Promise<CardTag[]> {
   if (!cards.length) return cards;
   const store = await import('./threads-store.js');
   // A thread handed on keeps a moved copy here: it is written where it lives now.
@@ -134,7 +137,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
   const { tellHolder } = await import('./thread-holder-told.js');
   const by = `task:${task.id}` as const;
   const mark = { sid: sessionId, at: opts.at ?? new Date().toISOString(), queued: await queuedLines(sessionId, opts.trace !== undefined ? { trace: opts.trace, ...(opts.at ? { endedAt: opts.at } : {}) } : {}) };
-  const readTo = opts.after ?? readBefore(sessionId); // this turn's own reading is noted once its lines are written
+  const readTo = opts.turn?.after ?? readBefore(sessionId), span: ReplyTurn = opts.turn ?? { sid: sessionId, upTo: mark.at, ...(readTo ? { after: readTo } : {}) }; // this turn's own reading is noted once its lines are written
   const taken = new Set<CardTag>();
   // What a merge there carried: its words, filed as his answer on the thread it went into, and a decision it carried, written there (as reply-card-merged.ts writeMerges does on this node).
   const after: CardTag[] = [];
@@ -162,8 +165,10 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
       // What the line says of its reply goes with the write (saidThere): without it the store guessed news from the length.
       const saidOut: SaidRefusal[] = [];
       // The turn's answers there for other Requests than the line's: before it, or after a line that opens a closed card.
-      const seen = notRead(await queuedOnCards([t], sessionId, { own: mark.queued }));
-      const heard = readTo === undefined ? undefined : readOfHis(t, t.messages.filter((m) => m.via !== 'letter' && m.at > readTo && m.at <= mark.at && !unreadByNode(m)));
+      const queued = await queuedOnCards([t], sessionId, { own: mark.queued }), seen = notRead(queued);
+      // His messages there the turn read, by the same rule as on the writer's own card (reply-card.ts writeCards).
+      const sees = (x: OrgThread, m: ThreadMessage): boolean => sawMessage(x, m, { queued, endedAt: mark.at }), ofTurn = (x: OrgThread): ThreadMessage[] => turnMessages(x, span, (m) => sees(x, m));
+      const heard = readOfHis(t, ofTurn(t));
       const also = await writtenByTurn(mark, () => writeAlso(node, [{ ...c, thread: t.id }], mark.at, { said: saidOut }, { newsOnly: true, ...(readTo ? { readTo } : {}), ...seen, readHis: () => heard }));
       let closed = false;
       c = await answeredBelow(node, t, c, task.id, refuse);
@@ -195,7 +200,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
         if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept); refuse(...saidOut.map(refusal.said)); continue; }
         if (c.also) [c] = ownPlaces((await store.readThreads(node)).threads, [{ ...c, thread: t.id }], mark.at, saidOut, seen.unread, () => heard) as [CardTag];
-        else if (heard !== 'none' && heard !== 'press') c = withAllAnswered((await store.readThreads(node)).threads.find((x) => x.id === t.id) ?? t, c, mark.at, seen.unread);
+        else if (heard !== 'none' && heard !== 'press') c = withAllAnswered((await store.readThreads(node)).threads.find((x) => x.id === t.id) ?? t, c, mark.at, seen.unread, readTo);
         const said = withStored(saidThere(c, t.id, !!patch.reply, { at: mark.at, readTo, his: heard }), new Map([...also.stored.values()].map((at) => [t.id, at])));
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(readTo ? { readTo } : {}), ...(said ? { said, saidOut } : {}) }));
         if (c.state === 'needs') noteLineWrote([after], opts.op, t.replyAt);
@@ -206,8 +211,8 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const his = hisSnoozeNote(after, patch.snooze, by);
         if (his) refuse(refusal.hisSnooze(c, his));
         await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept);
-        // What the line says of his newest message there (its title, the question it asks again), as on the writer's own card.
-        if (saysOfHis(c)) saidOut.push(...await writtenByTurn(mark, () => writeRequestWords(node, [{ ...c, thread: t.id }], (_t, m) => Date.parse(m.at) <= Date.parse(mark.at))));
+        // What the line says of his newest message there (its title, the question it asks again), and what the turn read and left waiting, as on the writer's own card.
+        saidOut.push(...await writtenByTurn(mark, () => writeRequestWords(node, [{ ...c, thread: t.id }], sees, new Set(), ofTurn, false)));
         await tellHolder(node, task.id, t, after);
       }
       refuse(...saidOut.map(refusal.said));

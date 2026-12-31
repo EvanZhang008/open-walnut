@@ -208,6 +208,23 @@ describe.each([['the writer\'s own card', true], ['a card another task holds', f
       expect((await c.now()).messages.flatMap((x) => (x.replies ?? []).filter((r) => r.text === plain.words).map((r) => [x.req, (r as { for?: number[] }).for]))).toEqual([[3, [2]]])
     })
 
+    it.each([['names another', 'It is still clean.'], ['says nothing', '']])('what a turn read and left goes on waiting past words with no name, also where it was put on the card after that turn ended: the turn %s', async (_what, words) => {
+      const c = await start(false)
+      await turn(c.writer, textOf(c.id, names(2, 'It is clean.')), 34, 32)
+      await turn(c.writer, textOf(c.id, names(3, 'It takes a new one.')), 32, 29)
+      const more = async (text: string, min: number) => {
+        const m = await store.fileThreadMessage(c.holder, { text, via: 'chat', at: ago(min) } as never)
+        await store.mergeThread(c.holder, m.thread.id, c.id, `task:${c.holder}`, { record: false })
+      }
+      await more('How high is the wall?', 28)
+      if (words) await more('Which hose fits the pump?', 27)
+      await turn(c.writer, words ? textOf(c.id, names(2, words)) : textOf(c.id, { open: false, attrs: `state="wip" ${LATEST}` }), 29, 20)
+      expect(waits(await c.now())).toEqual(words ? [4, 5] : [4])
+      if (!words) await more('Which hose fits the pump?', 19)
+      const told = await turn(c.writer, textOf(c.id, plain), words ? 19 : 20, 10)
+      expect([waits(await c.now()), told]).toEqual([words ? [4, 5] : [4], expect.stringMatching(/#4 \(tm-\S+\)/)])
+    })
+
     it.each([['before', false], ['after', true]] as const)('words that answer none, %s a line that names one, in a turn he wrote on during, end no question and each is told of', async (_when, last) => {
       const c = await start(false), its = [textOf(c.id, names(5, 'The pump timer is set to noon.')), textOf(c.id, plain)]
       await turn(c.writer, textOf(c.id, names(2, 'It is clean.')), 34, 30)

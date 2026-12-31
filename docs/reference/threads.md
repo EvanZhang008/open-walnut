@@ -678,7 +678,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   and the agent is told so. An older question left waiting beside #57 by the same turn goes on waiting too (`unnamed-answer.ts` namedAlone),
   and each one left is a question of its own (`notePassed`: a `passedAt` no other number has): later words that name none answer it only where it
   waits alone, else none of them. Two passed over by a turn that named none are one question, and such words answer both. The same holds on a card another task
-  holds, where what the session read there counts as read (`card-line-below.ts` saidThere, `held`).
+  holds, where what the session read there counts as read (`card-line-below.ts` `held`), and which of his messages the turn read is asked as on the writer's own card (turnMessages, then `writeRequestWords`).
   Words that answer several list them all on the reply (`for`, `thread-requests-also.ts` standsWith), so a later question that puts the card at work asks none of them again.
   Only the agent says it, but for the box he typed in (below); nothing reads his words for it. Stored on his message (`asks`, `sameAs`,
   `followsTo`) by one write of its own at the turn's end (`request-words-write.ts` writeRequestWords),

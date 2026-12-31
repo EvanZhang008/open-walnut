@@ -248,8 +248,8 @@ function withPassed(t: OrgThread, ids: ReadonlySet<string>, apart: boolean): Org
   return e.changed ? e.t : t;
 }
 
-/** Write what the turn's lines say of his messages, each line once (the last line naming a thread wins); answers what was refused. `closing`: the threads this turn's lines closed. */
-export async function writeRequestWords(taskId: string, cards: readonly CardTag[], saw: Saw, closing: ReadonlySet<string> = new Set(), his: HisInTurn = NO_HIS): Promise<SaidRefusal[]> {
+/** Write what the turn's lines say of his messages, each line once (the last line naming a thread wins); answers what was refused. `closing`: the threads this turn's lines closed. `his`: his messages of the turn, those it left waiting noted so; `places`: and put in the Request going on, not where another task holds the card. */
+export async function writeRequestWords(taskId: string, cards: readonly CardTag[], saw: Saw, closing: ReadonlySet<string> = new Set(), his: HisInTurn = NO_HIS, places = true): Promise<SaidRefusal[]> {
   if (!requestResponseNow()) return [];
   // The last line of each thread, after what the turn said there for other Requests (CardTag `also`).
   const by = [...new Map(cards.filter((c) => saysOfHis(c) && !c.merge).map((c) => [c.thread, c])).entries()]
@@ -290,7 +290,7 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
     // The step may run again: what its last run read is told.
     let on = thread, which: ReturnType<typeof namedStillWaits> = [];
     await writeTitles(taskId, thread, (home) => {
-      const now = shut(home, closing.has(thread)) ? home : withPassed(withHisPlaces(home, { opens: of.some((c) => c.request === 'new'), joins: of.some((c) => !!c.follows?.length), along: of.find((c) => c.alongTo !== undefined)?.alongTo }, his(home)), waiting, of.some((c) => !c.kept && !!c.continues?.length));
+      const now = shut(home, closing.has(thread)) ? home : withPassed(!places ? home : withHisPlaces(home, { opens: of.some((c) => c.request === 'new'), joins: of.some((c) => !!c.follows?.length), along: of.find((c) => c.alongTo !== undefined)?.alongTo }, his(home)), waiting, of.some((c) => !c.kept && !!c.continues?.length));
       [on, which] = [home.id, of.flatMap((c) => namedStillWaits(now, c))];
       return new Map(now === home ? [] : [[home, now]]);
     }).catch(noThread);
