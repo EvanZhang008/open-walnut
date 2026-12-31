@@ -24,7 +24,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { stopCopies, watchCopies } from './thread-close-copies'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { endTimer, press } from './thread-leave-stay-helpers'
-import { crowded, key } from './thread-light-helpers'
+import { crowded, key, looksThrough } from './thread-light-helpers'
 import { firstTurnOver, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
@@ -225,6 +225,7 @@ for (const [run, width] of WIDTHS.entries()) {
     await expect(card(DECIDES).getByText('Replied').first()).toBeVisible()
     await ringed(DECIDES, 1)
     await picture(DECIDES, 'chosen-ring')
+    await looksThrough(card(THREE))
     await center(card(THREE))
     expect(await press(page, card(THREE).getByTestId('org-thread-ack-all'), th(THREE)), 'his press is taken').toBe(200)
     await ringed(THREE, 3)
@@ -338,9 +339,10 @@ test('the ring stands right after the word on the card without the lighter look,
   await loadHome(page)
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   await expect(pane.getByTestId('org-thread').first()).toBeVisible({ timeout: 60_000 })
-  const id2 = id('th', ABOVE, THREE), many = pane.locator(`[data-testid="org-thread"][data-thread-id="${id2}"]`).first(), one = pane.locator(`[data-testid="org-thread"]:not([data-thread-id="${id2}"], [data-ack-stay])`).filter({ has: page.getByRole('button', { name: /^Acknowledge/ }) }).last()
+  const id2 = id('th', ABOVE, THREE), many = pane.locator(`[data-testid="org-thread"][data-thread-id="${id2}"]`).first(), one = pane.locator(`[data-testid="org-thread"]:not([data-thread-id="${id2}"], [data-thread-id="${id('th', ABOVE, LONG)}"], [data-ack-stay])`).filter({ has: page.getByRole('button', { name: /^Acknowledge/ }) }).last()
   const oneId = (await one.getAttribute('data-thread-id'))!, single = pane.locator(`[data-testid="org-thread"][data-thread-id="${oneId}"]`).first()
   for (const card of [single, many]) {
+    await looksThrough(card)
     await center(card)
     await card.getByRole('button', { name: /^Acknowledge/ }).last().click()
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
