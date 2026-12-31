@@ -24,6 +24,7 @@
 
 import { log } from '../logging/index.js';
 import { markSendOutcome, readSendOutcome } from './send-outcomes.js';
+import type { HeldBy } from './send-wait.js';
 import type { MacSigns } from './leader/mac-heard.js';
 import { confirmSessionRelays, unconfirmedSessionRelays } from './send-relay-index.js';
 
@@ -172,7 +173,7 @@ const SHUT_ASK_TIMEOUT_MS = 3_000;
 /** Less budget than this left: nothing is asked, the message is held (the route still answers by its deadline). */
 const GATE_MIN_BUDGET_MS = 1_000;
 
-export type DirectPath = { open: true } | { open: false; shut: true; why: string } | { open: false; shut: false; why: string };
+export type DirectPath = { open: true } | { open: false; shut: true; by: 'its-host' | 'the-mac'; why: string } | { open: false; shut: false; why: string };
 
 /**
  * Does the host take this session by the direct path at all, whatever the Mac
@@ -190,12 +191,12 @@ export type DirectPath = { open: true } | { open: false; shut: true; why: string
  */
 export async function directPathShut(host: string, sessionId: string, timeoutMs = SHUT_ASK_TIMEOUT_MS): Promise<DirectPath> {
   const { directToDaemonAllowed } = await import('./session-channel/host-judged-direct.js');
-  if (!(await directToDaemonAllowed(sessionId, 'send-direct-gate'))) return { open: false, shut: true, why: 'its host judges it' };
+  if (!(await directToDaemonAllowed(sessionId, 'send-direct-gate'))) return { open: false, shut: true, by: 'its-host', why: 'its host judges it' };
   try {
     const { bridgeRequest } = await import('../web/ws/bridge-registry.js');
     const status = await bridgeRequest(host, 'status', { sid: sessionId }, Math.max(300, timeoutMs));
     if (status.ok === false && status.errorKind === 'not_owner') {
-      return { open: false, shut: true, why: String(status.error ?? 'a session of another Walnut') };
+      return { open: false, shut: true, by: 'the-mac', why: String(status.error ?? 'a session of another Walnut') };
     }
     // Any other answer, an error one included, is the delivery's precheck to read (daemon-status-reply.ts).
     return { open: true };
@@ -205,11 +206,14 @@ export async function directPathShut(host: string, sessionId: string, timeoutMs 
 }
 
 /**
- * 'closed': the host takes this session only through the Mac's relay
- * (directPathShut). 'host-silent': the host did not answer whether it takes it;
- * held, the Mac never asked.
+ * 'hold': not known yet, asked again within seconds. 'mac-copy': the Mac may hold it, or an earlier
+ * one of the session, and could not be asked. 'mac': only the Mac's own word frees it (a stop
+ * asked there, a task it is moving, a message it says it holds). 'closed': the host takes this session only
+ * through the Mac's relay, 'host-judges': only its host's own server queues it (directPathShut).
+ * 'host-silent': the host did not answer whether it takes it; held, the Mac never asked.
+ * 'host-unread': the host could not be read for this session's earlier messages; this session waits.
  */
-export type DirectGate = 'go' | 'hold' | 'closed' | 'host-silent' | 'delivered' | 'removed' | 'stopped';
+export type DirectGate = 'go' | 'hold' | 'mac-copy' | 'mac' | 'closed' | 'host-judges' | 'host-silent' | 'host-unread' | 'delivered' | 'removed' | 'stopped';
 
 /**
  * May a send of this session pass the Mac by (leader/mac-heard.ts macCannotTake)? Where the session
@@ -223,6 +227,16 @@ export async function mayPassMac(sessionId: string, host: string): Promise<boole
   if (await hostJudgedAlias(sessionId)) return false;
   const { readSessionProjection } = await import('./session-projection.js');
   return !(await readSessionProjection())?.sessions.find((s) => s.id === sessionId)?.engine;
+}
+
+/**
+ * What holds a message whose relay is out, or its answer lost. A session another machine can take
+ * without the Mac (mayPassMac, or its host runs it itself) goes there once the Mac proves gone.
+ */
+export async function heldByRelay(sessionId: string, host: string): Promise<HeldBy> {
+  if (host === '__local__') return 'host';
+  const { hostJudgedAlias } = await import('./session-channel/host-judged-direct.js');
+  return await mayPassMac(sessionId, host) || await hostJudgedAlias(sessionId) ? 'mac-copy' : 'mac-link';
 }
 
 /** What one sweep pass learned about the Mac, shared by its rows. */
@@ -249,13 +263,13 @@ export async function directDeliveryGate(
   const { sessionReplaced, stopAskUnconfirmed } = await import('./sessions/cloud-stop-fence.js');
   if (await sessionReplaced(op.sessionId)) {
     log.session.info('send-queue: the session\'s task moved to another; holding for the Mac', { opId: op.opId, sessionId: op.sessionId, messageId: op.messageId });
-    return 'hold';
+    return 'mac';
   }
   if (await stopAskUnconfirmed(op.sessionId)) {
     log.session.info('send-queue: a stop asked here is not answered yet; holding for the Mac', {
       opId: op.opId, sessionId: op.sessionId, messageId: op.messageId,
     });
-    return 'hold';
+    return 'mac';
   }
   // Too little time for both questions: held, and asked again by the sweep.
   if (end - Date.now() < GATE_MIN_BUDGET_MS) return 'hold';
@@ -264,11 +278,12 @@ export async function directDeliveryGate(
   const path = await directPathShut(op.host, op.sessionId, Math.min(SHUT_ASK_TIMEOUT_MS, (end - Date.now()) / 3));
   if (!path.open) {
     log.session.info(path.shut
-      ? 'send-queue: the host takes this session only through the Mac; holding for its relay'
+      ? 'send-queue: the host does not take this session from here; holding for the one it takes it from'
       : 'send-queue: the host did not say whether it takes this session directly; holding', {
       opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, why: path.why,
     });
-    return path.shut ? 'closed' : 'host-silent';
+    if (!path.shut) return 'host-silent';
+    return path.by === 'the-mac' ? 'closed' : 'host-judges';
   }
   // No way for the Mac to take it: the session's own host says whether it has this message already
   // (the Mac may have delivered it before it went), and nothing waits for the Mac. The Mac asks the
@@ -288,18 +303,19 @@ export async function directDeliveryGate(
   const noRoad = opts.hostHasNoMac === true && await macNow() === 'unlinked';
   const verdict = opts.pass?.macUnreachable || noRoad ? 'unreachable' : await askMacToWithdraw(op, Math.min(WITHDRAW_TIMEOUT_MS, end - Date.now()));
   if (verdict === 'unreachable' && opts.pass) opts.pass.macUnreachable = true;
-  if (verdict === 'delivered' || verdict === 'removed' || verdict === 'stopped' || verdict === 'hold') return verdict;
+  if (verdict === 'delivered' || verdict === 'removed' || verdict === 'stopped') return verdict;
+  if (verdict === 'hold') return 'mac';
   if (verdict === 'free') {
     await markSendOutcome(op.sessionId, op.messageId, 'withdrawn');
     return 'go';
   }
   // The Mac could not be asked.
-  if (opts.mayBeOnMac) return 'hold';
+  if (opts.mayBeOnMac) return 'mac-copy';
   const earlier = await unconfirmedSessionRelays(op.sessionId, op.messageId);
   if (earlier.length === 0) return 'go';
   if (end - Date.now() < 500) return 'hold';
   const lookup = await deliveryMarkersOnHost(op.host, op.sessionId, earlier, end - Date.now());
-  if (!lookup) return 'hold';
+  if (!lookup) return 'host-unread';
   const seen = lookup.found;
   await confirmSessionRelays(op.sessionId, [...seen]);
   if (seen.size < earlier.length) {
@@ -307,7 +323,7 @@ export async function directDeliveryGate(
       opId: op.opId, sessionId: op.sessionId, messageId: op.messageId, waiting: earlier.filter((id) => !seen.has(id)),
       searchedAll: lookup.complete,
     });
-    return 'hold';
+    return 'mac-copy';
   }
   return 'go';
 }
@@ -320,17 +336,17 @@ export async function directDeliveryGate(
  * found none, and nothing can still be writing it; 'unknown' = the host shows
  * none but it may still have run (a marker written after the delivery, or a
  * search that did not reach back far enough), so it is never sent again;
- * 'unreachable' = ask again later (also while an ordered delivery may still be
- * in flight).
+ * 'unreachable' = the host could not be read, 'settling' = an ordered delivery may still be in flight:
+ * both are asked again later.
  */
 export async function resolveDirectIntent(
   op: { host: string; sessionId: string; messageId: string },
   intent: { ordered?: boolean; at?: string } = {},
-): Promise<'delivered' | 'not-delivered' | 'unknown' | 'unreachable'> {
+): Promise<'delivered' | 'not-delivered' | 'unknown' | 'unreachable' | 'settling'> {
   const lookup = await deliveryMarkersOnHost(op.host, op.sessionId, [op.messageId]);
   if (!lookup) return 'unreachable';
   if (lookup.found.has(op.messageId)) return 'delivered';
   if (intent.ordered !== true || !lookup.complete || !lookup.ordered) return 'unknown';
   const age = Date.now() - Date.parse(intent.at ?? '');
-  return Number.isFinite(age) && age >= ORDERED_INTENT_SETTLE_MS ? 'not-delivered' : 'unreachable';
+  return Number.isFinite(age) && age >= ORDERED_INTENT_SETTLE_MS ? 'not-delivered' : 'settling';
 }

@@ -336,18 +336,18 @@ describe('direct fallback (old daemon / primary down)', () => {
   })
 
   it.each([
-    ['refuses a session another Walnut runs', { status: { ok: false, errorKind: 'not_owner', error: 'status: a session of another Walnut' } }],
+    ['refuses a session another Walnut runs', { status: { ok: false, errorKind: 'not_owner', error: 'status: a session of another Walnut' } }, 'mac-link'],
     ['refuses its resume as another Walnut\'s', {
       status: { exists: true, alive: false },
       bridgeResume: { error: 'bridgeResume: a session of another Walnut', errorKind: 'not_owner' },
-    }],
-    ['answers status with an error', { status: { ok: false, error: 'status: shutting down' } }],
-    ['refuses the write before any byte', { status: { exists: true, alive: true }, send: { ok: false, error: 'send: a session of another Walnut' } }],
-  ])('a host that %s, with no Mac behind it, HOLDS the send (202), never a 503 that loses it', async (_why, replies: Record<string, unknown>) => {
+    }, 'mac-link'],
+    ['answers status with an error', { status: { ok: false, error: 'status: shutting down' } }, 'host'],
+    ['refuses the write before any byte', { status: { exists: true, alive: true }, send: { ok: false, error: 'send: busy' } }, 'refused'],
+  ] as const)('a host that %s, with no Mac behind it, HOLDS the send (202), never a 503 that loses it', async (_why, replies: Record<string, unknown>, heldBy) => {
     // With no primary connected, the relay answers "no primary server connected" and the direct
     // path can be refused by the host (for example as another Walnut's session). A 503 here would
     // leave the message stored nowhere. The host sent nothing, so the send is held for the Mac's
-    // relay (macLinkDown: the note names the Mac) and the sweep tries it later.
+    // relay (heldBy names who holds it) and the sweep tries it later.
     bridgeRequestMock.mockImplementation(async (_host: string, cmd: string) => {
       switch (cmd) {
         case 'session.message': return { ok: false, error: 'session.message: no primary server connected' }
@@ -363,12 +363,14 @@ describe('direct fallback (old daemon / primary down)', () => {
       .post(`/api/v1/sessions/${SID}/messages`)
       .send({ text: 'water the beds', messageId })
     expect(res.status).toBe(202)
-    expect(res.body).toMatchObject({ messageId, queued: true, waitingFor: '' })
+    expect(res.body).toMatchObject({ messageId, queued: true })
+    // The Mac is named only where the host takes the session from it alone.
+    expect(res.body.waitingForName === 'your Mac', JSON.stringify(res.body)).toBe(heldBy === 'mac-link')
     expect(callsByCmd()).not.toContain('appendUserMarker')
     const { listBankedSends } = await import('../../../src/core/send-queue.js')
     const rows = (await listBankedSends()).filter((op) => op.messageId === messageId)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ provablyUnsent: true, macLinkDown: true, message: 'water the beds' })
+    expect(rows[0]).toMatchObject({ provablyUnsent: true, heldBy, message: 'water the beds' })
   })
 
   it('a held send another Walnut\'s session keeps out never holds the host\'s other sessions, and goes to the Mac once it is back', async () => {

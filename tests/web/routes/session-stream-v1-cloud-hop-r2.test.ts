@@ -75,6 +75,7 @@ import request from 'supertest'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueSessionSend, flushSendQueue, listBankedSends, queuedSessionSendCount } from '../../../src/core/send-queue.js'
+import { ageHeldSend } from '../../helpers/held-send.js'
 
 const NO_PRIMARY = 'session.message: no primary server connected (the last one went quiet 52s ago)'
 const PREDATES = 'Message predates the latest stop; send a new message to continue'
@@ -316,7 +317,7 @@ describe('3b. every relay outcome is recorded, text and image', () => {
 })
 
 describe('4. a held answer names the hop it waits on', () => {
-  it('a relay-only send held while the host answers names the Mac, here and in the status', async () => {
+  it('a relay-only send held while the host answers names nobody in its first seconds, then the Mac, here and in the status', async () => {
     bridgeRequestMock.mockImplementation(async (_h: string, cmd: string) => {
       if (cmd === 'session.message') throw new Error('socket hang up')
       throw new Error('unexpected command: ' + cmd)
@@ -325,8 +326,10 @@ describe('4. a held answer names the hop it waits on', () => {
     hostWithoutPrimary()
     const retry = await post({ text: 'maybe', messageId: 'qm-mobile-hop000000001' })
     expect(retry.status, retry.text).toBe(202)
-    const mac = { waitingFor: '', waitingForName: 'your Mac', heldNote: `Your Mac can't reach ${LABEL} right now.` }
-    expect(retry.body).toMatchObject({ queued: true, ...mac })
+    const mac = { waitingFor: '', waitingForName: 'your Mac', heldNote: 'Your Mac has not taken it yet.' }
+    expect(retry.body).toEqual({ messageId: 'qm-mobile-hop000000001', queued: true })
+    await ageHeldSend('qm-mobile-hop000000001')
+    expect((await post({ text: 'maybe', messageId: 'qm-mobile-hop000000001' })).body).toMatchObject({ queued: true, ...mac })
     expect((await status('qm-mobile-hop000000001')).body).toMatchObject({ state: 'held', ...mac })
   })
 
@@ -365,7 +368,7 @@ describe('6. the sweep budget', () => {
       await enqueueSessionSend('hop-r2-sid-off', 'offbox', `off ${i}`, `qm-mobile-off${String(i).padStart(9, '0')}`, null, { provablyUnsent: true })
     }
     for (let i = 0; i < 55; i++) {
-      await enqueueSessionSend('hop-r2-sid-mac', 'devbox', `mac ${i}`, `qm-mobile-mac${String(i).padStart(9, '0')}`, null)
+      await enqueueSessionSend('hop-r2-sid-mac', 'devbox', `mac ${i}`, `qm-mobile-mac${String(i).padStart(9, '0')}`, null, { heldBy: null })
     }
     await enqueueSessionSend(SID, 'devbox', 'behind them', 'qm-mobile-bud000000001', null, { provablyUnsent: true, hostName: LABEL })
     hostWithoutPrimary()
@@ -409,7 +412,7 @@ describe('7. a relay-only send goes to the host directly once the Mac says it do
       macSays(state)
       const retry = await post({ text: 'lost answer', messageId: mid })
       expect(retry.status, retry.text).toBe(202)
-      expect(retry.body.waitingForName, 'held for the Mac until it answers').toBe('your Mac')
+      expect(retry.body, 'held until the Mac answers, a moment later: nobody is named').toEqual({ messageId: mid, queued: true })
       await flushSendQueue()
       expect(withdraws().map((c) => c[2].params?.messageId)).toContain(mid)
       expect(directSends()).toEqual(['lost answer'])
@@ -443,6 +446,7 @@ describe('7. a relay-only send goes to the host directly once the Mac says it do
       await flushSendQueue()
       expect(directSends()).toEqual([])
       expect(await queuedSessionSendCount()).toBe(1)
+      await ageHeldSend('qm-mobile-wdr000000004')
       expect((await status('qm-mobile-wdr000000004')).body).toMatchObject({ state: 'held', waitingForName: 'your Mac' })
     })
   }
@@ -484,7 +488,7 @@ describe('7. a relay-only send goes to the host directly once the Mac says it do
     macSays('not-received', { 'image.save': () => ({ ok: true, path: '/tmp/img-1.png' }) })
     const retry = await post({ text: 'pic', images: [img], messageId: 'qm-mobile-wdr000000007' })
     expect(retry.status, retry.text).toBe(202)
-    expect(retry.body).toMatchObject({ queued: true, waitingForName: 'your Mac' })
+    expect(retry.body).toEqual({ messageId: 'qm-mobile-wdr000000007', queued: true })
     await flushSendQueue()
     expect(withdraws().map((c) => c[2].params?.messageId), 'the Mac is asked first').toContain('qm-mobile-wdr000000007')
     expect(directSends()).toHaveLength(1)
@@ -512,7 +516,7 @@ describe('7. a relay-only send goes to the host directly once the Mac says it do
     expect((await status('qm-mobile-wdr000000008')).body.state).toBe('delivered')
   })
 
-  it('an image send the Mac cannot be asked about is held in the Mac\'s name, and is not sent', async () => {
+  it('an image send the Mac cannot be asked about is held, and is not sent', async () => {
     await imageRelayLost('qm-mobile-wdr000000009')
     hostWithoutPrimary({
       'image.save': () => ({ ok: true, path: '/tmp/img-1.png' }),
@@ -520,7 +524,7 @@ describe('7. a relay-only send goes to the host directly once the Mac says it do
     })
     const retry = await post({ text: 'pic', images: [IMG], messageId: 'qm-mobile-wdr000000009' })
     expect(retry.status, retry.text).toBe(202)
-    expect(retry.body).toMatchObject({ queued: true, waitingFor: '', waitingForName: 'your Mac' })
+    expect(retry.body).toEqual({ messageId: 'qm-mobile-wdr000000009', queued: true })
     await flushSendQueue()
     expect(directSends()).toEqual([])
   })

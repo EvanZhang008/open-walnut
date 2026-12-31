@@ -213,14 +213,14 @@ describe('9. every 503 names the hop in one plain sentence', () => {
     expect(calls('ping')[0]?.[2]).toEqual({ ackSeq: -1 })
   }, 20_000)
 
-  it('a relay still out whose host answers a ping is held naming the Mac behind it', async () => {
+  it('a relay still out whose host answers a ping is held and names nobody: it goes within seconds', async () => {
     bridgeRequestMock.mockImplementation(async (_h: string, cmd: string) => {
       if (cmd === 'session.message') { await hang(); return { ok: false, error: 'session.message: primary server timed out' } }
       if (cmd === 'ping') return { ok: true }
       throw new Error('unexpected command: ' + cmd)
     })
     const res = await post({ text: 'the Mac is the slow hop', messageId: 'qm-mobile-wrd300000003' })
-    expect(res.body).toMatchObject({ queued: true, waitingFor: '', waitingForName: 'your Mac' })
+    expect(res.body).toEqual({ messageId: 'qm-mobile-wrd300000003', queued: true })
   }, 20_000)
 })
 

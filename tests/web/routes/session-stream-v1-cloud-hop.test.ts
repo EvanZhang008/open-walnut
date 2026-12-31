@@ -224,9 +224,8 @@ describe('direct delivery when no primary is behind the host', () => {
     const retry = await post(SID, { text: 'maybe', messageId: 'qm-mobile-may000000001' })
     expect(retry.status).toBe(202)
     expect(retry.body.queued, 'held for the Mac, whose queue dedupes it').toBe(true)
-    // The host answered; the wait is for the Mac, named as such (round 2).
-    expect(retry.body.waitingForName).toBe('your Mac')
-    expect(retry.body.heldNote).toBe(`Your Mac can't reach ${LABEL} right now.`)
+    // Its first seconds: nobody is named, least of all the host, which answers.
+    expect(retry.body.waitingForName).toBeUndefined()
     await flushSendQueue()
     expect(directSends(SID), 'never sent another way').toEqual([])
     expect(await queuedSessionSendCount()).toBe(1)
@@ -235,7 +234,7 @@ describe('direct delivery when no primary is behind the host', () => {
 
 describe('the sweep', () => {
   it('delivers a row nothing carried directly, and a relay-only row waits without holding another session', async () => {
-    await enqueueSessionSend(SID, 'devbox', 'relayed once', 'qm-mobile-swp000000001')
+    await enqueueSessionSend(SID, 'devbox', 'relayed once', 'qm-mobile-swp000000001', null, { heldBy: null })
     await enqueueSessionSend(SID2, 'devbox', 'never carried', 'qm-mobile-swp000000002', null, { provablyUnsent: true })
     hostWithoutPrimary()
     await flushSendQueue()
@@ -256,8 +255,8 @@ describe('the sweep', () => {
   })
 
   it('banking the same messageId twice keeps one row', async () => {
-    const a = await enqueueSessionSend(SID, 'devbox', 'same', 'qm-mobile-one000000001')
-    const b = await enqueueSessionSend(SID, 'devbox', 'same', 'qm-mobile-one000000001')
+    const a = await enqueueSessionSend(SID, 'devbox', 'same', 'qm-mobile-one000000001', null, { heldBy: null })
+    const b = await enqueueSessionSend(SID, 'devbox', 'same', 'qm-mobile-one000000001', null, { heldBy: null })
     expect(a).toBe(b)
     expect(await queuedSessionSendCount()).toBe(1)
   })

@@ -46,6 +46,13 @@ export async function macNow(): Promise<'answers' | 'silent' | 'unlinked'> {
   }
 }
 
+/** Linked, and a ping went unanswered since it was last heard. Asks nothing itself. */
+export async function macKnownSilent(): Promise<boolean> {
+  try {
+    return silentSince !== null && silentSince === (await import('../../web/ws/bridge-registry.js')).bridgeLastInbound(MAC_ALIAS)
+  } catch { return false }
+}
+
 /** A restart it announced brings the Mac back within this; past it, a host that has no Mac behind it is believed. */
 export const MAC_RESTART_TAKES_MS = 60_000
 

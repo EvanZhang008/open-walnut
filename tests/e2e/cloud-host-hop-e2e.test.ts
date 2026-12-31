@@ -192,25 +192,13 @@ function expectHonestWording(a: Answer, what: string): void {
   }
 }
 
-/**
- * A held send says who it waits for, by name: the host, or (a relay already
- * carried it, and the host is answering) the Mac, whose link to the host is the
- * hop actually down. That one is the only answer here allowed to name the Mac.
- */
-function expectHeld(a: Answer, what: string, on: 'host' | 'mac' = 'host'): void {
+/** A send held for its host says so, by the host's name. */
+function expectHeld(a: Answer, what: string): void {
   expect.soft(a.status, `${what}: ${a.body}`).toBe(202)
   expect.soft(a.json?.queued, `${what} is held: ${a.body}`).toBe(true)
-  if (on === 'host') {
-    expect.soft(a.json?.waitingForName, `${what} names the host it waits for: ${a.body}`).toBe(HOST_LABEL)
-    expect.soft(a.json?.heldNote, `${what}: ${a.body}`).toBe(`Can't reach ${HOST_LABEL} right now.`)
-    expectHonestWording(a, what)
-    return
-  }
-  expect.soft(a.json?.waitingForName, `${what} names the Mac it waits for: ${a.body}`).toBe('your Mac')
-  expect.soft(a.json?.heldNote, `${what}: ${a.body}`).toBe(`Your Mac can't reach ${HOST_LABEL} right now.`)
-  for (const s of a.json ? sentencesOf(a.json) : []) {
-    expect.soft(s.split(HOST_LABEL).join(''), `${what}: "${s}" names the host by its alias`).not.toMatch(new RegExp(`\\b${HOST}\\b`))
-  }
+  expect.soft(a.json?.waitingForName, `${what} names the host it waits for: ${a.body}`).toBe(HOST_LABEL)
+  expect.soft(a.json?.heldNote, `${what}: ${a.body}`).toBe(`Can't reach ${HOST_LABEL} right now.`)
+  expectHonestWording(a, what)
 }
 
 /** A send that went through now: accepted, not held. */
@@ -474,7 +462,7 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     }, 60_000, 'the Mac to consume the answer before the next case cuts its link')
   }, 240_000)
 
-  it('the link goes silent: the model menu still reads at once, and a send right then is held for the Mac', async () => {
+  it('the link goes silent: the model menu still reads at once, and a send right then is held and names nobody yet', async () => {
     proxy.setMode('severed')
     link!.up = false
     severedAt = Date.now()
@@ -489,7 +477,9 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     expectHonestWording(options, 'model-options (silent link)')
     const held = await heldSend
     record('heldSend', held)
-    expectHeld(held, 'the send right after the link died', 'mac')
+    // Its first seconds: whether the Mac has it is not known yet, and nobody is said to be waited for.
+    expect.soft(held.status, held.body).toBe(202)
+    expect.soft(held.json).toEqual({ messageId: 'qm-mobile-heldone001', queued: true })
   }, 180_000)
 
   it('the Mac has given up on the host: every per-session answer names the host, never the Mac', async () => {
@@ -642,9 +632,12 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     // A relaunched phone rebuilds them from the queue list (iOS gate r1, B1).
     const queued = await phone(`/sessions/${SID_A}/queue`)
     record('bridgeDownQueue', queued)
-    const heldIds = ((queued.json?.messages ?? []) as Array<{ id?: string; status?: string }>)
-      .filter((m) => m.status === 'held').map((m) => m.id)
-    expect.soft(heldIds, queued.body).toEqual(['qm-mobile-bridgedown1', 'qm-mobile-bridgedown2'])
+    // `held` as a status is the Mac's alone: an installed app prints "Waiting for your Mac" for it.
+    const rows = (queued.json?.messages ?? []) as Array<{ id?: string; status?: string; held?: boolean; heldNote?: string }>
+    expect.soft(rows.map((m) => [m.id, m.status, m.held]), queued.body).toEqual([
+      ['qm-mobile-bridgedown1', 'pending', true], ['qm-mobile-bridgedown2', 'pending', true],
+    ])
+    expect.soft(rows.map((m) => m.heldNote).join(' '), 'they wait for the host, not the Mac').not.toMatch(/\bMac\b/)
     await hostRpc('bridge.configure', { enabled: true, url: saved.url, token: saved.token, hostAlias: saved.hostAlias, home: saved.home })
     await waitFor(async () => (await bridgeHosts()).includes(HOST), 60_000, 'the host back on the companion')
     const t0 = Date.now()

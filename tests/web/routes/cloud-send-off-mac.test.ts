@@ -140,11 +140,21 @@ describe('the Mac leaves a ping unanswered', () => {
     expect(k.took).toEqual(['qm-mobile-j1'])
   })
 
+  it('its session takes longer to start than the phone waits for an answer: held, and nobody is said to be waited for', async () => {
+    k.alive = false; k.resumeMs = 9_500
+    await markRelayIntent(SID, 'qm-mobile-j3')
+    await markSendOutcome(SID, 'qm-mobile-j3', 'maybe-relayed')
+    const r = await send('qm-mobile-j3')
+    expect(r.status, JSON.stringify(r.body)).toBe(202)
+    expect(r.body).toEqual({ messageId: 'qm-mobile-j3', queued: true })
+    await vi.waitFor(() => expect(k.took).toEqual(['qm-mobile-j3']), { timeout: 10_000 })
+  }, 30_000)
+
   it('the machine cannot start the session now: held and tried again, never told as failed', async () => {
     k.alive = false; k.resume = { error: 'its folder is gone' }
     const r = await send('qm-mobile-j2')
     expect(r.status, JSON.stringify(r.body)).toBe(202)
-    expect(r.body).toMatchObject({ queued: true })
+    expect(r.body).toMatchObject({ queued: true, waitingForName: ROW.host, heldNote: `${ROW.host} could not take it yet. Walnut keeps trying.` })
     k.resume = { pid: 7 }
     await vi.waitFor(() => expect(k.took).toEqual(['qm-mobile-j2']), { timeout: 15_000 })
   }, 30_000)
@@ -276,10 +286,9 @@ it('every road that relays a phone message to the Mac, or holds one for it, asks
   const roads: string[] = []
   for (const dir of ['core', 'web/routes']) {
     for (const f of await fs.readdir(path.join(src, dir), { recursive: true })) {
-      if (!f.endsWith('.ts')) continue
+      if (!f.endsWith('.ts') || f === 'send-wait.ts') continue // send-wait.ts: the words, no road
       const text = (await fs.readFile(path.join(src, dir, f), 'utf-8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-        .replace('opts.macLinkDown ? { macLinkDown: true }', '') // the bank itself, which only writes down what a road told it
-      if (/,\s*'session\.message',/.test(text) || /macLinkDown: true/.test(text) || /askMacToWithdraw\(op/.test(text)) {
+      if (/,\s*'session\.message',/.test(text) || /heldBy: [^,;\n]*'mac/.test(text) || /askMacToWithdraw\(op/.test(text)) {
         roads.push(`${dir}/${f}`)
         expect(text, `${dir}/${f} waits for the Mac without asking macCannotTake (core/leader/mac-heard.ts)`).toMatch(/macCannotTake\(/)
       }

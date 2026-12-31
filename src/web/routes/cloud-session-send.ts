@@ -234,13 +234,8 @@ async function cloudSendOnce(
   const queue = await import('../../core/send-queue.js')
   // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
   const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...box, person: person === true, ...from, ...asked }
-  // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
-  const held = async (): Promise<Record<string, unknown>> => ({
-    messageId, queued: true,
-    ...(await queue.heldFor(sessionId) ?? {
-      waitingFor: host === MAC_BRIDGE_ALIAS ? '' : host, waitingForName: hostName, heldNote: `Can't reach ${hostName} right now.`,
-    }),
-  })
+  // A held answer names what the message waits on, or nothing: it goes within seconds (core/send-wait.ts).
+  const held = async (): Promise<Record<string, unknown>> => ({ messageId, queued: true, ...(await queue.heldFor(sessionId) ?? {}) })
 
   // ── A retry of a message this companion already settled ──
   // Answered from what is known, never by sending it again: the other path may
@@ -278,7 +273,7 @@ async function cloudSendOnce(
   }
   // Pictures the host does not have yet: a held send keeps them (cloud-images.ts).
   let pendingImages = images
-  const holdIt = (why: string, opts: import('../../core/send-queue.js').BankOptions = {}): Promise<boolean> =>
+  const holdIt = (why: string, opts: import('../../core/send-queue.js').BankOptions): Promise<boolean> =>
     bankSend(sessionId, host, text, messageId, pendingImages, stopFence, { ...hints, ...opts }, why)
   // A retry of a send already held here is the same send.
   if (await queue.bankedSendFor(messageId)) {
@@ -290,7 +285,7 @@ async function cloudSendOnce(
   // it was out when the companion restarted: the sweep settles it (it asks the
   // host before anything else), never this attempt by a relay.
   if (prior?.state === 'withdrawn' || prior?.state === 'direct-intent') {
-    if (await holdIt(prior.state === 'withdrawn' ? 'the Mac gave it back' : 'a direct delivery of it may have run', { provablyUnsent: true })) {
+    if (await holdIt(prior.state === 'withdrawn' ? 'the Mac gave it back' : 'a direct delivery of it may have run', { provablyUnsent: true, heldBy: null })) {
       res.status(202).json(await held())
       void drainBankedSends()
       return
@@ -303,7 +298,7 @@ async function cloudSendOnce(
   // would reach the CLI first. Nothing carried this one anywhere yet, so the
   // direct path may take it later.
   if (order.behind || await queue.sessionHasBankedSend(sessionId)) {
-    if (await holdIt(order.behind ? 'behind an earlier send still out' : 'behind an earlier held send', { provablyUnsent: !relayedBefore })) {
+    if (await holdIt(order.behind ? 'behind an earlier send still out' : 'behind an earlier held send', { provablyUnsent: !relayedBefore, heldBy: null })) {
       res.status(202).json(await held())
       void drainBankedSends()
       return
@@ -323,7 +318,7 @@ async function cloudSendOnce(
       let outcome = await Promise.race([settled, untilDeadline(order.answerBy)])
       if (outcome === 'deadline') {
         const saveDone = noteImageSaveInFlight(messageId)
-        if (await holdIt('its pictures are still on the way', { provablyUnsent: !relayedBefore })) {
+        if (await holdIt('its pictures are still on the way', { provablyUnsent: !relayedBefore, heldBy: null })) {
           res.status(202).json(await held())
           // When the save lands, the held row names the files; the drain then takes it.
           void settled.then(async (late) => {
@@ -337,7 +332,7 @@ async function cloudSendOnce(
       if ('err' in outcome) {
         if (outcome.err instanceof CloudImageError) throw outcome.err
         // No bridge, a timeout, the bridge going away: nothing went anywhere.
-        if (await holdIt('its pictures could not be saved yet', { provablyUnsent: !relayedBefore })) {
+        if (await holdIt('its pictures could not be saved yet', { provablyUnsent: !relayedBefore, heldBy: 'host' })) {
           res.status(202).json(await held())
           return
         }
@@ -356,7 +351,7 @@ async function cloudSendOnce(
     })
     // ── The Mac has no way to take it: straight to the machine the session runs on ──
     // Where the session runs decides, never which host it is; the Mac is not asked and not waited for.
-    const { mayPassMac } = await import('../../core/send-direct-gate.js')
+    const { heldByRelay, mayPassMac } = await import('../../core/send-direct-gate.js')
     const passesMac = await mayPassMac(sessionId, host)
     if (passesMac && await macCannotTake()) {
       await direct({}, true)
@@ -428,7 +423,7 @@ async function cloudSendOnce(
       const { macSaysOfSend } = await import('../../core/send-direct-gate.js')
       const said = relayedBefore ? await macSaysOfSend({ sessionId, messageId }) : 'free'
       if (said !== 'free' && said !== 'unreachable') {
-        if (!(await holdIt('the Mac has a word on it'))) {
+        if (!(await holdIt('the Mac has a word on it', { heldBy: 'mac' }))) {
           sendError(res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)
           return
         }
@@ -437,7 +432,7 @@ async function cloudSendOnce(
         return
       }
       const a = await queueOnHost(raced.takenBy as OperatedSession, { sessionId, text, images: [], messageId, answerBy: order.answerBy, acceptedAt, ...heard })
-      if (a.status !== 202 && await holdIt('the Mac is silent and its host did not take it yet')) {
+      if (a.status !== 202 && await holdIt('the Mac is silent and its host did not take it yet', { heldBy: 'refused' })) {
         await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
         res.status(202).json(await held())
         void drainBankedSends()
@@ -449,7 +444,9 @@ async function cloudSendOnce(
     if (raced === 'deadline') {
       // The relay is out and unanswered: relay-only from here (never direct).
       const hostSilent = probe.answers ? !(await probe.answers) : false
-      const banked = await holdIt('the relay is still out at the answer deadline', { hostSilent })
+      const banked = await holdIt('the relay is still out at the answer deadline', {
+        heldBy: hostSilent ? 'host' : await heldByRelay(sessionId, host),
+      })
       if (banked) {
         // The sweep leaves the row alone until this relay settles (send-order.ts).
         const { noteRelayOut } = await import('../../core/send-order.js')
@@ -512,7 +509,7 @@ async function cloudSendOnce(
       // failed after it landed may have left it there), the sweep asks again with
       // the same id, and the Mac's dedupe answers that once.
       await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
-      if (await holdIt('the Mac could not store it yet')) {
+      if (await holdIt('the Mac could not store it yet', { heldBy: 'mac-copy' })) {
         res.status(202).json(await held())
         void drainBankedSends()
         return
@@ -523,7 +520,7 @@ async function cloudSendOnce(
     if (relayed.errorKind === 'withdrawn') {
       // The Mac gave this id back earlier and refuses it now: direct-only, the sweep's to settle.
       await queue.markSendOutcome(sessionId, messageId, 'withdrawn')
-      if (await holdIt('the Mac gave it back', { provablyUnsent: true })) {
+      if (await holdIt('the Mac gave it back', { provablyUnsent: true, heldBy: null })) {
         res.status(202).json(await held())
         void drainBankedSends()
         return
@@ -558,7 +555,7 @@ async function cloudSendOnce(
       const said = await macSaysOfSend({ sessionId, messageId })
       if (said !== 'free' && said !== 'unreachable') {
         // Never on to the host past that word, stored here or not.
-        if (!(await holdIt('the Mac has a word on it', { provablyUnsent: !relayedBefore, macLinkDown: true }))) {
+        if (!(await holdIt('the Mac has a word on it', { provablyUnsent: !relayedBefore, heldBy: 'mac-link' }))) {
           sendError(res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)
           return
         }
@@ -567,7 +564,7 @@ async function cloudSendOnce(
         return
       }
       const a = await queueOnHost(t, { sessionId, text, images: [], messageId, answerBy: order.answerBy, acceptedAt, ...heard })
-      if (a.status >= 500 && await holdIt('its host did not take it yet', { provablyUnsent: !relayedBefore && !a.maybeTaken, macLinkDown: true })) {
+      if (a.status >= 500 && await holdIt('its host did not take it yet', { provablyUnsent: !relayedBefore && !a.maybeTaken, heldBy: 'refused' })) {
         res.status(202).json(await held())
         void drainBankedSends()
         return
@@ -592,7 +589,7 @@ async function cloudSendOnce(
       // core/send-queue.ts for why a queued 202 is honest and what stays 503.
       // Nothing carried it anywhere, so the host's direct path may take it.
       await queue.clearRelayIntent(sessionId, messageId)
-      if (await holdIt('no bridge to the host', { provablyUnsent: !relayedBefore })) {
+      if (await holdIt('no bridge to the host', { provablyUnsent: !relayedBefore, heldBy: 'host' })) {
         res.status(202).json(await held())
         return
       }

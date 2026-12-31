@@ -5,7 +5,7 @@
  * the order they were sent, whether the Mac fell asleep, lost its network or was shut down, whether the
  * session was stopped or in the middle of a turn, and whether the Mac had been gone for a while or went
  * in the very moment of the send, with a relay to it already out. When the Mac is back it hands on no
- * second copy of any of them.
+ * second copy of any of them. Nor does the phone read that they wait for the Mac: they do not.
  *
  * Real here: the companion, the Mac's server and daemon, the dev host's daemon and every link between
  * them (helpers/live-twin-mac.ts). Only the Claude CLI is a stand-in.
@@ -38,26 +38,44 @@ function expectOnceInOrder(way: Way, when: When): void {
   expect(at.map((p) => p[0])).toEqual(at.map((p) => p[0]!).sort((a, b) => a - b))
 }
 
+/** Every way the phone hears that a message waits for the Mac: an answer that names it, a queue row that does or is `held`. */
+const namesTheMac = (shown: unknown): boolean => /"(waitingForName|heldNote)":"[^"]*\bMac\b|"status":"held"/.test(JSON.stringify(shown))
+
 /** Three sends in a row; the first keeps its turn running until the gate file exists. */
 async function sendThree(way: Way, when: When, withinMs: number): Promise<void> {
   const report: unknown[] = []
   const started: Array<{ n: number; at: number }> = []
-  for (const n of NUMBERS) {
-    const at = Date.now()
-    const r = await send(`qm-${tag(way, when)}-${n}`, words(way, when, n) + (n === 1 ? ` HOLD:${gate(way, when)}` : ''))
-    expect(r.status, r.text).toBe(202)
-    started.push({ n, at })
-    report.push({ n, answeredMs: r.ms, answer: r.json })
-  }
+  // What the page reads meanwhile, as an open chat does.
+  const shown: unknown[] = []
+  let reading = true
+  const page = (async () => {
+    while (reading) {
+      await phone(`/api/v1/sessions/${S}/queue`).then((q) => { shown.push(q.json) }, () => {})
+      await sleep(500)
+    }
+  })()
   let all = true
-  for (const { n, at } of started) {
-    const there = await waitFor(() => places(words(way, when, n)).length >= 1, Math.max(1_000, at + withinMs - Date.now()), `message ${n}`).then(() => true, () => false)
-    if (!there) { all = false; report.push({ n, notAtCliAfterMs: Date.now() - at, log: companionSaid(`qm-${tag(way, when)}-${n}`) }) }
-    else report.push({ n, atCliWithinMs: Date.now() - at })
-  }
+  try {
+    for (const n of NUMBERS) {
+      const at = Date.now()
+      const r = await send(`qm-${tag(way, when)}-${n}`, words(way, when, n) + (n === 1 ? ` HOLD:${gate(way, when)}` : ''))
+      expect(r.status, r.text).toBe(202)
+      started.push({ n, at })
+      shown.push(r.json)
+      report.push({ n, answeredMs: r.ms, answer: r.json })
+    }
+    for (const { n, at } of started) {
+      const there = await waitFor(() => places(words(way, when, n)).length >= 1, Math.max(1_000, at + withinMs - Date.now()), `message ${n}`).then(() => true, () => false)
+      if (!there) { all = false; report.push({ n, notAtCliAfterMs: Date.now() - at, log: companionSaid(`qm-${tag(way, when)}-${n}`) }) }
+      else report.push({ n, atCliWithinMs: Date.now() - at })
+    }
+  } finally { reading = false; await page }
+  const wrong = shown.filter(namesTheMac)
+  report.push({ readings: shown.length, namingTheMac: wrong })
   process.stderr.write(`\nREPORT ${way}, ${when}: ${JSON.stringify(report, null, 1)}\n`)
   fs.writeFileSync(gate(way, when), '')
   expect(all, JSON.stringify(report)).toBe(true)
+  expect(wrong).toEqual([])
 }
 
 describe.skipIf(!liveWallsAvailable())('the phone writes to a session off the Mac while the Mac is away (real servers, real daemon)', () => {

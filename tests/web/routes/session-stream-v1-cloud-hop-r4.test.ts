@@ -65,6 +65,7 @@ import express from 'express'
 import request from 'supertest'
 import { WALNUT_HOME, SEND_QUEUE_DIR } from '../../../src/constants.js'
 import * as F from '../../../src/core/relay-fates.js'
+import { ageHeldSend } from '../../helpers/held-send.js'
 
 const NO_PRIMARY = 'session.message: no primary server connected (the last one went quiet 52s ago)'
 const { BridgeOfflineError, bridgeRequestMock } = H
@@ -460,7 +461,7 @@ describe('a held send drains on its own host\'s return, not on the 60 s sweep', 
   }, 40_000)
 })
 
-describe('D2 the held sentence after the host daemon restarted', () => {
+describe('D2 a message behind one its host takes right now, after the host daemon restarted', () => {
   /** Held while the host is away; it comes back with no Mac behind it yet, and takes the direct send slowly. */
   async function heldThenHostBack(sinceOffsetMs: number): Promise<Record<string, unknown>> {
     hostUp = false
@@ -478,26 +479,22 @@ describe('D2 the held sentence after the host daemon restarted', () => {
     return second.body as Record<string, unknown>
   }
 
-  it('the host came back after the message was held: the host is named, not the Mac', async () => {
-    const held = await heldThenHostBack(0)
-    expect(held).toMatchObject({ queued: true, waitingFor: 'devbox', waitingForName: 'Garden devbox', heldNote: 'Garden devbox is reconnecting.' })
-  }, 40_000)
-
-  it('a host link older than the message: the Mac\'s link to it is what is down', async () => {
-    const held = await heldThenHostBack(-5_000)
-    expect(held).toMatchObject({ queued: true, waitingFor: '', heldNote: "Your Mac can't reach Garden devbox right now." })
+  it.each([['came up after the message was held', 0], ['is older than the message', -5_000]])('the host\'s link %s: nobody is named', async (_what, since) => {
+    expect(await heldThenHostBack(since)).toEqual({ messageId: 'qm-mobile-r4d2000000002', queued: true })
   }, 40_000)
 })
 
 describe('W2 a message held behind one that waits on the Mac', () => {
-  it('still names the Mac once that one has gone (the probe at the clear)', async () => {
-    const mac0 = "Your Mac can't reach Garden devbox right now."
+  it('names the Mac once it did not go within seconds, and nobody once the first one has gone', async () => {
     mac.hangNextRelay = true // the Mac is frozen: the relay is out, unanswered
-    expect((await post({ text: 'w2-a', messageId: 'qm-mobile-r4w2000000001' })).body.heldNote).toBe(mac0)
-    expect((await post({ text: 'w2-b', messageId: 'qm-mobile-r4w2000000002' })).body.heldNote).toBe(mac0)
-    // The Mac thaws and runs the first one; the second has not gone yet.
+    expect((await post({ text: 'w2-a', messageId: 'qm-mobile-r4w2000000001' })).body).toEqual({ messageId: 'qm-mobile-r4w2000000001', queued: true })
+    // Seconds later it is still there.
+    await ageHeldSend('qm-mobile-r4w2000000001')
+    expect((await post({ text: 'w2-b', messageId: 'qm-mobile-r4w2000000002' })).body)
+      .toMatchObject({ queued: true, waitingFor: '', waitingForName: 'your Mac', heldNote: 'Your Mac has not taken it yet.' })
+    // The Mac thaws and runs the first one; nothing keeps the second any more: neither the Mac nor its host is named.
     await (await import('../../../src/web/routes/cloud-send-words.js')).unbankSend('qm-mobile-r4w2000000001')
-    const probe = await post({ text: 'w2-c', messageId: 'qm-mobile-r4w2000000003' })
-    expect(probe.body).toMatchObject({ queued: true, waitingFor: '', heldNote: mac0 })
+    const second = (await statusOf('qm-mobile-r4w2000000002')).body
+    expect([second.state, second.waitingForName]).toEqual(['held', undefined])
   }, 40_000)
 })

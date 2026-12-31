@@ -21,6 +21,7 @@ import { SEND_QUEUE_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { QueuedSessionSend } from './send-queue.js';
+import { heldByDirect, type HeldBy } from './send-wait.js';
 import { directSendRunning } from './sessions/direct-host-send.js';
 import { dictationWire } from './stt/dictation-ids.js';
 import { cutToldByLeader, voiceCutWire } from './sessions/voice-cut.js';
@@ -35,7 +36,7 @@ import {
 } from './send-outcomes.js';
 import { macCannotTake, macGoneMeanwhile } from './leader/mac-heard.js';
 import { rowHand } from './send-queue-hand.js';
-import { directDeliveryGate, macSaysOfSend, mayPassMac, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
+import { directDeliveryGate, heldByRelay, macSaysOfSend, mayPassMac, resolveDirectIntent, type GatePass } from './send-direct-gate.js';
 
 /** Delivery attempts per pass (rows that only wait behind a held one do not count). */
 const FLUSH_ATTEMPTS_MAX = 50;
@@ -99,17 +100,24 @@ async function saveRowImages(
   return { row };
 }
 
-async function rewriteRow(op: QueuedSessionSend): Promise<void> {
-  try { await writeJsonFile(path.join(SEND_QUEUE_DIR, `${op.opId}.json`), op); } catch { /* best effort: a sentence, not delivery */ }
+/** A row stays: what held it this time goes on it, for the words the phone shows (send-wait.ts). */
+async function noteHeldBy(op: QueuedSessionSend, by: HeldBy | null): Promise<void> {
+  if ((op.heldBy ?? null) === by) return;
+  const file = path.join(SEND_QUEUE_DIR, `${op.opId}.json`);
+  try {
+    await fsp.access(file); // settled by another path meanwhile: never written back
+    await writeJsonFile(file, { ...op, heldBy: by ?? undefined });
+  } catch { /* best effort: a sentence, not delivery */ }
 }
 
-/** Mark a banked row relay-only (a relay of it went out and its answer was lost). */
-async function markRowMaybeRelayed(op: QueuedSessionSend): Promise<void> {
-  if (op.provablyUnsent !== true) return;
+/** Mark a banked row relay-only (a relay of it went out and its answer was lost). The row as it stands now. */
+async function markRowMaybeRelayed(op: QueuedSessionSend): Promise<QueuedSessionSend> {
+  if (op.provablyUnsent !== true) return op;
   const next: QueuedSessionSend = { ...op };
   delete next.provablyUnsent;
   try { await writeJsonFile(path.join(SEND_QUEUE_DIR, `${op.opId}.json`), next); } catch { /* the outcome below still says so */ }
   await markSendOutcome(op.sessionId, op.messageId, 'maybe-relayed');
+  return next;
 }
 
 /** The relay's answer means it timed out somewhere past the companion: never a refusal. */
@@ -220,7 +228,12 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
     // run (send-markers-v1); it then goes back in line where it was.
     if (prior?.state === 'direct-intent') {
       const fate = await resolveDirectIntent(op, prior);
-      if (fate === 'unreachable') { holdHost(op); waitingSoon = true; continue; }
+      if (fate === 'unreachable' || fate === 'settling') {
+        holdHost(op);
+        waitingSoon = true;
+        await noteHeldBy(op, fate === 'unreachable' ? 'host' : null);
+        continue;
+      }
       if (fate === 'not-delivered') {
         const { clearDirectIntent } = await import('./send-outcomes.js');
         await clearDirectIntent(op.sessionId, op.messageId);
@@ -263,6 +276,7 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
       if ('hold' in saved) {
         holdHost(op);
         if (saved.hold === 'transient') waitingSoon = true;
+        await noteHeldBy(op, 'host');
         continue;
       }
       if ('refused' in saved) {
@@ -298,7 +312,7 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
     // Relay-only on disk BEFORE the first byte (gate r3, N2b): a companion that
     // dies with this relay out must not deliver the row directly after it restarts.
     try { await markRelayIntent(op.sessionId, op.messageId); }
-    catch { holdHost(op); waitingSoon = true; continue; }
+    catch { holdHost(op); waitingSoon = true; await noteHeldBy(op, null); continue; }
     // Asked before the relay starts: its failure must find a hand waiting for it.
     const mayPass = await mayPassMac(op.sessionId, op.host);
     let reply: Record<string, unknown>;
@@ -321,9 +335,9 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
       if (raced === 'mac-gone') {
         // The host handed it to a dead link: on to the session's machine, not a wait for the Mac (the route does the same).
         void relay.catch(() => {});
-        await markRowMaybeRelayed(op);
+        op = await markRowMaybeRelayed(op);
         pass.macGone = true;
-        const outcome = await deliverBankedDirect({ ...op, provablyUnsent: undefined }, file, { pass });
+        const outcome = await deliverBankedDirect(op, file, { pass });
         if (outcome === 'delivered') sent++;
         else if (outcome === 'hold-session') { heldSessions.add(op.sessionId); waitingSoon = true; }
         else if (outcome === 'hold-host') { holdHost(op); waitingSoon = true; }
@@ -335,12 +349,13 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
       if (err instanceof BridgeOfflineError) {
         // No socket: nothing left. Still down: its other rows would fail identically.
         await clearRelayIntent(op.sessionId, op.messageId);
+        await noteHeldBy(op, 'host');
         continue;
       }
       // Transport death mid-relay: the enqueue MAY have committed. Keep the
       // row, relay-only from now on; the messageId dedupe makes the eventual
       // retry exactly-once.
-      await markRowMaybeRelayed(op);
+      await noteHeldBy(await markRowMaybeRelayed(op), await heldByRelay(op.sessionId, op.host));
       waitingSoon = true;
       log.session.warn('send-queue: relay transport failed; keeping banked send', {
         opId: op.opId, sessionId: op.sessionId, err: err instanceof Error ? err.message : String(err),
@@ -377,7 +392,7 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
     // is asked about again. Relay-only, since a write that failed after it landed
     // may have left the row there; the Mac's dedupe by id answers that once.
     if (reply.errorKind === 'not_stored') {
-      await markRowMaybeRelayed(op);
+      await noteHeldBy(await markRowMaybeRelayed(op), 'mac-copy');
       holdHost(op);
       waitingSoon = true;
       log.session.warn('send-queue: the Mac could not store a banked send; retrying later', { opId: op.opId, reason });
@@ -388,12 +403,6 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
     if (reason.includes('no primary server connected') || reason.startsWith('unknown command')) {
       // This relay forwarded nothing: the row is back where it was.
       await clearRelayIntent(op.sessionId, op.messageId);
-      // The host answered, so the wait, if any, is for the Mac (its link to the
-      // host): the phone's sentence says so.
-      if ((op.macLinkDown !== true || op.hostSilent) && reason.includes('no primary server connected')) {
-        op = { ...op, macLinkDown: true, hostSilent: undefined };
-        await rewriteRow(op);
-      }
       const outcome = await deliverBankedDirect(op, file, { pass, hostHasNoMac: reason.includes('no primary server connected') });
       if (outcome === 'delivered') sent++;
       else if (outcome === 'hold-session') { heldSessions.add(op.sessionId); waitingSoon = true; }
@@ -406,10 +415,7 @@ async function sweepRows(onlyHost: string | undefined, hand: ReturnType<typeof r
     // been told were accepted). A timeout is never a refusal; and the primary
     // may now hold the message, so the row is relay-only from here.
     if (isTimeoutReason(reason)) {
-      await markRowMaybeRelayed(op);
-      // The host answered (for the Mac behind it): the wait is for the Mac now.
-      // (markRowMaybeRelayed above made it relay-only; that stays.)
-      if (op.hostSilent) await rewriteRow({ ...op, provablyUnsent: undefined, hostSilent: undefined });
+      await noteHeldBy(await markRowMaybeRelayed(op), await heldByRelay(op.sessionId, op.host));
       holdHost(op);
       waitingSoon = true;
       log.session.info('send-queue: primary not ready for banked sends yet; retrying later', { opId: op.opId, reason });
@@ -497,7 +503,7 @@ async function deliverBankedThroughHost(
   op: QueuedSessionSend, file: string, t: import('./session-channel/companion-host-ops.js').OperatedSession,
 ): Promise<'delivered' | 'dropped' | 'hold-session'> {
   const said = await macSaysOfSend(op);
-  if (said === 'hold') return 'hold-session';
+  if (said === 'hold') { await noteHeldBy(op, 'mac'); return 'hold-session'; }
   if (said !== 'free' && said !== 'unreachable') return settleByMac(op, file, said);
   const { sendViaHost } = await import('./session-channel/companion-host-ops.js');
   const a = await sendViaHost(t, { text: op.message, card: op, ...standInOfWire(op), messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
@@ -510,7 +516,7 @@ async function deliverBankedThroughHost(
     return 'dropped';
   }
   if (a.status !== 202) {
-    if (a.maybeTaken) await markRowMaybeRelayed(op);
+    await noteHeldBy(a.maybeTaken ? await markRowMaybeRelayed(op) : op, 'refused');
     log.session.info('send-queue: the host did not take a held send into its queue; it stays held', {
       opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, status: a.status, maybeTaken: a.maybeTaken === true,
     });
@@ -546,7 +552,9 @@ async function deliverBankedDirect(
   if (!(await directToDaemonAllowed(op.sessionId, 'send-queue-sweep'))) {
     const { hostTakesNow } = await import('./session-channel/companion-host-ops.js');
     const t = await hostTakesNow(op.sessionId);
-    return t ? deliverBankedThroughHost(op, file, t) : 'hold-session';
+    if (t) return deliverBankedThroughHost(op, file, t);
+    await noteHeldBy(op, 'host');
+    return 'hold-session';
   }
   if (!opts.freed) {
     // A relay of it went out once: the Mac's queue may hold it, and only that
@@ -554,10 +562,15 @@ async function deliverBankedDirect(
     // ahead of an earlier message of the session still waiting anywhere.
     const gate = await directDeliveryGate(op, { mayBeOnMac: op.provablyUnsent !== true || prior?.state === 'maybe-relayed', pass: opts.pass, hostHasNoMac: opts.hostHasNoMac });
     if (gate === 'delivered' || gate === 'removed' || gate === 'stopped') return settleByMac(op, file, gate);
-    // 'closed': the host takes the session only through the Mac, so the row stays the relay's.
-    if (gate === 'hold' || gate === 'closed') return 'hold-session';
-    // The host did not answer: its other rows would wait on it the same way.
-    if (gate === 'host-silent') return 'hold-host';
+    if (gate !== 'go') {
+      const by: Record<typeof gate, HeldBy | null> = {
+        hold: null, 'mac-copy': 'mac-copy', mac: opts.hostHasNoMac ? 'mac-link' : 'mac', closed: 'mac-link', 'host-judges': 'host', 'host-silent': 'host', 'host-unread': 'host',
+      };
+      await noteHeldBy(op, by[gate]);
+      // The host did not answer: its other rows would wait on it the same way. Anything else is this
+      // session's alone ('closed': it stays the relay's).
+      return gate === 'host-silent' ? 'hold-host' : 'hold-session';
+    }
     const go: 'go' = gate;
     void go;
   }
@@ -596,6 +609,7 @@ async function deliverBankedDirect(
     log.session.warn('send-queue: host could not take a banked send directly; keeping it', {
       opId: op.opId, sessionId: op.sessionId, reason: outcome.message,
     });
+    await noteHeldBy(op, heldByDirect(outcome, await mayPassMac(op.sessionId, op.host)));
     return 'hold-session';
   }
   if (outcome.ambiguous) {
@@ -623,6 +637,7 @@ async function deliverBankedDirect(
   }
   // What kept it out is this session's (another Walnut's session, a prompt): the host's
   // other sessions go on, since one message held for the Mac must not hold the whole host.
+  await noteHeldBy(op, heldByDirect(outcome, await mayPassMac(op.sessionId, op.host)));
   if (outcome.sessionOnly) return 'hold-session';
   return 'hold-host';
 }

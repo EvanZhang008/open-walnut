@@ -246,7 +246,7 @@ describe('G3 a new send while the Mac\'s queue still holds an earlier relayed on
     mac.link = 'quiet'
     mac.bridge = false
     const later = await post({ text: 'g3b-later', messageId: 'qm-mobile-g30000000004' })
-    expect(later.body).toMatchObject({ queued: true, waitingForName: 'your Mac' })
+    expect(later.body).toEqual({ messageId: 'qm-mobile-g30000000004', queued: true })
     expect(cli).toEqual([])
     // The earlier one's delivery marker shows on the host: the later one may go directly.
     macDeliverAll()
@@ -277,7 +277,7 @@ describe('G4 the Mac answers delivering, then delivered', () => {
 })
 
 describe('G5 the Mac off the companion, then back', () => {
-  it('held naming the Mac, listed by the queue route, then delivered once', async () => {
+  it('held, naming nobody in its first seconds, listed by the queue route, then delivered once', async () => {
     mac.deferRelays = true
     expect((await post({ text: 'g5', messageId: 'qm-mobile-g50000000001' })).status).toBe(202)
     // The frame was lost with the link (never lands).
@@ -289,11 +289,12 @@ describe('G5 the Mac off the companion, then back', () => {
     onBridge.set('__local__', false)
     await flushSendQueue()
     const st = await statusOf('qm-mobile-g50000000001')
-    expect(st.body).toMatchObject({ state: 'held', waitingFor: '', waitingForName: 'your Mac', heldNote: "Your Mac isn't connected right now." })
+    expect(st.body.state).toBe('held')
+    expect(st.body.waitingForName).toBeUndefined()
     const q = await request(app()).get(`/api/v1/sessions/${SID}/queue`)
     expect(q.status).toBe(200)
     expect(q.body.partial).toBe(true)
-    expect(q.body.messages.map((m: { id: string; status: string }) => [m.id, m.status])).toEqual([['qm-mobile-g50000000001', 'held']])
+    expect(q.body.messages.map((m: { id: string; status: string }) => [m.id, m.status])).toEqual([['qm-mobile-g50000000001', 'pending']])
     expect(cli).toEqual([])
     mac.bridge = true
     onBridge.set('__local__', true)
@@ -494,7 +495,7 @@ describe('a message removed on the Mac', () => {
 })
 
 describe('an image send whose earlier try was relayed, with the Mac off the companion', () => {
-  it('is held naming the Mac\'s own link, not the Mac\'s link to the host', async () => {
+  it('is held, naming nobody in its first seconds', async () => {
     mac.deferRelays = true
     const first = await post({ text: 'img-relayed', images: [IMG], messageId: 'qm-mobile-im0000000001' })
     expect(first.status).toBe(202)
@@ -506,7 +507,7 @@ describe('an image send whose earlier try was relayed, with the Mac off the comp
     onBridge.set('__local__', false)
     const retry = await post({ text: 'img-relayed', images: [IMG], messageId: 'qm-mobile-im0000000001' })
     expect(retry.status).toBe(202)
-    expect(retry.body).toMatchObject({ queued: true, waitingForName: 'your Mac', heldNote: "Your Mac isn't connected right now." })
+    expect(retry.body).toEqual({ messageId: 'qm-mobile-im0000000001', queued: true })
     expect(cli).toEqual([])
   }, 40_000)
 })

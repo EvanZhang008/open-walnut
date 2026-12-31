@@ -628,7 +628,7 @@ describe('the queue of a host-run session, the Mac away', () => {
     ]
     const res = await get(`/sessions/${SID}/queue`)
     expect(res.status, JSON.stringify(res.body)).toBe(200)
-    expect((res.body.messages as Array<{ id: string; status: string }>).map((m) => [m.id, m.status])).toEqual([[PARKED.id, 'parked'], ['qm-held-1', 'held'], [PARKED2.id, 'held']])
+    expect((res.body.messages as Array<{ id: string; status: string }>).map((m) => [m.id, m.status])).toEqual([[PARKED.id, 'parked'], ['qm-held-1', 'pending'], [PARKED2.id, 'pending']])
     expect(res.body.partial).toBeUndefined()
   })
 

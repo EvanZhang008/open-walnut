@@ -62,17 +62,17 @@ afterEach(async () => {
 })
 
 describe('the companion lists what it holds', () => {
-  it('held sends come after the Mac\'s own queue, marked held, with who they wait on', async () => {
-    await enqueueSessionSend(SID, 'offbox', 'first held', 'qm-mobile-hq0000000001', null, { provablyUnsent: true, hostName: LABEL })
-    await enqueueSessionSend(SID, 'offbox', 'second held', 'qm-mobile-hq0000000002', null, { provablyUnsent: true, hostName: LABEL })
+  it('held sends come after the Mac\'s own queue, with who they wait on, and only a wait on the Mac is `held` (apps show that word as the Mac)', async () => {
+    await enqueueSessionSend(SID, 'offbox', 'first held', 'qm-mobile-hq0000000001', null, { provablyUnsent: true, hostName: LABEL, heldBy: 'host' })
+    await enqueueSessionSend(SID, 'offbox', 'second held', 'qm-mobile-hq0000000002', null, { provablyUnsent: true, hostName: LABEL, heldBy: null })
     macAnswers([MAC_ROW])
     const res = await list()
     expect(res.status, res.text).toBe(200)
     expect(res.body.partial).toBeUndefined()
     expect(res.body.messages.map((m: { id: string; status: string }) => [m.id, m.status])).toEqual([
       ['qm-desk-0001', 'pending'],
-      ['qm-mobile-hq0000000001', 'held'],
-      ['qm-mobile-hq0000000002', 'held'],
+      ['qm-mobile-hq0000000001', 'pending'],
+      ['qm-mobile-hq0000000002', 'pending'],
     ])
     expect(res.body.messages[1]).toMatchObject({
       message: 'first held', held: true,
@@ -81,7 +81,7 @@ describe('the companion lists what it holds', () => {
   })
 
   it('a message both hold (a relay reached the Mac) is listed once, as the companion\'s', async () => {
-    await enqueueSessionSend(SID, 'devbox', 'both', 'qm-mobile-hq0000000003', null, { hostName: LABEL })
+    await enqueueSessionSend(SID, 'devbox', 'both', 'qm-mobile-hq0000000003', null, { hostName: LABEL, heldBy: 'mac-link' })
     macAnswers([{ ...MAC_ROW, id: 'qm-mobile-hq0000000003', message: 'both' }])
     const res = await list()
     expect(res.body.messages).toHaveLength(1)
@@ -89,7 +89,7 @@ describe('the companion lists what it holds', () => {
   })
 
   it('a Mac that cannot be reached (no bridge): the held sends still, and the list says it is partial', async () => {
-    await enqueueSessionSend(SID, 'offbox', 'held', 'qm-mobile-hq0000000004', null, { provablyUnsent: true, hostName: LABEL })
+    await enqueueSessionSend(SID, 'offbox', 'held', 'qm-mobile-hq0000000004', null, { provablyUnsent: true, hostName: LABEL, heldBy: 'host' })
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
     const res = await list()
     expect(res.status, res.text).toBe(200)
@@ -100,7 +100,7 @@ describe('the companion lists what it holds', () => {
   // The phone reads a send missing from a list as delivered and does not read `partial`: a list
   // without the Mac's rows, while the Mac was asked and may hold rows on their way, is no answer.
   it('a Mac that was asked and did not answer: no list, the held sends neither, and the phone asks again', async () => {
-    await enqueueSessionSend(SID, 'offbox', 'held', 'qm-mobile-hq0000000005', null, { provablyUnsent: true, hostName: LABEL })
+    await enqueueSessionSend(SID, 'offbox', 'held', 'qm-mobile-hq0000000005', null, { provablyUnsent: true, hostName: LABEL, heldBy: 'host' })
     bridgeRequestMock.mockRejectedValue(new Error('socket hang up'))
     const res = await list()
     expect(res.status, res.text).toBe(503)

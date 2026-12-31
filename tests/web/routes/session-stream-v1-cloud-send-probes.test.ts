@@ -58,6 +58,7 @@ import request from 'supertest'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { flushSendQueue, queuedSessionSendCount } from '../../../src/core/send-queue.js'
+import { ageHeldSend } from '../../helpers/held-send.js'
 
 const NO_PRIMARY = 'session.message: no primary server connected (the last one went quiet 52s ago)'
 const app = () => { const a = express(); a.use(express.json({ limit: '5mb' })); a.use('/api/v1', sessionStreamV1Router); return a }
@@ -183,13 +184,12 @@ describe('P3 image send whose relay timed out at the host daemon', () => {
     // The first relay was handed to a primary that did not answer in time: it may
     // hold it, so the retry is held for the Mac (round 3: images like text).
     expect({ status: retry.status, direct: directSends().length }).toEqual({ status: 202, direct: 0 })
-    // The host answered; the wait is for the Mac, and the sentence says so.
-    expect(retry.body).toMatchObject({ queued: true, waitingForName: 'your Mac', heldNote: `Your Mac can't reach ${LABEL} right now.` })
+    expect(retry.body).toEqual({ messageId: 'qm-mobile-pf3000000001', queued: true })
   })
 })
 
 describe('P4 wording of a relay-only hold while the host is up with no primary', () => {
-  it('names the hop it waits for (the Mac), not the healthy host', async () => {
+  it('names nobody in its first seconds, then the Mac, never the healthy host', async () => {
     bridgeRequestMock.mockImplementation(async (_h: string, cmd: string) => {
       if (cmd === 'session.message') throw new Error('socket hang up')
       throw new Error('unexpected command: ' + cmd)
@@ -198,8 +198,10 @@ describe('P4 wording of a relay-only hold while the host is up with no primary',
     hostWithoutPrimary()
     const retry = await post({ text: 'maybe', messageId: 'qm-mobile-pf4000000001' })
     expect(retry.status).toBe(202)
-    expect(retry.body.waitingForName).not.toBe(LABEL)
-    expect(retry.body).toMatchObject({ queued: true, waitingFor: '', waitingForName: 'your Mac', heldNote: `Your Mac can't reach ${LABEL} right now.` })
+    expect(retry.body).toEqual({ messageId: 'qm-mobile-pf4000000001', queued: true })
+    await ageHeldSend('qm-mobile-pf4000000001')
+    const later = await post({ text: 'maybe', messageId: 'qm-mobile-pf4000000001' })
+    expect(later.body).toMatchObject({ queued: true, waitingFor: '', waitingForName: 'your Mac', heldNote: 'Your Mac has not taken it yet.' })
     expect(directSends()).toEqual([])
   })
 })

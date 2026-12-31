@@ -4186,26 +4186,25 @@ primary box the same endpoints serve directly — no bridge involved.
     companion delivers it once, in order, when it can (through the primary's
     queue, or the host's own path when no primary is behind it). Show it as
     held, not failed, and ask `GET /sessions/:id/messages/:messageId` what
-    became of it. The fields name the hop actually waited on:
-    - the session's host (off the companion, or it could not take the message):
-      `waitingFor` = its alias, `waitingForName` = its label (else the alias),
-      `heldNote` = "Can't reach <host> right now.";
-    - the Mac (a relay already carried this message, so only the primary's
-      queue may deliver it, and the host is answering): `waitingFor` = `""`
-      (the primary box, as in `host`), `waitingForName` = "your Mac",
-      `heldNote` = "Your Mac can't reach <host> right now.";
-    - the host again, when its link to the companion came up after the message
-      was held (within the last minute): it just restarted or redialed and the
-      Mac's link to it is coming back with it: `waitingFor` = its alias,
-      `waitingForName` = its label, `heldNote` = "<host> is reconnecting.".
+    became of it. The three fields say what the message waits on now
+    (`src/core/send-wait.ts`), and are ABSENT when nothing keeps it (its session
+    is starting, a relay of it is still out): it goes within seconds, so show
+    no wait at all. When they are there:
+    - the session's host, off the companion or not answering: `waitingFor` = its
+      alias, `waitingForName` = its label (else the alias), `heldNote` = "Can't
+      reach <host> right now."; the same names with "<host> could not take it
+      yet. Walnut keeps trying." when it answered and could not start the
+      session, and "<host> is reconnecting." when its link to the companion came
+      up within the last minute and the Mac's link to it is not back yet;
+    - the Mac, only when the Mac is what holds it (the session is on the Mac, its
+      host takes it only from the Mac, or only the Mac's word frees it, such as a
+      stop asked there): `waitingFor` = `""` (the primary box, as in `host`),
+      `waitingForName` = "your Mac", `heldNote` = "Your Mac isn't connected right
+      now." or "Your Mac can't reach <host> right now.".
     A relay still unanswered after 3 s gets a ping to the host's daemon over
-    the same bridge: a host that does not answer is the hop named (a link to
-    it that only looks connected), not the Mac behind it.
-    A message held behind an earlier one waits on what that one waits on, and
-    one held behind a message that waits on the Mac still names the Mac after
-    that one has gone (it goes through the same queue).
-    `heldNote` is a full sentence ("Your Mac isn't connected right now." when
-    the Mac is off the companion too); a client without it can say "Waiting for
+    the same bridge: a host that does not answer is the one named. A message held
+    behind an earlier one waits on what that one waits on.
+    `heldNote` is a full sentence; a client without it can say "Waiting for
     <waitingForName>". The companion answers held at the latest 8 s after the
     send arrives (was 22 s), so a client can show the held state promptly.
     A message held for the Mac does not wait for the Mac's link to come back:
@@ -4386,7 +4385,7 @@ primary box the same endpoints serve directly — no bridge involved.
 - `GET /api/v1/sessions/:id/messages/:messageId` (additive, cloud only; the
   primary answers `404`, it never holds a message) → `200 { "messageId", "state", … }`.
   Read-only, safe to ask repeatedly. `state`: `held` (`waitingFor`,
-  `waitingForName`, `heldNote`, as in the held 202), `delivered`, `not_sent`
+  `waitingForName`, `heldNote`, as in the held 202, absent when it goes within seconds), `delivered`, `not_sent`
   (`code`: `session_stopped`, `send_expired`, `removed_on_mac`, or the refusal's own code;
   `message`: show it; the id is settled as above), or `unknown` (`message`: it
   may have run, or the companion no longer remembers it after 24 hours).
@@ -5534,10 +5533,12 @@ needed; an old primary answers `400 session_control_needs_upgrade`).
     the same id, which un-parks it) or Discard (`DELETE` below).
     On the cloud companion (additive, 2026-10) the list also carries the sends
     the companion itself holds for the session (see the held `202` of
-    `POST /sessions/:id/messages`), after the Mac's own rows: `status: "held"`,
-    `held: true`, `waitingForName`, `heldNote`, `enqueuedAt` = when it was
-    held. They are not in the Mac's queue, so `PATCH`/`DELETE` do not apply to
-    them. A message both hold is listed once, as the companion's. When the Mac
+    `POST /sessions/:id/messages`), after the Mac's own rows: `held: true`,
+    `enqueuedAt` = when it was held, and `waitingForName`, `heldNote` as in that
+    202 (absent = it goes within seconds). `status` is `"held"` only for one that
+    waits on the Mac, else `"pending"`: apps before 2027 show every `held` row as
+    "Waiting for your Mac" (additive, 2026-12-31; until then every row was `held`).
+    `PATCH`/`DELETE` change them on the companion. A message both hold is listed once, as the companion's. When the Mac
     cannot be asked, the answer is still `200` with the held rows and
     `"partial": true`. This list is what a client rebuilds held bubbles from
     after a relaunch; an empty list means nothing is waiting (it says nothing

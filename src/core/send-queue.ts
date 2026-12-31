@@ -80,6 +80,7 @@ import { log } from '../logging/index.js';
 import { followUpWire, holdWire } from './org/box-ref.js';
 import { standInOfWire, type RelayedStandIn } from './sessions/relayed-asker.js';
 import { readSendOutcome, unknownFateMessage } from './send-outcomes.js';
+import { waitOf, type HeldBy, type HeldFor } from './send-wait.js';
 import { removeHeldImages, storeHeldImages, withImagePaths, type SessionImage } from './sessions/cloud-images.js';
 
 export interface QueuedSessionSend {
@@ -109,24 +110,10 @@ export interface QueuedSessionSend {
   /** The host's display name when banked, for the sentence the phone gets if the row cannot go. */
   hostName?: string;
   /**
-   * The host's own link to the companion did not answer a ping while the relay
-   * was out: the wait is for the host, not for the Mac behind it, though the
-   * bridge still looks connected (a half-open link). Cleared when the host
-   * answers for the hop behind it.
+   * What held it the last time it was tried, said by the code that held it (send-wait.ts). Absent:
+   * nothing to name, it goes within seconds. Rows from older builds lack it until the next pass.
    */
-  hostSilent?: boolean;
-  /**
-   * The host answered that no Mac is behind it (the Mac's link to the host is
-   * down): whatever the row waits for now, it waits on the Mac, though nothing
-   * may ever have carried it there.
-   */
-  macLinkDown?: boolean;
-  /**
-   * Banked behind an earlier held message of its session that waited on the
-   * Mac: this one waits on the Mac too (it goes after that one, through the
-   * same queue), also once that one has gone, until something says otherwise.
-   */
-  behindMac?: boolean;
+  heldBy?: HeldBy;
   /**
    * The send's pictures, not yet saved on the host: their media types, the
    * pictures themselves waiting beside the row (cloud-images.ts). The drain
@@ -167,8 +154,8 @@ export interface BankOptions {
   model?: string;
   acceptedAt?: number;
   hostName?: string;
-  hostSilent?: boolean;
-  macLinkDown?: boolean;
+  /** What holds it (send-wait.ts); null: nothing to name, it goes within seconds. */
+  heldBy: HeldBy | null;
   /** Pictures the host does not have yet: kept with the row until the drain saves them. */
   images?: SessionImage[];
   threadId?: string;
@@ -235,7 +222,7 @@ function mintOpId(acceptedAt: number = Date.now()): string {
  */
 export async function enqueueSessionSend(
   sessionId: string, host: string, message: string, messageId: string, stopFence: string | null = null,
-  opts: BankOptions = {},
+  opts: BankOptions,
 ): Promise<string | null> {
   if (!CLOUD_MODE) return null;
   // One row per message: a phone retry of a send already held here is the same send.
@@ -244,8 +231,6 @@ export async function enqueueSessionSend(
   const opId = mintOpId(typeof opts.acceptedAt === 'number' ? opts.acceptedAt : undefined);
   const images = opts.images ?? [];
   if (images.length && !(await storeHeldImages(opId, images))) return null;
-  const earlier = (await listBankedSends()).find((row) => row.sessionId === sessionId);
-  const behindMac = earlier ? (await waitOf(earlier)).onMac : false;
   const op: QueuedSessionSend = {
     opId, at: new Date().toISOString(), sessionId, host, message, messageId, stopFence,
     ...(opts.provablyUnsent ? { provablyUnsent: true } : {}),
@@ -253,9 +238,7 @@ export async function enqueueSessionSend(
     ...(opts.model ? { model: opts.model } : {}),
     ...(typeof opts.acceptedAt === 'number' ? { acceptedAt: opts.acceptedAt } : {}),
     ...(opts.hostName ? { hostName: opts.hostName } : {}),
-    ...(opts.hostSilent ? { hostSilent: true } : {}),
-    ...(opts.macLinkDown ? { macLinkDown: true } : {}),
-    ...(behindMac ? { behindMac: true } : {}),
+    ...(opts.heldBy ? { heldBy: opts.heldBy } : {}),
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
     ...(opts.threadId ? { threadId: opts.threadId, ...followUpWire(opts) } : holdWire(opts)),
     ...(typeof opts.person === 'boolean' ? { person: opts.person } : {}),
@@ -365,94 +348,20 @@ export {
 } from './send-outcomes.js';
 
 /**
- * Who a held message waits on, for the phone's sentence. The hop actually being
- * waited on is named, never just the session's host:
- *  - a row nothing ever carried, its host off the companion's bridge (or on it
- *    but not answering a ping, `hostSilent`), or a host that could not take it
- *    directly: the HOST ("Can't reach <host> right now.");
- *  - a relay-only row (a relay carried it once, so only the Mac's queue may
- *    deliver it until the Mac confirms it does not hold it) while the host is
- *    on the bridge: the host is answering, the wait is for the Mac ("Your Mac
- *    can't reach <host> right now.", or "Your Mac isn't connected right now."
- *    when the Mac is off the companion too). The same for a row whose host
- *    said no Mac is behind it (`macLinkDown`), however it got there. The same
- *    for a row banked behind one held for the Mac (`behindMac`): when that one
- *    goes, this one is still not the host's to wait on (gate r4 matrix, W2: the
- *    probe at the clear was told the host could not be reached);
- *  - either of those while the host's link to the companion came up AFTER the
- *    message was held, within the last minute: the host just restarted or
- *    redialed, and its daemon drops every link when it does, so the Mac's link
- *    to it is down because of the HOST ("<host> is reconnecting."). Gate r3, D2:
- *    the host daemon restarted, the Mac answered at once, and the phone was
- *    told the Mac could not reach the host.
- * `waitingFor` is the alias in v1 terms ("" = the Mac). A message held behind an
- * earlier one waits on what the session's oldest held message waits on.
+ * What a session's held messages wait on now (send-wait.ts): its oldest one's wait, since the later
+ * ones go after it. Null: none is held, or they go within seconds and nothing is said.
  */
-export interface HeldFor { waitingFor: string; waitingForName: string; heldNote: string }
-
 export async function heldFor(sessionId: string): Promise<HeldFor | null> {
   const first = (await listBankedSends()).find((op) => op.sessionId === sessionId);
-  return first ? (await waitOf(first)).held : null;
-}
-
-/** What a session's oldest held row waits on, and whether that is the Mac. */
-async function waitOf(first: QueuedSessionSend): Promise<{ held: HeldFor; onMac: boolean }> {
-  const onMac = (first.provablyUnsent !== true || first.macLinkDown === true || first.behindMac === true)
-    && first.hostSilent !== true && first.host !== MAC_ALIAS && await hostOnBridge(first.host);
-  if (!onMac) return { held: heldOn(first, false), onMac: false };
-  const macOnBridge = await hostOnBridge(MAC_ALIAS);
-  if (macOnBridge && await hostCameBackAfter(first)) {
-    const name = first.hostName ?? first.host;
-    return { held: { waitingFor: first.host, waitingForName: name, heldNote: `${name} is reconnecting.` }, onMac: false };
-  }
-  return { held: heldOn(first, true, macOnBridge), onMac: true };
-}
-
-/** How long a host's fresh link explains a Mac link that is still down. */
-const HOST_BACK_GRACE_MS = 60_000;
-
-/** The host's link to the companion came up after this row was held, within the grace. */
-async function hostCameBackAfter(row: QueuedSessionSend): Promise<boolean> {
-  const accepted = typeof row.acceptedAt === 'number' ? row.acceptedAt : Date.parse(row.at);
-  try {
-    const { bridgeHosts } = await import('../web/ws/bridge-registry.js');
-    const since = bridgeHosts().find((h) => h.hostAlias === row.host)?.since;
-    return typeof since === 'number' && Number.isFinite(accepted) && since > accepted
-      && Date.now() - since < HOST_BACK_GRACE_MS;
-  } catch {
-    return false;
-  }
-}
-
-/** The bridge alias of the Mac's own daemon (v1 calls it ""). */
-const MAC_ALIAS = '__local__';
-
-function heldOn(row: Pick<QueuedSessionSend, 'host' | 'hostName'>, onMac: boolean, macOnBridge = true): HeldFor {
-  const name = row.hostName ?? (row.host === MAC_ALIAS ? 'your Mac' : row.host);
-  if (onMac) {
-    return {
-      waitingFor: '', waitingForName: 'your Mac',
-      heldNote: macOnBridge ? `Your Mac can't reach ${name} right now.` : "Your Mac isn't connected right now.",
-    };
-  }
-  return {
-    waitingFor: row.host === MAC_ALIAS ? '' : row.host, waitingForName: name,
-    heldNote: `Can't reach ${name} right now.`,
-  };
-}
-
-async function hostOnBridge(host: string): Promise<boolean> {
-  try {
-    const { bridgeForHost } = await import('../web/ws/bridge-registry.js');
-    return bridgeForHost(host).connected;
-  } catch {
-    return false;
-  }
+  if (!first) return null;
+  // Being handed to its host this moment: it waits on nothing.
+  const { directSendRunning } = await import('./sessions/direct-host-send.js');
+  return directSendRunning(first.messageId) ? null : waitOf(first);
 }
 
 /** The phone's answer for a message it was told is held: GET /sessions/:id/messages/:messageId. */
 export type SendStatus =
-  | ({ state: 'held' } & HeldFor)
+  | ({ state: 'held' } & Partial<HeldFor>)
   | { state: 'delivered' }
   | { state: 'not_sent'; code: string; message: string }
   | { state: 'unknown'; message: string };
@@ -464,7 +373,7 @@ export type SendStatus =
  */
 export async function sendStatus(sessionId: string, messageId: string): Promise<SendStatus> {
   const row = (await listBankedSends()).find((op) => op.messageId === messageId && op.sessionId === sessionId);
-  if (row) return { state: 'held', ...(await heldFor(sessionId) ?? heldOn(row, false)) };
+  if (row) return { state: 'held', ...(await heldFor(sessionId) ?? {}) };
   const outcome = await readSendOutcome(sessionId, messageId);
   switch (outcome?.state) {
     case 'relayed':

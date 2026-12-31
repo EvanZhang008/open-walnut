@@ -567,9 +567,10 @@ const QUEUE_PRIMARY_TIMEOUT_MS = 8_000
 const MAC_SLOW_QUEUE = 'Your primary box (Mac) is restarting or busy; retrying automatically'
 
 /**
- * The sends the companion holds for a session, as queue rows: `status: 'held'`
- * (never editable or withdrawable here), with who it waits on (send-queue.ts
- * heldFor), oldest first.
+ * The sends the companion holds for a session, as queue rows, oldest first, with what they wait on
+ * (core/send-wait.ts). `status: 'held'` only when that is the Mac: every app before 2027 shows a held
+ * row as "Waiting for your Mac", whatever it waits on. Any other row is `pending`: on its way, with
+ * the name of its host when that does not take it.
  */
 async function companionHeldRows(sessionId: string): Promise<Array<Record<string, unknown>>> {
   const { listBankedSends, heldFor } = await import('../../core/send-queue.js')
@@ -579,7 +580,7 @@ async function companionHeldRows(sessionId: string): Promise<Array<Record<string
   // Never written to a CLI: every held row is `waiting`.
   const { queueRowView, NO_LINE_WORDS } = await import('../../core/sessions/queue-row-view.js')
   return rows.map((op) => queueRowView({
-    id: op.messageId, sessionId, message: op.message, status: 'held', enqueuedAt: op.at, held: true,
+    id: op.messageId, sessionId, message: op.message, status: why?.waitingFor === '' ? 'held' : 'pending', enqueuedAt: op.at, held: true,
     ...(why ? { waitingForName: why.waitingForName, heldNote: why.heldNote } : {}),
   }, sessionId, NO_LINE_WORDS))
 }
