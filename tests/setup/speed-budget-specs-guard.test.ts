@@ -91,7 +91,7 @@ const BUDGET_TESTS_IN: Record<string, readonly string[]> = {
     'C50: 37 cards are on screen and live within 1s of the Board click; no task of a drag takes over 30ms',
     'C96: 30s of status pushes: no task over 32ms, the hovered card holds still, activity text at most every 2s, one card per update, card reloads keep the Page frame',
   ],
-  'chat-full-read-steps.spec.ts': ['no long task when it lands, every row drawn in the end, the reader at the end stays there'],
+  'chat-full-read-steps.spec.ts': ['no long task when it lands nor on the way up, every row drawn once the reader is there, the reader at the end stays there'],
   'hidden-home-columns-idle.spec.ts': ['a column following the newest row reads no layout while hidden and still follows after'],
   'mail-grouping-live.spec.ts': ['3,000 mails: the group lines and the first Important page draw inside a second and a half'],
   'thread-reply-entries.spec.ts': ['with the close motion: the answer he acknowledged alone fades where it stands with nothing drawn over it, then the answer below takes its place; the card stays'],

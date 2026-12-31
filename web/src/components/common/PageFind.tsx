@@ -23,6 +23,7 @@ import { ApiError } from '@/api/client';
 import { findInSessionHistory, type SessionFindResult } from '@/api/sessions';
 import { createPortal, flushSync } from 'react-dom';
 import { FileSearchBar } from '@/components/common/FileSearchBar';
+import { wantAllOwedRows } from '@/components/sessions/older-rows-rest';
 import { READER_SCROLL_EVENT } from '@/components/sessions/phone-session-layer';
 import { installFindPointerTracking, isFindChord, lastPointerTarget, panelHistoryOf } from '@/utils/find-scope';
 import { dropStaleEchoes, echoVisible, paintSelectionMatches, subscribeEcho } from '@/utils/selection-echo';
@@ -722,6 +723,11 @@ export function PageFind() {
     if (input) { input.focus({ preventScroll: true }); input.select(); }
     log.info('page-find', 'open', { scope: next.kind });
   }, [applyScope]);
+
+  // Over the page as a whole nothing asks the server for what a chat does not show: its window's
+  // rows are drawn for the search. In a chat the search knows them undrawn (utils/session-find.ts).
+  const readsPage = open && scope?.kind === 'page' && query !== '';
+  useEffect(() => (readsPage ? wantAllOwedRows() : undefined), [readsPage]);
 
   const [focusTick, setFocusTick] = useState(0);
   useEffect(() => {

@@ -329,7 +329,7 @@ function growthTimes(wait: OpenWait): Record<string, number> {
 
 /** The page's full reads of a chat, as the browser timed them (Resource Timing): kept a few per chat. */
 const fetches = new Map<string, Array<{ start: number; request: number; end: number }>>();
-/** When a full read of a chat was cut to ask again (api/client.ts FetchLane.borrows), the last few. */
+/** When a full read of a chat was cut to ask again (api/client.ts FetchLane.beside), the last few. */
 const cuts = new Map<string, number[]>();
 export function noteFullReadCut(sessionId: string): void {
   cuts.set(sessionId, [...(cuts.get(sessionId) ?? []), performance.now()].slice(-4));

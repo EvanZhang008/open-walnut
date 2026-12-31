@@ -20,6 +20,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { SessionHistoryMessage } from '@/types/session';
 import { mergeStretches, runStretches, type RenderWindow, type RenderWindowAnchor, type RenderWindowBound, type Stretch } from './render-window';
 import { focusElement, readerRowIndex, rowIdOf, type ReaderPlace, type RowFocus } from './reader-row';
+import { isToEndKey, onBoxKeys } from './box-keys';
 import { selectionInside } from './timeline-rows';
 
 /** The most rows drawn for a reader who does not follow the bottom, or the session's own turn
@@ -246,33 +247,15 @@ export function useWindowEnd(a: WindowEndArgs) {
       askBelow(el);
     };
     // End and Cmd/Ctrl+Down go to the live end in one press, as they did before the window had an
-    // end: with rows held below, the box's own end is not that end. The keys reach the page, not
-    // the box, so the box the reader last touched takes them.
-    let touched = false;
-    const touch = () => { touched = true; };
-    const away = (e: Event) => { if (!el.contains(e.target as Node)) touched = false; };
-    const onKey = (e: KeyboardEvent) => {
-      if (!touched || below.current === 0) return;
-      if (e.key !== 'End' && !((e.metaKey || e.ctrlKey) && e.key === 'ArrowDown')) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || t.closest('input, textarea, select, [contenteditable]'))) return;
-      onLiveEnd.current();
-    };
-    const doc = el.ownerDocument;
+    // end: with rows held below, the box's own end is not that end.
+    const offKeys = onBoxKeys(el, (e) => { if (below.current > 0 && isToEndKey(e)) onLiveEnd.current(); });
     const inputs = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
     el.addEventListener('scroll', onScroll, { passive: true });
     for (const e of inputs) el.addEventListener(e, input, { passive: true });
-    el.addEventListener('pointerdown', touch, { passive: true });
-    el.addEventListener('wheel', touch, { passive: true });
-    doc.addEventListener('pointerdown', away, { passive: true, capture: true });
-    doc.addEventListener('keydown', onKey, { passive: true });
     return () => {
       el.removeEventListener('scroll', onScroll);
       for (const e of inputs) el.removeEventListener(e, input);
-      el.removeEventListener('pointerdown', touch);
-      el.removeEventListener('wheel', touch);
-      doc.removeEventListener('pointerdown', away, { capture: true });
-      doc.removeEventListener('keydown', onKey);
+      offKeys();
     };
   }, [a.sessionId, on, containerRef, isAtBottom, ignoreScrollUntil, askBelow, focusReached]);
 

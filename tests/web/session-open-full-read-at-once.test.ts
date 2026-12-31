@@ -7,7 +7,7 @@
  *  - even a free connection was handed over in a microtask: a read asked for in the click's commit
  *    left only after everything that click drew was drawn;
  *  - with the shared connections busy (the open's own small reads are enough) the full read queued
- *    behind them, while the connection kept for what the person waits on stood idle.
+ *    behind them, though their answers had long come and only waited for the busy page to read them.
  * So the rule is held for every way the hook sends that read, through the real hook, the real read
  * path and the real connection gate: the fetch is made before one microtask runs, with the shared
  * connections free and with every one of them held by a read that never answers.
@@ -157,9 +157,7 @@ describe('a page load, before the person has pressed anything: its chats go out 
   })
 })
 
-// 2026-12-23, review: the click's claim raised a waiting full read to the kept connection as if it
-// were a first screen, and no chat opened next could take the connection back.
-it("a click that joins a full read the page load left waiting has it on loan: the next chat's first screen goes at once", async () => {
+it("a click that joins a full read the page load left waiting sends it beside the slots: the next chat's first screen goes at once", async () => {
   resetPressServedForTests()
   fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 }
   fake.hang = true

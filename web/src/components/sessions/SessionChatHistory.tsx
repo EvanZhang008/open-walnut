@@ -70,6 +70,8 @@ import { unloadedSpans } from '@/utils/unloaded-rows';
 import { typedUserText } from '@open-walnut/history-injected-banner';
 import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { takeGrowthTurn } from './growth-turns';
+import { useOlderRowsWanted } from './older-rows-rest';
+import { isToStartKey, onBoxKeys } from './box-keys';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
 import { cutClampOf, indexOfRowId, placeAfterScroll, placeIn, placeToPut, putPlaceBack, rowIdOf, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
@@ -1756,7 +1758,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // at most a cap of rows around the row they read. Experiment chat_render_window_bound.
   const windowEnd = useWindowEnd({
     sessionId, on: windowBoundOn, containerRef, isAtBottom, lastScrollAt, ignoreScrollUntil,
-    quietMs: STEP_SCROLL_QUIET_MS, setTruncationOffset, onLiveEnd: () => goLiveEnd.current(),
+    quietMs: STEP_SCROLL_QUIET_MS, setTruncationOffset, onLiveEnd: () => { if (isShown(shownSignal)) goLiveEnd.current(); },
     // Read in a pass, after the line anchor below is made (one object for the component's life).
     keptRow: () => lineAnchor.keptRow(),
   });
@@ -4110,12 +4112,44 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rowThreadKeyRef: see above; windowAnchors stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trimCheck and windowNudge ask for one more pass
   }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowBoundOn, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
+  // What `Show N earlier` counts: on the root page only root rows (N9), since
+  // the rows of questions above it render on their own pages.
+  const hiddenOnPage = useMemo(() => {
+    if (!rootPageWindow) return hiddenCount;
+    const keyOf = rowThreadKeyRef.current;
+    return pageRowsBefore(hiddenCount, (i) => keyOf(messages[i].msgId ?? messages[i].walnutMessageId), ROOT_THREAD_KEY);
+  }, [rootPageWindow, hiddenCount, messages, windowAnchors]);
+  // The rows owed are drawn only as far up as the reader may soon go (older-rows-rest.ts). On the
+  // root page of a session with questions the button counts root rows alone, so it may be off the
+  // page with rows still owed: those are drawn as they were.
+  const earlierButton = useRef<HTMLButtonElement | null>(null);
+  const olderWanted = useOlderRowsWanted(sessionId, containerRef, earlierButton, heldRows > 0 && !onQuestionPage && hiddenOnPage > 0);
+  // Home and Cmd+Up go to the window's first row in one press, as when all of them were drawn:
+  // the box's own top is only the first row drawn so far. His own press draws them in one pass.
+  const toFirstRow = useLeanCallback((e: KeyboardEvent) => {
+    const el = containerRef.current;
+    if (!el || heldRows <= 0 || onQuestionPage) return;
+    e.preventDefault();
+    const pressedAt = Date.now();
+    takeBoxForJump(el);
+    showRows(hiddenCount - heldRows, hiddenCount - heldRows);
+    onceRowsDrawn(() => {
+      if (scrollIntentAt.current > pressedAt) return;
+      // A step taken before his press would put its row back.
+      stepPlace.current = null;
+      el.scrollTop = 0;
+    });
+  }, []);
+  useEffect(() => {
+    const el = containerRef.current;
+    return el ? onBoxKeys(el, (e) => { if (isToStartKey(e) && isShown(shownSignal)) toFirstRow(e); }) : undefined;
+  }, [sessionId, toFirstRow]);
   // The chat-current clock (session-open-latency.ts): an open's history is current once its rows
-  // stop changing, not at its full read: the read in, the window owing no rows (it grows a step a
-  // frame after a read), and no written-reply read outstanding.
+  // stop changing, not at its full read: the read in, the window drawing no more rows (it grows a
+  // step a frame after a read, then rests), and no written-reply read outstanding.
   // Said for this view alone (a panel's reader pane is a second view of its chat): where it draws
   // tells which open's panel it is in.
-  const rowsSettled = !loading && !phase2Pending && heldRows <= 0 && !writtenUnread.current;
+  const rowsSettled = !loading && !phase2Pending && (heldRows <= 0 || olderWanted === false) && !writtenUnread.current;
   const rowsView = useRef<object>({}).current;
   useLayoutEffect(() => { noteSessionRowsSettled(sessionId, rowsView, rowsSettled, containerRef.current); }, [sessionId, rowsView, rowsSettled]);
   useLayoutEffect(() => () => { noteSessionRowsSettled(sessionId, rowsView, null); }, [sessionId, rowsView]);
@@ -4142,30 +4176,33 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // waited in a fold for the turn's first row, until 2026-12-27) took 730 to 930 ms on a 4x
   // slower Chromium as one task, 240 to 380 ms in its longest slice. Rows only ever
   // open in it, so a step React sets aside and draws again loses nothing.
-  // Not while the box scrolls (a person: a scroll written under it would land it wrong), nor while a
+  // Not under an input of a reader who follows the bottom (their wheel up may be on its way to the
+  // box: the step's own write to the end would undo it). A reader scrolling up gets it at once: the
+  // rows are wanted because they come near the top of what is drawn, and a step that waited for them
+  // to stop let them reach it. Its place goes along with their scroll (placeAfterScroll). Nor while a
   // jump waits for its rows or is on its way, told by the jump itself: a scroll in the 100 ms after a
   // step's own write is not heard as one, so steps went on under it, and each was drawn before the
   // scroll event of the jump's write came and put the box back where it was taken, all the times the
   // jump tries (2026-12-28, 4 presses of 163 stayed some 1,900 px from the message).
   // One chat's step a frame for the whole page (growth-turns.ts): the turn is this chat's for this
   // step until its rows are drawn (windowGrowth moves); the effect running again for anything else
-  // keeps it. While the box scrolls the turn goes, and comes back first once it is still.
+  // keeps it. A turn given up for an input comes back first once it is over.
   // None while the page is away (Home behind another route): nothing of it shows, and each step
   // reads the box, which there lays the whole of Home out again.
   // Back on show it goes on where it stopped.
   useEffect(() => {
-    if (heldRows <= 0) return;
+    if (heldRows <= 0 || olderWanted !== true) return;
     return whileShown(shownSignal, () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const key = `${sessionId}:${windowGrowth}`;
       if (growthAsk.current.key !== key) growthAsk.current = { key, at: performance.now() };
       const step = (): boolean => {
         const since = Date.now() - lastScrollAt.current;
-        if (pendingJump.current || jumping.current?.wanted() || since < STEP_SCROLL_QUIET_MS) {
+        const el = containerRef.current;
+        if (pendingJump.current || jumping.current?.wanted() || (since < STEP_SCROLL_QUIET_MS && isAtBottom.current)) {
           timer = setTimeout(() => { release = takeGrowthTurn(growthOwner, key, step, { first: true }); }, STEP_SCROLL_QUIET_MS);
           return false;
         }
-        const el = containerRef.current;
         if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1, growth: true };
         noteGrowthStep(sessionId, el, heldRows, growthAsk.current.at);
         startTransition(() => setWindowGrowth((n) => n + 1));
@@ -4174,7 +4211,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       let release = takeGrowthTurn(growthOwner, key, step);
       return () => { if (timer) clearTimeout(timer); release(); };
     });
-  }, [historyParts, heldRows, sessionId, windowGrowth, windowBoundOn, shownSignal, growthOwner]);
+  }, [historyParts, heldRows, olderWanted, sessionId, windowGrowth, windowBoundOn, shownSignal, growthOwner]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -4269,13 +4306,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [historyParts]);
   // What the window's end did in this pass (useWindowEnd.ts): a cut above, the way to the live end.
   useWindowEndCommit(windowEnd, windowEvents, () => { stepPlace.current = null; });
-  // What `Show N earlier` counts: on the root page only root rows (N9), since
-  // the rows of questions above it render on their own pages.
-  const hiddenOnPage = useMemo(() => {
-    if (!rootPageWindow) return hiddenCount;
-    const keyOf = rowThreadKeyRef.current;
-    return pageRowsBefore(hiddenCount, (i) => keyOf(messages[i].msgId ?? messages[i].walnutMessageId), ROOT_THREAD_KEY);
-  }, [rootPageWindow, hiddenCount, messages, windowAnchors]);
   /** The pinned Initial Prompt card stands for the first turn in a find (its
    *  row id) only when it is that turn: held, not drawn, the same typed words. */
   // A received message (another task's, a trigger's) reads as its card here too, never as its raw tags.
@@ -7926,6 +7956,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         )}
         {!onQuestionPage && hiddenOnPage > 0 && (
           <button
+            ref={earlierButton}
             className="session-show-earlier-btn"
             onClick={() => {
               isAtBottom.current = false;

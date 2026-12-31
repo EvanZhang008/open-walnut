@@ -1,5 +1,6 @@
 /**
- * A long chat's full read draws its rows a step a frame (render-window.ts `growth`).
+ * A long chat's full read draws its rows a step a frame (render-window.ts `growth`), and only the
+ * ones near the reader: the rest as they scroll up to it (older-rows-rest.ts).
  *
  * A chat opened beside the Org page gets the server's first screen of 40 rows, then its full read,
  * a 400-row tail. Ten turns of an agent's session can be most of that tail (most user rows are
@@ -8,8 +9,10 @@
  *
  * Here the same shape (400 rows, a 40-row first screen, a few typed turns among deliveries) lands
  * beside the Org page, and:
- *  - no task after it is longer than a long task budget (the old code: one task of all the rows);
- *  - every row of the turn window is drawn in the end, and the chat is never empty meanwhile;
+ *  - no task after it, nor on the way up to the first row, is longer than a long task budget (the
+ *    old code: one task of all the rows);
+ *  - every row of the turn window is drawn by the time the reader is there, and the chat is never
+ *    empty meanwhile;
  *  - a reader at the end stays at the end, and a reader up in the first screen keeps their place.
  * On the production bundle (production-bundle.ts says why).
  */
@@ -87,10 +90,25 @@ async function watchBox(page: Page): Promise<void> {
   })
 }
 
-/** Until every row of the turn window is drawn: its first turn's words are in the box. */
-async function untilAllDrawn(box: Locator, first: string): Promise<void> {
-  await expect(box.getByRole('heading', { name: first, exact: true }).first()).toBeAttached({ timeout: 20_000 })
+/** The reader wheels up until the turn window's first turn is drawn. */
+async function scrollUpTo(page: Page, box: Locator, first: string): Promise<void> {
+  const hb = (await box.boundingBox())!
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
+  const oldest = box.getByRole('heading', { name: first, exact: true })
+  for (let i = 0; i < 2_000 && !(i % 10 === 0 && await oldest.count() > 0); i++) await page.mouse.wheel(0, -200)
+  await expect(oldest.first()).toBeAttached()
 }
+
+/** The full read is in, and the box has kept its height for 40 frames. */
+async function landed(box: Locator, full: Promise<unknown>): Promise<void> {
+  await full
+  await box.evaluate((el) => new Promise<void>((done) => {
+    let was = -1, same = 0
+    const on = () => { same = el.scrollHeight === was ? same + 1 : 0; was = el.scrollHeight; if (same < 40) requestAnimationFrame(on); else done() }
+    on()
+  }))
+}
+const fullRead = (page: Page) => page.waitForResponse((r) => r.url().includes(`/api/sessions/${SID}/history`) && !r.url().includes('source=streams'), { timeout: 30_000 })
 
 /** Where a row sits from the top of its box, in px. */
 const place = (row: Locator) => row.evaluate((el) => Math.round(el.getBoundingClientRect().top - (el.closest('.session-history') as HTMLElement).getBoundingClientRect().top))
@@ -98,7 +116,7 @@ const place = (row: Locator) => row.evaluate((el) => Math.round(el.getBoundingCl
 test.describe('A long chat\'s full read draws a step a frame', () => {
   test.setTimeout(180_000)
 
-  test('no long task when it lands, every row drawn in the end, the reader at the end stays there', async ({ page, browserName }) => {
+  test('no long task when it lands nor on the way up, every row drawn once the reader is there, the reader at the end stays there', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'long tasks and their CPU are read from Chrome\'s trace')
     await serveProductionBundle(page)
     await isolateUiPrefs(page)
@@ -107,8 +125,11 @@ test.describe('A long chat\'s full read draws a step a frame', () => {
     await page.waitForTimeout(1500)
     await watchBox(page)
     const stop = await traceTaskTimes(page)
+    const full = fullRead(page)
     release()
-    await untilAllDrawn(box, 'Step 0')
+    await landed(box, full)
+    const gap = await box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
+    await scrollUpTo(page, box, 'Step 0')
     await page.waitForTimeout(500)
     const tasks = await stop()
     const reference = await referenceDrawMs(page, await chromiumCpuClock(page))
@@ -120,7 +141,6 @@ test.describe('A long chat\'s full read draws a step a frame', () => {
     expect(worstCpu, why).toBeLessThanOrEqual(budget)
     if (machineQuiet()) expect(worstWall, why).toBeLessThanOrEqual(budget)
     expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual([])
-    const gap = await box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
     expect(gap, 'the reader at the end is still at the end').toBeLessThanOrEqual(80)
   })
 
@@ -141,9 +161,9 @@ test.describe('A long chat\'s full read draws a step a frame', () => {
     const before = await place(row)
     expect(before, 'the first screen scrolls').toBeGreaterThan(60)
     await watchBox(page)
+    const full = fullRead(page)
     release()
-    await untilAllDrawn(box, 'Step 40')
-    await page.waitForTimeout(800)
+    await landed(box, full)
     expect(Math.abs((await place(row)) - before), `the row read ${before} px from the top before`).toBeLessThanOrEqual(4)
     expect(await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).toEqual([])
   })
@@ -154,17 +174,19 @@ test.describe('A long chat\'s full read draws a step a frame', () => {
     const { release } = await serveHistory(page, DENSE_TAIL)
     const box = await openChatBesideOrg(page)
     await page.waitForTimeout(1500)
-    const row = box.getByRole('heading', { name: 'Step 97', exact: true }).first()
+    // Near the first row drawn, so the full read's rows open above at once.
+    const row = box.getByRole('heading', { name: 'Step 91', exact: true }).first()
     const hb = (await box.boundingBox())!
     await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
+    for (let i = 0; i < 200 && (await place(row)) < 60; i++) { await wheelSeenByPage(page, 0, -120); await page.waitForTimeout(20) }
+    const height = await box.evaluate((el) => el.scrollHeight)
     release()
     // Rows are opening above now: the reader wheels up a little, in a few ticks.
-    await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 10_000 }).toBeGreaterThan(await box.evaluate((el) => el.scrollHeight))
+    await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 10_000 }).toBeGreaterThan(height)
     for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -60); await page.waitForTimeout(60) }
     await page.waitForTimeout(150)
     const scrolledTo = await place(row)
-    await untilAllDrawn(box, 'Step 40')
-    await page.waitForTimeout(800)
+    await landed(box, Promise.resolve())
     expect(Math.abs((await place(row)) - scrolledTo), `the row sat ${scrolledTo} px from the top after the wheel`).toBeLessThanOrEqual(4)
   })
 })

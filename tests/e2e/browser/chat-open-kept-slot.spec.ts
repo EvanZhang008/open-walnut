@@ -16,8 +16,8 @@
  * each with the reason it is not part of the first screen. A new read of the open lands here red
  * until it takes the kept slot or earns a line there.
  *
- * The full read, sent once the first screen answered, is what makes the chat current: it borrows the
- * kept slot (FetchLane.borrows), so it goes out too while the slow reads still hang.
+ * The full read, sent once the first screen answered, is what makes the chat current: it goes beside
+ * the slots (FetchLane.beside), so it goes out too while the slow reads still hang.
  */
 import { expect, test } from '@playwright/test'
 import { never } from '../../helpers/wall-clock-cures'
@@ -31,7 +31,6 @@ const TASK = 'pw-task-history-turns'
 /** Reads of this chat that may wait for a shared connection: none draws the first screen (its
  *  rows, the header, the composer and its note band). */
 const MAY_WAIT: Array<[RegExp, string]> = [
-  [/^GET \/api\/sessions\/[^/?]+\/history\?(?!.*source=streams)/, 'the full read: it may stand behind the record for a moment, and must go out all the same (below)'],
   [/^GET \/api\/sessions\/[^/?]+\/permission-decisions$/, 'the answer lines under past tool prompts: notes on rows already drawn'],
   [/^GET \/api\/usage\/sessions\//, 'the cost and budget figures of the usage dialog and pill'],
   [/^GET \/api\/sessions\/[^/?]+\/supervision$/, 'the supervision bar, shown only for a supervised session'],
@@ -97,8 +96,7 @@ test('a full read cut for a first screen asks again, is drawn, and is timed from
     window.fetch = (input, init) => { if (/\/history\?.*loadingOk=1/.test(String(input))) w.__asks.push(performance.now()); return real(input, init) }
   })
   await page.route('**/api/held-read/**', () => never())
-  // The read that takes the kept connection back holds it for a while, so the two asks are apart.
-  await page.route('**/api/owner-read', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.fulfill({ json: {} }) })
+  await page.route('**/api/owner-read', (route) => route.fulfill({ json: {} }))
   let fullReads = 0
   let counting = false
   await page.route(`**/api/sessions/${SID}/history**`, async (route) => {
@@ -122,7 +120,9 @@ test('a full read cut for a first screen asks again, is drawn, and is timed from
   })()`)
   counting = true
   await openBeside(page, `task:${TASK}`)
-  await expect.poll(() => fullReads, { message: 'the full read went out on loan', timeout: 15_000 }).toBe(1)
+  await expect.poll(() => fullReads, { message: 'the full read went out', timeout: 15_000 }).toBe(1)
+  // Out for longer than a read the page only has to get to (client.ts BESIDE_SLOW_MS): a first screen may take its connection.
+  await page.waitForTimeout(1_200)
   await page.evaluate(`(async () => {
     const client = await window.__walnutPageModules['/src/api/client.ts']()
     await client.apiGet('/api/owner-read', undefined, { priority: 'interactive' })

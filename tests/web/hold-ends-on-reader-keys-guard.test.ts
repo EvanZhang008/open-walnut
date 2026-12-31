@@ -32,8 +32,10 @@ const KEYS_ELSEWHERE: Record<string, string> = {
     'his keys that scroll the box are heard by onPageKey on the document (SCROLL_KEYS, typing in a field excluded)',
   'web/src/components/actions/top-held-height.ts: handler turned':
     'his keys that scroll the chat are heard by `keyed`, its own keydown listener there (SCROLL_KEYS, typing in a field excluded), which calls it',
-  'web/src/components/sessions/useWindowEnd.ts: handler touch':
-    'not a hold: it marks the box the reader last touched, for onKey (End, Cmd/Ctrl+Down) on the document',
+  'web/src/components/sessions/box-keys.ts: handler touch':
+    'not a hold: it marks the box the reader last touched, for the keys that go to its start or end, heard on the document',
+  'web/src/components/sessions/box-keys.ts: handler away':
+    'not a hold: another box was touched last',
 };
 
 function files(dir: string): string[] {

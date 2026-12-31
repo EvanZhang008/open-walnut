@@ -85,7 +85,7 @@ describe('the speed budgets are wired', () => {
 
   it("an open is current when its chat's rows stop changing: the history view says so in its commits", () => {
     const view = read('components/sessions/SessionChatHistory.tsx');
-    expect(view).toMatch(/const rowsSettled = !loading && !phase2Pending && heldRows <= 0 && !writtenUnread\.current;/);
+    expect(view).toMatch(/const rowsSettled = !loading && !phase2Pending && \(heldRows <= 0 \|\| olderWanted === false\) && !writtenUnread\.current;/);
     // Each view for itself, where it draws (a panel's reader pane is a second view of its chat).
     expect(view).toMatch(/useLayoutEffect\(\(\) => \{ noteSessionRowsSettled\(sessionId, rowsView, rowsSettled, containerRef\.current\); \}, \[sessionId, rowsView, rowsSettled\]\);/);
     expect(view).toMatch(/useLayoutEffect\(\(\) => \(\) => \{ noteSessionRowsSettled\(sessionId, rowsView, null\); \}, \[sessionId, rowsView\]\);/);

@@ -140,7 +140,14 @@ export function installPanelDom(): void {
   ;(dom.document as unknown as G).getSelection = shims.getSelection
   g.CSS = { supports: () => false, escape: (x: string) => x, registerProperty: () => {} }
   g.MutationObserver = class { observe() {} disconnect() {} takeRecords() { return [] } }
-  g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} takeRecords() { return [] } }
+  // No layout here, so nothing is ever pushed out of a box: what is watched inside one (`root`) is
+  // within its reach. Of the window nothing is said.
+  g.IntersectionObserver = class {
+    private live = true
+    constructor(private cb: (all: unknown[]) => void, private opts?: { root?: unknown }) {}
+    observe(target: Element) { if (this.opts?.root) queueMicrotask(() => { if (this.live) this.cb([{ target, isIntersecting: true }]) }) }
+    unobserve() {} disconnect() { this.live = false } takeRecords() { return [] }
+  }
   g.ResizeObserver = class {
     private o: Observer
     constructor(cb: Observer['cb']) { this.o = { cb, targets: new Set() }; observers.add(this.o) }

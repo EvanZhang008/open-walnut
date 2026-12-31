@@ -49,7 +49,7 @@
   "tests/e2e/browser/changed-code-intel.spec.ts": 1,
   "tests/e2e/browser/chat-card-line-never-raw.spec.ts": 1,
   "tests/e2e/browser/chat-card-lines-never-drawn.spec.ts": 3,
-  "tests/e2e/browser/chat-full-read-steps.spec.ts": 3,
+  "tests/e2e/browser/chat-full-read-steps.spec.ts": 2,
   "tests/e2e/browser/chat-hidden-parts.spec.ts": 9,
   "tests/e2e/browser/chat-layer-memory.ts": 1,
   "tests/e2e/browser/chat-thread-card-grey-now.spec.ts": 1,

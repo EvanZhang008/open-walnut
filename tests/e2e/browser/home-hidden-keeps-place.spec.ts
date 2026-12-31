@@ -73,8 +73,8 @@ test('a Home chat scrolled up keeps its place and its top row through a visit to
   await loadHome(page)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
   const box = page.locator(BOX)
-  // Its window fully drawn first (it grows a step a frame), then read from part way up, as a person does.
-  await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(8_000)
+  // The rows it opens with are drawn first (older-rows-rest.ts), then read from part way up, as a person does.
+  await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(4_000)
   await page.waitForTimeout(2_000)
   await box.hover()
   for (let i = 0; i < 6; i++) { await wheelSeenByPage(page, 0, -900); await page.waitForTimeout(150) }
@@ -102,7 +102,7 @@ test('a Home chat scrolled up keeps its place and its top row through a visit to
 // on, row 361 at -331 came back as row 345 at -618. With the experiments off or all on (in WebKit
 // the Mac app's own passes run too: this engine names itself as the Mac app).
 for (const every of [false, true]) {
-  test(`a Home chat keeps its top row through visits to Org made while its window grows, measured true while away${every ? ', every experiment on' : ''}`, async ({ page, browserName }) => {
+  test(`a Home chat keeps its top row through visits to Org made while its window grows, measured true while away${every ? ', every experiment on' : ''}`, async ({ page }) => {
     test.setTimeout(240_000)
     if (every) await answerConfig(page, { experimental: { every_experiment: true } })
     await watchFarScrollWrites(page)
@@ -112,7 +112,7 @@ for (const every of [false, true]) {
     await loadHome(page)
     await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
     const box = page.locator(BOX)
-    await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(8_000)
+    await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(4_000)
     type At = { row: string | null; offset: number | null }
     const places: Array<{ before: At; away: At; back: At; rows: [number, number] }> = []
     for (let round = 0; round < 3; round++) {
@@ -145,12 +145,10 @@ for (const every of [false, true]) {
       const grew = await box.evaluate((el) => el.querySelectorAll('[data-msg-index]').length)
       places.push({ before: { row: before.row, offset: before.offset }, away: { row: away.row, offset: away.offset }, back: { row: back.row, offset: back.offset }, rows: [growing, grew] })
     }
-    // The switch met a growing window at least once: rows came after it. In WebKit the steps go on
-    // for seconds after a scroll, so a switch always meets them; in Chromium they can be done by the
-    // time the wheel has landed on a loaded host, and the rounds then check the measures alone.
-    const grewAcross = places.some((p) => p.rows[1] > p.rows[0])
-    if (browserName === 'webkit') expect(grewAcross, JSON.stringify(places)).toBe(true)
-    else if (!grewAcross) test.info().annotations.push({ type: 'growth', description: `no switch met a growing window: ${JSON.stringify(places)}` })
+    // Whether a switch met a growing window (rows came after it). A chat draws only the rows near its
+    // reader (older-rows-rest.ts), so its steps are often done by the time the wheel has landed; the
+    // rounds then check the measures alone.
+    if (!places.some((p) => p.rows[1] > p.rows[0])) test.info().annotations.push({ type: 'growth', description: `no switch met a growing window: ${JSON.stringify(places)}` })
     for (const p of places) {
       expect(p.away, `measured in hidden Home: ${JSON.stringify(places)}`).toEqual(p.before)
       expect(p.back, JSON.stringify(places)).toEqual(p.before)
@@ -231,7 +229,7 @@ test('a release pass that takes its rows out while Home is away puts them back a
   await loadHome(page)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
   const box = page.locator(BOX)
-  await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(8_000)
+  await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(4_000)
   const caught = () => page.evaluate(() => (window as unknown as { __passAway: number }).__passAway)
   const home = page.locator('.sidebar-home-group a[href="/"]')
   let checked = 0
@@ -306,7 +304,7 @@ test(`hidden Home keeps its scroll boxes through a visit to Org, unseen and out 
   await loadHome(page)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
   const box = page.locator(BOX)
-  await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(8_000)
+  await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(4_000)
   await page.waitForTimeout(2_000)
   await box.hover()
   for (let i = 0; i < 6; i++) { await wheelSeenByPage(page, 0, -900); await page.waitForTimeout(150) }

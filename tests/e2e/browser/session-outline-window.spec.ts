@@ -357,18 +357,18 @@ test.describe('Outline over a lazy tail', () => {
       : { role: 'assistant', text: `words line ${n} keeps the oldest first. ${'the queue writes page after index and '.repeat(1 + (n * 5) % 20)}${n % 9 === 4 ? code(n) : ''}`, msgId: `words-${n}` }
     )).map((m, i) => ({ ...m, timestamp: at(i) }))
     await serve(page, () => rows)
-    await pin(request, 'words-350')
+    await pin(request, 'words-330')
     await holdOlderRows(page)
     await page.goto('/')
     const panel = await openSession(page, 'words line 479')
     const history = panel.locator('.session-history')
-    const words = history.locator('[data-message-id="words-350"]')
+    const words = history.locator('[data-message-id="words-330"]')
     await expect(words, 'not drawn yet').toHaveCount(0)
     await openOutline(panel.locator('.session-toc'))
     await panel.locator('.session-toc-item').first().click()
     await expect(words).toBeInViewport({ timeout: 20_000 })
-    // Till every row the chat opens by itself is drawn: his message, and the turns above.
-    await expect(history.locator('[data-message-id="words-240"]')).toBeAttached({ timeout: 40_000 })
+    // Till the rows the chat draws above it by itself are there, his message among them.
+    await expect(history.locator('[data-message-id="words-320"]')).toBeAttached({ timeout: 40_000 })
     await atRest(history)
     await expect(words).toBeInViewport({ ratio: 0.5 })
     await expect(page.locator('.thread-toast')).toHaveCount(0)
@@ -392,7 +392,10 @@ test.describe('Outline over a lazy tail', () => {
     await expect(his, 'his message is not drawn').toHaveCount(0)
 
     await letGo()
-    await expect(his).toBeAttached({ timeout: 40_000 })
+    // The rows above come as he scrolls up to them.
+    await history.hover()
+    for (let i = 0; i < 400 && await his.count() === 0; i++) { await page.mouse.wheel(0, -200); await page.waitForTimeout(16) }
+    await expect(his).toBeAttached()
     await expect(line).toBeVisible()
   })
 
@@ -402,7 +405,8 @@ test.describe('Outline over a lazy tail', () => {
     const rows: Message[] = Array.from({ length: 480 }, (_, n) => (
       { role: n % 40 === 0 ? 'user' : 'assistant', text: `way line ${n}. ${'the queue writes page after index and '.repeat(1 + (n * 5) % 20)}`, msgId: `way-${n}`, timestamp: at(n) }))
     await serve(page, () => rows)
-    await pin(request, 'way-470')
+    // Near the top of the rows a chat opens with, so there are more to draw above it.
+    await pin(request, 'way-445')
     await holdOlderRows(page)
     await page.goto('/')
     const panel = await openSession(page, 'way line 479')
@@ -436,7 +440,7 @@ test.describe('Outline over a lazy tail', () => {
     await sway.evaluate((s) => s.stop())
     await expect.poll(drawn, { message: 'there were more to draw, and they come once it is over', timeout: 40_000 }).toBeGreaterThan(during!)
     await atRest(history)
-    await expect(history.locator('[data-message-id="way-470"]')).toBeInViewport({ ratio: 0.9 })
+    await expect(history.locator('[data-message-id="way-445"]')).toBeInViewport({ ratio: 0.9 })
   })
 
   /** Where the call's line is in the box, px from its top. */

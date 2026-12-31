@@ -47,7 +47,7 @@ export class SharedReads<T> {
 
   read(key: string, start: SharedReadStart<T>, caller: SharedReadCaller = {}): Promise<T> {
     const known = this.entries.get(key);
-    const live = known && (this.policy.joinSent || !known.sent) ? known : this.create(key, start, caller.lane?.borrows ? caller.lane : undefined);
+    const live = known && (this.policy.joinSent || !known.sent) ? known : this.create(key, start, caller.lane?.beside ? caller.lane : undefined);
     live.waiting++;
     const claim = caller.lane;
     if (claim && !live.claims.includes(claim)) {
@@ -79,14 +79,14 @@ export class SharedReads<T> {
     return live.promise;
   }
 
-  /** `claim`: a borrower's (an open's full read), there before the read asks for a connection, so it
+  /** `claim`: that of a read that goes beside the slots (an open's full read), there before the read asks for a connection, so it
    *  goes in this task. Any other claim joins after, as it always did: a read that finds a shared
    *  connection free then leaves the kept one for the next. */
   private create(key: string, start: SharedReadStart<T>, claim?: FetchLane): Entry<T> {
     const entry: Entry<T> = { promise: undefined as unknown as Promise<T>, controller: new AbortController(), claims: claim ? [claim] : [], sent: false, waiting: 0 };
     const lane: FetchLane = { get interactive() { return entry.claims.some((c) => c.interactive); } };
     if (this.policy.yields) lane.yields = true;
-    if (claim?.borrows) lane.borrows = true;
+    if (claim?.beside) lane.beside = true;
     // Identity-guarded settle-delete: a successor (after an abort, or a newer read because this
     // one was sent) may hold the key before this one settles.
     entry.promise = start(entry.controller.signal, lane, () => { entry.sent = true; })

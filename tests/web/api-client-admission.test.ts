@@ -760,9 +760,10 @@ describe('fetch admission control', () => {
       await Promise.all([...hold, busy, record, screen]);
     });
 
-    // An open's full read has the reserved slot on loan (FetchLane.borrows): it can take seconds, and
-    // nothing the person waits on may be slower for it.
-    describe('on loan to an open\'s full read', () => {
+    // An open's full read (FetchLane.beside) leaves at once: a slot is held until the page has read
+    // its answer, so with all of them held the connections are often free. Off a slow host it can
+    // take seconds, and nothing the person waits on may be slower for it.
+    describe('an open\'s full read goes beside the slots', () => {
       // A cut read rejects, as a real fetch does.
       beforeEach(() => {
         fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
@@ -773,15 +774,9 @@ describe('fetch admission control', () => {
           init?.signal?.addEventListener('abort', cut, { once: true });
         }));
       });
-      const lend = async () => {
-        const hold = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/slow${i}`).catch(() => {}));
-        const full = vi.fn();
-        const read = apiGet('/api/chat/full', undefined, { lane: { interactive: true, borrows: true } }).then(full);
-        await tick();
-        expect(urls().at(-1)).toBe('/api/chat/full');
-        expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS + 1, queued: 0 });
-        return { hold, full, read };
-      };
+      const beside = (path: string, timeoutMs?: number) => apiGet(path, undefined, { ...(timeoutMs ? { timeoutMs } : {}), lane: { interactive: true, beside: true } });
+      const holdShared = (timeoutMs?: number) => Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/slow${i}`, undefined, timeoutMs ? { timeoutMs } : undefined).catch(() => {}));
+      const asks = (url: string) => urls().filter((u) => u === url).length;
       const finish = async (...reads: Array<Promise<unknown>>) => {
         let done = false;
         void Promise.all(reads).then(() => { done = true; });
@@ -790,141 +785,115 @@ describe('fetch admission control', () => {
         expect(getFetchQueueStats()).toEqual({ inFlight: 0, queued: 0 });
       };
 
-      it.each([
-        ['a first screen', { interactive: true }],
-        ["a chat's record", { interactive: true, yields: true }],
-      ])('%s takes it back at once; the full read asks again when it is free, and still answers', async (_who, lane) => {
-        const { hold, full, read } = await lend();
-        const owner = apiGet('/api/chat/owner', undefined, { lane }).catch(() => {});
+      it('with every shared slot held it goes at once, and the kept slot stays free for a first screen', async () => {
+        const hold = holdShared();
+        const full = beside('/api/chat/full');
         await tick();
-        expect(urls().at(-1)).toBe('/api/chat/owner');
-        expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS + 1, queued: 1 });
-        release('/api/chat/owner');
-        await owner;
+        expect(urls().at(-1)).toBe('/api/chat/full');
+        const owner = interactive('/api/chat/first-screen');
         await tick();
-        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(2);
-        expect(full).not.toHaveBeenCalled();
-        await finish(...hold, read);
-        expect(full).toHaveBeenCalledTimes(1);
+        expect(urls().at(-1)).toBe('/api/chat/first-screen');
+        // Just sent, it is not cut for the first screen.
+        expect(asks('/api/chat/full')).toBe(1);
+        expect(pending.map((p) => p.url)).toContain('/api/chat/full');
+        await finish(...hold, full, owner);
+        expect(asks('/api/chat/full')).toBe(1);
       });
 
-      it('a send gets the first shared slot that frees, as with no loan', async () => {
-        const { hold, read } = await lend();
+      it('four go at once; a fifth waits for one of them to end, and holds back no first screen', async () => {
+        const hold = holdShared();
+        const four = [0, 1, 2, 3].map((i) => beside(`/api/chat/full${i}`));
+        const fifth = beside('/api/chat/full4');
+        await tick();
+        expect(urls().slice(SHARED_FETCH_SLOTS)).toEqual([0, 1, 2, 3].map((i) => `/api/chat/full${i}`));
+        const owner = interactive('/api/chat/first-screen');
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/first-screen');
+        release('/api/chat/full2');
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/full4');
+        await finish(...hold, ...four, fifth, owner);
+      });
+
+      it('a send gets the first shared slot that frees', async () => {
+        const hold = holdShared();
+        const full = beside('/api/chat/full');
         const normal = apiGet('/api/normal').catch(() => {});
         const send = apiPost('/api/chat/send', { text: 'hi' }).catch(() => {});
         await tick();
         release('/api/slow0');
         await tick();
         expect(urls().at(-1)).toBe('/api/chat/send');
-        await finish(...hold, normal, send, read);
+        await finish(...hold, normal, send, full);
       });
 
-      it('a cut read goes behind a send that waits', async () => {
-        const { hold, read } = await lend();
-        const send = apiPost('/api/chat/send', { text: 'hi' }).catch(() => {});
-        const owner = apiGet('/api/chat/owner', undefined, { lane: { interactive: true } }).catch(() => {});
-        await tick();
-        expect(urls().at(-1)).toBe('/api/chat/owner');
-        release('/api/slow0');
-        await tick();
-        expect(urls().at(-1)).toBe('/api/chat/send');
-        release('/api/slow1');
-        await tick();
-        expect(urls().at(-1)).toBe('/api/chat/full');
-        await finish(...hold, send, read, owner);
-      });
-
-      it('its limit on waiting for a connection runs over all its waits: not anew after a cut, and not while it is out', async () => {
-        vi.useFakeTimers();
-        const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-          const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-          // Only the line's own limit may end a read here.
-          const timeoutMs = 120_000;
-          const own = (n: number) => apiGet(`/api/chat/owner${n}`, undefined, { timeoutMs, lane: { interactive: true } }).catch(() => {});
-          const hold = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/slow${i}`, undefined, { timeoutMs }).catch(() => {}));
-          const failed = vi.fn();
-          const read = apiGet('/api/chat/full', undefined, { timeoutMs, lane: { interactive: true, borrows: true } }).catch(failed);
-          await pass(5_000); // out
-          const first = own(1);
-          await pass(10_000); // waits
-          release('/api/chat/owner1');
-          await pass(3_000); // out again
-          expect(urls().at(-1)).toBe('/api/chat/full');
-          const second = own(2);
-          await pass(9_900); // 19.9 s of waiting in all
-          expect(failed).not.toHaveBeenCalled();
-          await pass(200);
-          expect(failed).toHaveBeenCalledTimes(1);
-          expect(failed.mock.calls[0][0]).toMatchObject({ name: 'TimeoutError' });
-          for (const p of pending.splice(0)) p.resolve(jsonResponse({}));
-          await pass(0);
-          await Promise.all([...hold, read, first, second]);
+      describe('one that is out for long', () => {
+        // Only the connection's own rules may end a read here.
+        const LONG = 120_000;
+        const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+        beforeEach(() => { vi.useFakeTimers(); });
+        afterEach(() => { vi.useRealTimers(); });
+        const end = async (...reads: Array<Promise<unknown>>) => {
+          let done = false;
+          void Promise.all(reads).then(() => { done = true; });
+          for (let i = 0; i < 20 && !done; i++) { for (const p of pending.splice(0)) p.resolve(jsonResponse({})); await pass(0); }
+          expect(done, 'every read answered its caller').toBe(true);
           expect(getFetchQueueStats()).toEqual({ inFlight: 0, queued: 0 });
-        } finally {
-          quiet.mockRestore();
-          vi.useRealTimers();
-        }
-      });
+        };
 
-      it('a cut read goes back to its own place: after what was asked before it, before what came later', async () => {
-        const hold = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/slow${i}`).catch(() => {}));
-        const before = apiGet('/api/before').catch(() => {});
-        const read = apiGet('/api/chat/full', undefined, { lane: { interactive: true, borrows: true } });
-        await tick();
-        const after = apiGet('/api/after').catch(() => {});
-        const owner = apiGet('/api/chat/owner', undefined, { lane: { interactive: true } }).catch(() => {});
-        await tick();
-        expect(urls().slice(SHARED_FETCH_SLOTS)).toEqual(['/api/chat/full', '/api/chat/owner']);
-        // The owner stays out, so only the shared line moves.
-        for (const url of ['/api/slow0', '/api/slow1', '/api/slow2']) { release(url); await tick(); }
-        expect(urls().slice(SHARED_FETCH_SLOTS + 2)).toEqual(['/api/before', '/api/chat/full', '/api/after']);
-        await finish(...hold, before, read, after, owner);
-      });
+        it.each([
+          ['a first screen', { interactive: true }],
+          ["a chat's record", { interactive: true, yields: true }],
+        ])('with every connection taken, %s cuts it; it asks again behind that read, twice at most, and still answers', async (_who, lane) => {
+          const hold = holdShared(LONG);
+          const answered = vi.fn();
+          // Out 25 s before the first cut: that time is no wait for a connection, so it is not refused for it.
+          const full = beside('/api/chat/full', LONG).then(answered);
+          const owners: Array<Promise<unknown>> = [];
+          for (const [i, out] of [25_000, 1_500, 1_500].entries()) {
+            await pass(out);
+            owners.push(apiGet(`/api/chat/owner${i}`, undefined, { timeoutMs: LONG, lane }).catch(() => {}));
+            await pass(0);
+            const cuts = Math.min(i + 1, 2);
+            expect(asks('/api/chat/full')).toBe(1 + cuts);
+            if (i < 2) expect(urls().slice(-2)).toEqual([`/api/chat/owner${i}`, '/api/chat/full']);
+            release(`/api/chat/owner${i}`);
+            await pass(0);
+          }
+          expect(answered).not.toHaveBeenCalled();
+          await end(...hold, full, ...owners);
+          expect(answered).toHaveBeenCalledTimes(1);
+        });
 
-      it('when its turn in the shared line comes while it is out, it keeps that slot and is not cut any more', async () => {
-        const { hold, read } = await lend();
-        const after = apiGet('/api/after').catch(() => {});
-        await tick();
-        release('/api/slow0');
-        await tick();
-        // With no loan this slot would have been the full read's; the one asked after it still waits.
-        expect(urls()).not.toContain('/api/after');
-        const owner = apiGet('/api/chat/owner', undefined, { lane: { interactive: true } }).catch(() => {});
-        await tick();
-        expect(urls().at(-1)).toBe('/api/chat/owner');
-        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(1);
-        await finish(...hold, read, after, owner);
-        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(1);
-      });
+        it('a write gets a connection too, and as many are cut as that takes: its own time runs from here', async () => {
+          const hold = holdShared(LONG);
+          const full = [0, 1, 2].map((i) => beside(`/api/chat/full${i}`, LONG));
+          await pass(1_500);
+          // Eight are out for the browser's six connections; one shared slot frees, and the save takes it.
+          const save = apiPost('/api/tasks/save', { text: 'k' }).catch(() => {});
+          await pass(0);
+          expect(urls()).not.toContain('/api/tasks/save');
+          release('/api/slow0');
+          await pass(0);
+          expect(urls().filter((u) => u === '/api/tasks/save')).toHaveLength(1);
+          // Seven were left: the two oldest gave way, and ask again behind it.
+          expect([0, 1, 2].map((i) => asks(`/api/chat/full${i}`))).toEqual([2, 2, 1]);
+          expect(urls().slice(-2).sort()).toEqual(['/api/chat/full0', '/api/chat/full1']);
+          await end(...hold, ...full, save);
+        });
 
-      it('however many chats are opened after it, it is cut twice at most, then waits its turn and goes', async () => {
-        const { hold, full, read } = await lend();
-        const owners: Array<Promise<unknown>> = [];
-        for (let i = 0; i < 6; i++) {
-          owners.push(apiGet(`/api/chat/owner${i}`, undefined, { lane: { interactive: true } }).catch(() => {}));
-          await tick();
-          expect(urls().at(-1), 'every first screen goes at once').toBe(`/api/chat/owner${i}`);
-          release(`/api/chat/owner${i}`);
-          await tick();
-        }
-        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(2);
-        release('/api/slow0');
-        await tick();
-        expect(urls().at(-1)).toBe('/api/chat/full');
-        await finish(...hold, ...owners, read);
-        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(3);
-        expect(full).toHaveBeenCalledTimes(1);
-      });
-
-      it('a full read that finds a shared slot free leaves the reserved one alone', async () => {
-        const full = apiGet('/api/chat/full', undefined, { lane: { interactive: true, borrows: true } }).catch(() => {});
-        const hold = Array.from({ length: SHARED_FETCH_SLOTS - 1 }, (_, i) => apiGet(`/api/slow${i}`).catch(() => {}));
-        const screen = interactive('/api/chat/first-screen').catch(() => {});
-        await tick();
-        expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS + 1, queued: 0 });
-        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(1);
-        await finish(full, ...hold, screen);
+        it('is left alone while a connection is free', async () => {
+          const hold = holdShared(LONG);
+          const full = beside('/api/chat/full', LONG);
+          await pass(5_000);
+          release('/api/slow0');
+          await pass(0);
+          const owner = apiGet('/api/chat/owner', undefined, { timeoutMs: LONG, lane: { interactive: true } });
+          await pass(0);
+          expect(urls().at(-1)).toBe('/api/chat/owner');
+          expect(asks('/api/chat/full')).toBe(1);
+          await end(...hold, full, owner);
+        });
       });
     });
 

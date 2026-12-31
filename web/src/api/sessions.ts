@@ -352,7 +352,7 @@ export async function fetchSessionHistory(
     turns?: number;
     /** The person is waiting on this read (the first screen of the chat they opened, or its full
      *  read): it takes the connection kept for such a read (api/client.ts INTERACTIVE_RESERVED), a
-     *  full read only on loan (FetchLane.borrows). */
+     *  full read goes beside them all (FetchLane.beside). */
     interactive?: boolean;
     /** The raw view's read: assistant rows also carry `rawText`, the reply as the session wrote it
      *  (the server leaves it off every other read). */
@@ -451,13 +451,13 @@ async function fetchSessionHistoryOnce(
 }
 
 /**
- * A history read's claim to the kept connection, when the person waits on it: a first screen's
- * outright, a full read's on loan (FetchLane.borrows). On loan whoever asks: a person's open may
- * join a full read that already waits for no one, and only that open's claim is added then. With no
- * one waiting on it, `borrows` says nothing.
+ * A history read's claim to a connection, when the person waits on it: a first screen's to the kept
+ * one, a full read's to one beside the slots (FetchLane.beside). Said whoever asks: a person's open
+ * may join a full read that already waits for no one, and only that open's claim is added then. With
+ * no one waiting on it, `beside` says nothing.
  */
 function historyLane(opts: Parameters<typeof fetchSessionHistory>[1]): FetchLane {
-  return { interactive: opts?.interactive === true, ...(opts?.source ? {} : { borrows: true }) };
+  return { interactive: opts?.interactive === true, ...(opts?.source ? {} : { beside: true }) };
 }
 
 async function fetchSessionHistoryRaw(
