@@ -13,6 +13,7 @@
  */
 import type { SessionHintState, SessionRecord } from '../types.js';
 import { heldStatement } from '../sessions/hook-statement.js';
+import { withoutReadBack } from '../sessions/words-told.js';
 
 /** Messages after which a line is whole again: a net for a conversation that moved far from it. */
 export const STANDING_FULL_EVERY = 20;
@@ -129,12 +130,14 @@ const WHOLE_ONCE_KINDS: ReadonlySet<string> = new Set(['threads-held', 'threads-
 const readOnce = (kind: string): boolean => kind.startsWith(KEY_PREFIX) || WHOLE_ONCE_KINDS.has(kind);
 
 /**
- * `state` without what it says of standing lines and of the hints given whole once: a new
- * conversation under the same record holds none of them.
+ * `state` without what it says of standing lines, of the hints given whole once and of which of the
+ * user's messages were read back whole (words-told.ts): a new conversation under the same record holds
+ * none of them.
  */
 export function withoutStandingLines(state: SessionHintState | undefined): SessionHintState | undefined {
-  if (!state || !Object.keys(state.told).some(readOnce)) return state;
-  return { ...state, told: Object.fromEntries(Object.entries(state.told).filter(([k]) => !readOnce(k))) };
+  const kept = withoutReadBack(state);
+  if (!kept || !Object.keys(kept.told).some(readOnce)) return kept;
+  return { ...kept, told: Object.fromEntries(Object.entries(kept.told).filter(([k]) => !readOnce(k))) };
 }
 
 /** Is `kind` a standing line's entry in `hintState.told` (not a message hint: views leave it out)? */
@@ -143,8 +146,8 @@ export const isStandingLineKind = (kind: string): boolean => kind.startsWith(KEY
 /**
  * A queued row was removed, edited or cancelled before the session read it: a sentence only it
  * carried whole was never read, so the next notice says it whole. Which row carried it is not
- * kept, so every line is forgotten, and so is a list given whole once (the thread list): the cost is
- * one whole sentence and one whole list. Never throws.
+ * kept, so every line is forgotten, and so are a list given whole once (the thread list) and the list of his
+ * messages read back whole: the cost is one whole sentence, one whole list and one whole readback. Never throws.
  */
 export async function forgetStandingLines(sessionId: string): Promise<void> {
   try {

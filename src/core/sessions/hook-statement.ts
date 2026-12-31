@@ -65,18 +65,16 @@ export function heldStatement<T extends { byHookAt?: string; prior?: Omit<T, 'pr
 }
 
 /**
- * When this conversation was last told `noted` before the compaction going on now (ms), or undefined when
+ * What this conversation was last told of `noted` before the compaction going on now, or undefined when
  * it never was, as far as the record says. The hooks of one compaction run side by side, and the last of
  * them records the statement: one made within HOOK_BOUNDARY_MS is taken for this compaction's own, so what
  * stood before it counts.
  */
-export function lastStatedAt(noted: SessionHintTold | undefined, record: { lastCompactAt?: string }, nowMs: number): number | undefined {
+export function lastStated(noted: SessionHintTold | undefined, record: { lastCompactAt?: string }, nowMs: number): Omit<SessionHintTold, 'prior'> | undefined {
   const fresh = (t: { byHookAt?: string }): boolean => !!t.byHookAt && nowMs - Date.parse(t.byHookAt) < HOOK_BOUNDARY_MS
   let held = heldStatement(noted, record)
   if (held && fresh(held)) held = held === noted?.prior ? undefined : noted?.prior
-  if (!held || fresh(held)) return undefined
-  const at = Date.parse(held.at)
-  return Number.isFinite(at) ? at : undefined
+  return held && !fresh(held) && Number.isFinite(Date.parse(held.at)) ? held : undefined
 }
 
 /**

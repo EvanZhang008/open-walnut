@@ -27,6 +27,7 @@ import { layOutRestatement, type RestatedSection } from './restatement-parts.js'
 import { ROLE_RULES_HINT, USER_WORDS_HINT } from '../hints/hint-origin.js';
 import { withoutCredentials } from '../credential-text.js';
 import { promptRollback } from './prompt-blocks.js';
+import { readBackNote } from './words-told.js';
 
 export type { OpenAsk, OpenBoard, OpenSubtask, OpenWait } from './open-items-text.js';
 
@@ -91,9 +92,10 @@ async function instructionPart(record: SessionRecord, task: Task, sid: string, p
   return { ...EMPTY, text: split.parts[part - 1], instructionPart: { part, of: count }, ...(preview ? {} : { delivered }) };
 }
 
-async function wordsTold(sessionId: string): Promise<void> {
+/** His words reached the session: that, and which of them it was given whole (words-told.ts). `record`: as it was when they were composed. */
+async function wordsTold(record: SessionRecord, readBack: Record<string, string> | undefined): Promise<void> {
   const { noteHintStatedByHook } = await import('../hints/hint-send.js');
-  await noteHintStatedByHook(sessionId, USER_WORDS_HINT);
+  await noteHintStatedByHook(record.claudeSessionId, USER_WORDS_HINT, Date.now(), readBackNote(readBack, record));
 }
 
 /** His words as the hooks of one compaction give them, and what names them: the messages and which of them are one line. */
@@ -136,7 +138,7 @@ async function wordsPartAnswer(record: SessionRecord, task: Task, sid: string, p
   const parts = round?.read.parts ?? [];
   if (!round || part > parts.length) return { ...EMPTY, wordsPart: { part, of: parts.length } };
   const delivered = async (): Promise<void> => {
-    if (noteWordsPartServed(sid, part, parts.length, Date.now(), round.snapshot)) await wordsTold(record.claudeSessionId);
+    if (noteWordsPartServed(sid, part, parts.length, Date.now(), round.snapshot)) await wordsTold(record, round.read.readBack);
   };
   return { ...EMPTY, text: parts[part - 1], wordsPart: { part, of: parts.length }, ...(preview ? {} : { delivered }) };
 }
@@ -411,11 +413,13 @@ async function collectOnce(
       const words = beside || opts.full || opts.wordsParts ? null : await wordsRecordFor(task).catch(() => null);
       let recent = '';
       let recentWhole = false;
+      let recentReadBack: Record<string, string> | undefined;
       if (beside) recent = opts.full ? beside.parts[0] ?? '' : wordsInPartsLine(beside.parts.length);
       else if (words) {
         const main = wordsForMainHook(words, Math.max(WORDS_MAIN_MIN, Math.min(WORDS_MAIN_MAX, WORDS_MAIN_WITH_OWED - owed.length)), await wordsRuleFor(task, words, caller.record));
         recent = main.text;
         recentWhole = main.whole && !opts.preview;
+        recentReadBack = main.readBack;
       }
       // What the task was set to do, word for word: a summary that narrowed the goal never stands alone
       // (scope-kept.ts). Only in the room the head leaves, so the rest of the restatement keeps its place.
@@ -469,7 +473,7 @@ async function collectOnce(
           await hints.told(new Set(hints.blocks.filter((h) => whole(h.text)).map((h) => h.kind)));
           if (place && whole(open)) await statePlaceAfterCompaction(record, task);
           if (restated && whole(changed!)) await noteInstructionNoticeStatedByHook(record, task);
-          if (recentWhole && whole(recent)) await wordsTold(sid);
+          if (recentWhole && whole(recent)) await wordsTold(caller.record, recentReadBack);
         };
       }
     }
@@ -487,7 +491,9 @@ export async function readWordsForCaller(callerSid: string | undefined, q: strin
   const caller = await resolveCaller((callerSid ?? '').trim()).catch(() => null);
   if (caller?.kind !== 'session' || !caller.record.taskId) return 'Only a task\'s own session reads the user\'s words to it here.';
   const { readUserAsks } = await import('./user-asks.js');
-  return readWords(await readUserAsks(caller.record.taskId), q);
+  const file = await readUserAsks(caller.record.taskId);
+  if (!/^\s*request:/i.test(q)) return readWords(file, q);
+  return readWords(file, q, await (await import('./settled-asks.js')).askMattersFor(caller.record.taskId, file.asks));
 }
 
 /** The block the session reads. '' when nothing is open, so nothing is injected. */

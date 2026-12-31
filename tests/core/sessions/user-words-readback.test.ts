@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { addAsk, ASK_TEXT_MAX, CLOSED_MAX, emptyUserAsks, type UserAsksFile } from '../../../src/core/sessions/user-asks-model.js'
 import {
   cutWords, noteWordsPartServed, ONE_MESSAGE_MAX, readWholeCall, readWords, WORDS_HOOK_PARTS, WORDS_PAGE_MAX, WORDS_PART_MAX,
-  wordsForMainHook, wordsReadback, wordsReadbackText,
+  wordsForMainHook, wordsReadback, wordsAtOnce,
 } from '../../../src/core/sessions/user-words-readback.js'
 import { HOOK_CONTEXT_MAX } from '../../../src/core/sessions/open-items.js'
 
@@ -26,7 +26,7 @@ describe('his words after a compaction', () => {
     const paste = `${'a'.repeat(361)}\n${early}\n${'b'.repeat(700)}\n${middle}\n${'c'.repeat(850)}\nlast line`
     let f = fileOf(['first', paste, 'later'])
     f = { ...f, asks: f.asks.map((a) => (a.text === paste ? { ...a, images: ['/data/images/p1.png'] } : a)) }
-    for (const text of [wordsReadback(f).parts.join('\n'), wordsForMainHook(f, 4_500).text, wordsReadbackText(f)]) {
+    for (const text of [wordsReadback(f).parts.join('\n'), wordsForMainHook(f, 4_500).text, wordsAtOnce(f).parts[0]]) {
       expect(text).toContain(paste)
       expect(text).toContain('/data/images/p1.png')
       expect(text.indexOf('first')).toBeLessThan(text.indexOf('later'))
@@ -51,7 +51,7 @@ describe('his words after a compaction', () => {
       for (const p of r.parts) expect(p.length).toBeLessThanOrEqual(WORDS_PART_MAX)
       expect(r.count + r.left).toBe(n)
       f.asks.forEach((a, i) => {
-        if (i < r.left) expect(all).not.toContain(`--- ${a.id},`)
+        if (i < r.left) expect(all).not.toMatch(new RegExp(`^${a.id} `, 'm'))
         else expect(all.includes(a.text) || all.includes(readWholeCall(a.id))).toBe(true)
       })
       if (r.left) expect(all).toContain(`"words":"before:${id(r.left)}"`)
@@ -60,12 +60,21 @@ describe('his words after a compaction', () => {
       for (let q: string | undefined = 'all', k = 0; q && k < 100; k++) {
         const page = readWords(f, q)
         expect(page.length).toBeLessThanOrEqual(WORDS_PAGE_MAX)
-        for (const m of page.matchAll(/^--- (ua-\d+),/gm)) seen.add(m[1])
+        for (const m of page.matchAll(/^(ua-\d+) \d\d-\d\d \d\d:\d\d$/gm)) seen.add(m[1])
         q = /"words":"(before:ua-\d+)"/.exec(page)?.[1]
       }
       expect(seen.size).toBe(n)
       for (const a of f.asks) if (a.text.length > ONE_MESSAGE_MAX) expect(readWords(f, a.id)).toContain(a.text)
     }
+  })
+
+  it('the heading of a message is its id and when he wrote it, nothing that repeats on each; the head says how to read it', () => {
+    const f = fileOf(['Water the north bed.', 'Then the south one.'])
+    f.asks[1].via = 'letter'
+    f.asks[1].about = 'Which bed next?'
+    const text = wordsAtOnce(f).parts[0]
+    expect(text).toContain(`\n\n${id(0)} 12-22 20:00\nWater the north bed.\n\n${id(1)} 12-22 20:05, answering your letter "Which bed next?"\nThen the south one.`)
+    expect(text.split('\n')[0]).toContain('oldest first, each with its id and time (MM-DD, UTC).')
   })
 
   it('a cut keeps the start and the end, says how many characters are missing, and fits its room', () => {
@@ -86,13 +95,13 @@ describe('his words after a compaction', () => {
   })
 
   it('a password he typed is hidden, and the readback says where it is', () => {
-    const text = wordsReadbackText(fileOf(['the password: Hunter2-made-up-77']))
+    const text = wordsAtOnce(fileOf(['the password: Hunter2-made-up-77'])).parts[0]
     if (!text.includes('Hunter2-made-up-77')) expect(text).toContain('the original is in task_history')
   })
 
   it('only what he wrote by the compaction rides a later message; nothing when he wrote nothing', () => {
     const f = fileOf(['before it', 'after it'])
-    const text = wordsReadbackText(f, { upTo: T0 + 60_000 })
+    const text = wordsAtOnce(f, { upTo: T0 + 60_000 }).parts[0]
     expect(text).toContain('before it')
     expect(text).not.toContain('after it')
     expect(wordsReadback(emptyUserAsks('t1'))).toMatchObject({ parts: [], count: 0, left: 0 })

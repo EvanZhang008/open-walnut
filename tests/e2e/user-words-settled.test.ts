@@ -9,7 +9,11 @@
  *   b. a session's own ack_answer on the result, let through by a later message of his elsewhere: whole;
  *   c. his own press of Acknowledge on that result: a line, whose call reads it whole;
  *   d. a decision the task then asks on that card: whole again;
- *   e. his own close of a thread: a line; a session's close that quotes him: whole.
+ *   e. his own close of a thread: a line; a session's close that quotes him: whole;
+ *   f. two compactions in a row: what the first gave whole and is answered is a line in the second, which is
+ *      shorter; his unanswered message is whole in both; he writes on that thread again, and it is whole.
+ *   g. the task sends his words on to another task: whole, then a line that names it while it works; a message the
+ *      card only lists that task for stays whole; that task completes with no answer: whole again.
  * Only the Claude CLI is faked (no CLI runs: the messages wait in the queue). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -26,10 +30,11 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
-import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { applyOwedAnswer, readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { readThreads, setThreadAnswers, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
+import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { threadsOnNow } from '../../src/core/org/keeps-threads.js'
@@ -91,9 +96,29 @@ async function answered(t: Node, thread: OrgThread, state = 'answered'): Promise
 async function wordsAfterCompaction(t: Node): Promise<string> {
   const at = new Date(Date.now() + 30 * 60_000).toISOString()
   const id = `c-${++n}`
-  await updateSessionRecord(t.sid, { lastCompactUuid: id, lastCompactAt: at, hintState: { sends: 1, told: { 'user-words': { send: 1, hash: 'words', at, compact: id } } } } as never)
+  // Every message so far was given whole, on a matter that stood elsewhere: a line is then for what is over alone.
+  const ids = Object.fromEntries((await readUserAsks(t.id)).asks.map((a) => [a.id, 'earlier']))
+  await updateSessionRecord(t.sid, { lastCompactUuid: id, lastCompactAt: at, hintState: { sends: 1, told: { 'user-words': { send: 1, hash: 'words', at, compact: id, readBack: { sid: t.sid, ids } } } } } as never)
   const parts = await Promise.all([1, 2, 3].map((i) => call(`/api/v1/me/open?hook=compact&words_part=${i}&words_of=3`, 'GET', undefined, t.sid)))
   return parts.map((p) => p.text as string).join('\n\n')
+}
+/**
+ * One compaction as the CLI runs it: the hooks ask, their answers leave the server, and the boundary is read.
+ * Then it lies half an hour past everything he wrote so far, as the next compaction will find it.
+ */
+async function compaction(t: Node): Promise<string> {
+  const id = `c-${++n}`
+  const parts = await Promise.all([1, 2, 3].map((i) => call(`/api/v1/me/open?hook=compact&words_part=${i}&words_of=3`, 'GET', undefined, t.sid)))
+  const told = await vi.waitFor(async () => {
+    const got = (await getSessionByClaudeId(t.sid))!.hintState?.told['user-words']
+    expect(got?.byHookAt && Date.now() - Date.parse(got.byHookAt) < 10_000, 'told by these hooks').toBe(true)
+    return got!
+  }, { timeout: 10_000, interval: 50 })
+  const at = new Date(Date.now() + 30 * 60_000).toISOString()
+  const { byHookAt: _now, prior: _prior, ...kept } = told
+  const cur = (await getSessionByClaudeId(t.sid))!
+  await updateSessionRecord(t.sid, { lastCompactUuid: id, lastCompactAt: at, hintState: { ...cur.hintState!, told: { ...cur.hintState!.told, 'user-words': { ...kept, at, compact: id } } } } as never)
+  return parts.map((p) => p.text as string).filter(Boolean).join('\n\n')
 }
 const readCall = (text: string, words: string): string | undefined => text.split('\n').find((l) => l.startsWith('- ') && l.includes(words.slice(0, 40)))?.match(/open_items (\{.*\})$/)?.[1]
 const settle = async (id: string): Promise<void> => { await settleUserStatusSync(); await syncUserStatuses(new Set([id])); await settleUserStatusSync() }
@@ -104,8 +129,8 @@ beforeAll(async () => {
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  await call('/api/config', 'PUT', { experimental: { threads_requests: true, ack_means_known: true, threads_one_card: true } })
-  await vi.waitFor(() => expect([threadsOnNow(), oneCardNow()]).toEqual([true, true]), { timeout: 10_000, interval: 50 })
+  await call('/api/config', 'PUT', { experimental: { threads_requests: true, ack_means_known: true, threads_one_card: true, threads_request_response: true } })
+  await vi.waitFor(() => expect([threadsOnNow(), oneCardNow(), requestResponseNow()]).toEqual([true, true, true]), { timeout: 10_000, interval: 50 })
 }, 60_000)
 
 afterAll(async () => {
@@ -196,5 +221,64 @@ describe('after a compaction, a message of his', () => {
     expect(words).not.toContain(design('fence'))
     expect(readCall(words, design('fence'))).toBeTruthy()
     expect(words).toContain(design('lawn'))
+  })
+
+  it('given whole by one compaction is a line in the next once answered; an unanswered one is whole in both, and news on the thread makes it whole again', { timeout: 120_000 }, async () => {
+    const t = await newTask('Build the greenhouse')
+    const plan = ['greenhouse', 'shelves', 'path'].map(design).join('\n')
+    const done = await hisMessage(t, plan)
+    await hisMessage(t, design('well'))
+    const waiting = (await readUserAsks(t.id)).asks.find((a) => a.text === design('well'))!
+    await answered(t, done)
+    await newerMessages(t, waiting.id)
+
+    const first = await compaction(t)
+    expect(first).toContain(plan)
+    expect(first).toContain(design('well'))
+    expect(first).not.toContain('Older messages with nothing new')
+
+    const second = await compaction(t)
+    expect(second.length).toBeLessThan(first.length)
+    expect(second).not.toContain(design('greenhouse'))
+    expect(second).not.toContain(design('path'))
+    expect(second).toContain(design('well'))
+    const line = second.split('\n').find((l) => l.startsWith('- '))!
+    expect(line).toContain(`, answered, ${plan.length} characters: `)
+    const args = JSON.parse(/open_items (\{.*\})$/.exec(line)![1]) as { words: string }
+    expect((await call(`/api/v1/me/open?words=${args.words}`, 'GET', undefined, t.sid)).text).toContain(plan)
+
+    // He writes on that thread again: news on the matter.
+    await call(`/api/v1/sessions/${t.sid}/messages`, 'POST', { text: 'And a second door on the south side.', threadId: done.id, messageId: `qm-greenhouse-${++n}` })
+    await vi.waitFor(async () => expect((await threadOf(t, done.id)).messages.length).toBeGreaterThan(1), { timeout: 10_000, interval: 50 })
+    const third = await compaction(t)
+    expect(third).toContain(plan)
+    expect(third).toContain(design('well'))
+  })
+
+  it('sent on to a task is a line while that task works, one the card only lists it for is whole, and whole again once it completed with no answer', { timeout: 120_000 }, async () => {
+    const t = await newTask('Run the nursery')
+    const crew = await newTask('Nursery crew')
+    const sentOn = await hisMessage(t, design('seedlings'))
+    const listed = await hisMessage(t, design('compost'))
+    await call('/api/v1/messages', 'POST', { to: crew.id, title: 'Seedlings', text: `Please do this for him: ${design('seedlings')}`, expect_reply: true, thread: sentOn.id }, t.sid)
+    await call(`/api/v1/tasks/${t.id}/threads/${listed.id}`, 'PATCH', { add_tasks: [crew.id] }, t.sid)
+    await newerMessages(t)
+    await updateSessionRecord(crew.sid, { process_status: 'running' })
+    await call(`/api/tasks/${crew.id}`, 'PATCH', { phase: 'IN_PROGRESS' })
+    await settle(crew.id)
+    expect((await getTask(crew.id)).user_status?.state).toBe('working')
+
+    const first = await compaction(t)
+    expect(first).toContain(design('seedlings'))
+    const second = await compaction(t)
+    expect(second).not.toContain(design('seedlings'))
+    expect(second).toContain(design('compost'))
+    const line = second.split('\n').find((l) => l.startsWith('- '))!
+    expect(line).toContain(`handed to ${crew.id} "Nursery crew", its result not in, ${design('seedlings').length} characters: `)
+    expect(line).not.toContain('answered')
+
+    await call(`/api/tasks/${crew.id}/complete`, 'POST', {})
+    await settle(crew.id)
+    expect(await compaction(t)).toContain(design('seedlings'))
   })
 })

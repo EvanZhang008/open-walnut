@@ -33,14 +33,13 @@ const BUILDERS: Record<string, () => string> = {
   owedWakeBody: () => model.owedWakeBody([ask], NOW),
   wordsBlock: () => words.wordsBlock(ask),
   wordsReadback: () => words.wordsReadback(file).parts.join('\n'),
-  wordsReadbackText: () => words.wordsReadbackText(file),
   wordsAtOnce: () => words.wordsAtOnce(file).parts.join('\n'),
   wordsForMainHook: () => words.wordsForMainHook(file, 4_500).text,
   readWords: () => words.readWords(file, 'all'),
 }
 /** Builders of a settled message's one line: a cut of its own kind, said by the line's length and its read call. */
 const LINES: Record<string, () => string> = {
-  wordsIndexLine: () => words.wordsIndexLine(ask),
+  wordsIndexLine: () => words.wordsIndexLine([ask]),
 }
 /** Texts no session acts on as his message. */
 const NOT_READ_AS_HIS_WORDS: Record<string, string> = {
@@ -88,8 +87,8 @@ describe('his words are never cut silently', () => {
       ...ask, id: `ua-1${String(i).padStart(3, '0')}`, at: new Date(NOW - 9_000_000 + i * 60_000).toISOString(), text: `Bed ${i}. ${LONG.slice(0, 400)}`, state: 'closed', closedBy: 'complete',
     }))
     const f: UserAsksFile = { version: 1, taskId: 't1', asks: over }
-    const rule: words.WordsRule = { settled: new Map(over.map((a) => [a.id, { by: 'complete' as const }])), since: NOW }
-    for (const text of [words.wordsReadback(f, { rule }).parts.join('\n'), words.wordsReadbackText(f, { rule }), words.wordsForMainHook(f, 12_000, rule).text]) {
+    const rule: words.WordsRule = { settled: new Map(over.map((a) => [a.id, { by: 'complete' as const }])), readBack: Object.fromEntries(over.map((a) => [a.id, '-'])) }
+    for (const text of [words.wordsReadback(f, { rule }).parts.join('\n'), words.wordsAtOnce(f, { rule }).parts[0], words.wordsForMainHook(f, 12_000, rule).text]) {
       const lines = text.split('\n').filter((l) => l.startsWith('- '))
       expect(lines).toHaveLength(4)
       lines.forEach((l, i) => expect(lineFault(l, over[i], f)).toBeNull())

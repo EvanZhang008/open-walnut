@@ -12,7 +12,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-user-word
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask, _resetForTesting } from '../../../src/core/task-manager.js'
 import { carryUserWords, dropRewoundWords, fileLaunchWords, keptByRewind, rowOfHis, prepareUserAskCapture, readUserAsks, wordsRecordFor } from '../../../src/core/sessions/user-asks.js'
-import { wordsReadbackText } from '../../../src/core/sessions/user-words-readback.js'
+import { wordsAtOnce } from '../../../src/core/sessions/user-words-readback.js'
 
 let n = 0
 const newTask = async () => (await addTask({ title: `Plant the beds ${++n}`, project: 'garden' } as never)).task
@@ -36,7 +36,7 @@ describe('words that pass no chat send', () => {
     await fileLaunchWords({ taskId: task.id, message: 'an agent wrote this', source: 'quick-start', callerSid: 'agent-1' })
     await fileLaunchWords({ taskId: task.id, message: 'a routine wrote this', source: 'routine' })
     expect(await textsOf(task.id)).toEqual([plan])
-    expect(wordsReadbackText((await wordsRecordFor(task))!)).toContain(plan)
+    expect(wordsAtOnce((await wordsRecordFor(task))!).parts[0]).toContain(plan)
   })
 
   it('a fork takes his words along, owed by the task they were asked in only', async () => {

@@ -25,7 +25,8 @@ import { filedCount,
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { promptRollback } from './prompt-blocks.js';
 import { threadWordsFor } from './user-asks-threads.js';
-import { lastStatedAt } from './hook-statement.js';
+import { lastStated } from './hook-statement.js';
+import { readBackHeld } from './words-told.js';
 import { USER_WORDS_HINT } from '../hints/hint-origin.js';
 import type { WordsRule } from './user-words-readback.js';
 
@@ -354,20 +355,19 @@ export const WORDS_CLOCK_MARGIN_MS = 10 * 60_000;
 
 /**
  * Which of his messages this session's readback gives as one line (user-words-readback.ts WordsRule):
- * those settled, and written before his words were last read back to this conversation. None when they
- * never were, or with the prompt rollback on. Never throws.
+ * of those the last readback to this conversation listed, the ones settled, or with nothing new since. None
+ * when it has no such list (the rule then only says where each matter stands, for the record of this
+ * readback), or with the prompt rollback on. Never throws.
  */
 export async function wordsRuleFor(
-  task: Pick<Task, 'id' | 'phase'>, file: UserAsksFile, record: Pick<SessionRecord, 'hintState' | 'lastCompactAt'> | null | undefined, nowMs = Date.now(),
+  task: Pick<Task, 'id' | 'phase'>, file: UserAsksFile, record: Partial<Pick<SessionRecord, 'claudeSessionId' | 'hintState' | 'lastCompactAt' | 'inPlaceRewinds'>> | null | undefined, nowMs = Date.now(),
 ): Promise<WordsRule | undefined> {
   if (promptRollback()) return undefined;
-  const at = lastStatedAt(record?.hintState?.told[USER_WORDS_HINT], record ?? {}, nowMs);
-  if (at === undefined) return undefined;
-  // Read back with a later message, they were due since the boundary before it: count from that one.
-  const boundary = Date.parse(record?.lastCompactAt ?? '');
-  const since = (Number.isFinite(boundary) ? Math.min(at, boundary) : at) - WORDS_CLOCK_MARGIN_MS;
-  const { settledAsksFor } = await import('./settled-asks.js');
-  return { settled: await settledAsksFor(task, file.asks), since };
+  const { asksStandingFor } = await import('./settled-asks.js');
+  const standing = await asksStandingFor(task, file.asks);
+  const told = lastStated(record?.hintState?.told[USER_WORDS_HINT], record ?? {}, nowMs);
+  const readBack = readBackHeld(told, record ?? {});
+  return { ...standing, ...(readBack ? { readBack } : {}) };
 }
 
 /** Stale owed asks of these tasks, for a lead's team note. Never throws. */

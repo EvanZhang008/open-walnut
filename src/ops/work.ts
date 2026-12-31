@@ -669,9 +669,9 @@ defineOp({
   // A hook's call prints what a harness reads as it is: never shaped or cut.
   answer: { ...OPEN_ITEMS_ANSWER, whole_for: (args) => args.hook !== undefined || args.words !== undefined || args.full === true },
   input: {
-    words: z.string().regex(/^(?:all|(?:before:)?ua-[a-z0-9]{4,16})$/i).optional().describe(
+    words: z.string().regex(/^(?:all|(?:before:|request:)?ua-[a-z0-9]{4,16})$/i).optional().describe(
       'What the user said in this task, in his own words (Walnut\'s record, which no compaction shortens): a message\'s id (ua-...) reads it whole, '
-      + '"all" the newest ones, "before:ua-..." the ones before it. Read a message Walnut shows cut before you act on it'),
+      + '"all" the newest ones, "before:ua-..." the ones before it, "request:ua-..." all of its request up to it. Read a message Walnut shows cut before you act on it'),
     hook: z.enum(['compact', 'stop']).optional().describe(
       'Set by Walnut\'s own hooks: compact = after a compaction, in the JSON shape a Claude Code SessionStart hook prints; '
       + 'stop = at a turn end, only whether a request to you or an Ask here question is still unanswered, as a Stop hook\'s block answer'),

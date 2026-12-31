@@ -162,6 +162,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-return.ts#pickUnheard': { how: 'own', why: 'whether the question put on this card is the one his pick there answered, so he is not asked it again before a word of what came of it' },
   'src/core/org/held-press.ts#answersAnother': { how: 'own', why: 'the question his late press names on this card is the one the card itself asks now, so its own time of asking counts' },
   'src/core/org/answered-twins.ts#endPlace': { how: 'own', why: 'the message on the card that asks the very question the card shows for its report' },
+  'src/core/sessions/settled-asks.ts#decisionHolds': { how: 'own', why: 'whether the question stored on a message of the card is the one that same card waits on, so only its request\'s messages are read back whole; an id no message has holds the whole card' },
   'src/core/sessions/decision-twins.ts#reportAsksAgain': { how: 'own', why: 'whether a card of the same task keeps the report\'s question: that card asks it again itself' },
   'src/core/org/undecided-write.ts#askSameOnce': { how: 'own', why: 'the questions of one card, told as brought by this merge or kept there before it' },
   'src/core/org/thread-take-back.ts#tookOf': { how: 'own', why: 'keeps the card\'s own id on his message that ends its decision' },

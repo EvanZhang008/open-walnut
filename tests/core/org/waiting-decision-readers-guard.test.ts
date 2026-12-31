@@ -44,6 +44,7 @@ const LISTED: Readonly<Record<string, readonly [number, string]>> = {
   'src/core/ask-repeat.ts': [2, 'a card he answered, named by a question that repeats it: whether his answer is newer than its question, and what he answered'],
   'src/core/org/threads-model.ts': [1, 'whether a write words the card anew'],
   'src/core/sessions/card-answered.ts': [1, 'a time alone'],
+  'src/core/sessions/settled-asks.ts': [1, 'what done looks like on a card an agent titled, beside its title on the line of an older message'],
   'src/ops/org-answer-shapes.ts': [3, 'the question asked in another task, the one his unanswered words came on (ask_replied), and the card\'s own choices beside waitingDecision'],
 }
 

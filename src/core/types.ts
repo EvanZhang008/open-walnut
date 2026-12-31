@@ -452,6 +452,11 @@ export interface SessionHintTold {
    * (sessions/hook-statement.ts) and the conversation still holds this one.
    */
   prior?: Omit<SessionHintTold, 'prior'>;
+  /**
+   * Of the user's own words (`user-words`): what the conversation `sid` was given of his messages, by id (the key of
+   * its matter then, or that it was left out), and how many in-place rewinds it had (sessions/words-told.ts).
+   */
+  readBack?: { sid: string; ids: Record<string, string>; rewinds?: number };
 }
 
 /** One input of his to a session (SessionRecord.personInputs): `row`, the queue row his message was filed under; `chat`, typed into the chat;

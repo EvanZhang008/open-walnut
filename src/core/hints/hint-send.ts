@@ -19,7 +19,7 @@
 
 import { REFERENCE_CARDS_OPEN } from '../sessions/reference-cards.js';
 import { isPureLeader } from '../org/pure-leader.js';
-import type { Config, MessageHintRole, MessageHintTrigger, SessionHintState, SessionRecord, Task } from '../types.js';
+import type { Config, MessageHintRole, MessageHintTrigger, SessionHintState, SessionHintTold, SessionRecord, Task } from '../types.js';
 import { log } from '../../logging/index.js';
 import { generateId } from '../session-queue-store.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
@@ -30,6 +30,7 @@ import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, 
 import { dueReasons } from './hint-schedule.js';
 import { HOOK_RACE_MS, heldStatement, hookStatementVoid } from '../sessions/hook-statement.js';
 import { swapStandingLines } from './standing-lines.js';
+import { readBackNote } from '../sessions/words-told.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT } from './hint-origin.js';
 import { withAskSent } from '../sessions/ask-unanswered.js';
 import type { AwayState } from '../org/user-away.js';
@@ -49,7 +50,7 @@ import { withReadScope } from '../read-scope.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 
 type HintRecord = Pick<SessionRecord, 'output_mode' | 'output_mode_injected' | 'hintState' | 'lastCompactUuid' | 'lastCompactAt'>
-  & Partial<Pick<SessionRecord, 'claudeSessionId' | 'taskId' | 'threadMeta' | 'asksSent' | 'profile'>>;
+  & Partial<Pick<SessionRecord, 'claudeSessionId' | 'taskId' | 'threadMeta' | 'asksSent' | 'profile' | 'inPlaceRewinds'>>;
 type HintConfig = Pick<Config, 'session'> | null;
 
 /** Hints a send asks for by kind (`on_request`), with an argument (a question's number). */
@@ -253,7 +254,7 @@ export function advanceHintState(
   cur: SessionHintState | undefined,
   record: HintRecord | null | undefined,
   told: Record<string, string>,
-  opts: { now: number; byHook?: boolean; count?: boolean },
+  opts: { now: number; byHook?: boolean; count?: boolean; /** With the user's words: which it gave whole (sessions/words-told.ts). */ readBack?: SessionHintTold['readBack'] },
 ): SessionHintState {
   const base = cur ?? seededState(record);
   const sends = base.sends + (opts.count === false ? 0 : 1);
@@ -275,6 +276,7 @@ export function advanceHintState(
       ...(record?.lastCompactUuid ? { compact: record.lastCompactUuid } : {}),
       ...(opts.byHook ? { byHookAt: at } : {}),
       ...(held ? { prior: held } : {}),
+      ...(kind === USER_WORDS_HINT && opts.readBack ? { readBack: opts.readBack } : {}),
     };
   }
   return next;
@@ -302,7 +304,7 @@ export async function writeHintState(
   }
 }
 
-async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; orgRules?: OrgRulesState | null; userWords?: string | null; roleRules?: string | null; task?: Task }> {
+async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; orgRules?: OrgRulesState | null; userWords?: WordsDue | null; roleRules?: string | null; task?: Task }> {
   if (!record?.taskId || !needsTaskForAudience(hints)) return { target: { sessionId }, away: null };
   try {
     const { listTasksByIds } = await import('../task-manager.js');
@@ -455,12 +457,15 @@ async function briefFor(task: Task | undefined | null, target: HintTarget, hints
   }
 }
 
+/** His words for the next message, and what is recorded of them once it is queued. */
+interface WordsDue { text: string; readBack?: SessionHintTold['readBack'] }
+
 /**
  * His words in the task, when the session's last compaction was not followed by them yet: the
  * compaction's own hooks tell them (open-items.ts), and what they did not deliver rides the next
  * message (sessions/user-words-readback.ts). The record is read only then. null otherwise. Never throws.
  */
-async function userWordsDue(task: Task | undefined | null, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<string | null> {
+async function userWordsDue(task: Task | undefined | null, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<WordsDue | null> {
   const boundary = record?.lastCompactUuid;
   if (!task || !record || !boundary || !hints.some((h) => h.kind === USER_WORDS_HINT && h.enabled)) return null;
   // What the conversation holds: a fork's statement (void) leaves the one before it standing.
@@ -471,18 +476,20 @@ async function userWordsDue(task: Task | undefined | null, record: HintRecord | 
     const file = await wordsRecordFor(task);
     if (!file) return null;
     const rule = await wordsRuleFor(task, file, record);
-    const { wordsReadbackText } = await import('../sessions/user-words-readback.js');
+    const { wordsAtOnce } = await import('../sessions/user-words-readback.js');
     const at = Date.parse(record.lastCompactAt ?? '');
     // With a margin: the boundary's clock and the record's may be two machines', and a message twice costs less than his newest one missing.
-    return wordsReadbackText(file, { ...(Number.isFinite(at) ? { upTo: at + WORDS_CLOCK_MARGIN_MS } : {}), ...(rule ? { rule } : {}) }) || null;
+    const read = wordsAtOnce(file, { ...(Number.isFinite(at) ? { upTo: at + WORDS_CLOCK_MARGIN_MS } : {}), ...(rule ? { rule } : {}) });
+    const readBack = readBackNote(read.readBack, record);
+    return read.parts[0] ? { text: read.parts[0], ...(readBack ? { readBack } : {}) } : null;
   } catch {
     return null;
   }
 }
 
 /** A hint the compaction hooks stated outside stateHintsAfterCompaction, recorded as told. Never throws. */
-export async function noteHintStatedByHook(sessionId: string, kind: string, now = Date.now()): Promise<void> {
-  await writeHintState(sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, { [kind]: 'words' }, { now, byHook: true, count: false }) }));
+export async function noteHintStatedByHook(sessionId: string, kind: string, now = Date.now(), readBack?: SessionHintTold['readBack']): Promise<void> {
+  await writeHintState(sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, { [kind]: 'words' }, { now, byHook: true, count: false, ...(readBack ? { readBack } : {}) }) }));
 }
 
 /** A lead's first rules, once its conversation was compacted (org/role-rules.ts); null for no lead, or before that. Never throws. */
@@ -732,7 +739,7 @@ async function hintedSendInScope(
     const voiceState = spoken && hints.some((h) => h.kind === 'voice-state' && h.enabled) ? await voiceStateFor(task) : null;
     const threadHint = usersWords ? await threadHintWithPress(thread, task, words, reportAsks, opts) : undefined;
     const plan = planHints({
-      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
+      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords: userWords?.text, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),
       ...(requested ? { requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),
@@ -778,7 +785,7 @@ async function hintedSendInScope(
         const ask = plan.carried.find((h) => h.kind === 'question' && h.arg);
         const askName = ask ? /<walnut-ask thread="[^"]*"(?: name="([^"]*)")?>/.exec(ask.text)?.[1] ?? '' : '';
         await writeHintState(sid, (cur) => ({
-          hintState: advanceHintState(cur.hintState, cur, { ...plan.told, ...standing.told }, { now: at }),
+          hintState: advanceHintState(cur.hintState, cur, { ...plan.told, ...standing.told }, { now: at, ...(userWords?.readBack && sid === sessionId ? { readBack: userWords.readBack } : {}) }),
           ...(ask?.arg ? { asksSent: withAskSent(cur.asksSent, { thread: ask.arg, name: askName, words: body, at }) } : {}),
           // Kept for a rollback: the release before the registry reads its rich edge here.
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),
@@ -941,12 +948,14 @@ async function compactionNet(sessionId: string, message: string): Promise<Prepar
     const [userWords, roleRules, orgRules, teamGuidance] = await Promise.all([
       userWordsDue(task, record, hints), roleRulesDue(task, record, hints), orgOn ? orgRulesOf(task, hints) : null, orgOn ? teamGuidanceOf(task, hints) : null,
     ]);
-    const plan = planHints({ hints, target, record, config, userWords, roleRules, orgRules, teamGuidance, only: new Set(['after_compaction']) });
+    const plan = planHints({ hints, target, record, config, userWords: userWords?.text, roleRules, orgRules, teamGuidance, only: new Set(['after_compaction']) });
     if (!plan.carried.length) return plain;
     const enqueueText = composeEscaped(plain.enqueueText, { before: plan.before, after: plan.after });
     return {
       ...plain, enqueueText, changed: true,
-      commit: (into?: string) => writeHintState(into ?? sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, plan.told, { now: Date.now(), count: false }) })),
+      commit: (into?: string) => writeHintState(into ?? sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, plan.told, {
+        now: Date.now(), count: false, ...(userWords?.readBack && (into ?? sessionId) === sessionId ? { readBack: userWords.readBack } : {}),
+      }) })),
     };
   } catch {
     return plain;
