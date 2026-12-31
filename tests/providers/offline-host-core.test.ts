@@ -128,6 +128,9 @@ describe('offline host: the read copy', () => {
     // Named fields are the whole answer: only they are laid over, and an unset one written here is no longer absent.
     expect(read('task_get', { id: ID, fields: 'title,pinned' }, { id: ID, title: 'Parent work', pinned: true })).toEqual({ id: ID, title: 'Parent work, renamed', pinned: true, queued_offline: true })
     expect(read('task_get', { id: ID, fields: ['phase', 'note'] }, { id: ID, absent: ['phase', 'note'] })).toEqual({ id: ID, phase: 'WAITING', absent: ['note'], queued_offline: true })
+    // A list the companion filtered by its own values: a task changed here may belong in it, and the answer says so.
+    expect(read('task_list', { phases: 'WAITING' }, { count: 0, tasks: [] })).toEqual({ count: 0, tasks: [], not_in_this_answer: expect.stringMatching(new RegExp(`may belong in this list: ${ID} \\(title, phase\\)`)) })
+    expect(read('task_list', {}, list)).not.toHaveProperty('not_in_this_answer')
     expect(read('task_get_bulk', { ids: [ID, 'mfarfarr-0009'] }, list).tasks).toEqual([{ id: ID, title: 'Parent work, renamed', phase: 'WAITING', queued_offline: true }, list.tasks[1]])
     // Another task's answer is untouched.
     const far = { task: list.tasks[1], outcome: 'x' }

@@ -16,12 +16,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { holdOptionsOf, type HoldAbout } from '../../src/providers/follower-gateway-core.js'
 import { ANY_SAMPLES, HELD_PART_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD } from '../helpers/held-samples.js'
-import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
+import { JHOME, SID_A, TASK_A, cleanupJournalDirs, gatewayCall, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
 afterEach(() => cleanupJournalDirs())
 
-function host(drains: string[] = [...MAC_DRAINS]) {
-  const h = journalHost(journalTmpDir(), { now: Date.parse('2026-12-08T02:22:51Z') }, { drains })
+function host(drains: string[] = [...MAC_DRAINS], spawnedFor?: (sid: string) => string) {
+  const h = journalHost(journalTmpDir(), { now: Date.parse('2026-12-08T02:22:51Z') }, { drains, spawnedFor })
   h.host.configure(jslice())
   return h
 }
@@ -50,6 +50,36 @@ describe('offline host: own-task writes held for the leader', () => {
         cleanupJournalDirs()
       }
     }
+  })
+
+  it('a session the copy does not list yet is held by this host\'s own spawn record; one another Walnut started, or none, is not', () => {
+    const LATE = '99999999-aaaa-4bbb-8ccc-000000000001'
+    let owner = ''
+    const h = host(undefined, (sid) => sid === LATE ? owner : '')
+    const late = () => h.host.holdWrite(JHOME, LATE, 'tools.call', { name: 'thread_update', args: { id: 'th-0011aabbccdd', reply: 'measured' }, callId: `oc-heldlate${++n}_0001` }, undefined, holdOptionsOf())
+    expect(late()).toBeNull()
+    owner = '/home/dev/other-walnut'
+    expect(late()).toBeNull()
+    owner = JHOME
+    expect(late()).toMatchObject({ ok: true, result: { held: true, op: 'thread_update' } })
+    expect(ops(h).at(-1)).toMatchObject({ callerSid: LATE, args: { id: 'th-0011aabbccdd', reply: 'measured' } })
+  })
+
+  // Of two journals of one machine the companion's drains first, so the older write held here would win.
+  it('a change on its way to the companion that sets a held field back is refused; every other change and read goes on', async () => {
+    const h = host()
+    expect(await gatewayCall(h.host, SID_A, 'task_update', { id: TASK_A, phase: 'WAITING', wait_until: '2h' })).toMatchObject({ ok: true })
+    const refusal = (name: string, args: Record<string, unknown>) => h.host.heldFieldRefusal(JHOME, { name, args })
+    const raw = (path: string, body: Record<string, unknown>, method = 'PATCH') => refusal('api', { method, path, body })
+    const was = jslice().tasks.find((t) => t.id === TASK_A)!.phase
+    for (const p of [`/api/v1/tasks/${TASK_A}`, `/api/tasks/${TASK_A}`, `/tasks/${TASK_A}?x=1`]) {
+      expect(raw(p, { phase: was, priority: 'none' }), p).toMatchObject({ ok: false, error: { code: 'bad_request', message: expect.stringContaining('earlier change of phase of task') } })
+    }
+    expect(refusal('task_update', { id: TASK_A, phase: was, watched: true })).toMatchObject({ ok: false })
+    expect(raw(`/api/v1/tasks/${TASK_A}`, { phase: 'COMPLETE', priority: 'none' })).toBeNull()
+    expect(raw('/api/v1/tasks/mfarfarr-0009', { phase: was })).toBeNull()
+    expect(raw(`/api/v1/tasks/${TASK_A}`, { phase: was }, 'GET')).toBeNull()
+    expect(refusal('task_complete', { id: TASK_A, phase: was })).toBeNull()
   })
 
   it('a kept-local-only op is held only as a kept-local refusal', () => {

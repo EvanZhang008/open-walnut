@@ -487,6 +487,8 @@ export interface OfflineHostDeps {
   log: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
   /** The daemon runs a live CLI for this sid. */
   isLive: (sid: string) => boolean
+  /** The Walnut whose start or resume runs this sid here, by this host's own record of the spawn; '' when none is recorded. */
+  spawnedFor?: (sid: string) => string
   /** The sid is mid-turn right now (its fold says a turn is open). */
   turnActive: (sid: string) => boolean
   /**
@@ -1999,7 +2001,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (name === 'task_list') {
       const listed = new Set(rows.map((r) => r.id))
       const madeHere = created.filter((t) => !listed.has(t.id)).map(madeRow)
-      return { ...answer, tasks: rows.map((r) => lay(r)), ...(madeHere.length ? { made_on_this_machine: madeHere } : {}) }
+      const shown = { ...answer, tasks: rows.map((r) => lay(r)), ...(madeHere.length ? { made_on_this_machine: madeHere } : {}) }
+      // The companion picked and ordered the rows by its own values: a task changed here may belong
+      // in the list and be missing, or be listed for a value it no longer has.
+      const missing = [...overlay].filter(([id]) => !listed.has(id) && !madeHere.some((t) => t.id === id)).map(([id, f]) => `${id} (${Object.keys(f).join(', ')})`)
+      if (!missing.length) return shown
+      return { ...shown, not_in_this_answer: `Changed on this machine, which keeps the change for the Walnut server, and may belong in this list: ${missing.slice(0, 10).join('; ')}${missing.length > 10 ? `; and ${missing.length - 10} more` : ''}. task_get shows each as changed.` }
     }
     // An id the companion does not know may be a task made here.
     let found = 0
@@ -2010,6 +2017,35 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return madeRow(made)
     })
     return { ...answer, tasks, ...(found && typeof answer.errors === 'number' ? { errors: answer.errors - found } : {}) }
+  }
+
+  /**
+   * A task change on its way to the companion that sets a field back to what it was before a write this
+   * process still holds: refused, with the op that takes it. The companion would keep it in its own
+   * journal, and of one machine's two journals the server takes the companion's first: it would find the
+   * field unchanged and the older write would then win. task_update of the field alone goes to this
+   * journal, in order. Any other value wins there by its time. Null: nothing of the kind.
+   */
+  function heldFieldRefusal(home: string, payload: Record<string, unknown>): GatewayResult | null {
+    const args = (payload.args && typeof payload.args === 'object' ? payload.args : {}) as Record<string, unknown>
+    let id: unknown = payload.name === 'task_update' ? args.id : undefined
+    let sets: unknown = args
+    if (payload.name === 'api' && String(args.method ?? '').toUpperCase() === 'PATCH') {
+      id = /^(?:\/api)?\/(?:v1\/)?tasks\/([^/?]+)\/?(?:\?.*)?$/.exec(String(args.path ?? ''))?.[1]
+      sets = args.body
+    }
+    if (typeof id !== 'string' || id.length < 4 || !sets || typeof sets !== 'object') return null
+    const said = (v: unknown): string => JSON.stringify(v === null || v === undefined || (Array.isArray(v) && !v.length) ? '' : v)
+    const back = new Set<string>()
+    for (const r of recordsOf(home)) {
+      if (r.kind !== 'task-fields' || r.taskId.indexOf(id) !== 0) continue
+      for (const [k, w] of Object.entries(r.fields ?? {})) {
+        if (k in sets && said((sets as Record<string, unknown>)[k]) === said((w as OfflineFieldWrite).base)) back.add(k)
+      }
+    }
+    if (!back.size) return null
+    const names = [...back].join(', ')
+    return fail('bad_request', `This machine still holds an earlier change of ${names} of task ${id} for the Walnut server, and this call would be taken before it. Nothing was changed. Set ${names} back with a task_update of its own: that keeps the order.`)
   }
 
   /** `answer` with one line naming what is held here of `kinds` and is not in it; as it is when nothing is. */
@@ -4199,7 +4235,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (capability !== 'tools.call' || !kind || typeof payload.argsFile === 'string') return null
       if (!hasHome(home) || !drainsKind(home, 'held-op') || !drainsKind(home, kind)) return null
       const callerSid = callerSidOf(home, rawCallerSid)
-      if (!callerSid || !sessionOf(home, callerSid)) return null
+      // The copy may not list it: a server that resumed the session and went away again before its next
+      // copy, or a session past the copy's cap. This host's own spawn record says whose it is then
+      // (2026-12-31: two sessions resumed in a 15 second wake were refused every thread write for half an hour).
+      if (!callerSid || (!sessionOf(home, callerSid) && deps.spawnedFor?.(callerSid) !== home)) return null
       // A message this host delivered already (its answer was lost on the way back) is never held as well.
       if (isMessageOp(name) && (payload.args as { in_reply_to?: unknown } | undefined)?.in_reply_to === undefined) {
         const given = (payload.args as { messageId?: unknown } | undefined)?.messageId
@@ -5829,7 +5868,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, withHeldHere, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart,
     triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER,
     /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,

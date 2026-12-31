@@ -3123,6 +3123,7 @@ const hostJournal = createHostJournal({
     // Inside a server that write runs off the event loop (its thread is the web server's); on a host of its own, at once.
     offLoopWrites: offLoopFiles ?? undefined,
     isLive: (sid) => sessions.get(sid)?.state === 'running',
+    spawnedFor: (sid) => sessionHomeOf(sid),
     turnActive: (sid) => sessions.get(sid)?.foldState.turnActive === true,
     pendingPrompt: (sid) => sessions.get(sid)?.pendingCtrl?.toolName ?? null,
     // The same gate and turn-retry reset a server send goes through (cmdSend).
@@ -3258,6 +3259,8 @@ function forwardToBackup(
   if (!lead || !adapter) return false
   // Its own machine's server answers a read without what is still held here: that is laid over it, or said.
   if (lead.ownServer && capability === 'tools.call') {
+    const clash = offlineHost.heldFieldRefusal(home, payload)
+    if (clash) { respond(clash as GatewayResponse); return true }
     const whole = respond
     respond = (r) => whole(r.ok ? { ...r, result: offlineHost.withHeldHere(home, payload, r.result as Record<string, unknown>) } : r)
     const left = gatewayCallerLeft.get(whole)
