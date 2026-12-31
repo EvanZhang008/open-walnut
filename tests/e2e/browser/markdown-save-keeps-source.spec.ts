@@ -126,6 +126,58 @@ test('a vault note on /notes keeps its own bytes', async ({ page }) => {
   }
 })
 
+/** What a note can end in: the editor keeps an empty line after each, and adds it at the first focus. */
+const LAST_BLOCKS: Array<[string, string, string]> = [
+  ['a list', '- one\n- two\n', 'li'],
+  ['a table', '| a | b |\n|---|---|\n| 1 | 2 |\n', 'table'],
+  ['a code block', '```js\nconst a = 1\n```\n', 'pre'],
+]
+
+test('a vault note that ends in a list, a table or a code block opens on /notes and keeps its own bytes', async ({ page }) => {
+  const stamp = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
+  const notes = LAST_BLOCKS.map(([what, block, tag]) => {
+    const name = `Ends in ${what} ${stamp}`
+    return { what, tag, name, body: `First line of ${what}.\n\n${block}`, url: `${API}/api/notes-v2/content/${encodeURIComponent(`${name}.md`)}` }
+  })
+  const read = async (url: string) => {
+    const res = await fetch(url)
+    expect(res.ok, `GET ${url}: ${res.status}`).toBe(true)
+    return ((await res.json()) as { content: string }).content
+  }
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  try {
+    for (const { url, body } of notes) {
+      const put = await fetch(url, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: body }),
+      })
+      expect(put.ok, `seed ${url}: ${put.status}`).toBe(true)
+    }
+    const puts = countPuts(page, '/api/notes-v2/content/')
+    await page.goto('/')
+    await page.waitForLoadState('networkidle')
+    await page.locator('.sidebar-nav a[href^="/notes"]').first().click()
+    const editor = page.locator('.notes-editor-pane .notes-editor-content .tiptap')
+    for (const { what, tag, name, body, url } of notes) {
+      const original = await read(url)
+      expect(original, 'the seed reached the server').toContain(body)
+      await page.locator('.notes-tree-file:not(.notes-bookmark-row)', { hasText: name }).click()
+      await expect(editor, `the note that ends in ${what} is open`).toContainText(`First line of ${what}.`, { timeout: 20_000 })
+      await expect(editor.locator(tag).first()).toBeVisible()
+      // The focus went in, so the first transaction of the editor is behind it: the empty line stands at the end.
+      await expect(editor).toBeFocused()
+      await expect(editor.locator('> :last-child')).toHaveJSProperty('tagName', 'P')
+      await page.waitForTimeout(IDLE_MS)
+      expect(await read(url), `the note that ends in ${what} keeps its bytes`).toBe(original)
+    }
+    expect(puts(), 'an untouched open sends no save').toBe(0)
+    expect(errors).toEqual([])
+  } finally {
+    for (const { url } of notes) await fetch(url, { method: 'DELETE' }).catch(() => {})
+  }
+})
+
 test('the home Scratchpad keeps its own bytes', async ({ page }) => {
   const read = async () => {
     const res = await fetch(`${API}/api/notes/global`)
