@@ -24,6 +24,7 @@ import { keptLocal } from '../private-tasks/visibility.js';
 import { tasksByIdOf } from '../task-tree-index.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
+import { closedBy } from './thread-closed-by.js';
 import { repliesOn } from './thread-return.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 
@@ -35,6 +36,19 @@ export interface ClosedUnread {
   /** Of `cards`: another card of the same task is open and was written on after the close. */
   cards_whose_task_went_on: number;
 }
+/** What the count looked at, step by step, so that a 0 shows where the cards went. Cards of tasks kept local are in none of it. */
+export interface CardsRead {
+  tasks: number; cards: number; closed: number;
+  /** Opened by Walnut for a question. */
+  for_a_question: number;
+  /** Of those, the closed ones by who closed them: `its_question` is the close this count is about. */
+  for_a_question_closed: { its_question: number; user: number; session: number; rule: number; moved_or_merged: number };
+  /** Of `its_question`: the cards with a reply after the user's first word or press there. */
+  answered_after_the_user: number;
+  /** Those replies by what the user did with each (`none`: nothing). */
+  acts: Record<string, number>;
+}
+
 export interface ClosedUnreadCount {
   at: string;
   total: ClosedUnread;
@@ -42,11 +56,13 @@ export interface ClosedUnreadCount {
   last_7_days: ClosedUnread; by_day: Record<string, ClosedUnread>; older: ClosedUnread;
   older_holds: typeof OLDER_HOLDS;
   opened_after_the_close: 'not recorded';
+  read: CardsRead;
   threads: Array<{ task: string; thread: string; closed_at: string; replies: number }>;
   /** Of tasks kept local, in `total` nowhere. */
   kept_local: { cards: number };
 }
 
+const nothingRead = (): CardsRead => ({ tasks: 0, cards: 0, closed: 0, for_a_question: 0, for_a_question_closed: { its_question: 0, user: 0, session: 0, rule: 0, moved_or_merged: 0 }, answered_after_the_user: 0, acts: {} });
 const none = (): ClosedUnread => ({ cards: 0, replies: 0, replies_with_later_word: 0, replies_without: 0, cards_whose_task_went_on: 0 });
 const DAY = 86_400_000;
 const OLDER_HOLDS = 'only the cards still kept: one closed as answered by the user, or written on by the user after the answer, is deleted after seven days';
@@ -74,6 +90,22 @@ export function closedUnreadOf(t: OrgThread, others: readonly OrgThread[], now: 
   return { cards: 1, replies: unread.length, replies_with_later_word: later, replies_without: unread.length - later, cards_whose_task_went_on: went ? 1 : 0 };
 }
 
+/** `t` counted into what was read. */
+function noteRead(to: CardsRead, t: OrgThread): void {
+  to.cards += 1;
+  const by = closedBy(t);
+  if (by) to.closed += 1;
+  if (!isAskThread(t)) return;
+  to.for_a_question += 1;
+  if (!by) return;
+  if (!closedByItsQuestion(t)) { to.for_a_question_closed[by === 'gone' ? 'moved_or_merged' : by === 'walnut' ? 'rule' : by === 'him' ? 'user' : 'session'] += 1; return; }
+  to.for_a_question_closed.its_question += 1;
+  const first = t.messages.find((m) => hisOwnMessage(m) && !m.delivery?.withdrawn)?.at;
+  const after = first === undefined ? [] : repliesOn(t).filter((r) => r.kind !== 'ask' && r.at > first);
+  if (after.length) to.answered_after_the_user += 1;
+  for (const r of after) { const how = r.acted?.how ?? 'none'; to.acts[how] = (to.acts[how] ?? 0) + 1; }
+}
+
 function add(to: ClosedUnread, x: ClosedUnread): void { for (const k of Object.keys(to) as Array<keyof ClosedUnread>) to[k] += x[k]; }
 
 /** The task, or one above it, is kept local. */
@@ -87,14 +119,16 @@ function keptWith(id: string, byId: ReadonlyMap<string, Task>): boolean {
 export async function countClosedUnread(now = Date.now()): Promise<ClosedUnreadCount> {
   const [{ listThreadNodes, readThreads }, { taskStoreSnapshot }] = await Promise.all([import('./threads-store.js'), import('../task-manager.js')]);
   const byId = tasksByIdOf(await taskStoreSnapshot());
-  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', threads: [], kept_local: { cards: 0 } };
+  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], kept_local: { cards: 0 } };
   for (const node of (await listThreadNodes()).sort()) {
     const { threads } = await readThreads(node);
+    // A node whose task is gone says nothing of who may know of it.
+    const kept = !byId.has(node) || keptWith(node, byId);
+    if (!kept) { out.read.tasks += 1; for (const t of threads) noteRead(out.read, t); }
     for (const t of threads) {
       const one = closedUnreadOf(t, threads, now);
       if (!one) continue;
-      // A node whose task is gone says nothing of who may know of it.
-      if (!byId.has(node) || keptWith(node, byId)) { out.kept_local.cards += 1; continue; }
+      if (kept) { out.kept_local.cards += 1; continue; }
       const at = t.closed!.at, day = at.slice(0, 10);
       add(out.total, one);
       if (now - Date.parse(at) <= 7 * DAY) { add(out.last_7_days, one); add(out.by_day[day] ??= none(), one); } else add(out.older, one);

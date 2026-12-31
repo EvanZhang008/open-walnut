@@ -346,7 +346,7 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
   })
 
   it('the count of cards closed over an unread answer: those Walnut closed, by day, none of the user\'s or a session\'s, a private one in one number, and it writes nothing', async () => {
-    type Counted = { total: Record<string, number>; last_7_days: Record<string, number>; older: Record<string, number>; by_day: Record<string, unknown>; kept_local: { cards: number }; threads: Array<{ task: string; thread: string; replies: number }>; opened_after_the_close: string; older_holds: string }
+    type Counted = { total: Record<string, number>; last_7_days: Record<string, number>; older: Record<string, number>; by_day: Record<string, unknown>; kept_local: { cards: number }; threads: Array<{ task: string; thread: string; replies: number }>; opened_after_the_close: string; older_holds: string; read: { cards: number; closed: number; for_a_question: number; for_a_question_closed: Record<string, number>; answered_after_the_user: number; acts: Record<string, number> } }
     const count = async (): Promise<Counted> => { const r = await call('GET', '/api/v1/thread-closed-unread'); went(r); return JSON.parse(r.text) as Counted }
     const was = await count(), now = Date.now(), day = (d: number) => new Date(now - d * 86_400_000).toISOString()
     /** A card with an answer he has not read, closed as an older Walnut left it. */
@@ -367,6 +367,12 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     expect(less('older')).toMatchObject({ cards: 1, replies_without: 1 })
     expect(is.kept_local.cards - was.kept_local.cards).toBe(1)
     expect(is.opened_after_the_close).toBe('not recorded')
+    // What was read, so that a 0 shows where the cards went.
+    const n = (f: (r: Counted['read']) => number) => f(is.read) - f(was.read)
+    expect([n((r) => r.for_a_question), n((r) => r.closed)]).toEqual([5, 5])
+    expect(n((r) => r.for_a_question_closed.its_question)).toBe(2)
+    expect([n((r) => r.for_a_question_closed.user), n((r) => r.for_a_question_closed.rule), n((r) => r.for_a_question_closed.session)]).toEqual([1, 1, 1])
+    expect([n((r) => r.answered_after_the_user), n((r) => r.acts.none ?? 0)]).toEqual([2, 2])
     expect(is.older_holds).toContain('still kept')
     expect(is.threads.filter((x) => [a.id, b.id, p.id].includes(x.task)).map((x) => x.thread).sort()).toEqual([A, B].sort())
     const text = JSON.stringify(is)
