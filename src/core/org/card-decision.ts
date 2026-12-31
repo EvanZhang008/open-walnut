@@ -4,26 +4,25 @@
  * task's ask on a thread and writes the joins; the rules it and the card line's write
  * (reply-card-decision.ts applyNeedsCard) read are here.
  *
- * One decision is shown once, whichever way the session put it up (2026-11-25, the user's strongest
- * complaint in the Threads work: one decision as two cards). A session puts a decision on a thread
- * itself with a card line (reply-card.ts), and that thread stores needs. Its status answer then named
- * the same decision as the task's ask, and the place rule, which never puts an ask on a thread that
- * already waits on him, put it on another open thread: one decision on two cards and on the task's
- * own item. The rule: a decision an open thread of the task stores in needs is that thread's
+ * One decision is shown once, whichever way the session put it up, never as two cards. A session
+ * puts a decision on a thread itself with a card line (reply-card.ts), and that thread stores needs.
+ * Its status answer can then name the same decision as the task's ask, and the place rule, which
+ * never puts an ask on a thread that already waits on the user, would put it on another open thread:
+ * one decision on two cards and on the task's own item. The rule: a decision an open thread of the task stores in needs is that thread's
  * (needsThreadOf). The task's ask that is the same decision is no ask of its own, in either order
  * (thread-report-ask.ts askOnNeedsThread, askNowOnThread, placeAsk). The task still reads Needs you,
  * through the thread (user-status.ts taskThreadNeeds).
  *
- * Which decision a thread carries is stored on it, as the report's decision id (OrgThread.askId,
- * review 2026-11-25): a card line's write names the task's own decision when the line names it, or asks it
+ * Which decision a thread carries is stored on it, as the report's decision id (OrgThread.askId):
+ * a card line's write names the task's own decision when the line names it, or asks it
  * word for word and no other card had it (hadByAnother), else a new one (cardDecision). A report and a thread of the task are one decision only by an id the thread
  * holds for certain (ask-id-words.ts holdsDecisionId, the rule a merge keys by), or the same question
  * with the same choices word for word (ask-alike.ts sameDecisionExactly): an id an older build gave because
  * the words look like the report's is marked and agrees with nothing, and words alone never make two
- * decisions one (2026-12-15: "Which day should the apple trees be pruned?" asked by the task and
- * "Which day should the hedge be trimmed?" by a card line, both Monday or Tuesday, read as one and
- * Needs you counted one). A session that asks again a decision a card holds names the card's id (the
- * status question lists it, askedOnThreads), and the two are one. A miss shows a decision twice; a guess hid one. A teammate's fold reads the certain
+ * decisions one ("Which day should the apple trees be pruned?" asked by the task and
+ * "Which day should the hedge be trimmed?" by a card line, both Monday or Tuesday, are two, and
+ * Needs you counts two). A session that asks again a decision a card holds names the card's id (the
+ * status question lists it, askedOnThreads), and the two are one. A miss shows a decision twice; a guess would hide one. A teammate's fold reads the certain
  * id (thread-held-decision.ts, through threadDecisionsOf). Pure.
  */
 import { keptById } from './undecided.js';
@@ -63,7 +62,7 @@ export const asideNotByHim = (t: OrgThread, now: number = Date.now()): boolean =
  * reply (ask-alike.ts decisionsAsked), or null (always null with Threads off): the one holding its id for certain (holdsDecisionId), or asking the same question with the
  * same choices word for word (ask-alike.ts sameDecisionExactly), never one whose words merely look
  * alike. Never one an agent put aside (asideNotByHim): a decision on a card out of his sight is
- * asked nowhere (2026-12-15 review). Pure.
+ * asked nowhere. Pure.
  */
 export const needsThreadOf = (threads: readonly OrgThread[], ask: DecisionWords | null | undefined): OrgThread | null => decisionOn(threads, ask)?.card ?? null;
 
@@ -94,8 +93,8 @@ function hadDecision(t: OrgThread, id: string): boolean {
 
 /**
  * A card of `threads` other than `than` has the decision `id`, or had it once: waiting, answered, closed or moved away. Walnut
- * then never gives that id to `than` because its words are equal (2026-12-27: a report's "Go ahead?" was asked on the shed's card
- * and on the hedge's, both got its id, and his Yes to the shed ended the hedge). Asked by every place that gives an id by
+ * then never gives that id to `than` because its words are equal (with a report's "Go ahead?" asked on the shed's card
+ * and on the hedge's, one id on both would let a Yes to the shed end the hedge). Asked by every place that gives an id by
  * equal words: cardDecision, thread-report-ask.ts (askNowOnThread, askOnNeedsThread), ask-on-reply.ts. A card that only shows the
  * report's question, unanswered, has none: the question goes from it to the card that asks it. Pure.
  */
@@ -178,9 +177,9 @@ export const asksOwn = (r: StatusReport | null | undefined): r is StatusReport =
 
 /**
  * A card the task's own session puts before him carries a decision id from that write on, whichever
- * door wrote it (a card line's write then names its own: cardDecision). 2026-12-24: a thread_update
- * put one up with none, so the status question listed it with no id to name, and the status answer
- * asking the same decision in other words opened a second card. Only a card entering needs: one
+ * door wrote it (a card line's write then names its own: cardDecision). If a thread_update put one
+ * up with none, the status question would list it with no id to name, and a status answer asking
+ * the same decision in other words would open a second card. Only a card entering needs: one
  * already up keeps what it has. Pure but for the new id.
  */
 export function giveOwnCardsDecisions(before: ThreadsFile, after: ThreadsFile, mint: () => string = mintAskId): ThreadsFile {

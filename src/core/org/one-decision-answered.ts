@@ -1,9 +1,9 @@
 /**
- * His answer to a decision settles every card that certainly asks it (2026-12-15, a replay on the
- * deployed build: two cards asked him one decision, he pressed the choice on one, and the other still
- * read Needs you with its buttons live). His message filed on a card (threads-store.ts
- * fileThreadMessage) ends that card's needs, or answers the task's own question shown there
- * (ask-threads.ts repliedSinceAsk); a second open card asking the same decision was left as it was.
+ * The user's answer to a decision settles every card that certainly asks it: when two cards ask one
+ * decision, an answer on one must not leave the other reading Needs you with its buttons live.
+ * A user message filed on a card (threads-store.ts fileThreadMessage) by itself only ends that card's
+ * needs, or answers the task's own question shown there (ask-threads.ts repliedSinceAsk); a second
+ * open card asking the same decision needs the rule below.
  *
  * The rule: when his own message on a card answers a decision it asked (its needs ended, or the task's
  * own question there is answered), every other open card that CERTAINLY asks that decision is settled
@@ -21,9 +21,9 @@
  * card (undecided.ts) is asked by the message that holds it, not by the card's state: undecided-write.ts endDecided, the last
  * look of every write, ends it too.
  *
- * His answer to the task's own question where no card holds it (2026-12-15, a replay on the deployed
- * build: the task's question stood in the decision box at the top of the chat, a needs card of the node
- * stood beside it, he answered in the box and the card kept asking). Every way he answers a task's
+ * The user's answer to the task's own question where no card holds it: the question can stand in the
+ * decision box at the top of the chat with a needs card of the node beside it, and an answer in the
+ * box must end the card's question too. Every way the user answers a task's
  * question reaches its session as his message, and the task's Threads file that message
  * (hints/hint-send.ts captureThread for a send: the box, his chat words, the phone's route, his
  * request card; org/thread-reply.ts for his press or reply on a card); his message after the report
@@ -36,11 +36,11 @@
  * and stays as it is. The place of the task's question is not moved for it: the task's status reads
  * his message (it shows no ask then) and the card holding the place reads as stored.
  *
- * Only HIS own answer settles (review 2026-12-15: a reply a session sent on a card through the reply
- * route, thread-reply.ts, came with no `writer`, its author kept as `delivery.by`, and settled the
- * other card: a decision he never answered was shown nowhere). Nor a test run's press, which the reply
- * route files as his, nor one from a browser under automation, which it files as an agent's (second
- * review, 2026-12-15).
+ * Only the user's own answer settles. A reply a session sends on a card through the reply route
+ * (thread-reply.ts) has no `writer`, its author kept as `delivery.by`; settling the other card for it
+ * would hide a decision the user never answered. A test run's press, which the reply route files as
+ * the user's, does not settle either, nor one from a browser under automation, which it files as an
+ * agent's.
  * hisAnswerSettles below; every caller of fileThreadMessage is listed with its author in
  * tests/core/org/one-decision-answered-authors-guard.test.ts.
  */
@@ -73,8 +73,8 @@ const placeAsks = (t: OrgThread): boolean => askPlaceOn(t) !== null && !repliedS
  * The task's own question standing when his message is filed: its decision id and the time of the
  * report that asks it (his message at or after it answers it: user-status.ts askStands). `onCard`: a card
  * took it off the report (ask-taken-report.ts), while the task's stored status shows it as the report's own
- * for a second more: it is that card's decision by then, which chat words alone never end (2026-12-25: a
- * message he had queued, sent as the turn ended, took a decision off its card before he saw it).
+ * for a second more: it is that card's decision by then, which chat words alone never end (a
+ * queued message sent as the turn ends must not take a decision off its card before it is seen).
  */
 export interface StandingAsk { id: string; at: string; onCard?: true }
 
@@ -82,7 +82,7 @@ export interface StandingAsk { id: string; at: string; onCard?: true }
  * The question task `taskId` stands on now (thread-report-ask.ts taskAskNow), or null. Only a task
  * whose ask lives on its Threads (status-threads.ts placesAskOnThread): Main's and a lead's Threads
  * hold many subjects and their own asks never go on them, so his word on one of their cards is no
- * answer to the node's own question (review 2026-12-15). Never throws.
+ * answer to the node's own question. Never throws.
  */
 export async function standingAskOf(taskId: string): Promise<StandingAsk | null> {
   try {

@@ -61,11 +61,11 @@ export function assertItemIds(items: InboxLetterItem[], existing?: Pick<LetterRe
   }
 }
 /**
- * The task intents a letter made before 2026-11-02 may carry. A NEW item never keeps one: Walnut
+ * The task intents a letter made by an older Walnut may carry. A NEW item never keeps one: Walnut
  * offers every email item the two content actions itself (Talk to CEO, New task; web
  * utils/content-actions.ts), so neither a plugin nor an agent turns an email into a task from a
- * letter (2026-11-02, the user: a mail became a task titled with its subject, the raw mail pasted
- * in). Dropped rather than refused, so a sender written for the old intents still delivers its
+ * letter: such a task would only copy the subject as its title and the raw email as its body.
+ * Dropped rather than refused, so a sender written for the old intents still delivers its
  * letter. Stored letters keep theirs: their receipts stay readable, and an older phone runs them.
  */
 export const LEGACY_TASK_INTENTS: readonly string[] = ['find_task', 'create_task', 'attach_task'];

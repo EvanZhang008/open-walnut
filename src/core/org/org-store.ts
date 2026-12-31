@@ -3,7 +3,7 @@
  * project's lead, who the main agent talks to, and the short update note that
  * rides the next message into the main agent (the shape lives in org-tree.ts).
  *
- * The main agent must stay readable (user, 2026-10-21: "never crowded"), so it
+ * The main agent's conversation must stay short enough to read, so the agent
  * is never woken by the work below it. What changed reaches it as ONE folded
  * note on the next message that goes in anyway, one line per project that
  * moved, at most six; the detail stays with the project's lead, which hears its

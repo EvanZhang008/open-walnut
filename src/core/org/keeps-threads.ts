@@ -57,7 +57,7 @@ export function threadsLeader(task: Pick<ThreadKeeper, 'org_role'> | null | unde
 
 export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask = everyTask, modes = threadsModes, on = threadsOn): boolean {
   if (!task || !on) return false;
-  // Under threads_modes the user can turn a leader's off too (decided 2026-11-30);
+  // Under threads_modes the user can turn a leader's off too;
   // before it a leader's threads_on is never read.
   if (task.org_role === 'main' || task.org_role === 'lead') return !(modes && task.threads_on === false);
   if (task.org_role) return false;
@@ -72,7 +72,7 @@ export function threadsSwitchable(task: ThreadKeeper | null | undefined): boolea
   return !!task && (!task.org_role || threadsLeader(task));
 }
 
-/** Does this task keep Threads only (no chat of its own for him)? Only one that keeps Threads, under threads_modes. */
+/** Does this task keep Threads only (no chat of its own for the user)? Only one that keeps Threads, under threads_modes. */
 export function threadsOnlyFor(task: ThreadKeeper | null | undefined, modes = threadsModes, forEveryTask = everyTask): boolean {
   return modes && task?.threads_only === true && keepsThreads(task, forEveryTask, modes);
 }
@@ -80,16 +80,16 @@ export function threadsOnlyFor(task: ThreadKeeper | null | undefined, modes = th
 /**
  * Who hears that the user is away and has its letters of one absence threaded (user-away.ts,
  * away-thread.ts, morning-report.ts): any task that keeps Threads, and Main or a lead even with its
- * Threads turned off (threads_modes: only its own threads stop, its away flow stays; review 2026-11-30).
+ * Threads turned off (threads_modes: only its own threads stop, its away flow stays).
  */
 export function hearsAway(task: ThreadKeeper | null | undefined, forEveryTask = everyTask): boolean {
   return threadsLeader(task) || keepsThreads(task, forEveryTask);
 }
 
 /**
- * The experiment ask_threads (2026-12-01, the user: a task's question for him is a thread of that
- * task): set from the config with the switches above (user-status-sync.ts, sessions/prompt-inputs.ts;
- * org/ask-threads.ts reads it fresh for a route).
+ * The experiment ask_threads: a task's question for the user is a thread of that task, so it is
+ * asked and answered in one place. Set from the config with the switches above (user-status-sync.ts,
+ * sessions/prompt-inputs.ts; org/ask-threads.ts reads it fresh for a route).
  */
 let askThreads = false;
 export function setAskThreads(on: boolean): void { if (on !== askThreads) switchesMoved(); askThreads = on; }

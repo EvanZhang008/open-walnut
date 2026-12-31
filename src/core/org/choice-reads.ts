@@ -1,10 +1,9 @@
 /**
  * His choice on a decision reads the decision's own box, never the card's other boxes (experiment
- * threads_choice_reads_box; the user's standing rule, paraphrased: every box is read by his own
- * Acknowledge of it, and acknowledging one box never acknowledges the others). Before, his choice was
- * a message of his that read everything before it (thread-view.ts readsWhatCameBefore): a card with
- * an opening post, earlier answers and an update he had not read lost every one of those boxes the
- * moment the greyed stay ended.
+ * threads_choice_reads_box): each box has its own Acknowledge, and acknowledging one box never
+ * acknowledges the others. A choice treated as a message that reads everything before it
+ * (thread-view.ts readsWhatCameBefore) would drop an unread opening post, earlier answers and an
+ * update from the card the moment the greyed stay ends.
  *
  * The ONE rule for "an act of his on one box reads that box only" is reads-nothing.ts readsOneBox:
  * a Follow up typed in one box (thread-box-follow-up.ts) is its first member, his choice the second.
@@ -44,7 +43,7 @@ export interface DecisionShape {
 
 /**
  * What `t` asks him is its task's own report, drawn from that. Never where the card asks a question of its own beside it: the report may
- * still name the one that question took the place of (2026-12-26: two cards asked with no explanation, for the report's older id). Pure.
+ * still name the one that question took the place of (looked up by the report's older id, the question would have no explanation). Pure.
  */
 const drawnFromReport = (t: DecisionShape): boolean => !!t.heldAsk || (!!t.reportAsk && !(t.state === 'needs' && !!t.askId && t.askId !== (t.reportAsk as { id?: string }).id));
 
@@ -82,9 +81,9 @@ export function decisionsSaid(t: DecisionShape & { title?: string; messages?: re
 const oneText = ([a, b]: string[]): string | undefined => (a === undefined || b === undefined ? a : standsIn(a, b) ? b : standsIn(b, a) ? a : `${a.trim()}\n\n${b.trim()}`);
 /**
  * The message on `t` that asked the decision `id` and that he has not answered, the newest one: what explains it, whatever the
- * agent said on the card since (2026-12-26: an update came a minute after the question, and its explanation was nowhere on the
+ * agent said on the card since (an update written after the question must not take its explanation off the
  * card). One that puts the same question `ask` in the same words is it too: asked again, or given another id since, the thread
- * and its message may name it apart, and by the id alone its explanation was dropped (2026-12-26). Never one left open beside
+ * and its message may name it apart, and matching by the id alone would drop its explanation. Never one left open beside
  * it, which has a box of its own. None when it says no more than the question, or once the newest asking is over: an older one
  * never speaks for it. Pure.
  */
@@ -95,7 +94,7 @@ export function questionMessage(t: Parameters<typeof decisionsSaid>[0], id: stri
 }
 /** `r` puts the question `ask`, word for word, the marks of its look aside. */
 const sameAsked = (r: ThreadReply, ask: string | undefined): boolean => !!ask?.trim() && flat(bare(r.ask ?? '')) === flat(bare(ask));
-/** The decision `t` asks him now: the message that stands, or the one its own question was put with (questionMessage) where none does or that one is newer: a question left open beside it never speaks for it (2026-12-27: of two cards merged, the newer question stood over the older one's words, and the older stood nowhere). None for a task's ask it holds, which is drawn from that. Pure. */
+/** The decision `t` asks him now: the message that stands, or the one its own question was put with (questionMessage) where none does or that one is newer: a question left open beside it never speaks for it (of two cards merged, the newer question would stand over the older one's words, and the older one nowhere). None for a task's ask it holds, which is drawn from that. Pure. */
 export function decisionMessage(t: DecisionShape & { messages?: readonly unknown[] }): DecisionSaid | null {
   if (t.closed || t.state !== 'needs' || drawnFromReport(t)) return null;
   const x = t as unknown as RequestThread;
@@ -111,7 +110,7 @@ export function questionAt(t: DecisionShape & { messages?: readonly unknown[]; o
 /**
  * When its task's report said something else under what `t` asks him than it was asked with (report-said.ts); none: it did not.
  * Only drawn, as the time of those words: what the question is found by, stands at and is new by stays when it was asked
- * (2026-12-27: given as the box's own time, it pushed the decision down and drew an older asking of it beside it). Pure.
+ * (given as the box's own time, it would push the decision down and draw an older asking of it beside it). Pure.
  */
 export function saidUnderAt(t: DecisionShape & Described & { messages?: readonly unknown[] }): string | undefined {
   const place = t.reportAsk as { at?: string; explainedAt?: string } | undefined;
@@ -120,7 +119,7 @@ export function saidUnderAt(t: DecisionShape & Described & { messages?: readonly
 }
 /**
  * When the message `one` put its decision, where the clock of `t` is another question's: a thread two were merged into keeps the
- * later one's (2026-12-28: the older question, asked at 12:59, said 1:49). None: its clock is its own. Only drawn, as saidUnderAt is. Pure.
+ * later one's (the older question would show the later one's time). None: its clock is its own. Only drawn, as saidUnderAt is. Pure.
  */
 export function askedAtOwn(t: DecisionShape & { messages?: readonly unknown[]; opener?: unknown }, one: DecisionSaid | null): string | undefined {
   const r = one?.reply;
@@ -141,10 +140,10 @@ export function decisionWordsOf<M extends ViewMessage>(t: ViewThread<M> & Descri
 /**
  * `says`, all a card has to draw its question `ask` with (put at `askedAt`) where no message on it is that question's, is
  * another message's: one that is no question says those very words, or they were written after the question was put. Then the
- * box draws the question and its choices alone, and the words stand where they were said (2026-12-26: a plain answer written
- * after the question stood in its box as what he was asked). Words that hold the question, in bold too, are its own, and so
- * are those a message put it with, but for one that was over by then: he decided on those, and they stay with it (2026-12-27: a question
- * asked anew after his answer stood under the explanation of the one he answered, and its own was nowhere). A thread of before the numbered replies says nothing of who wrote what: never there. Pure.
+ * box draws the question and its choices alone, and the words stand where they were said (a plain answer written
+ * after the question must not stand in its box as what is asked). Words that hold the question, in bold too, are its own, and so
+ * are those a message put it with, but for one that was over by then: he decided on those, and they stay with it (a question
+ * asked anew after an answer must not stand under the explanation of the answered one, with its own nowhere). A thread of before the numbered replies says nothing of who wrote what: never there. Pure.
  */
 export function anothersWords(t: { messages?: readonly unknown[]; opener?: unknown; replyAt?: string }, says: string | undefined, ask: string | undefined, askedAt: string | undefined): boolean {
   if (!says?.trim() || !ask?.trim() || standsIn(bare(ask), bare(says))) return false;
@@ -186,8 +185,8 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
  *
  * `own`: where the card draws each message by itself (eachMessageRead), and what the box would stand on is another message
  * than the one that asks, the box is that message alone: its words, its time, no entry. So his choice leaves the other
- * one, which has its own Acknowledge, his to read (2026-12-25: an answer, and news written after the question, were read
- * by it unseen, and the answer was drawn twice). With no message of the question's own, another message's words are never
+ * one, which has its own Acknowledge, his to read (else an answer, or news written after the question, would be read
+ * by it unseen, and the answer drawn twice). With no message of the question's own, another message's words are never
  * its own either (anothersWords). Pure but for the switch.
  */
 export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { ask?: string }, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined; own?: { at: string } } | null {

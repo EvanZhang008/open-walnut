@@ -1,17 +1,17 @@
 /**
- * Team guidance reaches the sessions a node manages (2026-11-19, the user's lead, for the user:
- * "the sessions under a VP read it when they start and after every compaction"): the built-in
+ * Team guidance reaches the sessions a node manages when they start and after every compaction,
+ * so a compacted session does not lose it: the built-in
  * message hint `team-guidance` (hints/hint-registry.ts) carries the guidance lines of the task's
  * manager (team.ts managerOf), which the manager writes itself (nightly.ts). A session whose manager
  * has none hears nothing. Read on the hint's own triggers only, never every turn.
  *
- * The same hint names the org's skills to a session that is no org node (2026-11-19: the org skill
- * registry reached only Main and the VPs, which read its index in their own read-back; a worker had
- * no way to know a skill written for it): one line a skill, read whole with
+ * The same hint names the org's skills to a session that is no org node (Main and the VPs read the
+ * org skill registry's index in their own read-back; a worker has no other way to know a skill
+ * written for it): one line a skill, read whole with
  * agent_skill_read.
  *
- * The hint aims at 1,800 characters (2026-11-30): at 3,600 a node's guidance had grown to 41 lines and
- * 15.6 KB, of which the sessions read the first 3,600 characters, and every start and compaction carried it.
+ * The hint aims at 1,800 characters: every start and compaction carries it, and a larger aim lets a
+ * node's guidance grow well past what the sessions read of it.
  * The budget and why is guidance-budget.ts; a list that does not fit is cut with a pointer to the file,
  * and the text never runs past GUIDANCE_READ_MAX, the pointer included. A list over the aim is shown whole up
  * to there, and the node is told by how much (nightly.ts).
@@ -84,8 +84,8 @@ export function teamGuidanceIdentity(s: TeamGuidanceState): string {
 const OLD_MARK = '(lines quoting someone have their own room)';
 
 /**
- * What the lines mean to a session that leads (2026-12-22: a lead told to run no command of its own read "read a
- * cause at its source yourself" in its team's guidance). Outside the lines' room: it takes no lesson's place.
+ * What the lines mean to a session that leads: a line written for workers (check a cause at its source) can conflict
+ * with a lead's rule to run no command of its own. Outside the lines' room: it takes no lesson's place.
  */
 const roleRow = (s: TeamGuidanceState): string[] => (s.lines.length && s.leads ? [GUIDANCE_FOR_LEADS] : []);
 
@@ -169,8 +169,8 @@ const GONE_SHOWN = 60;
 /**
  * What a session that was already told `told` (an earlier teamGuidanceIdentity) reads when the lines
  * change: only the lines and skills that are new or reworded, and the start of each that left. The
- * whole text again cost a session about 7.5 KB at every change (2026-11-30: one session read it 14
- * times, 105 KB, between its compactions). The whole text when most of it changed anyway.
+ * whole text again at every change would fill a session's context with lines it already holds,
+ * many times between compactions. The whole text when most of it changed anyway.
  */
 export function teamGuidanceChangeText(s: TeamGuidanceState, told: string): string {
   const whole = teamGuidanceText(s);

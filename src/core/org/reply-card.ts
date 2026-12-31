@@ -1,14 +1,14 @@
 /**
  * A reply's card lines, written to the threads they name
- * (lib/card-tag.ts reads the lines; 2026-11-25, the user, translated: "in what
- * it returns, it adds this tag. Then it is both its reply to me and its reply to the thread").
+ * (lib/card-tag.ts reads the lines). The tag is part of the reply's own text, so one reply
+ * serves both the session's reader and the thread, with no second write by the model.
  *
  * When a node's turn ends, Walnut reads the lines off the turn's own last words (reply-card-turn.ts
  * starts the write in the step that arms the status question, which waits for it) and applies each
  * line through the code that already owns the write, never a second copy of its rules:
  *  - working, waiting, answered, done: exactly a line of the status question (sessions/
  *    status-threads.ts applyThreadLines: planThreadWrites, patchForLine, lineMay and the rest), with
- *    its title and its "he reacted" mark under the same conditions the question's lines have;
+ *    its title and its "user reacted" mark under the same conditions the question's lines have;
  *  - needs: the thread_update op's own write (threads-store.ts patchThread), so every refusal of
  *    that op holds (user_kind, returned_ask),
  *    and a new decision opens its own thread (reply-card-decision.ts);
@@ -19,7 +19,7 @@
  * (sessions/status-thread-carded.ts); every other open thread still is, so a line left out loses
  * nothing. The leader only: a replica keeps no Threads.
  *
- * A line is written from what the reply saw: a message of his the session has not answered when
+ * A line is written from what the reply saw: a user message the session has not answered when
  * the turn ends (its line is still in the session's queue, or it was filed after the turn's end)
  * fences the line out of its thread, as a message newer than the question does for a status line
  * (status-threads.ts movedSince). Unsure counts as unseen: a thread fenced out is asked about by

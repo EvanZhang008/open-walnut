@@ -172,8 +172,8 @@ export function stampedAsCardHolds(stamped: StatusReport, card: Pick<OrgThread, 
 
 /**
  * The ask a card takes because it asks it word for word, under the id that card holds for certain: one decision has one id at
- * both, so his answer to it on the card is his answer to the report's (2026-12-28: each kept its own, he pressed Yes, and a turn
- * that had not read it asked the same words again under a third). What the report's own id was counted by (its revision, what
+ * both, so an answer to it on the card also answers the report's. With separate ids, a turn that has not read the answer
+ * could ask the same words again under a third id. What the report's own id was counted by (its revision, what
  * was new) stays behind with it. Unchanged when the card holds none for certain. Pure.
  */
 export function underCardsId(stamped: StatusReport, card: Pick<OrgThread, 'askId' | 'askIdByWords'>): StatusReport {

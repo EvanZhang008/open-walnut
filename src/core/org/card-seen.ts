@@ -1,16 +1,16 @@
 /**
- * Whether he has seen a card: the ONE rule every surface that draws a thread's card reads (the chat's
+ * Whether the user has seen a card: the ONE rule every surface that draws a thread's card reads (the chat's
  * cards today, web/src/components/sessions/chat-thread-card-grey.ts; the Threads page and its counts
- * next). 2026-12-14, the user, paraphrased: white is a card he has not seen, grey one he has; seen is
- * his Acknowledge, his choice or his reply; every card can be marked seen whatever its thread's state
- * (closed, needs him, replaced by a newer reply), and a mark never closes the thread nor changes it.
+ * next). White is a card the user has not seen, grey one the user has; seen is the user's Acknowledge,
+ * choice or reply; every card can be marked seen whatever its thread's state (closed, needs the user,
+ * replaced by a newer reply), and a mark never closes the thread nor changes it.
  *
  * The mark is kept on the server (card-seen-store.ts, route /api/v1/tasks/:id/card-seen), so a reload
  * and another browser read it too. It names ONE card by stable ids, never by its words: the thread
  * (`thread`, as it is now: the server resolves a merged id to the thread it lives in when it writes
  * and when it reads, and a moved thread keeps its id, so its new node reads it) and the chat row that
  * drew it (`row`: the reply row's own message id). The thread is the one the card names (the reply's
- * own, as it was when drawn): two cards of one row stay two after a later merge (review r2 L3); the
+ * own, as it was when drawn): two cards of one row stay two after a later merge; the
  * server keeps it only while that id is one of the node's threads or in one's `was`. A reply of the
  * request layer records that row (thread-requests.ts ThreadReply.msgId, when known). It records only his
  * Acknowledge: his choice and his reply come from their own stores (SeenFacts), never from a caller's
@@ -19,9 +19,9 @@
  *
  * A reply is seen by one rule on every surface (replySeen): the chat card calls it today, and the
  * Threads page, its counts and the phone must call it when they read these marks, never the box's own
- * read alone (owner, 2026-12-15). It reads
+ * read alone, which misses a card seen through its mark. It reads
  * his recorded read of the reply's box (boxReadByHim), even once newer words replaced that box, so a box
- * he read anywhere is never asked of him again (review r2 M1); and his mark of the card made before its
+ * he read anywhere is never asked of him again; and his mark of the card made before its
  * box was filed (a card he marked while no box held its words, whose box the store filed later): the
  * box holds words he already saw, so it reads seen through that mark. No listener copies a mark into
  * the thread's store (the box's read stays unread there): a reader that asks the box alone says unread
@@ -39,7 +39,7 @@ export interface CardRef { thread: string; row: string }
 /**
  * A card's seen mark as the store keeps it: his Acknowledge, when (the server's clock) and by whom ("human" or "task:<id>").
  * `reply`: written beside a press that named the card's reply, so while that reply is on its thread, the thread's own record
- * of it says whether he read it, never this mark: his Undo on the Threads page takes back that record alone (2026-12-26).
+ * of it says whether he read it, never this mark: his Undo on the Threads page takes back that record alone.
  */
 export interface SeenMark extends CardRef { how: 'acknowledged'; at: string; by: string; reply?: true }
 

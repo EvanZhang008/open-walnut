@@ -430,7 +430,7 @@ export function buildLetterDeliveryText(
     '',
     ...(pressed ? [pressed, ''] : []),
     ...(pictures ? ['The pictures named above, under the images header, came with this answer: they are part of it.', ''] : []),
-    // His words with no button (2026-11-20: "K" on a card recommending a release): read them as the
+    // Typed words with no button (a bare "ok" on a card that recommends an option): read them as the
     // option they name, a clear yes as the one you recommended; ask only when they are unclear.
     ...(human.wordsLine && !human.choice && !said && !acked && human.text && !by ? [wordsAnswerLine(letter.actions), ''] : []),
     ...(acked ? [DECISION_ACK_NEXT, ''] : []),
@@ -640,7 +640,7 @@ export interface DeliveryWait {
  * A plugin's letter asks the user to approve a step outside Walnut (a mail send, an unsubscribe),
  * and its answer runs that step: the team charter's approval rule, so it is the user's to give. A
  * task answering one in the user's place is refused; its answer to a session's letter goes through,
- * recorded as that task's (2026-10-27, the user: "all human action can be done by agent also").
+ * recorded as that task's, because an agent may take any other inbox action a human can.
  * Checked here, not in the route, so the replica's relay meets it too. Cooperative like every caller
  * check: a call without a caller id is the user's.
  */

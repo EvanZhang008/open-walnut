@@ -1,9 +1,8 @@
 /**
- * The closed cards a turn's lines open (2026-12-27: he wrote in the chat, the agent answered with a line for a card it had
- * closed, and the new words stood under his old line, for the line he had just written joined the card only at the turn's
- * end; it read "No reply yet" for ever). A closed card takes no chat line of his by itself; one of these does, before the
- * words are filed (thread-chat-first.ts joinBeforeLines). What a line will do is asked of the plan of its own write
- * (status-thread-line.ts planThreadWrites), never decided a second time.
+ * The closed cards a turn's lines open. A closed card takes no chat line of the user by itself; one of these does, before
+ * the agent's words are filed (thread-chat-first.ts joinBeforeLines). If the user's line joined only at the turn's end, the
+ * answer would stand under an older line and the new line would read "No reply yet" for ever. What a line will do is asked
+ * of the plan of its own write (status-thread-line.ts planThreadWrites), never decided a second time.
  */
 import { planThreadWrites, type StatusThreadLine } from '../sessions/status-thread-line.js';
 import type { ThreadsFile } from './threads-model.js';

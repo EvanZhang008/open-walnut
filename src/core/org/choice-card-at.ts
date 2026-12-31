@@ -1,6 +1,6 @@
 /**
- * Which boxes of a card were on his card when he chose (threads_choice_reads_box; thread-view.ts
- * choiceLeftUnread keeps a card in his sight for such a box he has not read). Decided from what is
+ * Which boxes of a card were on it when a choice was made (threads_choice_reads_box; thread-view.ts
+ * choiceLeftUnread keeps a card in sight for such a box that is still unread). Decided from what is
  * stored, no field of its own:
  * - A `chose` message is filed only on a thread in needs, whose card was drawn for him: an entry of
  *   that thread written before it was on his card.
@@ -18,10 +18,10 @@ import type { CardEntry, ViewMessage } from './thread-view.js';
 import { markedAnswer } from './thread-said.js';
 
 /**
- * When a merge brought `m` onto this card, or '' for one that was always here: his Acknowledge, his
+ * When a merge brought `m` onto this card, or '' for one that was always here: the Acknowledge, a
  * later message and the known mark on this card read only what stood on it then, so an answer that came
- * from another thread is read by those made after it came (2026-12-24, the user lost what he had not
- * read at a merge). What he had read on its own card came along as its mark (thread-answer-ack.ts
+ * from another thread is read only by those made after it came: an older mark would hide an unread
+ * answer at a merge. What was read on its own card comes along as its mark (thread-answer-ack.ts
  * ackAsMarks). Pure.
  */
 export const joinedCardAt = (m: { mergedAt?: string }): string => m.mergedAt ?? '';

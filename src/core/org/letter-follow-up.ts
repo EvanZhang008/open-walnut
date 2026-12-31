@@ -1,16 +1,15 @@
 /**
- * His words sent into a thread that holds a live decision letter answer that letter (2026-11-20,
- * the user typed "K" in the box of a card asking "release the new Mac app?" with two buttons; it
- * went to the node's chat as a follow-up filed under the thread, the letter stayed unanswered and
- * the card stayed as it was, looking unsent: "what the fuck?").
+ * The user's words sent into a thread that holds a live decision letter answer that letter. Filed
+ * only as a follow-up in the node's chat, they would leave the letter unanswered and the card
+ * unchanged, as if nothing had been sent, even when the card also offers buttons.
  *
- * Whatever box he typed in (a thread card's, an older client's Follow up, the phone's), a send that
+ * Whatever box the user types in (a thread card's, an older client's Follow up, the phone's), a send that
  * names such a thread goes through the letter's own words answer (letter-ops.ts
  * humanReplyAndDeliver, the rule awaitsUserDecision reads): the letter reads answered with his
  * words as its note, the thread settles with it (human-inbox/letter-threads.ts), and the asking
  * session gets his words once, as the letter's answer, never also as a chat message.
  *
- * The rules around it (each a review finding of 2026-11-20):
+ * The rules around it:
  *  - Only a person answers: a browser under automation or a test run (sessions/stand-in-client.ts)
  *    never does (no stand-in answers a letter, human-inbox/letter-ops.ts refuseStandIn); its send
  *    stays a follow-up, framed as an agent's by prepareHintedSend.

@@ -1,11 +1,10 @@
 /**
- * The languages Walnut writes its OWN letters in, e.g. an "SSH sign-in to <host> failed"
- * (since 2026-11-02): the user's reply language, never one hard-coded language, because this is a
- * public product.
+ * The languages Walnut writes its OWN letters in, e.g. an "SSH sign-in to <host> failed" letter:
+ * the configured reply language, never one hard-coded language, because this is a public product.
  *
- * A letter is for the user, so it follows the language he asked to be answered in: the first language
- * his reply-language rule names (config `session.reply_language`, as replyLanguageText reads it), else
- * his display language (`config.agent.language`), else English. A language with no text here falls
+ * A letter is for the user, so it follows the configured language for replies: the first language
+ * the reply-language rule names (config `session.reply_language`, as replyLanguageText reads it), else
+ * the display language (`config.agent.language`), else English. A language with no text here falls
  * back to English.
  *
  * To add a language: add its code to LETTER_LANGUAGES. Every kind's text table is a

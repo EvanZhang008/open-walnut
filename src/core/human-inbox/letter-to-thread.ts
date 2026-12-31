@@ -1,13 +1,13 @@
 /**
- * Routine progress goes to a thread, never an inbox letter (2026-11-20, the user: "we prefer the
- * thread instead of inbox. Inbox for the important message need my attention right away, but
- * thread is for all regular thing related to this thread, easier to track").
+ * Routine progress goes to a thread, never an inbox letter: the inbox holds only what needs
+ * attention right away, and regular updates on a subject are easier to track together in its thread.
  *
  * A session of a task that keeps Threads (org/keeps-threads.ts) that sends a letter which only
  * informs (LETTER_TYPE_ROUTES) has it filed as an update of that task's thread instead: the open
  * thread it names (`thread`), else the open thread titled with its very subject, else a new thread
- * the task opens. Until 2026-12-28 a title that only read like the subject took it, right or wrong. The thread
- * shows as answered (news for him; one still waiting on his decision stays in needs). No letter is
+ * the task opens. A title that is only similar to the subject never matches, since that could file
+ * the update in the wrong thread. The thread shows as answered (news for the user; one still
+ * waiting on the user's decision stays in needs). No letter is
  * written and nothing buzzes: thread pushes keep their own rules (push/thread-push.ts).
  *
  * It stays a letter when it is what the inbox is for: a decision or a review (by type), a letter

@@ -1,8 +1,7 @@
 /**
- * ORG rules and ORG memory (2026-12-11, the user: "a ORG Rule and ORG Memory feature which basically
- * allow each org, or can be global, ... global CEO level or each VP or each director level's max 20
- * rule each just 1-3 sentence", after an investigation gave him two wrong causes read from source code
- * before a third read the actual run's records).
+ * ORG rules and ORG memory: short lists kept per org node, so that a working rule or a learned fact
+ * (for example, read a run's records before naming a cause from source code) reaches every session it
+ * applies to instead of being learned again in each one.
  *
  * Each org node keeps one short list of rules (what every session under it must do) and one of memory
  * (what the org learned, each with where it is shown): the CEO's reach every session, a VP's the

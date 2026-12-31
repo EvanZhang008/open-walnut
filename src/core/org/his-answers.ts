@@ -1,7 +1,7 @@
 /**
- * THE one reader of the decisions he answered on a thread (2026-12-26: "he answered this" was told by a mark that only a
- * pick made from a lead's view leaves, so one made on the task's own Threads was no answer, and he was asked again right
- * after it). His answer stands on the message that asked (ThreadReply `acted`, judged by answeredByHim): the question, its
+ * THE one reader of the decisions the user answered on a thread. A pick counts wherever it is made, in a lead's view or on
+ * the task's own Threads: a mark that only one of them leaves would miss the other, and the same question would be asked
+ * again. The answer stands on the message that asked (ThreadReply `acted`, judged by answeredByHim): the question, its
  * id, its choices, what he picked and when, through every later answer, report and question of the card. A pick he took
  * back clears it (thread-take-back.ts).
  *
@@ -14,8 +14,8 @@
  *  - words of his that end as a question: he asked back;
  *  - what another task answered for him, a session filed as his words, or he took back or never sent (hisOwnMessage).
  *
- * An answer from before 2026-12-25 may have no such record: it is read from his message, which names the decision
- * (`answers`) or keeps what it took off the card (`took`), as it was read until then. Pure.
+ * An answer in an older format may have no such record: it is read from the user's message, which names the decision
+ * (`answers`) or keeps what it took off the card (`took`). Pure.
  */
 import type { DecisionWords } from '../ask-decision.js';
 import { cardAnswerWordsOn } from '../user-status.js';
@@ -89,11 +89,10 @@ export const asksAnew = (x: Asking, a: AnsweredAsk): boolean => later(x.at, a.at
   && ((a.certain && !!a.decision && x.id?.toLowerCase() === a.decision.toLowerCase()) || (!!a.options && sameDecisionExactly(x, { ask: a.ask, options: a.options })));
 
 /**
- * He was offered choices and wrote words that pick none of them ("wait, let me look first"). Such words put the decision
- * behind him on the card he wrote them on and no further: the task he wrote them to, once it answered him, is never turned
- * away when it asks again (ask-repeat.ts answersFor; 2026-12-27: a card he had answered "wait" on was refused its own
- * question). Words under a question with no choices are his answer to it, and so are words the agent said answer it
- * (`marked`). Pure.
+ * The question offers choices and the user's reply picks none of them. Such a reply settles the decision only on the card it
+ * is written on: the task that gets it, once it has replied, is never turned away when it asks again (ask-repeat.ts
+ * answersFor), since no choice has been made and the task still needs one. Words under a question with no choices are an
+ * answer to it, and so are words the agent said answer it (`marked`). Pure.
  */
 export const picksNone = (a: Pick<AnsweredAsk, 'pick' | 'options' | 'marked' | 'acked'>): boolean => !!a.acked || (a.pick === undefined && !a.marked && !!a.options?.length);
 
@@ -103,7 +102,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   const { at } = r.acted, said = t.messages.find((m) => m.at === at);
   if (said && !hisOwnMessage(said)) return null;
   const its = words(r);
-  // A press on a report's card from before 2026-12-27 is filed as a plain reply with no pick, and an asking message may keep its
+  // In an older format a press on a report's card is filed as a plain reply with no pick, and an asking message may keep its
   // choices apart (choicesOf): the choice his words name, alone or with words of his under it, is his pick.
   const pick = pickLabelOf(r, t) ?? optionOf(said, its.options, its.ask);
   // His words stand on the card he wrote them on: another card his answer ended too keeps what he wrote under his pick, else has none to tell.
@@ -123,7 +122,7 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[]): Answe
   return { ask, options: its.options, decision: id, certain, ...(pick ? { pick } : ackedWithoutPick(r) ? { acked: true as const } : marked ? { marked: true as const } : {}), chose, at };
 }
 
-/** The newest answer of `t` that its asking message does not keep (from before 2026-12-25), read from his message `m`; undefined: not this one. */
+/** The newest answer of `t` that its asking message does not keep (an older format), read from the user's message `m`; undefined: not this one. */
 function marked(t: OrgThread, m: ThreadMessage, asks: readonly ThreadReply[]): AnsweredAsk | null | undefined {
   const named = decisionNamedIn(m), took = m.took, options = took?.options?.map((o) => o.label), id = named ?? (took && certainAskId(took));
   if (!id || m.answers?.stale || !decisionReply(m)) return undefined;

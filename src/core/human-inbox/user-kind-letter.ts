@@ -1,9 +1,9 @@
 /**
  * A decision letter from a task session names which of the user's own kinds it is (org/user-kind.ts).
  *
- * 2026-11-01, the user: "why ask me, just go, make your decision": a task asked a question it could
- * have decided itself and its lead handed it on to the user. The charter and USER.md already said so;
- * this is the check. Every `action_required` letter a task session sends is judged (Main, a lead or a
+ * A task decides for itself whatever it can, and a lead does not hand such a question on to the user.
+ * The charter and USER.md state that rule; this is the check that enforces it, because instructions
+ * alone do not guarantee it. Every `action_required` letter a task session sends is judged (Main, a lead or a
  * worker: nothing sends a worker's letter to its lead first). Not judged: a plugin's, Walnut's own
  * (mail approvals), an Inbox Triage run's (its decisions are mail steps with their own budget) and a
  * host's journal op; `user_asked` does not skip it, because that flag is the agent's own claim and
@@ -41,7 +41,7 @@ export async function admitUserKindLetter(input: LetterInput, sender: LetterSend
   // The ask's own words (its subject and preview), never the body, where a sender names its source.
   const subject = [input.subject, input.text].filter((v): v is string => typeof v === 'string').join('\n');
   const verdict = userKindVerdict({ ...input, subject });
-  // Words it cites as his are in his record (org/cited-words.ts).
+  // Words the letter cites as the user's must be in the user's record (org/cited-words.ts).
   const notHis = verdict.ok ? await (await import('../org/cited-words.js')).citedWordsNotHis(sender.taskId, sender.taskId, { kind: input.user_kind ?? input.userKind, words: input.user_kind_words }) : null;
   if (notHis) throw new LetterError(notHis, 'user_kind', 409);
   if (!verdict.ok) {

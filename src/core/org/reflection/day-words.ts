@@ -1,10 +1,10 @@
 /**
  * Everything the user wrote to the team of a node since its last note, for the node itself to read: every
- * message, in his words, by task. Nothing picks or judges them. No word list and no second model can tell which of
- * them says something went wrong: only the node knows what it asked of its team (the user, 2026-12-28: "only you know
- * what you want to do"), and a whole day of his is short enough to read whole (2 to 400 messages, all tasks together).
+ * message, in the user's words, by task. Nothing picks or judges them. No word list and no second model can tell which
+ * of them says something went wrong: only the node knows what it asked of its team and what it means to do next, and a
+ * whole day of messages, all tasks together, is short enough to read whole.
  *
- * His words are read where they are filed: on the task (user-asks.ts) and in its Threads (threads-store.ts). One
+ * The messages are read where they are filed: on the task (user-asks.ts) and in its Threads (threads-store.ts). One
  * message filed in both is listed once.
  */
 import type { Task } from '../../types.js';
@@ -42,7 +42,7 @@ const str = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '
 export function messageOf(raw: unknown): HisMessage[] {
   const m = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const images = Array.isArray(m.images) ? m.images.filter(str) : [];
-  // A picture alone is a message: he often complains with a screenshot.
+  // A picture alone is a message: a screenshot can report a problem without any text.
   if (!str(m.id) || !str(m.at) || (!str(m.text) && !images.length)) return [];
   return [{
     ids: [m.id, ...(str(m.key) ? [m.key] : [])], at: m.at, text: str(m.text) ? m.text : '',

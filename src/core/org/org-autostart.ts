@@ -1,7 +1,6 @@
 /**
- * Main and every VP start their own session in the background (2026-11-03, the user: "when org
- * chat start why the VP tasks are not start, they should start from the behind instead of people
- * have to click start and jump to another window").
+ * Main and every VP start their own session in the background, so that nobody has to open each
+ * node and press Start before the org can work.
  *
  * An org node with no conversation yet is started here, with a short Walnut note that asks it to
  * read its teams and write its Brief: when it is made (a new VP or project on the Org page, a
@@ -160,7 +159,7 @@ export async function startOrgNode(taskId: string, why: OrgStartWhy): Promise<Or
       const started = await startSessionForTask({
         taskIdPrefix: task.id, ...(task.org_role === 'router' ? { idle: true } : { message }),
         source: ORG_START_SOURCE, expectReply: false, awaitStart: true,
-        // Retry is the user's own click: it starts at once wherever the node runs (review round 5).
+        // Retry is the user's own click: it starts at once wherever the node runs.
         ...(why === 'retry' ? { byPerson: true } : {}),
       });
       if (started.queued) {

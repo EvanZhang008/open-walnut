@@ -1,13 +1,13 @@
 /**
- * The pain registry of a reflecting node (2026-11-21, the user: "Make sure all the pain I have the
- * customer don't need experience again"): every complaint of his the node filed, one entry a
- * pain (one problem one fix would end), each with his words, the cause, the rule that now covers it,
+ * The pain registry of a reflecting node, kept so that a problem one user reported does not reach
+ * other users or come back: every complaint of the user the node filed, one entry a pain (one
+ * problem one fix would end), each with the user's words, the cause, the rule that now covers it,
  * the test that guards it, the task that owns it, its status, and whether every user would meet it.
  *
  *   <node folder>/pains.json        the registry (PainFile, schemaVersion 1): what scripts and the pass read
- *   <node folder>/pains.md          the same, as he reads it
+ *   <node folder>/pains.md          the same, as the user reads it
  *   <node folder>/pains-tests.json  the guard tests' last run (scripts/pain-guards.mjs), when one runs
- *   <node folder>/pains/images/     his pictures, by content (images/ stays out of the data sync)
+ *   <node folder>/pains/images/     the user's pictures, by content (images/ stays out of the data sync)
  *
  * Paths inside the registry are relative to the node folder, so they hold when the folder moves with
  * its project. Reading and writing the files: pains-store.ts.
@@ -16,12 +16,12 @@
  * nightly note lists what is unowned, and every guard test the last run did not pass, missed, or that
  * has not run for GUARD_RUN_STALE_MS.
  *
- * A guard may live outside this repo (2026-11-28, Walnut VP: a skill's Python test, another repo, a
+ * A guard may live outside this repo (a skill's Python test, another repo, a
  * Swift test, a private plugin): `guard: { kind: 'external' }` says where (host, checkout) and how it
  * runs, and the guard run checks its file and test name there and runs it where it can. A pain no code
  * can guard (another app's data, a rule in a skill) is `guard: { kind: 'audit' }`: rule only, the daily
  * reflection audit checks it. How an agent talks (its words, tone, length, layout) is always rule only: no test and no
- * check that scans for words guards it (2026-12-23, Walnut VP for the user). `guard` is a field of its own so an older release keeps it as written.
+ * check that scans for words guards it, since matching words cannot judge how a reply reads. `guard` is a field of its own so an older release keeps it as written.
  */
 import path from 'node:path';
 import crypto from 'node:crypto';

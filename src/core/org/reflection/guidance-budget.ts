@@ -1,9 +1,7 @@
 /**
- * The team guidance's budget, set in one place (2026-11-30, the user: "is this too long? The reflection
- * keeps adding, so it gets longer and longer. For something that is only a reflection, this much is
- * absurd"). One node's guidance.md had grown to 41 lines and 15.6 KB, lines up to 900 characters, of
- * which the sessions read only the first 3,600 characters (its first 6 lines), and every session start
- * and compaction carried about 4,500 tokens of it. The guidance is now a short list of GENERAL rules:
+ * The team guidance's budget, set in one place. Each reflection can add lines, so without a budget
+ * guidance.md only grows: sessions read just its first lines, while every session start and compaction
+ * pays tokens for the text it carries. The guidance is therefore a short list of GENERAL rules:
  * a line states the rule its cases share in one sentence. The node writes it itself, and is told each night
  * how much of it the sessions read (nightly.ts).
  *

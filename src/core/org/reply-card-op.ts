@@ -1,23 +1,22 @@
 /**
  * One turn writes a thread through one path, and the node's own op (thread_update, thread_create) is
- * its fuller word (2026-11-30, his standing ask): a card line of the turn that called the op takes
+ * its fuller word, which a short line must not replace: a card line of the turn that called the op takes
  * no state, no summary, no question and no choices on that thread (but for a question the op gave
  * none of, under the same choices: reply-card-decision.ts giveLineQuestion). A state line is held to it by
  * reply-card.ts cardLines, a decision line by reply-card-decision.ts applyNeedsCard (both at the
  * check before the turn's end and at its end); a line that says what stands is quiet (`opWon`), any
  * other is refused (`refusal.yielded`) and told to its session.
  *
- * What a decision is held to (2026-12-25; every pair of the two doors: tests/e2e/ask-said-twice.test.ts):
+ * What a decision is held to (every pair of the two doors: tests/e2e/ask-said-twice.test.ts):
  *   - the op asked nothing: a decision line goes up as any other, beside what the op said;
  *   - the op asked: its question, words and choices stand. A decision line that asks it again only draws the card, and
- *     what its words add goes into it (reply-card-decision.ts asksStanding, 2026-12-26); one that asks another decision
- *     takes its place, as in any later turn (asksAnother, 2026-12-27); a state line
+ *     what its words add goes into it (reply-card-decision.ts asksStanding); one that asks another decision
+ *     takes its place, as in any later turn (asksAnother); a state line
  *     leaves it up, writes its latest alone, and the session is told once how to take it back (opAskedThisTurn).
  *
- * 2026-12-02, production: a line's 240 characters replaced a summary the op had written in the same
- * turn, twice over a restart and a thread_create: the bound of the turn lived only in memory (a
- * restart forgot it and the rule answered "no"), and a summary thread_create wrote was not read as
- * the op's (it leaves `lineReplyAt` unset). So the bound falls back to the stored report, and a
+ * A line's short words must not replace a summary the op wrote in the same turn, also after a
+ * restart or a thread_create: a bound held only in memory is lost at a restart, and a summary
+ * thread_create writes leaves `lineReplyAt` unset. So the bound falls back to the stored report, and a
  * summary is a line's only while `lineReplyAt` equals its `replyAt` (as thread-ended.ts reads it).
  */
 import type { OrgThread } from './threads-model.js';
@@ -42,12 +41,12 @@ export function turnBound(sid: string, prevEndedAt?: string): TurnBound {
 }
 
 /**
- * The bound of the turn a status answer is about (2026-12-02, production: the status answer of the
- * op's own turn replaced the op's 2,219-byte summary with a line's words). The answer is a turn of
+ * The bound of the turn a status answer is about, so that the status answer of the
+ * op's own turn does not replace the op's summary with a line's words. The answer is a turn of
  * its own after that turn, so "the turn before this one" is not its bound: the bound is when the
  * turn it is about began (turn-ends.ts turnBegan: that turn is the one whose end is the latest end
  * known at or before `endedMs`, which a caller may hand a moment late, as a status change, a
- * reconnect time or "now"; review round 3). A question asked mid-turn (`midTurn`) is about the
+ * reconnect time or "now"). A question asked mid-turn (`midTurn`) is about the
  * running turn, which began at the latest end. The ends are this server's memory and the session
  * record's (`rec`, written only at a turn's end, so a task_report_set or a watch answer mid-turn
  * never moves them); none known: no bound, and the op stands. Pure but for the memory.
@@ -70,24 +69,24 @@ export function saysWhatStands(t: Pick<OrgThread, 'state'> & Described, state: s
  * (`reply_sid`) after the bound. A session calls ops only while its turn runs, so a known bound is
  * exact. No bound known (a session's first turn, or a restart with no report of its own): the op
  * stands, since then the line could only lose the op's summary, while a line that yields is told
- * (refusal.yielded) and loses nothing. Never over words of his that came after it, whatever the
- * bound: the line answers those. A card opened by op after the last turn's end (a session goes on
- * between its turns), then his question, and the reply that answered it and asked again lost its
- * decision (2026-12-23, an answer with no buttons). A line that has not read them is held where it
+ * (refusal.yielded) and loses nothing. Never over words of the user that came after it, whatever the
+ * bound: the line answers those. An op may open a card after the last turn's end (a session goes on
+ * between its turns) and the user may ask on it: the reply that answers and asks again must keep its
+ * decision and its buttons. A line that has not read them is held where it
  * is written (movedSince, reply-queued.ts). No `op` at all (a caller that reads no turn): false. Pure.
  */
 export function opWroteThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'messages'>>, op?: TurnBound): boolean {
   const says = op && cardSays(t);
   if (!op || !says?.at || says.sid !== op.sid || t.lineReplyAt === says.at || lineWrote.has(`${t.id}@${says.at}`)) return false;
   if (op.since && says.at <= op.since) return false;
-  // His own words on it since (never an agent's): the line answers those, so the op's older words do not stand over it.
+  // The user's own words on it since (never an agent's): the line answers those, so the op's older words do not stand over it.
   return !t.messages?.some((m) => (!m.delivery?.by || m.delivery.by === 'human') && m.at > says.at);
 }
 
 /**
- * This turn put the decision `t` asks before him by an op, no line of a reply did: the turn's own line on that thread
- * leaves it up (2026-12-25: a done line under it took it off, and he never saw it). A decision an earlier turn asked is
- * the line's to take off (2026-12-21: the node moves its card as it sees fit), and so is one a report asked: it is put up
+ * This turn put the decision `t` asks before the user by an op, no line of a reply did: the turn's own line on that thread
+ * leaves it up, since a done line under it would take it off before the user sees it. A decision an earlier turn asked is
+ * the line's to take off (a node may move its own card in a later turn), and so is one a report asked: it is put up
  * after its turn's end, so by its time alone it would read as the next turn's (ask-on-reply.ts). With no bound known,
  * only the op's own summary tells whose turn it was. Pure but for the memory of the lines' writes.
  */
@@ -99,7 +98,7 @@ export function opAskedThisTurn(t: Pick<OrgThread, 'id' | 'state' | 'needsAt' | 
 /**
  * The words that stand on `t` were put there in the turn whose line is read (`op`), by its op, whoever's call it was, or by an
  * earlier line of it. Then the line's words join them; words of an earlier turn give way to the line's (reply-card-decision.ts
- * standingNews, 2026-12-28). Told by the turn alone, never by the texts. A turn's end writes its lines after the turn's
+ * standingNews). Told by the turn alone, never by the texts. A turn's end writes its lines after the turn's
  * recorded end, so by their time they would read as the next turn's: this server's memory says which turn's they are, and after
  * a restart the mark of the very write that asked, which holds its turn's end (turn-wrote.ts). Pure but for the memory.
  */
@@ -119,7 +118,7 @@ export function saidThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 're
 /** A decision a state line of its own turn leaves up, and the line's latest. */
 export interface StaysUp { thread: string; latest?: string }
 
-/** Write the latest line of each that has one; answers those threads. One he settled or closed meanwhile keeps what it has. */
+/** Write the latest line of each that has one; answers those threads. One the user settled or closed meanwhile keeps what it has. */
 export async function writeStaysUp(taskId: string, stays: readonly StaysUp[]): Promise<string[]> {
   const said = stays.filter((s) => s.latest);
   if (!said.length) return [];
@@ -130,7 +129,7 @@ export async function writeStaysUp(taskId: string, stays: readonly StaysUp[]): P
 
 /**
  * The summary the session's own thread_update wrote this turn, as the short line beside the reply's
- * part (review round 2, S5): its first sentence, cut to the latest line's
+ * part: its first sentence, cut to the latest line's
  * width (lib/thread-latest.ts). Pure.
  */
 export function opSummaryAsLatest(t: Pick<OrgThread, 'reply'>): string | undefined {
@@ -141,9 +140,9 @@ export function opSummaryAsLatest(t: Pick<OrgThread, 'reply'>): string | undefin
  * The summaries a decision line wrote (reply-card-decision.ts applyNeedsCard), by thread and
  * `replyAt`, in memory. That write goes through the op's own store write, so it leaves no line mark
  * (`lineReplyAt`), and the turn's end writes it after the turn's recorded end: read from stored
- * fields alone, the next turn's line took it for an op of its own turn (the e2e of a decision asked
- * again, 2026-12-02). Kept here instead of a stored mark, which every reader of `lineReplyAt` would
- * read as a status line's (a line may not write there once he acknowledged it). After a restart it
+ * fields alone, the next turn's line would take it for an op of its own turn when a decision is asked
+ * again. Kept here instead of a stored mark, which every reader of `lineReplyAt` would
+ * read as a status line's (a line may not write there once the user acknowledged it). After a restart it
  * is gone: such a summary then reads as the op's for one turn, and that line is told it yielded.
  * Each with the turn whose line put those words (saidThisTurn); '' where a line wrote the card and left its words as they were.
  */

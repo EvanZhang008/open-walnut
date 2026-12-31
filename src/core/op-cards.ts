@@ -4,9 +4,9 @@
  * A session that sends a message, updates one of the user's Threads, writes its
  * Brief, mails the inbox or posts on a Board shows that call in its chat as a card
  * (web SessionOutboundCard): To whom, a Title, a Summary of a line or two, and the
- * full words folded below with the raw call. 2026-11-09, the user, of a lead's
- * chat where every send read "Payload from file — the text is not in this
- * transcript": the card must show what was sent however the call was made.
+ * full words folded below with the raw call. The card must show what was sent
+ * however the call was made: a payload read from a file or stdin is not in the
+ * transcript, so the transcript alone cannot supply its text.
  *
  * One table, read twice: the `walnut` CLI computes a call's card from the exact
  * arguments it sent (and the answer it got) and records it with the server

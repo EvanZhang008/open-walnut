@@ -1,8 +1,8 @@
 /**
- * A card's decision id that rests on likeness of words (2026-12-15). Until 2026-12-28 a
- * card line asking a decision was given the decision id of the question its task asks when their
- * words looked alike (card-decision.ts cardDecision; until 2026-12-15 askNowOnThread too). Nothing gives one so any more;
- * cards written before keep the mark, and are read by it as they were:
+ * A card's decision id that rests on likeness of words. Older releases gave a card line asking a
+ * decision the decision id of the question its task asks when their words looked alike
+ * (card-decision.ts cardDecision, and askNowOnThread too). Nothing gives one so any more;
+ * cards written by those releases keep the mark, and are read by it as they were:
  * "Which day should the hedge be trimmed?" got the id of "Which day should the apple trees be
  * pruned?" (both Monday or Tuesday). A merge then read the shared id as certain and one of the two
  * decisions was gone. The rule of the merge (thread-merge-way.ts): two cards are one decision only by
@@ -16,10 +16,10 @@
  * by words. It applies only while it names `askId`, so every write that gives the card another id
  * (a mint, a move, an older release that spreads the thread with a new id) leaves it stale and inert
  * with no code of its own; normalizeThread drops a stale one on read. Absent: the id is certain,
- * as every thread file written before this mark reads. Two forms (the owner, 2026-12-15: no split on
- * upgrade): the bare id, written from 31f26fc646 until the screen read the mark, is no certain match
- * for a merge but still holds its place on screen, as the holds and folds of that time relied on it;
- * `apart:<id>` (WORDS_APART), written from then on, holds nothing anywhere. The merge carries the
+ * as every thread file written before this mark reads. Two forms, so that an upgrade
+ * splits no card: the bare id, written by releases whose screen did not read the mark, is no certain match
+ * for a merge but still holds its place on screen, as the holds and folds of those releases rely on it;
+ * `apart:<id>` (WORDS_APART), written by releases whose screen reads the mark, holds nothing anywhere. The merge carries the
  * value as it is (thread-merge-way.ts carriedDecision), so the form rides with the id. Pure.
  */
 import type { OrgThread } from './thread-types.js';

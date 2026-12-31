@@ -4,8 +4,8 @@
  * thread-held-decision.ts never reads), another team's where the card has the writer on it (cardsFor, putQuestionOn). The pointer keeps the card's id, so whether it still asks,
  * whether he answered, and what the writer is told are all read from that one card. Pure.
  *
- * A holder may file its card again, and the id then names it no more (2026-12-24: the task that waited
- * on such a card was told that it had changed, or its own question was back in front of him):
+ * A holder may file its card again, and the id then names it no more. Without the rules below, a task that
+ * waits on such a card is told that it changed, or its own question is shown to the user again:
  *  - merged into another card of the list: `was` names the old id, so a pointer to it is one to the card
  *    that has it now (cardNow, pointerNow, pointsAtCard: the only readers of the stored id,
  *    tests/core/card-pointer-id-guard.test.ts);
@@ -46,8 +46,8 @@ const cardDecisionIdOf = (t: Omit<OrgThread, 'messages'>): string | undefined =>
 
 /**
  * The card is a place that asks him now: a pointer may be bound to it, and every list of such cards
- * takes this rule. Once he replied there, that decision is over (2026-12-23, his words: a reply ends
- * it, a new ask is a new one). The sign-in card is one too: a list may leave it out only where it names
+ * takes this rule. Once the user replied there, that decision is over: a reply ends it, and a new ask
+ * is a new decision. The sign-in card is one too: a list may leave it out only where it names
  * the letters that card shows (sessions/letter-pointer.ts, tests/core/sign-in-card-lists-guard.test.ts).
  */
 export const cardStillAsks = (card: OrgThread): boolean => asksHim(card);

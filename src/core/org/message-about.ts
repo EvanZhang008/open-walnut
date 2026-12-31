@@ -1,8 +1,7 @@
 /**
- * Which tasks a message in Main's, a VP's or a lead's chat is about (2026-10-31, the user decided
- * it, translated: "for the CEO, two: the VP and the task ... for each VP, at least the task; if it
- * is a leader, the leader too ... return an HTML tag at the end, hidden messages all use one ...
- * render it below"). The node's session ends its message with one line,
+ * Which tasks a message in Main's, a VP's or a lead's chat is about. A message in Main's chat names
+ * the VP and the task; one in a VP's chat names at least the task, and the lead too when there is
+ * one. The tag is hidden from the text. The node's session ends its message with one line,
  * `<walnut-about tasks="<id>,<id>"/>`; Walnut takes the line off the text and draws the tasks under
  * the message as live pills. A message without the line falls back to what Walnut knows of its
  * turn: the task whose message started it (`from-task` of its envelope) and the tasks the turn
@@ -78,10 +77,10 @@ export function aboutStart(lines: readonly string[], end: number): number {
 
 /**
  * Read the tag off a message's text. Its ids come from the tag within its last three non-blank lines; a tag written
- * over several lines is one of them, read and taken off as the one-line tag is (2026-12-15 review: it was left in
- * the reply as text). The text loses every tag line outside a code fence, a second one or one higher up too
- * (2026-12-16 review: one taken off per read left the next for a second strip, which took it and the report above
- * it, so a line showed live and went at turn end).
+ * over several lines is one of them, read and taken off as the one-line tag is, so it is never left in the reply
+ * as text. The text loses every tag line outside a code fence, a second one or one higher up too: taking off one
+ * per read would leave the next for a second strip, which would take it and the report above it, so a line would
+ * show live and go at turn end.
  */
 export function readAboutTag(text: string | undefined): AboutRead {
   const src = text ?? '';
@@ -126,8 +125,8 @@ export function stripAboutTag(text: string, streaming = false): string {
  * what it is (stripAboutTag): its last line when that is so far a start of the tag (`<wa`, `<walnut-about ta`),
  * or the line of a head written over several lines (`<walnut-about` alone, then `tasks="...`) with no `>` since.
  * `from`: the index of the first character of that line; `lines`: how many lines, to the end, are held. Null for
- * none, and for a tag inside a fenced code block: that is code, drawn as it comes (2026-12-16 review: code lines
- * after one vanished and came back). The fold of hidden lines holds the same lines (lib/card-lines-out.ts
+ * none, and for a tag inside a fenced code block: that is code, drawn as it comes (held back, the code lines
+ * after it would vanish and come back). The fold of hidden lines holds the same lines (lib/card-lines-out.ts
  * withoutHeldLines). Only the end is read, and the fences only when a tag is held (this runs on every delta);
  * `lines`: the text split at its line breaks, when the caller has them.
  */
@@ -169,7 +168,7 @@ export function envelopeFromTask(text: string): string | null {
 
 const SENDS = /\b(task_send|org_send)\b/;
 const CREATES = /\btask_create\b/;
-/** A task id's shape (`mab116cd-a116`, or a synced task's UUID): org_send's `to` is usually a project or VP name. */
+/** A task id's shape (`m0000000-0001`, or a synced task's UUID): org_send's `to` is usually a project or VP name. */
 const TASK_ID_SHAPE = /^(?:[0-9a-z]{6,12}-[0-9a-z]{3,8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 /** The tasks a tool call sent to: a `walnut tools call task_send '{"task":"…"}'`, or org_send's `to` when it is a task id;

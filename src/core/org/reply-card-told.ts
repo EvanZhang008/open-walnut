@@ -1,9 +1,8 @@
 /**
- * What of a turn's card lines was not written is told to the session that wrote them, once
- * (2026-11-30, production: the lines refused at a turn's end were only logged; the node believed them
- * written, and the user saw duplicate cards and results that never reached a card). Only that: a line
- * written as given is told nothing about its words (2026-12-23, the user: no pile of checks over an
- * agent's words).
+ * What of a turn's card lines was not written is told to the session that wrote them, once: if a
+ * refusal is only logged, the session believes the lines were written, which leads to duplicate cards
+ * and results that never reach a card. Only that: a line written as given is told nothing about its
+ * words, since the wording is the agent's own and is not checked here.
  *
  * reply-card.ts applyReplyCards hands every refusal here (tests/core/org/reply-card-told-guard.test.ts),
  * built by `refusal`. Each is logged, and told:
@@ -17,8 +16,8 @@
  *
  * A decision for him that was not written (`decision`) is told at once instead, as ONE note into the
  * session, in place of both: he does not see that decision, the session believes it asked him, and it may
- * wait idle on his answer, so no next message would come (2026-12-01 and 2026-12-23: his question was
- * lost until he happened to write again). Only to the task's delivery session, never to a finished task
+ * wait idle on his answer, so no next message would come and the question would stay lost until the
+ * user writes again. Only to the task's delivery session, never to a finished task
  * or a session he stopped himself, and NOTES_IN_A_ROW per thread while the same decision keeps failing;
  * otherwise, or when the send fails, it is told as above. So is a decision that went up over words of his with
  * no answer yet (unnamed-answer.ts `asked`, `up`): the session waits on him while he waits on it (2026-12-28), NOTES_PER_MESSAGE
@@ -482,8 +481,8 @@ export function resetToldRefusals(): void {
 /**
  * A turn end's queued write (reply-card.ts turnEndedWith), told when it throws outside applyReplyCards,
  * which tells its own: the queue keeps going whatever a write does (status-thread-carded.ts heldAtMost),
- * so a throw there was a turn's lines dropped with a log row alone (2026-12-19, Walnut VP on the user's
- * 12-08 question, "will it show error to ai if failed?"). `cards`: the task asks card lines. Never throws.
+ * so without this a throw there would drop a turn's lines with a log row alone, and the session would
+ * not learn that the write failed. `cards`: the task asks card lines. Never throws.
  */
 export async function linesLostTold(at: { taskId: string; sessionId: string; endedAt: string; cards: boolean }, write: () => Promise<void>): Promise<void> {
   try {

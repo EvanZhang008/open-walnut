@@ -20,7 +20,7 @@ const MAX_ADDRS = 8
 /**
  * How long a relay outside this Mac's choice is still dialled after a machine was last seen on
  * it (`relayAt`): a machine that never comes back must not keep this Mac talking to n0's relay
- * for good while the user picked their own (2026-11-04 review). A sighting refreshes it daily.
+ * for good when its config names another relay. A sighting refreshes it daily.
  */
 export const AWAY_RELAY_KEEP_MS = 14 * 24 * 60 * 60_000
 const RELAY_AT_REFRESH_MS = 24 * 60 * 60_000
@@ -120,7 +120,7 @@ export function sameRelay(a: string, b: string): boolean {
 export function relayToKeep(home: string | null | undefined, ours: string[], was: string | undefined): string | undefined {
   if (!home) return was
   // This Mac's own spelling, never the machine's: walnut-net parses what is kept, and a spelling
-  // only one of the two parsers takes must not reach it (2026-11-04 review).
+  // only one of the two parsers takes must not reach it.
   const mine = ours.find((r) => sameRelay(r, home))
   if (mine) return mine
   return was && sameRelay(was, home) ? was : undefined

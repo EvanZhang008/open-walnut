@@ -1,7 +1,7 @@
 /**
- * The host network's member list and invites, kept by the cloud companion (the user,
- * 2026-11-01: the companion is always on, holds the relay, and is the one that checks a
- * join; docs/reference/host-network.md).
+ * The host network's member list and invites, kept by the cloud companion, because the
+ * companion is always on, holds the relay, and is the one that checks a join
+ * (docs/reference/host-network.md).
  *
  * A member is one machine's network id (its public key) with a name and a role: `mac`
  * (the Mac that owns this companion; every daemon lets it in) or `host` (a machine that
@@ -12,9 +12,9 @@
  * directly stays up, and a new link needs the relay back.
  *
  * An invite is one use and lives 10 minutes. Only its hash is held, in a file beside the list,
- * so a restart of the companion (an update) keeps it: a pod that was starting meanwhile was
- * refused and waited for nothing (2026-12-30). A wrong code counts toward the caller's auth
- * rate limit (routes/net-v1.ts).
+ * so a restart of the companion (an update) keeps it: otherwise a pod that is starting
+ * meanwhile would be refused and wait for nothing. A wrong code counts toward the caller's
+ * auth rate limit (routes/net-v1.ts).
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'

@@ -2136,13 +2136,13 @@ async function loadPlugin(
     throw new Error(`Plugin "${pluginId}" did not call registerSync()`);
   }
 
-  // TEST/EPHEMERAL ISOLATION — a throwaway server must never write to the
-  // user's real provider account. The 2026-09-02 leak: a temp-home test server
-  // copied the real config.yaml for its `hosts` block, so its ms-todo plugin held
-  // live credentials, pushed a fixture task to the user's account, and created a
-  // remote list there; production later pulled that list back and resurrected a
-  // deleted project around it. Only SHIPPED integrations are gated (a test's own
-  // fixture plugin, written into the temp home's plugins/ dir, is not the leak and
+  // TEST/EPHEMERAL ISOLATION: a throwaway server must never write to a real
+  // provider account. A temp home can hold a copy of a full config.yaml (for its
+  // `hosts` block, say), which gives its sync plugins live credentials. Without
+  // this gate they could push fixture tasks and create remote lists, which a
+  // production server would then pull back as real projects.
+  // Only SHIPPED integrations are gated (a test's own
+  // fixture plugin, written into the temp home's plugins/ dir, is not a risk and
   // stays fully functional). Dropping `sync` makes the plugin not a task source
   // (hasSync false → never polled, never claimed), while its routes/UI still load.
   // An ephemeral server gates EVERY plugin: its plugins/ dir is a copy of the

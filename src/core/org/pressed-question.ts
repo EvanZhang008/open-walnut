@@ -1,9 +1,9 @@
 /**
- * Which question of a card his press, or his words in a decision's own field, answer (2026-12-27: his page still drew "Who
- * carries the boards in?" while the task asked about something else with the same options, and his "Oak" was stored as his
- * answer to that one, which he had never seen). The page says it: the question by its id, and the option he pressed
- * (box-ref.ts PressRef). A send with no id that quotes the question (`Answer to "<question>": Oak`, user-status.ts
- * askAnswerText) says it by those words, exactly. Any other send says nothing here, and is read as it always was. Pure.
+ * Which question of a card a press, or words typed in a decision's own field, answer. A page can still show an older
+ * question while the task already asks another one with the same options, so the option alone does not name the question:
+ * the answer would be stored on one the reader never saw. The page says it: the question by its id, and the option pressed
+ * (box-ref.ts PressRef). A send with no id that quotes the question (`Answer to "<question>": <option>`, user-status.ts
+ * askAnswerText) says it by those words, exactly. Any other send says nothing here, and gets the default reading. Pure.
  */
 import { optionNamedBy } from '../ask-options.js';
 import { cardAnswerReadings } from '../user-status.js';
@@ -14,8 +14,8 @@ import { optionWithin, pickOf, type RepickThread } from './thread-repick.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadReportAsk } from './thread-types.js';
 
-/** The question he answers: whether it waits on him now, the option he pressed, and, for one the card holds as asked before, that asking. */
-export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** The option and no word more, or his Acknowledge of it (decision-ack.ts). */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
+/** The question being answered: whether it waits on the user now, the option pressed, and, for one the card holds as asked before, that asking. */
+export interface PressedQuestion { id?: string; waits: boolean; pick?: string; /** The option and no word more, or an Acknowledge of it (decision-ack.ts). */ alone: boolean; asked?: ThreadReply; /** Its words. */ ask?: string; options: readonly string[] }
 
 interface Question { id?: string; ask?: string; options: readonly string[]; waits: boolean; asked?: ThreadReply }
 
@@ -27,7 +27,7 @@ const sameWords = (a: string | undefined, b: string | undefined): boolean => {
 };
 const sameId = (a: string | undefined, b: string): boolean => !!a && a.toLowerCase() === b.toLowerCase();
 
-/** The questions of `t`, those that wait on him first, then the newest. */
+/** The questions of `t`, those that wait on the user first, then the newest. */
 function questionsOf(t: OrgThread): Question[] {
   const place = (p: ThreadReportAsk, waits: boolean): Question => ({ id: p.id, ...(p.ask ? { ask: p.ask } : {}), options: p.options ?? [], waits });
   const own: Question[] = t.state === 'needs' ? [{ ...(t.askId ? { id: t.askId } : {}), ...(t.ask ? { ask: t.ask } : {}), options: (t.options ?? []).map((o) => o.label), waits: true }] : [];
@@ -36,7 +36,7 @@ function questionsOf(t: OrgThread): Question[] {
   return [...own, ...(waits ? its : []), ...asks.map((r): Question => ({ id: r.askId!, ...(r.ask ? { ask: r.ask } : {}), options: r.options ?? [], waits: false, asked: r })), ...(waits ? [] : its), ...(t.reportAsk?.was ?? []).map((p) => place(p, false))];
 }
 
-/** The question of `t` his words `text` answer; undefined: neither the send nor its words name one. */
+/** The question of `t` that the words `text` answer; undefined: neither the send nor its words name one. */
 export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): PressedQuestion | undefined {
   const all = questionsOf(t), frames = cardAnswerReadings(text);
   const byId = press && all.find((x) => sameId(x.id, press.ask));
@@ -52,7 +52,7 @@ export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): P
   return { ...(q.id ? { id: q.id } : {}), waits: q.waits, ...(pick !== undefined ? { pick } : {}), alone: pick !== undefined && said.some((w) => flat(w).toLowerCase() === flat(pick).toLowerCase()), ...(q.asked ? { asked: q.asked } : {}), ...(q.ask ? { ask: q.ask } : {}), options: q.options };
 }
 
-/** What his press on a question he picked on before changes: the option that stood, as another pick from its own card says it (thread-repick.ts). */
+/** What a press on a question that already has a pick changes: the option that stood, as another pick from its own card says it (thread-repick.ts). */
 export function repickedBy(t: RepickThread, q: PressedQuestion | undefined): { was: string; options: string[]; askId?: string } | undefined {
   const was = q?.asked && !q.waits && q.pick !== undefined ? pickOf(q.asked, t)?.label : undefined;
   return was !== undefined && was !== q!.pick ? { was, options: [...q!.options], ...(q!.id ? { askId: q!.id } : {}) } : undefined;

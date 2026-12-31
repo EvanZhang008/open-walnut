@@ -1,12 +1,12 @@
 /**
  * What a card line says of its reply : the kind
  * the agent gave it and the requests it names, so the requests layer (thread-requests-replies.ts
- * fileReplies) takes the agent's word: words are his to read in every state, unless the line says needs="nothing"
- * (onlyTold, the one judge of it). A write that says nothing of its words is his to read too, however short
- * (2026-12-25: not pressed means not read, so no length decides what he sees).
+ * fileReplies) takes the agent's word: words are for the user to read in every state, unless the line says needs="nothing"
+ * (onlyTold, the one judge of it). A write that says nothing of its words is for the user to read too, however short:
+ * a reply not marked read counts as unread, so its length never decides whether it is shown.
  *
- * 2026-12-27: until then plain wip or snoozed only told, and he never saw it. Agents put bare steps in the thread's one
- * line by now, so the words they wrote there were news: of one day's 11 such replies 9 were (losses, causes found, a decision).
+ * Plain wip or snoozed is news too, not words that only tell: bare steps go in the thread's one line, so the words
+ * written in such a reply usually carry something to read (a loss, a cause found, a decision) and must not be hidden.
  *
  * Built once per line when a turn's lines are read (reply-card.ts, reply-card-decision.ts) and passed
  * with every write the line makes, through each door's own options (threads-store.ts WriteOpts.said:

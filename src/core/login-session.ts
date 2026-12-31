@@ -2,15 +2,15 @@
  * Whether this process still lives in a working login session, and a working
  * directory that still exists.
  *
- * 2026-11-03: the Mac's WindowServer crashed and macOS logged the user out. A
- * deploy that ran in those seconds could not load its launchd job (the session's
- * domain was going away), fell back to nohup, and its server lived on in the
- * ended session: every lookup that goes through the session's system services
- * failed from then on. ssh said "No user exists for uid 503" (getpwuid), the DNS
- * resolver had no configuration, and the server's working directory was the
- * deploy's build clone, deleted when the deploy ended, so a child that asked for
- * its cwd (the voice model's Python) died with FileNotFoundError. Each feature
- * reported its own errno; nothing said why.
+ * macOS can end a login session under a running process (a WindowServer crash
+ * logs the session out). A server started with nohup, the deploy's fallback when
+ * launchd cannot load its job, lives on in the ended session, where every lookup
+ * that goes through the session's system services fails: ssh says "No user exists
+ * for uid" (getpwuid) and the DNS resolver has no configuration. Separately, a
+ * server whose working directory is a deploy's build clone loses it when the
+ * deploy deletes the clone, and a child that asks for its cwd (the voice model's
+ * Python) dies with FileNotFoundError. Each feature reports only its own errno,
+ * so this module names the shared cause.
  *
  * Three signals, each read from what the system answers, never from a time:
  *   user_lookup : `id -un` prints the uid instead of a name (getpwuid failed)

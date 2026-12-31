@@ -423,11 +423,11 @@ export function closeTimeOf(fields: Record<string, FieldWrite>, timeOf: (w: Fiel
 }
 
 /**
- * A close that stands, or his park that does (sessions/person-delivery.ts), made after anybody last asked
- * for the task (task-field-times.ts phaseAskedAt): whatever moved it since (the end of the turn he made it
- * in, heard first when the leader is back) leaves a complete or parked task alone online, so it is written
- * as the only change of the phase it finds. 2026-12-25: every such close lost to
- * the drain's own "newer wins", and what he had closed by phone was back on him.
+ * A close that stands, or a park by the user that does (sessions/person-delivery.ts), made after anybody
+ * last asked for the task (task-field-times.ts phaseAskedAt): whatever moved it since (the end of the turn
+ * it was made in, heard first when the leader is back) leaves a complete or parked task alone online, so it
+ * is written as the only change of the phase it finds. Under the drain's own "newer wins" such a close
+ * would lose to that later move, and a closed task would reopen.
  */
 function phaseOver(fields: Record<string, FieldWrite>, cur: Readonly<Task>): Record<string, FieldWrite> {
   return {

@@ -751,7 +751,7 @@ export function humanizeErrorNotification(
 /**
  * The ONE card a host outage gets (log-error-bridge.ts folds every session
  * start, error and delivery failure whose cause is that host's link into it).
- * Said plainly, the way the user asked for it: what is wrong, and what it means.
+ * The copy stays plain: what is wrong, and what it means for the user's sessions.
  */
 export function hostOutageCopy(host: string): { title: string; message: string; category: string } {
   return {

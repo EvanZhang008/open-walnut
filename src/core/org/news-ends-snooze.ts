@@ -1,16 +1,16 @@
 /**
  * His Snooze of a card ends at its time, or when news for him arrives there. This is the one place that says news arrived,
  * for every door: a thread_update, a card line, a decision, a status report. It runs in the store's one write step
- * (threads-store.ts mutateThreads) on what that write filed, so no door decides it alone (2026-12-26: a result a card line
- * filed under his message moved no state, and the card stayed grey as Snoozed with no Acknowledge until its time).
+ * (threads-store.ts mutateThreads) on what that write filed, so no door decides it alone: a result a card line
+ * files under his message moves no state, and the card would stay grey as Snoozed with no Acknowledge until its time.
  *
  * News is a message of the node this write filed that he has to act on: a reply new on the task's threads that is not only
  * told him (wip, snoozed), or the task's own question put on the card. Not news: a reply tidied in place, which keeps its id
  * (thread-requests-replies.ts), one brought from another thread, one that stood on the card before his Snooze, what he marks unread himself, and
  * how a letter or Board choice ended when another task answered it for him: he reads that at the time he set; nor a summary (`none`,
  * the thread it is on: thread-covered.ts), which says again what stood there.
- * A state alone is none: done with no new words leaves his Snooze (2026-12-28, the user's lead: only its time, something new to read or
- * choose, or he himself ends it). The snooze then goes as a move to needs takes it off (threads-model.ts updateThread): nothing is due at its
+ * A state alone is none: done with no new words leaves his Snooze, since only its time, something new to read or
+ * choose, or the user himself ends it. The snooze then goes as a move to needs takes it off (threads-model.ts updateThread): nothing is due at its
  * old time, so what he acknowledged since stays acknowledged and no session is woken.
  *
  * A snooze the node set is its own wait and stays: the card shows what he has to read over it (thread-view.ts snoozedNow).

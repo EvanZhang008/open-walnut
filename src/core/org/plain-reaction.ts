@@ -1,6 +1,6 @@
 /**
- * A message of his that only reacts to what the node said ("looks good, thanks", "ok, got it"), read
- * by rule, never by a model (review round 3, S4). With the switch in force a
+ * A user message that only reacts to what the node said ("looks good, thanks", "ok, got it"), read
+ * by rule, never by a model. With the switch in force a
  * message that is not one is filed as reading nothing before it (threads-model.ts readsNothingNow),
  * and a holding answer is not owed past one (thread-answer-facts.ts mayFillHeld). The older, narrower
  * reading (thread-question.ts isPlainReaction) still decides everything the switch does not reach.
@@ -54,13 +54,13 @@ export function readsAsPlainReaction(text: string): boolean {
 
 /**
  * Thanks and receipt phrases, English (whole words) and Chinese (escapes: thanks, many thanks, received,
- * understood, got it): the words of his act on an answer (threads-model.ts
+ * understood, got it): the words of the user's act on an answer (threads-model.ts
  * actOnAnswered). A bare consent word (yes, sure, ok, fine, done) is none: it may say yes to something.
- * Every way he says he has it counts, several in a row too ("ok, understood, thanks.": QA r33, the
- * receipt word "understood" was missing in English). Chinese, longer first: understood (three forms),
+ * Every way to confirm receipt counts, several in a row too ("ok, understood, thanks.").
+ * Chinese, longer first: understood (three forms),
  * thanks for the trouble, thanks, many thanks, grateful, received, got it (two forms), know, understand,
  * and the bare thank character, which takes the particles after it ("thanks la"); every Chinese phrase
- * must take the whole message with the companions (onlyPhrases), so "do not know" is never his act.
+ * must take the whole message with the companions (onlyPhrases), so "do not know" is never an act.
  */
 const THANKS = [
   'thank you very much', 'thank you so much', 'thanks very much', 'thanks so much', 'much appreciated', 'appreciate it',
@@ -74,26 +74,26 @@ const THANKS_ZH = [
 const THANKS_RE = wholeWords(THANKS);
 const THANKS_ZH_RE = new RegExp(THANKS_ZH.join('|'), 'g');
 /**
- * The Chinese "understand" doubled reads "look into it a bit", a request in common use (review r33 r1, m2): no
- * act. Every other receipt said twice ("received received, thanks", "got it, got it") stays a receipt (review
- * r33 r2, M1: a rule over every receipt turned his doubled "received, thanks" into a request again).
+ * The Chinese "understand" doubled reads "look into it a bit", a request in common use: no
+ * act. Every other receipt said twice ("received received, thanks", "got it, got it") stays a receipt: a rule
+ * over every receipt would turn a doubled "received, thanks" into a request.
  */
 const DOUBLED_RECEIPT = /\u4e86\u89e3[\s.,;:!~\-\u3001\u3002\uff0c\uff01\uff1b\uff1a\u2026\uff5e]*\u4e86\u89e3/;
 /**
  * Consent words: they may say yes to an offer ("yes, thanks" to "I can add it if you want"), so they never
- * ride with a thanks in his act (review r31 r2, M1). In Chinese (escapes): can do, fine, yes, right, right.
- * The ok words stay companions: "ok, thanks" is his act (the owner's rule).
+ * ride with a thanks in the act. In Chinese (escapes): can do, fine, yes, right, right.
+ * The ok words stay companions: "ok, thanks" is an act, since the ok only confirms receipt there.
  */
 const CONSENT = new Set(['yes', 'yep', 'yeah', 'sure', 'fine', 'done', 'k', 'kk', 'perfect']);
 const CONSENT_ZH = new Set(['\u53ef\u4ee5', '\u884c', '\u662f\u7684', '\u5bf9', '\u5bf9\u7684']);
-/** The approval words that may ride with a thanks in his act: every approval word but a consent. */
+/** The approval words that may ride with a thanks in the act: every approval word but a consent. */
 const COMPANION_RE = wholeWords(APPROVAL.filter((w) => !CONSENT.has(w)));
 const COMPANION_ZH_RE = new RegExp(APPROVAL_ZH.filter((w) => !CONSENT_ZH.has(w)).join('|'), 'g');
 
 /**
- * `text` thanks him or says it got the answer, and holds nothing else but approval words that consent
+ * `text` gives thanks or says the answer was received, and holds nothing else but approval words that consent
  * to nothing ("ok, thanks", "got it, cheers"): never a bare consent ("yes", "ok"), never a consent with
- * a thanks ("yes, thanks", "sure, thanks"). Only for his act; readsAsPlainReaction keeps every approval
+ * a thanks ("yes, thanks", "sure, thanks"). Only for the act on an answer; readsAsPlainReaction keeps every approval
  * word. Pure.
  */
 export function readsAsThanks(text: string): boolean {

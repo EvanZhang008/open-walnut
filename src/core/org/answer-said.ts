@@ -7,9 +7,9 @@
  *  - a decision waits there: they answer it.
  *  - they stand in a message that answered one there already (the same line again, two turns at once): nothing changes.
  *  - they ended the one it names with another of their Request, and nobody said which they answer: this one, so its twins end too.
- *  - its newest question holds an answer from his chat, and these are newer: they take that answer's place (he changed his mind).
- *    Not on a "done" line that names no decision: "close that card" after his answer closes it, and his answer stays what it was.
- *  - else they answer nothing (`none`), and a line's state="done" closes the card as he asked.
+ *  - its newest question holds an answer from his chat, and these are newer: they take that answer's place (the latest answer counts).
+ *    Not on a "done" line that names no decision: words that only ask to close the card close it, and the answer it holds stays as it is.
+ *  - else they answer nothing (`none`), and a line's state="done" closes the card.
  * In the first four a line never closes the card, whatever state it gives: he may have a reply there to read.
  */
 import { keptFromTask } from './thread-kept-from.js';

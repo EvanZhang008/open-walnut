@@ -1,12 +1,11 @@
 /**
- * What `reply` holds beside a text kept whole (`replyWhole`) on a card stored before 2026-12-28: its head, and
+ * What `reply` holds beside a text kept whole (`replyWhole`) on a card stored in the older shape: its head, and
  * under it one note. Only a merge still writes a note (thread-merge-carry.ts); no other write does. Kept for
  * the made-up cards of that shape in the tests.
  *
- * A write over a result he has not read keeps no copy of it under the new words (2026-12-25, the user:
- * each message is its own card, so no text twice; 95 replies stood on their cards a second time as
- * "Earlier on this card"). That result is a reply of its own on the thread, unread until he reads it
- * (thread-requests-replies.ts fileReplies, replacedWords).
+ * A write over an unread result keeps no copy of it under the new words: each message is its own card, so
+ * a copy under "Earlier on this card" would show the same text twice. That result is a reply of its own on
+ * the thread, unread until the user reads it (thread-requests-replies.ts fileReplies, replacedWords).
  */
 import { EARLIER_MAX, withEarlier } from './thread-one-matter.js';
 import { replyHead } from './thread-latest-write.js';

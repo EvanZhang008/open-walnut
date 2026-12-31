@@ -2,7 +2,7 @@
  * Walnut's default core instructions for the CEO (Main) and a VP (a project lead): the one short
  * rule each reads at the top of its role, which the user sees and may rewrite on the Org page and
  * in the session menu (Task.org_instructions). It tells the role to delegate to a VP or a task
- * instead of doing the work itself: on 2026-10-27 Main wrote a script and ran a device test itself.
+ * instead of doing the work itself, such as writing a script or running a device test.
  *
  * The prompt carries the user's own words when they set some, else this default
  * (sessions/session-context.ts orgInstructionsLine). Words saved equal to the default are no words
@@ -28,18 +28,18 @@ function orgHandOn(role: CoreInstructionRole): string {
 
 /**
  * The rule as the `hand-on` message hint says it at a session's start (core/hints/hint-registry.ts); after a compaction
- * the readback says it (source-check.ts LEAD_AFTER_COMPACTION). Since 2026-12-22 it no longer comes back every few
- * messages, because the repeats were wasteful. Short: it rides a message.
+ * the readback says it (source-check.ts LEAD_AFTER_COMPACTION). It does not come back every few messages, because
+ * repeats waste context. Short: it rides a message.
  */
 // The rule on what is told as fact is the charter's (core/tell-and-ask-rule.ts), said once.
-// 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts).
+// The hint also says how a hand-over passes the user's words on (delegate-words.ts).
 export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_ORDER_SHORT}. `
   + DELEGATE_WORDS_HAND_ON;
 
 /**
- * The rule, the first line of both defaults (also said when the user's own words replace them). Since 2026-11-03 it is
+ * The rule, the first line of both defaults (also said when the user's own words replace them). It is
  * the top rule for Main and a VP: a lead does work itself only when it takes fewer than 3 commands. It is guidance
- * only: nothing refuses a command (decided 2026-11-04, confirmed 2026-12-22), and nothing counts them.
+ * only: nothing refuses a command, and nothing counts them.
  */
 export function orgSelfWorkRule(role: CoreInstructionRole): string {
   return `You orchestrate, your team does the work${role === 'main' ? ', an investigation, script, build, review or test included' : ''}: what lasts or writes code goes to a task (${orgHandOn(role)}), with what you saw so far in the hand-over. `
@@ -48,12 +48,12 @@ export function orgSelfWorkRule(role: CoreInstructionRole): string {
 }
 
 /**
- * Hand work by deliverable, never by component (2026-11-16). A VP's main job is to find the task that owns a piece of
- * work, and to create one when there is no owner: a lead gave a new incident's fix to an open task that owned an
- * older code review in the same file, and another merged a website launch into a logo redesign's task. The steps (search several ways,
+ * Hand work by deliverable, never by component. A VP's main job is to find the task that owns a piece of
+ * work, and to create one when there is no owner. Touching the same file or component does not make a task the owner:
+ * its session knows nothing of the new matter. The steps (search several ways,
  * read the candidates' deliverable, first request and latest report, decide by meaning) are the task routing contract's, which every
- * session reads; this line makes them the dispatcher's main job. No check matches numbers or formats in a message
- * (2026-11-17), since that would only fit particular cases; the tools put each candidate's deliverable in front of the
+ * session reads; this line makes them the dispatcher's main job. No check matches numbers or formats in a message,
+ * since that would only fit particular cases; the tools put each candidate's deliverable in front of the
  * sender instead (task-deliverable.ts).
  */
 export const DELIVERABLE_CHECK_RULE =

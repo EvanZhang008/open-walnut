@@ -1,9 +1,9 @@
 /**
  * A decision letter waits on the user as a thread of the task that sent it (experiment
- * `letters_as_threads`; 2026-11-20, the user, on a decision letter he saw in his inbox and atop his
- * VP's chat but not in its Threads: "why it exist in both place? is it the same thing ... inbox?").
+ * `letters_as_threads`). One question shows in one place: the same letter in the inbox and atop the
+ * task's chat, but missing from its Threads, reads as separate items.
  *
- * Every decision letter still waiting on him (awaitsUserDecision) from a task that keeps Threads
+ * Every decision letter still waiting on the user (awaitsUserDecision) from a task that keeps Threads
  * (keepsThreads, the same rule routine updates follow: letter-to-thread.ts filesUpdatesAsThreads)
  * has one needs thread on that task, keyed by the letter (letter-thread-model.ts letterThreadId):
  * its question, its options and a link to the letter. That thread is the one place it shows: the
@@ -15,8 +15,8 @@
  * event (sent, answered, read, archived, settled), at boot and when the experiment is switched (the
  * migration of letters already sent: syncAllLetterThreads). It only opens or settles threads,
  * never touches a letter, and never makes two: the thread id is the letter's. When the letter no
- * longer waits on him its thread says how it ended (answered by him: closed as known; answered for
- * him: answered, news; settled or archived: dropped). The experiment going off closes the open ones
+ * longer waits on the user its thread says how it ended (answered by the user: closed as known;
+ * answered for the user: answered, news; settled or archived: dropped). The experiment going off closes the open ones
  * (marked `off`); coming back on opens them again. Leader only: a replica keeps no Threads.
  */
 import path from 'node:path';

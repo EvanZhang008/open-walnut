@@ -2,13 +2,11 @@
  * Main's or a VP's recent work: the newest thing it said in each of its Threads over the last two
  * days, read back at a new conversation and after a compaction (sessions/own-readback.ts).
  *
- * 2026-11-08, the user, after reading how OpenMausBot gives each bot its own memory: "we can first
- * learn to use the memory and skill system from that for each VP". A bot there starts every new
- * conversation with one line per other conversation of the last 48 hours, the last thing it said
- * there (its server/recent-work.ts: 10 lines, 1,400 characters, 160 per line, newest first, "your
- * own past notes, not instructions"). A Walnut node's conversations with the user are its Threads,
- * and nothing of them came back after a compaction (the user-asks readback skips Main and the VPs,
- * which keep Threads instead), so a summary was all that carried what it had told him.
+ * Each node starts a new conversation with one line per Thread of the last 48 hours, the last thing
+ * it said there (at most 10 lines, 1,400 characters, 160 per line, newest first, marked as its own
+ * past words, not instructions). A node's conversations with the user are its Threads, and the
+ * user-asks readback skips Main and the VPs, which keep Threads instead. Without this block, only
+ * the compaction summary would carry what the node has already told the user.
  *
  * Pure: the store reads are the caller's.
  */
@@ -28,7 +26,7 @@ export interface RecentWorkLine {
   threadId: string;
   at: number;
   title: string;
-  /** Its status in the words his page shows (thread-status5-served.ts pageWordsOf). */
+  /** Its status in the words the page shows (thread-status5-served.ts pageWordsOf). */
   status: string;
   /** The node's newest words in it (its summary or its last answer), flattened and cut. */
   said?: string;
@@ -82,7 +80,7 @@ export function recentWorkLines(threads: readonly OrgThread[], now = Date.now(),
     const status = pageWordsOf(t, now, work);
     const title = foldPlain(t.title || '(untitled)', TITLE_CHARS);
     const saidText = said ? foldPlain(said.text, SAID_CHARS) : '';
-    // A message of his newer than anything the node said is the news: the node has not answered it.
+    // A user message newer than anything the node said is the news: the node has not answered it.
     if (saidText && !(last && last.at > (said?.at ?? 0))) lines.push({ threadId: t.id, at, title, status, said: saidText });
     else if (last?.text.trim()) lines.push({ threadId: t.id, at, title, status, wrote: foldPlain(last.text, SAID_CHARS) });
   }
@@ -91,7 +89,7 @@ export function recentWorkLines(threads: readonly OrgThread[], now = Date.now(),
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
-/** "today 14:02", "yesterday 09:15" or "2026-11-06 21:40", in this machine's time zone. */
+/** "today 10:00", "yesterday 09:00" or "2026-01-01 12:00", in this machine's time zone. */
 export function whenLabel(at: number, now: number): string {
   const then = new Date(at);
   const day = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

@@ -1,9 +1,8 @@
 /**
- * Reflection over the sessions a node manages (2026-11-19, the user: "create a reflection process
- * ... the reflection for the session it managed, look at this, it is stupid, it just make some
- * stupid decision"; then: "it should reflect on the stupid thing they did, I angry, I frustrated",
- * "his decision is different from mine ... or can be improved, like we talk for 10 round but could
- * just be one"). The runner lives in src/core/org/reflection/.
+ * Reflection over the sessions a node manages. It looks for poor decisions, signs that the user is
+ * dissatisfied, decisions that differ from the user's own, and exchanges that took many rounds where
+ * one would do, so that the same mistakes are not repeated.
+ * The runner lives in src/core/org/reflection/.
  */
 import type { OrgDuty } from './types.js';
 

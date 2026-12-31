@@ -1,10 +1,10 @@
 /**
  * A card line for a thread another node holds, whichever node that is (a task below, a lead above, an
  * unrelated task; a moved copy here names the node it moved to; an id merged there names the thread
- * it went into), is written there as thread_update by this task would write it (2026-12-18, the user:
- * "anyone can append to task"; 2026-12-19: "every task can change the thread status"; 2026-12-21: no
- * rule of its own keeps a line off another node's thread): its state, its words and its latest= as the
- * TL;DR, on a card waiting on him too; a decision line as the holder's own decision line writes it
+ * it went into), is written there as thread_update by this task would write it (any task may append to
+ * another task's thread and change its status, so no rule of its own keeps a line off another node's
+ * thread): its state, its words and its latest= as the
+ * TL;DR, on a card waiting on the user too; a decision line as the holder's own decision line writes it
  * (reply-card-decision.ts needsPatch, the store's checks); a close on his words (state done with words,
  * his message read on this task's own Threads where he wrote it: thread-elsewhere.ts hisWordsOn); a
  * merge into any thread, on any node (thread-tree-merge.ts mergeAcrossNodes), its words filed as his
@@ -42,8 +42,8 @@ import type { Task } from '../types.js';
 /**
  * A line that says of itself it is no news for him (reply-said.ts onlyTold).
  * On another task's thread its words stay in the writer's chat and only the state and the TL;DR are written.
- * Written there, a progress note was one more reply for him to read and took the place of the whole one the
- * holder had just written (2026-12-24; docs/reference/threads.md, "Progress is one line").
+ * Written there, a progress note would be one more reply for the user to read and would take the place of the
+ * whole one the holder wrote (docs/reference/threads.md, "Progress is one line").
  */
 const noNews = (c: CardTag): boolean => !c.merge && !c.words && onlyTold(c);
 const wordsOf = (c: CardTag): string => replyPartText(c.part) || c.summary?.trim() || '';
@@ -114,7 +114,7 @@ export function belowPatchOn(t: OrgThread, c: CardTag, op?: TurnBound): ThreadPa
 export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, cards: CardTag[], refuse: (...rs: LineRefusal[]) => void, opts: { at?: string; outrun?: boolean; trace?: string; op?: TurnBound } = {}): Promise<CardTag[]> {
   if (!cards.length) return cards;
   const store = await import('./threads-store.js');
-  // A thread handed on keeps a moved copy here: it is written where it lives now (review 2026-12-18 F4).
+  // A thread handed on keeps a moved copy here: it is written where it lives now.
   const own = new Set((await store.readThreads(task.id)).threads.filter((t) => !t.movedTo).map((t) => t.id));
   // A decision a merge line carried (`rides`) is the merge's, written with it or told with it (reply-card-merged.ts writeMerges).
   // A line with words and no state (a merge's words carried to its target) is filed as his answer where the thread lives (reply-part-answers.ts filePartAnswers).

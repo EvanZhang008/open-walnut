@@ -1,6 +1,6 @@
 /**
- * A task's question is a thread (experiment ask_threads; 2026-12-01, the user: "whenever a task asks
- * me something, it is on a thread of that task"). The ask stays the task's own (its status reads
+ * A task's question is a thread (experiment ask_threads): whatever a task asks the user shows on a
+ * thread of that task, so each question has one place. The ask stays the task's own (its status reads
  * `source: 'session'` with its `ask` item, its re-check, its fold, answers_ask, no buzz): what is new
  * is only WHERE it shows. When no open thread takes the task's ask by the place rule
  * (thread-report-ask.ts askThreadFor), Walnut opens one for it (threads-store.ts openAskThreadIn):
@@ -14,7 +14,7 @@
  *
  * A task that does not keep Threads (Threads off, or never on) holds only these threads (a "holder
  * only"): its routes serve and its placement reads only threads with the mark, so its older threads
- * stay hidden as before. Nothing else of his is filed for it.
+ * stay hidden as before. Nothing else of the user's is filed for it.
  *
  * An ask thread whose place came off (the question ended, open-ask-kept.ts, or is asked elsewhere) and that holds
  * nothing else open closes by itself (closeEndedAskThreads), in the same write, and says why (`closed.why`).
@@ -171,16 +171,15 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
 }
 
 /**
- * He wrote on the thread after the task asked (his reply on its card, a Follow up, a choice he
- * clicked): he answered, and the task has yet to read it (2026-11-20, the user, on a card that
- * stayed in Needs you after his reply: "why this even keep showing after I replied?"). An agent's
- * reply on his behalf and one that never went (dropped) are not his answer, nor his words typed in
- * one box of the card (reads-nothing.ts typedInBox): a question about that box, the decision still
- * his to make (2026-12-07), nor his chat words kept beside the question (asked-answer.ts). Pure.
+ * The user wrote on the thread after the task asked (a reply on its card, a Follow up, a clicked
+ * choice): that is an answer the task has yet to read, so the card must leave Needs you. An agent's
+ * reply on the user's behalf and one that never went (dropped) are not the user's answer, nor words
+ * typed in one box of the card (reads-nothing.ts typedInBox): a question about that box, the decision
+ * still open, nor chat words kept beside the question (asked-answer.ts). Pure.
  */
 export function repliedSinceAsk(t: Pick<OrgThread, 'messages'> & Partial<Pick<OrgThread, 'reportAsk'>>, askedAt: string | undefined): boolean {
   if (!askedAt) return false;
-  // What he said to another question, by the send's own word, is none to this one (pressed-question.ts).
+  // A reply to another question, by the send's own word, is no answer to this one (pressed-question.ts).
   return t.messages.some((m) => m.at > askedAt && mayAnswer(m) && !(t.reportAsk && namesAnother(m, t.reportAsk.id)) && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 

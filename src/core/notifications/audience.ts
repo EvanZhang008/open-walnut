@@ -11,15 +11,15 @@
  * waits for them, an action they took themselves failed, or a plugin says its
  * person must act. Every other error (a log line, a session or subagent failure,
  * a backup retry, a phone's freeze report, a plugin handler that threw) is
- * Walnut's to fix and goes to Health (2026-11-17, the user: only the errors he
- * needs to see, the rest in Walnut Health).
+ * Walnut's to fix and goes to Health, so the bell holds only errors a person can
+ * act on.
  *
  * A host problem (kind `host`: a remote machine Walnut cannot reach or use) follows
  * the same rule: Walnut reconnects by itself and its health monitor investigates,
  * so it reaches the person only when only they can clear it (a login, a changed
  * host key: `HOST_SIGN_IN_KINDS`) or it answers their own Retry or Connect
- * (2026-11-17, the user: a machine that is not connected must not ask him to run
- * a command; errors resolve themselves, and only a possible problem reaches him).
+ * attempt. A machine that is merely not connected never asks the person to run a
+ * command, because the reconnect usually clears it without them.
  *
  * Asks, letters, reminders and automation receipts are not errors: they stay the
  * person's, as before.

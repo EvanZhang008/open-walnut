@@ -1,10 +1,10 @@
 /**
- * "Let "<task>" use <host>?": a task on a host the user did not register asks to use another of his
- * hosts (hosts/host-exec-grant.ts grantOrAsk), Allow / Deny. The action ids are the grants store's
+ * "Let "<task>" use <host>?": a task on a host the user did not register asks to use another of the
+ * user's hosts (hosts/host-exec-grant.ts grantOrAsk), Allow / Deny. The action ids are the grants store's
  * (exec-grants.ts ALLOW_ACTION / DENY_ACTION) and never change with the language.
  *
  * No longer needed (exec-grants.ts execAskSettleReason): its task is complete or gone, the grant
- * exists, the task now runs on one of the user's own hosts (they ask no one, 2026-11-01), or Walnut
+ * exists, the task now runs on one of the user's own hosts (such tasks need no approval), or Walnut
  * holds no ask for the letter any more (an answer to it would do nothing; the task asks again).
  */
 import type { LetterRecord } from '../types.js';
@@ -105,7 +105,7 @@ export function hostExecSettleReason(lang: LetterLang, why: HostExecSettleWhy): 
 const ALLOW = 'allow';
 const DENY = 'deny';
 
-/** Before the mark: Walnut's own English ask ("use" since 2026-10-31 evening, "run commands on" before). */
+/** Before the mark: Walnut's own English ask ("use", or the older wording "run commands on"). */
 const OLD_SUBJECT = /^Let "[\s\S]*" (?:use|run commands on) [\s\S]+\?$/;
 
 export const HOST_EXEC_ASK = letterKind<HostExecAskParams>({

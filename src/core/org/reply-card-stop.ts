@@ -1,9 +1,9 @@
 /**
- * A reply's card lines, read before its turn ends (2026-11-25, the user: Walnut checks the format when the turn ends and sends a wrong or missing line
- * back in the same turn). The session's Stop hook hands Walnut the shape of the reply's last lines with
- * its card lines whole (providers/stop-unanswered-hook.ts LAST_LINES_SCRIPT; never his words), and
- * Walnut answers block for two things only (2026-12-23, the user: no pile of checks over an agent's
- * words; thirteen kinds went back before):
+ * A reply's card lines, read before its turn ends, so a wrong or missing line is sent back and fixed
+ * in the same turn. The session's Stop hook hands Walnut the shape of the reply's last lines with
+ * its card lines whole (providers/stop-unanswered-hook.ts LAST_LINES_SCRIPT; never the user's words),
+ * and Walnut answers block for two things only, since each further check over an agent's words can
+ * hold a turn that is otherwise done:
  *  - `unread`: a card line cannot be read (lib/card-tag.ts names what is wrong);
  *  - `missing`: a message of his that this turn read was filed under an open thread of the task, and the
  *    reply holds no card line for that thread (no message of the turn since
@@ -20,7 +20,7 @@
  * A session with no Stop hook, or spawned before the hook sent the last lines, is never held: its
  * threads without a line are asked by the status question, as before. Never throws.
  *
- * What goes back is answered with card lines alone (2026-11-25: a session sent back about its threads
+ * What goes back is answered with card lines alone (a session sent back about its threads
  * wrote him a closing chat message about them), so the reason ends by asking for the lines and no other
  * words (cardStopEnd). This is the only check of the Stop hook that asks a session that writes card
  * lines about its threads; tests/core/org/stop-checks-guard.test.ts lists every check and every text.

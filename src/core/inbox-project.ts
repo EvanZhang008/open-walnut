@@ -1,11 +1,10 @@
 /**
  * The Inbox is a real project: every task has one.
  *
- * Until 2026-11-21 a task with no project (`project: ''`) "lived in the Inbox", which had no
- * registry row, no name of its own and no settings. The user asked for every task to have a
- * project ("我觉得我们应该所有东西都应该有一个 project"), so the Inbox is now an ordinary
- * registry row named `Inbox`: local (never claimed by a sync service), never renamed or
- * deleted, its settings editable like any project's. Every write files a missing or empty
+ * Every task belongs to a project, so that each one has a registry row, a name and settings to
+ * read. An older build kept a task with no project as `project: ''`, with none of these. The
+ * Inbox is therefore an ordinary registry row named `Inbox`: local (never claimed by a sync
+ * service), never renamed or deleted, its settings editable like any project's. Every write files a missing or empty
  * project there (task-db's taskToRow is the backstop), and the boot migration
  * (inbox-migration.ts) moves the rows an older build left empty.
  *

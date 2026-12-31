@@ -150,7 +150,7 @@ export const ORG_REPORT = letterKind<OrgReportParams>({
   matter: { none: 'a scheduled report: it asks nothing itself, each decision it lists has its own letter' },
   stillNeeded: { none: 'a report: it asks nothing itself (each decision it lists has its own letter)' },
   info: {
-    asked: 'org_report send or at: the report the user asked Main or a lead for ("give me a report tomorrow morning")',
+    asked: 'org_report send or at: a report requested from Main or a lead, sent now or at a set time',
     otherwise: 'none: Walnut never sends one unasked',
   },
 });

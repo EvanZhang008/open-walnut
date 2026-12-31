@@ -1,12 +1,12 @@
 /**
- * The question a turn's report asks stands on the reply of that same turn (2026-12-25; the user, 2026-12-24: "it is one
- * message plus decision ... normally you need not split it"). The turn's end files the reply on its card, then the status
- * answer asks and its question was placed beside it with an explanation of its own: he read the same twice, with two keys.
+ * The question a turn's report asks stands on the reply of that same turn: a reply and its decision are one message. The
+ * turn's end files the reply on its card, then the status answer asks. A question placed beside the reply with an
+ * explanation of its own would make the user read the same thing twice, with two keys.
  *
  * So the card asks it itself, as when the node's thread_update asks with no words of its own: the question and its choices
  * go on the reply, one message on every surface, and the report stops asking it (thread-report-ask.ts askNowOnThread).
  * The same turn and the same card decide, never the words: the one reply the node wrote there since the turn began, not
- * read, that answers one message of his at most. A reply that answers more says other things too, and of two replies
+ * read, that answers one message of the user at most. A reply that answers more says other things too, and of two replies
  * nothing says which one asks: then the question is placed beside them, as before. The report's own explanation is kept
  * under the question, handled, when the reply does not hold it word for word.
  */
@@ -52,7 +52,7 @@ export function withExplanation(file: ThreadsFile, id: string, askId: string, mo
   for (const key of e.keys()) {
     const head = e.head(key)!, ask = head.replies().find((r) => r.kind === 'ask' && r.askId === askId && !r.acted);
     if (!ask) continue;
-    // Only words he has whole: a longer explanation says what the reply does not (2026-12-26).
+    // Only words the user has whole: a longer explanation says what the reply does not.
     if (head.replies().some((r) => standsIn(more, r.text))) return file;
     fileCarried(head, e.round(key, FIRST_ROUND), { at, filedAt: at, kind: 'update', from: 'answer', text: more, placed: true, acted: { at, how: 'done', in: ask.at } });
     return { ...file, threads: file.threads.map((x) => (x === t ? e.t : x)) };
@@ -75,7 +75,7 @@ export async function askOnTurnReply(x: { taskId: string; sid: string; report: S
     if (needsThreadOf(file.threads, taskAskWords(ask)) || file.threads.some((t) => t.reportAsk?.id === ask.id)) return null;
     const id = store.askThreadsPlaced(taskId, file, ask, new Date().toISOString(), report.ask_thread, x.scope).threads.find((t) => t.reportAsk?.id === ask.id)?.id;
     const t = file.threads.find((y) => y.id === id);
-    // He answered there while the report was being made: placed as before, where his words are read as the answer.
+    // The user answered there while the report was being made: placed as before, where those words are read as the answer.
     if (!t || x.lines?.some((l) => l.id === t.id) || !replyAskedOn(t, turn)) return null;
     // The report keeps the id of a question it asked before in these words: one another card had is that card's, unless the session named it.
     const minted = mintAskId();

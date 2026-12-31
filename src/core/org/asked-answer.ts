@@ -1,8 +1,8 @@
 /**
- * THE one judge of what words of his mean for a decision that waits on him, asked by every door his words reach a card by
- * (2026-12-27: he answered in the chat and the card asked on for ever; two tries that read his words in code then ended
- * questions he had not answered: "no, wait" was stored as "No", "wait, larch" picked Larch). Code cannot tell an answer from
- * a question back. The agent that reads his words can, and says it.
+ * THE one judge of what the user's words mean for a decision that waits on the user, asked by every door those words reach a
+ * card by. An answer given in the chat must end the card's question, but matching words in code would also end questions that
+ * are still open: a message may start with a choice's label, or contain it, and not choose it. Code cannot tell an answer from
+ * a question back. The agent that reads the words can, and says it.
  *
  *  - Typed on the card itself, or pressed there: his answer, whatever it says (thread-return.ts).
  *  - Any other words of his (his chat, taken there by a reply's line, a merge, a split or thread_file) end nothing. They are
@@ -10,8 +10,8 @@
  *  - The agent says that they answer it, and with which words (`answerSaid`: words="..." on its line, thread_update
  *    user_words, thread_file answers): Walnut checks that he wrote them after he was asked, and the message is his answer.
  *    A choice is his pick there only when his whole message is that choice: kept as a press is (`onQuestion`), marked `quoted`.
- *  - A label alone is no exception (2026-12-27: "Yes" to another question of the chat became his Yes to "Shall I burn down
- *    the old shed?", on the one card that turn wrote).
+ *  - A label alone is no exception: a "Yes" in the chat may answer another question there, and must not become the answer to
+ *    the card that turn wrote.
  *
  * Of every kind: the card's own question, one left open beside it, the task's own question shown there, a letter and a Board
  * choice (these two end by their own item alone). A message filed before this rule has no mark and reads as it did.
@@ -125,8 +125,8 @@ export function whichDecision(t: OrgThread, id?: string, quiet?: boolean): { w: 
 
 /**
  * `t` with his message `id`, which stands on it, as his answer to `w`, on the agent's word. His pick only when his whole message is that
- * choice: the words the agent quoted may be half of what he said (2026-12-27: "by hand" out of "Not by hand, please" was stored
- * as By hand). Any other message is his answer in words, whole. The question ends as it ends when he answers on the card; one his chat words ended
+ * choice: the words the agent quoted may be only a part of it, and the rest may reject that choice (a label after a "not").
+ * Any other message is his answer in words, whole. The question ends as it ends when he answers on the card; one his chat words ended
  * before (`was`, chatAnswered) holds this answer now, as another pick takes the place of a pick (thread-repick.ts). Pure.
  */
 export function answeredWith(t: OrgThread, w: Waiting, id: string, at: string, was?: ThreadMessage): OrgThread {

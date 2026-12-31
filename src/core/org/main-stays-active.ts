@@ -1,15 +1,14 @@
 /**
- * The main agent's task never parks and never hands itself back (decided
- * 2026-10-25): a parked task drops off the user's task list, and Main must
- * always stay visible there as active.
+ * The main agent's task never parks and never hands itself back: a parked task
+ * drops off the task list, and Main must always stay visible there as active.
  *
  * Main is a standing conversation, not a job with a finish line: a subtask's
  * reply, a Walnut notice and the user's own message all wake it on their own.
- * Before this, Main read the generic "arm a trigger, it parks this task" rule as
- * "park at the end of every turn": it set WAITING with a wait_until almost every
- * turn, dropped off the user's task list, added a tool row per turn, and its
- * clock woke it for nothing. And every turn end painted it NEED_ACTION ("needs
- * you") although it was only answering.
+ * The generic "arm a trigger, it parks this task" rule does not fit it: read as
+ * "park at the end of every turn", it would set WAITING with a wait_until each
+ * turn, drop Main off the task list, add a tool row per turn, and let its clock
+ * wake it for nothing. A turn end must not mark it NEED_ACTION ("needs you")
+ * either, because Main is only answering.
  *
  * So, for a task whose `org_role` is 'main':
  *  - a WAITING write is not applied, from any writer (updateTask drops it and

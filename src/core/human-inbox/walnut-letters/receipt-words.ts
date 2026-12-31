@@ -1,8 +1,8 @@
 /**
  * Walnut's own words on a mail item's execution receipt (human-inbox/item-execution.ts), shown under
  * the item in the letter, and the stand-in title of an org thread that holds only a picture
- * (org/threads-model.ts). They follow the letter language like every Walnut letter (languages.ts;
- * 2026-11-02 review: both were English for a user whose letters are Chinese).
+ * (org/threads-model.ts). They follow the letter language like every Walnut letter (languages.ts),
+ * so a letter never mixes two languages.
  *
  * An error a server, a tool or the mail provider returned is kept as it came, after Walnut's own
  * sentence and marked as the original error (`raw`), never translated.

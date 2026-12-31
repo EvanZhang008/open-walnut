@@ -4,9 +4,9 @@
  * cores, the machine's CPU use, this server's own, and the processes that used the most CPU in
  * that minute, by name).
  *
- * 2026-12-15, the user's Mac: keys over budget went from 0.4% to 14% of keys from 16Z on, and the
- * log held two load readings for the whole day (the server start's and none after), so machine
- * load could not be told apart from a build or the page's own state.
+ * The reading repeats every minute because one taken only at server start cannot explain a later
+ * rise in keys over budget: machine load could not be told apart from a build or the page's own
+ * state.
  *
  * Cost: one `ps` a minute, started off the loop (src/lib/spawn-off-thread.ts: a start holds the
  * thread that starts it 100 to 400 ms on a loaded Mac), its time column being CPU used so far, so
