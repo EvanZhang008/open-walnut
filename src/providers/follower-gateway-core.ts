@@ -180,6 +180,16 @@ export function takenNotOf(r: { error?: { code?: string; detail?: unknown; api?:
   }
 }
 
+/**
+ * The companion that leads answered that it takes nothing of the call, and why: nobody else takes it before
+ * the primary is back, so the call is held or refused now, never kept waiting (2026-12-31: a thread write
+ * waited 82 s for an answer known at once). Not when it says it does not lead (yet), nor when no reason
+ * came (its link closed, an older companion): a leader may be there in a moment.
+ */
+export function leaderTakesNone(r: FollowerGatewayResponse | undefined): boolean {
+  return !!r && !r.ok && r.error?.code === 'hub_unreachable' && !['not_said', 'not_leading'].includes(takenNotOf(r).takenNot)
+}
+
 /** The options of offlineHost.holdWrite for a hold asked `about` (both daemon twins pass these); none: nothing took it. */
 export function holdOptionsOf(about?: HoldAbout): { when: HoldAbout | 'nothing_took' } {
   return { when: about ?? 'nothing_took' }

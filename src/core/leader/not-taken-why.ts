@@ -9,7 +9,9 @@
  * (tests/core/leader/not-taken-why.test.ts). A code says the kind of cause, never whose call it was or
  * what it said; `detail.fields` holds argument NAMES (SEND_FIELDS_FOR_PRIMARY), never their values, and
  * `detail.targetHost` the name of the host that could not be reached.
- * Only for people reading logs: nothing decides by it, so a new code needs no capability.
+ * For people reading logs. The host decides one thing by it: a call refused with a code other than `not_leading`
+ * is held or refused at once, not kept waiting for a leader (follower-gateway-core.ts leaderTakesNone), so a
+ * new code that means "ask again in a moment" must be named there.
  */
 export const NOT_TAKEN_WHY = {
   answer_not_held: 'an answer to a request the asking host holds no record of; this box holds none either',

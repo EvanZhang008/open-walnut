@@ -84,14 +84,14 @@ async function handover(why) {
   if (busy) return
   busy = true
   try {
-    for (;;) {
-      const r = await call('offline.drain', { home: cfg.home })
-      const records = r.records || []
-      if (!records.length) break
-      await call('offline.ack', { home: cfg.home, upTo: Math.max(...records.map((x) => x.seq)) })
-    }
     // The kinds it drains, as the file names them now (none: an older Mac).
     const drains = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).drains
+    for (;;) {
+      const r = await call('offline.drain', Object.assign({ home: cfg.home }, drains ? { kinds: drains } : {}))
+      const records = r.records || []
+      if (!records.length) break
+      await call('offline.ack', { home: cfg.home, seqs: records.map((x) => x.seq), upTo: Math.max(...records.map((x) => x.seq)) })
+    }
     const c = await call('leader.configure', Object.assign({ home: cfg.home, walnutId: cfg.walnutId, backup: true }, drains ? { drains } : {}))
     let holder = c.holder, epoch = c.epoch
     if (c.holder === 'backup') { const k = await call('leader.claim', { home: cfg.home }); holder = k.holder; epoch = k.epoch }
@@ -636,6 +636,39 @@ describe.skipIf(!BUN)('a wait in flight to a Mac that went away goes to the clou
     now.close()
     // Nobody took the lead meanwhile, so the Mac has none to take back.
     primary!.kill('SIGCONT')
+  }, 150_000)
+
+  it('what the companion that leads says it takes nothing of is held or refused at once, whatever its claim says; one that does not lead yet is waited for', async () => {
+    for (const claim of [{}, { ownServer: true }]) {
+      await macSleepsAndCompanionLeads(claim)
+      const none = async (name: string, args: Record<string, unknown>, why: string) => {
+        const n = handed.length
+        const c = gatewayCall(name, args, 90_000)
+        const f = await waitFor(() => handed.slice(n).find((x) => x.payload?.name === name), 20_000, `${name} at the companion`)
+        await request('gateway-result', { relayId: f.relayId, error: 'it needs the Walnut server', errorCode: 'hub_unreachable', detail: { why } })
+        // The caller's own 90 s are not waited out: the answer comes while the companion still leads and the Mac still sleeps.
+        const r = await Promise.race([c.answer, sleep(10_000).then(() => 'still waiting' as const)])
+        c.close()
+        return r
+      }
+      expect(await none('thread_update', { id: 'th-0123456789ab', reply: 'The line holds.' }, 'op')).toMatchObject({ ok: true, result: { held: true } })
+      expect(await none('task_note_write', { id: TASK_A, content: 'Stakes are cut.', mode: 'append' }, 'own_machine')).toMatchObject({ ok: true, result: { held: true } })
+      expect(await none('task_send', { to: 'mfaraway-0001', text: 'Check the joint', expect_reply: false }, 'target_host_unreachable')).toMatchObject({ ok: true, result: { held: true } })
+      expect(await none('task_get', { id: 'mkeptonm-0001' }, 'own_machine')).toMatchObject({ ok: false, error: { code: 'hub_unreachable' } })
+      await macWakes()
+    }
+    await macSleepsAndCompanionLeads({})
+    const n = handed.length
+    const early = gatewayCall('thread_list', {}, 30_000)
+    await waitFor(() => handed.length === n + 1, 20_000, 'the first ask')
+    await request('gateway-result', { relayId: handed[n]!.relayId, error: 'retry in a minute', errorCode: 'hub_unreachable', detail: { why: 'not_leading' } })
+    // Not answered with that: it waits, and goes to the Mac once it is back.
+    const before = atPrimary('thread_list').length
+    await macWakes()
+    await waitFor(() => atPrimary('thread_list').length > before, 20_000, 'the call at the Mac')
+    expect(early.answered()).toBe(false)
+    early.close()
+    await macAnswersWhatItHolds()
   }, 150_000)
 
   it('the table names what this test moved, and nothing else', () => {

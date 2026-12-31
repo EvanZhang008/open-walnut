@@ -81,7 +81,7 @@ import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { memoryLiveLimit } from '../lib/memory-live-limit.js'
 import { createStartPlaces } from './start-places.js'
-import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, leaderTakesNone, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
@@ -5335,7 +5335,7 @@ function sendGatewayRequest(
           const r = own as GatewayResponse
           if (r.ok || r.error.code !== 'hub_unreachable') return respond(r)
           const took = !!said && !said.ok && said.error.code !== 'hub_unreachable'
-          if (!took && waitHere()) return
+          if (!took && !leaderTakesNone(said as FollowerGatewayResponse | undefined) && waitHere()) return
           respond(said ?? r)
         })
       }
@@ -5378,7 +5378,8 @@ function sendGatewayRequest(
     noteOwn()
     void offlineHost.handle(home, callerSid, capability, payload).then((r) => {
       // What this host cannot answer itself goes to the companion while it
-      // leads (a message to another host, a task outside the copy).
+      // leads (a message to another host, a task outside the copy). What it says it takes nothing of is
+      // held or refused at once (leaderTakesNone): waiting is for a time nobody leads.
       // A command or a copy on a host (its op, or the `api` route of one): the companion never runs
       // one, so it is never asked and the caller hears why at once while it leads; with none leading,
       // the call waits for the server while it has time. Its words say whether a companion leads
@@ -5390,7 +5391,7 @@ function sendGatewayRequest(
         return respond(gatewayError('hub_unreachable', hostActsWords(acts.op, acts.args, offlineHost.hostOf(home), leads)))
       }
       if (unreachable(r as GatewayResponse)
-        && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && waitHere()) return; heldOr(b) })) return
+        && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && !leaderTakesNone(b as FollowerGatewayResponse) && waitHere()) return; heldOr(b) })) return
       // A task write this host may not queue (a close with its result, a field its journal does not
       // carry) is asked of the companion while it leads, as this host's own Walnut server's refusal is
       // (follower-gateway-core.ts): 2026-12-27, such a close was refused though the companion took it.
