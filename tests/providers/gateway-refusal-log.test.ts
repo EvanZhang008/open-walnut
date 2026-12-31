@@ -3,7 +3,7 @@
  * own HTTP answer (a 404) is not a refusal (2026-11-15: one script's 2,947 throttled calls and
  * 826 404s tipped the log-spike alarm on "gateway relay refused").
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createRefusalLog, isOpAnswer, isOpAnswerStatus, REFUSAL_LOG_WINDOW_MS } from '../../src/providers/gateway-refusal-log.js'
@@ -71,6 +71,30 @@ describe('gateway refusal log', () => {
     for (const [s, c] of [[503, 'server_restarting'], [503, undefined], [403, 'session_only'], [undefined, 'host_offline'], [429, undefined]] as const) {
       expect(isOpAnswer(s, c), `${s} ${c}`).toBe(false)
     }
+  })
+})
+
+describe('a full cap of the host calls (2026-12-31)', () => {
+  it('a 429 busy is the op answering, a caller over its rate is still refused', () => {
+    expect(isOpAnswer(429, 'busy')).toBe(true)
+    for (const [s, c] of [[429, undefined], [429, 'throttled'], [503, 'busy'], [undefined, 'busy']] as const) {
+      expect(isOpAnswer(s, c), `${s} ${c}`).toBe(false)
+    }
+  })
+
+  // A red test here: answer the code `busy`, the only one busy-count.ts counts, not a new one.
+  it('ratchet: every 429 a host call answers is one busy-count.ts counts, so the relay log does not warn of it', () => {
+    const dir = join(__dirname, '../../src/core/hosts')
+    // The three ways a host call names it: thrown (429, 'x'), a status map (x: 429), a choice (code === 'x' ? 429).
+    const forms = { thrown: /\b429,\s*'(\w+)'/g, map: /\b(\w+): 429\b/g, choice: /=== '(\w+)' \? 429\b/g }
+    const found = readdirSync(dir).filter((f) => f.endsWith('.ts')).flatMap((f) => {
+      const src = readFileSync(join(dir, f), 'utf8')
+      return Object.entries(forms).flatMap(([form, re]) => [...src.matchAll(re)].map((m) => ({ f, form, code: m[1] })))
+    })
+    // host_exec, host_copy, host_http and host_mcp_call each have at least one, and every form is in use.
+    expect(new Set(found.map((x) => x.f)).size).toBeGreaterThanOrEqual(4)
+    expect([...new Set(found.map((x) => x.form))].sort()).toEqual(['choice', 'map', 'thrown'])
+    for (const { f, code } of found) expect(isOpAnswer(429, code), `${f}: ${code}`).toBe(true)
   })
 })
 

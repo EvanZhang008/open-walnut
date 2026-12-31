@@ -66,7 +66,8 @@ export function createRefusalLog(windowMs = REFUSAL_LOG_WINDOW_MS, maxKeys = MAX
 /**
  * An op's own answer, not a refusal: the API looked and said no (a missing id, a conflict, bad
  * arguments). 401 and 403 are not here: a policy refusing the caller (a task-only op called
- * from outside a task, 2026-11-14) must still read as a refusal. Timeouts and too-many neither.
+ * from outside a task, 2026-11-14) must still read as a refusal. Timeouts and too-many neither
+ * (a full cap apart: CAP_FULL_CODE).
  */
 const OP_ANSWER_STATUSES = new Set([400, 404, 409, 410, 412, 422])
 export function isOpAnswerStatus(status: unknown): status is number {
@@ -81,7 +82,20 @@ export function isOpAnswerStatus(status: unknown): status is number {
  */
 const TARGET_DOWN_CODES = new Set(['host_offline', 'bridge_offline'])
 
-/** An op's own answer (by its status, or a code naming the host it acted on as down), not a refusal. */
+/**
+ * A 429 with this code is the op's answer that a cap was full and nothing ran (host_exec, host_copy,
+ * host_http, host_mcp_call). Each such call is counted once by core/hosts/busy-count.ts: for the
+ * `host.busy` alarm, the one signal of a cap that stays full, or, when it is its caller's own pace,
+ * under `host.busy.paced`, which no alarm reads on purpose. If the relay's line warned of
+ * it too, one full cap would ring a second alarm and open a second fix task for the same cause
+ * (2026-12-31: 147 of 160 "gateway relay refused" lines in an hour were `busy`, while host.busy
+ * already rang). A 429 with no code, or another one, is still the caller being refused.
+ */
+const CAP_FULL_CODE = 'busy'
+
+/** An op's own answer (by its status, a code naming the host it acted on as down, or a full cap), not a refusal. */
 export function isOpAnswer(status: unknown, apiCode?: unknown): boolean {
-  return isOpAnswerStatus(status) || (typeof status === 'number' && typeof apiCode === 'string' && TARGET_DOWN_CODES.has(apiCode))
+  if (isOpAnswerStatus(status)) return true
+  if (typeof status !== 'number' || typeof apiCode !== 'string') return false
+  return TARGET_DOWN_CODES.has(apiCode) || (status === 429 && apiCode === CAP_FULL_CODE)
 }
