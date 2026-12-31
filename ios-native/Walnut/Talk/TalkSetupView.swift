@@ -94,7 +94,7 @@ struct TalkSetupView: View {
         .navigationTitle("Action Button")
         .navigationBarTitleDisplayMode(.inline)
         // An opaque bar with a hard edge: scrolled text never shows through the title.
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ownBar()
         .talkHardTopEdge()
         .panel(isPresented: $showingUnsent) { TalkUnsentList(talk: talk) }
         .onChange(of: scenePhase) { _, phase in
@@ -568,7 +568,7 @@ struct TalkUnsentList: View {
             .navigationTitle(listTitle ?? shownTitle ?? "Action Button")
             .onChange(of: listTitle, initial: true) { _, title in if let title { shownTitle = title } }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ownBar()
             .talkHardTopEdge()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

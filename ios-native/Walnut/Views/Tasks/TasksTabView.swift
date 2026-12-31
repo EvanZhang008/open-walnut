@@ -348,7 +348,7 @@ struct TasksCalendarPage: View {
         }
         .navigationTitle("Calendar")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ownBar()
     }
 }
 
@@ -393,6 +393,6 @@ struct TasksNoSessionPage: View {
         }
         .navigationTitle("Tasks")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ownBar()
     }
 }

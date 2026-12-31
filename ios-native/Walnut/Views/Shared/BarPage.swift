@@ -27,6 +27,17 @@ extension View {
     func barPage(_ color: Color, largeTitle: Bool = false) -> some View {
         modifier(BarPage(color: color, largeTitle: largeTitle)).environment(\.barGround, color)
     }
+
+    /// The navigation bar on its own background, its title and the clock in the app's light or dark. Left to iOS 26 that is
+    /// worked out from what scrolls under the bar: a black key there made both white, on a white bar.
+    func ownBar() -> some View { modifier(OwnBar()) }
+}
+
+private struct OwnBar: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content.toolbarBackground(.visible, for: .navigationBar).toolbarColorScheme(scheme, for: .navigationBar)
+    }
 }
 
 extension EnvironmentValues {

@@ -134,7 +134,7 @@ struct TasksRecentsPage: View {
         .listStyle(.plain)
         .navigationTitle("Recently opened")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ownBar()
         // No Clear and no Remove: the list is the one every surface shares, merged as a union,
         // so a row taken off here would come back from another device (the web has none either).
         .accessibilityIdentifier("tasks.recents.page")

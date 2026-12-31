@@ -527,9 +527,9 @@ extension OrgThreadBoxes.Box {
     var onlyPicked: Bool { kind == .waiting && !messages.isEmpty && drawn.messages.isEmpty }
 
     /// What it asks him, where the card's title does not say it: the card's question on the decision
-    /// it waits on, else the one its message put to him.
+    /// it waits on, else the one its message put to him. Nil too where its message is that very question: it is said once.
     func asks(on t: OrgThread) -> String? {
-        OrgThreadBoxes.ownQuestion(kind == .decision && t.state == "needs" ? t.ask : question, title: t.title)
+        OrgThreadBoxes.ownQuestion(kind == .decision && t.state == "needs" ? t.ask : question, title: t.title, text: text)
     }
     /// A decision drawn as its words, its choices elsewhere.
     fileprivate var asUpdate: Self { var b = self; b.kind = .update; return b }

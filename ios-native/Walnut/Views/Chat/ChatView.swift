@@ -335,7 +335,7 @@ struct ChatView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .ownBar()
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     titleLines

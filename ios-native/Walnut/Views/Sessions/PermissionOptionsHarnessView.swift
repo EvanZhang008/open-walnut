@@ -76,7 +76,7 @@ struct PermissionOptionsHarnessView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .navigationTitle("Permission options")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ownBar()
     }
 
     /// What WOULD go on the wire for each answered card.

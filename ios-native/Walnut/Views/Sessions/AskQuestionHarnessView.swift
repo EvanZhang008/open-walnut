@@ -105,7 +105,7 @@ struct AskQuestionHarnessView: View {
         }
         .navigationTitle("AskUserQuestion")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ownBar()
     }
 
     /// Stand-in transcript: the rows the user should still see under the card.

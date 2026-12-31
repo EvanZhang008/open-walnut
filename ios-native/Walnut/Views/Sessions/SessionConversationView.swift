@@ -351,7 +351,7 @@ struct SessionConversationView: View {
         // A page pushed over this chat (an Org page, a fork) owns the left edge: its Back.
         .preference(key: SessionPageOverKey.self, value: orgRoute != nil || forkedSession != nil)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .ownBar()
         .toolbar {
             // The title opens the TASK's page: a task tap lands here, in its session, so
             // the task's details are one tap away from the session rather than a page

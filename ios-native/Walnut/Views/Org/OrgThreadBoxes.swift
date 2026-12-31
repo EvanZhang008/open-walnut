@@ -478,10 +478,10 @@ enum OrgThreadBoxes {
         return out
     }
 
-    /// The decision's question for its box, unless the title over it is that very question (web ownQuestionOf). Pure.
-    static func ownQuestion(_ ask: String?, title: String) -> String? {
+    /// The decision's question for its box, unless the title over it or the message under it is that very question (web ownQuestionOf). Pure.
+    static func ownQuestion(_ ask: String?, title: String, text: String? = nil) -> String? {
         let q = (ask ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return words(q).isEmpty || words(title) == words(q) ? nil : q
+        return words(q).isEmpty || words(title) == words(q) || words(text ?? "") == words(q) ? nil : q
     }
 
     /// Words as they are compared for saying the same (server sameWords): no case, no end marks.

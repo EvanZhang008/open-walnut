@@ -63,6 +63,10 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertEqual(q("Which stain to order", "Which fence stain to order"), "Which stain to order", "a title worded otherwise never stands for it")
         XCTAssertNil(q("", "Yard light"))
         XCTAssertNil(q(nil, "Yard light"))
+        // The message under it is that question: said once. One that says more than it keeps both.
+        func q(_ ask: String, over text: String) -> String? { OrgThreadBoxes.ownQuestion(ask, title: "Yard light", text: text) }
+        XCTAssertNil(q("Which one?", over: "which one"))
+        XCTAssertEqual(q("Which one?", over: "Two lamps fit the post. Which one?"), "Which one?")
     }
 
     // MARK: - One reply, one box
