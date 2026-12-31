@@ -43,6 +43,8 @@ export type ConflictKind =
  * complete it again; no letter lists it (letter-rules.ts heldCloseUnchecked).
  */
 export const HELD_CLOSE_UNCHECKED = 'held-close-unchecked';
+/** The mark (`why`) of a held write that was refused and whose session this Mac does not know: nobody but the user can be told. */
+export const CALLER_NOT_KNOWN = 'caller-not-known';
 
 export interface ConflictEntry {
   kind: ConflictKind;

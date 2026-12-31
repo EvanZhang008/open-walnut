@@ -259,6 +259,26 @@ describe('own-task writes held on a host, replayed by the real server as that ho
     expect(String((await getTask(leadId)).note ?? '').split(entry).length - 1).toBe(1)
   }, 60_000)
 
+  it('a held memory write for a task that never came, of a session this Mac never took: the user\'s letter lists it, with what it wrote', async () => {
+    const { listLetters } = await import('../../src/core/human-inbox/store.js')
+    const before = new Set((await listLetters()).letters.map((l) => l.id))
+    const rec = (args: Record<string, unknown>, callerSid: string) => ({
+      v: 2, seq: ++n + 900, at: Date.now() - 40_000, kind: 'op', opId: `held-notcome${n}aaaabbbb`, op: 'agent_memory_write', args, callerSid, held: true, callId: `oc-notcome${n}aaaabbbb`,
+    }) as unknown as OfflineRecord
+    const gone = { task: 'mtaskgone0000000001', file: 'ropes.md', content: 'Forty ropes on the north dock' }
+    told.length = 0
+    expect((await replay(rec(gone, 'cafebabe-9999-4999-8999-0000000000aa'))).refused).toContain('mtaskgone0000000001')
+    const fresh = async () => (await listLetters()).letters.filter((l) => !before.has(l.id))
+    await vi.waitFor(async () => expect(await fresh()).toHaveLength(1), { timeout: 10_000 })
+    expect(JSON.stringify((await fresh())[0])).toContain('mtaskgone0000000001')
+    expect(told).toEqual([])
+    // Of a session that is here: it is told, and no letter lists it. A script's or a terminal's is as before.
+    expect((await replay(rec(gone, SID))).refused).toContain('mtaskgone0000000001')
+    await vi.waitFor(() => expect(told.map((t) => t.sid)).toEqual([SID]), { timeout: 10_000 })
+    expect((await replay(rec(gone, 'external'))).refused).toContain('mtaskgone0000000001')
+    expect(await fresh()).toHaveLength(1)
+  }, 60_000)
+
   it('a held Board write the server refuses is the session\'s own refusal, never a Board conflict lettered to the user', async () => {
     const infos = vi.spyOn(log.session, 'info')
     try {

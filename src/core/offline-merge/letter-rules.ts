@@ -4,7 +4,7 @@
  * kind (human-inbox/walnut-letters/offline-conflict.ts), which builds the body from these.
  */
 
-import { HELD_CLOSE_UNCHECKED, type ConflictEntry } from './conflict-log.js';
+import { CALLER_NOT_KNOWN, HELD_CLOSE_UNCHECKED, type ConflictEntry } from './conflict-log.js';
 import { TEXT_TASK_FIELDS } from './task-fields.js';
 
 /** Largest letter body; the full values stay in the conflict log the letter links to. */
@@ -48,9 +48,11 @@ export function writerSessionId(e: ConflictEntry): string | undefined {
  * slept, and the user's inbox got "1 change made while your Mac was away did not merge
  * cleanly". A person's own refused write, and every content conflict, still letter, and so does the
  * record of a session a host started (`session`): it is a process of his that is ended or left running.
+ * And a held write whose session is not known here (its own record was refused, its task's create never
+ * came): there is no session to tell, and what it wrote would be lost in silence.
  */
 export function refusedBySession(e: ConflictEntry): boolean {
-  return e.kind === 'refused' && e.recordKind !== 'session' && writerSessionId(e) !== undefined;
+  return e.kind === 'refused' && e.recordKind !== 'session' && e.why !== CALLER_NOT_KNOWN && writerSessionId(e) !== undefined;
 }
 
 /**

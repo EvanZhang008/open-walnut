@@ -30,6 +30,8 @@ import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, t
 import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, noteCompanionHolds, noteCompanionWrites, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
 import { COMPANION_HANDOVER_HOST } from './companion-journal-drain.js';
 import { WaitsApart } from './offline-merge/patch-check.js';
+import { CALLER_NOT_KNOWN } from './offline-merge/conflict-log.js';
+import { isExternalCallerSid } from '../providers/gateway-core.js';
 import { isSameMessageRefusal } from './peers/peer-throttle.js';
 import { journalNamesOf, noteSameJournal, recordRemap } from './offline-merge/ledger.js';
 import { endRefusedRun, refusedRunWords, taskRunSession } from './offline-merge/apply-session.js';
@@ -798,6 +800,16 @@ function recordTask(batch: Batch, record: OfflineRecord): string | undefined {
  * 'leave' (a kind this Mac does not know: never acked, the next Mac takes it; or a best-effort
  * record that waits apart, WaitsApart: the records behind it go on).
  */
+/**
+ * A held write of a session this Mac does not know: its refusal goes to the user's letter, for nobody else
+ * can be told (letter-rules.ts refusedBySession). A script or a terminal names no session, and heard at the
+ * time that its call was only held.
+ */
+async function heldByUnknown(record: OfflineRecord): Promise<boolean> {
+  if (record.kind !== 'op' || record.held !== true || !record.callerSid || isExternalCallerSid(record.callerSid)) return false;
+  return !(await (await import('./session-tracker.js')).getSessionByClaudeId(record.callerSid).catch(() => null));
+}
+
 /** The letter kinds of a record this Mac does not take (refused, or given up). */
 const NOT_TAKEN = new Set<string>(['refused', 'given-up', 'actor-dropped', 'board']);
 
@@ -1213,7 +1225,7 @@ async function applyTaken(
     // A Board write made on the host is a Board conflict (its text kept in the letter); a held one
     // (holdWrite: the host never applied it) is a session's own call refused, told to that session.
     const hostBoard = (record.kind as string) === 'board' || (record.kind === 'op' && record.op.startsWith('board_') && record.held !== true);
-    if (err instanceof RefusedWrite && await letter(hostBoard ? 'board' : 'refused', reason, undefined, { leavesRunning: err.leavesRunning })) {
+    if (err instanceof RefusedWrite && await letter(hostBoard ? 'board' : 'refused', reason, await heldByUnknown(record) ? CALLER_NOT_KNOWN : undefined, { leavesRunning: err.leavesRunning })) {
       // The server's own answer to the write, the one the same call made online gets:
       // lettered (on disk first) and acked at once, and the session that made it is told.
       batch.result.failed++;
