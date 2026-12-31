@@ -10,7 +10,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import type { PendingFire, TriggerCheckedEvent, TriggerDef, TriggerHostState } from './trigger-check-core.js'
+import type { LimitKill, PendingFire, TriggerCheckedEvent, TriggerDef, TriggerHostState } from './trigger-check-core.js'
 import { checksToResend, settleChecksOnWire, type CheckOnWire, type CheckWireView } from './trigger-unsent-checks.js'
 import { DaemonSessionGate } from './daemon-cron-runtime.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -46,6 +46,10 @@ export interface ArmedTrigger {
    * the next such failure counts, as the server counts it (trigger-apply.ts strainExcusedAtMs). In-memory only.
    */
   strainExcused?: boolean
+  /** Its last check was stopped at its time limit (trigger-check-core.ts othersOutOfTime). In-memory only. */
+  limitKill?: LimitKill
+  /** Since when its failures in a row are put down to this host being slow (host_slow). In-memory only. */
+  hostSlowSinceMs?: number
 }
 
 /**

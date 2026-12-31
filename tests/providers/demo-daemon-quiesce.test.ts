@@ -582,7 +582,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
     const off = offPath(['applyMachineFault', 'buildScheduledMessage', 'buildTriggerMessage', 'checkIdleOf', 'followerTriggers', 'heldTrigger', 'hostBatch',
       'keepUnsentCheck', 'markFireSaving', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'sendFireOnceSaved', 'triggerChecksEnded',
       // A failed run's machine record and load (machine-record.ts): these checks all succeed.
-      'checkStrainOf', 'nextRunAfterError', 'machineRecord', 'hostLoad', 'hostShellBroken', 'HOST_SHELL_CONTROL'])
+      'checkStrainOf', 'nextRunAfterError', 'machineRecord', 'hostLoad', 'hostShellBroken', 'HOST_SHELL_CONTROL', 'CHECK_ERROR_BACKOFF_MS'])
     const env: Record<string, unknown> = {
       demoQuiesce: fence, armedTriggers, triggerKey: (h: string, id: string) => `${h}\n${id}`,
       // The bun binary's checkRunFence hands its runtime's child-process use to the check.
@@ -605,6 +605,8 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       // A service set's daemon puts its own walnut first (own-walnut-first.ts); this one is the default set's.
       walnutFirst: false,
       // A run's gateway token (trigger-caller-v1): the daemon's own way of minting it.
+      // A check stopped at its limit beside others (none here).
+      limitKillOf: core.limitKillOf, othersOutOfTime: core.othersOutOfTime, LIMIT_KILLS_OTHERS: core.LIMIT_KILLS_OTHERS, HOST_SLOW_MAX_MS: core.HOST_SLOW_MAX_MS,
       checkCallers: core.createCheckCallers(), checkCallerEnv: core.checkCallerEnv, GATEWAY_SOCK_PATH: '/stub-sock',
       checkRunCaller: () => ({ env: {}, release: () => {} }),
       persistTriggerState: (_h: string, id: string) => { persisted.push(id) },

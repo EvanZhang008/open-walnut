@@ -258,6 +258,7 @@ export const MACHINE_FAULT_WORDS: Readonly<Record<MachineFaultKind, string>> = {
   host_woke: 'the machine was asleep or had just woken',
   host_starved: 'the machine could not give its programs time',
   host_shell: 'the machine could not run even a trivial command',
+  host_slow: 'checks of several triggers there ran out of time together',
 };
 
 /** What the owner (or its lead) reads once the machine has failed a trigger's checks for hours. */
@@ -276,7 +277,9 @@ export function buildMachineFaultNotice(event: TriggerCheckedEvent, applied: App
         + 'of these failures; what it has not reported yet is kept, so the first check after the machine is back reports it.',
       ...(facts.length > 0 ? [`The latest failure, by the machines' own record:\n${facts.join('\n')}`] : []),
       `Error:\n${errorOf(event, applied)}`,
-      'Next: nothing to fix in the check. If the work cannot wait for the machine, say so in your status report '
+      // Several checks slow together is an inference (host_slow), not the machine's own answer: worth one try.
+      (applied.fault === 'host_slow' ? `Next: run it once by hand; when it is slow with the machine calm, fix the script or its limit:\n${testLine(applied, event.id)}\n` : 'Next: nothing to fix in the check. ')
+        + 'If the work cannot wait for the machine, say so in your status report '
         + '(waiting on the machine); you hear this once for this outage.',
     ].join('\n\n'),
   });

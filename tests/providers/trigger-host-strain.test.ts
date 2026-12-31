@@ -166,9 +166,9 @@ function rig(record: (from: number, to: number) => MachineRecord, opts: { PATH?:
     machineRecord: record, noteMachineClocks: () => { looks++ }, hostLoad: () => ({ one: 486, fifteen: 300, cpus: 14 }),
     logMsg: () => {},
   })
-  const arm = (id: string, run: string) => {
+  const arm = (id: string, run: string, timeoutSeconds = 10) => {
     const now = Date.now()
-    const def = { id, name: `Check ${id}`, everyMs: 3_600_000, check: { run, timeoutSeconds: 10 } } as triggerCheck.TriggerDef
+    const def = { id, name: `Check ${id}`, everyMs: 3_600_000, check: { run, timeoutSeconds } } as triggerCheck.TriggerDef
     const entry = runs.newArmedTrigger(HOME, def, judge.emptyHostState(now), now, 0, { keepSlot: false })
     store.armedTriggers.set(store.triggerKey(HOME, id), entry)
     return entry
@@ -335,4 +335,91 @@ describe('a host that can run no command (host_shell)', () => {
     expect(checkedOf(r).filter((e) => e.outcome === 'error').map((e) => e.fault)).toEqual(['host_shell', 'host_shell'])
     expect(lines.filter((l) => l === triggerCheck.HOST_SHELL_CONTROL)).toHaveLength(1)
   })
+})
+
+describe('a host too slow for its checks (host_slow)', () => {
+  const checkedOf = (r: ReturnType<typeof rig>, id: string) => r.sent.filter((e) => e.ev === 'trigger.checked' && !e.replay && e.id === id)
+  const SLOW = 'exec /bin/sleep 30'
+
+  it('checks of three triggers stopped at their limits together: from the third on none is a strike, however many times', async () => {
+    const r = rig(() => ({ sleeps: [] }))
+    const entries = ['trg-s1', 'trg-s2', 'trg-s3', 'trg-s4'].map((id) => r.arm(id, SLOW, 1))
+    for (const e of entries) await r.runs.runTrigger(e)
+    expect(entries.map((e) => e.state.consecutiveErrors)).toEqual([1, 1, 0, 0])
+    for (let i = 0; i < 6; i++) await r.runs.runTrigger(entries[0])
+    // Not switched off: five strikes in a row do that, and these are the machine's.
+    expect(entries[0].state.consecutiveErrors).toBe(1)
+    expect(checkedOf(r, 'trg-s1').map((e) => e.fault)).toEqual([undefined, ...Array(6).fill('host_slow')])
+    expect(r.stateFile('trg-s1')).not.toContain('host_slow')
+  }, 40_000)
+
+  it('one slow script, and one slow source two share, stay the scripts\' own', async () => {
+    const r = rig(() => ({ sleeps: [] }))
+    const [a, b] = ['trg-p1', 'trg-p2'].map((id) => r.arm(id, SLOW, 1))
+    for (const e of [a, a, b, b]) await r.runs.runTrigger(e)
+    expect([a.state.consecutiveErrors, b.state.consecutiveErrors]).toEqual([2, 2])
+  }, 20_000)
+
+  it('a script error beside them counts, and a check that ran to its end no longer speaks for the others', async () => {
+    const r = rig(() => ({ sleeps: [] }))
+    const [a, b, c] = ['trg-m1', 'trg-m2', 'trg-m3'].map((id) => r.arm(id, SLOW, 1))
+    const bad = r.arm('trg-bad', 'exit 3')
+    await r.runs.runTrigger(a)
+    await r.runs.runTrigger(b)
+    await r.runs.runTrigger(bad)
+    expect(bad.state.consecutiveErrors).toBe(1)
+    a.def.check!.run = 'echo \'{"fire": false}\''
+    await r.runs.runTrigger(a)
+    await r.runs.runTrigger(c)
+    expect(c.state.consecutiveErrors).toBe(1)
+    expect(checkedOf(r, 'trg-m3')[0].fault).toBeUndefined()
+  }, 20_000)
+
+  it('checks 15 minutes apart still meet, and a kill whose trigger should long have run again speaks for none', () => {
+    const { limitKillOf, othersOutOfTime, LIMIT_KILL_SPEAKS_MS } = triggerCheck
+    const at = (ms: number, every: number) => ({ limitKill: limitKillOf(ms, every, 30) })
+    const self = at(WAKE, 900_000)
+    expect(othersOutOfTime([self, at(WAKE - 899_000, 900_000), at(WAKE - 901_000, 900_000)], self, WAKE)).toBe(2)
+    expect(othersOutOfTime([self, at(WAKE - LIMIT_KILL_SPEAKS_MS - 1, 60_000), {}], self, WAKE)).toBe(0)
+  })
+
+  /** Two others on the host, both stopped at their limits a moment ago. */
+  function company(r: ReturnType<typeof rig>) {
+    for (const id of ['trg-c1', 'trg-c2']) r.arm(id, SLOW, 1).limitKill = triggerCheck.limitKillOf(Date.now(), 3_600_000, 1)
+  }
+
+  it('it ends: past six hours of them the failures count again, and one run to its end gives the time back', async () => {
+    const r = rig(() => ({ sleeps: [] }))
+    company(r)
+    const entry = r.arm('trg-long', SLOW, 1)
+    await r.runs.runTrigger(entry)
+    expect(entry.state.consecutiveErrors).toBe(0)
+    entry.hostSlowSinceMs = Date.now() - triggerCheck.HOST_SLOW_MAX_MS
+    await r.runs.runTrigger(entry)
+    expect(entry.state.consecutiveErrors).toBe(1)
+    entry.def.check!.run = 'exit 3'
+    await r.runs.runTrigger(entry)
+    expect([entry.limitKill, entry.hostSlowSinceMs]).toEqual([undefined, undefined])
+  }, 20_000)
+
+  it('it runs again no sooner than after errors, and spends no wake\'s excuse', async () => {
+    const r = rig((_from, to) => ({ sleeps: [{ start: to - 100_000, end: to - 40_000 }] }))
+    company(r)
+    const entry = r.arm('trg-often', SLOW, 1)
+    entry.def.everyMs = 10_000
+    const before = Date.now()
+    await r.runs.runTrigger(entry)
+    expect(checkedOf(r, 'trg-often')[0]).toMatchObject({ fault: 'host_slow', consecutiveErrors: 0 })
+    expect(entry.nextRunAtMs).toBeGreaterThanOrEqual(before + triggerCheck.CHECK_ERROR_BACKOFF_MS)
+    expect(entry.strainExcused).toBeFalsy()
+  }, 20_000)
+
+  it('a host that runs no command is told as that, and its kill speaks for no other', async () => {
+    const r = rig(() => ({ sleeps: [] }), { PATH: () => (process.platform === 'linux' ? `${'warning '.repeat(45)}/usr/bin:/bin` : '/fixture/no-such-dir') })
+    company(r)
+    const entry = r.arm('trg-noshell', SLOW, 1)
+    await r.runs.runTrigger(entry)
+    expect(checkedOf(r, 'trg-noshell')[0].fault).toBe('host_shell')
+    expect(entry.limitKill).toBeUndefined()
+  }, 20_000)
 })

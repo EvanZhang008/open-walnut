@@ -143,7 +143,7 @@ export function slowTickReport(t: TickTimes, steps: Record<'start' | 'deliver' |
 
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg, machineRecord, noteMachineClocks, hostLoad } = deps
-  const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, unreadableOfRun, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkStrainOf, nextRunAfterError, HOST_SHELL_CONTROL, HOST_SHELL_CONTROL_TIMEOUT_S, hostShellFailure, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
+  const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, unreadableOfRun, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkStrainOf, nextRunAfterError, HOST_SHELL_CONTROL, HOST_SHELL_CONTROL_TIMEOUT_S, hostShellFailure, limitKillOf, othersOutOfTime, LIMIT_KILLS_OTHERS, HOST_SLOW_MAX_MS, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
   const { TRIGGER_TICK_MS, armedTriggers, hostDeliveriesInFlight, fireBeingSaved, markFireSaving, triggerChecksRunning, triggerKey, heldTrigger, fireHolders, readTriggerState, persistTriggerState, sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain } = triggerStore
 
   // The clock: startTriggers (Main) sets it, stopTriggers (cleanup) clears it.
@@ -422,7 +422,15 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const now = Date.now()
       // A signed-out sign-in is told as could not read (below), never as the machine's.
       const strain = error && !callFault && !signedOut && !shellBroken ? checkStrainOf(startedAt, endedAt, machineRecord(startedAt, endedAt)) : null
-      const fault = callFault ?? (shellBroken ? 'host_shell' as const : strain?.kind)
+      // Stopped at its limit for no cause known above: this host's, when others were too (othersOutOfTime).
+      const outOfTime = proc.timedOut && !callFault && !signedOut && !shellBroken
+      if (outOfTime) entry.limitKill = limitKillOf(endedAt, triggerCadenceMs(entry), entry.def.check?.timeoutSeconds ?? 0)
+      // It got to its end, whatever it said (a signal is no end): the host had time for it.
+      else if (proc.exitCode !== null) entry.limitKill = entry.hostSlowSinceMs = undefined
+      const others = outOfTime ? othersOutOfTime(armedTriggers.values(), entry, endedAt) : 0
+      if (others >= LIMIT_KILLS_OTHERS) entry.hostSlowSinceMs ??= endedAt
+      const hostSlow = others >= LIMIT_KILLS_OTHERS && endedAt - entry.hostSlowSinceMs! < HOST_SLOW_MAX_MS
+      const fault = callFault ?? (shellBroken ? 'host_shell' as const : hostSlow ? 'host_slow' as const : strain?.kind)
       // A stopping Demo writes no state and sends no event for a run its stop ended.
       if (demoQuiesce.fenced || triggerChecksEnded) {
         logMsg('info', triggerChecksEnded ? 'trigger run discarded: the daemon is stopping' : 'trigger run discarded: Demo is stopping', { id: entry.def.id })
@@ -453,14 +461,14 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       if (error) {
         // One excuse for a sleep or a wake per run of failures, as on the server: the next one is a strike
         // here too (the backoff after five), still reported with its wake for the notice.
-        const excused = strain !== null && !entry.strainExcused
+        const excused = strain !== null && !entry.strainExcused && !hostSlow
         // The state holds the time the check is reported at: a restart finds this next run only by that match (keptSlotMs).
-        if (callFault || shellBroken || excused) applyMachineFault(entry.state, endedAt)
+        if (callFault || shellBroken || hostSlow || excused) applyMachineFault(entry.state, endedAt)
         else applyCheckError(entry.state, endedAt)
         if (excused) entry.strainExcused = true
         // A run the machine failed by sleeping runs again once the wake's window is over (strainRecheckMs).
         // Counted from the run's end, the time the check is reported at: the probes above are no part of its interval.
-        entry.nextRunAtMs = nextRunAfterError(endedAt, triggerCadenceMs(entry), excused ? strain : null, shellBroken !== null)
+        entry.nextRunAtMs = nextRunAfterError(endedAt, hostSlow ? Math.max(triggerCadenceMs(entry), CHECK_ERROR_BACKOFF_MS) : triggerCadenceMs(entry), excused ? strain : null, shellBroken !== null)
         entry.state.lastCheck = {
           type: 'trigger.checked', id: entry.def.id, atMs: endedAt, outcome: 'error', error, durationMs: proc.durationMs,
           nextRunAtMs: entry.nextRunAtMs, consecutiveErrors: entry.state.consecutiveErrors,
@@ -474,6 +482,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
           consecutiveErrors: entry.state.consecutiveErrors, nextRunAtMs: entry.nextRunAtMs,
           ...(fault ? { fault } : {}), ...(strain?.kind === 'host_woke' ? { wokeAtMs: strain.woke.atMs, sleptMs: strain.woke.sleptMs } : {}),
           ...(strain?.kind === 'host_starved' ? { starvedFrom: strain.starved.start, starvedTo: strain.starved.end } : {}),
+          ...(hostSlow ? { othersOutOfTime: others } : {}),
           ...(shellBroken ? { control: HOST_SHELL_CONTROL, controlError: shellBroken } : {}),
         })
         // `fault`, `woke`, `starved` and `load` ride the event only, never the state file (TriggerCheckedEvent.fault).

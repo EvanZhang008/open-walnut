@@ -27,7 +27,7 @@ vi.mock('../../src/core/disk-watermark.js', () => ({
 
 import {
   API_CODE_FAULT, CHECK_FAULT_OP, GATEWAY_CODE_FAULT, MACHINE_FAULT_KINDS, applyCheckError, applyCheckOutcome, applyMachineFault,
-  apiAnswerFault, checkGatewayCall, checkStrainOf, createCheckCallers, decideCheck, emptyHostState, hostShellFailure, isMachineFaultKind, machineFaultOf, opOutcomeFault,
+  apiAnswerFault, checkGatewayCall, checkStrainOf, createCheckCallers, decideCheck, emptyHostState, hostShellFailure, limitKillOf, othersOutOfTime, LIMIT_KILLS_OTHERS, isMachineFaultKind, machineFaultOf, opOutcomeFault,
   type CheckProcessResult, type MachineFaultKind, type MachineRecord, type TriggerDef,
 } from '../../src/providers/trigger-check-core.js'
 import { gatewayApiAnswerOf, gatewayErrorReplyFields, type GatewayResponse } from '../../src/providers/gateway-core.js'
@@ -49,7 +49,7 @@ const T = Date.UTC(2026, 11, 21, 4, 16, 3)
  */
 const control = (r: Partial<CheckProcessResult>): CheckProcessResult =>
   ({ exitCode: null, signal: null, stdout: '', stderrTail: '', timedOut: false, stdoutOverflow: false, durationMs: 4, ...r })
-const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?: Array<[number, number, MachineRecord]>; controls?: CheckProcessResult[] }> = {
+const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?: Array<[number, number, MachineRecord]>; controls?: CheckProcessResult[]; kills?: Array<Array<[number, number]>> }> = {
   disk_full: { answers: [fail('internal', { status: 507, code: 'disk_full' }), fail('internal', { status: 507 })] },
   server_away: { answers: [fail('hub_unreachable'), fail('internal', { status: 503, code: 'needs_leader' }), fail('internal', { status: 503, code: 'primary_unreachable' })] },
   host_offline: {
@@ -76,6 +76,8 @@ const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?
       control({ spawnError: 'could not start check: spawn EAGAIN' }),
     ],
   },
+  // When other triggers' checks were stopped at their limits, and how often each runs (othersOutOfTime at T).
+  host_slow: { kills: [[[T - 9 * 60_000, 60_000], [T, 60_000]], [[T - 14 * 60_000, 15 * 60_000], [T - 2 * 60_000, 60_000]]] },
 }
 
 /** The script's own trouble: never a machine fault. */
@@ -100,10 +102,14 @@ describe('machine fault kinds (class guard)', () => {
     for (const kind of MACHINE_FAULT_KINDS) {
       const p = PRODUCES[kind]
       expect(p, `nothing produces "${kind}": add its source to machineFaultOf, checkStrainOf or hostShellFailure and a case here`).toBeDefined()
-      expect((p.answers?.length ?? 0) + (p.records?.length ?? 0) + (p.controls?.length ?? 0)).toBeGreaterThan(0)
+      expect((p.answers?.length ?? 0) + (p.records?.length ?? 0) + (p.controls?.length ?? 0) + (p.kills?.length ?? 0)).toBeGreaterThan(0)
       for (const resp of p.answers ?? []) expect(machineFaultOf(resp), JSON.stringify(resp)).toBe(kind)
       for (const [from, to, record] of p.records ?? []) expect(checkStrainOf(from, to, record)?.kind, JSON.stringify(record)).toBe(kind)
       for (const c of p.controls ?? []) expect(hostShellFailure(c), JSON.stringify(c)).toBeTruthy()
+      for (const run of p.kills ?? []) {
+        const self = { limitKill: limitKillOf(T, 60_000, 30) }
+        expect(othersOutOfTime([self, ...run.map(([at, every]) => ({ limitKill: limitKillOf(at, every, 30) }))], self, T), JSON.stringify(run)).toBeGreaterThanOrEqual(LIMIT_KILLS_OTHERS)
+      }
     }
     expect(Object.keys(PRODUCES).sort()).toEqual([...MACHINE_FAULT_KINDS].sort())
   })

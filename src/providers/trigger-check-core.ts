@@ -1312,7 +1312,7 @@ export function createCheckCallers(token: () => string = () => randomBytes(18).t
 // back reports them. A run that failed with no such answer (a non-zero exit, output that breaks
 // the contract, its own time limit) is the script's, and goes to its owner as before.
 
-/** Every fault of the machine a check's failure can be put down to. A new one needs its source: machineFaultOf (a call's answer), checkStrainOf (the machine's own record) or hostShellFailure (a control command run beside it). */
+/** Every fault of the machine a check's failure can be put down to. A new one needs its source: machineFaultOf (a call's answer), checkStrainOf (the machine's own record), hostShellFailure (a control command run beside it) or othersOutOfTime (what its other checks did). */
 export const MACHINE_FAULT_KINDS = [
   /** Walnut's API answered 507: its data disk is critically full and writes are paused (disk-guard.ts). */
   'disk_full',
@@ -1337,6 +1337,11 @@ export const MACHINE_FAULT_KINDS = [
    * check, with the same env and the same spawn, and it failed too (hostShellFailure).
    */
   'host_shell',
+  /**
+   * Checks of several triggers on the host ran out of their time limits together (othersOutOfTime): each
+   * script is slow only because the host, or something they all wait on, is.
+   */
+  'host_slow',
 ] as const;
 export type MachineFaultKind = (typeof MACHINE_FAULT_KINDS)[number];
 
@@ -1456,7 +1461,7 @@ export const CHECK_FAULT_OP = 'trigger_check_fault';
 export const STRAIN_FAULT_KINDS: readonly MachineFaultKind[] = ['host_woke', 'host_starved'];
 export const isStrainFault = (k: unknown): boolean => (STRAIN_FAULT_KINDS as readonly unknown[]).includes(k);
 /** The faults the daemon reads off its own host: a check's `walnut` never reports one (noteFault, checkGatewayCall). */
-export const isHostReadFault = (k: unknown): boolean => isStrainFault(k) || k === 'host_shell';
+export const isHostReadFault = (k: unknown): boolean => isStrainFault(k) || k === 'host_shell' || k === 'host_slow';
 
 /** How long after a wake a failed check is still the wake's: the latest of 2026-12-21 came 3 min 5 s after it. */
 export const HOST_WAKE_SETTLE_MS = 5 * 60_000;
@@ -1554,6 +1559,38 @@ export function hostShellFailure(control: CheckProcessResult): string | null {
   // Ended by a signal: something stopped it.
   if (control.exitCode === null || control.exitCode === 0) return null;
   return [`exit ${control.exitCode}`, control.stderrTail.trim().slice(0, 200)].filter(Boolean).join(': ');
+}
+
+// ── A host too slow for its checks: many run out of their time limits together ──
+//
+// On an overloaded machine checks that take a second are killed at their 30 s limits, one after another.
+// Counted as their scripts', each wakes a session to repair a script that is fine, which is more work for
+// that machine, and five in a row switch the trigger off. No record of the machine says so on macOS
+// (host_starved), and a load number is no evidence. What is: one slow script does not make another
+// trigger's script slow, so when others are being stopped at their limits too, the cause is not in this
+// one. The first two to fail have no company yet and count. It is an inference, so it ends: past
+// HOST_SLOW_MAX_MS with no run that got to its end, a trigger's failures count again (three scripts broken
+// for good would vouch for each other for ever), and meanwhile it runs no more often than after errors.
+
+/** A check stopped at its own time limit, for no other known cause; it speaks for others until `untilMs`. */
+export interface LimitKill { atMs: number; untilMs: number }
+/** The least time one speaks for others: checks of different cadences, one overload. */
+export const LIMIT_KILL_SPEAKS_MS = 10 * 60_000;
+/** How many other triggers it takes: two, as one pair can share one slow source. */
+export const LIMIT_KILLS_OTHERS = 2;
+/** How long a trigger's failures in a row can be put down to a slow host. */
+export const HOST_SLOW_MAX_MS = 6 * 60 * 60_000;
+
+/** A kill at `atMs` speaks until its own next run should have ended, so checks 15 minutes apart still meet. */
+export function limitKillOf(atMs: number, cadenceMs: number, timeoutSeconds: number): LimitKill {
+  return { atMs, untilMs: atMs + Math.max(LIMIT_KILL_SPEAKS_MS, cadenceMs + 2 * timeoutSeconds * 1000) };
+}
+
+/** How many other armed triggers on this host were stopped at their limits and have not got through since. */
+export function othersOutOfTime<T extends { limitKill?: LimitKill }>(armed: Iterable<T>, self: T, nowMs: number): number {
+  let n = 0;
+  for (const e of armed) if (e !== self && e.limitKill && e.limitKill.untilMs >= nowMs) n++;
+  return n;
 }
 
 /** The host's 1-minute load and CPU count (TriggerCheckedEvent.load), or undefined if the OS says nothing usable. */
