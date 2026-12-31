@@ -35,6 +35,9 @@ export const SWEEP_ID = 'threads_sweep';
  */
 export type SweepThread = ViewThread & Described & DecisionShape & { id: string; state: string; title?: string; ask?: string; status5?: { thread: string } };
 
+/** A card as the sweep reads it (sweepRead). */
+export interface SweepRead { unseen: SweepUnseen[]; holding: boolean; owes: boolean }
+
 /** Words on a card he has not seen: what its Acknowledge names (`id`, `at`), and when he could first see them (`seen`; '' when no time is on record). */
 export interface SweepUnseen { id: string; at: string; seen: string }
 
@@ -78,9 +81,9 @@ function decisionOwn(t: SweepThread, card: CardView): AckSeen[] {
  * rows take the card's own Acknowledge away while no answer on it can be read (web thread-card-ack.ts
  * cardAckPatch), so a card with them and nothing unseen offers none; so does a question of his the card
  * still owes an answer (`owes`, thread-answer-ack.ts owesHim: the same patch is null with nothing unread).
- * Pure but for the switches.
+ * Pure but for the switches; of the clock it reads only which joined messages the card shows yet (cardMessages).
  */
-function sweepRead(t: SweepThread, now: number, shared: ReadonlySet<string>): { unseen: SweepUnseen[]; holding: boolean; owes: boolean } {
+export function sweepRead(t: SweepThread, now: number, shared: ReadonlySet<string>): SweepRead {
   if (t.closed) return { unseen: [], holding: false, owes: false };
   return inOneRead(() => {
     const live = cardMessages(t, now);
@@ -167,8 +170,10 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: stri
  * A decision is counted as one and as nothing else, whatever is unseen on the card: a shown, open card whose
  * status is to decide (SWEEP_DECIDE). A row with no served status (an older server)
  * counts as before it was served: a card in Needs you that is not among the unseen.
+ *
+ * `read`: how a card is read; the page hands in one that keeps what it read of a row (web kept-sweep-read.ts).
  */
-export function sweepCount(cards: readonly SweepCard[], since: string | undefined, now: number): SweepCount {
+export function sweepCount(cards: readonly SweepCard[], since: string | undefined, now: number, read: typeof sweepRead = sweepRead): SweepCount {
   return inOneRead(() => {
     const out: SweepCount = { recent: [], older: [], decisions: [], needs: [] };
     const met = new Set<string>();
@@ -177,7 +182,7 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
       met.add(c.t.id);
       const says = c.status ?? c.t.status5?.thread;
       if (says !== undefined && !needsHim5(says)) continue;
-      const card = sweepRead(c.t, now, c.shared ?? NONE);
+      const card = read(c.t, now, c.shared ?? NONE);
       const at = newestAt(card.unseen);
       const counted = says !== undefined || at !== null || (c.group === 'read' && !((card.holding || card.owes) && !c.t.owner));
       const decides = says === undefined ? !counted && c.group === 'needs' : says === SWEEP_DECIDE;

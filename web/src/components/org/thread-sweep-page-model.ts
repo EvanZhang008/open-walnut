@@ -17,6 +17,7 @@ import { dayDate } from '@/utils/time';
 import { inOneRead } from '@open-walnut/thread-view';
 import { sweepCount, type SweepCard, type SweepCount } from '../../../../src/core/org/thread-sweep';
 import { greyedOn, type Stay } from './ack-stay';
+import { keptSweepRead } from './kept-sweep-read';
 import { statusAfter } from './stay-head-part';
 import type { Press } from './thread-pressed';
 
@@ -90,7 +91,7 @@ export function pageSweep(d: SweepDrawn, since: string | undefined, now: number)
   const { cards, whole } = drawnSweepCards(d, now);
   // One read: what a thread's view works out once (its exchanges, what is unread on it) is shared.
   return inOneRead(() => {
-    const all = sweepCount(cards, since, now);
+    const all = sweepCount(cards, since, now, keptSweepRead);
     const live = (ids: string[]) => ids.filter((id) => !whole.has(id));
     const count: SweepCount = { recent: live(all.recent), older: live(all.older), decisions: live(all.decisions), needs: live(all.needs) };
     return { count, order: [...new Set(cards.map((c) => c.t.id))] };
