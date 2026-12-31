@@ -379,6 +379,7 @@
   "src/replica/overlay.ts": 1,
   "src/replica/send-journal.ts": 1,
   "src/session-server/state.ts": 1,
+  "src/utils/changed-blocks.ts": 1,
   "src/utils/compact-inject.ts": 1,
   "src/utils/file-lock.ts": 2,
   "src/utils/file-ops.ts": 2,

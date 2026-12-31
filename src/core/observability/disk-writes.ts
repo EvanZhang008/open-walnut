@@ -162,6 +162,11 @@ export function noteDiskAppend(file: string, bytes: number): void {
 const skipped: Tally = { bytes: 0, writes: 0 };
 let skippedMarked: Tally = { bytes: 0, writes: 0 };
 
+/** The part of a write that was left out because the file held it already (utils/changed-blocks.ts): bytes, no write. */
+export function noteDiskBytesSkipped(bytes: number): void {
+  skipped.bytes += bytes;
+}
+
 /** One write left out: the file already held these `bytes`. */
 export function noteDiskWriteSkipped(bytes: number): void {
   skipped.bytes += bytes;

@@ -4,6 +4,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { AsyncResource } from 'node:async_hooks';
 import { log } from '../logging/index.js';
+import { writeChangedBlocks } from './changed-blocks.js';
 import { withFileLock } from './file-lock.js';
 import { asInsideWriteGate, enterWrite, gated, insideWriteGate } from './write-gate.js';
 import { selfHealDataDirJson } from './json-conflict-recovery.js';
@@ -188,7 +189,13 @@ async function writeTextFileNow(
   );
   try {
     await fs.mkdir(dir, { recursive: true });
-    if (options.durable) {
+    // A large file mostly the same as before: its changed blocks alone, where the system can clone it.
+    let changed = await writeChangedBlocks(filePath, tmpFile, text, bytes, options);
+    // Gone again already (a sweep took it): written whole.
+    if (changed && await fileStamp(tmpFile) === null) changed = false;
+    if (changed) {
+      // Written, and synced for a durable record.
+    } else if (options.durable) {
       const file = await fs.open(tmpFile, 'w', options.mode);
       try {
         await file.writeFile(text, 'utf-8');
@@ -209,7 +216,7 @@ async function writeTextFileNow(
     } finally {
       release();
     }
-    noteDiskWrite(filePath, bytes);
+    if (!changed) noteDiskWrite(filePath, bytes);
     rememberWritten(filePath, digest, stamp);
     if (options.mode !== undefined) await fs.chmod(filePath, options.mode);
     if (options.durable) {
