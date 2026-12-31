@@ -22,6 +22,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { QueuedSessionSend } from './send-queue.js';
 import { directSendRunning } from './sessions/direct-host-send.js';
+import { dictationWire } from './stt/dictation-ids.js';
 import { cutToldByLeader, voiceCutWire } from './sessions/voice-cut.js';
 import { boxHopRefusal, boxOfWire, followUpWire, holdWire, THREAD_BOX_CAP } from './org/box-ref.js';
 import {
@@ -295,6 +296,7 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
         ...(typeof op.threadId === 'string' ? { threadId: op.threadId, ...followUpWire(op) } : holdWire(op)), ...(op.person === true ? { person: true } : {}),
         // And the app it was sent from (core/sessions/sent-from.ts); an older leader ignores it.
         ...(op.person === true && typeof op.sentFrom === 'string' ? { sentFrom: op.sentFrom } : {}),
+        ...(op.person === true ? dictationWire(op) : {}),
         // And when he sent it: what he did after it stands (core/phase.ts sentAt).
         ...(op.person === true && rowAcceptedAt(op) ? { sentAt: rowAcceptedAt(op) } : {}),
         ...voiceCutWire(op.sessionId, op.messageId),

@@ -23,6 +23,7 @@ import { CloudImageError, type SessionImage } from '../../core/sessions/cloud-im
 import { MAC_PROBE_AFTER_MS, macCannotTake, macGoneMeanwhile, type MacSigns } from '../../core/leader/mac-heard.js'
 import { cutToldByLeader, voiceCutWire } from '../../core/sessions/voice-cut.js'
 import type { HostAnswer, OperatedSession } from '../../core/session-channel/companion-host-ops.js'
+import { dictationWire } from '../../core/stt/dictation-ids.js'
 import { log } from '../../logging/index.js'
 import { boxHopRefusal, boxWire, pressWire, THREAD_BOX_CAP, type BoxRef, type BoxWire, type PressRef, type PressWire } from '../../core/org/box-ref.js'
 import {
@@ -101,6 +102,8 @@ export interface SendHeard {
   threadId?: string; person?: boolean
   /** The app the person sent it from, as the `sent-from` hint's argument (core/sessions/sent-from.ts): rides every hop to the leader, which an older one ignores. */
   sentFrom?: string
+  /** The phone's recordings it was dictated in (core/stt/dictation-ids.ts), to the leader the same way. */
+  dictationIds?: string[]
   /** The box of the thread's card it was typed in (threads_box_input): rides every hop below, so the leader files it with its box (core/org/thread-box-follow-up.ts). */
   threadBox?: BoxRef
   /** What his press answers: rides the same hops (core/org/box-ref.ts PressRef). With no thread: the thing a close left him whose box it was typed in (core/sessions/hold-box.ts). */
@@ -185,7 +188,7 @@ async function cloudSendOnce(
   heard: SendHeard,
 ): Promise<void> {
   const { threadId, person, threadBox, threadPress, sentFrom } = heard
-  const from = person && sentFrom ? { sentFrom } : {}
+  const from = person ? { ...(sentFrom ? { sentFrom } : {}), ...dictationWire(heard) } : {}
   // The box rides as the wire's two fields (session-chat.ts threadRe, threadReAt).
   const box: BoxWire & PressWire = threadId ? { ...boxWire(threadBox), ...pressWire(threadPress) } : pressWire(threadPress)
   const projected = await resolveHostOrAnswer(res, sessionId)

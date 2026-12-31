@@ -121,6 +121,16 @@ describe('handleMessageRequest', () => {
     for (const id of ['qm-mobile-from-2', 'qm-mobile-from-3', 'qm-mobile-from-4']) expect(sentFromOfText(of(id))).toBeUndefined()
   })
 
+  it('the recordings a person\'s message was dictated in ride the frame onto its row; an agent\'s name none', async () => {
+    getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null, output_mode: 'markdown', output_mode_injected: 'markdown' })
+    const { conn } = makeConn()
+    await fire(conn, { ev: 'message-request', relayId: 21, sessionId: SID, message: 'rake the bed', messageId: 'qm-mobile-dict-1', person: true, dictationIds: ['take-1', 7, 'take-2'] })
+    await fire(conn, { ev: 'message-request', relayId: 22, sessionId: SID, message: 'not his', messageId: 'qm-mobile-dict-2', dictationIds: ['take-3'] })
+    const rows = await getQueue(SID)
+    expect(rows.find((r) => r.id === 'qm-mobile-dict-1')!.dictation).toEqual({ ids: ['take-1', 'take-2'] })
+    expect(rows.find((r) => r.id === 'qm-mobile-dict-2')!.dictation).toBeUndefined()
+  })
+
   it('a message of his that waited on the companion keeps when he sent it; a program\'s does not', async () => {
     getSessionMock.mockResolvedValue({ taskId: 'task-9', host: null, output_mode: 'markdown', output_mode_injected: 'markdown' })
     const { conn } = makeConn()

@@ -4867,7 +4867,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
-    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; sentAt?: unknown; voiceCut?: unknown }
+    const framed = event as unknown as { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; dictationIds?: unknown; sentAt?: unknown; voiceCut?: unknown }
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4919,7 +4919,7 @@ export class DaemonConnection {
   /** The decision for one valid relayed message (the caller holds its lock and answers errors). */
   private async enqueueRelayedMessage(
     relayId: number, sessionId: string, message: string, messageId: string, stopFence: string | null,
-    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; sentAt?: unknown; voiceCut?: unknown } = {},
+    framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; sentFrom?: unknown; dictationIds?: unknown; sentAt?: unknown; voiceCut?: unknown } = {},
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
     // A frame this Mac slept on for longer than a fate is kept: whether its words ran or were given up
@@ -4976,6 +4976,7 @@ export class DaemonConnection {
           // The app the person sent it from rides the frame (core/sessions/sent-from.ts): no request scope here.
           const { sentFromOfArg } = await import('../core/sessions/sent-from.js')
           const sentFrom = framed.person === true && typeof framed.sentFrom === 'string' ? sentFromOfArg(framed.sentFrom) ?? null : null
+          const dictation = framed.person === true ? (await import('../core/stt/dictation-ids.js')).dictationOf({ dictationIds: framed.dictationIds }) : undefined
           // When they sent it, on this server's clock, for one that waited on the companion.
           const sentAt = framed.person === true && typeof framed.sentAt === 'number'
             ? framed.sentAt + (await import('../core/offline-merge/companion-op.js')).companionClockOffset() : undefined
@@ -5019,6 +5020,7 @@ export class DaemonConnection {
             stopFence,
             relayTaken: true,
             ...(sentAt !== undefined ? { sentAt } : {}),
+            ...(dictation ? { dictation } : {}),
             ...(outputMode.changed || leftBlock ? { enqueueMessage: outputMode.enqueueText } : {}),
             ...(words !== undefined ? { words } : {}),
             hinted: true,

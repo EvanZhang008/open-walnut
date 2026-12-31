@@ -69,6 +69,7 @@
  * both boxes).
  */
 
+import { dictationWire } from './stt/dictation-ids.js';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -153,6 +154,8 @@ export interface QueuedSessionSend {
   person?: true;
   /** With person: the app it was sent from (core/sessions/sent-from.ts argument), for the sweep's relay. */
   sentFrom?: string;
+  /** With person: the recordings it was dictated in (core/stt/dictation-ids.ts), for the same. */
+  dictationIds?: string[];
 }
 
 export interface BankOptions {
@@ -175,6 +178,7 @@ export interface BankOptions {
   threadDrewTo?: string;
   person?: true;
   sentFrom?: string;
+  dictationIds?: string[];
 }
 
 export async function bindSessionSendFence(sessionId: string, messageId: string, candidate: string | null): Promise<string | null> {
@@ -251,6 +255,7 @@ export async function enqueueSessionSend(
     ...(opts.threadId ? { threadId: opts.threadId, ...followUpWire(opts) } : holdWire(opts)),
     ...(opts.person === true ? { person: true as const } : {}),
     ...(opts.person === true && typeof opts.sentFrom === 'string' ? { sentFrom: opts.sentFrom } : {}),
+    ...(opts.person === true ? dictationWire(opts) : {}),
   };
   try {
     // Durable: the phone is told "held" on the strength of this file.

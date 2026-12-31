@@ -25,6 +25,7 @@ import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
+import { dictationOf } from '../../core/stt/dictation-ids.js'
 import { boxRefOf, pressOfWire, QUESTION_REWORDED } from '../../core/org/box-ref.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
@@ -103,9 +104,12 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       return
     }
     const voice = rawVoice === true
+    // Additive: `dictationIds` = the phone's recordings its box was dictated in (the `recordingId` each transcript came
+    // with): the learning and Voice Accuracy pair the words with them (core/stt/dictation-ids.ts).
+    const dictation = routeIsPerson(req) ? dictationOf({ dictationIds: req.body?.dictationIds, dictationText: text }) : undefined
     // Additive: `input` = how the composer's words were entered ('typed' or 'dictated'); with the app the
     // request came from, a person's send says where it came from (core/sessions/sent-from.ts).
-    const sentFrom = routeIsPerson(req) ? requestSentFrom(await sendInputOf({ voice, input: req.body?.input, text })) : null
+    const sentFrom = routeIsPerson(req) ? requestSentFrom(await sendInputOf({ voice, input: req.body?.input ?? (dictation ? 'dictated' : undefined), text })) : null
     // Additive: `interrupt: true` = stop the running turn and deliver this message in a
     // fresh one (the console's "Interrupt & send"); without it a message sent mid-turn
     // joins the turn or waits behind it.
@@ -187,7 +191,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
       // The app it was sent from rides beside the words, never in them: an older leader ignores the field.
-      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...((namedPress ?? holdBox) ? { threadPress: namedPress ?? holdBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}) })
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...((namedPress ?? holdBox) ? { threadPress: namedPress ?? holdBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}), ...(dictation ? { dictationIds: dictation.ids } : {}) })
       return
     }
 
@@ -298,6 +302,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       ...(clientMessageId ? { messageId: clientMessageId } : outputMode.rowId ? { messageId: outputMode.rowId } : {}),
       ...(interruptNow ? { interrupt: true } : {}),
       ...(afterTurn ? { afterTurn: true } : {}),
+      ...(dictation ? { dictation } : {}),
       hinted: true,
       clock: steps,
     })

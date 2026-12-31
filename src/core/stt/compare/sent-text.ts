@@ -74,13 +74,20 @@ function inTurn<T>(fn: () => Promise<T>): Promise<T> {
   return run
 }
 
+/** The take a send names: a recording of this machine, else one of the phone's (the voice archive). */
+async function takeNamed(id: string): Promise<[DictationSource, Awaited<ReturnType<typeof ensureTake>>]> {
+  const own: DictationSource = { kind: 'recording', id }, take = await ensureTake(own).catch(() => null)
+  if (take) return [own, take]
+  const phone: DictationSource = { kind: 'archive', id }
+  return [phone, await ensureTake(phone).catch(() => null)]
+}
+
 async function pairByIds(recordingIds: readonly string[], sent: { boxText?: string; message: string }, at: number): Promise<string[]> {
   const text = sent.boxText ?? sent.message
   if (!recordingIds.length || !text.trim() || !(await compareFlag.on())) return []
   const takes: Array<{ id: string; engineText?: string }> = []
   for (const id of recordingIds) {
-    const source: DictationSource = { kind: 'recording', id }
-    const take = await ensureTake(source).catch(() => null)
+    const [source, take] = await takeNamed(id)
     if (!take) continue
     // The engine's final text: the recording's own, read now (a Retry after the entry was made rewrote it).
     const engineText = (await skeletonOf(source).catch(() => null))?.inUseText ?? take.inUseText
@@ -113,8 +120,7 @@ export function forgetSentByIds(recordingIds: readonly string[], sentText: strin
 }
 
 async function forgetByIds(recordingIds: readonly string[], sentText: string): Promise<void> {
-  for (const id of recordingIds) {
-    const takeId = takeIdOf({ kind: 'recording', id })
+  for (const takeId of recordingIds.flatMap((id) => [takeIdOf({ kind: 'recording', id }), takeIdOf({ kind: 'archive', id })])) {
     if (!(await compareStore.has(takeId).catch(() => false))) continue
     await compareStore.upsert(takeId, {
       sentText: undefined, sentAt: undefined, sentMatch: undefined, sentSimilarity: undefined, sentExtra: undefined,

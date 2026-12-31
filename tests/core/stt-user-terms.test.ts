@@ -26,7 +26,8 @@ const role = vi.hoisted(() => ({ follower: false }));
 vi.mock('../../src/core/server-role.js', () => ({ isFollower: () => role.follower }));
 
 import { termsFromTitles, mergeTerms, speechContext, _setTitleTermsForTest, MAX_TERMS } from '../../src/core/stt/user-terms.js';
-import { editPairs, noteDictation, learnFromSend, _resetLearningForTest } from '../../src/core/stt/learn-from-sends.js';
+import { editPairs, noteDictation, learnFromSend, phoneTakesFor, startLearningFromSends, _resetLearningForTest } from '../../src/core/stt/learn-from-sends.js';
+import { bus, EventNames } from '../../src/core/event-bus.js';
 import type { Config } from '../../src/core/types.js';
 
 describe('terms from task titles', () => {
@@ -136,6 +137,50 @@ describe('learning from edited dictations', () => {
     expect(await learn('paint the shed green', Date.now(), 'qm-3')).toEqual([]);
     const stored = JSON.parse(await readFile(join(home.dir, 'local', 'stt-learned-corrections.json'), 'utf8'));
     expect(stored.pairs[0].count).toBe(1);
+  });
+
+  it('a take he spoke again is no mishearing: one of the named takes went as it was heard', async () => {
+    noteDictation('water the beans on Monday afternoon', Date.now(), { kind: 'recording', id: 'r-1' });
+    noteDictation('water the beans on Tuesday afternoon', Date.now(), { kind: 'recording', id: 'r-2' });
+    expect(await learnFromSend('Water the beans on Tuesday afternoon.', ['r-1', 'r-2'])).toEqual([]);
+  });
+
+  describe('the phone', () => {
+    const take = (id: string, text: string, surface?: string) => noteDictation(text, Date.now() - 1000, { kind: 'archive', id }, surface);
+    const phoneSends = async (sessionId: string, message: string, more: object = {}, source = 'mobile') => {
+      bus.emit(EventNames.SESSION_MESSAGE_QUEUED, { sessionId, message, source, sentBy: 'person', messageId: `m-${Math.random()}`, ...more } as never, ['*'], { source: 'test' });
+      await new Promise((r) => setTimeout(r, 50));
+    };
+    const pairs = async (): Promise<unknown[]> => JSON.parse(await readFile(join(home.dir, 'local', 'stt-learned-corrections.json'), 'utf8').catch(() => '{"pairs":[]}')).pairs;
+
+    it('a take the send names teaches, an archive one too', async () => {
+      take('p-1', 'water the garden bell tonight');
+      expect(await learnFromSend('water the garden bed tonight', ['p-1'])).toEqual([{ heard: 'bell', term: 'bed' }]);
+    });
+
+    it('an app that names none: every take since its last send there is read, but not one said into another session\'s box', async () => {
+      await startLearningFromSends();
+      take('p-1', 'water the garden bell tonight', 'session:s-2');
+      await phoneSends('s-1', 'water the garden bed tonight');
+      expect(await pairs()).toEqual([]);
+      take('p-2', 'weed the garden bell tonight', 'session:s-1');
+      take('p-3', 'and feed the birds');
+      // Said before that send, and after it: only the second is the next one's.
+      expect(phoneTakesFor('s-1', Date.now())).not.toContain('p-1');
+      await phoneSends('s-2', 'water the garden bed tonight', {}, 'ui');
+      expect(await pairs()).toEqual([]);
+      await phoneSends('s-2', 'water the garden bed tonight');
+      expect(await pairs()).toMatchObject([{ heard: 'bell', term: 'bed', count: 1 }]);
+    });
+
+    it('its takes from before its last send there are that send\'s, not this one\'s', async () => {
+      await startLearningFromSends();
+      take('p-1', 'water the garden bell tonight', 'session:s-1');
+      await phoneSends('s-1', 'something else altogether');
+      expect(phoneTakesFor('s-1')).toEqual([]);
+      noteDictation('rake the garden bell first', Date.now() + 5, { kind: 'archive', id: 'p-2' }, 'session:s-1');
+      expect(phoneTakesFor('s-1', Date.now() + 10)).toEqual(['p-2']);
+    });
   });
 
   it('a store that does not parse is left alone', async () => {

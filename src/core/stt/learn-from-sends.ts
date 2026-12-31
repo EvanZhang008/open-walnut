@@ -6,7 +6,10 @@
  * transcript lands: the voice archive and web dictation). A person's send that
  * names the recording it was dictated in (dictation-ids.ts), keeps most of it
  * (MIN_SHARE of its tokens in place) and changes at most MAX_PAIRS short spans
- * yields those pairs; the dictation is then used up. A send that names none
+ * yields those pairs; the dictation is then used up. One of them sent as it was
+ * heard: the others were spoken again, no mishearing. A phone's send from an app
+ * that names none is read against every take that phone made since its last send
+ * there (phoneTakesFor), for learning alone; any other send that names none
  * teaches nothing: which take it came from would be a guess by its words.
  * One edit never says whether a word was misheard or the person changed their
  * mind, and no word list can tell: a pair is only counted, and it is used once
@@ -19,6 +22,7 @@
 import { join } from 'node:path'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { log } from '../../logging/index.js'
+import { BoundedCache } from '../../lib/bounded-cache.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { dictationOf, type SentDictation } from './dictation-ids.js'
 
@@ -39,19 +43,20 @@ interface Learned { term: string; heard: string; count: number; at: string; days
 /** Which recording a dictation came from (Voice Accuracy pairs the sent text with it). */
 export interface DictationSource { kind: 'recording' | 'archive'; id: string }
 
-const held: { text: string; at: number; source?: DictationSource }[] = []
+const held: { text: string; at: number; source?: DictationSource; surface?: string }[] = []
 const seenIds: string[] = []
 
-/** A transcript the user may now send on, made at `at`. */
-export function noteDictation(text: string, at = Date.now(), source?: DictationSource): void {
+/** A transcript the user may now send on, made at `at`; `surface`: the box of the app it was said into, where the app told it. */
+export function noteDictation(text: string, at = Date.now(), source?: DictationSource, surface?: string): void {
   if (!text || !Number.isFinite(at) || Date.now() - at > WINDOW_MS) return
   const i = held.findIndex((d) => d.text === text)
   // The same take noted twice (live finish, then the archive): the one that names its recording stays.
   if (i >= 0) {
     const [prev] = held.splice(i, 1)
     source ??= prev!.source
+    surface ??= prev!.surface
   }
-  held.push({ text, at, ...(source ? { source } : {}) })
+  held.push({ text, at, ...(source ? { source } : {}), ...(surface ? { surface } : {}) })
   held.sort((a, b) => a.at - b.at)
   while (held.length > MAX_HELD) held.shift()
 }
@@ -202,6 +207,19 @@ export function sentDictation(sent: string, now = Date.now(), from: readonly (ty
   return (words && from.filter((d) => now - d.at <= WINDOW_MS && d.text.trim() === words).at(-1)) || null
 }
 
+/** The last send of the phone into each session, for the takes made since. */
+const lastPhoneSend = new BoundedCache<number>(200)
+
+/**
+ * The takes a phone's send that names none may hold: every one the phone made since its last send into that
+ * session, but for one said into another session's box (`surface`: `session:<id>`, ios FilePreviewDock.swift).
+ */
+export function phoneTakesFor(sessionId: string, now = Date.now()): string[] {
+  const since = lastPhoneSend.get(sessionId) ?? 0
+  return held.filter((d) => d.source?.kind === 'archive' && d.at > since && now - d.at <= WINDOW_MS
+    && (!d.surface?.startsWith('session:') || d.surface === `session:${sessionId}`)).map((d) => d.source!.id)
+}
+
 /** A person's send that names the recordings in it (`ids`): learn from the one edited by hand. */
 export async function learnFromSend(sent: string, ids: readonly string[], now = Date.now(), messageId?: string): Promise<EditPair[]> {
   if (messageId) {
@@ -210,8 +228,10 @@ export async function learnFromSend(sent: string, ids: readonly string[], now = 
     if (seenIds.length > SEEN_IDS) seenIds.shift()
   }
   let best: { pairs: EditPair[]; from: (typeof held)[number] } | null = null
-  for (const d of held) {
-    if (d.source?.kind !== 'recording' || !ids.includes(d.source.id) || now - d.at > WINDOW_MS) continue
+  const named = held.filter((d) => d.source && ids.includes(d.source.id) && now - d.at <= WINDOW_MS)
+  // One of them went as it was heard: what the others say otherwise was said again, not misheard.
+  if (named.some((d) => sentAgainstDictation(d.text, sent).similarity === 1)) return []
+  for (const d of named) {
     const pairs = editPairs(d.text, sent)
     if (pairs?.length && (!best || pairs.length < best.pairs.length)) best = { pairs, from: d }
   }
@@ -292,16 +312,20 @@ export async function startLearningFromSends(): Promise<void> {
   bus.subscribe('stt-learn-from-sends', (event) => {
     // A leader switch's stop began (lib/leader-clocks.ts): nothing is learned, the corrections file is not written.
     if (homeWritesStopped()) return
-    const data = event.data as { message?: unknown; source?: unknown; sentBy?: unknown; messageId?: unknown; dictationIds?: unknown; dictationText?: unknown } | undefined
+    const data = event.data as { sessionId?: unknown; message?: unknown; source?: unknown; sentBy?: unknown; messageId?: unknown; dictationIds?: unknown; dictationText?: unknown } | undefined
     if (typeof data?.message !== 'string') return
     const by = data.sentBy ?? queueSentBy(typeof data.source === 'string' ? data.source : undefined)
     if (by !== 'person') return
     const dictation = dictationOf(data)
     noteSentWithDictations(data.message, dictation)
-    if (!dictation || !held.length) return
-    const text = dictation.text ?? withoutHints(data.message).trim()
+    // An app that names no take (an older phone): its takes since its last send there, to learn from and never as a pairing.
+    const phone = data.source === 'mobile' && typeof data.sessionId === 'string' ? data.sessionId : undefined
+    const ids = dictation?.ids ?? (phone ? phoneTakesFor(phone) : [])
+    if (phone) lastPhoneSend.set(phone, Date.now())
+    if (!ids.length || !held.length) return
+    const text = dictation?.text ?? withoutHints(data.message).trim()
     const id = typeof data.messageId === 'string' ? data.messageId : undefined
-    void learnFromSend(text, dictation.ids, Date.now(), id).catch((err) => log.stt.warn(`learning from an edit failed: ${err instanceof Error ? err.message : String(err)}`))
+    void learnFromSend(text, ids, Date.now(), id).catch((err) => log.stt.warn(`learning from an edit failed: ${err instanceof Error ? err.message : String(err)}`))
   }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] })
 }
 
@@ -329,6 +353,7 @@ export function noteSentWithDictations(message: string, dictation?: SentDictatio
 export function _resetLearningForTest(): void {
   held.length = 0
   seenIds.length = 0
+  lastPhoneSend.clear()
   learned = null
   loading = null
   unreadable = false

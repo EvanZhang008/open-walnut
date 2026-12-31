@@ -329,6 +329,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
       ...(cmd.person === true ? { person: true } : {}),
       // The app the person sent it from (core/sessions/sent-from.ts argument): an older server ignores it.
       ...(cmd.person === true && typeof cmd.sentFrom === 'string' && cmd.sentFrom.length <= 32 ? { sentFrom: cmd.sentFrom } : {}),
+      // The recordings he dictated it in (core/stt/dictation-ids.ts): the server reads each id, an older one ignores them.
+      ...(cmd.person === true && Array.isArray(cmd.dictationIds) ? { dictationIds: cmd.dictationIds.slice(0, 8) } : {}),
       // When he sent it, for one that waited on the companion (its clock); an older server ignores it.
       ...(cmd.person === true && typeof cmd.sentAt === 'number' ? { sentAt: cmd.sentAt } : {}),
       // Where the reading of the session's last answer was cut (core/sessions/voice-cut.ts voiceCutWire); an older server ignores it.

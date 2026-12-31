@@ -1,7 +1,7 @@
 /**
  * What a person's send carries of its dictations (web/src/utils/dictation-takes.ts):
- *   `dictationIds`   the recording ids (web dictation, tmp/stt-recordings) whose text the composer
- *                    still held when it sent;
+ *   `dictationIds`   the recording ids (web dictation, tmp/stt-recordings; the phone's, the voice
+ *                    archive) whose text the composer still held when it sent;
  *   `dictationText`  the composer's own text as the person typed it, before Walnut added anything
  *                    (attachment headers, thread lines, quotes, reference tags, hints).
  * Both optional: an older client sends neither (or ids alone), and an older server ignores them.
@@ -28,6 +28,12 @@ export function dictationOf(data: { dictationIds?: unknown; dictationText?: unkn
   if (!ids.length) return undefined
   const text = typeof data?.dictationText === 'string' && data.dictationText.trim() && data.dictationText.length <= MAX_TEXT ? data.dictationText : undefined
   return { ids, ...(text !== undefined ? { text } : {}) }
+}
+
+/** The ids as they ride a send's hops from the companion to the leader (an older one ignores them). */
+export function dictationWire(d: { dictationIds?: unknown }): { dictationIds?: string[] } {
+  const ids = dictationIdsOf(d.dictationIds)
+  return ids.length ? { dictationIds: ids } : {}
 }
 
 /** The queued event's fields for a row's dictation (none for a row without one). */

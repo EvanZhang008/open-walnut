@@ -221,6 +221,17 @@ describe('a send that names its recordings pairs with each exactly', () => {
     expect(take.edited).toBeUndefined()
   })
 
+  it('a take of the phone the send names pairs too, and its discard forgets it', async () => {
+    const { voiceArchive } = await import('../../src/core/stt/voice-archive.js')
+    const id = '3b5f1a52-7c1e-4a53-9a55-0d6f0c2b7a11'
+    await voiceArchive.ingestAudio({ id, audio: Buffer.from('audio'), format: 'm4a', surface: 'session:sid-1' })
+    await voiceArchive.saveText(id, 'rake the garden bell')
+    expect(await recordSentByIds([id], { boxText: 'rake the garden bed', message: 'rake the garden bed' })).toEqual([`phone-${id}`])
+    expect(await compareStore.get(`phone-${id}`)).toMatchObject({ sentText: 'rake the garden bed', sentMatch: 'recording-id', edited: true })
+    await forgetSentByIds([id], 'rake the garden bed')
+    expect((await compareStore.get(`phone-${id}`))?.sentText).toBeUndefined()
+  })
+
   it('an id that no longer resolves is skipped and changes nothing for the others', async () => {
     const box = `${SAID_A} ok`
     send(box, ['2026-11-21T00-00-00-000Z', REC_A])

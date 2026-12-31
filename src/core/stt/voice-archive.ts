@@ -250,7 +250,7 @@ export class VoiceArchiveStore {
       }
       stored.record = { ...stored.record, text, via, state: 'transcribed', primarySaved: !this.cloud, ...(asr ? { asr } : {}) }
       const saved = await this.save(id, stored)
-      void import('./learn-from-sends.js').then((m) => m.noteDictation(text, Date.now(), { kind: 'archive', id }), () => {})
+      void import('./learn-from-sends.js').then((m) => m.noteDictation(text, Date.now(), { kind: 'archive', id }, stored.record.surface), () => {})
       return saved
     })
   }

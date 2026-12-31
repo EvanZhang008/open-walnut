@@ -153,6 +153,20 @@ describe('the relay frame names the thread', () => {
   })
 })
 
+describe('the recordings a send was dictated in', () => {
+  it('ride the frame at once, and from the bank when the leader was away', async () => {
+    leaderTakes()
+    expect((await post({ text: 'rake the bed', messageId: 'qm-mobile-dict00000001', dictationIds: ['take-1'] })).status).toBe(202)
+    expect(frames()[0]).toMatchObject({ dictationIds: ['take-1'] })
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await post({ text: 'rake it again', messageId: 'qm-mobile-dict00000002', dictationIds: ['take-2'] })).body.queued).toBe(true)
+    leaderTakes()
+    bridgeRequestMock.mockClear()
+    await flushSendQueue()
+    expect(frames()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-dict00000002', dictationIds: ['take-2'] })])
+  })
+})
+
 describe('a held Follow up keeps its thread until the sweep relays it', () => {
   it('the leader away: banked with its thread, and the sweep\'s relay names it', async () => {
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))

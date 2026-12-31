@@ -81,6 +81,7 @@ const CASES: Array<{ words: string; send: () => Promise<void>; from: SentFrom }>
   { words: 'spoken in voice mode on the phone', from: { client: 'iphone', input: 'voice' }, send: () => phoneSend('spoken in voice mode on the phone', { voice: true }) },
   { words: 'typed on the phone keyboard', from: { client: 'iphone', input: 'typed' }, send: () => phoneSend('typed on the phone keyboard', { input: 'typed' }) },
   // An app that does not say how, and no take of this server's matches: only the app is named.
+  { words: 'dictated on the phone and fixed by hand', from: { client: 'iphone', input: 'dictated' }, send: () => phoneSend('dictated on the phone and fixed by hand', { dictationIds: ['take-1'] }) },
   { words: 'an older phone build says nothing of how', from: { client: 'iphone' }, send: () => phoneSend('an older phone build says nothing of how') },
   { words: 'why does voice mode stop after the first answer on my phone', from: { client: 'iphone', input: 'dictated' }, send: async () => {
     // The phone's voice input: the server transcribed this take a moment ago (stt/learn-from-sends.ts).
