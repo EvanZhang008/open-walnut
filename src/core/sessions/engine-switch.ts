@@ -48,7 +48,7 @@ import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registr
 import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
 import { contextFingerprint, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
-import { dropPicks, joinAsked, keepPick, newestLeftPick, picksUpTo, withoutTaken, type AskedWords } from './engine-switch-picks.js';
+import { dropPicks, joinAsked, keepPick, newestLeftPick, picksUpTo, stillWanted, unsentWords, withoutTaken, type AskedWords } from './engine-switch-picks.js';
 import { folderRunIn, owedFrom, takeoverPlace } from './engine-switch-place.js';
 import { carriedPermission } from './carried-permission.js';
 import { acpModelChanged, carriedRow, keptSettings } from './takeover-settings.js';
@@ -333,7 +333,7 @@ export async function requestEngineSwitch(req: EngineSwitchRequest, left?: strin
   });
   const task = await readTask();
   // A caller its host could not prove too, before its pick is kept (it names no session).
-  await capSwitchMode(req, task);
+  if (req.callerSid || req.callerUnproven) await capSwitchMode(req, task);
   if (req.callerSid) return switchFrom(req, task);
   // A person's picks for one task run one at a time, read to start, and only the newest of those
   // waiting runs (review round 6: two picks queued behind a third both passed the in-flight check,
@@ -345,15 +345,17 @@ export async function requestEngineSwitch(req: EngineSwitchRequest, left?: strin
   const generation = ++chain.latest;
   const behind = !!left || chain.open > 0 || isSwitching(task.id);
   chain.open++;
-  // It waits: on the task first, with its message, so a restart loses neither (engine-switch-picks.ts).
+  // It waits: on the task first, with its message, so a restart loses neither (engine-switch-picks.ts). Not one to
+  // another host or folder: that is a move, with Walnut's own handoff words, and its caller hears what comes of it.
+  const keeps = behind && req.host === undefined && !req.cwd && req.source !== 'task-move';
   const pickId = left ?? `ep-${randomUUID()}`;
-  const kept = behind && !left ? keepPick(task.id, {
+  const kept = keeps && !left ? keepPick(task.id, {
     id: pickId, at: new Date().toISOString(), source: req.source,
     to: {
       engine: resolveEngine(req.engine), ...(req.model ? { model: req.model } : {}), ...(req.effort ? { effort: req.effort } : {}),
       ...(req.permissionMode ? { permission_mode: req.permissionMode } : {}),
     },
-    ...(req.brief ? { brief: true as const } : req.carry ? { carry: req.carry } : {}), ...wordsOf(req),
+    ...(req.when ? { when: req.when } : {}), ...(req.brief ? { brief: true as const } : req.carry ? { carry: req.carry } : {}), ...wordsOf(req),
   }) : Promise.resolve();
   let asked = req;
   const turn = chain.tail.then(async () => {
@@ -361,12 +363,17 @@ export async function requestEngineSwitch(req: EngineSwitchRequest, left?: strin
     if (isSwitching(task.id)) await awaitSwitch(task.id);
     // The next boot runs it, after the switch this stop cut short.
     if (behind && isServerStopping()) throw new EngineSwitchError('Walnut is restarting; this switch runs once it is back', 503, 'server_restarting');
-    if (chain.latest !== generation) {
-      throw new EngineSwitchError('A newer engine pick for this task took the place of this one; a message sent with it goes with the newer one', 409, 'switch_superseded');
+    if (generation <= chain.off) {
+      // Kept after the cancel's own look at the list: off it too.
+      if (keeps) await dropPicks(task.id, [pickId]);
+      throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
     }
-    if (generation <= chain.off) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
+    if (chain.latest !== generation) {
+      throw new EngineSwitchError('A newer engine pick for this task took the place of this one; a message sent with it is kept and goes with the next one', 409, 'switch_superseded');
+    }
     if (!behind) return switchFrom(req, task);
     const now = await readTask();
+    if (!keeps) return switchFrom(req, now);
     const waited = picksUpTo(now, pickId);
     // Called off, or taken by a run that began meanwhile.
     if (!waited.length) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
@@ -374,11 +381,14 @@ export async function requestEngineSwitch(req: EngineSwitchRequest, left?: strin
     return switchFrom(asked, now);
   });
   chain.tail = turn.catch(() => {});
-  const answer = settlePick(turn, () => asked, behind).finally(() => {
-    if (--chain.open === 0 && personPicks.get(task.id) === chain) personPicks.delete(task.id);
+  const answer = settlePick(turn, () => asked, behind).finally(async () => {
+    if (--chain.open > 0 || personPicks.get(task.id) !== chain) return;
+    personPicks.delete(task.id);
+    // A pick a move took the place of is next.
+    if (behind && !left) await runWaitingPicks(task.id);
   });
   // Its words are on the task: the caller is answered now, and what comes of it shows there.
-  if (behind && req.detach && req.message?.trim()) {
+  if (keeps && req.detach && req.message?.trim()) {
     void answer.catch(() => { /* on the task (noteRefusedAfterWait) */ });
     await kept;
     return { state: 'pending', taskId: task.id, switchId: pickId, engine: resolveEngine(req.engine), host: normalizeHost(req.host) };
@@ -405,9 +415,11 @@ async function settlePick(turn: Promise<EngineSwitchResult>, asked: () => Engine
       if (req.message?.trim()) {
         if (!now) throw err;
         try {
-          await sendAskedWords(req.taskId, now.claudeSessionId, { by: 'human', ...wordsOf(req) });
+          const { getTask } = await import('../task-manager.js');
+          if (!stillWanted(await getTask(req.taskId), { id: '', picks: req.picks })) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
+          await sendAskedWords(req.taskId, now.claudeSessionId, { by: 'human', ...wordsOf(req) }, req.picks?.at(-1) ?? randomUUID());
         } catch (sendErr) {
-          await noteRefusedAfterWait(req, sendErr);
+          if (!(sendErr instanceof EngineSwitchError && sendErr.code === 'switch_cancelled')) await noteRefusedAfterWait(req, sendErr);
           throw sendErr;
         }
       }
@@ -430,7 +442,7 @@ const wordsOf = (req: EngineSwitchRequest): AskedWords => (req.message?.trim() ?
 const requestWords = (w: AskedWords): Pick<EngineSwitchRequest, 'message' | 'displayText' | 'dictation' | 'fileWords'> => (
   { message: w.message ?? '', displayText: w.display_text, dictation: w.dictation, fileWords: w.file_words });
 
-/** The picks a restart left on the task run once its own switch is over (the boot's look, a run's end). Never throws. */
+/** The picks a restart left on the task start once its own switch is over (the boot's look, a run's end); returns once looked. Never throws. */
 export async function runWaitingPicks(taskId: string): Promise<void> {
   const busy = () => personPicks.has(taskId) || isSwitching(taskId) || delivering.has(taskId) || isServerStopping();
   if (busy()) return;
@@ -438,8 +450,8 @@ export async function runWaitingPicks(taskId: string): Promise<void> {
   if (!next || busy()) return;
   const { pick, engine } = next;
   log.session.info('engine switch: a pick that waited over a restart runs now', { taskId, pick: pick.id, to: engine, words: !!pick.message });
-  await requestEngineSwitch({
-    taskId, engine, source: pick.source, detach: true, model: pick.to.model, effort: pick.to.effort, permissionMode: pick.to.permission_mode,
+  void requestEngineSwitch({
+    taskId, engine, source: pick.source, detach: true, model: pick.to.model, effort: pick.to.effort, permissionMode: pick.to.permission_mode, when: pick.when,
     ...(pick.brief ? { brief: true } : pick.carry ? { carry: pick.carry } : {}),
   }, pick.id).catch((err: unknown) => log.session.warn('engine switch: that pick did not run', { taskId, pick: pick.id, error: err instanceof Error ? err.message : String(err) }));
 }
@@ -455,11 +467,14 @@ async function noteRefusedAfterWait(req: EngineSwitchRequest, err: unknown): Pro
     const { taskConversation } = await import('./task-session-claim.js');
     const current = await taskConversation(req.taskId);
     if (!current) return;
+    const { getTask } = await import('../task-manager.js');
+    // With what the switch before it left unsent: this record takes that one's place. A move's text is Walnut's own.
+    const words = joinAsked([unsentWords((await getTask(req.taskId)).engine_switch, current.claudeSessionId), req.source === 'task-move' ? {} : wordsOf(req)]);
     const state: EngineSwitchState = {
       id: `es-${randomUUID()}`, state: 'failed', at: new Date().toISOString(), from_session_id: current.claudeSessionId,
       ...(current.engine ? { from_engine: current.engine } : {}), to: { engine: resolveEngine(req.engine), host: normalizeHost(current.host) }, by: 'human',
       // What was sent with it reached nobody: the line on the task offers it (Send here).
-      ...wordsOf(req), ...(req.message?.trim() ? { typed: true as const } : {}), ...(req.picks ? { picks: req.picks } : {}),
+      ...words, ...(words.message ? { typed: true as const } : {}), ...(req.picks ? { picks: req.picks } : {}),
     };
     await fail(req.taskId, state, err);
   } catch { /* the refusal still reaches the caller */ }
@@ -643,8 +658,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   // with it, when the same asker made both (a person's pick never carries an agent's move message
   // in that agent's name, and an agent's never a person's).
   // The same for the words a failed one still shows as not sent, whatever this pick brings: it writes over them.
-  const last = task.engine_switch;
-  const unsent = last?.state === 'failed' && last.error !== 'cancelled' && last.typed && asker === 'human' ? last : undefined;
+  const unsent = asker === 'human' && unsentWords(task.engine_switch, old.claudeSessionId).message ? task.engine_switch : undefined;
   const held = waiting?.message && (!message || req.picks) ? waiting : unsent;
   const carry = held?.message && held.from_session_id === old.claudeSessionId && held.by === asker ? held : undefined;
   const firstMessage = frameStartText(message, {
@@ -686,7 +700,11 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     // That read a transcript: another switch may have begun meanwhile, and its record is not this one's to write over.
     if (isSwitching(task.id)) throw new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress');
     if (req.inLine) inLine.add(switchId);
-    await tm.updateTaskRaw(task.id, (cur) => ({ engine_switch: { ...state, ...(req.inLine ? { in_line: true as const } : {}) }, ...withoutTaken(cur, state) }), { source: 'engine-switch', emitEvent: true });
+    let wanted = false;
+    await tm.updateTaskRaw(task.id, (cur) => {
+      wanted = stillWanted(cur, state);
+      return wanted ? { engine_switch: { ...state, ...(req.inLine ? { in_line: true as const } : {}) }, ...withoutTaken(cur, state) } : null;
+    }, { source: 'engine-switch', emitEvent: true });
     // Its asker runs it when its place comes (runLine); after a restart the boot's resume does.
     if (req.inLine) return { state: 'pending', taskId: task.id, switchId, fromSessionId: old.claudeSessionId, engine, host };
     const { watchPendingSwitch, SWITCH_PENDING_MAX_MS } = await import('./engine-switch-watch.js');
@@ -705,10 +723,13 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     // A person's words are on the task before that answer: a restart before the run's first write would lose them.
     if (asker === 'human' && state.message) {
       let written = false;
+      let wanted = true;
       await tm.updateTaskRaw(task.id, (cur) => {
-        written = mayRun(cur.engine_switch, state);
+        wanted = stillWanted(cur, state);
+        written = wanted && mayRun(cur.engine_switch, state);
         return written ? { engine_switch: state, ...withoutTaken(cur, state) } : null;
       }, { source: 'engine-switch', emitEvent: true });
+      if (!wanted) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
       if (!written) throw new EngineSwitchError(SWITCH_BUSY, 409, 'switch_in_progress');
     }
     void runEngineSwitch(task.id, state, { now }).catch((err: unknown) => tellSwitchFailed(task.id, state, err));
@@ -726,7 +747,7 @@ async function failUnrun(taskId: string, state: EngineSwitchState, err: unknown)
 }
 
 /** A switch that holds no message any more. */
-const NO_WORDS = { message: undefined, display_text: undefined, dictation: undefined, file_words: undefined } as const;
+const NO_WORDS = { message: undefined, display_text: undefined, dictation: undefined, file_words: undefined, sending_here: undefined } as const;
 
 /**
  * Cancel a pending switch, or let go of the message a failed one still holds. With
@@ -758,7 +779,7 @@ async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: st
     // While its summary is written nothing of the task has changed: a move waiting on that can still be called off.
     if (sw?.state === 'pending' || (sw?.state === 'switching' && sw.step === 'writing_summary' && writing.has(sw.id))) {
       held = words?.message && sw.by === 'human' ? { ...sw, ...words } : sw;
-      return { engine_switch: { ...held, state: 'failed', error: 'cancelled', step: undefined, ...(opts.deliver ? {} : NO_WORDS) }, ...(held === sw && words?.message ? {} : off) };
+      return { engine_switch: { ...held, state: 'failed', error: 'cancelled', step: undefined, ...(!opts.deliver ? NO_WORDS : held.message ? { sending_here: true as const } : {}) }, ...(held === sw && words?.message ? {} : off) };
     }
     if (sw?.state === 'failed' && sw.message) {
       held = words?.message && sw.by === 'human' ? { ...sw, ...words } : sw;
@@ -778,7 +799,7 @@ async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: st
     const { taskConversation } = await import('./task-session-claim.js');
     const to = held?.from_session_id ?? (await taskConversation(taskId))?.claudeSessionId;
     if (!to) return { cancelled: false };
-    await sendAskedWords(taskId, to, { by: 'human', ...apart });
+    await sendAskedWords(taskId, to, { by: 'human', ...apart }, waiting.at(-1)!.id);
     await dropPicks(taskId, waiting.map((p) => p.id));
   }
   if (!held) return { cancelled: true, ...(apart.message ? { delivered: true } : {}) };
@@ -801,11 +822,11 @@ async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: st
     const settle = (patch: Partial<EngineSwitchState>) => tm.updateTaskRaw(taskId, (cur) => (
       cur.engine_switch?.id === held!.id ? { engine_switch: { ...cur.engine_switch, ...patch } } : null), { source: 'engine-switch', emitEvent: true });
     try {
-      await sendAskedWords(taskId, held.from_session_id, held);
+      await sendAskedWords(taskId, held.from_session_id, held, held.id);
       delivered = true;
       await settle(NO_WORDS);
     } catch (err) {
-      if (!delivered) await settle({ error: errClause(err) }).catch(() => {});
+      if (!delivered) await settle({ error: errClause(err), sending_here: undefined }).catch(() => {});
       throw err;
     } finally {
       if (cancelled) void tellSwitchAsker([{ ...cancelled, delivered }]);
@@ -816,13 +837,21 @@ async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: st
   return { cancelled: true };
 }
 
-/** The words a switch was asked with, sent to `sessionId` of the task instead; a person's are filed there too (engine-switch-words.ts). */
-async function sendAskedWords(taskId: string, sessionId: string, asked: Pick<EngineSwitchState, 'by' | 'message' | 'display_text' | 'dictation' | 'file_words'>): Promise<void> {
+/** A message on its way to the session as a restart came (callOff): its line shows it as not sent. Sent again, the queue takes its id once. */
+export async function showCutDelivery(taskId: string): Promise<void> {
+  if (delivering.has(taskId)) return;
+  await (await import('../task-manager.js')).updateTaskRaw(taskId, (cur) => (cur.engine_switch?.sending_here && !delivering.has(taskId)
+    ? { engine_switch: { ...cur.engine_switch, sending_here: undefined, error: 'Walnut restarted before your message was sent here' } } : null), { source: 'engine-switch', emitEvent: true });
+}
+
+/** The words a switch was asked with, sent to `sessionId` of the task instead; a person's are filed there too (engine-switch-words.ts).
+ *  `key`: what they waited under (a switch, a pick); the session's queue takes a message of that key once, so a send run again adds none. */
+async function sendAskedWords(taskId: string, sessionId: string, asked: Pick<EngineSwitchState, 'by' | 'message' | 'display_text' | 'dictation' | 'file_words'>, key: string): Promise<void> {
   const message = asked.message!;
   if (asked.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, asked.display_text ?? message, sessionId);
   const { sendMessageToSession } = await import('../session-message-queue.js');
   await sendMessageToSession(sessionId, asked.display_text ?? message, {
-    source: asked.by === 'human' ? 'ui' : 'engine-switch', taskId, enqueueMessage: message,
+    source: asked.by === 'human' ? 'ui' : 'engine-switch', taskId, enqueueMessage: message, messageId: `qm-${key}`, onceById: true,
     ...(asked.dictation ? { dictation: asked.dictation } : {}),
   });
 }
@@ -863,10 +892,10 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
     if ((err as { code?: unknown } | null)?.code !== 'server_restarting') await releaseLeft(taskId, state.from_session_id);
     await failUnrun(taskId, state, err);
     throw err;
-  }).finally(() => {
+  }).finally(async () => {
     // A pick a restart left waiting behind this run is next.
-    void runWaitingPicks(taskId).catch(() => { /* the next boot looks again */ });
-    return clearSwitchRunning(taskId, marker);
+    await runWaitingPicks(taskId);
+    await clearSwitchRunning(taskId, marker);
   });
   cutMoveDecided(taskId);
   inFlight.set(taskId, { switchId: state.id, from: state.from_session_id, work, maxMs: state.move || state.brief || state.carry === 'summary' ? MOVE_WAIT_MS : SWITCH_WAIT_MS, move: !!state.move });
@@ -1038,7 +1067,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     // A turn started after the check (a trigger, a peer): the switch waits for it.
     let parked = false;
     await tm.updateTaskRaw(taskId, (cur) => {
-      if (!mayRun(cur.engine_switch, state)) return null;
+      if (!mayRun(cur.engine_switch, state) || !stillWanted(cur, state)) return null;
       parked = true;
       return { engine_switch: { ...state, state: 'pending' }, ...withoutTaken(cur, state) };
     }, { source: 'engine-switch', emitEvent: true });
@@ -1051,7 +1080,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   if (running?.tasks.length || (running && !state.left_running)) state = { ...state, left_running: running };
   let claimed = false;
   await tm.updateTaskRaw(taskId, (cur) => {
-    if (!mayRun(cur.engine_switch, state)) return null;
+    if (!mayRun(cur.engine_switch, state) || !stillWanted(cur, state)) return null;
     claimed = true;
     return { engine_switch: { ...state, state: 'switching' }, ...withoutTaken(cur, state) };
   }, { source: 'engine-switch', emitEvent: true });
@@ -1985,6 +2014,8 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
   await tm.updateTaskRaw(taskId, (cur) => {
     const sw = cur.engine_switch;
     if (sw && sw.id !== state.id && (sw.state === 'pending' || sw.state === 'switching')) return null;
+    // Called off meanwhile: its words are back with the person.
+    if (!stillWanted(cur, state)) return null;
     // A cut run's note is over: this run ended on its own.
     // A move carrying the engine's records keeps the refusal's code too (org/agents-follow.ts tries only what may pass).
     const code = state.carry_records ? (as ?? err as { code?: unknown } | undefined) as { code?: unknown } | undefined : undefined;

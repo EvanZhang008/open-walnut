@@ -111,7 +111,7 @@ async function expireSwitch(taskId: string, sw: EngineSwitchState, hold: SwitchH
   }, { source: 'engine-switch', emitEvent: true });
   if (!failed) return;
   await (await import('./engine-switch-io.js')).releaseToOldSession(taskId, sw.from_session_id);
-  void (await import('./engine-switch.js')).runWaitingPicks(taskId).catch(() => { /* the next boot looks again */ });
+  await (await import('./engine-switch.js')).runWaitingPicks(taskId);
   log.session.warn('engine switch: the wait ran out; the task stays on its session', { taskId, switchId: sw.id, hold, from: sw.from_session_id });
   // The agent that asked acts on it now; the task's own session, when another asked, reads it with its next turn.
   if (await tellSwitchAsker([endOfSwitch(taskId, sw, error)]) === sw.from_session_id) return;
@@ -201,9 +201,11 @@ async function resumeSwitches(): Promise<number> {
   const unplaced = tasks.filter((t) => t.start_move && !placing.has(t.id));
   // A person's picks that waited behind another switch (engine-switch-picks.ts): next, unless that one still waits or runs here.
   const picked = tasks.filter((t) => t.engine_picks?.length);
-  if (picked.length) {
-    const { runWaitingPicks } = await import('./engine-switch.js');
-    for (const t of picked) void runWaitingPicks(t.id).catch(() => { /* the next look asks again */ });
+  const cutSends = tasks.filter((t) => t.engine_switch?.sending_here);
+  if (picked.length || cutSends.length) {
+    const { runWaitingPicks, showCutDelivery } = await import('./engine-switch.js');
+    for (const t of cutSends) await showCutDelivery(t.id).catch(() => { /* the next look asks again */ });
+    for (const t of picked) await runWaitingPicks(t.id);
   }
   if (unplaced.length) {
     n += unplaced.length;

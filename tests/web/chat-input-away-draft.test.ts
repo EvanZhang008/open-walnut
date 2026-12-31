@@ -28,7 +28,7 @@ vi.mock('@/hooks/useChat', () => ({ MAX_QUEUE_SIZE: 10 }))
 
 import { ChatInput } from '../../web/src/components/chat/ChatInput'
 import { discardDraft } from '../../web/src/utils/drafts'
-import { followDraft } from '../../web/src/utils/followed-draft'
+import { followDraft, takeFollowedDraft } from '../../web/src/utils/followed-draft'
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
@@ -308,6 +308,28 @@ describe('the draft survives the composer going away', () => {
     } finally {
       delete (doc as unknown as Record<string, unknown>).activeElement
       await h.unmount()
+    }
+  })
+
+  it('a new box that comes late still gets the whole draft, what was typed meanwhile at its end', async () => {
+    vi.useFakeTimers()
+    const listeners: Array<(e: unknown) => void> = []
+    vi.stubGlobal('window', new Proxy(window, { get: (t, k) => k === 'addEventListener' ? (_: string, fn: (e: unknown) => void) => { listeners.push(fn) } : Reflect.get(t, k) }))
+    const box = doc.createElement('textarea')
+    box.setAttribute('data-draft-key', 'draft:session:late-old')
+    let at: unknown = box
+    Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => at })
+    try {
+      storage.setItem('draft:session:late-old', 'Water the seed')
+      followDraft('draft:session:late-old', 'draft:session:late-new')
+      at = doc.body
+      listeners[0]!({ key: 's', preventDefault() {}, stopImmediatePropagation() {} })
+      vi.advanceTimersByTime(6_000)
+      expect(takeFollowedDraft('draft:session:late-new')).toMatchObject({ pictures: 'draft:session:late-old' })
+      expect(storage.getItem('draft:session:late-new')).toBe('Water the seeds')
+    } finally {
+      delete (doc as unknown as Record<string, unknown>).activeElement
+      vi.useRealTimers()
     }
   })
 

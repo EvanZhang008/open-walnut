@@ -415,6 +415,7 @@ describe('engine switch inside a task', () => {
       expect(edges.starts).toHaveLength(0);
       expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
       expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', error: 'cancelled' });
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
     });
 
     it('a second pick of the same engine, sent while the first is written, sends its words to the session the first made', async () => {
@@ -709,6 +710,68 @@ describe('engine switch inside a task', () => {
       await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', message: expect.stringContaining('The second words.') }), { timeout: 10_000 });
       edges.failStart = false;
       expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+    });
+
+    it('one called off while it was being checked does not run, and is not said to have failed', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      const state = { id: 'es-gone', state: 'pending', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'pi' }, by: 'human', message: 'Taken back.', typed: true, picks: ['ep-gone'] };
+      await expect(runEngineSwitch(taskId, state as never, { now: true })).rejects.toMatchObject({ code: 'switch_cancelled' });
+      expect(edges.starts).toHaveLength(0);
+      expect((await getTask(taskId)).engine_switch).toBeUndefined();
+    });
+
+    it('the words a session took are not sent again when a restart came before they left the list', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      const picks = [{ id: 'ep-same', at: new Date().toISOString(), source: 'ui', to: { engine: 'claude' }, message: 'Only once.' }];
+      for (let i = 0; i < 2; i++) {
+        await updateTaskRaw(taskId, { engine_picks: picks } as never);
+        await resumeEngineSwitches();
+        await vi.waitFor(async () => expect((await getTask(taskId)).engine_picks ?? []).toEqual([]), { timeout: 10_000 });
+      }
+      expect((await getStore()).queues[sid]?.map((r) => r.message)).toEqual(['Only once.']);
+    });
+
+    it('a pick refused after a failed one keeps the words of both', async () => {
+      const { taskId, sid } = await taskOn('claude', { host: 'devbox' });
+      edges.hostEngines.devbox = { pi: { installed: false, version: null, reason: 'pi is not installed' } };
+      const at = new Date().toISOString();
+      await updateTaskRaw(taskId, {
+        engine_switch: { id: 'es-1', state: 'failed', error: 'it would not start', at, from_session_id: sid, to: { engine: 'codex' }, by: 'human', message: 'The first words.', typed: true },
+        engine_picks: [{ id: 'ep-3', at, source: 'ui', to: { engine: 'pi' }, message: 'The second words.' }],
+      } as never);
+      await resumeEngineSwitches();
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_picks ?? []).toEqual([]), { timeout: 10_000 });
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', message: 'The first words.\n\nThe second words.' }), { timeout: 10_000 });
+      edges.hostEngines = {};
+    });
+
+    it('a message a restart caught on its way to the session is shown as not sent, with its words', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      await updateTaskRaw(taskId, { engine_switch: { id: 'es-2', state: 'failed', error: 'cancelled', sending_here: true, at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'human', message: 'On its way.', typed: true } } as never);
+      await resumeEngineSwitches();
+      const now = (await getTask(taskId)).engine_switch!;
+      expect(now).toMatchObject({ state: 'failed', message: 'On its way.', error: expect.stringContaining('restarted') });
+      expect(await cancelPendingSwitch(taskId, { deliver: true })).toMatchObject({ delivered: true });
+      expect((await getStore()).queues[sid]?.map((r) => r.message)).toEqual(['On its way.']);
+    });
+
+    it('one to another folder is not kept as a pick: its text and place are its own', async () => {
+      const { taskId, go } = await starting();
+      const other = requestEngineSwitch({ taskId, engine: 'pi', cwd: `${WALNUT_HOME}/other`, message: 'Handed on by Walnut.', source: 'task-move' });
+      await new Promise((r) => { setTimeout(r, 50); });
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+      go();
+      await other;
+      await settled(taskId, 'pi');
+      expect(edges.starts).toHaveLength(2);
+    });
+
+    it('the same words with another picture are two messages; the very same one goes once', async () => {
+      const { joinAsked } = await import('../../../src/core/sessions/engine-switch-picks.js');
+      const one = { message: '[Image: /a.png]\nLook at this.', display_text: 'Look at this.' };
+      const two = { message: '[Image: /b.png]\nLook at this.', display_text: 'Look at this.' };
+      expect(joinAsked([one, two]).message).toBe(`${one.message}\n\n${two.message}`);
+      expect(joinAsked([one, { ...one }]).message).toBe(one.message);
     });
 
     it('called off alone while the switch before it starts: it never runs, and that switch goes on', async () => {

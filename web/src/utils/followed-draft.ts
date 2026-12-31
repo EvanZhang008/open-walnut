@@ -44,7 +44,9 @@ function catchKeys(key: string): CaughtKeys {
     if (!typed) return;
     // As typed there: the box's own change handler runs, and undo takes it back.
     if (el && document.activeElement === el && document.execCommand('insertText', false, typed)) return;
-    writeDraft(key, shownDraft(key) + typed);
+    // The old draft is still to be moved (no box came yet): onto that, so it moves whole.
+    const at = follows.get(key)?.from ?? key;
+    writeDraft(at, shownDraft(at) + typed);
   };
   // No box came for it (the panel closed): kept with the draft.
   const timer = setTimeout(() => land(null), CATCH_MS);

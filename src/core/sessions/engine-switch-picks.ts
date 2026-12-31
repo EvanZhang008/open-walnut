@@ -10,11 +10,9 @@ import type { EngineSwitchState, SessionEngine, Task, WaitingEnginePick } from '
 /** The words an asker sent along: what a switch holds, and what a pick waits with. */
 export type AskedWords = Pick<EngineSwitchState, 'message' | 'display_text' | 'dictation' | 'file_words'>;
 
-const shown = (w: AskedWords): string => (w.display_text ?? w.message ?? '').trim();
-
-/** Several messages that now go as one, in the order they were sent. The same words twice (sent again after a failure) go once. */
+/** Several messages that now go as one, in the order they were sent. The very same one twice (sent again after a failure) goes once. */
 export function joinAsked(parts: readonly AskedWords[]): AskedWords {
-  const kept = parts.filter((p) => p.message?.trim()).filter((p, i, all) => all.findIndex((q) => shown(q) === shown(p)) === i);
+  const kept = parts.filter((p) => p.message?.trim()).filter((p, i, all) => all.findIndex((q) => q.message === p.message && q.display_text === p.display_text) === i);
   if (!kept.length) return {};
   const recordings = kept.flatMap((p) => p.dictation?.ids ?? []);
   const dictated = kept.map((p) => p.dictation?.text).filter(Boolean).join('\n\n');
@@ -31,6 +29,17 @@ export function withoutTaken(cur: Pick<Task, 'engine_picks'>, state: Pick<Engine
   if (!state.picks?.length || !cur.engine_picks?.length) return {};
   const left = cur.engine_picks.filter((p) => !state.picks!.includes(p.id));
   return left.length === cur.engine_picks.length ? {} : { engine_picks: left.length ? left : null };
+}
+
+/** Whether every pick `state` runs for still waits (or left the list with it already): one called off since is not run. */
+export function stillWanted(cur: Pick<Task, 'engine_picks' | 'engine_switch'>, state: Pick<EngineSwitchState, 'id' | 'picks'>): boolean {
+  return !state.picks || cur.engine_switch?.id === state.id || state.picks.every((id) => cur.engine_picks?.some((p) => p.id === id));
+}
+
+/** The words a person's failed switch from this session still shows as not sent: whatever writes over it takes them along. */
+export function unsentWords(last: EngineSwitchState | undefined, sessionId: string): AskedWords {
+  if (last?.state !== 'failed' || last.error === 'cancelled' || !last.typed || last.by !== 'human' || last.from_session_id !== sessionId) return {};
+  return { message: last.message, display_text: last.display_text, dictation: last.dictation, file_words: last.file_words };
 }
 
 const SOURCE = { source: 'engine-switch', emitEvent: true } as const;

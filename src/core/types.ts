@@ -4149,6 +4149,7 @@ export interface WaitingEnginePick {
   at: string;
   to: Pick<EngineSwitchState['to'], 'engine' | 'model' | 'effort' | 'permission_mode'>;
   source: string;
+  when?: 'now' | 'turn_end';
   carry?: 'whole' | 'summary';
   brief?: true;
   message?: string;
@@ -4185,6 +4186,8 @@ export interface EngineSwitchState {
   display_text?: string;
   /** The waiting picks (Task.engine_picks) whose words `message` holds: they leave that list as this state is written. */
   picks?: string[];
+  /** Called off, and its message on its way to the task's session instead: one a restart cut is shown as not sent. */
+  sending_here?: true;
   /** `message` is the asker's own words, not Walnut's handoff for a move: an end without a new session says they
    *  reached nobody (sessions/switch-asker.ts). Unset on a move an older Walnut recorded. */
   typed?: true;
