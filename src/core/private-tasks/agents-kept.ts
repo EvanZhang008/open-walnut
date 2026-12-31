@@ -35,7 +35,9 @@ export function keptFromAgents(t: AgentsKeptTask, byId: ReadonlyMap<string, Agen
   for (let cur: AgentsKeptTask | undefined = t; cur && !seen.has(cur.id);) {
     seen.add(cur.id);
     const hold = cur.sync_hold;
-    if (!hold) return false;
+    // A parent with no hold left that this task took its hold from: kept until the task is judged on its own
+    // (hold-tending.ts), as its own text never was.
+    if (!hold) return cur !== t;
     if (hold.from_parent || hold.follows_parent) {
       const parent: AgentsKeptTask | undefined = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined;
       if (!parent) return true;
@@ -53,13 +55,15 @@ export function keptFromAgents(t: AgentsKeptTask, byId: ReadonlyMap<string, Agen
 const utcMinute = (d: Date): string => d.toISOString().slice(0, 16).replace('T', ' ');
 const inherited = (h: SyncHold): boolean => !!(h.from_parent || h.follows_parent);
 
-/** The hold up `t`'s chain that decides whether it is kept (the first not taken from a parent); null: a parent is gone or the chain loops. */
-function decidingHold(t: AgentsKeptTask, byId: ReadonlyMap<string, AgentsKeptTask>): SyncHold | null {
+/**
+ * The task up `t`'s chain whose hold decides whether it is kept (the first not taken from a parent) and that hold; a
+ * parent with no hold: that task and none; null: a parent is gone or the chain loops.
+ */
+function decidingOf(t: AgentsKeptTask, byId: ReadonlyMap<string, AgentsKeptTask>): { id: string; hold: SyncHold | null } | null {
   const seen = new Set<string>();
   for (let cur: AgentsKeptTask | undefined = t; cur && !seen.has(cur.id); cur = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined) {
     seen.add(cur.id);
-    if (!cur.sync_hold) return null;
-    if (!inherited(cur.sync_hold)) return cur.sync_hold;
+    if (!cur.sync_hold || !inherited(cur.sync_hold)) return { id: cur.id, hold: cur.sync_hold ?? null };
   }
   return null;
 }
@@ -71,8 +75,9 @@ function decidingHold(t: AgentsKeptTask, byId: ReadonlyMap<string, AgentsKeptTas
  *
  * - Kept by a hold that is private itself (his words, a choice, an ask, a check with no answer, a parent gone): its
  *   hold becomes its own, as that one decided it, with the reason saying where it came from; only a person sends it.
- * - Kept by the model's finding: judged on its own text, as any subtask that leaves its parent (hold-tending.ts), and
- *   kept while it is (`checking`) where its new place would open it; the gate's finding is its own then.
+ * - Kept by the model's finding, or by a parent whose hold is gone: judged on its own text, as any subtask that leaves
+ *   its parent (hold-tending.ts), and kept while it is (`checking`) unless the same task decides at its new place; the
+ *   gate's finding is its own then.
  * - Read by other tasks (its parent's session said it holds nothing private): the same hold, judged as before.
  * - A `follows_parent` that only followed the model's finding: that mark goes, its own choice keeps it.
  */
@@ -82,15 +87,18 @@ export function holdMoved(t: AgentsKeptTask, byId: ReadonlyMap<string, AgentsKep
   // As a move left it before (task-manager.ts updateTask): judged on its own text, and where nothing judges, a person's.
   const left: SyncHold = hold.from_parent ? { ...hold, asked: hold.asked ?? 'unknown' } : hold;
   if (!keptFromAgents(t, byId)) return left;
-  const decides = decidingHold(t, byId);
-  if (decides && modelFoundPrivate(decides)) {
+  const decides = decidingOf(t, byId);
+  // Kept by the model's finding, or by a parent whose hold is gone: judged on its own text. It follows its new place
+  // only where the same task decides there (moved within the tree under it); anywhere else another task's session
+  // would decide for it, so it is kept while it is judged.
+  if (decides && (!decides.hold || modelFoundPrivate(decides.hold))) {
     if (!hold.from_parent) { const { follows_parent: _f, ...own } = hold; return own; }
-    return keptFromAgents({ ...t, parent_task_id: to, sync_hold: left }, byId) ? left : asChecking(left);
+    return decidingOf({ ...t, parent_task_id: to, sync_hold: left }, byId)?.id === decides.id ? left : asChecking(left);
   }
-  const { from_parent: _p, follows_parent: _f, outside_only: _o, at_birth: _b, ...own } = hold;
+  const { from_parent: _p, follows_parent: _f, outside_only: _o, at_birth: _b, via: _v, ...own } = hold;
   const was = t.parent_task_id ? `task ${t.parent_task_id}` : 'its parent';
   return {
-    ...own, ...(decides ? { state: decides.state, ...(decides.by ? { by: decides.by } : {}) } : {}),
+    ...own, ...(decides?.hold ? { state: decides.hold.state, ...(decides.hold.by ? { by: decides.hold.by } : {}) } : {}),
     asked: 'unknown', at: now.toISOString(), reason: `Kept private as it was under ${was}, which it left at ${utcMinute(now)} UTC.`,
   };
 }

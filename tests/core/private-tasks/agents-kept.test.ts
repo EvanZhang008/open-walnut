@@ -44,7 +44,7 @@ describe('which marks keep a task from other agents', () => {
     expect(kept({ ...told, note: 'Ask the neighbour.' } as AgentsKeptTask)).toBe(false)
   })
 
-  it('a mark taken from its parent, or one that only followed it: the parent\'s verdict, up the chain; a parent gone keeps it', () => {
+  it('a mark taken from its parent, or one that only followed it: the parent\'s verdict, up the chain; a parent gone, or with no hold left, keeps it', () => {
     const top = task('p', { state: 'private', by: 'model' })
     const told = { ...top, sync_hold: { ...top.sync_hold!, outside_only: said(top) } }
     for (const h of [{ state: 'private', by: 'model', from_parent: true }, { state: 'chosen', by: 'user', follows_parent: true }]) {
@@ -53,7 +53,8 @@ describe('which marks keep a task from other agents', () => {
       expect(kept(child, told), JSON.stringify(h)).toBe(false)
       expect(kept(grand, child, told)).toBe(false)
       expect(kept(grand, child, top)).toBe(true)
-      expect(kept(child, task('p', null))).toBe(false)
+      // A parent with no hold left: kept until it is judged on its own; a parent gone: kept.
+      expect(kept(child, task('p', null))).toBe(true)
       expect(kept(child)).toBe(true)
     }
     // A chosen mark that does not say it followed its parent is its own: kept.
@@ -81,7 +82,15 @@ describe('which marks keep a task from other agents', () => {
     const checking = holdMoved(mc, map(model, mc, open), 'u', now)!
     expect(checking).toMatchObject({ state: 'checking', asked: 'unknown' })
     expect(kept({ ...mc, parent_task_id: 'u', sync_hold: checking }, open)).toBe(true)
-    expect(holdMoved(mc, map(model, mc, words), 'p', now)).toEqual({ ...mc.sync_hold, asked: 'unknown' })
+    // Another task decides at its new place, even one that keeps it too: its session would decide for it. Judged first.
+    const q = task('q', { state: 'private', by: 'model' }, undefined, 'Quince tree')
+    for (const other of [words, q]) expect(holdMoved(mc, map(model, mc, other), other.id, now), other.id).toMatchObject({ state: 'checking' })
+    // Within the tree under the same finding: it follows it as before.
+    const sib = task('s', { state: 'private', by: 'model', from_parent: true }, 'm', 'Fig ladder')
+    expect(holdMoved(mc, map(model, mc, sib), 's', now)).toEqual({ ...mc.sync_hold, asked: 'unknown' })
+    // A grandchild whose parent's hold went (it passed its own check): kept until it is judged.
+    const a = task('a', null, 'u'), grand = task('g', { state: 'private', by: 'model', from_parent: true }, 'a')
+    expect(kept(grand, a, open)).toBe(true)
     // A choice that only followed the model's finding: its own choice keeps it.
     const fc = task('c', { state: 'chosen', by: 'user', follows_parent: true }, 'm')
     expect(holdMoved(fc, map(model, fc, open), 'u', now)).toEqual(hold({ state: 'chosen', by: 'user' }))

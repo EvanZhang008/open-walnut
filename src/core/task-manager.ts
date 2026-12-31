@@ -6602,8 +6602,8 @@ function linkTargetsOf(tags: readonly string[] | undefined): string[] {
 
 /** Whether `t`'s hold was taken from its parent: what a move or a merge of its parent reads (holdMoved). */
 const inheritedHold = (t: Readonly<Task>): boolean => !!(t.sync_hold?.from_parent || t.sync_hold?.follows_parent);
-/** The rows by id, read once for a move: a map of its own, never one kept under the live list, which changes. */
-const rowMapOf = (rows: readonly Task[]): ReadonlyMap<string, Task> => new Map(rows.map((r) => [r.id, r]));
+/** The rows by id as the store stood before this write, for a move: the one map every reader of that list shares (snapshotOf, tasksByIdOf), never one of the live list, which this write changes. */
+const rowMapOf = (rows: readonly Task[]): ReadonlyMap<string, Task> => tasksByIdOf(snapshotOf(rows));
 
 /**
  * Update fields on a task by partial ID match.
