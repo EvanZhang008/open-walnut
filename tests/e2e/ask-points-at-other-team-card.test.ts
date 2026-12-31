@@ -260,6 +260,44 @@ describe('a task leaves its decision to a card of another team', () => {
     expect((await pointAt(s, id)).status).toBe(200)
   })
 
+  it('a card its private task keeps from this one: refused word for word as an id nothing has, and the turn-end question does not name it', async () => {
+    const s = await subtask('Sorrel patch')
+    const HOLD = { target: 'local', state: 'private', by: 'user', at: ago(1) }
+    const refusal = async (id: string) => { const r = await pointAt(s, id); expect(r.status, id).toBe(409); return r.text.replaceAll(id, 'ID') }
+    const open = await wroteOn(s, 'Is the sorrel too sour?', 'Dig the sorrel out?')
+    const over = await wroteOn(s, 'Is the sorrel in the shade?', 'Move the sorrel into the sun?')
+    await changeCard(open, { tasks: [] })
+    await changeCard(over, { tasks: [], closed: { how: 'acked', at: ago(1), by: `task:${other}` } } as Partial<OrgThread>)
+    expect((await pointAt(s, open)).status).toBe(200)
+    await waitsThere(s, open)
+    // The same holds for a private task of its own team that works in another project, and for the other team's task under a private one, on whose card it wrote the question.
+    const mate = (await addTask({ title: 'Cellar key', project: 'Cellar', parent_task_id: lead } as never)).task.id
+    const kept = (await addTask({ title: 'Cellar door', project: 'Orchard', parent_task_id: other } as never)).task.id
+    const under = (await addTask({ title: 'Cellar shelf', project: 'Orchard', parent_task_id: kept } as never)).task.id
+    for (const [node, id, by] of [[mate, 'th-0c0d00c1', `task:${mate}`], [under, 'th-0c0d00c2', `task:${s.id}`]] as const) {
+      await updateTaskRaw(node, { threads_on: true } as never, { source: 'test' })
+      await writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: [{ ...card(id, `ask-${id.slice(3)}`, 'Where is the cellar key kept?'), by, reply_by: by } as OrgThread] }, out: null, changed: { kind: 'updated', threadId: id } }))
+    }
+    // Without the marks the card it wrote on is one it may name.
+    expect((await pointAt(s, 'th-0c0d00c2')).status).toBe(200)
+    expect((await pointAt(s, open)).status).toBe(200)
+    await waitsThere(s, open)
+    for (const node of [mate, kept, other]) await updateTaskRaw(node, { sync_hold: HOLD } as never, { source: 'test' })
+    try {
+      const question = await sameAskQuestionFor(s.id)
+      expect(question).toContain(`[${other}]`)
+      for (const told of [open, over, 'sorrel out', 'too sour', 'Orchard', 'th-0c0d00c', 'cellar key']) expect(question, told).not.toContain(told)
+      const t = await subtask('Sorrel soup')
+      const nothing = await refusal('th-0c0dffff')
+      for (const id of [open, over, 'th-0c0d00c1', 'th-0c0d00c2']) {
+        if (id !== open) expect(await refusal(id), id).toBe(nothing)
+        const r = await pointAt(t, id)
+        expect([r.status, r.text.replaceAll(id, 'ID').replaceAll(t.title, s.title)], id).toEqual([409, nothing])
+      }
+      for (const id of [other, mate]) expect((await pointAt(t, id)).text, id).not.toMatch(/th-(?!\.)|Orchard|Cellar/)
+    } finally { await updateTaskRaw(other, { sync_hold: null } as never, { source: 'test' }) }
+  })
+
   it('a lead kept local: the task is told of the card by ids and of his answer, never of the card\'s words', async () => {
     const s = await subtask('Hazel hedge')
     await putCard(card('th-0c0d000a', 'ask-haze0001', 'Lay the hazel along the lane?', [s.id]))
