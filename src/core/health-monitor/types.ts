@@ -51,7 +51,7 @@ export interface AlarmAction {
    * the user is away (2026-11-16: the disk alarm rang for 30 hours with only its card out).
    */
   card?: boolean
-  /** Minutes the alarm must stay in ALARM after its auto-fix before `then` runs (default 30). */
+  /** Minutes, of this machine awake, the alarm must stay in ALARM after its auto-fix before `then` runs (default 30). */
   graceMin?: number
 }
 

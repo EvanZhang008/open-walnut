@@ -24,7 +24,7 @@ import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.j
 import { armWait, keepStoreWork, storeWork, type ArmedWait } from '../lib/kept-work.js'
 import { HOOK_FILES_CAPABILITY } from './hook-files.js'
 import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY, stopNoticeGoesOn } from './leader-restart-hold.js'
-import { armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
+import { AFTER_WAKE_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 
 /** triggers.configure answers a probe for the set it holds (daemon-capabilities.ts). */
 const TRIGGERS_PROBE_CAPABILITY = 'triggers-probe-v1'
@@ -198,7 +198,7 @@ import { linkFailureFields, linkFailureKind, markLinkFailure, markLinkSilent } f
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
 import { SocketBacklogs } from './link-backlog.js'
-import { SWAP_AHEAD_EVENT } from './daemon-repeatable-commands.js'
+import { SWAP_AHEAD_EVENT, waitsOutSleep } from './daemon-repeatable-commands.js'
 import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, expectDaemonSwap, isDaemonDrainRefusal, paramsAfter, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
 import { parseServes, thisWalnutSharedVerdict, walnutKeyOf, REPLACE_BREAKER_MS, SERVES_FILE, type DaemonServes } from './daemon-shared.js'
 import { selfHostConnection } from '../replica/self-host.js'
@@ -4463,7 +4463,7 @@ export class DaemonConnection {
       const onTimeout = () => {
         const pending = this.pendingCommands.get(id)
         if (!pending) return
-        const awakeMore = awakeLeftMs(windowAt, timeoutMs)
+        const awakeMore = awakeLeftMs(windowAt, timeoutMs, AFTER_WAKE_GRACE_MS, !waitsOutSleep(cmd))
         if (awakeMore > 0) {
           pending.timer = setTimeout(onTimeout, awakeMore)
           return

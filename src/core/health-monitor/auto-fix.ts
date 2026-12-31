@@ -7,8 +7,9 @@
  *    directories and their build output, idle build output of tasks in use and of
  *    kept workspaces, rebuildable tool and compile caches; never a repo with work
  *    found nowhere else), and the data home's old ad-hoc copies compressed
- *    (data-copy-compact.ts, lossless). Its line says what went, by kind, and the
- *    data disk's free space before and after.
+ *    (data-copy-compact.ts, lossless). Its line says what went, by kind, the data
+ *    disk's free space before and after, and how long it took; it is no success
+ *    while a step of it did not finish.
  *  - `status-recheck`: the status check now, which re-derives what it can.
  *  - `host-reconnect`: a host link that is down and waiting out its backoff dials
  *    now (the human's Connect now). It never tears down a working link or its
@@ -18,6 +19,7 @@
  */
 
 import fsp from 'node:fs/promises'
+import { armAwake, awakeSinceMs } from '../../lib/awake-deadline.js'
 import type { SweepRow } from '../task-dir-sweep.js'
 
 const GiB = 1024 ** 3
@@ -48,20 +50,33 @@ export function diskSweepDetail(rows: readonly SweepRow[], copies: ReadonlyArray
   ]
   // A step that failed or was cut short is said, never read as nothing to clean.
   const notFinished = rows.flatMap((r) => r.notFinished ?? [])
-  const gap = notFinished.length > 0 ? `; not finished: ${notFinished.join(', ')}` : ''
+  const leftAlone = rows.flatMap((r) => r.leftAlone ?? [])
+  const gap = `${notFinished.length > 0 ? `; not finished: ${notFinished.join(', ')}` : ''}${leftAlone.length > 0 ? `; left alone: ${leftAlone.join(', ')}` : ''}`
   return `cleaned this machine: ${did.length > 0 ? did.join(', ') : notFinished.length > 0 ? 'nothing removed' : 'nothing idle to remove was found'}${gap}; free space ${(freeBefore / GiB).toFixed(1)} GB before, ${(freeAfter / GiB).toFixed(1)} GB after`
+}
+
+const span = (ms: number): string => ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} minutes`
+
+/** How long a round took awake, and over how long, when this machine slept in it. */
+export function tookWords(awakeMs: number, wallMs: number): string {
+  return wallMs - awakeMs > 60_000
+    ? `; took ${span(awakeMs)} awake (this machine slept the rest of ${span(wallMs)})`
+    : `; took ${span(awakeMs)}`
 }
 
 export async function runAutoFix(id: string, dataDir: string, labels?: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
   if (id === 'disk-sweep') {
     const free = async () => { const s = await fsp.statfs(dataDir); return s.bavail * s.bsize }
+    const began = armAwake()
     const before = await free()
     const [{ sweepTaskDirsNow }, { compactDataCopies }] = await Promise.all([import('../task-dir-sweep.js'), import('../data-copy-compact.js')])
     // The alarm rings, so the disk is low whatever the sweep's own floor says (task-dir-sweep.ts localDiskLow).
     // The round compresses the data home's copies too; this call joins that pass to read what it did.
     const [rows, copies] = await Promise.all([sweepTaskDirsNow({ lowDisk: true }), compactDataCopies()])
     const after = await free()
-    return { ok: true, detail: diskSweepDetail(rows, copies, before, after) }
+    // Cut short is no success: the alarm's record says so, and the next low-disk round asks again.
+    const ok = !rows.some((r) => (r.notFinished?.length ?? 0) > 0)
+    return { ok, detail: diskSweepDetail(rows, copies, before, after) + tookWords(awakeSinceMs(began), Date.now() - began.wall) }
   }
   if (id === 'status-recheck') {
     const { runStatusCheck } = await import('../status-consistency.js')

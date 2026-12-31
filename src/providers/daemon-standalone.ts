@@ -6827,22 +6827,23 @@ setRemoteReader(readRemoteHistory)
  * installOlderThanMs (a day or more, host-cache-prune-v2) bun's package cache entries older than that,
  * and with xcodeOlderThanMs (an hour or more, host-cache-prune-v3) Xcode's compile caches older than that.
  */
-/** Whether a bun install (or bunx) runs on this host now, or the process list cannot be read. */
-function bunInstallRunning(): Promise<boolean> {
+/** This host's process list in one `ps` column, or null when it cannot be read in 10 s awake (a `ps` this machine slept through still answers). */
+function psColumn(column: 'args=' | 'comm='): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf-8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
-      if (error) return resolve(true)
-      resolve(bunInstallInPs(String(stdout)))
+    let timer: AwakeTimer | undefined
+    const child = execFile('ps', ['-A', '-ww', '-o', column], { encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+      timer?.clear()
+      resolve(error ? null : String(stdout))
     })
+    timer = setAwakeTimeout(() => { try { child.kill('SIGTERM') } catch { /* gone */ } }, 10_000)
   })
 }
 
+/** Whether a bun install (or bunx) runs on this host now, or the process list cannot be read. */
+const bunInstallRunning = async (): Promise<boolean> => { const ps = await psColumn('args='); return ps === null || bunInstallInPs(ps) }
+
 /** Whether anything compiles on this host now, or the process list cannot be read. */
-function compileRunning(): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile('ps', ['-A', '-ww', '-o', 'comm='], { encoding: 'utf-8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => resolve(error ? true : compileInPs(String(stdout))))
-  })
-}
+const compileRunning = async (): Promise<boolean> => { const ps = await psColumn('comm='); return ps === null || compileInPs(ps) }
 
 async function cmdTaskDirPruneCaches(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const olderThanMs = Number(cmd.olderThanMs)

@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import type { SweepStop, SweepStopWhy } from './task-dir-sweep-gate.js'
 import { exists, real, within } from './task-dir-paths.js'
+import { setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 
 /** `input`, when given, is written to git's stdin (`git patch-id`). */
 export type GitRunner = (cwd: string, args: string[], input?: string) => Promise<string>
@@ -33,7 +34,7 @@ const SKIP_DIRS = new Set(['node_modules', '.git'])
  * runtime's execFile and the env it is cleaned from; default node's and process.env.
  *
  * `stop` (a sweep's, task-dir-sweep-gate.ts): a call is refused once it says stop; each call's
- * timeout is the rest of the budget at most; and the pause's abort ends the git this call started,
+ * timeout, in awake time, is the rest of the budget at most; and the pause's abort ends the git this call started,
  * by its own child (2026-12-12: a handover's 15 s drain was shorter than one git call under load).
  */
 export const gitRunnerWith = (use: ChildProcessUse<'execFile'> = {}, stop?: SweepStop): GitRunner => (cwd, args, input) => new Promise((resolve, reject) => {
@@ -48,10 +49,14 @@ export const gitRunnerWith = (use: ChildProcessUse<'execFile'> = {}, stop?: Swee
   const timeout = left === undefined ? GIT_TIMEOUT_MS : Math.max(GIT_MIN_MS, Math.min(GIT_TIMEOUT_MS, left))
   const signal = stop?.signal
   const end = () => { try { child.kill('SIGTERM') } catch { /* gone */ } }
-  const child = (use.execFile ?? execFile)('git', args, { cwd, env, timeout, maxBuffer: 16 << 20 }, (err, stdout) => {
+  // Counted awake: a git call this machine slept through is not ended at the wake.
+  let timer: AwakeTimer | undefined
+  const child = (use.execFile ?? execFile)('git', args, { cwd, env, maxBuffer: 16 << 20 }, (err, stdout) => {
+    timer?.clear()
     signal?.removeEventListener('abort', end)
     if (err) reject(err); else resolve(String(stdout))
   })
+  timer = setAwakeTimeout(end, timeout, { wallCeiling: false })
   signal?.addEventListener('abort', end, { once: true })
   if (input !== undefined) {
     child.stdin?.on('error', () => { /* git ended early: its exit code says why */ })

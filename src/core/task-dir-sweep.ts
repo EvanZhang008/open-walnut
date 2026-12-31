@@ -197,7 +197,7 @@ async function sessionFolders(taskId: string): Promise<string[]> {
 
 type SweepConn = { host: string; hasCapability?: (c: string) => boolean; send: (cmd: string, p?: Record<string, unknown>, t?: number) => Promise<unknown> }
 
-export type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; reposPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number }; workspaceBuilds?: number; /** Steps that failed, were cut short or never ran: what the row says is not all there was. */ notFinished?: string[] }
+export type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; reposPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number }; workspaceBuilds?: number; /** Steps that failed, were cut short or never ran: what the row says is not all there was. */ notFinished?: string[]; /** What a step left alone because it is in use: nothing went wrong. */ leftAlone?: string[] }
 
 /**
  * The highest built-in line of an alarm on free space whose auto-fix is this sweep (disk.free:
@@ -418,7 +418,7 @@ export async function sweepTaskDirsOnce(deps?: {
         const params = { olderThanMs: DAY_MS, ...(hurry ? {} : { transpiler: false }), ...(v2 ? { installOlderThanMs: (hurry ? 3 : 14) * DAY_MS } : {}), ...(xcodeHours > 0 ? { xcodeOlderThanMs: xcodeHours * 3_600_000 } : {}) }
         const res = await sweepCall<{ removedFiles?: number; removedBytes?: number; skipped?: string }>('taskdir.pruneCaches', params)
         row.cachesPruned = { files: res?.removedFiles ?? 0, bytes: res?.removedBytes ?? 0 }
-        if (res?.skipped) notFinished(res.skipped)
+        if (res?.skipped) (row.leftAlone ??= []).push(res.skipped)
         if ((res?.removedFiles ?? 0) > 0) log.session.info('host caches pruned', { host: conn.host, ...row.cachesPruned })
       })
       if (lowDisk && conn.host === '__local__' && conn.hasCapability?.('task-dir-sizes-v1')) {

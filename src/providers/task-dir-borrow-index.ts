@@ -35,6 +35,7 @@
 import type fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { sleepLedgerMonoNow } from '../lib/sleep-ledger.js'
 import { TASK_DIR_MARKER, isTaskDirId } from '../lib/task-dir.js'
 import type { SweepStop } from './task-dir-sweep-gate.js'
 import { LSTAT_BATCH, real } from './task-dir-paths.js'
@@ -260,8 +261,9 @@ export function createBorrowIndex(root: string, opts: { maxAgeMs?: number; now?:
       const unknown: string[] = []
       const continuing: string[] = []
       // The call's own share of walking: past it no walk starts or goes on (the sweep's stop still ends everything).
-      const walkEnd = ask.walkMs === undefined ? Number.POSITIVE_INFINITY : now() + Math.max(0, ask.walkMs)
-      const walkStop = (() => ask.stop?.() ?? (now() >= walkEnd ? 'deadline' : null)) as SweepStop
+      // Awake time, as the sweep's own budget: a sleep in the middle takes none of it.
+      const walkEnd = ask.walkMs === undefined ? Number.POSITIVE_INFINITY : sleepLedgerMonoNow() + Math.max(0, ask.walkMs)
+      const walkStop = (() => ask.stop?.() ?? (sleepLedgerMonoNow() >= walkEnd ? 'deadline' : null)) as SweepStop
       let folders = opts.walkDirs ?? BORROW_WALK_DIRS
       const add = (name: string, targets: string[]) => {
         for (const t of targets) {

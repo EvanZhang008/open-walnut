@@ -15,8 +15,15 @@
  *  - an update's pause stops it at its next checkpoint the same way (daemon-command-drain.ts
  *    `yields`), so a sweep never holds the host's update.
  *
+ * A budget is time this machine was awake (lib/sleep-ledger.ts), never time it slept. 2026-12-31, a
+ * laptop with its lid closed: a low-disk round began in a dark wake, a step of 240 s was "at its
+ * deadline" at the first look after the next one, 30 minutes later, with about a minute of work done,
+ * and so was the step after it, so the round freed nothing. Every clock of a cleanup reads awake time
+ * (tests/providers/sweep-awake-time.test.ts).
+ *
  * Bundled into the binary daemon and the task-dir-core.cjs sidecar (both version hash lists).
  */
+import { sleepLedgerMonoNow } from '../lib/sleep-ledger.js'
 
 /** Why a sweep stops before its list ends, or null to go on. */
 export type SweepStopWhy = 'handover' | 'deadline'
@@ -50,8 +57,8 @@ export function sweepBudgetMs(cmd: string, asked: unknown): number {
   return Math.min(MAX_SWEEP_BUDGET_MS, Math.max(MIN_SWEEP_BUDGET_MS, n))
 }
 
-/** A sweep's checkpoint test: the signal an update's pause aborts, then the budget. */
-export function sweepStop(signal: AbortSignal | undefined, budgetMs: number, now: () => number = Date.now): SweepStop {
+/** A sweep's checkpoint test: the signal an update's pause aborts, then the budget, in awake time (`now` stops while the machine sleeps). */
+export function sweepStop(signal: AbortSignal | undefined, budgetMs: number, now: () => number = sleepLedgerMonoNow): SweepStop {
   const end = now() + budgetMs
   const stop = (() => (signal?.aborted ? 'handover' : now() >= end ? 'deadline' : null)) as SweepStop
   return Object.assign(stop, { signal, remainingMs: () => Math.max(0, end - now()) })

@@ -170,7 +170,7 @@ describe('sweepTaskDirsOnce', () => {
     const both = fakeConn('__local__', ['task-dir-v1', 'task-dir-prune-v1'], [dir('old', 30), dir('recent', 2), dir('fresh', 0.1)])
     const older = fakeConn('old-host', ['task-dir-v1'], [dir('recent', 2)])
     const loadTasks = async () => [task('old', 'COMPLETE', 20), task('recent', 'COMPLETE', 2), task('fresh', 'COMPLETE', 0.1)]
-    const res = await sweepTaskDirsOnce({ conns: [both.conn, older.conn], loadTasks, now: NOW })
+    const res = await sweepTaskDirsOnce({ conns: [both.conn, older.conn], loadTasks, now: NOW, lowDisk: false })
     expect(both.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.remove', 'taskdir.prune'])
     expect(both.calls[2][1]).toEqual({ taskIds: [{ taskId: 'recent', usedBefore: Date.parse(iso(2)) }] })
     expect(older.calls.map((c) => c[0])).toEqual(['taskdir.list'])
@@ -352,10 +352,13 @@ describe('sweepTaskDirsOnce', () => {
         const f = fakeConn('__local__', all, [dir('a', 0.1)])
         return { ...f.conn, send: async (cmd: string, p?: Record<string, unknown>) => over[cmd]?.() ?? f.conn.send(cmd, p) }
       }
-      const left = async (over: Record<string, () => unknown>) => (await sweepTaskDirsOnce({ conns: [answering(over)], loadTasks, now: NOW, lowDisk: true, localOnly: true }))[0].notFinished
+      const row = async (over: Record<string, () => unknown>) => (await sweepTaskDirsOnce({ conns: [answering(over)], loadTasks, now: NOW, lowDisk: true, localOnly: true }))[0]
+      const left = async (over: Record<string, () => unknown>) => (await row(over)).notFinished
       expect(await left({})).toBeUndefined()
       expect(await left({ 'taskdir.pruneBuilds': () => ({ ok: true, pruned: [], unfinished: ['a'] }) })).toEqual(['pruneBuilds'])
-      expect(await left({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, stopped: 'deadline', skipped: 'Xcode caches: a compile runs' }) })).toEqual(['pruneCaches', 'Xcode caches: a compile runs'])
+      expect(await row({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, stopped: 'deadline', skipped: 'Xcode caches: a compile runs' }) })).toMatchObject({ notFinished: ['pruneCaches'], leftAlone: ['Xcode caches: a compile runs'] })
+      // In use is no failure: the step looked at everything.
+      expect(await left({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, skipped: 'Xcode caches: a compile runs' }) })).toBeUndefined()
       expect(await left({ 'taskdir.pruneBuilds': () => { throw Object.assign(new Error('an earlier one runs'), { errorKind: 'sweep_busy' }) } })).toEqual(['pruneBuilds', 'pruneCaches'])
     })
 

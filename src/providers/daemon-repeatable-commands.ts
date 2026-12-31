@@ -72,6 +72,16 @@ export function yieldsToUpdatePause(cmd: string): boolean {
   return Object.hasOwn(SWEEP_YIELDS, cmd)
 }
 
+/**
+ * A command whose work is a cleanup's, in a budget of awake time (task-dir-sweep-gate.ts): it goes on
+ * where it was after a sleep of any length, so its caller's wait has no wall clock ceiling
+ * (lib/awake-deadline.ts wallCeiling). 2026-12-31: a laptop that woke for seconds every quarter of an
+ * hour would have given up on a step that was still at work, and skipped the steps after it.
+ */
+export function waitsOutSleep(cmd: string): boolean {
+  return yieldsToUpdatePause(cmd) || cmd === 'taskdir.sizes'
+}
+
 /** A command an update's pause does not wait for (daemon-command-drain.ts `passes`). */
 export function passesUpdatePause(cmd: string): boolean {
   return Object.hasOwn(REPEATABLE_READS, cmd)

@@ -17,12 +17,14 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Dir, Stats } from 'node:fs'
+import { sleepLedgerMonoNow } from '../lib/sleep-ledger.js'
 import { isTaskDirId, taskDirPath } from '../lib/task-dir.js'
 
 export interface TaskDirSize { taskId: string; bytes: number; partial: boolean; top: Array<{ name: string; bytes: number }> }
 
 const TOP_ENTRIES = 6
 const PER_DIR_FILES = 1_000_000
+// Awake time (lib/sleep-ledger.ts): a sleep in the middle of a walk takes none of it.
 const PER_DIR_MS = 20_000
 const TOTAL_MS = 150_000
 const YIELD_EVERY = 500
@@ -30,7 +32,7 @@ const YIELD_EVERY = 500
 type Budget = { files: number; until: number; partial: boolean; sinceYield: number }
 
 const spent = (b: Budget): boolean => {
-  if (b.files <= 0 || Date.now() > b.until) b.partial = true
+  if (b.files <= 0 || sleepLedgerMonoNow() > b.until) b.partial = true
   return b.partial
 }
 
@@ -70,14 +72,14 @@ function keepTop(top: Array<{ name: string; bytes: number }>, e: { name: string;
 /** Sizes of the named task directories, in the order asked (unknown, missing and unreached ones are left out). */
 export async function taskDirSizes(root: string, ids: unknown[], opts: { files?: number; perDirMs?: number; totalMs?: number } = {}): Promise<TaskDirSize[]> {
   const out: TaskDirSize[] = []
-  const end = Date.now() + (opts.totalMs ?? TOTAL_MS)
+  const end = sleepLedgerMonoNow() + (opts.totalMs ?? TOTAL_MS)
   for (const id of ids) {
-    if (Date.now() > end) break
+    if (sleepLedgerMonoNow() > end) break
     if (!isTaskDirId(id)) continue
     const dir = taskDirPath(root, id)!
     let handle: Dir
     try { handle = await fsp.opendir(dir) } catch { continue }
-    const budget: Budget = { files: opts.files ?? PER_DIR_FILES, until: Math.min(end, Date.now() + (opts.perDirMs ?? PER_DIR_MS)), partial: false, sinceYield: 0 }
+    const budget: Budget = { files: opts.files ?? PER_DIR_FILES, until: Math.min(end, sleepLedgerMonoNow() + (opts.perDirMs ?? PER_DIR_MS)), partial: false, sinceYield: 0 }
     const top: Array<{ name: string; bytes: number }> = []
     let bytes = 0
     try {

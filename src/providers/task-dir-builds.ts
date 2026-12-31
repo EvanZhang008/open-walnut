@@ -15,6 +15,7 @@ import { LSTAT_BATCH, exists, newestMtime, real, realAll, within } from './task-
 import { MAX_DIRS, defaultGitRunner, type GitRunner } from './task-dir-inspect.js'
 import { removeTree } from '../utils/remove-tree.js'
 import { lsofProgram } from '../utils/lsof-program.js'
+import { setAwakeTimeout } from '../lib/awake-deadline.js'
 
 /** How deep the build-output walk goes (findBuildDirs); the repo walk has no depth limit, only MAX_DIRS. */
 const MAX_DEPTH = 6
@@ -180,8 +181,8 @@ export async function readOpenPaths(under: string, use: ChildProcessUse<'spawn'>
     }
     let ended = false
     const end = () => { ended = true; try { child.kill('SIGTERM') } catch { /* gone */ } }
-    const timer = setTimeout(end, Math.max(1_000, Math.min(LSOF_MAX_MS, stop?.remainingMs?.() ?? LSOF_MAX_MS)))
-    const done = (answer: string[] | null) => { clearTimeout(timer); signal?.removeEventListener('abort', end); resolve(answer) }
+    const timer = setAwakeTimeout(end, Math.max(1_000, Math.min(LSOF_MAX_MS, stop?.remainingMs?.() ?? LSOF_MAX_MS)), { wallCeiling: false })
+    const done = (answer: string[] | null) => { timer.clear(); signal?.removeEventListener('abort', end); resolve(answer) }
     const found = new Set<string>()
     const text = new StringDecoder('utf8')
     let rest = ''

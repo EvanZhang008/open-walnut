@@ -12,6 +12,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MinuteCollector } from '../../../src/core/health-monitor/collect.js'
 import { bootAfterReboot, bootOnSameBuild, DEPLOY_TAKES_MS, plannedStopBefore, unplannedRestart, FIX_TASKS_PER_DAY, HealthMonitor, INVESTIGATION_FIX_TASKS_PER_DAY, isInvestigation, type FixTaskInput, type TellTaskInput } from '../../../src/core/health-monitor/engine.js'
+import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 import { BUILTIN_ALARMS, setCustomAlarms } from '../../../src/core/health-monitor/alarms.js'
 import { customAlarmDefs } from '../../../src/core/health-monitor/custom-metrics.js'
 import { DAY_MS, hourStart, logDef, signatureId } from '../../../src/core/health-monitor/log-alarms.js'
@@ -211,6 +212,30 @@ describe('health monitor engine', () => {
       expect(h.autoFixes).toEqual(['disk-sweep'])
       end({ ok: true, detail: 'freed 3 GB' })
       await vi.waitFor(() => expect(h.m.alarms['disk.free'].actions.filter((a) => a.kind === 'auto-fix')).toMatchObject([{ ok: true, detail: 'freed 3 GB' }]))
+    })
+
+    it('time this machine slept is no part of an auto-fix\'s grace, nor of the wait after it', async () => {
+      const h = await harness({ actWaitMs: 1 })
+      let slept = 0
+      __resetSleepLedgerForTest({ now: () => h.clock.now, monoNow: () => h.clock.now - slept })
+      try {
+        const sleep = async (min: number) => { slept += min * 60_000; h.clock.now += min * 60_000; await minutes(h, 1) }
+        let end!: (r: { ok: boolean; detail: string }) => void
+        h.slowFix = new Promise((resolve) => { end = resolve })
+        h.disk.free = 20
+        h.disk.usedPct = 96
+        await minutes(h, 20)
+        expect(h.autoFixes).toEqual(['disk-sweep'])
+        await sleep(45)
+        await minutes(h, 5)
+        expect(h.m.alarms['disk.free'].actions).toEqual([])
+        end({ ok: true, detail: 'freed 3 GB' })
+        await vi.waitFor(() => expect(h.m.alarms['disk.free'].actions).toMatchObject([{ kind: 'auto-fix', ok: true }]))
+        await minutes(h, 5)
+        expect(h.fixes).toEqual([])
+        await minutes(h, 20)
+        await vi.waitFor(() => expect(h.fixes.map((f) => f.alarmId)).toEqual(['disk.free']))
+      } finally { __resetSleepLedgerForTest() }
     })
 
     it('a slow fix task holds no tick, opens once, and the next alarm waits its turn behind it', async () => {

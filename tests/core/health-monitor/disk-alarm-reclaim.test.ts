@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { allAlarms, BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
 import { alarmRinging } from '../../../src/core/health-monitor/index.js'
 import type { AlarmInstanceState, AlarmOverride } from '../../../src/core/health-monitor/types.js'
-import { diskSweepDetail } from '../../../src/core/health-monitor/auto-fix.js'
+import { diskSweepDetail, tookWords } from '../../../src/core/health-monitor/auto-fix.js'
 import { localDiskLow, sweepAlarmLineBytes, sweepAlarmRinging } from '../../../src/core/task-dir-sweep.js'
 import { taskDirLowDiskFloorBytes } from '../../../src/lib/task-dir.js'
 
@@ -96,13 +96,18 @@ describe('every alarm whose auto-fix is the sweep makes it a low-disk round', ()
 
   it('the auto-fix asks the sweep for a low-disk round, never a calm one it could join', async () => {
     vi.resetModules()
-    const sweepTaskDirsNow = vi.fn(async () => [])
+    const sweepTaskDirsNow = vi.fn(async (): Promise<Array<{ host: string; notFinished?: string[]; leftAlone?: string[] }>> => [])
     vi.doMock('../../../src/core/task-dir-sweep.js', () => ({ sweepTaskDirsNow }))
     try {
       const { runAutoFix } = await import('../../../src/core/health-monitor/auto-fix.js')
       const r = await runAutoFix('disk-sweep', process.cwd())
       expect(r.ok).toBe(true)
       expect(sweepTaskDirsNow).toHaveBeenCalledWith({ lowDisk: true })
+      // 2026-12-31: a round whose two freeing steps were cut short was recorded as a success.
+      sweepTaskDirsNow.mockResolvedValueOnce([{ host: '__local__', notFinished: ['pruneRepos', 'pruneCaches'] }])
+      expect(await runAutoFix('disk-sweep', process.cwd())).toMatchObject({ ok: false, detail: expect.stringMatching(/not finished: pruneRepos, pruneCaches; free space .*; took \d+ s$/) })
+      sweepTaskDirsNow.mockResolvedValueOnce([{ host: '__local__', leftAlone: ['Xcode caches: a compile runs'] }])
+      expect(await runAutoFix('disk-sweep', process.cwd())).toMatchObject({ ok: true, detail: expect.stringContaining('; left alone: Xcode caches: a compile runs;') })
     } finally {
       vi.doUnmock('../../../src/core/task-dir-sweep.js')
       vi.resetModules()
@@ -151,6 +156,11 @@ describe('the line the auto-fix leaves on the alarm', () => {
     ]
     expect(diskSweepDetail(rows, [{ before: 2 * GiB, after: GiB / 2 }], 23.7 * GiB, 27 * GiB)).toBe(
       'cleaned this machine: 1 directory removed, 3 idle checkouts removed, 3 build folders removed, 2.6 GB of caches removed, 1 data copy compressed (1.5 GB saved); free space 23.7 GB before, 27.0 GB after')
+  })
+
+  it('says how long it took awake, and over how long when the machine slept in it', () => {
+    expect(tookWords(49_000, 49_400)).toBe('; took 49 s')
+    expect(tookWords(80_000, 54 * 60_000)).toBe('; took 80 s awake (this machine slept the rest of 54 minutes)')
   })
 
   it('says nothing was found only when everything was looked at', () => {

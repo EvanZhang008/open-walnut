@@ -20,6 +20,7 @@
 import { guardOn } from '../watch-guard/told.js'
 import { joinedLoops, LOOP_DOWN_METRIC, loopFailed, loopFaults, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
+import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { allAlarms, logLineOwners } from './alarms.js'
 import { episodeStart, flapHeld, sameEpisode } from './transitions.js'
 import { DISK_WRITTEN_DAY_METRIC, DISK_WRITTEN_METRIC, MinuteCollector, type SignatureCount } from './collect.js'
@@ -441,14 +442,15 @@ export class HealthMonitor {
       const running = this.autoFixing.get(inst.id)
       if (running === undefined) await this.besideTicks(inst, autoFix, this.autoFix(autoFix, inst, now))
       // One that never ends counts as failed after the grace, so the alarm still reaches a task. The
-      // grace is this episode's: a fix begun in the last one may have run for longer.
-      else if (now - Math.max(running, episodeStart(inst)) >= graceMin * MINUTE_MS) {
+      // grace is this episode's: a fix begun in the last one may have run for longer. Awake time: a
+      // machine asleep runs no fix (2026-12-31: a sweep "still running after 30 minutes" had had one).
+      else if (awakeBetween(Math.max(running, episodeStart(inst)), now) >= graceMin * MINUTE_MS) {
         this.autoFixed(inst, autoFix, Math.max(running, episodeStart(inst)), { ok: false, detail: `${autoFix} was still running after ${graceMin} minutes` })
       }
       return
     }
     const fixAt = inst.actions.find((a) => a.kind === 'auto-fix')?.at
-    if (fixAt !== undefined && now - fixAt < graceMin * MINUTE_MS) return
+    if (fixAt !== undefined && awakeBetween(fixAt, now) < graceMin * MINUTE_MS) return
     if (then === 'none' || this.stepping.has(inst.id)) return
     this.stepping.add(inst.id)
     const episode = inst.actions
