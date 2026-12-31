@@ -17,7 +17,7 @@ import { liveWallsAvailable } from '../helpers/live-isolation.js'
 import { daemonStatus, inboxOf } from '../helpers/live-daemon.js'
 import { LEADER_RESTART_GRACE_MS } from '../../src/core/leader/protocol.js'
 import {
-  KEEPER, S, T, WAYS, companionHearsMac, companionLeads, macGoes, macHoldsDevboxAgain, macIsUp, macReturns, phone,
+  KEEPER, S, T, WAYS, api, companionHearsMac, companionLeads, macGoes, macHoldsDevboxAgain, macIsUp, macReturns, phone,
   setupTwinMac, sleep, teardownTwinMac, waitFor, world, type Way,
 } from '../helpers/live-twin-mac.js'
 
@@ -36,6 +36,25 @@ function expectOnceInOrder(way: Way, when: When): void {
   const at = NUMBERS.map((n) => places(words(way, when, n)))
   expect(at.map((p) => p.length)).toEqual([1, 1, 1])
   expect(at.map((p) => p[0])).toEqual(at.map((p) => p[0]!).sort((a, b) => a - b))
+}
+
+/**
+ * The Mac's delivery ledger, once it heard of them: each was his, queued, written and read, though the
+ * Mac wrote none of their lines (core/sessions/delivery-ledger-one.ts).
+ */
+async function expectReadInTheLedger(way: Way, when: When): Promise<void> {
+  for (const n of NUMBERS) {
+    const id = `qm-${tag(way, when)}-${n}`
+    let last: unknown
+    const read = await waitFor(async () => {
+      last = (await api(world.primary, `/api/delivery?id=${id}`)).json.messages?.[0]
+      return (last as { steps?: Array<{ step: string }> } | undefined)?.steps?.some((s) => s.step === 'turn_ok') === true
+    }, 90_000, `${id} to read as read and answered`).then(() => true, () => false)
+    const steps = (last as { steps?: Array<{ step: string; via?: string }> } | undefined)?.steps ?? []
+    process.stderr.write(`\nLEDGER ${id}: ${steps.map((s) => s.step + (s.via ? `(${s.via})` : '')).join(' ')}\n`)
+    expect(read, JSON.stringify(last)).toBe(true)
+    expect(steps.map((s) => s.step)).toEqual(expect.arrayContaining(['queued', 'written', 'read', 'turn_ok']))
+  }
 }
 
 /** Every way the phone hears that a message waits for the Mac: an answer that names it, a queue row that does or is `held`. */
@@ -79,7 +98,7 @@ async function sendThree(way: Way, when: When, withinMs: number): Promise<void> 
 }
 
 describe.skipIf(!liveWallsAvailable())('the phone writes to a session off the Mac while the Mac is away (real servers, real daemon)', () => {
-  beforeAll(() => setupTwinMac('pca-'), 400_000)
+  beforeAll(() => setupTwinMac('pca-', '', { cliNamesLines: true }), 400_000)
   afterAll(() => teardownTwinMac(), 600_000)
 
   for (const way of WAYS) {
@@ -103,6 +122,7 @@ describe.skipIf(!liveWallsAvailable())('the phone writes to a session off the Ma
       await macHoldsDevboxAgain()
       await sleep(4 * T)
       expectOnceInOrder(way, 'gone for a while')
+      await expectReadInTheLedger(way, 'gone for a while')
     }, 400_000)
 
     it(`${way}, going this moment: the words do not wait for the Mac to come back`, async () => {
@@ -120,6 +140,7 @@ describe.skipIf(!liveWallsAvailable())('the phone writes to a session off the Ma
       await macHoldsDevboxAgain()
       await sleep(4 * T)
       expectOnceInOrder(way, 'going this moment')
+      await expectReadInTheLedger(way, 'going this moment')
     }, 400_000)
   }
 })

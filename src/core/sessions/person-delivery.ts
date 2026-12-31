@@ -19,6 +19,7 @@
  * (delivery-ledger-one.ts recordPersonSentAway).
  * A new carrier fails tests/core/org/thread-follow-up-paths-guard.test.ts until it names its own.
  */
+import type { PersonSendReached } from './delivery-ledger-one.js'
 import { HELD_PHASES } from '../phase-order.js'
 import { phaseAskedAt, phaseTimeOf } from '../task-field-times.js'
 import { isProgramRunTask, type Task } from '../types.js'
@@ -114,9 +115,9 @@ function landed(write: { failed?: boolean }): void {
  * Safe to run twice. Throws when a store error kept any of it from the task: the record then waits for
  * its retry like every record the leader could not apply (offline-handover.ts), never acked without it.
  */
-export async function personMessageDelivered(input: { sessionId: string; taskId?: string; source?: string; at: number; via: string; messageId: string | undefined; inCli: boolean }): Promise<void> {
+export async function personMessageDelivered(input: { sessionId: string; taskId?: string; source?: string; at: number; via: string; messageId: string | undefined; reached: PersonSendReached }): Promise<void> {
   const { recordPersonSentAway } = await import('./delivery-ledger-one.js')
-  await recordPersonSentAway({ id: input.messageId, sessionId: input.sessionId, ...(input.taskId ? { taskId: input.taskId } : {}), source: input.source ?? PERSON_DELIVERY_SOURCE, at: input.at, via: input.via, inCli: input.inCli })
+  await recordPersonSentAway({ id: input.messageId, sessionId: input.sessionId, ...(input.taskId ? { taskId: input.taskId } : {}), source: input.source ?? PERSON_DELIVERY_SOURCE, at: input.at, via: input.via, reached: input.reached })
   // They spoke to a session they had stopped, by a way this server did not see (person-stop.ts).
   const { endPersonStop, personStopNow } = await import('./person-stop.js')
   const stop = await personStopNow(input.sessionId)

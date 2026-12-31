@@ -528,6 +528,7 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
       'src/core/human-inbox/item-status.ts': 1,
       'src/core/session-health-monitor.ts': 2,
       'src/core/sessions/auto-recover-env.ts': 1,
+      'src/core/sessions/away-send-read.ts': 1,
       'src/core/sessions/engine-switch.ts': 1,
       'src/core/sessions/org-own-folder.ts': 1,
       'src/core/sessions/resend-already-ran.ts': 1,

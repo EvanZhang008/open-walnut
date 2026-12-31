@@ -23,6 +23,8 @@ import type { LiveProcs, Owned } from './live-procs.js'
  * own queue). It keeps what it got:
  * `<sid>.inbox.jsonl` (user lines), `<sid>.ctrl.jsonl` (control requests), `<sid>.resp.jsonl`
  * (answers to its own prompts), `<sid>.exit` (a line with its pid on every way it ends).
+ * With `namesLines` (writeLiveMockCli) it says what became of each line that has a uuid, as Claude Code
+ * does (command_lifecycle queued, started, completed).
  * argv: <sid> <inbox file>.
  */
 export const LIVE_MOCK_CLI = `
@@ -62,16 +64,19 @@ process.stdin.on('data', (chunk) => {
       continue
     }
     const hold = /HOLD:([^\\s"\\\\]+)/.exec(JSON.stringify(msg.message && msg.message.content))
-    waiting.push(hold ? hold[1] : '')
+    says(msg.uuid, 'queued')
+    waiting.push({ gate: hold ? hold[1] : '', uuid: msg.uuid })
     next()
   }
 })
 const waiting = []
+const says = (uuid, state) => { if (uuid && globalThis.NAMES_LINES) out({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: sid }) }
 let turn = false
 function next() {
   if (turn || waiting.length === 0) return
-  const gate = waiting.shift()
+  const { gate, uuid } = waiting.shift()
   turn = true
+  says(uuid, 'started')
   out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
   const end = () => {
     if (gate && !fs.existsSync(gate)) { setTimeout(end, 50); return }
@@ -81,6 +86,7 @@ function next() {
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, session_id: sid })
     out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
     out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid })
+    says(uuid, 'completed')
     // Claude Code says idle after every turn: without it the dev box reads the session as running for good.
     out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
     next()
@@ -101,9 +107,9 @@ setInterval(() => { if (process.ppid !== parent) done('parent-gone') }, 2_000)
 /** Where a test's mock CLI lives (written once by writeLiveMockCli). */
 export const liveMockCliOf = (base: string): string => path.join(base, 'mock-cli.cjs')
 
-export function writeLiveMockCli(base: string): string {
+export function writeLiveMockCli(base: string, namesLines = false): string {
   const file = liveMockCliOf(base)
-  fs.writeFileSync(file, LIVE_MOCK_CLI)
+  fs.writeFileSync(file, `globalThis.NAMES_LINES = ${namesLines}\n${LIVE_MOCK_CLI}`)
   return file
 }
 

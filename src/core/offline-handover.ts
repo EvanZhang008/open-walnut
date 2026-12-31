@@ -1398,7 +1398,7 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
   const byPerson = !record.fromSessionId?.trim() && personRecord(record);
   if (byPerson) {
     const { recordPersonSentAway } = await import('./sessions/delivery-ledger-one.js');
-    await recordPersonSentAway({ id: record.messageId, sessionId: record.toSessionId, ...(record.toTaskId ? { taskId: record.toTaskId } : {}), source: PERSON_DELIVERY_SOURCE, at: record.at + offset, via: 'offline-handover', inCli: record.unsure !== true });
+    await recordPersonSentAway({ id: record.messageId, sessionId: record.toSessionId, ...(record.toTaskId ? { taskId: record.toTaskId } : {}), source: PERSON_DELIVERY_SOURCE, at: record.at + offset, via: 'offline-handover', reached: record.unsure === true ? 'unsure' : 'cli' });
   }
   // A delivery the host led with the instruction notice: the session is told.
   if (typeof record.routingTold === 'string') {
@@ -1422,7 +1422,7 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
   }
   // Whose message it is, as online. The person's, by the mark on the record:
   if (byPerson) {
-    await personMessageDelivered({ sessionId: record.toSessionId, taskId, at: record.at + offset, via: 'offline-handover', messageId: record.messageId, inCli: record.unsure !== true });
+    await personMessageDelivered({ sessionId: record.toSessionId, taskId, at: record.at + offset, via: 'offline-handover', messageId: record.messageId, reached: record.unsure === true ? 'unsure' : 'cli' });
     return;
   }
   // Else by the sender the host recorded: a plugin's own message into a program run
@@ -1652,7 +1652,7 @@ async function applyRecord(
       if (typeof record.words === 'string') await fileHostDelivery(record.sid, record, offset);
       // And it is its task's input, as a delivery's is (a fire's or a peer's resume carries no mark).
       const { personRecord, personMessageDelivered } = await import('./sessions/person-delivery.js');
-      if (personRecord(record)) await personMessageDelivered({ sessionId: record.sid, ...(record.taskId ? { taskId: record.taskId } : {}), at: record.at + offset, via: 'offline-handover', messageId: record.messageId, inCli: true });
+      if (personRecord(record)) await personMessageDelivered({ sessionId: record.sid, ...(record.taskId ? { taskId: record.taskId } : {}), at: record.at + offset, via: 'offline-handover', messageId: record.messageId, reached: 'cli' });
       // A session's task start that resumed it with its message hands its thread on, as a delivery's does.
       if (record.handOff) await handOffOfDelivery(host, record, offset);
       // The host started a stopped session again to hand it a trigger fire no

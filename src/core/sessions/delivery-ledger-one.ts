@@ -8,6 +8,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
+import { lineUuidFor } from '../../providers/batch-uuid.js';
 import { DELIVERY_KEEP_DAYS, DELIVERY_LEDGER_DIR, START_LINE_PREFIX, recordDelivery, trailsOf, type DeliveryLine, type DeliveryTrail } from './delivery-ledger.js';
 
 /** Bytes read at a time: one such buffer is all a lookup holds, however big the ledger is (a longer line grows it). */
@@ -49,13 +50,13 @@ async function linesHolding(file: string, needles: readonly Buffer[], out: Deliv
 /**
  * What else bears on this message, from the lines read so far: the queue row that carried it (where
  * that row is, the message is), and for a session's first line (no row names it) its session and the
- * uuid it was read under, which is how trailsOf finds its read and its turn's end.
+ * uuid it was read under, which is how trailsOf finds its read and its turn's end; a message sent while this server was away has that uuid too.
  */
 function alsoNeeded(id: string, lines: readonly DeliveryLine[]): string[] {
   const carrier = lines.filter((l) => l.step === 'carried' && l.id && l.ids?.includes(id)).at(-1)?.id;
   const ids = carrier ? [id, carrier] : [id];
-  const starts = lines.filter((l) => l.step === 'written' && l.id?.startsWith(START_LINE_PREFIX) && ids.includes(l.id));
-  return [...ids, ...starts.flatMap((l) => [l.sessionId, l.lineUuid])].filter((v): v is string => !!v);
+  const own = lines.filter((l) => l.step !== 'read' && l.id && ids.includes(l.id));
+  return [...ids, ...own.flatMap((l) => [l.step === 'written' && l.id!.startsWith(START_LINE_PREFIX) ? l.sessionId : undefined, l.lineUuid])].filter((v): v is string => !!v);
 }
 
 /** The trail `trailsOf` gives this message over every kept day, or null when the ledger has none. */
@@ -75,18 +76,23 @@ export async function deliveryTrailOf(id: string, nowMs = Date.now()): Promise<D
   }
 }
 
+/** How far the carrier knows a message got: into the CLI's input, into the queue of its host, or not known (a write that broke off). */
+export type PersonSendReached = 'cli' | 'host-queue' | 'unsure';
+
 /**
  * A person's message that reached its session without this leader (person-delivery.ts
  * personMessageDelivered, which every such carrier goes through), recorded when the leader hears of it:
  * who sent it, when, and which way it went (`via`). Their host reports only that the row was written and
  * read, never whose it was, so an audit that counts a person's messages by sender missed every one sent
- * while the leader was away. `inCli`: the carrier's own word that it went into the CLI's input, which gets
- * its `written` here when no fact of the host said so (a host's direct path reports none); a message only
- * queued on its host has none, and its host's facts say how far it got. Once per message: a record drained
- * again adds nothing.
+ * while the leader was away. It went through no queue of this server, and gets the steps a message has here,
+ * so whoever reads the ledger reads every message one way: `queued` when it was sent, and once in the CLI's
+ * input its `written`, when no fact of the host said so (a host's direct path reports none), with the uuid of
+ * its line, by which its `read` and its turn's end are its own though another machine wrote the line
+ * (trailsOf). The rest of a message in its host's queue is that host's to say. Once per message: a record
+ * drained again adds nothing.
  * Best effort, as every ledger write: a failure is logged and keeps nothing from the task.
  */
-export async function recordPersonSentAway(m: { id: string | undefined; sessionId: string; taskId?: string; source: string; at: number; via: string; inCli: boolean }): Promise<void> {
+export async function recordPersonSentAway(m: { id: string | undefined; sessionId: string; taskId?: string; source: string; at: number; via: string; reached: PersonSendReached }): Promise<void> {
   if (!m.id) {
     log.session.warn('delivery ledger: a message delivered without the leader names no id; not recorded', { sessionId: m.sessionId, via: m.via });
     return;
@@ -94,9 +100,18 @@ export async function recordPersonSentAway(m: { id: string | undefined; sessionI
   try {
     const trail = await deliveryTrailOf(m.id);
     if (trail?.steps.some((s) => s.step === 'sent')) return;
-    const row = { at: new Date(m.at).toISOString(), id: m.id, sessionId: m.sessionId, ...(m.taskId ? { taskId: m.taskId } : {}), via: m.via };
+    const row = { at: new Date(m.at).toISOString(), id: m.id, sessionId: m.sessionId, ...(m.taskId ? { taskId: m.taskId } : {}), via: m.via,
+      ...(m.reached === 'cli' ? { lineUuid: lineUuidFor([{ id: m.id }]) } : {}) };
     await recordDelivery({ ...row, step: 'sent', from: 'person', source: m.source });
-    if (m.inCli && !trail) await recordDelivery({ ...row, step: 'written' });
+    if (m.reached === 'unsure') return;
+    const has = (step: DeliveryLine['step']): boolean => trail?.steps.some((s) => s.step === step) === true;
+    if (!has('queued')) await recordDelivery({ ...row, step: 'queued', source: m.source });
+    if (m.reached !== 'cli') return;
+    if (!has('written')) await recordDelivery({ ...row, step: 'written' });
+    if (has('read')) return;
+    // Best effort and never awaited: the record that told of it waits for no machine.
+    const { readAwaySend } = await import('./away-send-read.js');
+    void readAwaySend({ id: m.id, sessionId: m.sessionId, lineUuid: lineUuidFor([{ id: m.id }]) });
   } catch (err) {
     log.session.warn('delivery ledger: a message delivered without the leader was not recorded', { sessionId: m.sessionId, messageId: m.id, error: err instanceof Error ? err.message : String(err) });
   }

@@ -40,6 +40,7 @@ import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { wordsOf, type LostWords } from './lost-words.js';
 import type { DeliveryLine, DeliveryStep } from './delivery-ledger.js';
+import { queuedAway } from './delivery-turns.js';
 
 /** What each ledger step means for a message's sender. */
 export const STEP_MEANING: Readonly<Record<DeliveryStep, 'on-its-way' | 'delivered' | 'set-aside' | 'voided' | 'bookkeeping'>> = {
@@ -111,6 +112,8 @@ function index(l: DeliveryLine): void {
     return;
   }
   const ids = l.step === 'read' && l.ids?.length ? l.ids : l.id ? [l.id] : [];
+  // Said late: the message is past its queue (delivery-turns.ts queuedAway).
+  if (queuedAway(l)) return;
   for (const id of ids) {
     const k = entry(id);
     if ((l.step === 'sent' || l.step === 'held') && !k.origin) k.origin = l;

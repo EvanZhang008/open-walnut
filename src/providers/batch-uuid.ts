@@ -36,6 +36,9 @@ export function pickBatchUuid(rows: ReadonlyArray<{ userUuid?: string }>): strin
 export function lineUuidFor(rows: ReadonlyArray<{ id: string; userUuid?: string }>): string {
   const picked = pickBatchUuid(rows);
   if (picked) return picked;
+  // A person's send named after its own uuid (web/src/api/session-send.ts): the line is that send, as at a host (daemon-standalone.ts fireLineUuid).
+  const own = rows.length === 1 ? /^qm-u-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(rows[0].id) : null;
+  if (own) return own[1];
   const h = createHash('sha256').update(`walnut-line:${rows.map((r) => r.id).join(',')}`).digest('hex');
   const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;

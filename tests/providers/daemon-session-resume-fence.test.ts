@@ -28,13 +28,14 @@ function cronOf(o: { recorded?: string; pending?: string }) {
   }
 }
 
-function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: boolean; askHome?: string; spawnHome?: string; otherWalnut?: string } = {}) {
+function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: boolean; askHome?: string; spawnHome?: string; otherWalnut?: string; running?: boolean } = {}) {
   const started: Array<Record<string, unknown>> = []
   const sent: string[] = []
+  const commands: Array<Record<string, unknown>> = []
   const stopVersions = new Map<string, number>()
   const logs: string[] = []
   const resume = createDaemonSessionResume({
-    daemonEnv: {}, STREAMS_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'resume-fence-')), sessions: new Map(),
+    daemonEnv: {}, STREAMS_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'resume-fence-')),
     core: { lineReachedBefore: async () => null, handleSendCommand: async (_sid: string, text: string) => { sent.push(text); return { ok: true } } } as never,
     hostResume: { resumeArgs: (args: string[]) => args },
     cronRuntime: () => cron as never,
@@ -42,6 +43,7 @@ function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: b
     sessionStopVersions: stopVersions,
     isJournalSid: (sid: unknown): sid is string => typeof sid === 'string',
     livedHere: () => true, journaledHome: () => (opts.askHome ? 'walnut-1' : HOME), walnutOfHome: (h: string) => (h === opts.otherWalnut ? 'walnut-2' : opts.askHome ? 'walnut-1' : h),
+    sessions: opts.running ? new Map([[SID, { state: 'running' }]]) as never : new Map(),
     spawnRecordOf: () => ({ args: ['claude', '--resume', SID], cwd: os.tmpdir(), mode: 'default', home: opts.spawnHome ?? HOME }),
     fireLineUuid: () => 'fire-uuid',
     startSessionProcess: async (cmd: Record<string, unknown>, _isCurrent?: () => boolean, canStart?: () => boolean) => {
@@ -51,10 +53,10 @@ function rig(cron: ReturnType<typeof cronOf> | null, opts: { stopDuringStart?: b
       started.push(cmd)
       return {}
     },
-    cmdStart: (() => undefined) as never, cmdSend: (() => undefined) as never, bridgeHearsSession: () => true,
+    cmdStart: ((_ws: unknown, _id: number, cmd: Record<string, unknown>) => { commands.push(cmd) }) as never, cmdSend: ((_ws: unknown, _id: number, cmd: Record<string, unknown>) => { commands.push(cmd) }) as never, bridgeHearsSession: () => true,
     logMsg: (_level: string, msg: string) => { logs.push(msg) }, sendError: (() => undefined) as never,
   })
-  return { fire: () => resume.resumeForTrigger(opts.askHome ?? HOME, SID, 'The watch fired.', 'qm-fire-1', 'task-1'), started, sent, logs }
+  return { fire: () => resume.resumeForTrigger(opts.askHome ?? HOME, SID, 'The watch fired.', 'qm-fire-1', 'task-1'), bridge: (cmd: Record<string, unknown>) => resume.cmdBridgeResume({ data: { origin: 'bridge' } } as never, 1, cmd), commands, started, sent, logs }
 }
 
 describe('a trigger fire wakes a session its person stopped, on the host', () => {
@@ -112,5 +114,14 @@ describe('a trigger fire wakes a session its person stopped, on the host', () =>
       .flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n').map((l, i) => ({ at: `${n}:${i + 1}`, l })))
       .filter((x) => /deliveryAllowed\([^)]*,\s*undefined\s*\)/.test(x.l))
     expect(hits.map((x) => x.at)).toEqual([])
+  })
+})
+
+describe('a resume from the bridge names its message\'s line', () => {
+  it.each([['stopped', false, 'start'], ['running', true, 'send']])('a %s session gets the message under the id the caller gave', async (_name, running, cmd) => {
+    const r = rig(null, { running })
+    await r.bridge({ sid: SID, message: 'water the ferns', uuid: 'line-1' })
+    await r.bridge({ sid: SID, message: 'from an older companion' })
+    expect(r.commands.map((c) => [c.cmd, c.uuid])).toEqual([[cmd, 'line-1'], [cmd, undefined]])
   })
 })

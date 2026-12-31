@@ -50,7 +50,7 @@ describe('a person\'s message a host delivered while the leader was away', () =>
       const { acked, trail } = await drained(over)
       expect(acked, name).toBe(true)
       expect(trail, name).toMatchObject({ from: 'person', state: 'written', sessionId: SID })
-      expect(trail!.steps.map((s) => s.step), name).toEqual(['sent', 'written'])
+      expect(trail!.steps.map((s) => s.step), name).toEqual(['sent', 'queued', 'written'])
     }
   })
 

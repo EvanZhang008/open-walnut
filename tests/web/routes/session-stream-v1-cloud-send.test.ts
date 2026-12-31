@@ -37,6 +37,8 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 }))
 
 const SID = 'cloud-send-sid-1'
+/** One session per case of a held send: what the case before still writes of its relay holds only its own session. */
+const HELD_SIDS = [0, 1, 2, 3].map((n) => `cloud-send-held-sid-${n}`)
 let stopRequest: { id: string; state: string } | undefined
 /** Whether the primary's list names the session (it leaves out one whose move began). */
 let listed = true
@@ -47,17 +49,18 @@ vi.mock('../../../src/core/session-projection.js', async (importOriginal) => {
     readSessionProjection: async () => ({
       version: 1 as const,
       exportedAt: new Date().toISOString(),
-      sessions: !listed ? [] : [{
-        id: SID, host: 'devbox', process_status: 'running',
+      sessions: !listed ? [] : [SID, ...HELD_SIDS].map((id) => ({
+        id, host: 'devbox', process_status: 'running',
         started_at: new Date().toISOString(), last_active_at: new Date().toISOString(),
         message_count: 1, cwd: '/home/user/repo', model: 'opus', stopRequest,
-      }],
+      })),
     }),
   }
 })
 
 import express from 'express'
 import request from 'supertest'
+import { lineUuidFor } from '../../../src/providers/batch-uuid.js'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 
@@ -296,6 +299,8 @@ describe('direct fallback (old daemon / primary down)', () => {
     expect(response.status).toBe(202)
     const delivered = bridgeRequestMock.mock.calls.find((call) => call[1] === (alive ? 'send' : 'bridgeResume'))
     expect(delivered?.[2].stopFence).toBe('confirmed-stop')
+    // Its line's own id on both ways in: the Mac later knows whose line the CLI read (delivery-ledger-one.ts).
+    expect(delivered?.[2].uuid).toBe(lineUuidFor([{ id: `qm-fallback-${alive}` }]))
   })
 
   it('falls back on unknown-command and delivers BEFORE writing the marker (live path)', async () => {
@@ -335,6 +340,7 @@ describe('direct fallback (old daemon / primary down)', () => {
     expect(cmds.indexOf('bridgeResume')).toBeLessThan(cmds.indexOf('appendUserMarker'))
   })
 
+  let heldCase = 0
   it.each([
     ['refuses a session another Walnut runs', { status: { ok: false, errorKind: 'not_owner', error: 'status: a session of another Walnut' } }, 'mac-link'],
     ['refuses its resume as another Walnut\'s', {
@@ -344,6 +350,7 @@ describe('direct fallback (old daemon / primary down)', () => {
     ['answers status with an error', { status: { ok: false, error: 'status: shutting down' } }, 'host'],
     ['refuses the write before any byte', { status: { exists: true, alive: true }, send: { ok: false, error: 'send: busy' } }, 'refused'],
   ] as const)('a host that %s, with no Mac behind it, HOLDS the send (202), never a 503 that loses it', async (_why, replies: Record<string, unknown>, heldBy) => {
+    const sid = HELD_SIDS[heldCase++]
     // With no primary connected, the relay answers "no primary server connected" and the direct
     // path can be refused by the host (for example as another Walnut's session). A 503 here would
     // leave the message stored nowhere. The host sent nothing, so the send is held for the Mac's
@@ -356,11 +363,11 @@ describe('direct fallback (old daemon / primary down)', () => {
           throw new Error('unexpected command: ' + cmd)
       }
     })
-    // Its own id per case: the case before may still be writing what it knows of its send
-    // (a sweep it started), and an outcome of the same id would steer this one.
+    // Its own session and id per case: the case before may still be writing what it knows of its send
+    // (a sweep it started), and an outcome of the same id or session would steer this one.
     const messageId = `qm-mobile-bed${Math.random().toString(36).slice(2, 12)}`
     const res = await request(createApp())
-      .post(`/api/v1/sessions/${SID}/messages`)
+      .post(`/api/v1/sessions/${sid}/messages`)
       .send({ text: 'water the beds', messageId })
     expect(res.status).toBe(202)
     expect(res.body).toMatchObject({ messageId, queued: true })

@@ -407,10 +407,11 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect(host).toMatchObject({ state: 'read', from: 'person', sessionId: SID, taskId: leadId })
     expect(host.steps.filter((x) => x.step === 'sent')).toEqual([expect.objectContaining({ at: iso(sentAt), source: 'mobile', via: 'companion-send-direct' })])
     expect(host.steps.filter((x) => x.step === 'written')).toHaveLength(1)
+    expect(host.steps.filter((x) => x.step === 'queued')).toEqual([expect.objectContaining({ at: iso(sentAt) })])
     const alone = (await deliveryTrailOf(direct.messageId))!
     expect(alone).toMatchObject({ state: 'written', from: 'person', sessionId: SID })
-    expect(alone.steps.map((x) => x.step)).toEqual(['sent', 'written'])
-    expect((await deliveryTrailOf(early.messageId))!).toMatchObject({ state: 'sent', from: 'person', taskId: leadId })
+    expect(alone.steps.map((x) => x.step)).toEqual(['sent', 'queued', 'written'])
+    expect((await deliveryTrailOf(early.messageId))!).toMatchObject({ state: 'queued', from: 'person', taskId: leadId })
     await ledger.recordDelivery({ at: iso(sentAt + 90), step: 'queued', id: early.messageId, sessionId: SID })
     expect((await deliveryTrailOf(early.messageId))!.state).toBe('queued')
     ledger.setDeliveryTaskResolver(null)

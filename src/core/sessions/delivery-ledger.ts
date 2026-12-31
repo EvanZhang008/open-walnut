@@ -41,7 +41,7 @@ import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
 import { observeDeliveryStep, startUndeliveredTell } from './undelivered-tell.js';
 import { lostWordsOf, readLostWords, type LostWords } from './lost-words.js';
-import { TURN_ENDS_KEPT, TurnReads, turnCutShort, type TurnEnd, type TurnFailure } from './delivery-turns.js';
+import { TURN_ENDS_KEPT, TurnReads, queuedAway, turnCutShort, type TurnEnd, type TurnFailure } from './delivery-turns.js';
 import { isQuietTurn, quietTurnKind } from './quiet-turn.js';
 
 export const DELIVERY_LEDGER_DIR = (): string => path.join(WALNUT_HOME, 'cache', 'delivery-ledger');
@@ -66,7 +66,7 @@ export interface DeliveryLine {
   ids?: string[];
   /** turn_ok, turn_failed: the uuids of the CLI lines that turn took. */
   lineUuids?: string[];
-  /** read: the CLI line's uuid. */
+  /** read: the CLI line's uuid. A start's line and a message sent while this server was away: the uuid its line goes under. */
   lineUuid?: string;
   /** parked, failed, dropped, removed: why. */
   why?: string;
@@ -405,7 +405,7 @@ export interface DeliveryTrail {
  * A turn that failed takes its read back, until a clean turn or another step of the message. Pure.
  */
 function stateOf(steps: readonly DeliveryLine[]): DeliveryState {
-  let own = steps.filter((s) => s.step !== 'sent' && s.step !== 'told' && s.step !== 'untold' && s.step !== 'marked');
+  let own = steps.filter((s) => s.step !== 'sent' && s.step !== 'told' && s.step !== 'untold' && s.step !== 'marked' && !queuedAway(s));
   const failedAt = own.map((s) => s.step).lastIndexOf('turn_failed');
   if (failedAt >= 0) {
     // Late reports of the very line that failed are no new read: `cli` (the row left the queue as the CLI
@@ -415,7 +415,7 @@ function stateOf(steps: readonly DeliveryLine[]): DeliveryState {
     if (!own.length) return 'turn_failed';
   }
   if (own.some((s) => s.step === 'read' || s.step === 'turn_ok')) return 'read';
-  return (own.at(-1)?.step as DeliveryState | undefined) ?? 'sent';
+  return (own.at(-1)?.step as DeliveryState | undefined) ?? (steps.some(queuedAway) ? 'queued' : 'sent');
 }
 
 /**
@@ -427,17 +427,19 @@ export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): Delive
   const by = new Map<string, DeliveryLine[]>();
   const add = (id: string, l: DeliveryLine) => { const steps = by.get(id); if (steps) steps.push(l); else by.set(id, [l]); };
   const carrierOf = new Map<string, string>();
-  // A read no queue row names is a session's first line (recordStartLine): by its uuid when the
+  // A read no queue row names is a line this server did not write (recordPersonSentAway), by its uuid,
+  // or a session's first line (recordStartLine): by its uuid when the
   // start gave one, else the first such read of that session at or after the start sent it.
-  const startByUuid = new Map<string, string>();
+  const lineByUuid = new Map<string, string>();
   const startsOf = new Map<string, Array<{ id: string; at: string; read: boolean }>>();
   for (const l of lines) {
-    if (!l.id?.startsWith(START_LINE_PREFIX) || l.step !== 'written' || !l.sessionId) continue;
-    if (l.lineUuid) startByUuid.set(l.lineUuid, l.id);
-    else startsOf.set(l.sessionId, [...(startsOf.get(l.sessionId) ?? []), { id: l.id, at: l.at, read: false }]);
+    if (!l.id || !l.sessionId || l.step === 'read') continue;
+    // Any message whose line has a uuid of its own: a start's, or one sent while this server was away.
+    if (l.lineUuid) lineByUuid.set(l.lineUuid, l.id);
+    else if (l.step === 'written' && l.id.startsWith(START_LINE_PREFIX)) startsOf.set(l.sessionId, [...(startsOf.get(l.sessionId) ?? []), { id: l.id, at: l.at, read: false }]);
   }
   const startOf = (l: DeliveryLine): string | undefined => {
-    const byUuid = l.lineUuid ? startByUuid.get(l.lineUuid) : undefined;
+    const byUuid = l.lineUuid ? lineByUuid.get(l.lineUuid) : undefined;
     if (byUuid) return byUuid;
     // Only a read soon after the start: a later line with no queue row (typed in a terminal, a slash
     // command) is not the first line read (2026-11-24 review).

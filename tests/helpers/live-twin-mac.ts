@@ -288,6 +288,8 @@ export interface TwinOptions {
   prepareMac?: (dataDir: string) => Promise<void>
   /** Another checkout the companion runs from: the build production's companion is on, beside this tree's Mac and host. */
   companionRepo?: string
+  /** The mock CLI says what became of each line that has a uuid, as Claude Code does. */
+  cliNamesLines?: boolean
   /** S runs the step CLI (live-step-session.ts): the test has it run real commands, as its agent's Bash tool would. */
   stepCli?: boolean
   /** More sessions on the dev box, each started by the Walnut at `home` (the Mac's with none; another Walnut's else). */
@@ -599,7 +601,7 @@ export async function setupTwinMac(prefix: string, firstBoot = '', opts: TwinOpt
   world.procs = new LiveProcs(realProcTable(), world.base)
   world.unhookTerm = resumeOnTerm(world.procs)
   for (const k of Object.keys(world.tokens) as Array<keyof typeof world.tokens>) world.tokens[k] = newToken()
-  writeLiveMockCli(world.base)
+  writeLiveMockCli(world.base, opts.cliNamesLines)
   await startCompanion()
   // The dev box's own bridge rides the same companion proxy and never fails with the Mac's network.
   world.net.cloud = await startSilentLinkProxy(world.companion.port, '127.0.0.1', {

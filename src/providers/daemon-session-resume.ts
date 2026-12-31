@@ -143,9 +143,11 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
   // host, so a compromised cloud box still can't run arbitrary commands, only
   // wake conversations that were here.
   function cmdBridgeResume(ws: W, id: number, cmd: Record<string, unknown>) {
+    // `uuid`: the message's own line id (batch-uuid.ts), so who hears the CLI read that line knows the message.
     const { sid, message, cwd: cwdHint, model } = cmd as {
       sid: string; message: string; cwd?: string; model?: string
     }
+    const uuid = typeof cmd.uuid === 'string' && cmd.uuid ? cmd.uuid : undefined
     if (!sid || !message) {
       return sendError(ws, id, 'bridgeResume: missing sid or message')
     }
@@ -154,7 +156,7 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
 
     if (session && session.state === 'running' && cmd.autoRetry !== true) {
       // Already alive — just send the message directly.
-      return cmdSend(ws, id, { cmd: 'send', sid, message, stopFence: cmd.stopFence })
+      return cmdSend(ws, id, { cmd: 'send', sid, message, stopFence: cmd.stopFence, ...(uuid ? { uuid } : {}) })
     }
 
     // Proof of residence: its stream file, or the spawn journal once retention dropped the file.
@@ -204,6 +206,7 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
       mode,
       stopFence: cmd.stopFence,
       autoRetry: cmd.autoRetry === true,
+      ...(uuid ? { uuid } : {}),
     })
   }
 

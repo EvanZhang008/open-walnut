@@ -201,15 +201,17 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
       log.web.info('direct send held: the session waits on a permission prompt', { sessionId, host, messageId });
       return { ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true, sessionOnly: true, message: 'The session waits on a permission prompt' };
     }
+    // The line's uuid is the one the Mac gives a line of this message (providers/batch-uuid.ts), so the host and the CLI
+    // both know a second copy, and the delivery ledger knows whose line the CLI read (delivery-ledger-one.ts).
+    const lineUuid = lineUuidFor([{ id: messageId }]);
     if (status.exists === true && status.alive === true) {
       // send-markers-v1: the marker is written inside the delivery (see the header).
       const ordered = status.sendMarkers === true;
       await startDelivering(ordered);
       const sent = await bridgeRequest(host, 'send', {
         sid: sessionId, message: text, stopFence,
-        // The line's uuid is the one the Mac gives a line of this message (providers/batch-uuid.ts), so the host and
-        // the CLI both know a second copy. `dedupe`: the running CLI may have it from the Mac already; nothing is written then.
-        uuid: lineUuidFor([{ id: messageId }]),
+        // `dedupe`: the running CLI may have it from the Mac already; nothing is written then.
+        uuid: lineUuid,
         ...person,
         ...(ordered ? { markers: [{ message: text, messageId }], dedupe: true } : {}),
       });
@@ -245,7 +247,7 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
     // line, same as the Mac's --resume spawn path in session-runner.
     await startDelivering();
     const resumed = await bridgeRequest(host, 'bridgeResume', {
-      sid: sessionId, message: text, cwd: input.cwd, model: input.model, stopFence, ...person,
+      sid: sessionId, message: text, uuid: lineUuid, cwd: input.cwd, model: input.model, stopFence, ...person,
     }, 30_000);
     if (resumed.reason === 'session_stopped') {
       return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_stopped', message: 'Message predates the latest stop; send a new message to continue' });

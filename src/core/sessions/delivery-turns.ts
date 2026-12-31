@@ -30,6 +30,12 @@ export const turnCutShort = (d: { stopReason?: string }): boolean => d.stopReaso
 
 const SAYS_NO_NEW_PLACE: ReadonlySet<string> = new Set(['sent', 'told', 'untold', 'marked', 'read', 'written']);
 
+/**
+ * The `queued` of a message another machine delivered (`via` names it), written when this server hears
+ * of it: often after its read and its turn's end. It says when the message was sent, never where it is now.
+ */
+export const queuedAway = (l: Pick<DeliveryLine, 'step' | 'via'>): boolean => l.step === 'queued' && l.via !== undefined;
+
 /** The CLI lines of one session by uuid, each with the message ids it carried. */
 type Lines = Map<string, readonly string[]>;
 
@@ -49,7 +55,7 @@ export class TurnReads {
       return;
     }
     // Sent again as a row of its own: where that row is says it now. `written` alone is a late report of the line that failed.
-    if (l.id && !SAYS_NO_NEW_PLACE.has(l.step)) this.failures.delete(l.id);
+    if (l.id && !SAYS_NO_NEW_PLACE.has(l.step) && !queuedAway(l)) this.failures.delete(l.id);
   }
 
   private noteEnd(l: DeliveryLine): void {
