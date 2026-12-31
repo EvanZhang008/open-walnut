@@ -11,7 +11,6 @@ import { eachOf } from '../../web/src/components/org/request-each'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
 import { headOfBox, requestHeads } from '../../web/src/components/org/request-runs'
 import { answeredWith } from '../../web/src/components/org/request-stored-words'
-import { answeredAtWords } from '../../web/src/components/org/request-answered-words'
 import { waitsOn } from '../../web/src/components/org/waits-on'
 import { boxesIn, itemsOfThread } from '../../web/src/components/org/thread-time-model'
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
@@ -58,14 +57,14 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
     for (const own of [old('On it.', at(290), { interim: true }), old(TRAYS, at(200)), undefined]) {
       const raw = thread({ messages: [his(10, 300, { ...(own ? { answer: own } : {}), replies: [told('C1', at(290), 'On it.'), reply('C2', at(200), TRAYS)] }), his(11, 250, { answer: old(TRAYS, at(200, 1)) })] })
       expect(says(raw, view)).toEqual([['10', 'On it.', 'acknowledged'], ['10', TRAYS, 'read']])
-      // Nobody answered the later one: "No reply yet", on the line it folds to as well.
+      // Nobody answered the later one: its Request says WIP.
       expect(raw.messages.map(waitsOn(raw as never) as never)).toEqual([false, true])
       expect(VIEWS[view]!(raw).boxes.filter((b) => b.kind === 'waiting').map((b) => [b.messages.map((m) => (m as Row).req), b.waits, answeredWith(raw as never, b)])).toEqual([[[11], undefined, undefined]])
     }
   })
 
   // 2026-12-27, seven on two of his cards: each had its answer, under what he wrote next, and the server lists none of them.
-  it('his words on a decision whose answer stands under his next message do not say No reply yet', () => {
+  it('his words on a decision whose answer stands under his next message are not waited on', () => {
     const act = { ...his(0, 120, { text: 'South, but is it dry enough?', answer: old(TRAYS, at(100, 1)) }), req: undefined, reactsTo: { req: 10 }, answers: { ask_id: ASK.askId } }
     const raw = thread({ messages: [his(10, 300, { replies: [asks('C1', at(200), WHY)] }), act, his(11, 110, { replies: [reply('D1', at(100), TRAYS)] })] })
     expect(waitsOn({ ...raw, status5: { thread: 'done', messages: {} } } as never)(act as never)).toBe(false)
@@ -197,20 +196,6 @@ describe.each(Object.keys(VIEWS))('words stored as a reply, in %s', (view) => {
       const raw = thread(more), its = VIEWS[view]!(raw).pieces.filter((p) => p.acks.some((a) => a.id === '#1 A2'))
       expect(its.map((p) => [p.req, p.text, p.status, p.open])).toEqual([[[1], text, 'read', true]])
     }
-  })
-
-  it('a message of his whose answer stands in another box says which one, by its number, his own words there, or what that box is', () => {
-    const says = (more: Row, req: number): unknown => {
-      const raw = thread(more), { t } = requestPageBoxes(raw), b = VIEWS[view]!(raw).boxes.find((x) => (x.messages as Row[]).at(-1)?.req === req)!, heads = requestHeads(t as never)
-      return [b.text, answeredAtWords(b, t as never, heads, headOfBox(heads, b)?.id ?? b.key, NOW)?.words]
-    }
-    const none = { asks: undefined }, both = (more: Row): Row => ({ messages: [his(10, 300, { ...none, answer: old(TRAYS, at(200)), replies: [reply('C1', at(200), TRAYS)] }), his(11, 250, { ...more, answer: old(TRAYS, at(200, 1)), replies: [reply('D1', at(200, 1), TRAYS)] })] })
-    expect(says(both({}), 10)).toEqual([undefined, 'Answered with Request 1'])
-    expect(says(both(none), 10)).toEqual([undefined, 'Answered with your message \u201cquestion 11\u201d'])
-    // A question he is asked now stands right there, a box of its own: nothing is said of it.
-    expect(says({ ...ASK, reply: WHY, replyAt: at(100), messages: [his(10, 300, none), his(11, 250, { ...none, replies: [asks('D1', at(100), WHY)] })] }, 11)).toEqual([undefined, undefined])
-    // One nobody answered says nothing of the kind.
-    expect(says({ messages: [his(10, 300, { answer: old(TRAYS, at(200)), replies: [reply('C1', at(200), TRAYS)] }), his(11, 150)] }, 11)).toEqual([undefined, undefined])
   })
 
   it('a reply that opened the card too is one message, under what he asked, with its key; a first post that says more keeps its box', () => {

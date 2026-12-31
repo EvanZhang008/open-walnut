@@ -1,9 +1,9 @@
 /**
  * Every finished thread card in the chat has a Reply key (experiment threads_chat_cards;
  * web/src/components/sessions/chat-card-reply.tsx, chat-card-reply-model.ts). A key first: its press
- * opens the Threads list's own box field under the card's foot, focused; Enter files the typed words as a
- * Follow up on that thread through the box field's own send, reading nothing; then those words in the
- * list's bubble and "Waiting for an answer" until the thread holds an answer to them, read from the
+ * opens the Threads list's own box field under the card's foot, focused; Enter files his words as a
+ * Follow up on that thread through the box field's own send, reading nothing; then his words in the
+ * list's bubble, with no word on whether they are answered, read from the
  * stored thread (so after a reload too). Escape or Cancel closes the field with its draft kept and the
  * focus back on the key; a greyed card stays greyed; a send the server does not take keeps the field
  * open with the typed words and its "Not sent" line. At a 420 px column the key and the field stay whole
@@ -34,7 +34,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { sayDirective } from './card-stream-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { THREAD_BOX_CAP } from '../../../src/core/org/box-ref'
-import { REPLY_WORDS, WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
+import { REPLY_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -289,9 +289,9 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect(drip).not.toHaveAttribute('data-ack-stay-box', '')
   const topBefore = await settledTop(drip)
   await fieldOf(drip).press('Enter')
-  // The server took it (the wait line, drawn only then): within a second the whole card is greyed in
+  // The server took it (its mark, drawn only then): within a second the whole card is greyed in
   // place with the list's word, its Acknowledge gone, its top where it was.
-  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS, { timeout: 20_000 })
+  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(1, { timeout: 20_000 })
   await expect(drip).toHaveAttribute('data-ack-stay-box', '', { timeout: 1_000 })
   await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
   await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
@@ -303,10 +303,10 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect.poll(async () => (await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.re ?? '', { timeout: 20_000 }).toBe('description')
   const sent = drip.getByTestId('chat-thread-card-sent')
   await saidOnCard(hist, drip, 'CR_REPLY')
-  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
-  // How they stand is said in the foot, where the card's status stood: the card grew by nothing but what its Reply
+  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(1)
+  // Nothing is said of whether they are answered: the card grew by nothing but what its Reply
   // takes from the chat (his own words, when this chat has no row of them).
-  await expect(drip.locator('.chat-thread-card-foot').getByTestId('chat-thread-card-waits')).toBeVisible()
+  await expect(drip.locator('.chat-thread-card-foot').getByTestId('chat-thread-card-waits')).toHaveCount(1)
   await expect.poll(() => drip.evaluate((el, before) => {
     const s = el.querySelector('[data-testid="chat-thread-card-sent"]')
     const gap = s ? parseFloat(getComputedStyle(el).rowGap) || 0 : 0
@@ -321,7 +321,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
   // Still waiting while the session holds its answer (its gate holds HOLD_S at most).
-  if (!(await dripAnswered(request))) await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  if (!(await dripAnswered(request))) await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(1)
   // Greyed after the reload too, from the stored thread alone.
   await expect(drip).toHaveAttribute('data-ack-stay-box', '')
   await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
@@ -376,7 +376,7 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect(hist).toContainText('CR_SEED', { timeout: 60_000 })
   expect(await seedAnswered(request)).toBe(false)
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 30_000 })
-  await expect(seed.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  await expect(seed.getByTestId('chat-thread-card-waits')).toHaveCount(1)
   await expect(hist.getByTestId('chat-thread-card-sent').filter({ hasText: 'CR_SEEDREPLY' })).toHaveCount(1)
   expect(errors).toEqual([])
 })
@@ -519,7 +519,7 @@ test('a Reply on a card he acknowledged long before opens that same card again, 
   const sent = fern.getByTestId('chat-thread-card-sent')
   const notSent = fern.getByTestId('org-thread-follow-failed')
   // The field empties at his Enter and his words show in the chat at once, the card says they are on their way ("Sending").
-  // The walk waits for the state that means the server took the send (the card's wait line, drawn only
+  // The walk waits for the state that means the server took the send (the card's mark, drawn only
   // then) or for "Not sent" (his words back in the field), and sends again only on "Not sent", a moment
   // later, as a person would. The refusal seen in pre-land runs (2026-12-13) never reached the server
   // (no session:send in its log): refused in the page, by the row finding no session for the node's
@@ -528,7 +528,7 @@ test('a Reply on a card he acknowledged long before opens that same card again, 
   const waits = fern.getByTestId('chat-thread-card-waits')
   for (let i = 0; i < 6; i++) {
     await fieldOf(fern).press('Enter')
-    await expect(waits.or(notSent).first()).toBeVisible({ timeout: 60_000 })
+    await expect.poll(async () => (await waits.count()) + (await notSent.count()), { timeout: 60_000 }).toBeGreaterThan(0)
     if (await waits.count()) break
     test.info().annotations.push({ type: 'not sent', description: (await notSent.textContent({ timeout: 1_000 }).catch(() => null)) ?? '' })
     await expect(fieldOf(fern)).toHaveValue('CR_FERNREPLY do the ferns need shade?')

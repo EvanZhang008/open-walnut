@@ -68,7 +68,7 @@ export interface LighterFoot {
   did: boolean;
   /** He put it aside: it says until when, in the place of its time. */
   aside?: true;
-  /** How his words sent from it stand ("Waiting for an answer"), where the row has room beside what it says. */
+  /** That his words sent from it are on their way, where the row has room beside what it says. */
   standing: ReactNode;
   failure: ReactNode; replyKey: ReactNode;
   ask: (() => void) | undefined; mark: boolean; undo: (() => void) | undefined; waiting: boolean;

@@ -166,7 +166,7 @@ function read(page: Page, id: string) {
 type Read = Awaited<ReturnType<typeof read>>
 /**
  * His press greyed what it was for: the card, its box, or one message more than `before` it. His reply greys the message it
- * answers; his own words under it wait for an answer ("No reply yet"), so the Request they stand in and its card stay live.
+ * answers; his own words under it wait for an answer, so the Request they stand in and its card stay live.
  */
 const greyedBy = (r: Read, before: Read): boolean => r.greyed || r.greyedBoxes > 0 || r.greyedMessages > before.greyedMessages
 

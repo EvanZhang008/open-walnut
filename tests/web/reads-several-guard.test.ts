@@ -45,7 +45,8 @@ it('how far a pick or a Reply reads is asked in one place, which leaves out what
   const asks = walk('web/src').filter((f) => /\.drawn_to\b/.test(read(f)))
   // The other two take it only for an act that named none itself.
   expect(asks.sort()).toEqual([`${ORG}/ack-stay.ts`, `${ORG}/thread-pressed.ts`, `${ORG}/words-begun.ts`])
-  expect(read(`${ORG}/words-begun.ts`)).toMatch(/drewLess\(at, notHad\(t\)\)/)
+  // With it, in the same list, what the caller names as not had either (a decision whose own field holds his words: box-reply-ref.ts).
+  expect(read(`${ORG}/words-begun.ts`)).toMatch(/drewLess\(at, \[\.\.\.notHad\(t\), \.\.\.also\]\)/)
 })
 
 it('every head of a card has the one key that says what came', () => {

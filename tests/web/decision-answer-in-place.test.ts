@@ -25,7 +25,6 @@ const { status5Of } = await import('../../src/core/org/thread-status5')
 const { fileMessage } = await import('../../src/core/org/threads-model')
 const { withRequests } = await import('../../src/core/org/thread-requests-write')
 const { answersIn, isLastSaid } = await import('../../web/src/components/org/decision-answer')
-const { answeredLine, askedLine, isAnswered } = await import('../../web/src/components/org/answered-line')
 const { noteCleared } = await import('../../web/src/components/org/ack-stay-release')
 const { boxesIn, itemsOfThread } = await import('../../web/src/components/org/thread-time-model')
 const { requestSwitches } = await import('../helpers/request-page')
@@ -138,14 +137,17 @@ function together(ask: string, said: string): Element {
   expect(Array.from(host.querySelectorAll('[data-testid="org-request-asked"]')).filter((el) => !el.textContent!.trim()).length, text).toBe(0)
   return box
 }
-/** The question `ask` is a line that ends in `end`, no option of it in sight, and his answer `said` stands after it, once, in no line, and says nobody replied. */
-function waitsAlone(ask: string, end: string, said: string): void {
-  expect(answered().filter(([q]) => q === ask), host.textContent!).toEqual([[ask, end]])
+/** Where the card has a Request, that says what is still to come, else its head: a plain message has no name to say it beside. */
+const saysWip = () => host.querySelector('[data-request][data-n] [data-testid="org-request-state"]')?.textContent ?? host.querySelector('[data-testid="org-thread-state"]')?.textContent?.trim()
+/** The question `ask` is a line that says he is through and no more, no word or option of it in sight, and his answer `said` stands after it, once, in no line, with no word on whether it is answered: the Request says WIP. */
+function waitsAlone(ask: string, said: string): void {
+  expect([handled(), count(ask, host.querySelector('[data-testid="org-thread-boxes"]')!)], host.textContent!).toEqual([['Acknowledged'], 0])
   expect(host.querySelectorAll('[data-testid="org-thread-decided-options"]').length, host.textContent!).toBe(0)
-  expect([count(said), count('No reply yet')], host.textContent!).toEqual([1, 1])
+  expect([count(said), count('No reply yet')], host.textContent!).toEqual([1, 0])
+  expect(saysWip(), host.textContent!).toBe('WIP')
   const his = Array.from(host.querySelectorAll('.org-request-said')).find((el) => count(said, el) > 0)!
-  expect([count('No reply yet', his), !!his.closest('[data-testid="org-request-fold"]')], host.textContent!).toEqual([1, false])
-  expect(host.textContent!.indexOf(said), host.textContent!).toBeGreaterThan(host.textContent!.indexOf(ask))
+  expect(his.closest('[data-testid="org-request-fold"]'), host.textContent!).toBeNull()
+  expect(host.textContent!.indexOf(said), host.textContent!).toBeGreaterThan(host.textContent!.indexOf('Acknowledged'))
 }
 const items = (x: Thread) => itemsOfThread(x.page, new Set(), NOW, { decision: (t: Loose) => ({ stored: t, decides: false }), everyAck: true, once: true, status: true } as never)
 
@@ -154,15 +156,14 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
     it.each([['now', false], ['by an older release', true]])('is one line while the agent has not replied, his answer after it by itself, stored %s', async (_when, old) => {
       const x = new Thread(post).answers(sent, 30)
       await draw(old ? x.old() : x)
-      // An older release kept no pick: his whole message says it.
-      waitsAlone(ASK, pick && !old ? `Chose ${pick}` : 'Replied', said)
+      waitsAlone(ASK, said)
       await openLines()
-      expect([count(said), count('No reply yet'), host.querySelectorAll('[data-testid="org-thread-decided-options"]').length], host.textContent!).toEqual([1, 1, 1])
+      expect([count(said), count('No reply yet'), host.querySelectorAll('[data-testid="org-thread-decided-options"]').length], host.textContent!).toEqual([1, 0, 1])
     })
 
     it('is one line over his answer and the reply he has not read, which stand whole; pressed, the question is whole again over them', async () => {
       await draw(new Thread(post).answers(sent, 30).replies(NEWS, 20))
-      expect(answered(), host.textContent!).toEqual([[ASK, pick ? `Chose ${pick}` : 'Replied']])
+      expect(handled(), host.textContent!).toEqual(['Acknowledged'])
       // The reply says what it answers: his words right over it, until he read it.
       expect([entries(WORDS).length, count(said), count(NEWS), count('No reply yet')], host.textContent!).toEqual([0, 1, 1, 0])
       expect(host.textContent!.indexOf(NEWS), host.textContent!).toBeGreaterThan(host.textContent!.indexOf(said))
@@ -179,7 +180,7 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
       expect(count(said), host.textContent!).toBe(0)
       const lines = host.querySelectorAll('[data-testid="org-thread-box-line"]')
       expect(lines.length, host.textContent!).toBe(1)
-      expect(entries('Replied')[0]?.textContent, host.textContent!).toContain(pick ? `Chose ${pick}` : 'Replied')
+      expect([count('Replied', lines[0]!), count('Chose', lines[0]!), lines[0]!.textContent!.endsWith('Acknowledged')], host.textContent!).toEqual([0, 0, true])
       await act(async () => { (lines[0] as HTMLElement).dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
       together(ASK, said)
       expect(count(NEWS), host.textContent!).toBe(1)
@@ -210,7 +211,7 @@ describe.each([['the agent opened the thread with', true], ['asked under words o
 
 const LINES = '[data-testid="org-thread-box-line"], [data-testid="org-request-read"]'
 /** The lines of the decisions he answered, each by itself: the question, and what stands at its end. */
-const answered = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"].is-answered'), (el) => [el.querySelector('.wn-disclosure-label')!.textContent, el.querySelector('.org-request-state')!.textContent])
+const handled = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"]'), (el) => el.textContent)
 /** What he answered, as the lines of what he is done with say it at their end. */
 const ends = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"] .org-request-state'), (el) => el.textContent)
 /** Every line of the card opened, each pressed once. */
@@ -239,7 +240,7 @@ describe('several answered decisions fold into one line with none of the answer 
   it('the agent has not replied to the newest', async () => {
     await draw(three())
     expect(count(LAST), host.textContent!).toBe(1)
-    expect(count('No reply yet'), host.textContent!).toBe(1)
+    expect(saysWip(), host.textContent!).toBe('WIP')
     expect(ends(), host.textContent!).toEqual(BOTH)
   })
   it('its reply is unread: one line for the three, his last answer and that reply whole, and it opens each', async () => {
@@ -247,7 +248,7 @@ describe('several answered decisions fold into one line with none of the answer 
     expect(ends(), host.textContent!).toEqual([0])
     expect([count(LAST), count(NEWS), wholes()], host.textContent!).toEqual([1, 1, []])
     await act(async () => { host.querySelector('[data-testid="org-request-read"]')!.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
-    expect([wholes(), count(LAST)]).toEqual([['mine to the first', 'mine to the second'], 1])
+    expect([wholes(), count(LAST)]).toEqual([['mine to the first', 'mine to the second', LAST], 1])
   })
   it('what comes while he looks folds nothing: the line is there when the card is drawn anew', async () => {
     const x = three()
@@ -329,14 +330,13 @@ it('a few made at random: each of his answers is on the card once, in one box wi
 })
 
 // While he waits the card says so in sight, whatever folds (2026-12-26, a review: each of the three lost it).
-describe('he waits, and it is said in sight', () => {
+describe('he waits, and his Request says so in sight', () => {
   const SECOND = 'Who opens the gate?', PORTER = 'the porter does it'
-  const waits = () => expect(count('No reply yet'), host.textContent!).toBe(1)
-  it('two decisions answered one after the other, the agent said nothing on the newest: both are in one line, and his answer to the newest stands after it and says he waits', async () => {
+  const waits = () => expect([saysWip(), count('No reply yet')], host.textContent!).toEqual(['WIP', 0])
+  it('two decisions answered one after the other, the agent said nothing on the newest: both are in one line, and his answer to the newest stands after it', async () => {
     await draw(new Thread(true).answers(OWN, 40).ask(30, SECOND, 'The gate is locked at six.').answers(PORTER, 20))
     waits()
     expect([count(ASK), count(SECOND), count(OWN), count(PORTER)], host.textContent!).toEqual([0, 0, 0, 1])
-    expect(host.querySelector('[data-request] [data-testid="org-request-state"]')?.textContent, 'said beside his words, not again by the name').toBe('')
     // Opened, each question is there, the older with his answer in it, which waits for nothing.
     await openLines()
     expect([count(ASK), count(SECOND), count(OWN), count(PORTER)], host.textContent!).toEqual([1, 1, 1, 1])
@@ -354,19 +354,4 @@ describe('he waits, and it is said in sight', () => {
     await draw(new Thread(false).says('also, water the figs', 32).answers(DAYS[0]!, 30))
     waits()
   })
-})
-
-it.each([
-  ['a pick', { text: DAYS[0], pick: DAYS[0] }, 'Chose On Monday'],
-  ['a pick with words', { text: `${DAYS[0]}\n\n${WITH}`, pick: DAYS[0] }, `Chose On Monday: ${WITH}`],
-  ['words of his own', { text: OWN }, `Replied: ${OWN}`],
-  ['words over many lines', { text: 'neither\n\n- ask **the driver**' }, 'Replied: neither. ask the driver'],
-  ['pictures alone', { text: '', images: ['a', 'b'] }, 'Replied: 2 pictures'],
-  ['a pick with a picture', { text: DAYS[0], pick: DAYS[0], images: ['a'] }, 'Chose On Monday: 1 picture'],
-  ['a pick kept with no message of his', { pick: DAYS[0] }, 'Chose On Monday'],
-  ['an answer that did not reach the agent', { text: OWN, lost: 'Your answer did not arrive' }, 'Your answer did not arrive'],
-] as Array<[string, Loose, string]>)('what the line says he answered: %s', (_how, { text, images, pick, lost }, says) => {
-  const x = { p: { text: WORDS, ...(text === undefined ? {} : { answered: [{ id: 'tm-1', at: at(1), text, via: 'chat', ...(images ? { images } : {}) }] }), ...(pick ? { chose: { options: [], pick } } : {}) }, each: { ended: { how: 'replied', ...(pick ? { pick } : {}), ...(lost ? { lost } : {}) } } } as never
-  expect(answeredLine({ title: 'Plant order', messages: [] } as never, x)).toBe(says)
-  expect([isAnswered(x), askedLine(x)]).toEqual([true, WORDS])
 })

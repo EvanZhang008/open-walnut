@@ -13,10 +13,10 @@
  * out). No number, no "You asked", no "Follow up" tag, no "Still waiting" row, nothing folded and
  * nothing scrolling inside. Under the boxes one "Earlier · N" row opens the boxes he acknowledged,
  * white, with their menu and no Acknowledge; opening it marks nothing read. A summary a newer one
- * replaced ("Earlier update") is never inside a box: a box draws his messages, one answer,
+ * replaced is never inside a box: a box draws his messages, one answer,
  * its keys and its time line only (tests/web/thread-card-box-parts-guard.test.ts). The earlier note
- * a write carried is never a box of its own, read or not: it is one entry behind Earlier, "Earlier
- * update" with the one unread dot while its summary is unread on an open card (the summary's
+ * a write carried is never a box of its own, read or not: it is one entry behind Earlier,
+ * with the one unread dot while its summary is unread on an open card (the summary's
  * box reads both), its time line "before <time>"; the folded Earlier row then carries that dot after
  * its count, and the compact card's one line that opens the card whole carries it too (
  * a thread that holds one thing shows one box; a signal is one plain dot, one per thing).
@@ -60,7 +60,7 @@ import { bubblesOf, CardEarlierOpen, clock } from './thread-card-text';
 import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
-import { DECISION_HEAD, EARLIER_UPDATE_HEAD, UPDATE_HEAD, openerHeadOf } from './thread-box-head';
+import { DECISION_HEAD, openerHeadOf } from './thread-box-head';
 import { fromThreads } from './thread-merged-show';
 import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
@@ -95,23 +95,26 @@ import { eachOf } from './request-each';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
 import { CardAside, CardChoiceSaid, CardHeadStatus, MESSAGE_KEYS } from './message-keys';
-import { drawnRun, useDrawingOf, endsDrawing, firstDrawn, foldsOf, HANDLED, heldNow, pictureOver, useDrawnOpen, type FirstDrawn, type Held } from './drawn-open';
+import { drawnRun, useDrawingOf, endsDrawing, firstDrawn, endPictures, foldsOf, HANDLED, heldAgain, pictureOver, useDrawnOpen, type FirstDrawn, type Held } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { MoreResponses, MoreWords } from './request-updates';
-import { didIn, boxHoldsUnread, MessagesOver, RequestAsked, type Heads } from './RequestCard';
+import { MessagesOver, RequestAsked, type Heads } from './RequestCard';
 import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
-import { answersNow, lastWaits, waitsIn } from './waits-on';
+import { boxComes } from './waits-on';
+import { boxHoldsUnread, didIn, putOff } from './request-pieces';
+import { asksNamed, boxStands, boxWants, linedWhole, sentStands, standsHere, useLinedEnd } from './request-stands';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
-import { ALL_SEAT, doneOpen, useStandsDone, RunLine, requestLine, choicesIn, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
-import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, sameRequests } from './request-runs';
+import { ALL_SEAT, doneOpen, useStandsDone, RunLine, lostIn, requestLine, requestsName, requestsSay, useFoldAway, useHeld, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
+import { askedFirst, headOfBox, inAskedOrder, looseHead, cardHeads, onlyDrawnIn, runOfBox, runsOf, sameRequests } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useThreadCompact } from './useThreadCompact';
 import { ChoiceStatus, ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, needsHimBy, onMessage, quietBox, restsBox } from './conversation-status';
@@ -136,7 +139,7 @@ import { asksAs } from './EachResponse';
 import { HandledKey, LightFoot, type LightFootParts } from './thread-light-foot';
 import { LightTime, SentTime } from './thread-light-words';
 import { asksAlone, asRequest, homeOf, withSaid } from './light-request';
-import { footIn, useSends, type SentInPlace } from './sent-in-place';
+import { useSends, type SentInPlace } from './sent-in-place';
 import { useTableEdges } from './table-edges';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -160,16 +163,6 @@ function sourceOfBox(b: Box, t: OrgThread) {
   if (b.kind === 'opener' && t.opener) return threadOpenerSource(t.opener);
   if (b.exchange?.answer) return threadAnswerSource(b.exchange.answer);
   return threadSummarySource(t);
-}
-
-/** The quiet head of a box of the node's own words, never the card's own source again (thread-box-head.ts). */
-function labelOf(b: Box, t: OrgThread, from: string | null, cardTask: string | undefined, writer: string | null): string | null {
-  // A summary a newer one replaced (thread-card-boxes-model.ts historyOf); its time line says when it was.
-  if (b.history) return EARLIER_UPDATE_HEAD;
-  // Another task wrote it: named, as a first post from another task is (thread-box-head.ts).
-  if (b.kind === 'update') return writer ? `${UPDATE_HEAD} from ${writer}` : UPDATE_HEAD;
-  if (b.kind === 'opener') return openerHeadOf(t.opener, from, cardTask);
-  return null;
 }
 
 interface BoxProps {
@@ -286,7 +279,8 @@ function EarlierNew({ n }: { n: number }) {
 function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, grey, cardTask, reply: to, snooze, readsWith, choseOf, fold }: BoxProps & { /** The choices of a decision he made that a box draws under its words. */ choseOf: (b: Box) => Box['chose']; /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
   const ref = useRef<HTMLLIElement>(null);
   const reply = useBoxReply(t, b, to);
-  const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask, useOtherWriter(t.reply_by, cardTask));
+  // Where a first post came from, when that is not the card's own task (thread-box-head.ts); another task's message has its writer's name at its time.
+  const from = useOpenerFrom(t.opener), wrote = useOtherWriter(t.reply_by, cardTask), label = b.kind === 'opener' ? openerHeadOf(t.opener, from, cardTask) : null, writer = b.kind === 'update' && !b.history ? wrote : null;
   const ack = (!earlier ? b.ack : null) ?? readsWith ?? null;
   // Its answer is the one being written (card-live-thread.ts): the stream's words, the room of its Acknowledge.
   const live = !!b.live;
@@ -322,7 +316,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-said-at={b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} data-merged-from={fromThreads([b])} {...greyAttr(grey)} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {fold}
-      {(label || (status && !below)) && (
+      {(label || (status && !below) || (b.unread && b.history && !grey)) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
           {/* Its own status first (threads_conversation_status), then the quiet head of the node's own words. */}
           {!below && status}
@@ -342,7 +336,8 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {below && <BoxLast />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
         {below && status}{below && status && (stands ?? pressed) && <RingSeat threadId={t.id} name={(stands ?? pressed)!.id} />}
-        {(timed || b.shared) && <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
+        {(timed || b.shared || writer) && <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
+          {writer && `${writer}${timed ? ' \u00b7 ' : ''}`}
           {timed && <LiveWhen t={t} live={live}>{foot}</LiveWhen>}
           {b.shared ? `${timed ? ' · one' : 'One'} reply to this and another thread` : ''}
         </span>}
@@ -354,7 +349,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
           {(ack ? live : ackRoom && !stay.label) && <LiveRoom ack>Acknowledge</LiveRoom>}
           {ack && !live && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acksOf({ ack, also: b.also })), ack.id)}>Acknowledge</button>}
           {/* An update with no message of his has nothing to show in the chat. */}
-          {!b.history && !b.part && (toChat || snooze || onUnread || hadMenu) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={toChat ? () => show(his) : null} snooze={snooze} onUnread={onUnread} off={!toChat && !snooze && !onUnread ? hadMenu : null} />}
+          {!b.history && !b.part && (toChat || snooze || onUnread || hadMenu) && <CardBoxMenu label="More for this message" onShow={toChat ? () => show(his) : null} snooze={snooze} onUnread={onUnread} off={!toChat && !snooze && !onUnread ? hadMenu : null} />}
         </span>
       </div>
       {reply.field}
@@ -479,7 +474,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const below = useKeysBelow();
   const stacked = useExperimental('threads_request_response');
   const asRequests = stacked && below && !compact;
-  const heads = useMemo(() => (asRequests ? requestHeads(t) : null), [asRequests, t]);
+  const heads = useMemo(() => (asRequests ? cardHeads(t) : null), [asRequests, t]);
   // A decision is a message of the Request it was asked in (light-request.ts), by the thread as it asked it. It is a message with choices, so a Request that says "Needs you" must hold it: in a separate box below, the Request would show the status without the message that explains it.
   const lighter = useLightCard(), joins = !decisionAlone;
   const askedAs = (b: Box): OrgThread => placeOf(b)?.decided?.row ?? t;
@@ -578,12 +573,13 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const atFoot = inPlace && !!foot;
   // A card that holds nothing else as he comes to it (one that is done) has that line open: he opened the card to read it.
   const holdsMore = useRef<boolean | null>(null);
-  // What he turned in this drawing (drawn-open.ts); a card with none of its own (an item of By conversation) has one till his Clear all.
-  const [alone, setAlone] = useState(heldNow), heldWas = useRef<Held | null>(null);
+  // What he turned in this drawing (drawn-open.ts); a card with none of its own (an item of By conversation has its item's) has one till his Clear all.
+  const itsHeld = useHeld(), [heldAnew, setAlone] = useState<Held | null>(null), alone = heldAnew ?? itsHeld, heldWas = useRef<Held | null>(null);
   const together = useRef<ReadonlySet<string>>(new Set()), long = useLongAnswers(t);
   const [, drawAgain] = useReducer((n: number) => n + 1, 0);
   const lines = useLines(), pickHere = useContext(ChangePickContext);
-  const foldThese = useFoldAway(drawing, groundRef, !compact && (inPlace || !!unfolded), folds ? undefined : { ends: () => !!alone.open, anew: () => { setAlone(heldNow()); return () => { alone.again = true; setAlone(alone); }; } }), late: string[] = [];
+  useFoldAway(drawing, groundRef, !compact && (inPlace || !!unfolded), folds ? undefined : { ends: () => !!alone.open, anew: () => { setAlone(heldAgain()); return () => setAlone(heldAnew); } });
+  const onFreed = useLeanCallback((pictures: readonly object[]) => { endPictures(drawing, pictures); drawAgain(); }, [drawing]);
   usePinnedName(groundRef, !!heads, !!stay);
   useTableEdges(groundRef);
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
@@ -621,68 +617,62 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const mates = (b: Box): Line[] => runs.get(runKey(b)) ?? [];
   /** A decision he answered here: his answer is his part on it. */
   const did = (b: Box): boolean => !!placeOf(b)?.decided;
-  // THE rule of what folds: nothing in a Request waits for him, so it is a line in every drawing of the card that starts with it so, whatever is in it.
-  // It stands whole only where he was done with it in front of him in this drawing, or opened it in it, or has words in it he did not send. Until 2026-12-29
-  // one that held a decision he had answered never was a line.
-  // A decision he answered stands whole while nobody replied to that, and so does a Request while the last he said in it waits: his Reply
-  // reads all that stood there, and the page loaded anew hid what he had just sent behind its name (2026-12-28). It is not grey then either.
-  const waitsHere = (all: Line[]): boolean => { const run = all.map((x) => x.b).filter((b) => b.kind !== 'decision'); return (run.some((b) => b.inDecision) && run.some(waitsIn(t))) || lastWaits(t, run); };
-  const doneRun = (all: Line[]): boolean => inPlace && !waitsHere(all) && all.every(({ b, earlier }) => (b.kind === 'decision' ? did(b) : quiet(b, earlier)));
-  const drawnDone = (all: Line[]): boolean => doneRun(all) && [first?.done?.get(runKey(all[0]!.b))].some((keys) => !!keys && all.every(({ b }) => keys.has(b.key)));
-  const request = (all: Line[], atEnd = false) => {
+  const asksAs = (b: Box): string[] => asksNamed(placeOf(b)?.decided?.row ?? t);
+  const offOf = (b: Box): string | undefined => { if (did(b)) return undefined; if (b.kind !== 'decision') return putOff(t, b); const s = conv && cardBoxStatus(conv, boxes, b, { earlier: false, below }); return s?.status === 'wait' ? s.until ?? '' : undefined; };
+  // THE rule of what stands open is request-stands.ts: a Request with nothing open in it is a line, and what he was through with in front of him stands for its minute.
+  const doneRun = (all: Line[]): boolean => inPlace && all.every(({ b, earlier }) => (b.kind === 'decision' ? did(b) || offOf(b) !== undefined : !boxWants(turns, t, b, stayGreys)));
+  const drawnDone = (all: Line[]): boolean => doneRun(all) && !sentStands(turns, all, sent) && !all.some(({ b }) => (b.kind === 'decision' ? standsHere(turns, [placeOf(b)?.place ?? b.key, ...asksAs(b)]) : boxStands(turns, t, b)));
+  /** The same, noted as drawn in a line: what waits in it stays there while he looks. */
+  const restsInLine = (all: Line[]): boolean => { const is = drawnDone(all); if (is) linedWhole(turns, all.map((x) => x.b)); return is; };
+  /** Its result is still to come: nobody answered him, or it is at work, here or with whom it was handed to. */
+  const comes = (all: Line[]): boolean => !t.closed && all.some(({ b, earlier }) => b.kind !== 'decision' && (boxComes(t, tasks)(b) || (!b.messages.length && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'wip')));
+  const request = (all: Line[], shown = false, atEnd = false) => {
     // His answer to a decision in it is his part on that.
     const asks = all.filter((x) => x.b.kind === 'decision'), run = asks.length ? all.filter((x) => x.b.kind !== 'decision') : all;
-    const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), aside: !!conv && cardBoxStatus(conv, boxes, b, { earlier: false, below })?.status === 'wait', node: row(b, false, true) })) : undefined;
-    const back = [...run].reverse();
+    const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), aside: offOf(b) !== undefined, names: asksAs(b), picture: placeOf(b)?.decided?.row, node: row(b, false, true) })) : undefined;
+    // One he put off asks nothing till its time: with nothing else open its Request is a line that says until when, the first to come back.
+    const back = [...run].reverse(), done = doneRun(all), rests = restsInLine(all), off = rests ? all.flatMap((x) => offOf(x.b) ?? []).sort()[0] : undefined;
     // The one that asks something of him says the Request's word, the newest with a key first.
     const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back.find((x) => ownWords(x.b).answered ?? x.b.more?.some((r) => r.answered)) ?? back.find((x) => !!x.b.decided) ?? back[0]!;
     // Nothing was said to him in it and it waits for nothing: no word, never "Acknowledged" over nothing (2026-12-26).
     const none = run.every((x) => x.b.waits === false && !x.b.text?.trim() && !x.b.live && !x.b.more?.length && !x.b.handedTo) && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'acknowledged';
-    const status = none ? null : wordOf(b, earlier), s = conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) }), asksHim = !!s && needsHimBy(s.status);
-    const done = doneRun(all), rests = drawnDone(all);
+    const status = off !== undefined ? <ConversationWordKept id={t.id} s={{ status: 'wait', ...(off ? { until: off } : {}) }} now={now} brief={lighter} /> : none ? null : wordOf(b, earlier), s = conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(stayGreys ? { greyed: stayGreys } : {}) }), asksHim = !aside && !!s && needsHimBy(s.status);
     // One card, so grey only when he has done his part on every message in it (greyBox), and then it is one he is done with.
-    const grey = !waitsHere(all) && run.every((x) => greyOf(x.b, x.earlier)) && asks.every(({ b }) => did(b));
+    const grey = run.every((x) => greyOf(x.b, x.earlier)) && asks.every(({ b }) => did(b));
     // Its answer stands in another card and is read there: this one greys with that card's press.
     const readWith = run.some((x) => x.b.ack) ? null : run.map((x) => readsWith(x.b)).find(Boolean) ?? null;
-    // Done with by no press of his while it stood open: a line once he does not see it (useFoldAway).
-    const ended = inPlace && !stay && !rests && asks.every(({ b }) => did(b)) && run.every((x) => throughWith(x) && !x.b.live) ? all.map((x) => x.b.key).join('\n') : '';
-    if (ended) late.push(ended);
-    // Named by what is its own (`leaves`).
-    const own = run.find((x) => !leaves(x.b))?.b, named = own ?? { key: run[0]!.b.key, messages: [] };
+    // Named by what is its own (`leaves`): the Request it is drawn as, before words an agent has given another one since.
+    const its = run.filter((x) => !leaves(x.b)), own = (its.find((x) => headOfBox(heads, x.b)?.id === runKey(b)) ?? its[0])?.b, named = own ?? { key: run[0]!.b.key, messages: [] };
     const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
-    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} atEnd={atEnd} run={run} heads={heads!} h={headOfBox(heads, named) ?? looseHead(named)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} asksHim={asksHim} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} {...(ended ? { late: ended } : {})} />;
+    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} atEnd={atEnd} run={run} heads={heads!} h={headOfBox(heads, named) ?? (own && heads!.get(runKey(run[run.length - 1]!.b))) ?? looseHead(named)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} asksHim={asksHim} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} laid={shown && rests && !heads!.get(runKey(run[0]!.b))?.n} comes={comes(all)} onFreed={onFreed} />;
   };
-  const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(joins ? withSaid(line, heads, askedAs, t) : line, runKey)).map((run) => (joins ? asRequest(run, runKey(run[0]!.b)) : run)) : line.map((x) => [x]));
+  const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(joins ? withSaid(line, heads, askedAs, t) : line, runKey), (run) => (run.every((x) => !!x.b.card) ? askedFirst(t, headOfBox(heads, run[0]!.b)) : undefined)).map((run) => (joins ? asRequest(run, runKey(run[0]!.b)) : run)) : line.map((x) => [x]));
   // Everything but a decision by itself in a place that says what it is of, and the updates put together in one box, is drawn as a Request, in one or not.
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
   // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it. A
   // question of his with no answer is none: "Requests 1 to 2, Acknowledged" stood over it, and nothing said it still waits (2026-12-26).
-  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !run.map((x) => x.b).some(waitsIn(t)) && drawnDone(run) && run.every((x) => x.b.kind === 'decision' || throughWith(x) || pressed(x.b)) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
+  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && drawnDone(run) && run.every((x) => offOf(x.b) === undefined) && run.every((x) => x.b.kind === 'decision' || throughWith(x) || pressed(x.b)) && !repliesIn(t, run.map((x) => x.b)).length;
   const handled: Line[][] = [];
   /** What the Requests of `runs` are known by in the card, for the line they share. */
   const known = (runs: readonly Line[][]): string[] => runs.flatMap((x) => [headOfBox(heads, x[0]!.b)?.id ?? '', ...x.map((y) => y.b.key)]).filter(Boolean);
   const rows = (line: Line[]): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
-    // Two of them put together while he looks were both done with: one that is, its boxes those of both.
-    if (inPlace && first?.done && one.size) { const done = new Map(first.done); for (const [k, to] of one) { const x = done.get(k), y = done.get(to); done.delete(k); if (x && y) done.set(to, new Set([...y, ...x])); } first.done = done; }
-    // As this drawing starts; one that is not so any more, or that a message joins, is whole, and stays so.
-    if (inPlace && first) { const isDone = new Map(runs.filter(doneRun).map((run) => [runKey(run[0]!.b), new Set(run.map((x) => x.b.key))])); first.done = first.done ? new Map([...first.done].filter(([k, keys]) => [...(isDone.get(k) ?? ['none'])].every((x) => keys.has(x)))) : isDone; }
     // What he is done with, side by side, is one line where it stands, however many Requests; open, they stand after it.
     const lineKey = (key: string) => `thread-run\n${t.id}\n${key}`;
-    const behind = inPlace ? foldsOf(drawing, runs.map((run) => ({ key: runKey(run[0]!.b), rests: rested(run) })), (line) => (atFoot ? handledOpen : lines.value.isOpen(lineKey(line))), (key) => lines.value.isOpen(requestLine(t.id, key)), atFoot) : null;
+    const behind = inPlace ? foldsOf(drawing, runs.map((run) => ({ key: runKey(run[0]!.b), rests: rested(run), comes: comes(run) })), (line) => (atFoot ? handledOpen : lines.value.isOpen(lineKey(line))), (key) => lines.value.isOpen(requestLine(t.id, key)), atFoot) : null;
     const lineOf = (run: Line[]) => behind?.get(runKey(run[0]!.b));
     const said = new Set<string>();
     for (const run of runs) {
       const fold = lineOf(run);
+      if (fold !== undefined) linedWhole(turns, run.map((x) => x.b));
       if (fold === HANDLED) { handled.push(run); continue; }
       if (fold !== undefined && !said.has(fold)) {
         said.add(fold);
         const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n || []);
-        const chose = those.every(rested) ? choicesIn(those.flat().flatMap((x) => didIn(t, x.b))).join(', ') : '';
-        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} holds={those.length} says={chose || requestsName(numbers)} from={fromThreads(those.flat().map((x) => x.b))} within={known(those)} />);
+        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} holds={those.length} names={requestsName(numbers)} lost={lostIn(those.flat().flatMap((x) => didIn(t, x.b)))} from={fromThreads(those.flat().map((x) => x.b))} within={known(those)} />);
       }
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
-      out.push(isRequest(run) ? request(run, run === runs[runs.length - 1]) : row(run[0]!.b, run[0]!.earlier));
+      out.push(isRequest(run) ? request(run, fold !== undefined, run === runs[runs.length - 1]) : row(run[0]!.b, run[0]!.earlier));
     }
     return out;
   };
@@ -727,18 +717,20 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !repliesIn(t, [b]).length);
   // A Request hides whole or not at all.
   const done = (b: Box, earlier: boolean): boolean => doneAlone(b, earlier) && mates(b).every((x) => doneAlone(x.b, x.earlier));
-  if (folds) first = firstDrawn(drawing, { open: drawn, earlier: before }, quiet, () => { readRuns(); return doneLineOf(drawn, before, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b, homeOn(b)));
+  if (folds) first = firstDrawn(drawing, { open: drawn, earlier: before }, quiet, () => { readRuns(); return doneLineOf(drawn, before, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b, homeOn(b)), inPlace, (b) => onlyDrawnIn(t, b, () => false));
   readRuns();
   if (first && over.size) first.over = over;
   const turns = first?.held ?? alone;
   // A card that held nothing else as he came to it (above) is so in that drawing alone.
   if (heldWas.current && heldWas.current !== turns) holdsMore.current = true;
   heldWas.current = lines.value.held = turns;
+  // What was in a line as the drawing began is noted by now (request-stands.ts waitsInLine).
+  useEffect(() => { turns.linedShut = true; });
+  useLinedEnd(t.id, turns, groundRef, drawAgain);
   if (placed?.some(isPast)) turns.open = true;
   useStandsDone(!!placed?.some(isPast));
   const turned = turns.turns.get(HANDLED) ?? false, handledOpen = turned !== (holdsMore.current === false);
   if (handledOpen) turns.open = true;
-  if (first) first.answers ??= answersNow(t, drawn.some((b) => b.live));
   const stays = (b: Box): boolean => !!first && !first.past.has(b.key);
   const whole = byStatus ? doneLineOf(drawn, before, done, (b) => stays(b) || mates(b).some((x) => stays(x.b))) : null;
   const { hidden, shown } = whole ?? (formal ? timeLineOf(drawn, before) : { hidden: before, shown: drawn.map((b) => ({ b, earlier: false })) });
@@ -768,10 +760,11 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const main = rows(inLine), through = handled.flat();
   if (holdsMore.current === null) holdsMore.current = main.length > 0 || !handled.length;
   const showsHandled = turned !== !holdsMore.current;
+  lines.value.keyShown = !atFoot || (showsHandled && handled.length > 1);
   const footRow = foot && !compact ? <>
     <LightFoot {...foot} all={showsHandled && handled.length > 1 ? lines.key : null}
       handled={handled.length > 0 && <HandledKey n={handled.length} only={handled.every((run) => !!headOfBox(heads, run[0]!.b)?.n)} says={requestsSay(through.flatMap((x) => didIn(t, x.b)))} open={showsHandled} onTurn={() => { turns.turns.set(HANDLED, !turned); turns.open = true; drawAgain(); }} from={fromThreads(through.map((x) => x.b))} within={known(handled)} />} />
-    {showsHandled && handled.length > 0 && <ol className="org-thread-boxes light-handled" data-testid="org-thread-handled-list">{handled.map((run) => (isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier)))}</ol>}
+    {showsHandled && handled.length > 0 && <ol className="org-thread-boxes light-handled" data-testid="org-thread-handled-list">{handled.map((run) => (isRequest(run) ? request(run, true) : row(run[0]!.b, run[0]!.earlier)))}</ol>}
   </> : null;
   return (<CardAside.Provider value={aside}><LinesProvider value={lines.value}><HeldProvider value={turns}><ChangePickContext.Provider value={reply?.pick ?? pickHere}><ReadTogether.Provider value={foot ? together : null}><LongAnswersOf.Provider value={joins ? long : null}>
     {descriptionRow}
@@ -797,7 +790,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       <ol className="org-thread-boxes" {...(whole && earlierOpen ? { id: earlierId } : {})}>
         {main}
       </ol>
-      {late.length > 0 && <FoldLate id={drawing} ground={groundRef} late={late.join('\n\n')} fold={foldThese} />}
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
       {!atTop && earlierRow && (

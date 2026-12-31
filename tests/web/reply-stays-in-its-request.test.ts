@@ -184,7 +184,7 @@ const SHAPES: Record<string, () => Raw> = {
 const HIS = 'And who brings the tools?', SAID = 'The neighbour brings them.'
 /** The Request `text` is drawn in: its number. */
 const requestsWith = (text: string): Array<string | null> => [...host.querySelectorAll('[data-request]')].filter((x) => words(x).includes(text)).map((x) => x.getAttribute('data-n'))
-const LINES = ['org-request-earlier', 'org-thread-handled', 'org-thread-box-line', 'thread-time-rest', 'thread-time-rest-wip', 'thread-time-rest-done', 'thread-time-line', 'org-thread-show', 'org-request-read'].map((id) => `[data-testid="${id}"]:not([aria-expanded="true"])`).join(', ')
+const LINES = ['org-thread-handled', 'org-thread-box-line', 'thread-time-rest', 'thread-time-rest-wip', 'thread-time-rest-done', 'thread-time-line', 'org-thread-show', 'org-request-read'].map((id) => `[data-testid="${id}"]:not([aria-expanded="true"])`).join(', ')
 const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click() }); await act(async () => { await new Promise((done) => setTimeout(done, 0)) }) }
 const openAll = async () => { for (let i = 0; i < 30; i++) { const el = host.querySelector(LINES); if (!el) return; await press(el) } }
 const open = async (name: string, light: boolean) => { await clear(); localStorage.clear(); fields.clear(); flags.threads_light_card = light; await draw(); await openAll() }

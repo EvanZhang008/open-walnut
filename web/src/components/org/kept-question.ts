@@ -8,7 +8,7 @@
  */
 import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
+import { askedUnder, keptQuestion, standingQuestions } from '../../../../src/core/org/kept-served';
 import { HELD_BY_THREAD, type HoldingThread } from '../../../../src/core/org/thread-holds';
 import { leftBeside } from '../../../../src/core/org/undecided';
 import { itemAsked } from '../../../../src/core/org/thread-picked';
@@ -170,14 +170,18 @@ export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread 
   } as Asks;
 }
 
-/** The card's boxes (thread-card-boxes.ts boxesOfCard), a question it keeps open as its decision box: the card's own summary is what the agent said since, never that question's words. */
+/** The card's boxes (thread-card-boxes.ts boxesOfCard), a question it keeps open as its decision box: the card's own summary is what the agent said since, never that question's words. The decision's box has the name of its question (`askOf`), so where it stands is never read off what the thread asks by then. */
 export function boxesAsking(t: OrgThread, card: CardView<OrgThreadMessage>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<OrgThreadMessage> {
   const kept = decision ? keptQuestionOf(t) : undefined;
-  if (!kept) return boxesOfCard(t, card, shared, decision, now);
+  if (!kept) {
+    const made = boxesOfCard(t, card, shared, decision, now), its = made.decision && askedUnder(t);
+    return its ? { ...made, decision: { ...made.decision!, askOf: questionNameOf(its.r) } } : made;
+  }
   const says = kept.words && (kept.unasked || !repeatsTitle(kept.words, { title: '', question: kept.ask }));
   const boxes = boxesOfCard(t, card, shared, false, now), own = decisionsSaid(t).find(({ reply: r }) => r.kind === 'ask' && r.at === kept.at && kept.box.replies?.includes(r.name));
+  const its = standingQuestions(t).find(({ r, under }) => under === kept.box.re && r.at === kept.at && kept.box.replies?.includes(r.name));
   // The card's own summary is that question's words still where the agent wrote none since: said in its box alone.
   // Under a message of his too: that box keeps his message, and what was said there since.
   const rest = (bs: typeof boxes.open): typeof boxes.open => (own ? bs.flatMap((b) => (b.live || !inDecision(b.text, b.messages, own) ? [b] : b.messages.length ? [{ key: b.key, ackId: b.ackId, kind: 'waiting' as const, messages: b.messages, asked: b.messages[0]!.at, at: b.messages[0]!.at, ack: null, waits: false as const }] : [])) : bs);
-  return { ...boxes, open: rest(boxes.open), earlier: rest(boxes.earlier), decision: { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: kept.at, ack: null, ...(says ? { text: kept.words } : {}) } };
+  return { ...boxes, open: rest(boxes.open), earlier: rest(boxes.earlier), decision: { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: kept.at, ack: null, ...(its ? { askOf: questionNameOf(its.r) } : {}), ...(says ? { text: kept.words } : {}) } };
 }

@@ -1,6 +1,7 @@
 /**
  * The quiet head of a box of the node's own words, on every box-shaped part of a card (the boxed card,
- * its combined reply's parts, the reply card's entries). A card says where it came from ONCE, in its
+ * its combined reply's parts, the reply card's entries): a first post's source, or a decision with no question. A message of the
+ * node says no kind of itself: it is known by its words and its time, and by its writer's name where another task wrote it. A card says where it came from ONCE, in its
  * head (thread-origin.ts: "Opened by this task", "From <a task below>"), and the window around it names
  * the task already; so a box never names that task again (QA round 2 of 2026-12-20: "<task>'s update",
  * "<task> opened this" on every box). A box says a source only when it is another one: the first post
@@ -9,9 +10,6 @@
  */
 import { NODE_FROM, openerTaskId, type OpenerLike } from './thread-opener-from';
 
-/** The head of the node's update, and of one a newer summary replaced (its time line says when it was). */
-export const UPDATE_HEAD = 'Update';
-export const EARLIER_UPDATE_HEAD = 'Earlier update';
 /** The decision's head, only when nothing else in its box says what it decides. */
 export const DECISION_HEAD = 'Asks you';
 

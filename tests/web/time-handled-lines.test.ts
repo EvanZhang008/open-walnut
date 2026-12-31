@@ -126,11 +126,12 @@ it('nothing that waits for him and no words he began are in a line, in threads o
     }
     // This page's stand-in keeps no field's words (the browser spec reads them): the field they are in is open, but under an answer behind
     // "1 earlier", whose own words are the Request card's to show (RequestCard.tsx).
-    for (const id of begun.values()) { if (stands(id)!.querySelector('[data-testid="org-request-earlier"]')) continue; wrote++; expect(stands(id)!.querySelectorAll('textarea').length, id).toBeGreaterThan(0) }
+    for (const id of begun.values()) { if (stands(id)!.querySelector('[data-testid="org-request-read"]')) continue; wrote++; expect(stands(id)!.querySelectorAll('textarea').length, id).toBeGreaterThan(0) }
     for (const t of whole) expect([...host.querySelectorAll(`[data-testid="thread-time-list"] [data-thread-id="${t.id}"]:not(.is-line)`)].length, `the words about the whole of ${t.id} stand`).toBeGreaterThan(0)
     for (const t of whole) expect(host.querySelectorAll(`[data-testid="thread-time-list"] [data-thread-id="${t.id}"] textarea`).length, t.id).toBeGreaterThan(0)
   }
-  expect([waits > 200, wrote > 30], `${waits} ${wrote}`).toEqual([true, true])
+  // More of the fields are behind a Request's one line since that holds all but what stands open (request-stands.ts).
+  expect([waits > 200, wrote > 10], `${waits} ${wrote}`).toEqual([true, true])
 })
 
 const ACK = { how: 'ack', at: at(3) }
@@ -174,7 +175,7 @@ it('on the card of before each keeps a line of its own', async () => {
   expect([all('thread-time-handled').length, all('thread-time-line').length]).toEqual([0, 3])
 })
 
-it('a line of handled ones says "Requests" where each behind it is one, however it was answered, the first post among them, and "handled" alone beside words that are none', async () => {
+it('a line of handled ones says "Requests" where each behind it is one, however it was answered, the first post among them, and "handled" alone where they are none', async () => {
   const ask = 'Larch or oak?', chosen = (n: number) => asked(n, 'Choose the wood', 'Larch is cheaper.', { kind: 'ask', from: 'ask', ask, askId: 'wood', options: ['Larch', 'Oak'], acted: { how: 'choice', at: at(3), pick: { id: 'a', label: 'Larch' } } })
   const words = (n: number, text: string, more: Row) => { const { asks: _asks, ...m } = asked(n, 'x', 'Good to hear.', { acted: ACK, ...more }); return { ...m, text } }
   const plain = (n: number) => asked(n, `Job ${n}`, `Job ${n} is done.`, { acted: ACK })
@@ -185,14 +186,14 @@ it('a line of handled ones says "Requests" where each behind it is one, however 
     ['a choice he made', thread({}, plain(1), chosen(2)), '2 handled Requests'],
     ['a Request that begins with words that ask nothing', thread({}, plain(1), { ...words(2, 'Thanks for that.', {}), req: 2, asksNothing: true }, { ...asked(3, 'Mix the mortar', 'It is mixed.', { acted: ACK }), req: 2 }), '2 handled Requests'],
     ['the first post beside a Request', thread(post, plain(1)), '2 handled Requests'],
-    ['words of his no agent titled beside a Request', thread({}, plain(1), words(2, 'It rained at last.', {})), '2 handled'],
+    ['words of his on a card with no Request', thread({}, words(1, 'The frost is over.', {}), words(2, 'It rained at last.', {})), '2 handled'],
   ]
   for (const [name, t, says] of SHAPES) {
     await draw([t])
     await click(all('thread-time-rest-done')[0]!)
     expect(lines(), name).toEqual([says])
     await click(all('thread-time-handled-key')[0]!)
-    expect(all('thread-time-line').filter((el) => /^Request \d/.test(text(el))).length, `${name}: its lines say so too`).toBe(says.endsWith('Requests') ? 2 : 1)
+    expect(all('thread-time-line').filter((el) => /^Request \d/.test(text(el))).length, `${name}: its lines say so too`).toBe(says.endsWith('Requests') ? 2 : 0)
   }
 })
 

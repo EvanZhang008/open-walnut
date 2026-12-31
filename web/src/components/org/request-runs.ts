@@ -14,7 +14,9 @@ import { drawnRequests, FIRST_POST } from '../../../../src/core/org/request-grou
 import { asksAnswer } from '../../../../src/core/org/thread-answer-facts';
 import { cardSays } from '../../../../src/core/org/thread-said';
 import { isTold, sayingNow, type RequestThread, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answersIn } from './decision-answer';
 import { asFiled } from './request-view-model';
+import { holdersOf, wordsHome, type Holds } from './request-words-home';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -39,7 +41,7 @@ export interface RequestHead {
   follows?: { id: string; n: number };
 }
 
-/** The Request of each message of his that asks, by message id (`n` 0: its words have no title, so they are none yet). Pure. */
+/** The Request of each message of his that asks, by message id (`n` 0: its words have no title, so they are none yet), and of each reply of one an agent opened: the grouping as the store and the phone have it. Pure. */
 export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   const msgs = t.messages as readonly Msg[];
   const out = new Map<string, RequestHead>();
@@ -55,6 +57,40 @@ export function requestHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
   return out;
 }
 
+/**
+ * The same as a card draws them: words with no title are in the one they stand in (request-words-home.ts), so `n` 0 is left only where the thread
+ * has none. Those with nothing stored under them are in the Request of the question they ended (decision-answer.ts answersIn). A message of his and
+ * what is stored under it are in ONE Request, decided here once for both: taken to the older question they ended, his words were put away with it
+ * and the answer to them stood alone in another. Every drawing of a card, its items in Time and its
+ * chat card asks this one, of a decision and of an answer alike: read apart, a question and the answer beside it stood in two Requests. Pure.
+ */
+export function cardHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
+  const heads = storedHeads(t), out = new Map(heads);
+  const ended = new Map([...answersIn(t)].flatMap(([r, his]) => { const under = holdersOf(t).find((m) => m.replies?.includes(r))?.id; return his.flatMap((m) => (under && under !== m.id ? [[m.id, under] as const] : [])); }));
+  for (const m of t.messages as readonly Msg[]) {
+    if (heads.get(m.id)?.n !== 0) continue;
+    const at = m.replies?.length ? undefined : out.get(ended.get(m.id) ?? ''), h = at?.n ? at : wordsHome(t, heads, m as Holds);
+    if (h) out.set(m.id, h);
+  }
+  return out;
+}
+
+const STORED = new WeakMap<OrgThread, ReadonlyMap<string, RequestHead>>();
+/** requestHeads, worked out once for a thread as it is. */
+function storedHeads(t: OrgThread): ReadonlyMap<string, RequestHead> {
+  let heads = STORED.get(t);
+  if (!heads) STORED.set(t, heads = requestHeads(t));
+  return heads;
+}
+
+/**
+ * Words of his that are drawn in a Request and are none of it as they are stored (request-words-home.ts): they keep the number they were filed with.
+ * What he writes from that Request's own Reply is of the Request, never of them: named by them, it was filed as a second question of theirs, and the
+ * answer to it ended both. His answer to a decision (`answersIn`) is of the Request that asked. Pure.
+ */
+export const onlyDrawnIn = (t: OrgThread, b: { messages: ReadonlyArray<{ id: string }> }, answers: (id: string) => boolean): boolean =>
+  b.messages.length > 0 && !b.messages.some((m) => !!storedHeads(t).get(m.id)?.n || answers(m.id));
+
 /** The card's own words, as their box is keyed. */
 const SUMMARY = 'description';
 /** The card's own words are kept under its first post, or no message of his is there to hold them. */
@@ -66,9 +102,10 @@ function saidOnPost(t: OrgThread): boolean {
   return (!t.messages.length || (says(t.opener as { replies?: ThreadReply[] } | undefined) && !(t.messages as readonly Msg[]).some(says)));
 }
 
-/** The Request a box belongs to: its first message's; the first post's for that post and what is kept under it; none for other words of the node's, a decision (light-request.ts homeOf), or words that ask nothing. */
-export function headOfBox(heads: ReadonlyMap<string, RequestHead> | null, b: { key?: string; kind?: string; messages: ReadonlyArray<{ id: string }> }): RequestHead | undefined {
+/** The Request a box belongs to: the one it was put in (`card`), else its first message's; the first post's for that post and what is kept under it; none for other words of the node's, a decision (light-request.ts homeOf), or words that ask nothing. */
+export function headOfBox(heads: ReadonlyMap<string, RequestHead> | null, b: { key?: string; kind?: string; card?: string; messages: ReadonlyArray<{ id: string }> }): RequestHead | undefined {
   if (!heads) return undefined;
+  if (b.card !== undefined) return heads.get(b.card);
   const his = b.messages[0];
   if (his || b.kind === 'decision') return his && heads.get(his.id);
   const h = heads.get(b.key ?? '');
@@ -76,8 +113,8 @@ export function headOfBox(heads: ReadonlyMap<string, RequestHead> | null, b: { k
 }
 
 /**
- * The head of a box that is in no Request, drawn in the same format so that every box of a card reads alike:
- * what the agent wrote on its own, or words of the user that ask nothing. Pure.
+ * The head of a box that is in no Request (`n` 0): a plain message by its time, with no name and no frame. What the agent wrote with nothing
+ * to say a home of it (request-home.ts), or words of his no agent has titled. Pure.
  */
 export const looseHead = (b: { key: string }): RequestHead => ({ id: b.key, n: 0, times: 1 });
 
@@ -118,14 +155,17 @@ const runAt = <X extends { b: { kind?: string; card?: string; at: string; asked?
   const said = (b: X['b']): string => b.messages[0]?.at ?? b.asked ?? b.at, first = run.find(({ b }) => b.kind !== 'decision');
   return run.flatMap((x) => (x.b.kind === 'decision' ? [x.b.at] : x === first || x.b.card ? [said(x.b)] : [])).reduce((a, b) => (b < a ? b : a));
 };
+/** When Request `h` was first asked: where a run stands whose every box was put in it (`card`), for those came later than it. Pure. */
+export const askedFirst = (t: OrgThread, h: RequestHead | undefined): string | undefined => (h?.n ? (h.first ? t.opener?.at : (t.messages.find((m) => m.id === h.id) ?? holdersOf(t).flatMap((m) => m.replies ?? []).find((r) => r.id === h.id))?.at) : undefined);
 
 /**
  * A card's runs in the order they read, "Request 1" before "Request 2": a Request by when it was first asked, words of the
  * node and a decision by when they came. By the answer's time (the boxes' own order) an older question answered late stood under a newer
  * one, and moved as its answer came; neither of these times ever changes. Pure.
  */
-export function inAskedOrder<X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(runs: readonly X[][]): X[][] {
-  return runs.map((run, i) => ({ run, i, at: runAt(run) })).sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i).map((x) => x.run);
+export function inAskedOrder<X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(runs: readonly X[][], asked: (run: readonly X[]) => string | undefined = () => undefined): X[][] {
+  const at = (run: readonly X[]): string => { const said = runAt(run), first = asked(run); return first && first < said ? first : said; };
+  return runs.map((run, i) => ({ run, i, at: at(run) })).sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i).map((x) => x.run);
 }
 
 /**
@@ -170,7 +210,7 @@ function askedFor(u: Box, messages: readonly Msg[], apart: boolean): { id: strin
  * head and Response: words said while at work are an answer of its own here, and a box is cut wherever the next
  * message is another Request, answered or not. Pure.
  */
-export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedOwn(!!boxes.decision), heads: ReadonlyMap<string, RequestHead> = requestHeads(t)): CardBoxes<OrgThreadMessage> {
+export function withOwnAnswers(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread, stored: Stored = storedOwn(!!boxes.decision), heads: ReadonlyMap<string, RequestHead> = cardHeads(t)): CardBoxes<OrgThreadMessage> {
   const atWork = storedAlone(!!boxes.decision, true);
   const byId = new Map((t.messages as readonly Msg[]).map((m) => [m.id, m]));
   const updates = new Set([...boxes.open, ...boxes.earlier].filter((b) => b.kind === 'update').map((b) => flat(b.text ?? '')));
@@ -245,9 +285,8 @@ function withTimes(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<
 }
 
 /**
- * News kept under a question that has its answer, said on that question's card and not beside it as an "Update" of no Request
- * (a message has one place for an answer; while that holds the older one, the newest reply to the question would stand
- * alone). Its words come from the thread's store (request-more-answers.ts); here its box goes, and its
+ * News kept under a question that has its answer, said on that question's card and not beside it in a box of its own.
+ * Its words come from the thread's store (request-more-answers.ts); here its box goes, and its
  * Acknowledge goes to the question's, which comes into view with it. Pure.
  */
 function withNewsOn(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {

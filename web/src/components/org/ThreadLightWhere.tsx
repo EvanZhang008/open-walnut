@@ -60,7 +60,7 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
     return [
       { key: 'top', label: 'Top of this card', onSelect: top },
       ...waitsByRequest(at).map(({ request, count, first, kind }, i) => {
-        const name = (request && requestWords(request)) || (kind === 'decide' ? 'The question' : 'Update');
+        const name = (request && requestWords(request)) || (kind === 'decide' ? 'The question' : 'A message');
         const waits = [count.decide ? sweepDecideWords(count.decide) : '', count.read ? sweepReadWords(count.read) : ''].filter(Boolean).join(' \u00b7 ');
         return { key: `${i}`, label: <span className="thread-light-where-row"><span className="thread-light-where-card">{name}</span> <small>{waits}</small></span>, onSelect: () => land(at, first, kind) };
       }),

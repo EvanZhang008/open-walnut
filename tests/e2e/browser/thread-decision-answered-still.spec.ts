@@ -27,6 +27,7 @@ import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { readsPaint, type PaintReader } from './painted-frames'
 import { PROD } from './thread-leave-stay-helpers'
 import { fetchWholeThreads } from './threads-whole-answer'
+import { stillWaits } from './thread-look-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -413,7 +414,7 @@ for (const width of WIDTHS) {
     const id = idOf(width, 'own', 'asks'), waits = `${id.replace('th-', 'tm-').slice(0, -1)}2`, c = await openCard(page, width, id, HIS)
     const box = c.locator(`[data-testid="org-thread-entry"][data-entry="${waits}"]`), decision = c.locator('[data-decision-box]'), words = 'slow:1500 The path side first'
     // A question nobody answered stands whole as the card is drawn (RequestCard.tsx useReadAsDrawn), its Reply there with no press first.
-    await expect(box).toContainText('No reply yet')
+    await stillWaits(box)
     await expect(box.getByTestId('org-thread-box-line'), 'never folded to a line').toHaveCount(0)
     await inMiddle(page, box.getByTestId('org-thread-box-reply'))
     await box.getByTestId('org-thread-box-reply').click()

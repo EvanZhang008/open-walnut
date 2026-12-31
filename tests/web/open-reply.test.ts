@@ -83,6 +83,7 @@ const { ChatCardReplyRow } = await import('../../web/src/components/sessions/cha
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { drewNot } = await import('../../src/core/org/box-ref')
 const { boxReplyDraftKey, cardDraftKey, chatCardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { draftKeysChanged, writeDraft } = await import('../../web/src/utils/drafts')
 const { NOW, TASK, at, owner } = await import('./helpers/reply-place-walk')
@@ -173,12 +174,15 @@ describe('a Request of a thread', () => {
     expect(request(1) === null || count(request(1), PLAIN) === 0).toBe(true)
     expect(count(request(2), PLAIN)).toBe(1)
   })
-  it('has none beside the field of a decision that waits in it', async () => {
+  it('has its own beside a decision that waits in it, an answer between them, never right under the decision\'s field', async () => {
     await drawThread(beds({ state: 'needs', needsAt: at(10), askId: 'ask-bed-1', ask: 'Water bed two now?', options: [{ id: 'y', label: 'Now' }, { id: 'n', label: 'Later' }] }))
     const box = host.querySelector('[data-decision-box]')!
     expect(count(box, FIELD), 'its own answer').toBe(1)
-    const around = box.closest('[data-request]')
-    expect(around ? count(around, `${PLAIN}[role="textbox"]`) : 0).toBe(0)
+    const around = box.closest('[data-request]')!, own = around.querySelectorAll(`${PLAIN}[role="textbox"]`)
+    expect(own.length).toBe(1)
+    // What is drawn between them: his words and the answer that came after the decision.
+    const said = around.textContent!, last = own[0]!.closest('.org-thread-entry-meta')!
+    expect([said.indexOf('Water bed two now?') < said.indexOf('Weeded to the fence.'), said.endsWith(last.textContent!), [...around.querySelectorAll('.org-thread-entry-meta')].at(-1) === last], said).toEqual([true, true, true])
   })
   it('takes the caret at a click and at the Tab key, and is the plain box again once left empty', async () => {
     await drawThread(beds())
@@ -339,5 +343,101 @@ describe('what is dragged, recorded or added', () => {
     expect(words.isConnected).toBe(true)
     expect(words.style.minHeight).toBe('')
     await later()
+  })
+})
+
+/**
+ * Every Request that waits for him has a field of its own in its last row, whichever decision the card asks now: one sentence may answer all
+ * of it. Only where its one open decision is its last message is that decision's field the Request's, and the row has the quiet key there.
+ */
+describe('a Request with decisions in it', () => {
+  const POLES = 'th-0a0b0c0d0f01'
+  const reply = (n: number, name: string, minAgo: number, more: object) => ({ id: `rp-0a0b0c0d0f${n}`, name, at: at(minAgo), filedAt: at(minAgo), placed: true, kind: 'answer', from: 'answer', ...more })
+  const asks = (n: number, name: string, minAgo: number, ask: string, labels: string[], more: object = {}) => reply(n, name, minAgo, { kind: 'ask', from: 'ask', text: `About it: ${ask}`, ask, askId: `ak-0a0b0c0d0f${n}`, options: labels, ...more })
+  const OLDER = 'Reed or willow for the last pole?', NOW_ASK = 'Which can waters the poles?'
+  const kept = (n: number, name: string, minAgo: number) => asks(n, name, minAgo, OLDER, ['Reed', 'Willow'], { undecided: true, keptOpen: at(20) })
+  const current = (n: number, name: string, minAgo: number) => asks(n, name, minAgo, NOW_ASK, ['The tin one', 'The long one'])
+  const his = (n: number, minAgo: number, text: string, replies: object[]) => ({ id: `tm-0a0b0c0d0f0${n}`, at: at(minAgo), text, via: 'chat', req: n, round: 'A', readsNothing: true, asks: text, replies })
+  /** The card asks NOW_ASK; `messages`: where its two decisions stand. */
+  const poles = (messages: object[]) => ({
+    id: POLES, title: 'The bean poles', titled: true, state: 'needs', createdAt: at(90), updatedAt: at(10), ask: NOW_ASK, askId: 'ak-0a0b0c0d0f13', needsAt: at(10), reply: `About it: ${NOW_ASK}`, replyAt: at(10),
+    options: [{ id: 'o1', label: 'The tin one' }, { id: 'o2', label: 'The long one' }], messages,
+  })
+  const SHAPES = {
+    'two in one Request': () => poles([his(1, 60, 'how are the bean poles', [reply(11, 'A1', 40, { text: 'Nine poles stand.' }), kept(12, 'A2', 30), current(13, 'A3', 10)])]),
+    'two in two Requests, the older one not last': () => poles([his(1, 60, 'how are the bean poles', [kept(12, 'A1', 40), reply(11, 'A2', 30, { text: 'The string is tight again.' })]), his(2, 20, 'and the cans', [current(13, 'A1', 10)])]),
+    'two in two Requests, each the last of its own': () => poles([his(1, 60, 'how are the bean poles', [reply(11, 'A1', 40, { text: 'Nine poles stand.' }), kept(12, 'A2', 30)]), his(2, 20, 'and the cans', [current(13, 'A1', 10)])]),
+  }
+  /** The Request's own last row: after every answer's. */
+  const own = (n: number) => [...request(n).querySelectorAll('.org-thread-entry-meta, [data-testid="org-request-own-row"]')].at(-1) ?? null
+  /** What the last row of Request `n` has for his words: an open box, the quiet key, or nothing. */
+  const row = (n: number) => { const r = own(n); return !r ? 'none' : r.querySelector(`${PLAIN}[role="textbox"]`) ? 'box' : r.querySelector(`button${PLAIN}`) ? 'key' : 'none' }
+  const decisions = () => count(host, '[data-testid="org-thread-kept-answer"]') + count(host, '[data-decision-box] .org-thread-box-field textarea, [data-decision-box] textarea')
+
+  it.each([
+    ['two in one Request', { 1: 'box' }],
+    ['two in two Requests, the older one not last', { 1: 'box', 2: 'key' }],
+    ['two in two Requests, each the last of its own', { 1: 'key', 2: 'key' }],
+  ] as const)('%s: each has its own, never two boxes on top of each other', async (shape, rows) => {
+    await drawThread(SHAPES[shape]())
+    expect(Object.fromEntries(Object.keys(rows).map((n) => [n, row(Number(n))])), host.textContent!).toEqual(rows)
+    for (const n of Object.keys(rows)) expect(count(request(Number(n)), `${PLAIN}[role="textbox"]`), `Request ${n}: one box at most`).toBeLessThanOrEqual(1)
+    expect(decisions(), 'each decision keeps its own field').toBeGreaterThanOrEqual(2)
+  })
+  it('sends what he types there to the Request, naming none of its decisions', async () => {
+    const got: Array<{ text: string; box: Record<string, unknown> | undefined; press: unknown }> = []
+    await drawThread(SHAPES['two in one Request'](), (async (_id: string, text: string, _images: unknown, box: Record<string, unknown> | undefined, _o: unknown, _seen: unknown, press: unknown) => { got.push({ text, box, press }); return true }) as never)
+    const box = own(1)!.querySelector('[data-testid="org-thread-box-reply"]')!
+    await fire(box, 'click')
+    await type(request(1), 'Willow, and the long can')
+    await fire(request(1).querySelector(FIELD)!, 'keydown', { key: 'Enter' })
+    await later()
+    expect(got.map((x) => [x.text, x.box?.re, x.press ?? null])).toEqual([['Willow, and the long can', 'tm-0a0b0c0d0f01', null]])
+  })
+  it('leaves open a decision whose own field holds his words: what he sends beside it names it as not had', async () => {
+    const got: Array<{ box: Record<string, unknown> | undefined }> = []
+    await drawThread({ ...SHAPES['two in one Request'](), drawn_to: at(5) }, (async (_id: string, _text: string, _images: unknown, box: Record<string, unknown> | undefined) => { got.push({ box }); return true }) as never)
+    const keptAnswer = host.querySelector('[data-testid="org-thread-kept-answer"]')!
+    if (!keptAnswer.querySelector(FIELD)) await fire(keptAnswer.querySelector(`${PLAIN}[role="textbox"]`)!, 'click')
+    await type(keptAnswer, 'RB_KEPT willow poles, 2 m')
+    // Kept 300 ms after his last key (ChatInput.tsx), long before he is in the other field.
+    await act(async () => { vi.advanceTimersByTime(400) })
+    await fire(own(1)!.querySelector('[data-testid="org-thread-box-reply"]')!, 'click')
+    await type(own(1)!, 'RB_REQUEST tin can for row 3')
+    await fire(own(1)!.querySelector(FIELD)!, 'keydown', { key: 'Enter' })
+    await later()
+    const not = drewNot(got[0]?.box?.drewTo as string | undefined)
+    expect([not.has('rp-0a0b0c0d0f12'), not.has('rp-0a0b0c0d0f13')], JSON.stringify(got)).toEqual([true, false])
+  })
+  it('on the lighter card too, the same rule', async () => {
+    flags.threads_light_card = true
+    await drawThread(SHAPES['two in two Requests, the older one not last']())
+    expect([row(1), count(request(1), `${PLAIN}[role="textbox"]`)], 'Request 1').toEqual(['box', 1])
+    expect(count(request(2), `${PLAIN}[role="textbox"]`), 'Request 2: the decision is its last message').toBe(0)
+    expect(row(2), 'and the quiet key in its own row').toBe('key')
+  })
+  it('keeps the words he left in it, drawn again', async () => {
+    await drawThread(SHAPES['two in one Request']())
+    await fire(own(1)!.querySelector('[data-testid="org-thread-box-reply"]')!, 'click')
+    await type(request(1), 'Reed is fine')
+    await focusOn(null)
+    // A page loaded anew: nothing of the drawing before is kept but what was stored.
+    await act(async () => { root!.unmount() })
+    root = createRoot(host)
+    await drawThread(SHAPES['two in one Request']())
+    expect(request(1).querySelector<HTMLTextAreaElement>(FIELD)?.value).toBe('Reed is fine')
+  })
+})
+
+describe('fieldRightOver', () => {
+  it.each([
+    [[], ['a', 'b'], false],
+    [['b'], ['a', 'b'], true],
+    [['a'], ['a', 'b'], false],
+    [['a', 'b'], ['a', 'b'], false],
+    [['b'], [], false],
+  ] as const)('fields %j, drawn %j: %s', async (fields, drawn, is) => {
+    const { fieldRightOver } = await import('../../web/src/components/org/request-stands')
+    expect(fieldRightOver(new Set(fields), drawn)).toBe(is)
   })
 })

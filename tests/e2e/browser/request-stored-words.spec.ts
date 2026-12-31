@@ -2,12 +2,12 @@
  * Words stored as a reply stand where that reply is stored, once (web/src/components/org/request-stored-words.ts), on cards kept
  * from when an answer also had a place on his message, in the List and by conversation:
  *
- *  1. An answer stays under its own question; a later one whose old place holds the same words says "No reply yet".
- *  2. Stored as a reply of two questions, it stands under the newest, and the other keeps its "On it." and says "Answered with Request 2".
+ *  1. An answer stays under its own question; a later one whose old place holds the same words says WIP.
+ *  2. Stored as a reply of two questions, it stands under the newest, and the other keeps its "On it."
  *  3. One more paragraph than the decision has, in the old place, is said once, with the decision.
  *  4. The first post of a thread and the question it came with are one box.
  *  5. An answer no reply holds yet is drawn, beside the older one that is a reply.
- *  6. As 2, of two messages with no title, so no number: the other names his own message that has the answer, never "Acknowledged" over nothing.
+ *  6. As 2, of two messages with no title, so no number: the other is his words alone.
  *  7. A reply he has not read stands under its own message with its key, though the first post said the very same words long before.
  *
  * Made-up threads only. Stills: LOOK_SHOTS.
@@ -18,7 +18,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
-import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
+import { T, cleanLook, seedLook, shot, stillWaits, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -113,7 +113,7 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   await show(MOVED, '1-own-question')
   await expect(under(MOVED, 'How many trays fit?')).toContainText(TRAYS)
   await expect(under(MOVED, 'How many trays fit?')).toContainText('Needs you')
-  await expect(under(MOVED, 'Who waters on Friday?')).toContainText('No reply yet')
+  await stillWaits(under(MOVED, 'Who waters on Friday?'))
   await saysOnce(MOVED, TRAYS)
 
   await show(BOTH, '2-two-questions')
@@ -122,15 +122,14 @@ for (const width of [1568, 390]) for (const view of ['list', 'time']) test(`${wi
   // Through with it: one line, till he opens it.
   const other = view === 'time' ? drawn(page, BOTH, view).filter({ hasText: 'Is the hose mended?' }) : under(BOTH, 'Is the hose mended?')
   await other.getByRole('button', { name: /Is the hose mended\?/ }).first().click()
-  await expect(other).toContainText('Answered with Request 2')
   await expect(other).toContainText('On it.')
   await show(BOTH, '2-two-questions-open')
-  // With no title on either, the one without the answer says which message of his has it.
+  // With no title on either, the one without the answer claims nothing of it.
   await show(NAMELESS, '6-no-number')
   await saysOnce(NAMELESS, DRY_WORDS)
   const first = view === 'time' ? drawn(page, NAMELESS, view).filter({ hasText: 'is the path dry' }) : under(NAMELESS, 'is the path dry')
   await first.getByRole('button', { name: /is the path dry/ }).first().click()
-  await expect(first).toContainText('Answered with your message \u201cand the gate\u201d')
+  await expect(first).not.toContainText(/Answered with/)
   await show(NAMELESS, '6-no-number-open')
   // One press reads both of the stored replies.
   await under(BOTH, 'Do the taps still drip?').getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click()

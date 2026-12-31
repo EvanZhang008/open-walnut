@@ -1,13 +1,10 @@
 /**
- * What the user is done with takes one line where it stands, and only while he is not looking (threads_request_response):
- * handled items give their room to open ones, one key expands them all, and a switch to another app and back changes
- * nothing, so he finds his place again. A Request he is done with, or one still at work with
- * nothing for him, is its title and its status (RequestCard.tsx); messages he handled inside an open one, or updates
- * between Requests, are "Acknowledged · 2"; a decision he answered is its question and his answer (answered-line.ts). Nothing changes place, and what he has not read is never in a line.
+ * What he is done with takes one line where it stands (threads_request_response), so what still needs him is all he sees. A Request with
+ * nothing open is its title and its status (RequestCard.tsx); in one that has something open, the rest is one line, "Acknowledged"
+ * (AckLine; which things: request-stands.ts); Requests put away together are one such line in their card (RunLine). Nothing changes place.
  *
- * It folds as the card is drawn, and again (useFoldAway) once the whole card was out of his sight or he comes back from
- * elsewhere in Walnut. Another app is neither. Never while he types, speaks or has words he did not send, and never
- * where the line in front of him would move.
+ * It folds as the card is drawn, as he leaves the list (fold-as-he-leaves.ts), at his Hide all, and as the minute of what he was through
+ * with ends. Never while he types, speaks or has words he did not send in it.
  */
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { DisclosureButton } from '@/components/controls/Disclosure';
@@ -15,21 +12,21 @@ import { STAY_LIVE } from '@/utils/stay-live';
 import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
+import type { Each } from './request-each';
+import { didOf } from './request-pieces';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { DONE_OPEN, onClearAll, standsOpen } from './ack-stay-release';
-import { drawAnew, drawsOther, foldBoxes, heldNow, type Held } from './drawn-open';
+import { drawAnew, drawsOther, heldNow, type Held } from './drawn-open';
 import { MIC_AT_WORK } from './stay-writing';
 import { CARDS, heldRows, onLeaving } from './fold-as-he-leaves';
 import { holdTall, letLineGo, linesUnder, lineRow, sawTall, tallOf, wrapAnew } from './pinned-line';
 
 interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: boolean; set: (open: boolean) => void }
 /** Each line of a card, by its key: whether it is open, and how to turn it. */
-interface Lines { note: (key: string, line: Line | null) => void; /** What he turned in the drawing that stands (drawn-open.ts). */ held: Held; /** Whether he opened the line `key`; one that only stands whole since he finished with it is not. */ isOpen: (key: string) => boolean }
+interface Lines { note: (key: string, line: Line | null) => void; /** What he turned in the drawing that stands (drawn-open.ts). */ held: Held; /** Whether he opened the line `key`; one that only stands whole since he finished with it is not. */ isOpen: (key: string) => boolean; /** The key that turns them all is on the page (the lighter card has it with its handled ones alone): what it says draws the card. */ keyShown: boolean; /** What it said as the card was last drawn. */ keySaid: string }
 const LinesContext = createContext<Lines | null>(null);
 /** Expand all, among what he turned: a line drawn since, inside one it opened, opens too. */
 const ALL_LINES = '*';
-/** Whether he opened the line `key` of the card this is drawn on. */
-export const useLineOpen = (): ((key: string) => boolean) => { const lines = useContext(LinesContext); return (key) => !!lines?.isOpen(key); };
 const HeldContext = createContext<Held | null>(null);
 /** What he turned in the drawing this stands in; another one, nothing of it. */
 export function useHeld(): Held { const own = useState(heldNow)[0]; return useContext(HeldContext) ?? own; }
@@ -41,15 +38,6 @@ export const HeldProvider = HeldContext.Provider;
 export function useTurned(key: string, initial: boolean, held = useHeld()): [boolean, (open: boolean) => void] { // eslint-disable-line react-hooks/rules-of-hooks -- a default of a hook's own
   const [, again] = useReducer((n: number) => n + 1, 0);
   return [held.turns.get(key) ?? initial, (o) => { held.turns.set(key, o); held.open = true; again(); }];
-}
-
-/** Which of the things drawn here stand in a line, by their keys, as this drawing first had each. `drawn`: they were drawn in it before, so one that comes now comes under his eyes. */
-export function useInLine(): { held: Held; has: (key: string) => boolean; get: (key: string) => boolean; set: (key: string, line: boolean) => void; drawn: boolean } {
-  const held = useHeld(), at = useRef<{ of: Held; was: Map<string, boolean>; drawn: boolean } | null>(null);
-  if (at.current?.of !== held) at.current = { of: held, was: new Map(held.again ? held.read : []), drawn: false };
-  const here = at.current, { was, drawn } = here;
-  here.drawn = true;
-  return { held, has: (key) => was.has(key), get: (key) => !!was.get(key), set: (key, line) => { was.set(key, line); held.read.set(key, line); }, drawn };
 }
 
 /**
@@ -71,10 +59,15 @@ export function useLine(key: string, on: boolean, folded = true): [boolean, (ope
   return [open, setOpen];
 }
 
+/** What the key that turns every line says; '' with no line, and no key. */
+const keySays = (all: ReadonlyMap<string, Line>): '' | 'Expand all' | 'Collapse all' => (!all.size ? '' : [...all.values()].some((x) => !x.open) ? 'Expand all' : 'Collapse all');
 /** What a line tells its card. Made here, so it keeps no render of the card alive (useLeanCallback.ts). */
 const linesOf = (all: Map<string, Line>, told: () => void, opens: boolean): Lines => {
+  // Those he opened. A line that comes or goes and changes neither them nor what the key says draws nothing of the card.
+  const drew = new Set<string>();
   const lines: Lines = {
     held: heldNow(),
+    keyShown: true, keySaid: '',
     isOpen: (key) => !!all.get(key)?.opened && lines.held.turns.get(key) === true,
     note: (key, line) => {
       if (!line) all.delete(key);
@@ -89,7 +82,9 @@ const linesOf = (all: Map<string, Line>, told: () => void, opens: boolean): Line
         all.set(key, line);
         if (joins && (opens || lines.held.turns.get(ALL_LINES)) && !line.open) line.set(true);
       }
-      told();
+      const open = lines.isOpen(key), moved = open !== drew.has(key);
+      if (open) drew.add(key); else drew.delete(key);
+      if (moved || (lines.keyShown && keySays(all) !== lines.keySaid)) told();
     },
   };
   return lines;
@@ -100,28 +95,39 @@ export const OpensLines = createContext(false);
 /** The room of that key till it comes: a key too, so it is as tall as the real one on every screen (2026-12-29: 28 px were kept for it, and on a phone it came 44 px tall, under his press). */
 export const ALL_SEAT = <button type="button" className="btn btn-sm btn-ghost org-request-all" data-seat="" disabled aria-hidden />;
 
-/** The lines of one card, and the key that turns them all: "Expand all" while one is shut. */
-export function useLines(): { value: Lines; key: ReactNode } {
-  const all = useRef(new Map<string, Line>());
-  const [, told] = useReducer((n: number) => n + 1, 0);
-  const opens = useContext(OpensLines), [value] = useState(() => linesOf(all.current, told, opens));
-  // The key he presses stays under his pointer: the lines open over it and under it alike (2026-12-25: at 390 px it went 592 px up).
+/**
+ * A key that opens or folds stays under his pointer as he presses it: what opens stands over it or under it, and the list's keeper, holding
+ * another line then, took the key out of his sight (592 px up for Expand all, 815 px for one line). Its press calls what this returns.
+ */
+function useKeyStays(): (el: HTMLElement) => void {
   const at = useRef<{ el: HTMLElement; at: Place } | null>(null);
   useLayoutEffect(() => {
     const key = at.current;
     at.current = null;
     if (key?.el.isConnected) keepAt(key.el, key.at);
   });
-  const some = [...all.current.values()];
-  const shut = some.some((x) => !x.open);
-  return { value, key: some.length > 0 && (
+  return useLeanCallback((el: HTMLElement) => {
+    const box = scrollerOf(el);
+    at.current = { el, at: placeInList(el) };
+    if (box) holdInBox(box, { el });
+  }, []);
+}
+
+/** The lines of one card, and the key that turns them all: "Expand all" while one is shut. */
+export function useLines(): { value: Lines; key: ReactNode } {
+  const all = useRef(new Map<string, Line>());
+  const [, told] = useReducer((n: number) => n + 1, 0);
+  const opens = useContext(OpensLines), [value] = useState(() => linesOf(all.current, told, opens));
+  const stays = useKeyStays();
+  const says = value.keySaid = keySays(all.current);
+  return { value, key: !!says && (
     <button type="button" className="btn btn-sm btn-ghost org-request-all" data-testid="org-request-all" {...STAY_LIVE} onClick={(e) => {
-      const el = e.currentTarget, box = scrollerOf(el);
-      at.current = { el, at: placeInList(el) };
-      if (box) holdInBox(box, { el });
-      value.held.turns.set(ALL_LINES, shut);
-      some.forEach((x) => x.set(shut));
-    }}>{shut ? 'Expand all' : 'Collapse all'}</button>
+      stays(e.currentTarget);
+      // Each there is now: one that came since drew nothing here.
+      const opens = says === 'Expand all';
+      value.held.turns.set(ALL_LINES, opens);
+      [...all.current.values()].forEach((x) => x.set(opens));
+    }}>{says}</button>
   ) };
 }
 
@@ -133,7 +139,9 @@ export const doneOpen = (open: boolean): Record<string, string> => (open ? { [DO
 export const COLLAPSE = <span className="org-request-collapse">Collapse</span>;
 
 /** What he did with one message, as its own word says it, and whether that word is the choice he made on it. `none`: nothing, it asked nothing of him. */
-export interface Did { word: string; chose?: boolean; none?: true }
+export interface Did { word: string; chose?: boolean; none?: true; /** His answer did not reach the agent, and why: a failure, so a line says it though it says nothing else. */ lost?: string }
+/** What of `did` never arrived, for the end of the line it is in. Pure. */
+export const lostIn = (did: readonly Did[]): string => [...new Set(did.flatMap((x) => x.lost ?? []))].join(', ')
 
 /** Each choice he made among `did`, said in full: folded or not, what he chose stays readable ("Acknowledged \u00b7 2" alone would hide "Replied (Chose Oak)"). */
 export const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.chose).map((x) => x.word);
@@ -142,7 +150,7 @@ export const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.
  * What a line of what he is done with says, whatever it holds: no count, no kind. An arrow and the one word are enough
  * to open it; counts and kinds of handled items add noise and ask for nothing.
  */
-const DONE_WORD = STATUS5_WORDS.acknowledged;
+export const DONE_WORD = STATUS5_WORDS.acknowledged;
 
 /** What the one line of handled Requests says at its end: the choices he made in them, then that he is through. Pure. */
 export const requestsSay = (did: readonly Did[]): string => [...choicesIn(did), STATUS5_WORDS.acknowledged].join(', ');
@@ -157,12 +165,12 @@ export function requestsName(numbers: readonly number[]): string {
 }
 
 /** The line of handled Requests side by side. They stand after it in the card's own list while it is open, so none is ever made anew as it joins or leaves (drawn-open.ts foldsOf). */
-export function RunLine({ id, holds, says, from, within }: { id: string; /** The Requests in it, by what each is known by in the card: a list drawn again finds one he read here (view-place-parts.ts). */ within?: readonly string[] | undefined; /** How many stand behind it. */ holds: number; /** What he chose in them, else which they are. */ says: string; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
-  const [open, setOpen] = useLine(id, true);
+export function RunLine({ id, holds, names, lost, from, within }: { /** lostIn. */ lost: string; id: string; /** The Requests in it, by what each is known by in the card: a list drawn again finds one he read here (view-place-parts.ts). */ within?: readonly string[] | undefined; /** How many stand behind it. */ holds: number; /** Which they are, for one who hears the page: the line shows no more than that he is through. */ names: string; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
+  const [open, setOpen] = useLine(id, true), stays = useKeyStays();
   useStandsDone(open);
   return (
     <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-holds={holds} data-within={open ? undefined : within?.join('\n')} data-open={open ? '' : undefined} {...doneOpen(open)}>
-      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : says && <span className="org-request-state">{says}</span>}>
+      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-label={!open && names ? [`${DONE_WORD}: ${names}`, lost].filter(Boolean).join(', ') : undefined} {...STAY_LIVE} onClick={(e) => { stays(e.currentTarget); setOpen(!open); }} trailing={open ? COLLAPSE : lost && <span className="org-request-state">{lost}</span>}>
         {DONE_WORD}
       </DisclosureButton>
     </li>
@@ -172,19 +180,18 @@ export function RunLine({ id, holds, says, from, within }: { id: string; /** The
 /** `data-within` of a line that answers are put away in: each as a list drawn again looks for it (view-place-parts.ts partKey). */
 export const repliesWithin = (ids: readonly (string | undefined)[] | undefined): string | undefined => ids?.flatMap((x) => (x ? [`reply:${x}`] : [])).join('\n') || undefined;
 
-/** Messages he handled, side by side: one line, open in place. `answered`: it is one decision, its question and what he answered, that at the line's end till it is open. */
-export function RunFold({ id, holds, answered, says, onTurn, replies, children }: { /** The answers in it, by their messages. */ replies?: readonly (string | undefined)[] | undefined; /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answered?: { asked: string; gave: string } | undefined; id: string; /** How many stand behind it. */ holds: number; children: ReactNode }) {
-  const [open, setOpen] = useLine(id, true);
+/** The key of the one line in a Request. */
+export const innerLine = (thread: string, id: string): string => `request-read\n${thread}\n${id}`;
+/**
+ * The one line of what he is through with in a Request (request-stands.ts), where the first of it stands. It says no more than that he is through.
+ * Open, each of them stands where it was said, among what stood open, so nothing is ever made anew as it goes in the line or comes out.
+ */
+export function AckLine({ open, onTurn, holds, of }: { open: boolean; onTurn: (open: boolean) => void; /** How many stand behind it. */ holds: number; /** The answers in it. */ of: ReadonlyArray<{ each: Each }> }) {
+  const lost = lostIn(of.map((x) => didOf(x.each))), stays = useKeyStays();
   useStandsDone(open);
-  const body = useId(), turn = useRef(onTurn), answer = answered?.gave;
-  turn.current = onTurn;
-  useLayoutEffect(() => turn.current?.(), [open]);
   return (
-    <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds} data-within={open ? undefined : repliesWithin(replies)} data-open={open ? '' : undefined} {...doneOpen(open)}>
-      <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : (answer || says) && <span className="org-request-state">{answer || says}</span>}>
-        {answer ? answered!.asked : DONE_WORD}
-      </DisclosureButton>
-      {open && <div id={body} className="org-request-fold-body">{children}</div>}
+    <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds} data-within={open ? undefined : repliesWithin(of.map((x) => x.each.own?.id))} data-open={open ? '' : undefined} {...doneOpen(open)}>
+      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={(e) => { stays(e.currentTarget); onTurn(!open); }} trailing={open ? COLLAPSE : lost && <span className="org-request-state">{lost}</span>}>{DONE_WORD}</DisclosureButton>
     </div>
   );
 }
@@ -196,8 +203,8 @@ export const busy = (card: Element): boolean => (!!document.activeElement?.match
 /** What he says goes with its field. */
 const speaks = (card: Element | null | undefined): boolean => !!card?.querySelector(MIC_AT_WORK);
 
-/** Folds what `how` says of a card (none: all he is done with); the first of `rows` still there after it is held where it is. `must`: with none left, or none that holds, nothing folds. */
-type Fold = (rows: readonly Element[], how?: () => () => void, must?: boolean) => void;
+/** Folds all he is done with on a card; the first of `rows` still there after it is held where it is. */
+type Fold = (rows: readonly Element[]) => void;
 
 /**
  * Whether what he is done with folds by itself, out of his sight or as he comes back to the page. Off since 2026-12-29: a fold that did
@@ -213,12 +220,12 @@ export const FOLDS_BY_ITSELF: boolean = false;
  */
 export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, on: boolean, of: { ends: () => boolean; anew: () => () => void } = { ends: () => drawsOther(id), anew: () => drawAnew(id) }): Fold {
   const [turn, redraw] = useState(0);
-  const held = useRef<{ rows: { el: Element; at: Place; top: number }[]; undo: () => void; must: boolean } | null>(null);
+  const held = useRef<{ rows: { el: Element; at: Place; top: number }[]; undo: () => void } | null>(null);
   const drawn = useRef(of);
   drawn.current = of;
-  const fold = useLeanCallback((rows: readonly Element[], how: () => () => void = () => drawn.current.anew(), must = false) => {
-    const undo = how();
-    held.current = rows.length ? { rows: rows.map((el) => ({ el, at: placeInList(el), top: el.getBoundingClientRect().top })), undo, must } : null;
+  const fold = useLeanCallback((rows: readonly Element[]) => {
+    const undo = drawn.current.anew();
+    held.current = rows.length ? { rows: rows.map((el) => ({ el, at: placeInList(el), top: el.getBoundingClientRect().top })), undo } : null;
     redraw((n) => n + 1);
   }, [id]);
   useLayoutEffect(() => {
@@ -226,11 +233,9 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
     held.current = null;
     if (!h) return;
     const stands = h.rows.find((x) => x.el.isConnected);
-    if (!stands && !h.must) return;
-    if (stands) {
-      keepAt(stands.el, stands.at);
-      if (Math.abs(stands.el.getBoundingClientRect().top - stands.top) <= 1) return;
-    }
+    if (!stands) return;
+    keepAt(stands.el, stands.at);
+    if (Math.abs(stands.el.getBoundingClientRect().top - stands.top) <= 1) return;
     h.undo();
     redraw((n) => n + 1);
   }, [turn]);
@@ -297,33 +302,6 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
     return () => { look.disconnect(); page?.disconnect(); card.removeEventListener('focusout', left); };
   }, [id, on, ground, fold]);
   return fold;
-}
-
-/**
- * The messages of card `id` done with by no press of his while it stood open (`late`, each box's keys; `data-late`): each is a line once it
- * is out of his sight, the card in view or not (2026-12-25: a page open for hours kept an old post of four parts open over
- * the decision he was asked). Drawn after them, so it knows them all.
- */
-export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefObject<HTMLElement | null>; late: string; fold: Fold }) {
-  useEffect(() => {
-    const card = ground.current?.closest<HTMLElement>('.org-thread');
-    if (!FOLDS_BY_ITSELF || !late || !card || typeof IntersectionObserver === 'undefined') return undefined;
-    const box = scrollerOf(card);
-    const look = new IntersectionObserver((entries) => {
-      const out = entries.filter((e) => !e.isIntersecting && e.target.isConnected).map((e) => e.target as HTMLElement);
-      if (!out.length || !card.getClientRects().length || busy(card)) return;
-      const view = (box ?? document.documentElement).getBoundingClientRect();
-      const inView = (x: Element) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom; };
-      const top = [...document.querySelectorAll('.org-thread')].find((x) => scrollerOf(x) === box && inView(x));
-      const held = top ? heldRows(top, view, out) : [];
-      const seen = new Set([...card.querySelectorAll<HTMLElement>('[data-request]')].filter((x) => inView(x) && !out.includes(x)).map((x) => x.dataset.request!));
-      if (held[0] && box) holdInBox(box, { el: held[0] });
-      fold(held, () => foldBoxes(id, out.flatMap((x) => (x.dataset.late ?? '').split('\n')), seen), true);
-    }, { root: box, threshold: 0 });
-    card.querySelectorAll('[data-late]').forEach((x) => look.observe(x));
-    return () => look.disconnect();
-  }, [id, late, ground, fold]);
-  return null;
 }
 
 /** What each watched name stands on; `own`: the card's own name, which the names of its Requests pin under. */

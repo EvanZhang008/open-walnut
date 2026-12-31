@@ -87,7 +87,7 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'saidAt', 'ask
   'also',
   // Its other stored answers, each a Response with its own time on a Request (request-more-answers.ts).
   'more',
-  // Its words answer no question of his: "No reply yet" stands beside them (request-one-answer.ts waitingAsServed, RequestCard.tsx).
+  // Its words answer no question of his: its Request still says WIP (request-one-answer.ts waitingAsServed, RequestCard.tsx).
   'none',
   // The question of a decision he made, over its words (request-decided.ts, card-live-words.tsx RowWords).
   'decided',
@@ -105,9 +105,7 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'saidAt', 'ask
   // Which question of the thread that is (request-each.ts standsIn).
   'askOf',
   // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
-  'note',
-  // Where its answer is drawn, when another box of the card draws it (request-answered-at.ts, request-answered-words.ts).
-  'answeredAt']
+  'note']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as
@@ -156,7 +154,8 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     // The card without boxes draws the server's entries; none of them is the note (it rides its summary's entry).
     const plain = read('src/core/org/thread-card-entries.ts')
     expect(plain).not.toMatch(/NOTE_KEY|'earlier-note'/)
-    expect(VIEW).toMatch(/b\.history\) return EARLIER_UPDATE_HEAD/)
+    // Behind Earlier it is a message like any other: its words and its time, with no heading over it.
+    expect(VIEW).not.toMatch(/EARLIER_UPDATE_HEAD|Earlier update/)
   })
 
   it('the Earlier row and an entry in it he has not read carry the one unread dot, one per thing, never a word or a number; the row says it in words to a screen reader', () => {

@@ -3,10 +3,10 @@
  * Requests were seen with no title). A node's Threads-only view, real server, invented garden threads, the switches as
  * production has them:
  *
- *  1. His words with no title stand in the same box, headed "Message", with no number; only the titled one is numbered.
- *  2. The agent titles one by thread_update `request` while he looks: its box stays, in its place, and only its head line
- *     changes; what stands under it does not move, and what asks him to read still does.
- *  3. Titled again, with a description: one grey line under the title, unless it is that title to the letter; the thread's own fields are as they were.
+ *  1. His words with no title stand in the Request that was going on as he wrote them, the first there is before any; the titled one alone has a number.
+ *  2. The agent titles them by thread_update `request` while he looks: each is a Request of its own at once, as on a page just loaded, and what
+ *     asks him to read still does.
+ *  3. Titled again, with a description: only its head line changes, one grey line under the title; the thread's own fields are as they were.
  *  4. The same in Time, by conversation.
  *
  * Stills: test-results/request-titles/<step>-<width>.png.
@@ -48,10 +48,10 @@ function asked(s: Size, n: number, req: number, minAgo: number, text: string, as
 const garden = (s: Size) => ({
   id: threadId(s), title: `The pond pump ${s.w} ${STAMP}`, titled: true, state: 'answered', createdAt: at(200), updatedAt: at(5), latest: 'The new belt is on',
   messages: [
-    asked(s, 0, 9, 195, 'uh is the uh net back over the pond', null, [[194, 'It is, since Monday.', true]]),
-    asked(s, 1, 1, 190, 'so um why does it uh stop at night the pump', null, [[185, 'The heater and the pump start together and the switch cuts out.', false]]),
-    asked(s, 2, 2, 120, 'did the fish mind it all', 'The fish after the cold night', [[115, 'No. All nine are fine.', false]]),
-    asked(s, 3, 3, 60, 'and the belt what does a new one cost', null, [[55, 'Eleven euros.', false]]),
+    asked(s, 0, 9, 195, 'Is the net back over the pond?', null, [[194, 'It is, since Monday.', true]]),
+    asked(s, 1, 1, 190, 'Why does the pump stop at night?', null, [[185, 'The wheel and the pump start together and the wheel stalls.', false]]),
+    asked(s, 2, 2, 120, 'Did the fish mind the cold night?', 'The fish after the cold night', [[115, 'No. All nine are fine.', false]]),
+    asked(s, 3, 3, 60, 'When does the new belt come?', null, [[55, 'In eleven days.', false]]),
   ],
 })
 
@@ -108,44 +108,40 @@ for (const s of SIZES) {
     const card = await openCard(page, s)
     const names = () => card.locator('.org-request-name').allTextContents()
     const boxes = card.locator('[data-request]')
-    await expect(boxes).toHaveCount(4)
-    expect(await names()).toEqual(['Message', 'Message', 'Request 1', 'Message'])
-    await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge all')
+    const [pump, fish, belt] = [1, 2, 3].map((n) => card.locator(`[data-request="tm-0000003e${s.tag}0${n}"]`)) as [Locator, Locator, Locator]
+    const words = ['The wheel and the pump start together', 'No. All nine are fine.', 'In eleven days.']
+    await expect(boxes).toHaveCount(1)
+    expect(await names()).toEqual(['Request 1'])
+    for (const w of words) await expect(fish.getByText(w)).toBeVisible()
     await still(page, '1-untitled', s)
 
-    const [pump, belt] = [card.locator(`[data-request="tm-0000003e${s.tag}01"]`), card.locator(`[data-request="tm-0000003e${s.tag}03"]`)]
-    await pump.evaluate((el) => { (el as HTMLElement & { stood?: boolean }).stood = true })
-    const tall = () => pump.evaluate((x) => x.getBoundingClientRect().height)
-    const said = pump.locator('p').last()
-    const before = { pump: await top(pump), said: await top(said), belt: await top(belt), tall: await tall(), row: await bare() }
-    await title({ in: '#1', title: 'Pump stops at night' })
-    await expect(pump.locator('.org-request-head')).toHaveText('Request 1 Pump stops at night')
-    expect(await pump.evaluate((el) => (el as HTMLElement & { stood?: boolean }).stood), 'the same box').toBe(true)
-    expect(await names()).toEqual(['Message', 'Request 1', 'Request 2', 'Message'])
-    // On a phone the title may take a second line: it takes that room over the words he reads, which stay (2026-12-29), and nothing else.
-    const grew = await tall() - before.tall
-    expect(grew).toBeLessThan(s.w < 500 ? 30 : 1)
-    expect(Math.abs((await top(pump)) - before.pump + grew), 'its box begins higher by that line').toBeLessThan(1.5)
-    expect(Math.abs((await top(said)) - before.said), 'the words in it keep their place').toBeLessThan(1)
-    expect(Math.abs((await top(belt)) - before.belt), 'nothing under it moves').toBeLessThan(1)
-    await expect(pump.getByRole('button', { name: 'Acknowledge', exact: true }), 'it still asks him to read').toBeVisible()
+    const row0 = await bare(), first = await top(fish.getByText(words[0]!))
+    await title([{ in: '#1', title: 'Pump stops at night' }, { in: '#3', title: 'Day the belt comes' }])
+    await expect.poll(async () => ((await row()).requests as unknown[] | undefined)?.length, { message: 'the store has them' }).toBe(3)
+    await expect(boxes, 'each is its own at once').toHaveCount(3)
+    expect(Math.abs((await top(pump.getByText(words[0]!))) - first), 'the first words keep their place').toBeLessThan(1.5)
+    await expect(card.getByRole('button', { name: 'Acknowledge', exact: true }), 'each still asks him to read').toHaveCount(3)
     await still(page, '2-titled-while-looking', s)
+    await page.getByTestId('org-threads-view-time').first().click()
+    await page.getByTestId('org-threads-view-list').first().click()
+    await expect(boxes).toHaveCount(3)
+    expect(await names()).toEqual(['Request 1', 'Request 2', 'Request 3'])
+    for (const [i, box] of [pump, fish, belt].entries()) await expect(box.getByText(words[i]!)).toBeVisible()
 
-    await title([{ in: '#1', title: 'Pump and heater trip the switch', about: 'Why the pond pump stops at night, and what keeps the two from starting together after a cold evening, without a new switch' }, { in: '#3', title: 'Price of a new belt', about: 'The price of a new belt.' }])
-    await expect(pump.locator('.org-request-head')).toHaveText('Request 1 Pump and heater trip the switch')
+    await pump.evaluate((el) => { (el as HTMLElement & { stood?: boolean }).stood = true })
+    await title([{ in: '#1', title: 'Pump and wheel start together', about: 'Why the pond pump stops at night, and what keeps the two from starting together after a cold evening, without a new switch' }, { in: '#3', title: 'Day the new belt comes', about: 'The day the new belt comes.' }])
+    await expect(pump.locator('.org-request-head')).toHaveText('Request 1 Pump and wheel start together')
+    expect(await pump.evaluate((el) => (el as HTMLElement & { stood?: boolean }).stood), 'the same box').toBe(true)
     const about = pump.getByTestId('org-request-about')
     await expect(about).toBeVisible()
     expect((await about.boundingBox())!.height, 'one line').toBeLessThan(30)
     expect(await about.evaluate((el) => el.scrollWidth > el.clientWidth), 'cut where it is narrow').toBe(s.w < 500)
-    await expect(belt.locator('.org-request-head')).toHaveText('Request 3 Price of a new belt')
-    // Alike is not the same: words that may only repeat the title are shown, and only the title itself is not said twice.
-    await expect(belt.getByTestId('org-request-about'), 'as it is written').toHaveText('The price of a new belt.')
-    await title({ in: '#3', title: 'Price of a new belt', about: 'Price of a new belt' })
-    await expect(belt.getByTestId('org-request-about'), 'it is the title').toHaveCount(0)
-    expect(await bare(), 'a title is no message').toEqual(before.row)
+    await expect(belt.locator('.org-request-head')).toHaveText('Request 3 Day the new belt comes')
+    await expect(belt.getByTestId('org-request-about'), 'as the agent wrote it').toHaveText('The day the new belt comes.')
+    expect(await bare(), 'a title is no message').toEqual(row0)
     // What a title does change on the row: the list of its Requests, each one that has a title and no other (ef150bd236).
     expect(((await row()).requests as Array<{ title: string; ids: string[] }>).map((r) => [r.title, r.ids]), 'the Requests the row serves').toEqual([
-      ['Pump and heater trip the switch', [`tm-0000003e${s.tag}01`]], ['The fish after the cold night', [`tm-0000003e${s.tag}02`]], ['Price of a new belt', [`tm-0000003e${s.tag}03`]],
+      ['Pump and wheel start together', [`tm-0000003e${s.tag}01`]], ['The fish after the cold night', [`tm-0000003e${s.tag}02`]], ['Day the new belt comes', [`tm-0000003e${s.tag}03`]],
     ])
     await still(page, '3-titled-again', s)
 
@@ -158,12 +154,12 @@ for (const s of SIZES) {
     await page.getByTestId('org-threads-time-conversation').first().click()
     const items = page.locator(`[data-testid="threads-only-view"] [data-thread-id="${threadId(s)}"]`)
     // He is through with it, so it stands under the list's last line, not above it (time-for-him.ts).
-    await expect(items.filter({ hasText: 'Pump and heater trip the switch' })).toHaveCount(0)
+    await expect(items.filter({ hasText: 'Pump and wheel start together' })).toHaveCount(0)
     const only = '[data-testid="threads-only-view"]'
     await openRest(page, { root: only, list: page.locator(only) })
     // There it is a line of its own, by its Request's title; opened, that is named as on its card.
-    await items.getByTestId('thread-time-line').filter({ hasText: 'Pump and heater trip the switch' }).click()
-    await expect(items.locator('.org-request-head', { hasText: 'Request 1 Pump and heater trip the switch' })).toBeVisible({ timeout: 15_000 })
+    await items.getByTestId('thread-time-line').filter({ hasText: 'Pump and wheel start together' }).click()
+    await expect(items.locator('.org-request-head', { hasText: 'Request 1 Pump and wheel start together' })).toBeVisible({ timeout: 15_000 })
     await still(page, '4-time', s)
   })
 }

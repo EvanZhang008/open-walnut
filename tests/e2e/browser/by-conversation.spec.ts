@@ -6,7 +6,7 @@
  *     his folds. The line says what he chose, now and when he comes back, and no word in it is broken at its end.
  *  2. Scrolling a long answer, what it answers stays in sight in one line with the key that reads it; under words with no title that is
  *     the thread's name, and nothing is drawn over it.
- *  3. A sentence of his nobody answered stands once, "No reply yet", after a reload too, whatever the agent wrote on the thread
+ *  3. A sentence of his nobody answered stands once with no word on it, its Request WIP, after a reload too, whatever the agent wrote on the thread
  *     naming no message; answered, it stands once with its answer.
  *
  * Stills: LOOK_SHOTS=<directory>.
@@ -18,7 +18,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { startNode } from './thread-reply-card-helpers'
-import { T, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
+import { T, cleanLook, noLongerWaits, scroller, seedLook, setScroll, shot, stillWaits, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -121,7 +121,7 @@ for (const width of WIDTHS) {
     await still(page, 'clear-3-cleared', width)
     await expect(van.getByTestId('org-request-response').filter({ hasText: 'Acknowledged' }), 'all he read is in a line at the press').toHaveCount(0)
     await expect(van.getByText(VAN_WAITS), 'his own sentence stays').toBeVisible()
-    await expect(van.getByText('No reply yet')).toBeVisible()
+    await stillWaits(van)
     await again(page, width)
     await showRest(page)
     await van.scrollIntoViewIfNeeded()
@@ -192,7 +192,7 @@ for (const width of WIDTHS) {
     await page.keyboard.type(TYPED)
     await expect(field).toHaveValue(TYPED)
     await page.keyboard.press('Enter')
-    await expect(roses.getByText('No reply yet').first()).toBeVisible()
+    await stillWaits(roses)
     await still(page, 'typed-1-sent', width)
     await expect.poll(async () => (await answers(request, ROSES[width])).filter((m) => m.text === TYPED).length).toBe(1)
     await again(page, width)
@@ -201,7 +201,7 @@ for (const width of WIDTHS) {
     await roses.first().scrollIntoViewIfNeeded()
     await still(page, 'typed-3-reloaded', width)
     const his = roses.filter({ hasText: TYPED })
-    await expect(his.getByText('No reply yet')).toHaveCount(1)
+    await stillWaits(his)
     // The agent writes on the thread, naming no message while others wait: an item of its own, and his sentence still waits, before and after he read that.
     const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457)), file = `${walnutHome}/org/threads/${look!.lead}.json`
     /** A reply as the store keeps one, under the message he typed. */
@@ -214,7 +214,7 @@ for (const width of WIDTHS) {
     keep(98, 'Z8', 'The arch has a second screw now.', { from: 'summary', noAnswer: true })
     await again(page, width)
     await once('the agent wrote, naming no message')
-    await expect(his.getByText('No reply yet')).toHaveCount(1)
+    await stillWaits(his)
     await expect(his).not.toContainText('second screw')
     const update = ofThread(page, ROSES[width]).filter({ hasText: 'second screw' })
     await expect(update).toHaveCount(1)
@@ -222,14 +222,14 @@ for (const width of WIDTHS) {
     await acks(update).click()
     await framesDrawn(page, 8)
     await his.scrollIntoViewIfNeeded()
-    await expect(his.getByText('No reply yet')).toHaveCount(1)
+    await stillWaits(his)
     await still(page, 'typed-4-update-read', width)
     // An answer that names it, as the store keeps one.
     keep(99, 'Z9', 'They are, all four.', { from: 'answer' })
     await again(page, width)
     await once('answered and reloaded')
     await expect(his).toContainText('They are, all four.')
-    await expect(his.getByText('No reply yet')).toHaveCount(0)
+    await noLongerWaits(his)
     await his.scrollIntoViewIfNeeded()
     await still(page, 'typed-5-answered', width)
   })

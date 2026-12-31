@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime, timeAgo } from '@/utils/time';
 import { draftHolds } from '@/utils/drafts';
-import { requestHeads } from './request-runs';
+import { cardHeads } from './request-runs';
 import { cardDraftKey, repliesIn, wroteAnswer } from './thread-box-draft';
 import { handledWords } from './thread-light-foot';
 import { boxesIn, requestOf, type Conversation } from './thread-time-model';
@@ -49,7 +49,7 @@ export function firstRows(rows: readonly Row[], n: number): Row[] {
 
 /** The line of `h`, and what it opens (`children`), each a line of its own. `thread`: what a jump to its thread finds, where that one is behind it. */
 export function HandledLine({ h, open, onTurn, now, thread, children }: { h: Handled; open: boolean; onTurn: () => void; now: number; thread: Readonly<Record<string, string>>; children: ReactNode }) {
-  const { t } = h.list[0]!, n = h.list.length, heads = requestHeads(t), only = h.list.every((c) => !!requestOf(c, heads)), at = h.list.reduce((a, c) => (c.at > a ? c.at : a), '');
+  const { t } = h.list[0]!, n = h.list.length, heads = cardHeads(t), only = h.list.every((c) => !!requestOf(c, heads)), at = h.list.reduce((a, c) => (c.at > a ? c.at : a), '');
   return <>
     <li className="thread-time-item is-read is-line is-handled" data-testid="thread-time-handled" data-thread-id={t.id} data-within={open ? undefined : h.list.map((c) => c.id).join('\n')} {...thread}>
       <DisclosureButton expanded={open} block className="thread-time-line light-time-line" data-testid="thread-time-handled-key" onClick={onTurn}

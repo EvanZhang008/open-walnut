@@ -318,8 +318,7 @@ for (const s of LOOKS) test(`what he is through with is a line as its card opens
 
   card = await openCard(page, s, THROUGH.waits)
   expect(await names(card)).toEqual([expect.stringMatching(/^It drains by noon\..*Needs you/), expect.stringMatching(/^Acknowledged/)])
-  await expect(card.getByText('No reply yet'), 'his sentence says it beside its time, and no row does').toHaveCount(1)
-  await expect(card.locator('.org-request-said .org-request-when').last()).toContainText('No reply yet')
+  await expect(card.getByText(/no reply yet/i), 'no word on whether a sentence of his is answered').toHaveCount(0)
   await still(page, '5-waits', s)
   // His press moves nothing and folds nothing.
   const before = await place(card)

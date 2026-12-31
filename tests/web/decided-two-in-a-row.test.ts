@@ -112,7 +112,7 @@ afterEach(() => { vi.useRealTimers() })
 const Q2 = 'Who opens the gate?', W2 = 'The gate is locked.'
 
 const times = (w: string) => host.textContent!.split(w).length - 1
-/** The given answers, as the lines of finished requests show them at their end. */
+/** What the lines of what he is done with say at their end: nothing, but of an answer that never reached the agent. */
 const lines = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"] .org-request-state'), (el) => el.textContent)
 
 it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('one reply to two typed answers in a row stands once, with one key: a decision %s', async (_name, post) => {
@@ -125,14 +125,17 @@ it.each([['the agent opened the thread with', true], ['asked under words of his'
   expect(times(NEWS), host.textContent!).toBe(1)
 })
 
-it.each([true, false].flatMap((reworded) => ([['typed', OWN, 'reply', 'Replied', true], ['typed', OWN, 'reply', 'Replied', false], ['a pick', DAYS[0]!, 'choice', `Chose ${DAYS[0]}`, true], ['a pick', DAYS[0]!, 'choice', `Chose ${DAYS[0]}`, false]] as const).map((x) => [reworded, ...x] as const)))('a decision, its explanation reworded (%s) or not, is one line once he answered it: %s, %s, %s, %s, opened by the agent %s', async (reworded, _n, sent, how, end, post) => {
+it.each([true, false].flatMap((reworded) => ([['typed', OWN, 'reply', true], ['typed', OWN, 'reply', false], ['a pick', DAYS[0]!, 'choice', true], ['a pick', DAYS[0]!, 'choice', false]] as const).map((x) => [reworded, ...x] as const)))('a decision, its explanation reworded (%s) or not, is one line once he answered it: %s, %s, %s, opened by the agent %s', async (reworded, _n, sent, how, post) => {
   const x = new Thread(post)
   if (reworded) x.put({ ...x.t, reply: 'Both days suit the garden, and the beds are dug.', replyAt: at(40), reply_by: 'agent', updatedAt: at(40) }, 40)
   await reload(x); await choose(x, sent, 30, how)
   // While the thread is on screen, a pick's greyed box is the question and no line says it again; over a typed answer the question stands once.
   if (how === 'choice') expect(lines(), host.textContent!).toEqual([]); else expect(times(ASK), host.textContent!).toBe(1)
   x.replies(NEWS, 20); await reload(x)
-  expect(lines(), host.textContent!).toEqual(end ? [end] : [])
+  // Handled, it is one line that says no more than that; a press shows the question and what he chose.
+  expect([lines(), Array.from(host.querySelectorAll('[data-testid="org-request-read"]'), (el) => el.textContent)], host.textContent!).toEqual([[], ['Acknowledged']])
+  await act(async () => { host.querySelector('[data-testid="org-request-read"]')!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  expect(times(sent), host.textContent!).toBeGreaterThan(0)
   expect(times(NEWS), host.textContent!).toBe(1)
 })
 

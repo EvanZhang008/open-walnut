@@ -4,10 +4,10 @@
  *
  *  1. What he has not read, and what he is asked, is drawn, with nothing opened by him.
  *  2. Every message of the record is drawn, or counted in a line he can open that draws it.
- *  3. A line that says a number ("2 handled") opens so many.
+ *  3. The one line of a Request ("Acknowledged") opens as many as it holds.
  *  4. The foot's number, the answers drawn as his to read and the record's own statuses are one.
  *  5. Enter of the bar's walk, on a card with something to read, presses a key that reads all of it.
- *  6. "No reply yet" is said where the record says an answer is owed, on this card and on today's.
+ *  6. No message of his has a word on whether it was answered, on this card and on today's: what is still to come, its Request says.
  *  7. After his Clear all nothing he is done with stands open, however it came to: the card is as a page just opened draws it.
  *  8. One message is drawn once and counted once, by its name, on both looks: the card's own last word is the answer it says.
  *
@@ -296,7 +296,7 @@ const says = (text: string) => words(host).split(text.split('\n')[0]!.replace(/\
 const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click() }); await settle() }
 
 /** What stands folded and says so: each a key he can press. */
-const LINES = ['org-request-earlier', 'org-thread-handled', 'org-thread-box-line', 'thread-time-rest', 'thread-time-rest-wip', 'thread-time-rest-done', 'thread-time-line', 'org-thread-show'].map((id) => `[data-testid="${id}"]:not([aria-expanded="true"])`).join(', ')
+const LINES = ['org-request-read', 'org-thread-handled', 'org-thread-box-line', 'thread-time-rest', 'thread-time-rest-wip', 'thread-time-rest-done', 'thread-time-line', 'thread-time-handled-key', 'org-thread-show'].map((id) => `[data-testid="${id}"]:not([aria-expanded="true"])`).join(', ')
 async function openAll(): Promise<void> {
   for (let i = 0; i < 30; i++) { const el = host.querySelector(LINES); if (!el) return; await press(el) }
   throw new Error(`a line that never opens: ${host.querySelector(LINES)?.outerHTML.slice(0, 300)}`)
@@ -351,7 +351,6 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
 
 describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, the first post', (v) => {
   afterEach(() => { flags.threads_light_card = true })
-  const READ_LINE = '[data-testid="org-request-read"]:not([aria-expanded="true"])'
   it.each(NAMES.filter((x) => /the agent raised|the same, those words read|the same, beside a Request of his|an Update/.test(x)))('%s: its words, and all kept under it, stand once in both looks, what he read in a line that opens', async (name) => {
     for (const light of [true, false]) {
       flags.threads_light_card = light
@@ -360,14 +359,13 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
       const times = (of: string[]) => of.map((x) => `${says(x)}: ${x}`), once = (of: string[]) => of.map((x) => `1: ${x}`), look = light ? 'the lighter card' : "today's card"
       expect(times(unread), `${look}\n${words(host)}`).toEqual(once(unread))
       await openAll()
-      for (let key = host.querySelector(READ_LINE); key; key = host.querySelector(READ_LINE)) await press(key)
       expect(times(all), `${look}, all open\n${words(host)}`).toEqual(once(all))
     }
   })
 })
 
-describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, "No reply yet", and each message once', (v) => {
-  it.each(NAMES.filter((x) => !SHAPES[x]!.old))('%s: said in both looks where the record says an answer is owed, and nowhere else; no message drawn or counted twice', async (name) => {
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, each message once, and no word on whether his were answered', (v) => {
+  it.each(NAMES.filter((x) => !SHAPES[x]!.old))('%s: in both looks; no message drawn or counted twice', async (name) => {
     for (const light of [true, false]) {
       flags.threads_light_card = light
       const t = await show(v, name), look = light ? 'the lighter card' : "today's card"
@@ -375,7 +373,7 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
       await openAll()
       const names = [...host.querySelectorAll('[data-testid="org-request-response"][data-reply]')].map((x) => x.getAttribute('data-reply')!)
       expect(names.filter((x, i) => names.indexOf(x) !== i), `${look}: one message drawn twice\n${words(host)}`).toEqual([])
-      expect(/no reply yet/i.test(words(host)), `${look}\n${words(host)}`).toBe((t.status5.unanswered ?? []).length > 0)
+      expect(words(host), look).not.toMatch(/no reply yet|waiting for an answer|answered with/i)
     }
   })
 })
@@ -416,20 +414,21 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
   })
 })
 
-it.each(['the List', 'By conversation'] as const)('%s: a decision asked under words that answered another question is drawn in their Request, with what he handled there in one line', async (v) => {
+it.each(['the List', 'By conversation'] as const)('%s: a decision asked under words that answered another question is drawn in the Request those words asked, with what he handled there in one line', async (v) => {
   await show(v, UNDER_ANSWER)
-  const box = [...host.querySelectorAll('[data-testid="org-thread-entry"]')].find((x) => words(x.querySelector('[data-testid="org-request-asks"]')) === 'Find the seeds to be sorted')!
-  expect(words(box), words(host)).toMatch(/12 handled.*Ask D\?.*Agent asks.*Do it later/)
+  const box = [...host.querySelectorAll('[data-testid="org-thread-entry"]')].find((x) => words(x.querySelector('[data-testid="org-request-asks"]')) === 'After the frost')!
+  expect(words(box), words(host)).toMatch(/Acknowledged.*Ask D\?.*Agent asks.*Do it later/)
   expect(says('I am looking.')).toBe(0)
-  // The twelfth is his own answer to the frozen one: a result came between the two, so his words stand at their own time, once.
+  // They are his answer to the frozen one too, a question of the Request before: said once, in their own.
   await openAll()
-  const order = ['Ask C4?', 'It is scheduled.', 'sow the seeds once the frost is over', 'It goes on the 28th.', 'Ask D?']
-  expect(order.map(says), words(host)).toEqual([1, 1, 1, 1, 1])
-  expect(order.map((x) => words(host).indexOf(x)), words(host)).toEqual(order.map((x) => words(host).indexOf(x)).sort((x, y) => x - y))
+  expect(['Ask C4?', 'It is scheduled.'].map(says), words(host)).toEqual([1, 1])
+  const order = ['sow the seeds once the frost is over', 'It goes on the 28th.', 'Ask D?']
+  expect(order.map(says), words(host)).toEqual([1, 1, 1])
+  expect(order.map((x) => words(box).indexOf(x)), words(box)).toEqual(order.map((x) => words(box).indexOf(x)).filter((x) => x >= 0).sort((x, y) => x - y))
 })
 
 /** What he is done with that stands open: marked so (request-folds.tsx doneOpen), or a line's key turned. */
-const standsOpen = () => [...host.querySelectorAll('[data-done-open], [data-done-in], [data-testid="org-request-earlier"][aria-expanded="true"], [data-testid="org-thread-handled"][aria-expanded="true"], [data-testid="org-request-read"][aria-expanded="true"]')].map((x) => words(x).slice(0, 80))
+const standsOpen = () => [...host.querySelectorAll('[data-done-open], [data-done-in], [data-testid="org-thread-handled"][aria-expanded="true"], [data-testid="org-request-read"][aria-expanded="true"]')].map((x) => words(x).slice(0, 80))
 /** Every answer of `t` he had not handled, handled by now: here, on his phone or by the agent. */
 const allHandled = (t: Raw): Raw => ({ ...t, messages: t.messages.map((m: Raw) => ({ ...m, replies: (m.replies ?? []).map((r: Raw) => (r.kind === 'ask' || r.acted ? r : { ...r, ...READ })) })) })
 
@@ -459,6 +458,20 @@ describe.each(['the List', 'By conversation'] as const)('%s, his Hide all', (v) 
   })
 })
 
+// Whether a Request has a row of its own to write in is asked of what is drawn, never of what was.
+it.each(['a decision between two of his follow-ups', 'a question kept open while it works'].filter((name) => NAMES.includes(name)))('%s, answered in front of him: its row to write in stays till his Hide all, and then the card is as a page just opened draws it', async (name) => {
+  const rows = () => host.querySelectorAll('[data-testid="org-request-own-row"]').length
+  const answered = (t: Raw): Raw => { const { ask: _a, askId: _i, options: _o, needsAt: _n, ...rest } = allHandled(t); return { ...rest, state: 'answered', messages: rest.messages.map((m: Raw) => ({ ...m, replies: (m.replies ?? []).map((r: Raw) => { if (r.kind !== 'ask' || r.acted) return r; const { undecided: _u, keptOpen: _k, ...q } = r; return { ...q, acted: { how: 'choice', at: at(1), ended: true, pick: { id: 'a', label: 'Larch' } } } }) })) } }
+  const t = await show('the List', name)
+  expect(rows(), 'a decision waits').toBe(1)
+  await draw(served(answered(t), !!SHAPES[name]!.old))
+  expect(rows(), 'his answer takes no row from under his press').toBe(1)
+  await act(async () => { foldAll() }); await settle()
+  const left = words(host)
+  await show('the List', name, answered)
+  expect(left).toBe(words(host))
+})
+
 describe.each(['the List', 'By thread', 'popped out'] as const)('%s, its numbers', (v) => {
   it.each(NAMES)('%s: as many are drawn to read as the foot, the bar and the record count', async (name) => {
     const t = await show(v, name)
@@ -468,11 +481,11 @@ describe.each(['the List', 'By thread', 'popped out'] as const)('%s, its numbers
       expect(n, 'the record').toBe(unreadOf(t).length)
       if (/\d/.test(foot)) expect(foot).toBe(`Acknowledge all ${n}`)
     }
-    // His answers stand under the questions they answered, in one part with them: they are counted with it.
-    if (name !== UNDER_ANSWER) for (const key of host.querySelectorAll('[data-testid="org-request-earlier"]')) {
-      const many = () => host.querySelectorAll('[data-testid="org-request-response"], .org-request-said').length
-      const before = many(); await press(key)
-      expect(many() - before, words(key)).toBe(Number.parseInt(words(key), 10))
+    for (const line of host.querySelectorAll('[data-testid="org-request-fold"]')) {
+      const many = () => host.querySelectorAll('[data-testid="org-request-response"], .org-request-said, .org-request-decision').length
+      const before = many(), holds = Number(line.getAttribute('data-holds'))
+      await press(line.querySelector('[data-testid="org-request-read"]')!)
+      expect(many() - before, words(line.closest('li'))).toBe(holds)
     }
   })
 })
@@ -489,7 +502,7 @@ const PICTURE = JSON.stringify([{ id: 'pic-1', kind: 'image', name: 'bed.png', s
 
 describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, words he began under an answer', (v) => {
   const READ_ONE = 'an answer he read, one he did not', TWINS = 'three answers of one moment, one the beginning of another'
-  it('stand with that answer, which is not put away behind "1 handled"', async () => {
+  it('stand with that answer, which is not put away in the line', async () => {
     await show(v, READ_ONE)
     expect(says('On Monday, at noon.'), 'read, so behind the key').toBe(0)
     await show(v, READ_ONE, undefined, () => keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })))
@@ -499,10 +512,10 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
   })
   it('stand there still after he opened the key, wrote, and closed it', async () => {
     await show(v, READ_ONE)
-    const key = () => host.querySelector('[data-testid="org-request-earlier"]')
+    const key = () => host.querySelector('[data-testid="org-request-read"]')
     await press(key()!)
     await act(async () => { keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })) })
-    expect(words(key()), 'its number does not change under his hand').toBe('2 handledCollapse')
+    expect(words(key()), 'it does not change under his hand').toBe('AcknowledgedCollapse')
     await press(key()!)
     expect(says('On Monday, at noon.')).toBe(1)
   })
@@ -518,7 +531,7 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
     expect(localStorage.getItem(old())).toBeNull()
     expect([1, 2, 3].map((n) => localStorage.getItem(answerDraftKey(ID, POST_1, { id: `rp-00000000000${n}` }))).filter(Boolean)).toEqual([WROTE])
   })
-  it('an answer he put aside keeps its Acknowledge, and Enter leaves it', async () => {
+  it('an answer he put aside stands beside one he has not read, keeps its Acknowledge there, and Enter leaves it', async () => {
     const t = await show(v, 'an answer he put aside, one he did not read')
     expect(Object.values(t.status5.messages)).toContain('wait')
     expect(answer('A1')?.querySelector('[data-testid="org-response-ack"]')).toBeTruthy()

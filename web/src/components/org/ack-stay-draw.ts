@@ -361,6 +361,27 @@ function rowDrawn(t: OrgThread, s: Stay): OrgThread {
   return p ? withRepicks(withLeft(p, t), t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row);
 }
 
+type Filed = { id?: string; name: string; kind?: string; acted?: unknown };
+/**
+ * `live` with what he did on each message of the node since `was` undone, as asAtPress undoes the older read marks: the lists
+ * read what is for him by these acts too (thread-view.ts unreadByActs), so with the act his press filed a list with no groups
+ * had nothing for him on the card and dropped it as the server took the press, with its minute and its Undo. For a card greyed
+ * whole; on one with greyed boxes an act says which of its other messages he is done with. A question keeps his answer: while he
+ * looks he can change what he picked by it (thread-repick.ts). `live` itself when there is none. Pure.
+ */
+function actsAsAtPress(live: OrgThread, was: OrgThread): OrgThread {
+  const named = (head: string | undefined, r: Filed): string => r.id ?? `${head ?? ''} ${r.name}`;
+  const heads = (t: OrgThread) => [...t.messages, ...(t.opener ? [t.opener] : [])] as unknown as Array<{ id?: string; replies?: readonly Filed[] }>;
+  const open = new Set(heads(was).flatMap((m) => (m.replies ?? []).filter((r) => !r.acted && r.kind !== 'ask').map((r) => named(m.id, r))));
+  const undone = <M>(head: M): M => {
+    const m = head as { id?: string; replies?: readonly Filed[] };
+    if (!m.replies?.some((r) => r.acted && open.has(named(m.id, r)))) return head;
+    return { ...m, replies: m.replies.map((r) => { if (!r.acted || !open.has(named(m.id, r))) return r; const { acted: _acted, ...rest } = r; return rest; }) } as M;
+  };
+  const messages = live.messages.map(undone), opener = live.opener && undone(live.opener);
+  return opener === live.opener && messages.every((m, i) => m === live.messages[i]) ? live : { ...live, messages, ...(opener ? { opener } : {}) };
+}
+
 /**
  * A card greyed whole is drawn from its LIVE row, greyed (the 2026-12-11 03:10Z amendment, D1): what
  * came on it during the stay is drawn into it, never the old look at his press. It keeps the group and
@@ -374,8 +395,9 @@ function rowDrawn(t: OrgThread, s: Stay): OrgThread {
  * row, and drawn without them the greyed card got shorter and its neighbours moved (2026-12-24, QA: 54 px at
  * 1440 wide, 94 and 117 px at 390). Pure.
  */
-export function greyedLive(live: OrgThread, s: Stay): OrgThread {
-  if (live.closed && !s.row.closed) return withLeft(s.row, live);
+export function greyedLive(given: OrgThread, s: Stay): OrgThread {
+  if (given.closed && !s.row.closed) return withLeft(s.row, given);
+  const live = actsAsAtPress(given, s.row);
   const fields = s.said || s.gone ? CHOICE_FIELDS : PLACE_FIELDS;
   // His words from a box's own field (`drawn`) are shown by no field: drawn as filed, never hidden till the stay's end.
   if (s.drawn) return inPlace(asAtPress(live, s.row), s.row, fields);

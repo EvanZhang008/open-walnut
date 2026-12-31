@@ -30,7 +30,7 @@ import { actedOn, isTold, type ThreadReply } from '../../../../src/core/org/thre
 import type { Status5 } from '../../../../src/core/org/thread-status5';
 import { asksNow } from './decision-ended';
 import { within } from './request-more-answers';
-import { ownPart, requestHeads, storedAlone } from './request-runs';
+import { ownPart, cardHeads, storedAlone } from './request-runs';
 import { withoutUnnamed } from './request-unnamed';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -135,7 +135,7 @@ export function ofTwoTurns(t: OrgThread, a: Pick<Box, 'messages' | 'text'>, b: P
   return said.length > 1 && under(a).some((x) => under(b).some((y) => twoTurns(x.r, y.r)));
 }
 
-/** A card's boxes with each reply where the thread keeps it, and the thread as the rest of the drawing reads its replies (`kept`, with only the answers his messages have; `whole`: with the words that answer none of them too, each drawn in a box of its own by request-unnamed.ts; which messages are one Request is read of `t` itself). */
+/** A card's boxes with each reply where the thread keeps it, and the thread as the rest of the drawing reads its replies (`kept`, with only the answers his messages have; `whole`: with the words that answer none of them too, each a message by itself in its Request: request-unnamed.ts, request-home.ts; which messages are one Request is read of `t` itself). */
 export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { boxes: CardBoxes<OrgThreadMessage>; kept: OrgThread; whole: OrgThread } {
   const served = (t as { status5?: Status5 }).status5;
   if (!served) return { boxes, kept: withoutUnnamed(t), whole: t };
@@ -143,8 +143,8 @@ export function asStored(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): { bo
   const byId = new Map((kept.messages as readonly Msg[]).map((m) => [m.id, m]));
   const owed = new Set(served.unanswered);
   const last = storedAlone(!!boxes.decision, true);
-  let heads: ReturnType<typeof requestHeads> | undefined;
-  const headOf = (id: string): string | undefined => (heads ??= requestHeads(t)).get(id)?.id;
+  let heads: ReturnType<typeof cardHeads> | undefined;
+  const headOf = (id: string): string | undefined => (heads ??= cardHeads(t)).get(id)?.id;
   // As they stand first: the look inside longer words is for what is left.
   const holds = (m: Msg | undefined, text: string, words: string): boolean => !!m?.replies?.length && (!!by.get(words)?.some((x) => x.m.id === m.id && m.replies!.some((r) => r.name === x.r.name && r.at === x.r.at))
     || m.replies.some((r) => within(r.text, text) || within(r.ask ?? '', text)));

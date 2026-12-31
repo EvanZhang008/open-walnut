@@ -77,10 +77,9 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
 
   await page.reload()
   await expect(first, 'after a reload, under the card he replied on').toContainText('Replied', { timeout: 60_000 })
-  await expect(first).toContainText(/Waiting for an answer|Got an answer/)
   await expect(first.getByTestId('org-thread-bubble')).toHaveText([HIS])
   await expect(last, 'never on the later one').toContainText('Needs you')
-  await expect(last).not.toContainText(/Replied|Waiting for an answer|Got an answer/)
+  await expect(last).not.toContainText(/Replied/)
   await first.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath(`${width}-2-reload.png`) })
 

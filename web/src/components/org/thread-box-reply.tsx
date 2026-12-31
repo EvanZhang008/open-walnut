@@ -168,8 +168,8 @@ export function WordsAtEnd({ t, asks, boxes, to }: { t: OrgThread; /** The threa
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
  * `run`: the boxes this one Reply stands for (a Request's). `request`: that Request, whose card draws all he sent from here (`sent`) as messages of his in it.
- * `only`: that draft alone, one more field. `asKey`: a question waits in that Request, with a field of its own: the Reply is a key till he presses it. */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string, asKey?: boolean): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
+ * `only`: that draft alone, one more field. */
+export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
   const own = boxReplyDraftKey(t.id, b.key);
   // Drawn anew once words are saved here after it was drawn: the last ones typed on a card as it was merged away.
   useSyncExternalStore(onDraftKeys, () => (only ? '' : repliesIn(t, run).join('\n')));
@@ -309,7 +309,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     // His messages this box has now, whose words stand under it where he wrote them, or in another place of the card: drawn once.
     stands: b.messages.filter((m) => saidInPlace(to.standing, m) || (!!to.stays && (sent ? [...before, sent] : before).some((s) => filedAs(s, m)))),
     open: asMessage && (open || ready),
-    key: asMessage ? <OpenReply rowRef={keyRef as RefObject<HTMLDivElement>} className="org-thread-box-reply-key" testId="org-thread-box-reply" name={replyName(name)} asKey={asKey} word={word} onOpen={press} onLeave={() => { if (!onWay.current) setOpen(false); }}>{(open || ready) && (
+    key: asMessage ? <OpenReply rowRef={keyRef as RefObject<HTMLDivElement>} className="org-thread-box-reply-key" testId="org-thread-box-reply" name={replyName(name)} word={word} onOpen={press} onLeave={() => { if (!onWay.current) setOpen(false); }}>{(open || ready) && (
       <div ref={root} data-testid="org-thread-box-reply-field" data-ready={open ? undefined : ''}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}
         onFocus={() => { setStays(true); left.onFocus(); }} onBlur={(e) => { if (document.activeElement !== e.target) setStays(false); left.onBlur(e); }} onCompositionStart={again} onInput={again} onPaste={again}>

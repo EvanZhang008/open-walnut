@@ -12,7 +12,7 @@ import { boxGreyed, cardGreyed, undoOf } from './ack-stay';
 import { COLLAPSE, doneOpen, useStandsDone } from './request-folds';
 import { useKeptByPress } from './kept-by-press';
 import { useCardKey } from './CardAckAll';
-import { holdsOf, leftIn } from './RequestCard';
+import { holdsOf, leftIn } from './request-pieces';
 import { LongAnswersOf, notSeenWords, staysUnread, useUnopened } from './long-answer';
 import { boxesAckAll } from './thread-card-ack';
 import type { CardBoxes } from './thread-card-boxes-model';

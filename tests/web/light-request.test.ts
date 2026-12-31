@@ -47,8 +47,9 @@ describe('the Request a decision stands in', () => {
     for (const own of [before, after]) expect(homeOf(requestHeads(own), own, decision())).toBe('m1')
   })
   it('stored under words he wrote after it was asked: the Request there was then', () => {
-    const late = { ...t, messages: [{ ...t.messages[0]!, replies: [] }, { ...t.messages[1]!, replies: (t.messages[0] as { replies?: object[] }).replies }] } as unknown as OrgThread
-    expect([20, 5].map((min) => homeOf(requestHeads(late), late, decision({ at: at(min) })))).toEqual(['m2', 'm1'])
+    // By when the question was put, as it is kept: the box says since when the card waits on him, which another question may have begun.
+    const late = (min: number) => ({ ...t, messages: [{ ...t.messages[0]!, replies: [] }, { ...t.messages[1]!, replies: (t.messages[0] as { replies?: object[] }).replies!.map((r) => ({ ...r, at: at(min) })) }] }) as unknown as OrgThread
+    expect([[20, 20], [20, 5], [5, 5]].map(([asked, waits]) => homeOf(requestHeads(late(asked!)), late(asked!), decision({ at: at(waits!) })))).toEqual(['m2', 'm2', 'm1'])
   })
   it('his words, held by its box or drawn nowhere, stand over it once; its place on the card is theirs', () => {
     const words = { key: 'm1', ackId: 'm1', kind: 'waiting', messages: [t.messages[0]!], at: at(1), ack: null } as Box, d = decision(), held = decision({ messages: [t.messages[0]!] })

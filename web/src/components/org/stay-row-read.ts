@@ -40,12 +40,13 @@ export function missingStays(m: AckStays, live: readonly OrgThread[] | null): st
  * `live` with each row read for a held card it no longer holds (`read`, by id), only while the card is
  * held. `live` itself with none. A read answered with another thread (a merged id is answered with the
  * thread it went into: org-threads-v1.ts threadNowOf) is no row of that card: it is left out, so the
- * card stays drawn as last read and the thread it went into is drawn once, where the list holds it
- * (otherwise a duplicate row and key). Pure.
+ * card stays drawn as last read and the thread it went into is drawn once, where the list holds it.
+ * So is one stored before the row he pressed on: what is left of a hold before
+ * this one is no news on it. Pure.
  */
 export function withHeldRows(live: OrgThread[] | null, read: ReadonlyMap<string, OrgThread>, m: AckStays): OrgThread[] | null {
   if (!live || !read.size) return live;
-  const extra = [...read].filter(([id, t]) => { const s = m.stays.get(id); return t.id === id && !!s && !rowOf(live, s.row); }).map(([id, t]) => { const s = m.stays.get(id)!; return asLeftHere(s.row, t); });
+  const extra = [...read].filter(([id, t]) => { const s = m.stays.get(id); return t.id === id && !!s && !rowOf(live, s.row) && !storedLater(s.row, t); }).map(([id, t]) => { const s = m.stays.get(id)!; return asLeftHere(s.row, t); });
   return extra.length ? [...live, ...extra] : live;
 }
 
@@ -78,16 +79,15 @@ export function foldReads(was: StayReads, got: ReadonlyArray<readonly [string, O
 }
 
 /**
- * `was` as the card `id`, held anew as `held`, may be drawn while no read of it is answered. What is left of a hold
- * before says nothing where the press was on newer words since (they are the stay's), and a pressed card is not gone. Pure.
+ * `was` without the rows read of the cards `listed`, which the list holds again, and with none of `ended`, held no more, named away. A row
+ * read on its own says how a card stands only till the list holds it: kept past that, it was judged as news once the list let the card go
+ * again, and the card he had just acknowledged read as open and left at his press. `was` itself with nothing to take out. Pure.
  */
-export function leftOfBefore(was: StayReads, id: string, held: OrgThread | undefined): StayReads {
-  const row = was.rows.get(id);
-  const older = !!row && !!held && storedLater(held, row);
-  if (!older && !was.away.has(id)) return was;
+export function withoutReads(was: StayReads, listed: readonly string[], ended: readonly string[]): StayReads {
+  if (!listed.some((id) => was.rows.has(id)) && !ended.some((id) => was.away.has(id))) return was;
   const rows = new Map(was.rows), away = new Set(was.away);
-  if (older) rows.delete(id);
-  away.delete(id);
+  for (const id of listed) rows.delete(id);
+  for (const id of ended) away.delete(id);
   return { rows, away };
 }
 
@@ -128,8 +128,10 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
   const out = useRef<{ node: string; asked: Map<string, boolean> }>({ node, asked: new Map() });
   /** What each card's task said when it was last heard of (taskSays), by the card's id. */
   const said = useRef(new Map<string, string>());
-  /** The cards whose last read got no answer, and those held anew with no read answered since (leftOfBefore). */
-  const unsure = useRef(new Set<string>()), before = useRef(new Set<string>());
+  /** The cards whose last read got no answer. */
+  const unsure = useRef(new Set<string>());
+  /** Each card missing now, by the time it went missing: a read asked for before that is of another time (withoutReads). */
+  const since = useRef(new Map<string, number>()), times = useRef(0);
   const readNow = useLeanCallback((ids: readonly string[]): void => {
     if (out.current.node !== node) out.current = { node, asked: new Map() };
     const { asked } = out.current;
@@ -137,26 +139,26 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
     const now = ids.filter((id) => { const free = !asked.has(id); asked.set(id, !free); return free; });
     if (!now.length) return;
     // Each as it comes, so none waits for a slower one.
-    for (const id of now) void fetchOrgThread(node, id).then((t) => {
+    for (const id of now) { const time = since.current.get(id); void fetchOrgThread(node, id).then((t) => {
       // Another node is read for since.
       if (out.current.asked !== asked) return;
       const again = asked.get(id);
       asked.delete(id);
+      if (since.current.get(id) !== time) { if (since.current.has(id)) readNow([id]); return; }
       const was = lastReads();
       let reads = was;
       if (t === undefined) {
         // Nor was what its task said then read.
         unsure.current.add(id); said.current.delete(id);
-        if (before.current.has(id)) reads = leftOfBefore(was, id, m.stays.get(id)?.row);
       } else if (t || !again) {
         // None is not taken once a newer change was heard: the next read says.
-        unsure.current.delete(id); before.current.delete(id);
+        unsure.current.delete(id);
         reads = foldReads(was, [[id, t]]);
       }
       // Judged before the set: React runs the component once even for a set that gives the same state back.
       if (reads !== was) setRead(last.current = { node, reads });
       if (again) readNow([id]);
-    });
+    }); }
   }, [node]);
   /** Read whatever their task said: said the same again after it (done, then opened again), it is read again. */
   const readAfresh = (ids: readonly string[]): void => { for (const id of ids) said.current.delete(id); readNow(ids); };
@@ -164,13 +166,18 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
   const had = useRef<{ node: string; ids: readonly string[] }>({ node, ids: [] });
   useEffect(() => {
     const ids = want ? want.split('\n') : [];
-    const were = had.current.node === node ? had.current.ids : [];
+    const same = had.current.node === node, were = same ? had.current.ids : [];
     had.current = { node, ids };
     const fresh = ids.filter((id) => !were.includes(id));
+    const ended = were.filter((id) => !ids.includes(id)), was = lastReads();
+    const reads = withoutReads(was, live && was.rows.size ? [...was.rows.keys()].filter((id) => live.some((t) => t.id === id)) : [], ended);
+    if (!same) since.current.clear();
+    for (const id of ended) since.current.delete(id);
+    if (reads !== was) setRead(last.current = { node, reads });
     // What its task said before it went missing (or on the node shown before) may have moved unheard.
-    for (const id of fresh) { said.current.delete(id); before.current.add(id); }
+    for (const id of fresh) { said.current.delete(id); since.current.set(id, ++times.current); }
     readNow(fresh);
-  }, [want, node, readNow]);
+  }, [want, node, readNow, live]);
   const reads = read.node === node ? read.reads : NO_READS;
   useEvent('org-threads:changed', (data) => {
     if (!want || (data as { taskId?: string } | null)?.taskId !== node) return;

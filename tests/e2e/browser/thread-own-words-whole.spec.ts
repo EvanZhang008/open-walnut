@@ -61,22 +61,30 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
 const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
-/** Where each card, and each Request and decision in it, stands of what is in his sight: on the screen, or against the card `from`. One he answered folds once it has left his sight, so what is out of it is not counted. */
-const places = (pane: Locator, from?: string) => pane.evaluate((root, id) => {
+interface Place { key: string; top: number; tall: number; seen: boolean }
+/** Where each card, and each Request and decision in it, stands on the page, or against the card `from`; `seen`: some of it is in his sight. */
+const places = (pane: Locator, from?: string): Promise<Place[]> => pane.evaluate((root, id) => {
   const all = [...root.querySelectorAll('[data-testid="org-thread"], [data-testid="thread-time-item"], [data-testid="org-thread-entry"]')].filter((e) => e.getClientRects().length)
   let view = all[0]!.parentElement!
   while (view.parentElement && !(['auto', 'scroll'].includes(getComputedStyle(view).overflowY) && view.scrollHeight > view.clientHeight)) view = view.parentElement
-  const seen = view.getBoundingClientRect()
+  const sight = view.getBoundingClientRect(), nth = new Map<string, number>()
   const top = id ? all.find((e) => e.getAttribute('data-thread-id') === id)!.getBoundingClientRect().top : 0
-  const shown = all.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > seen.top && r.top < seen.bottom && (!id || e.closest(`[data-thread-id="${id}"]`)) })
-  return shown.map((e) => `${e.getAttribute('data-thread-id') ?? e.getAttribute('data-kind')} at ${Math.round(e.getBoundingClientRect().top - top)}, ${Math.round(e.getBoundingClientRect().height)} tall`)
+  return all.map((e) => {
+    const r = e.getBoundingClientRect(), of = e.closest('[data-thread-id]')?.getAttribute('data-thread-id'), name = `${of} ${e.getAttribute('data-kind') ?? e.getAttribute('data-testid')}`, n = nth.get(name) ?? 0
+    nth.set(name, n + 1)
+    return { key: `${name} ${n}`, top: Math.round(r.top - top), tall: Math.round(r.height), seen: r.bottom > sight.top && r.top < sight.bottom && (!id || of === id) }
+  })
 }, from)
-/** `now` stands where `was` stood, to the pixel the browser rounds a scroll to. */
-const holds = (now: string[], was: string[], what: string) => {
-  const at = (rows: string[]) => rows.map((x) => x.replace(/ at -?\d+,/, ''))
-  expect.soft(at(now), what).toEqual(at(was))
-  const top = (x: string) => Number(/ at (-?\d+),/.exec(x)![1])
-  expect.soft(Math.max(0, ...now.map((x, i) => Math.abs(top(x) - top(was[i] ?? x)))), `${what}, by px`).toBeLessThanOrEqual(1)
+/**
+ * What was in his sight in `was` stands there in `now`, to the pixel the browser rounds a scroll to, and nothing new is among it. The same boxes are
+ * compared, never the two lists of what is in sight: the visible part of the list has an edge of its own, which comes and goes over a box that stands still.
+ * One he answered folds once it has left his sight, so what was out of it is not compared.
+ */
+const holds = (now: Place[], was: Place[], what: string) => {
+  const before = was.filter((x) => x.seen), had = new Map(was.map((x) => [x.key, x]))
+  const after = now.filter((x) => had.get(x.key)?.seen || (x.seen && !had.has(x.key)))
+  expect.soft(after.map((x) => `${x.key}, ${x.tall} tall`), what).toEqual(before.map((x) => `${x.key}, ${x.tall} tall`))
+  expect.soft(Math.max(0, ...after.map((x) => Math.abs(x.top - (had.get(x.key)?.top ?? x.top)))), `${what}, by px`).toBeLessThanOrEqual(1)
 }
 /** What of `words` he can read in `el` as it stands: every line of them inside each box that cuts them. */
 const readable = (el: Locator, lines: string[]) => el.evaluate((root, all) => {
@@ -125,11 +133,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await page.keyboard.press('Enter')
     await framesDrawn(page, 60)
     await shot(page, `${w}-${view}-${as}-2-sent`)
-    const rest = (rows: string[]) => {
-      if (!under) return rows
-      const own = rows.map((x) => x.startsWith(id(c))).lastIndexOf(true), next = own < 0 ? -1 : rows.findIndex((x, i) => i > own && x.startsWith('th-'))
-      return next < 0 ? [] : rows.slice(next)
-    }
+    const rest = (rows: Place[]) => (under ? rows.slice(rows.map((x) => x.key.startsWith(`${id(c)} `)).lastIndexOf(true) + 1) : rows)
     holds(rest(await places(pane)), rest(was), `${as}: nothing moves as he sends`)
   }
   const whole = async (c: Card, lines: string[], as: string = c) => {
@@ -184,7 +188,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   }
   /** The question and its greyed options are one line of the box (2026-12-29: replied to or not); his answer `lines` stands with no press while it waits (`yet`), each of his lines on the page once. */
   const together = async (c: Card, lines: string[], as: string, yet: boolean) => {
-    const line = cards(c).locator('[data-testid="org-request-read"].is-answered [aria-expanded="false"], [data-testid="org-request-read"].is-answered[aria-expanded="false"]')
+    const line = cards(c).locator('[data-testid="org-request-read"][aria-expanded="false"]')
     if (yet) await shows(c)
     await expect.soft(line, `${as} ${c}: one line`).toHaveCount(1)
     await shot(page, `${w}-${view}-${as}-${c}-line`)
@@ -200,7 +204,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     expect.soft(await readable(box, [ASK, 'On Monday', 'On Friday', ...lines]), `${as} ${c}: the question, its options and his answer, in its box`).toBe(3 + lines.length)
     for (const label of ['On Monday', 'On Friday']) await expect.soft(box.getByRole('button', { name: label, exact: true }), `${as} ${c}: greyed`).toBeDisabled()
     for (const line of lines) await expect.soft(cards(c).getByText(line, { exact: false }), `${as} ${c}: once`).toHaveCount(1)
-    await expect.soft(cards(c).getByText('No reply yet'), `${as} ${c}: said once while it is true`).toHaveCount(yet ? 1 : 0)
+    await expect.soft(cards(c).getByText(/no reply yet/i), `${as} ${c}: no word on whether they are answered`).toHaveCount(0)
     if (!yet) expect.soft(await box.evaluate((el, [his, news]) => { const text = el.textContent ?? ''; return text.indexOf(his!) >= 0 && text.indexOf(news!) > text.indexOf(his!) }, [lines.at(-1)!, NEWS]), `${as} ${c}: the reply comes after his answer`).toBe(true)
   }
   await test.step('after a reload, the agent has not replied', async () => {
@@ -210,7 +214,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     if (view !== 'list') return
     for (const [c, lines] of [['short', [SHORT, ...LINES('More')]], ['reply', LINES('Reply')]] as const) {
       await shows(c)
-      // A Request with nothing for him in it is a line in a card drawn anew, "No reply yet" at its end: his words open with it.
+      // A Request with nothing for him in it is a line in a card drawn anew: his words open with it.
       const all = cards(c).first().getByRole('button', { name: 'Expand all', exact: true })
       if (await all.count()) await all.click()
       await cards(c).first().scrollIntoViewIfNeeded()
@@ -329,12 +333,12 @@ for (const [s, [w, h]] of SIZES.entries()) for (const light of [false, true]) te
     await page.keyboard.press('Enter')
     await framesDrawn(page, 30)
     await shot(page, `${as}-thread-reply`)
-    await expect.soft(card(pear).locator('.light-foot-sent')).toContainText(/no reply yet.*And who brings the ramp\?/)
+    await expect.soft(card(pear).locator('.light-foot-sent')).toContainText('And who brings the ramp?')
     await card(plum).locator('[data-decision-box] [data-testid="org-thread-box-reply"]').click()
     await page.keyboard.insertText('Can it come before noon?')
     await page.keyboard.press('Enter')
     await framesDrawn(page, 30)
     await shot(page, `${as}-decision-reply`)
-    await expect.soft(card(plum).locator('[data-decision-box] [data-testid="org-thread-box-reply-sent"]')).toContainText(/no reply yet.*Can it come before noon\?/)
+    await expect.soft(card(plum).locator('[data-decision-box] [data-testid="org-thread-box-reply-sent"]')).toContainText('Can it come before noon?')
   })
 })

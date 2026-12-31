@@ -122,8 +122,6 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   askOf?: string;
   /** On one of `more` as a box of its own: news on the way to an answer, read. */
   note?: true;
-  /** Its answer is drawn in another box of the card: that one, by its kind, its time and his message in it (web request-answered-at.ts). */
-  answeredAt?: { kind: BoxKind; at: string; message?: string };
 }
 
 export interface BoxesInput<M extends ViewMessage> {

@@ -113,7 +113,7 @@ const watching = (on: string, says: string, grey: boolean): Part =>
 const folded: Part = { on: 'a6', says: 'card folded by its state', grey: true, open: (page) => one(page, 'a6').getByTestId('org-thread-show').click(), isOpen: async (page) => (await one(page, 'a6').count()) > 0 && (await one(page, 'a6').getByTestId('org-thread-folded').count()) === 0 }
 const COPIES = [watching('a7', 'Watching row, something new', false), watching('a8', 'Watching row, all handled', true)]
 const PARTS: Record<Look, readonly Part[]> = {
-  lighter: [handledLine('line of handled Requests', 'org-thread-handled', true), key('a2', 'handled line in a Request', 'org-request-earlier', true), folded, ...COPIES,
+  lighter: [handledLine('line of handled Requests', 'org-thread-handled', true), key('a2', 'handled line in a Request', 'org-request-read', true), folded, ...COPIES,
     reply('a4', 'reply, words not sent', 'And the gate?', { not: { build: 'a page with words not sent never moves itself (hidden-page-moves-itself.spec.ts)' } }), reply('a5', 'reply, no words', '')],
   requests: [handledLine('Acknowledged line', 'org-request-read', false), key('a2', 'Acknowledged line in a Request', 'org-request-read', true), folded, ...COPIES],
   boxes: [key('a1', 'Load earlier', 'org-thread-history', true), ...COPIES],

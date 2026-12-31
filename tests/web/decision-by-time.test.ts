@@ -8,8 +8,8 @@
 import { describe, expect, it } from 'vitest'
 import { AFTER, answered, asks, at, BENCH, clock, DID, draw, drawsOther, flags, GATE, go, he, host, id, isAsk, lost, mark, messageStatus, minutes, MIXED, NODE, openAll, opened, OPENS, read, says, SHAPES, statusItemsOf, store, thanks, THEN, twoAsked, watched, type Row } from './decision-by-time.cases'
 
-/** The card's boxes in order: the Request each is, and the minute of every thing said in it, as it stands. */
-const stands = (of = '[data-testid="org-thread-boxes"] > ol:not([data-testid="org-thread-handled-list"]) > li') => [...host.querySelectorAll(of)].map((li) => {
+/** The card's boxes in order: the Request each is, and the minute of every thing said in it, as it stands. The line over Requests he is through with is no box. */
+const stands = (of = '[data-testid="org-thread-boxes"] > ol:not([data-testid="org-thread-handled-list"]) > li:not([data-testid="org-request-fold"])') => [...host.querySelectorAll(of)].map((li) => {
   // The name of an open line says again what stands under it. What he typed in a question's own field stands in that field till the card is drawn anew: it is that question's.
   const own = li.cloneNode(true) as Element
   for (const key of [...own.querySelectorAll('[data-testid="org-request-read"][aria-expanded="true"], [data-testid="org-thread-decision-answer"]')]) key.remove()
@@ -43,13 +43,13 @@ const inSight = (): Set<number> => new Set([...host.querySelectorAll('[data-test
   return minutes(own.textContent ?? '')
 }))
 /**
- * The user's own words fold with what is handled, except where the message right before or right after them, in their Request, is not handled yet:
- * an unread reply must not stand alone while the typed answer it replies to is in a line. Asked with every line open; `seen`: what stood in the open before.
+ * His own words fold with what he handled, but where the message right after them, in their Request, is one he has not read: it answers them
+ * (request-stands.ts). Asked with every line open; `seen`: what stood in the open before.
  */
 function hidden(t: Row, seen: ReadonlySet<number>): string[] {
   const his = new Set((t.messages as Array<{ text: string }>).flatMap((m) => minutes(m.text)))
-  const open = new Set(statusItemsOf(t as never).filter((x) => ['read', 'decide'].includes(messageStatus(x.item, Date.now()) as string)).flatMap((x) => { const r = (x as { reply?: { r: { text: string; ask?: string } } }).reply?.r; return minutes(`${r?.text ?? ''} ${r?.ask ?? ''}`) }))
-  return stands().flatMap(({ said }) => { const by = [...new Set(said)].sort((a, b) => a - b); return by.filter((m, i) => his.has(m) && !seen.has(m) && (open.has(by[i - 1]!) || open.has(by[i + 1]!))) }).map((m) => `his words in a line, beside what he has not handled: w${m}`)
+  const open = new Set(statusItemsOf(t as never).filter((x) => messageStatus(x.item, Date.now()) === 'read' && !(x as { reply?: { r: { ask?: string } } }).reply?.r.ask).flatMap((x) => { const r = (x as { reply?: { r: { text: string; ask?: string } } }).reply?.r; return minutes(`${r?.text ?? ''} ${r?.ask ?? ''}`) }))
+  return stands().flatMap(({ said }) => { const by = [...new Set(said)].sort((a, b) => a - b); return by.filter((m, i) => his.has(m) && !seen.has(m) && open.has(by[i + 1]!)) }).map((m) => `his words in a line, beside what he has not handled: w${m}`)
 }
 
 
@@ -122,7 +122,7 @@ describe.each(['the card', 'the lighter card'] as const)('%s, his typed answer b
 
 // A message of thanks, marked by an agent as asking nothing, stays in the Request before it: it heads none of its own and does not go to the one after it.
 const post = async () => { await opened(1, { text: 'I walked the garden, w1.', state: 'answered' }) }
-/** The minutes said in each Request, by its number, every line on it open: null where no agent titled it. */
+/** The minutes said in each Request, by its number, every line on it open. */
 const SAID: Record<string, { make: () => Promise<void>; is: Array<[string | null, number[]]> }> = {
   'after an answered Request': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8) }, is: [['1', [1, 5, 8]]] },
   'between two Requests': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 5, 8]], ['2', [12, 13]]] },
@@ -131,7 +131,7 @@ const SAID: Record<string, { make: () => Promise<void>; is: Array<[string | null
   'after the first post of an agent': { make: async () => { await post(); await thanks(8); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 8]], ['2', [12, 13]]] },
   'on the first post, after a Request': { make: async () => { await post(); await he(5, 'The gate'); await says(7); await thanks(8, 'opener') }, is: [['1', [1, 8]], ['2', [5, 7]]] },
   'after the reply to a decision he answered': { make: async () => { await he(1, 'The path'); await asks(10); await answered('', 'Ask the neighbour first, w20.'); await says(30); await thanks(35); await he(40, 'The shed'); await says(42) }, is: [['1', [1, 10, 20, 30, 35]], ['2', [40, 42]]] },
-  'with an answer under it': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8); await says(9); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 5]], [null, [8, 9]], ['2', [12, 13]]] },
+  'with an answer under it': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8); await says(9); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 5, 8, 9]], ['2', [12, 13]]] },
 }
 describe.each(['the card', 'the lighter card'] as const)('%s, his thanks that asks nothing', (look) => {
   it.each(Object.keys(SAID))('%s', async (name) => {

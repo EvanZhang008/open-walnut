@@ -36,6 +36,7 @@ import { askedAfterSummary } from '../../../../src/core/org/choice-reads';
 import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../../src/core/org/thread-card-words';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { NO_REPLY } from '../../../../src/core/org/box-ref';
+import { askedUnder } from '../../../../src/core/org/kept-served';
 import { askingUnder } from '../../../../src/core/org/same-question';
 import { stripMarkdown } from '../../../../src/core/boards/board-summary-text';
 import { isLocalWords } from './thread-drawn-now';
@@ -222,13 +223,16 @@ export function boxRefOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'ackId' | 'a
  * no reply there: that is a place, and an answer beside the decision, unread, was marked by a line he typed under it. Any
  * other box as boxRefOf says. Never the asking itself: only his answer to it ends it. Pure.
  */
-export function wordsRefOf(t: Parameters<typeof askingUnder>[0], b: Pick<CardBox, 'ackId' | 'ack' | 'kind' | 'under'> & { messages: ViewMessage[] }): { re: string; at?: string; replies?: string[] } {
-  const under = b.under ?? (b.kind === 'decision' ? askingUnder(t) : undefined);
+export function wordsRefOf(t: Parameters<typeof decisionUnder>[1], b: Pick<CardBox, 'ackId' | 'ack' | 'kind' | 'under'> & { messages: ViewMessage[] }): { re: string; at?: string; replies?: string[] } {
+  const under = b.under ?? (b.kind === 'decision' ? decisionUnder(t, t) : undefined);
   return under ? { re: under, replies: [NO_REPLY] } : boxRefOf(b, t.messages);
 }
 
 /** The message of his the decision his card draws (`t`, the thread as he answered it) stands under on the thread now. Pure. */
-export const decisionUnder = (live: Parameters<typeof askingUnder>[0], t: Parameters<typeof askingUnder>[0]): string | undefined => askingUnder(t.askId ? { messages: live.messages, askId: t.askId } : t);
+export function decisionUnder(live: Parameters<typeof askingUnder>[0], t: Parameters<typeof askingUnder>[0] & Parameters<typeof askedUnder>[0]): string | undefined {
+  const asked = askedUnder(t), { askId } = asked?.r ?? {};
+  return askId ? askingUnder({ messages: live.messages, askId }) : asked && t.messages.find((m) => m.id === asked.under)?.id;
+}
 
 /** Some box of the card carries its own Acknowledge (the card then draws no card-wide one). Pure. */
 export function hasBoxAck(b: Pick<CardBoxes, 'decision' | 'open'>): boolean {

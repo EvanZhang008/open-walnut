@@ -169,7 +169,7 @@ for (const [run, [w, light]] of RUNS.entries()) {
     await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 900, theme: 'light' }, [...FLAGS, ...(light ? ['threads_light_card'] : [])])
     await openLead(page, project(run), ID(run, 6))
     if (narrow) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
-    const one = card(page, run, 6), key = one.getByTestId(light ? 'org-request-earlier' : 'org-request-read')
+    const one = card(page, run, 6), key = one.getByTestId('org-request-read')
     await one.scrollIntoViewIfNeeded()
     await framesDrawn(page, 10)
     const stands = () => one.locator('[data-message], [data-testid="org-request-response"]').evaluateAll((all) => all.flatMap((x) => /Follow-up \d|Reply \d(?: part \d)?/.exec(x.textContent ?? '')?.[0] ?? []))

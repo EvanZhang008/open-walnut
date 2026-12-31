@@ -6,16 +6,8 @@ import { useEffect, type RefObject } from 'react';
 import { REPLY_SNOOZE, type OrgThread } from '@/api/org-threads';
 import { useSnoozePicker } from './OrgThreadSnooze';
 import type { BoxSnooze } from './thread-card-box-menu';
+import { keptReply } from './request-pieces';
 import type { CardLeave } from './useLeaveCard';
-
-interface Kept { id?: string; text: string; snoozed?: { until: string } }
-
-/** The reply `id` of `t` as the thread keeps it: its words are what the server holds a Snooze to. Pure. */
-export function keptReply(t: OrgThread, id: string): Kept | undefined {
-  const opener = t.opener as (Kept & { replies?: Kept[] }) | undefined;
-  if (opener?.id === id) return opener;
-  return [...(t.messages as Array<{ replies?: Kept[] }>), opener].flatMap((from) => from?.replies ?? []).find((r) => r.id === id);
-}
 
 /** Puts the answer `id` aside, or brings it back while it is (`status` wait); none: it is not his to read now. `box`: the box his press is said in. */
 export function answerSnooze(t: OrgThread, leave: CardLeave, id: string | undefined, status: string | undefined, box = id): BoxSnooze | null {

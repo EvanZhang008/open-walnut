@@ -149,24 +149,26 @@ describe('a thread of Requests', () => {
     expect(host.querySelector('[data-testid="org-thread-history"]')).toBeNull()
     const all = Array.from(host.querySelectorAll<HTMLElement>('[data-request]')).map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`)
     // The two he is done with, side by side, are one line; a press shows each as its own.
-    // His last words have no title yet: no Request, so no number.
+    // His last words have no title yet: they stand in the Request that was going on then.
     // The last he said in the other two waits, so each stands whole.
-    expect(all).toEqual(['3 whole', '4 whole', 'null whole'])
+    expect(all).toEqual(['3 whole', '4 whole'])
     const run = host.querySelector('[data-testid="org-request-fold"] button')!
-    expect(words(run)).toBe('AcknowledgedRequests 1 to 2')
+    expect(words(run)).toBe('Acknowledged')
     await press(run)
     expect(words(request(1))).toBe('Request 1 Why does the heater stop at night?Acknowledged')
-    expect(words(request(4))).toMatch(/^Request 4 Should we fit a bigger switch\?.*No reply yet/)
-    expect(words([...host.querySelectorAll('[data-request]')].pop()!)).toMatch(/ok and what about the hose.*No reply yet/)
+    expect(words(request(4))).toMatch(/^Request 4 Should we fit a bigger switch\?WIP/)
+    expect(words(request(4))).toMatch(/WIP.*ok and what about the hose/)
+    // What is still to come is said of the Request: no message of his has a word on it.
+    expect(words(host)).not.toContain('No reply yet')
   })
 
-  it('a Request he read, with a question in it nobody answered, stands whole and says so, never Acknowledged', async () => {
+  it('a Request he read, with a question in it nobody answered, stands whole and says WIP, never Acknowledged', async () => {
     await draw({ ...CARD, id: 'th-0b1c2d3e5d09', messages: [
       { ...answered(1, 60, 'can I turn the old alarm off now', 'Not yet, wait for one more night.', { asks: 'Can the old alarm go off?', readAt: at(3) }), replies: [reply(55, 'Not yet, wait for one more night.', { ...read, placed: true })] },
       { ...asked(2, 5, 'ok and who hears the bell', { asks: 'Can the old alarm go off?' }), req: 1 },
     ] })
     expect(request(1).hasAttribute('data-folded')).toBe(false)
-    expect(words(request(1))).toMatch(/^Request 1 Can the old alarm go off\?.*ok and who hears the bell.*No reply yet/)
+    expect(words(request(1))).toMatch(/^Request 1 Can the old alarm go off\?WIP.*ok and who hears the bell/)
   })
 
   it('one write stored under the first post and under what he asked is drawn once, in the Request it answers, with its key there', async () => {
@@ -186,14 +188,13 @@ describe('a thread of Requests', () => {
     const CASES: Record<string, Row> = {
       'before the answered one': { messages: [his(1, 200, FIRST), LAST] },
       'in the Request that has the answer': { messages: [his(1, 200, FIRST, { asks: 'Do the vents work?', req: 2 }), LAST] },
-      // Its old answer place holds the words of the one before, whose reply they are.
-      // Its old answer place holds the words of the one before, whose reply they are; neither has a title.
+      // Its old answer place holds the words of the one before, whose reply they are; nothing on the card has a title, so each is a message of its own.
       'after it, about it': { messages: [{ ...LAST, asks: undefined }, his(1, 80, FIRST, { reactsTo: { req: 2 }, answer: LAST.answer })] },
       'titled, about it': { messages: [LAST, his(1, 80, FIRST, { asks: 'Which vents?', reactsTo: { req: 7 }, answer: LAST.answer })] },
       'before two, answered by the last': { reply: answer, replyAt: at(60), messages: [his(1, 200, FIRST, { asks: 'Which vents?' }), his(2, 120, 'and the beds', { asks: 'Which beds?' }), his(7, 70, 'both please', { replies: [reply(60, answer, { ...read, for: [2] })] })] },
     }
     for (const [name, its] of Object.entries(CASES)) {
-      await draw({ ...CARD, id: 'th-0b1c2d3e5d0a', ...its, messages: [...(its.messages as Row[]), asked(3, 5, 'and what about the hose', { asks: 'Is the hose mended?' })] })
+      await draw({ ...CARD, id: 'th-0b1c2d3e5d0a', ...its, messages: [...(its.messages as Row[]), asked(3, 5, 'and what about the hose', { asks: name === 'after it, about it' ? undefined : 'Is the hose mended?' })] })
       for (const fold of [...host.querySelectorAll('[data-testid="org-request-fold"] button[aria-expanded="false"]')]) await press(fold)
       for (const line of [...host.querySelectorAll('[data-request][data-folded] .org-request-title button')]) await press(line)
       const all = [...host.querySelectorAll('[data-request]')].map(words), own = all.find((x) => x.includes(FIRST))!

@@ -231,8 +231,8 @@ describe.each(KINDS)('%s', (kind) => {
     expect(after.status5?.unanswered?.length ?? 0, 'as served').toBe(owed ? 1 : 0)
     expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off, picked, word: owed ? '' : 'Replied' })
     // The open one marks the option below; the line it folds to names it (withoutPick).
-    // His own words stand in it, still waiting for the reply: that is said beside them, once, and the question says he replied.
-    if (words) for (const [said, n] of [[words, 1], ['No reply yet', owed ? 1 : 0], ...(owed ? [['Replied', 1] as const] : [])] as const) expect(now.box.split(said).length - 1, `${said} in ${now.box}`).toBe(n)
+    // His own words stand in it with no word on whether they are answered, and the question says he replied.
+    if (words) for (const [said, n] of [[words, 1], ['No reply yet', 0], ...(owed ? [['Replied', 1] as const] : [])] as const) expect(now.box.split(said).length - 1, `${said} in ${now.box}`).toBe(n)
     if (kind !== 'a Board choice') expect(now.box, 'the choices stand with the words they were asked in').toContain(WHY)
     expect(now.box.match(/\d:\d\d [AP]M/g)!.length, 'a time for the question and one for his answer, none over no words').toBeLessThanOrEqual(2)
     expect(now.whys, 'said once').toBe(kind === 'a Board choice' ? 0 : 1)
@@ -316,7 +316,7 @@ describe('By conversation, he picks on one card and others ask the same decision
     thread(1, { ...needs(pots, 30), messages: [his(1, 1, 20, 'The old pots', [asks(1, 1, 30, pots)])] }),
     thread(2, { ...needs(pots, 30), messages: [his(2, 1, 20, 'The old pots', [asks(2, 1, 30, pots)])] }),
     thread(3, { ...needs(pots, 30), messages: [his(3, 1, 20, 'The old pots', [reply(3, 1, 25, { kind: 'update', from: 'summary', text: SWEPT }), asks(3, 2, 30, pots)])] }),
-    ...[[pots, shelf(4), false], [shelf(5), pots, false], [pots, shelf(6), true], [shelf(7), pots, true]].map(([a, b, plain], i) => { const k = i + 4; return thread(k, { ...(plain ? needs(b as Q, 26) : {}), messages: [his(k, 1, 16, 'First', [asks(k, 1, 18, a as Q, left)]), his(k, 2, 24, 'Second', [asks(k, 1, 26, b as Q, plain ? {} : left)])] }) }),
+    ...[[pots, shelf(4), false], [shelf(5), pots, false], [pots, shelf(6), true], [shelf(7), pots, true]].map(([a, b, plain], i) => { const k = i + 4; return thread(k, { ...(plain ? needs(b as Q, 26) : {}), messages: [his(k, 1, 16, 'First', [asks(k, 1, 18, a as Q, left)]), his(k, 2, 24, 'Second', [asks(k, 2, 26, b as Q, plain ? {} : left)])] }) }),
   ]
   function Time({ rows }: { rows: Row[] }) {
     const owner = { id: NODE, title: 'Garden', phase: 'AGENT_COMPLETE', session_id: 'sess-garden-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never

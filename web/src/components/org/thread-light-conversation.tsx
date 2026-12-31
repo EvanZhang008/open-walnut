@@ -17,7 +17,7 @@ import { useCardFieldSlot, type CardFieldSlot } from './card-field-slot';
 import { firstWords } from './card-field-target';
 import { useCardIds } from './card-ids';
 import { useHeadLine } from './ConversationStatus';
-import { bringBack, leftIn } from './RequestCard';
+import { bringBack, leftIn } from './request-pieces';
 import type { BoxReplyTo } from './thread-box-reply';
 import type { CardBoxes } from './thread-card-boxes-model';
 import type { OnFollowUp } from './thread-follow-up-send';

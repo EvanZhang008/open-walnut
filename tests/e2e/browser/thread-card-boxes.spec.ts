@@ -323,7 +323,7 @@ for (const width of [1440, 800]) {
       const bCard = cardIn(view, T.b)
       await expectEarlier(bCard, 1, 1)
       await bCard.getByTestId('org-thread-history').click()
-      await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-head')).toHaveText(/^Earlier update$/)
+      await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-head'), 'a message says no kind of itself').toHaveCount(0)
       await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-unread')).toBeVisible()
       // Open, one signal per thing: the entry's dot alone; the row's name still says it is unread.
       await expect(bCard.getByTestId('org-thread-history').getByTestId('org-thread-earlier-unread')).toHaveCount(0)
@@ -401,7 +401,7 @@ test('Threads only: his message is one press from the chat, so its box has a men
   const b = cardIn(view, T.b)
   const update = b.locator('[data-testid="org-thread-entry"][data-entry="description"]')
   await expect(update).toHaveAttribute('data-kind', 'update')
-  await expect(update.getByTestId('org-thread-entry-head')).toHaveText('Update')
+  await expect(update.getByTestId('org-thread-entry-head'), 'a message says no kind of itself').toHaveCount(0)
   // The summary it replaced is never a part of a box (one reply is one thing, point 7), and the note
   // it carries is never a box of its own (2026-12-06, one thing is one box): it is the entry behind
   // Earlier, marked new while the summary is unread.
@@ -435,7 +435,7 @@ test('the earlier update is behind Earlier, marked new; opening Earlier reads no
   await expectEarlier(b, 1, 1)
   await toggle.click()
   const note = b.getByTestId('org-thread-earlier-boxes').locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')
-  await expect(note.getByTestId('org-thread-entry-head')).toHaveText(/^Earlier update$/)
+  await expect(note.getByTestId('org-thread-entry-head'), 'a message says no kind of itself').toHaveCount(0)
   await expect(note.getByTestId('org-thread-entry-unread')).toBeVisible()
   await expect(toggle.getByTestId('org-thread-earlier-unread'), 'open, the entry carries the dot alone').toHaveCount(0)
   await expect(toggle).toHaveAttribute('aria-label', 'Earlier, 1 entry, 1 unread')

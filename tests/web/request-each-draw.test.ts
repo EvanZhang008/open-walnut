@@ -142,12 +142,12 @@ const patches: Row[] = []
 const texts = () => Array.from(host.querySelectorAll('[data-request] :is([data-testid="org-request-response"], [data-testid="org-request-read"], .org-request-said)')).map(words)
 
 describe('each Response of a Request', () => {
-  it('one line of time: what he has not read stands with its status and its own Acknowledge, what he has, his own words beside it too, is behind a row in its place', async () => {
+  it('one line of time: what he has not read stands with its status and its own Acknowledge, what he has is behind one row, and his words stand over what he has not read under them', async () => {
     await draw(ELEVEN)
     if (OUT) pages.push(`<h2>first</h2>${host.innerHTML}`)
     const all = texts()
     // The rows of what only told him how the work went count updates: he pressed nothing on them.
-    expect(all.map((x) => (/^(Acknowledged|\d+ update)/.test(x) ? 'read' : x.slice(0, 12)))).toEqual(['read', 'The pump now', 'read', 'The first ni', 'read', 'The log says', 'A filter was', 'read', 'It comes on ', 'The shop has'])
+    expect(all.map((x) => (/^(Acknowledged|\d+ update)/.test(x) ? 'read' : x.slice(0, 12)))).toEqual(['that heater ', 'read', 'The pump now', 'The first ni', 'The log says', 'A filter was', 'It comes on ', 'The shop has'])
     const live = Array.from(host.querySelectorAll('[data-testid="org-request-response"]'))
     expect(live).toHaveLength(6)
     for (const el of live) { expect(words(el)).toMatch(/Needs you/); expect(el.querySelector('[data-testid="org-response-ack"]')).not.toBeNull() }
@@ -209,7 +209,7 @@ describe('each Response of a Request', () => {
     const read = (...names: string[]) => ({ ...ELEVEN, id: 'th-0b1c2d3e5d17', messages: [{ ...his, replies: replies.map((r) => (names.includes(r.name) ? { ...r, ...acted } : r)) }, yes] })
     await draw(read('E6', 'E7'))
     const line = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"]')).find((el) => Number(el.parentElement!.getAttribute('data-holds')) > 4)!
-    expect([words(line()), line().parentElement!.getAttribute('data-holds')]).toEqual(['Acknowledged', '6'])
+    expect([words(line()), line().parentElement!.getAttribute('data-holds')]).toEqual(['Acknowledged', '8'])
     await press(line())
     const before = texts(), log = () => Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => words(el).startsWith('The log says'))!
     await draw(read('E7'), true)
@@ -265,7 +265,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
   const ID = light ? 'th-0b1c2d3e5d31' : 'th-0b1c2d3e5d30', FIRST = 'tm-0b1c2d3e5b61', AGAIN = 'tm-0b1c2d3e5b64'
   const BEDS = ['Tulips', 'Leeks'], ends = (min: number) => ({ acted: { how: 'reply', at: at(min), ended: true } }), read = (min: number) => ({ acted: { how: 'reply', at: at(min) } })
   const ask = (name: string, min: number, words: string, askId: string, more: Row = {}) => ({ ...reply(min, words, { name, kind: 'ask', ask: words, askId, options: BEDS, placed: true, ...more }) })
-  const third = (more: Row = {}) => ask('G7', 100, 'What goes in the third bed?', 'ask-bed-3', more)
+  const third = (more: Row = {}) => ask('G7', 100, 'What goes in the third bed?', 'ask-bed-3', { id: 'rp-0b1c2d3e5af3', ...more })
   const G = [reply(290, 'The first bed is dug.', { name: 'G1', ...read(210) }), reply(280, 'The compost is in.', { name: 'G2', ...read(210) }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1', ends(210)), reply(200, 'The first bed is planted.', { name: 'G4', ...read(150) }), ask('G5', 190, 'What goes in the second bed?', 'ask-bed-2', ends(150)), reply(140, 'The second bed is planted.', { name: 'G6', ...read(90) })]
   const first = (last: Row) => asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [...G, last] })
   const onAsk = (id: string, min: number, text: string, name: string, askId: string) => ({ id, at: at(min), text, via: 'follow-up', readsNothing: true, inBox: true, ownAnswer: true, pressedReply: true, re: FIRST, reReplies: [name], replyTo: { thread: ID, id: 'rp-0b1c2d3e5aff' }, took: { ask: 'What goes in it?', askId, options: BEDS.map((label, i) => ({ id: `o${i}`, label })) }, onQuestion: { askId }, reactsTo: { req: 820 } })
@@ -292,13 +292,13 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
   it.each(STEPS)('is one box, loaded as %s', async (when, t, said) => { await load(t); one(when, when === 'its own decision waits' ? said.slice(1) : said) })
   it('is one box all the while he looks', async () => { await load(STEPS[0]![1]); for (const [i, [when, t, said]] of STEPS.entries()) { await draw(t, i > 0); one(when, said) } })
   // A decision answered in words folds into the read line at once: drawn whole with grey options until a reply comes, it would cover content that is already read.
-  const options = () => host.querySelectorAll('[data-testid="org-thread-decided-options"]').length, times = (text: string) => words(host).split(text).length - 1, WAITS = light ? 'no reply yet' : 'No reply yet'
-  it('a decision he answered in words is in the line with the rest though they wait; they stand by themselves, once, and say so', async () => {
+  const options = () => host.querySelectorAll('[data-testid="org-thread-decided-options"]').length, times = (text: string) => words(host).split(text).length - 1
+  it('a decision he answered in words is in the line with the rest though they wait; they stand by themselves, once and plain, and the Request says WIP', async () => {
     await load(STEPS[1]![1])
     expect([options(), times('What goes in the third bed?')], words(host)).toEqual([0, 0])
-    expect(Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')), words(host)).toEqual([expect.stringContaining(WAITS)])
-    expect(times(WAITS)).toBe(1)
-    await press(host.querySelector(light ? '[data-testid="org-request-earlier"]' : '[data-testid="org-request-read"]')!)
+    expect(Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')), words(host)).toHaveLength(1)
+    expect([times('no reply yet'), times('No reply yet'), words(host.querySelector('[data-request] [data-testid="org-request-state"]')!)], words(host)).toEqual([0, 0, 'WIP'])
+    await press(host.querySelector('[data-testid="org-request-read"]')!)
     expect([times('What goes in the third bed?'), Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length], 'opened: the question, and his words still once').toEqual([1, 1])
   })
   // An answer sent while a decision waits is drawn below that decision: it must not run on from the answer before, or the order of time is lost.
@@ -313,7 +313,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
   it('what he has read before a decision that waits and after it is one line, and the decision stands', async () => {
     const waits = asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [reply(290, 'The first bed is dug.', { name: 'G1', ...read(280) }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1'), reply(200, 'The compost is in.', { name: 'G4', ...read(150) })] })
     await load(row(200, [waits], { ...needs(270, 'What goes in the first bed?', 'ask-bed-1'), reply: 'The compost is in.', replyAt: at(200) }))
-    const lines = () => host.querySelectorAll('[data-testid="org-request-read"], [data-testid="org-request-earlier"]')
+    const lines = () => host.querySelectorAll('[data-testid="org-request-read"]')
     expect([lines().length, times('What goes in the first bed?'), times('The first bed is dug.'), times('The compost is in.')], words(host)).toEqual([1, 1, 0, 0])
     await press(lines()[0]!)
     expect([lines().length, times('What goes in the first bed?'), times('The first bed is dug.'), times('The compost is in.')], 'opened').toEqual([1, 1, 1, 1])
@@ -333,7 +333,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     await act(async () => { foldAll() })
     expect([options(), mine()], 'after Hide all').toEqual([0, 1])
     await draw(STEPS[2]![1], true)
-    expect([options(), mine(), times(WAITS)], 'replied to as he looks').toEqual([0, 1, 0])
+    expect([options(), mine()], 'replied to as he looks').toEqual([0, 1])
     expect(drawsOther(ID), 'nothing more to fold').toBe(false)
     await act(async () => { foldAll() })
     expect([options(), mine()], 'and Hide all pressed').toEqual([0, 1])

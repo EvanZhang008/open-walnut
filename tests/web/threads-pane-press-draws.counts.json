@@ -32,13 +32,12 @@
         "LightReply": 2,
         "LightSaid": 2,
         "LightTime": 4,
-        "LightTitle": 2,
         "LiveWhen": 2,
-        "Name": 2,
         "NewsKey": 2,
         "NoticeClose": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
+        "RequestRow": 1,
         "Responses": 2,
         "Ring": 2,
         "RowWords": 2,
@@ -68,7 +67,7 @@
         "DisclosureChevron": 2,
         "FeedLayer": 2,
         "GroupCount": 4,
-        "LightClear": 2,
+        "LightClear": 3,
         "LightSweepTop": 2,
         "MenuCaret": 2,
         "OrganizeOn": 2,
@@ -120,13 +119,12 @@
         "LightReply": 2,
         "LightSaid": 2,
         "LightTime": 4,
-        "LightTitle": 2,
         "LiveWhen": 2,
-        "Name": 2,
         "NewsKey": 2,
         "NoticeClose": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
+        "RequestRow": 1,
         "Responses": 2,
         "Ring": 1,
         "RowWords": 2,
@@ -163,9 +161,7 @@
         "LightOpening": 1,
         "LightSaid": 1,
         "LightTime": 2,
-        "LightTitle": 1,
         "LiveWhen": 1,
-        "Name": 1,
         "RequestAsked": 1,
         "RequestCard": 1,
         "Responses": 1,
@@ -234,13 +230,12 @@
         "LightReply": 2,
         "LightSaid": 2,
         "LightTime": 4,
-        "LightTitle": 2,
         "LiveWhen": 2,
-        "Name": 2,
         "NewsKey": 2,
         "NoticeClose": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
+        "RequestRow": 1,
         "Responses": 2,
         "Ring": 1,
         "RowWords": 2,
@@ -278,9 +273,7 @@
         "LightOpening": 3,
         "LightSaid": 3,
         "LightTime": 6,
-        "LightTitle": 3,
         "LiveWhen": 3,
-        "Name": 3,
         "RequestAsked": 3,
         "RequestCard": 3,
         "Responses": 3,
@@ -318,35 +311,55 @@
     },
     "acknowledge all of a card": {
       "card": {
-        "AtPressDrawn": 1,
-        "AtPressRoot": 1,
+        "AgentText": 6,
+        "Asked": 3,
+        "AtPressDrawn": 4,
+        "AtPressRoot": 4,
         "BoxesGround": 1,
+        "Bubble": 3,
+        "CardBoxMenu": 6,
         "CardDecisionBoxes": 1,
-        "CardWriteFailure": 1,
+        "CardWords": 3,
+        "CardWriteFailure": 4,
         "DisclosureButton": 1,
         "DisclosureChevron": 1,
+        "Fold": 3,
         "FoldStayHead": 1,
+        "HisOwnWords": 3,
         "KeepReading": 1,
         "LateLine": 1,
         "LateWords": 1,
+        "LeftReplies": 3,
         "LightAckAll": 1,
+        "LightAnswer": 3,
         "LightFoot": 1,
         "LightHead": 1,
         "LightMenu": 1,
+        "LightOpening": 3,
         "LightReply": 1,
+        "LightSaid": 3,
+        "LightTime": 6,
+        "LiveWhen": 3,
         "NewsKey": 1,
         "NoticeClose": 1,
-        "Seat": 1,
+        "RequestAsked": 3,
+        "RequestCard": 3,
+        "RequestRow": 3,
+        "Responses": 3,
+        "RowWords": 3,
+        "Seat": 4,
         "ThreadApprovals": 1,
         "ThreadCard": 1,
         "ThreadCardBoxes": 1,
         "ThreadOutdated": 1,
+        "ThreadReplyDescription": 3,
         "ThreadSweepFoot": 1,
         "ThreadTitle": 1,
         "ThreadUndoLine": 1,
         "ToDecide": 1,
         "TopicThreadBadge": 1,
         "WatchKey": 1,
+        "Words": 3,
         "WordsAtEnd": 1
       },
       "others": {},
@@ -357,7 +370,7 @@
         "DisclosureChevron": 3,
         "FeedLayer": 3,
         "GroupCount": 6,
-        "LightClear": 3,
+        "LightClear": 4,
         "LightSweepTop": 3,
         "MenuCaret": 3,
         "OrganizeOn": 3,
@@ -416,9 +429,7 @@
         "LightReply": 1,
         "LightSaid": 1,
         "LightTime": 2,
-        "LightTitle": 1,
         "LiveWhen": 1,
-        "Name": 1,
         "NewsKey": 1,
         "NoticeClose": 1,
         "RequestAsked": 1,
@@ -909,22 +920,10 @@
       "why": "threads_request_response: a question's box is a RequestCard with its parts, where it was a CardBoxRow (the test has every experiment on)"
     },
     {
-      "at": "acknowledge a card's last box > card > Name",
-      "from": 0,
-      "to": 2,
-      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
-    },
-    {
       "at": "acknowledge a card's last box > card > Responses",
       "from": 0,
       "to": 2,
       "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > Name",
-      "from": 0,
-      "to": 2,
-      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > Responses",
@@ -933,22 +932,10 @@
       "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > others > Name",
-      "from": 0,
-      "to": 1,
-      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
-    },
-    {
       "at": "acknowledge a card's last box, five cards greyed > others > Responses",
       "from": 0,
       "to": 1,
       "why": "the messages of a Request in order of time, the read ones in one line (RequestCard.tsx): one per run of messages of the pressed card"
-    },
-    {
-      "at": "a thread the chat names is renamed > card > Name",
-      "from": 0,
-      "to": 1,
-      "why": "the Request number and title, on its head or on its line: one per Request of the pressed card, in place of RequestLine"
     },
     {
       "at": "a thread the chat names is renamed > card > RequestRow",
@@ -1149,12 +1136,6 @@
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
     },
     {
-      "at": "acknowledge a card's last box > card > LightTitle",
-      "from": 0,
-      "to": 2,
-      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
-    },
-    {
       "at": "acknowledge a card's last box > card > Seat",
       "from": 0,
       "to": 2,
@@ -1299,12 +1280,6 @@
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
     },
     {
-      "at": "a thread the chat names is renamed > card > LightTitle",
-      "from": 0,
-      "to": 1,
-      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
-    },
-    {
       "at": "a thread the chat names is renamed > card > Seat",
       "from": 0,
       "to": 1,
@@ -1395,12 +1370,6 @@
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > card > LightTitle",
-      "from": 0,
-      "to": 2,
-      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
-    },
-    {
       "at": "acknowledge a card's last box, five cards greyed > card > Seat",
       "from": 0,
       "to": 2,
@@ -1440,12 +1409,6 @@
       "at": "acknowledge a card's last box, five cards greyed > others > LightTime",
       "from": 0,
       "to": 2,
-      "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > others > LightTitle",
-      "from": 0,
-      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
@@ -1579,6 +1542,180 @@
       "from": 0,
       "to": 1,
       "why": "the time left stands beside the greyed answer's own word (stay-ring.tsx): one small part, moved here from the group's head"
+    },
+    {
+      "at": "acknowledge a card's last box > card > RequestRow",
+      "from": 0,
+      "to": 1,
+      "why": "the row of the one Request pressed is told that it is handled at the press itself, whether or not the server serves a status: one draw of a row whose words were drawn at that press already"
+    },
+    {
+      "at": "acknowledge a card's last box > page > LightClear",
+      "from": 2,
+      "to": 3,
+      "why": "Hide all stands at the list's head from the press on, for what that press handled and stands open: one key of the page, drawn once"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > RequestRow",
+      "from": 0,
+      "to": 1,
+      "why": "the row of the one Request pressed is told that it is handled at the press itself, whether or not the server serves a status: one draw of a row whose words were drawn at that press already"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed whole > card > RequestRow",
+      "from": 0,
+      "to": 1,
+      "why": "the row of the one Request pressed is told that it is handled at the press itself, whether or not the server serves a status: one draw of a row whose words were drawn at that press already"
+    },
+    {
+      "at": "acknowledge all of a card > card > AgentText",
+      "from": 0,
+      "to": 6,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > Asked",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > AtPressDrawn",
+      "from": 1,
+      "to": 4,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > AtPressRoot",
+      "from": 1,
+      "to": 4,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > Bubble",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > CardBoxMenu",
+      "from": 0,
+      "to": 6,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > CardWords",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > CardWriteFailure",
+      "from": 1,
+      "to": 4,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > Fold",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > HisOwnWords",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > LeftReplies",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightAnswer",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightOpening",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightSaid",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > LightTime",
+      "from": 0,
+      "to": 6,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > LiveWhen",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > RequestAsked",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > RequestCard",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > RequestRow",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > Responses",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > RowWords",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > Seat",
+      "from": 1,
+      "to": 4,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > ThreadReplyDescription",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > card > Words",
+      "from": 0,
+      "to": 3,
+      "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
+    },
+    {
+      "at": "acknowledge all of a card > page > LightClear",
+      "from": 3,
+      "to": 4,
+      "why": "Hide all stands at the list's head from the press on, for what that press handled and stands open: one key of the page, drawn once"
     }
   ]
 }

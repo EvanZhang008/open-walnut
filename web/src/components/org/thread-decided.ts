@@ -74,8 +74,10 @@ export const asksAnew = (s: Stay | undefined, t: OrgThread): boolean => answersD
 export const decidedStands = (store: AckStaysStore, card: string | undefined): boolean => !!card && !!KEPT.get(store)?.get(card)?.length;
 
 
+/** The questions `row` keeps that nothing ended. */
+const openAsks = (row: OrgThread): ThreadReply[] => [row.opener, ...(row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted));
 /** The question of the picture `d`, as the thread kept it at his press. */
-const askedThen = (d: Decided): ThreadReply[] => [d.row.opener, ...(d.row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted));
+const askedThen = (d: Decided): ThreadReply[] => openAsks(d.row);
 /** The ids the server says its status by. */
 export const asksOf = (d: Decided): string[] => askedThen(d).flatMap((r) => r.id ?? []);
 
@@ -111,12 +113,12 @@ function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
   if (b.kind === 'decision') return b;
   const again = (w: { text?: string; at?: string }): boolean => !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
   const more = b.more?.filter((r) => !again(r)), his = b.messages.filter((m) => answerIn(d, m)).map((m) => m.id);
-  const was = d.bare.get(b.key), own = !b.live && again(b), at = was?.answeredAt && !b.answeredAt && (own || !b.text?.trim()) ? { answeredAt: was.answeredAt } : {};
+  const was = d.bare.get(b.key), own = !b.live && again(b);
   // The card of his answer, and of what came on it, is the question's (decision-answer.ts), which is the picture now: they stand under that, never in the Request over it.
   const apart = !!b.card && (his.length > 0 || !b.messages.length);
-  if (!own && more?.length === b.more?.length && !his.length && !at.answeredAt && !apart) return b;
+  if (!own && more?.length === b.more?.length && !his.length && !apart) return b;
   const inDecision = his.length ? { inDecision: [...new Set([...(b.inDecision ?? []), ...his])] } : {};
-  const left = { ...b, more: more?.length ? more : undefined, ...inDecision, ...at, ...(apart ? { card: undefined } : {}) };
+  const left = { ...b, more: more?.length ? more : undefined, ...inDecision, ...(apart ? { card: undefined } : {}) };
   if (own) {
     // The last thing said besides, with the key that reads it; else his words alone, as they stood at his press.
     const next = [...(more ?? [])].reverse().find((r) => !r.note), [ack, ...also] = next ? eachOf(t, b, next).acks : [];

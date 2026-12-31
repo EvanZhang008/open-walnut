@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { firstDrawn } from '../../web/src/components/org/drawn-open'
-import { headOfBox, inAskedOrder, requestHeads, runOfBox, runsOf, withStoredReplies } from '../../web/src/components/org/request-runs'
+import { cardHeads, headOfBox, inAskedOrder, onlyDrawnIn, requestHeads, runOfBox, runsOf, withStoredReplies } from '../../web/src/components/org/request-runs'
 import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 
 type Box = CardBox<OrgThread['messages'][number]>
@@ -111,5 +111,19 @@ describe('a read message whose answer the thread keeps only as a reply', () => {
   it('an answer it has already stays', () => {
     const c = card([box('m1', t)])
     expect(withStoredReplies(c, t)).toBe(c)
+  })
+})
+
+describe('words of his that are only drawn in a Request', () => {
+  const t = thread([m('m1', 1, { asks: 'Dig the bed' }), m('m2', 2), m('m3', 1), m('m4', 3)]), box = (...ids: string[]) => ({ messages: ids.map((id) => ({ id })) })
+  const none = () => false
+  it('stand in it on the card, and are none of it for what he writes from its own Reply', () => {
+    expect(headOfBox(cardHeads(t), box('m2') as never)?.id).toBe('m1')
+    expect(['m1', 'm2', 'm3', 'm4'].map((id) => onlyDrawnIn(t, box(id), none))).toEqual([false, true, false, true])
+    expect(onlyDrawnIn(t, box('m2', 'm3'), none), 'one of them is of it').toBe(false)
+  })
+  it('his answer to a decision asked in it is of it, and so is a box with no words of his', () => {
+    expect(onlyDrawnIn(t, box('m2'), (id) => id === 'm2')).toBe(false)
+    expect(onlyDrawnIn(t, box(), none)).toBe(false)
   })
 })

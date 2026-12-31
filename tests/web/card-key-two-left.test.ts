@@ -108,9 +108,9 @@ it('counts two left, gives way to the last one\'s own key with its room kept, an
 })
 
 // A box with no title can hold several answers, and one press reads them all: a count of boxes would understate what the key reads.
-it.each([['none has a title', []], ['one has none', [1, 3]]])('says no number where a box it reads is no Request: %s', async (_what, titled) => {
+it('says no number on a card with no Request: none has a title', async () => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
-  titles = new Set(titled)
+  titles = new Set()
   await draw(row([]))
   expect(key(), host.textContent!).toBe('Acknowledge all')
   await press(2, [2])

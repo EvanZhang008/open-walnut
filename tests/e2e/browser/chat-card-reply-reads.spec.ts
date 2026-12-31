@@ -80,7 +80,6 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k 
 
   await page.reload()
   await expect(card).toContainText('Replied', { timeout: 60_000 })
-  await expect(card).toContainText(/Waiting for an answer|Got an answer/)
   await card.scrollIntoViewIfNeeded()
   await othersStand('after a reload')
   await page.screenshot({ path: info.outputPath(`${width}-${k.name}-3-reload.png`) })

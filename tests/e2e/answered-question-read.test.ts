@@ -132,7 +132,7 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('%s: a
       expect(needs.map((x) => [line(x.querySelector('[data-testid="org-thread-reply"]')), !!x.querySelector('[data-testid="org-response-ack"]')]), 'the answer alone asks him to read it').toEqual([[ANSWER, true]])
       expect(cardOf(id)!.querySelectorAll('[data-testid="org-response-ack"]')).toHaveLength(1)
       expect(line(cardOf(id)!)).not.toContain(QUESTION)
-      expect(cardOf(id)!.querySelectorAll('[data-testid="org-request-earlier"][aria-expanded="false"]')).toHaveLength(1)
+      expect(cardOf(id)!.querySelectorAll('[data-testid="org-request-read"][aria-expanded="false"]')).toHaveLength(1)
       expect(cardOf(id)!.querySelector('[data-testid="org-thread-decided-options"]')).toBeNull()
       await unmount()
       return
@@ -140,10 +140,9 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('%s: a
     const asks = [...cardOf(id)!.querySelectorAll('[data-testid="org-thread-entry"]')].filter((b) => b.querySelector('[data-testid="org-thread-entry-ack"]')).map(line)
     expect(asks.length, 'the answer alone asks him to read it').toBe(1)
     expect(asks[0]).toContain(ANSWER)
-    // The question is the line it folded to, his answer at its end, and nowhere whole.
-    const fold = [...cardOf(id)!.querySelectorAll('[data-testid="org-request-read"].is-answered')]
-    expect(fold.map((x) => [line(x).startsWith(QUESTION), x.getAttribute('aria-expanded')])).toEqual([[true, 'false']])
-    expect(asks[0]!.split(QUESTION)).toHaveLength(2)
+    // The question and his answer to it are behind the one line of what he handled, and nowhere whole.
+    expect([...cardOf(id)!.querySelectorAll('[data-testid="org-request-read"]')].map((x) => x.getAttribute('aria-expanded'))).toEqual(['false'])
+    expect(line(cardOf(id)!)).not.toContain(QUESTION)
     expect(cardOf(id)!.querySelector('[data-testid="org-thread-decided-options"]')).toBeNull()
     await unmount()
   }, 90_000)

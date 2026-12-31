@@ -3,7 +3,7 @@
  * number of choices, even none, and always a field for a written answer. So a decision has his own answer as the
  * last of its options, in its own box, in every view, and the card has no second field for it. He picks, he writes, he
  * comes back to words he had begun, and nothing under his press moves. On the page drawn anew
- * a decision he answered is one line, its question and that he answered it, and a press shows it whole with its greyed options; while nobody
+ * a decision he answered is in the one line of what is handled, "Acknowledged", and a press shows it whole with its greyed options; while nobody
  * has replied his own words stand after that line and say so. Once the agent replied nothing he looks at folds; drawn anew, his words are in the line too, over the unread reply. Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -14,7 +14,9 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { openWaiting } from './threads-waiting-open'
-import { PROD } from './thread-leave-stay-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { PROD, endTimer } from './thread-leave-stay-helpers'
+import { STATUS5_WORDS } from '../../../src/core/org/status-words'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -167,6 +169,18 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await expect(box('old').locator('textarea')).toHaveValue(OLD)
   })
 
+  /** Each card he pressed before leaves a minute after his press, once the line he reads is no longer in it (stay-minute.ts), and this walk is longer than that. So
+   * he goes to what he presses next (`to`) and all whose minute is over leave first: whatever moves in the moments after that press moves for it. One that holds words of his not sent stays. */
+  const minutesOver = async (to: Locator) => {
+    await page.mouse.move(5, 5)
+    await to.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await endTimer(page)
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-ack-until]')].flatMap((e) => {
+      const of = e.closest<HTMLElement>('[data-testid="org-thread"], [data-testid="thread-time-item"]')
+      return of && Number(e.dataset.ackUntil) < Date.now() && ![...of.querySelectorAll('textarea')].some((f) => f.value) ? [of.dataset.threadId] : []
+    })), { message: 'each card whose minute is over has left, but one with words not sent', timeout: 15_000 }).toEqual([])
+    await expect(async () => { const was = await places(pane); await framesDrawn(page, 12); expect(await places(pane)).toEqual(was) }, 'the list stands again').toPass({ timeout: 15_000 })
+  }
   const still = async (press: () => Promise<void>, name: string) => {
     await page.mouse.move(5, 5)
     const was = await places(pane)
@@ -232,6 +246,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
 
   await test.step('he writes: his words stay where he wrote them, and the next sentence is never lost', async () => {
     const field = box('write').locator('textarea').first()
+    await minutesOver(field)
     await field.scrollIntoViewIfNeeded()
     await field.click({ timeout: 15_000 })
     await still(() => page.keyboard.press('Enter'), 'wrote')
@@ -243,6 +258,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
 
   await test.step('one kept open while the agent is at work is answered the same, and is over', async () => {
     const yes = box('kept').getByRole('button', { name: 'Yes', exact: true })
+    await minutesOver(yes)
     await yes.scrollIntoViewIfNeeded()
     await still(() => yes.click({ timeout: 15_000 }), 'kept-picked')
     type Row = { id: string; messages: Array<{ replies?: Array<{ kind: string; acted?: { pick?: { label: string } } }> }> }
@@ -252,30 +268,35 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
 
   await test.step('an option he picks takes the words he had begun with it', async () => {
     const yes = box('old').getByRole('button', { name: 'Yes', exact: true })
+    await minutesOver(yes)
     await yes.scrollIntoViewIfNeeded()
     await still(() => yes.click({ timeout: 15_000 }), 'picked-with-words')
   })
 
-  await test.step('the page drawn anew: the decision is one line, his words stand after it, and a press shows it whole', async () => {
+  await test.step('the page drawn anew: the decision is in the one line of what is handled, his words stand after it, and a press shows it whole', async () => {
     const stored = async () => ((await (await request.get(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.flatMap((t) => (t.id === id('write') || t.id === id('old') ? t.messages.map((m) => m.text) : []))
     await expect.poll(async () => { const all = await stored(); return [ANSWER, OLD].every((words) => all.some((x) => x.includes(words))) }, { timeout: 30_000 }).toBe(true)
     await page.reload()
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     await openWaiting(pane, [id('write'), id('old')])
     for (const [c, words, end] of [['write', ANSWER, 'Replied'], ['old', OLD, 'Chose Yes']] as const) {
-      const line = all(c).getByTestId('org-request-read').filter({ hasText: potsOf(c) }), options = all(c).getByTestId('org-thread-decided-options').getByRole('button').filter({ visible: true })
+      const line = all(c).getByTestId('org-request-read'), asked = all(c).getByText(potsOf(c)).filter({ visible: true }), options = all(c).getByTestId('org-thread-decided-options').getByRole('button').filter({ visible: true })
       const his = async (when: string) => {
         await expect(all(c).getByText(words, { exact: true }).filter({ visible: true }), `${c}, ${when}: his words once`).toHaveCount(1)
-        await expect(all(c).getByText('No reply yet').filter({ visible: true }), `${c}, ${when}: once`).toHaveCount(1)
+        await expect(all(c).getByText(/no reply yet/i), `${c}, ${when}: no word on them`).toHaveCount(0)
       }
       await expect(line, c).toHaveCount(1)
       await line.scrollIntoViewIfNeeded()
-      await expect(line.locator('.org-request-state'), c).toHaveText(end)
+      // The line says no more than that he is through with what is in it (request-folds.tsx AckLine).
+      await expect(line, c).toHaveText(STATUS5_WORDS.acknowledged)
+      await expect(asked, `${c}: the question is in the line`).toHaveCount(0)
       await expect(options, `${c}: nothing in it waits, so none of it stands open`).toHaveCount(0)
       await his('in a line')
       await shot(page, `${w}-${view}-anew-${c}`)
       await line.click()
       await expect(options, c).toHaveCount(2)
+      await expect(asked, `${c}: the question whole, once`).toHaveCount(1)
+      await expect(all(c), `${c}: what he did with it`).toContainText(end)
       // One he picked is his to change till the agent writes there (2026-12-27, thread-repick.ts); on one he answered in words nothing is.
       if (c === 'old') { await expect(options.first(), c).toBeEnabled(); await expect(options.first(), c).toHaveAttribute('data-chosen', 'true') } else await expect(options.first(), c).toBeDisabled()
       await his('opened')
@@ -307,19 +328,18 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     }
   })
 
-  await test.step('the page drawn anew: a decision he answered is one line, several are one line together, the unread reply under it whole', async () => {
+  await test.step('the page drawn anew: what he answered is one line, one decision or several, the unread reply under it whole', async () => {
     await page.reload()
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     // In the list each has something to read, so it stands open among what needs him.
     if (view === 'list') for (const c of ['write', 'old', 'three'] as const) await expect(line(c).first(), c).toBeVisible({ timeout: 60_000 })
     else await openWaiting(pane, [id('write'), id('old'), id('three')])
-    for (const [c, says] of [['write', [potsOf('write'), 'Replied']], ['old', [potsOf('old'), 'Chose Yes']], ['three', ['Acknowledged', 'Chose On Monday, Chose On Friday']]] as const) {
+    for (const c of ['write', 'old', 'three'] as const) {
       await expect(line(c), c).toHaveCount(1)
       await line(c).last().evaluate((el) => el.scrollIntoView({ block: 'center' }))
       await shot(page, `${w}-${view}-lines-${c}`)
-      const seen = await line(c).evaluateAll((els) => els.map((el) => { const [q, a] = [el.querySelector('.wn-disclosure-label')!, el.querySelector('.org-request-state')!], r = el.getBoundingClientRect(), e = a.getBoundingClientRect(); return { says: [q.textContent, a.textContent], tall: r.height, level: Math.abs((q.getBoundingClientRect().top + q.getBoundingClientRect().bottom) - (e.top + e.bottom)) <= 2, inside: e.right <= r.right + 0.5, question: q.getBoundingClientRect().width / r.width } }))
-      expect(seen.map((x) => x.says), c).toEqual([[...says]])
-      for (const x of seen) { expect(x.tall, 'one line').toBeLessThanOrEqual(44); expect([x.level, x.inside]).toEqual([true, true]); if (c !== 'three') expect(x.question, 'the question keeps its room').toBeGreaterThan(0.45) }
+      await expect(line(c), c).toHaveText(STATUS5_WORDS.acknowledged)
+      expect(await line(c).evaluate((el) => { const q = el.querySelector('.wn-disclosure-label')!; return { tall: el.getBoundingClientRect().height <= 44, cut: q.scrollWidth - q.clientWidth > 1 } }), `${c}: one line, whole`).toEqual({ tall: true, cut: false })
       await expect(all(c).getByText(NEWS).filter({ visible: true }).first(), `${c}: the reply is whole`).toBeVisible()
       await expect(all(c).getByTestId('org-thread-decided-options'), c).toHaveCount(0)
     }

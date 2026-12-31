@@ -39,6 +39,8 @@ export interface Each {
   holds?: string[];
   /** The question that stands it is, as the thread keeps it. */
   stands?: { id?: string; at: string };
+  /** The question it is (askedAs). */
+  asks?: string;
   /** What its Acknowledge names: the replies of it he has not read. */
   acks: Array<{ id: string; at: string; words?: string }>;
   /** Its own name for a press, read or not: his Undo finds the press by it. */
@@ -100,7 +102,9 @@ export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'te
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
 export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'askOf' | 'none'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
-  if (!served || p.live || !p.text?.trim()) return { acks: [] };
+  // An older server's: no message has a status, and a question it keeps open is one all the same.
+  const kept = !served && p.asks ? standsIn(b, p, t, heldBy(t).holders) : undefined;
+  if (!served || p.live || !p.text?.trim()) return { acks: [], ...(kept ? { asks: questionNameOf(kept.r) } : {}) };
   const words = ownPart(p.text);
   const mine = new Set(b.messages.map((m) => m.id));
   const { holders, readAs } = heldBy(t);
@@ -108,8 +112,8 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const stands = standsIn(b, p, t, holders);
   // One he answered on another card while he looks at this one (kept-question.ts withGave): it waits no more, and says what he picked.
   const gave = stands && gaveTo(t, stands.r), pick = gave?.acted?.pick?.label;
-  if (gave) return { status: 'acknowledged', ...(ackedWithoutPick(gave) ? {} : { ended: { how: 'replied', ...(pick ? { pick } : {}) } }), acks: [] };
-  if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands.r, true), stands: { ...(stands.r.id ? { id: stands.r.id } : {}), at: stands.r.at }, acks: [] };
+  if (gave) return { status: 'acknowledged', ...(ackedWithoutPick(gave) ? {} : { ended: { how: 'replied', ...(pick ? { pick } : {}) } }), acks: [], asks: questionNameOf(stands.r) };
+  if (stands) return { status: replyStatusOf(t as Parameters<typeof replyStatusOf>[0], stands.r, true), stands: { ...(stands.r.id ? { id: stands.r.id } : {}), at: stands.r.at }, acks: [], asks: questionNameOf(stands.r) };
   // Every message has a status, so the reader can tell what still waits on them. Not the question that
   // stands, which its own box asks.
   const of = holders.flatMap((m) => (m.replies ?? []).filter((r) => r.name && !asksNow(r, m.replies!, t)).map((r) => ({ m, r })));
@@ -166,5 +170,5 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const ended = ends.find((e) => e.how === 'replied') ?? ends[0];
   const replied = status === 'acknowledged' && base.length > 0 && base.every(({ r }) => r.acted?.how === 'reply' || r.acted?.how === 'reaction');
   const read = status === 'acknowledged' ? all.filter(({ r }) => r.kind !== 'ask' && !!r.acted && r.acted.how !== 'told' && r.acted.how !== 'done').map((x) => (x.m.req !== undefined && !isOpenerCopy(x.r) ? name(x).id : x.r.id)).filter((id) => id !== undefined) : [];
-  return { ...(status ? { status } : {}), ...(read.length ? { unread: read } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' && own.r.ask ? { ask: own.r.ask } : {}), acks, ...(holds.length ? { holds } : {}), ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own?.r.acted?.how === 'done' && (own.r.acted.in ?? '') > own.r.at ? { later: true as const } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
+  return { ...(status ? { status } : {}), ...(read.length ? { unread: read } : {}), ...(ended ? { ended } : {}), ...(own?.r.kind === 'ask' ? { asks: questionNameOf(own.r), ...(own.r.ask ? { ask: own.r.ask } : {}) } : {}), acks, ...(holds.length ? { holds } : {}), ...(own ? { own: name(own) } : {}), ...(own?.r.id && own.r.kind !== 'ask' ? { reply: { id: own.r.id, at: own.r.at } } : {}), ...(replied ? { replied } : {}), ...(status === 'acknowledged' && own?.r.acted?.how === 'done' && (own.r.acted.in ?? '') > own.r.at ? { later: true as const } : {}), ...(status === 'acknowledged' && own && !hisOwnAct(own.r.acted?.how) && (p.none || own.r.stoodUnder) ? { untouched: true as const } : {}), ...(status === 'acknowledged' && !ended && (base.length > 0 ? base.every(({ r }) => r.acted?.how === 'told' || r.acted?.how === 'done') : old.length > 0 && !old.some((m) => m.readAt)) ? { passed: true as const } : {}), ...(unrecorded && !status ? { unkept: true as const } : {}) };
 }

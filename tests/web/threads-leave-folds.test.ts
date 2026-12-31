@@ -211,7 +211,7 @@ describe.each(WHEN)('he acknowledges the third Request, leaves and comes back, t
   it.each([['as he found the card', false], ['after he opened and folded its lines', true]] as const)('another of the card asks him still: the three are one line, %s', async (_name, looks) => {
     if (looks) await looksAround(FOURTH)
     await acksAndLeaves(FOURTH, when)
-    expect(drawn(FOURTH)).toEqual({ lines: ['AcknowledgedRequests 1 to 3'], alone: ['4'] })
+    expect(drawn(FOURTH)).toEqual({ lines: ['Acknowledged'], alone: ['4'] })
   })
 
   it('nothing of the card asks him: it is one line under Done, and opened there the three are one line', async () => {
@@ -220,7 +220,7 @@ describe.each(WHEN)('he acknowledges the third Request, leaves and comes back, t
     expect(card(SEEDLINGS).getAttribute('data-group')).toBe('done')
     expect(card(SEEDLINGS).querySelector('[data-testid="org-thread-boxes"]'), 'the card is its one line').toBeNull()
     await step(() => click(card(SEEDLINGS).querySelector('[data-testid="org-thread-show"]')!))
-    expect(drawn(SEEDLINGS)).toEqual({ lines: ['AcknowledgedRequests 1 to 3'], alone: [] })
+    expect(drawn(SEEDLINGS)).toEqual({ lines: ['Acknowledged'], alone: [] })
   })
 })
 
@@ -273,7 +273,7 @@ const readsCome = async () => { server.readsWait = false; await step(() => { for
 
 // A hidden page reads nothing until it is shown, so an acknowledgement made on another device folds only with the first read after that.
 describe('handled on his phone while the window is hidden', () => {
-  const JOINED = { lines: ['AcknowledgedRequests 1 to 3'], alone: ['4'] }
+  const JOINED = { lines: ['Acknowledged'], alone: ['4'] }
   it('the first read after he is back folds it', async () => {
     await turn('hidden')
     await onHisPhone(FOURTH, 3)
@@ -303,7 +303,7 @@ describe('handled on his phone while the window is hidden', () => {
     await turn('visible')
     await step(() => {}, 20_000)
     await onHisPhone(FOURTH, 3)
-    expect(drawn(FOURTH)).toEqual({ lines: ['AcknowledgedRequests 1 to 2'], alone: ['3', '4'] })
+    expect(drawn(FOURTH)).toEqual({ lines: ['Acknowledged'], alone: ['3', '4'] })
   })
 
   it('a first read that is slow to come finds him reading, and folds nothing', async () => {
@@ -314,7 +314,7 @@ describe('handled on his phone while the window is hidden', () => {
     await step(() => {}, 4_000)
     const stood = drawn(FOURTH)
     await readsCome()
-    expect(drawn(FOURTH)).toEqual({ lines: ['AcknowledgedRequests 1 to 2'], alone: ['3', '4'] })
+    expect(drawn(FOURTH)).toEqual({ lines: ['Acknowledged'], alone: ['3', '4'] })
     expect(stood.alone).toEqual(['3', '4'])
   })
 

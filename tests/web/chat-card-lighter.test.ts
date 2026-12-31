@@ -33,8 +33,10 @@ describe('the Request of a chat card', () => {
     expect(requestOfCard(thread(), { ask: ASK, asks: true })?.n).toBe(2)
     expect(requestOfCard(thread(false), { ask: ASK, asks: false })?.n).toBe(2)
   })
-  it('none for a message with no title yet, and no title where it is the thread\'s own name', () => {
-    expect(requestOfCard(thread(), { reply: 'rp-3', asks: false })).toBeUndefined()
+  it('of a message with no title yet is the one it stands in on the page, none where the thread has no Request; and no title where it is the thread\'s own name', () => {
+    const said = { reply: 'rp-3', asks: false }, t = thread()
+    expect(requestOfCard(t, said)).toMatchObject({ n: 2, title: 'The beds' })
+    expect(requestOfCard({ ...t, messages: t.messages.map(({ asks: _asks, ...m }: { asks?: string }) => m) } as unknown as OrgThread, said)).toBeUndefined()
     const h = { id: 'm1', n: 1, times: 1, title: 'Which film?' }
     expect(requestTitle(h, 'Which film')).toBe('')
     expect(requestTitle(h, 'Saturday')).toBe('Which film?')

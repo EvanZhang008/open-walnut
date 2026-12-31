@@ -55,7 +55,7 @@ afterEach(async () => {
 const reply = (n: number, minAgo: number, text: string) => ({ name: `A${n}`, id: `rp-0a1b2c3d4e0${n}`, at: at(minAgo), filedAt: at(minAgo), kind: 'update', text, from: 'summary', placed: true })
 const BEDS = ['The first bed is dug.', 'The second bed is dug.', 'The third bed is dug.']
 const row = (read: readonly number[]) => {
-  const t = { id: 'th-0a1b2c3d4f07', title: 'Three beds', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), reply: BEDS[2], replyAt: at(10), messages: [{ id: 'tm-0a1b2c3d4f07', at: at(60), text: 'Dig the three beds.', via: 'chat', by: 'human', req: 1, round: 'A', replies: BEDS.map((x, i) => ({ ...reply(i + 1, 30 - i * 10, x), ...(read.includes(i + 1) ? { acted: { how: 'ack', at: at(1) } } : {}) })) }] }
+  const t = { id: 'th-0a1b2c3d4f07', title: 'Three beds', titled: true, state: 'answered', createdAt: at(60), updatedAt: at(5), reply: BEDS[2], replyAt: at(10), messages: [{ id: 'tm-0a1b2c3d4f07', at: at(60), text: 'Dig the three beds.', asks: 'The beds', via: 'chat', by: 'human', req: 1, round: 'A', replies: BEDS.map((x, i) => ({ ...reply(i + 1, 30 - i * 10, x), ...(read.includes(i + 1) ? { acted: { how: 'ack', at: at(1) } } : {}) })) }] }
   return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
 }
 

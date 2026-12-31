@@ -3,7 +3,7 @@
  *
  *  1. Every message acknowledged by its own press, the first one's Undo: each of the others keeps its own.
  *  2. An answer he acknowledged keeps its Undo as the next answer to that question comes.
- *  3. His Reply to the last answer he had not read: that one says "Replied", his sentence says "No reply yet" at once, and
+ *  3. His Reply to the last answer he had not read: that one says "Replied", his sentence stands with no word on it at once, and
  *     nothing moves, not as the server files his words either. (A Reply reads the one message over its key since 2026-12-25,
  *     7be912d05e; what it leaves unread is walked in thread-reply-greys-one.spec.ts.)
  *  4. A new answer comes while he types and he presses Enter right then: his words are part of the Request he typed them in.
@@ -162,7 +162,7 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     await expect.poll(acted).toEqual([false, false, false])
   })
 
-  test(`${width}, ${view}: his Reply: "Replied" on what it reads, "No reply yet" at once, and nothing moves`, async ({ page, request }) => {
+  test(`${width}, ${view}: his Reply: "Replied" on what it reads, no word on his own, and nothing moves`, async ({ page, request }) => {
     const id = ID(KIND.reply, width, view), c = code(KIND.reply, width, view), words = `Use the deep ones ${c}`
     await open(page, width, view)
     const card = ofThread(page, id, view), box = card.first().locator('[data-request]').first()
@@ -176,8 +176,8 @@ for (const width of WIDTHS) for (const view of VIEWS) {
     const off = await moved(page, [await under(page, card.first(), view)], async () => {
       await page.keyboard.press('Enter')
       await expect(box.locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
-      await expect(box.locator('.org-request-said').filter({ hasText: words }).locator('.org-request-when'), 'beside its time').toContainText('No reply yet')
-      await expect(box.locator('.org-request-title'), 'and its name says nothing in its place').not.toContainText(/No reply yet|Acknowledged/)
+      await expect(box.getByText(/no reply yet/i), 'no word on whether it is answered').toHaveCount(0)
+      await expect(box.locator('.org-request-title'), 'and its name claims nothing').not.toContainText('Acknowledged')
       await expect.poll(async () => (await stored(request, id)).find((m) => m.text === words)?.sameAs, { timeout: 30_000 }).toBe(`tm-0f6${c}0000a1`)
       await expect.poll(how).toEqual(['ack', 'reply'])
     })

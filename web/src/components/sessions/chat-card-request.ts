@@ -1,12 +1,13 @@
 /**
  * The Request a chat card's words answer, for the head of the lighter card (threads_light_card; chat-card-lighter.tsx): the one
  * of his message their stored reply stands under, by the Threads page's own numbers and titles (org/request-runs.ts
- * requestHeads). None while the thread is not read, for words no reply of it records, and for a message with no title yet. Pure.
+ * cardHeads); the one a reply opened or names, before the one it is stored under. None while the thread is not read, for words no
+ * reply of it records, and on a thread with no Request. Pure.
  */
 import type { OrgThread } from '@/api/org-threads';
-import { requestHeads, type RequestHead } from '@/components/org/request-runs';
+import { cardHeads, type RequestHead } from '@/components/org/request-runs';
 import { sameWords } from '@/components/org/thread-tldr';
-import { askingUnder } from '../../../../src/core/org/same-question';
+import { decisionUnder } from '../org/thread-card-boxes-model';
 
 type Kept = { id?: string; kind?: string; ask?: string };
 const heads = new WeakMap<OrgThread, ReadonlyMap<string, RequestHead>>();
@@ -14,7 +15,7 @@ const heads = new WeakMap<OrgThread, ReadonlyMap<string, RequestHead>>();
 function headsOf(t: OrgThread): ReadonlyMap<string, RequestHead> {
   const known = heads.get(t);
   if (known) return known;
-  const read = requestHeads(t);
+  const read = cardHeads(t);
   heads.set(t, read);
   return read;
 }
@@ -28,11 +29,11 @@ export interface CardWords {
 
 export function requestOfCard(t: OrgThread, c: CardWords): RequestHead | undefined {
   const of = (is: (r: Kept) => boolean): string | undefined => [...t.messages].reverse().find((m) => (m as { replies?: Kept[] }).replies?.some(is))?.id;
-  const under = (c.asks ? askingUnder(t) : undefined)
+  const under = (c.asks ? decisionUnder(t, t) : undefined)
     ?? (c.reply ? of((r) => r.id === c.reply) : undefined)
     ?? (c.ask ? of((r) => r.kind === 'ask' && sameWords(r.ask, c.ask)) : undefined)
     ?? c.box;
-  const h = under ? headsOf(t).get(under) : undefined;
+  const h = (c.reply ? headsOf(t).get(c.reply) : undefined) ?? (under ? headsOf(t).get(under) : undefined);
   return h?.n ? h : undefined;
 }
 

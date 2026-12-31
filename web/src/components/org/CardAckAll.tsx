@@ -27,9 +27,9 @@ import { wordInRoom } from './ThreadState';
 import { carriedShown } from './thread-card-boxes-model';
 import { useExperimental } from '@/hooks/useExperimental';
 import { drawnRun, useDrawingOf } from './drawn-open';
-import { headOfBox, requestHeads, runOfBox } from './request-runs';
+import { headOfBox, cardHeads, runOfBox } from './request-runs';
 import { acksOf } from './request-one-answer';
-import { holdsOf, type BoxHolds } from './RequestCard';
+import { holdsOf, type BoxHolds } from './request-pieces';
 import { useUnopened } from './long-answer';
 
 /**
@@ -73,7 +73,7 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const { m, boxes, pressed, away, greyed } = useCardKey(t, card, below), unopened = useUnopened();
   // threads_request_response: a Request is one card with one Acknowledge, however many Responses it reads, so it counts once.
   const asRequests = useExperimental('threads_request_response') && below && !compact;
-  const heads = asRequests ? requestHeads(t) : null;
+  const heads = asRequests ? cardHeads(t) : null;
   // The one answer to what of a box is still his, asked of each box once a draw: the count, whether the key stands and what it names all
   // read it. A Request holds several messages, each with an Acknowledge of its own, and so may the box of a decision, which has no mark:
   // they are asked by each of them (holdsOf). One still written keeps its room.

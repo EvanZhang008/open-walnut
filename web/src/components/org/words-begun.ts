@@ -54,9 +54,9 @@ export const begunOn = (draft: string): string | undefined => begunWith(draft)?.
 
 /**
  * How far the card of `t` went as he began the words of `draft` (no words kept there: as it is drawn, by what the server said on it), less
- * what has not been on his screen by now (had-on-screen.ts). `to`: that time, where the caller holds it.
+ * what has not been on his screen by now (had-on-screen.ts) and the replies in `also`. `to`: that time, where the caller holds it.
  */
-export const hadTo = (t: OrgThread, draft?: string, to?: string): string | undefined => { const at = to ?? (draft ? begunWith(draft)?.drewTo : undefined) ?? t.drawn_to; return at && drewLess(at, notHad(t)); };
+export const hadTo = (t: OrgThread, draft?: string, to?: string, also: readonly string[] = []): string | undefined => { const at = to ?? (draft ? begunWith(draft)?.drewTo : undefined) ?? t.drawn_to; return at && drewLess(at, [...notHad(t), ...also]); };
 
 /** `was` (begunWith) is what the words of `draft` were begun with; null: nothing is known of it. */
 export function putBegun(draft: string, was: ReturnType<typeof begunWith>): void {

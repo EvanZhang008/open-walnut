@@ -36,6 +36,21 @@ export function keptQuestion(t: Card): { r: ThreadReply; under: string; item?: H
   return newest && (item ? { ...newest, item } : newest);
 }
 
+/**
+ * The question `t` asks him now as it is stored, with what it is under (`opener`: the first post): the one it keeps while it stands in another
+ * state, else the one it names (its task's, while it shows that), as put last; with no name, the newest with none that he has not answered. THE
+ * reading of where a decision was asked. A thread goes on naming its own question once he answered it, so that name is never read before a
+ * question it keeps: read first, the open one was drawn in the Request of the answered one. None where nothing stored is it. Pure.
+ */
+export function askedUnder(t: Card & { askId?: string; reportAsk?: { id: string } }): { r: ThreadReply; under: string } | undefined {
+  const kept = keptQuestion(t);
+  if (kept) return { r: kept.r, under: kept.under };
+  const id = t.heldAsk ? t.reportAsk?.id : t.askId;
+  const its = [...(t.opener ? [{ ...(t.opener as Holder), id: 'opener' }] : []), ...((t.messages ?? []) as Array<Holder & { reactsTo?: unknown }>).filter((m) => !m.reactsTo)]
+    .flatMap((m) => (m.replies ?? []).filter((r) => r.kind === 'ask' && !!m.id && (id ? r.askId === id : !r.askId && !r.acted)).map((r) => ({ r, under: m.id! })));
+  return its.reduce<(typeof its)[number] | undefined>((last, x) => (last && last.r.at > x.r.at ? last : x), undefined);
+}
+
 /** The thread left needs and keeps the question of its live letter or Board choice: his words into the thread answer that item still. Pure. */
 export const keepsItem = (t: object, kind: HeldKind): boolean => keptQuestion(t)?.item === kind;
 

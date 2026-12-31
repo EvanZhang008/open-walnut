@@ -11,7 +11,7 @@
  *                       card said before it folded under "Previous summary" (U3)
  *   a node entry        the node's first post or a summary it wrote with no message of his: the same
  *                       box under a quiet head (its first post's source when it is another,
- *                       "Update", "Asks you" over the question of a decision waiting on him:
+ *                       "Asks you" over the question of a decision waiting on him:
  *                       thread-box-head.ts, never the card's own task again)
  *   a holding row       his message whose answer is only holding words (a part from a line still at
  *                       work: thread-view.ts isInterim): his words, the holding words in the box,
@@ -63,7 +63,7 @@ import { AtPressRoot, BoxStayLabelContext, BoxStaySlot, useBoxStay } from './sta
 import { ENTRY_ROWS } from './leave-motion-names';
 import { CardWriteFailure } from './thread-write-failure';
 import { useOpenerFrom } from './thread-opener-from';
-import { DECISION_HEAD, UPDATE_HEAD, openerHeadOf } from './thread-box-head';
+import { DECISION_HEAD, openerHeadOf } from './thread-box-head';
 import { STILL_WAITING } from '../../../../src/core/org/thread-card-words';
 import '@/styles/thread-reply-entries.css';
 
@@ -102,10 +102,10 @@ function messageRows(messages: readonly OrgThreadMessage[], n: number, t: OrgThr
   return messages.map((m, i) => (drawn.has(m) ? <ThreadMessageRow key={m.id} m={m} n={n + i} t={t} /> : null));
 }
 
-/** A node entry's quiet head: its first post's source when it is another, the question of a decision waiting on him, or an update; never the card's own task again (thread-box-head.ts). */
+/** A node entry's quiet head: its first post's source when it is another, the question of a decision waiting on him, else none; never the card's own task again (thread-box-head.ts). */
 function headOf(e: CardEntry<OrgThreadMessage>, t: OrgThread, decision: boolean, from: string | null, cardTask: string | undefined): string | null {
   if (e.kind === 'opener') return openerHeadOf(t.opener, from, cardTask);
-  return decision ? DECISION_HEAD : UPDATE_HEAD;
+  return decision ? DECISION_HEAD : null;
 }
 
 /** The words of an entry, read from the machine of whoever wrote them (./thread-text-source.ts); the boxed card reads it too. */

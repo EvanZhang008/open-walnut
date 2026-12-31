@@ -16,7 +16,7 @@ function frozen<T>(x: T): T {
   return x
 }
 const flags: Record<string, boolean> = {}
-const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[], hold: null as Promise<void> | null, server: false, sent: [] as Array<{ base?: string; order?: string[]; threads?: unknown[]; each?: unknown }> }))
+const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[], hold: null as Promise<void> | null, one: null as unknown, oneOut: null as Promise<void> | null, server: false, sent: [] as Array<{ base?: string; order?: string[]; threads?: unknown[]; each?: unknown }> }))
 // `api.server`: the list is asked for and answered as in use, by the page's own reader and the route's own answer (what changed, or whole).
 vi.mock('@/api/client', async (orig) => {
   const real = await orig<{ apiGet: (path: string, params?: Record<string, string>, opts?: unknown) => Promise<unknown> }>()
@@ -46,7 +46,8 @@ vi.mock('@/api/org-threads', () => ({
     try { return await read } finally { reading.delete(read) }
   },
   forgetHeldThreads: () => undefined,
-  fetchOrgThread: async () => null,
+  // `one`: a thread read on its own, as the store answers it once the list holds it no more; after `oneOut`, when a case keeps that read out.
+  fetchOrgThread: async () => { if (api.oneOut) await api.oneOut; return frozen(JSON.parse(JSON.stringify(api.one))) },
   patchOrgThread: async (_n: string, id: string, patch: unknown) => {
     api.patches.push(patch)
     const t = (api.list as Array<{ id: string }>).find((x) => x.id === id)
@@ -209,6 +210,8 @@ beforeEach(() => {
   api.calls = 0
   api.patches = []
   api.hold = null
+  api.one = null
+  api.oneOut = null
   api.server = false
   api.sent = []
   api.list = Array.from({ length: 36 }, (_, i) => threadOf(i + 1))

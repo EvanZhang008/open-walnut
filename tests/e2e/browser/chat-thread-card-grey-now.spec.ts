@@ -33,7 +33,6 @@ import { gateFiles } from './gate-files'
 import { sayDirective } from './card-stream-helpers'
 import { holdSends } from './chat-card-send-hold'
 import { cardOpenLine } from '../../../src/lib/card-tag'
-import { WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 import { holdsStill } from './holds-still-helpers'
 
@@ -286,8 +285,8 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await saidOnce()
   await page.waitForTimeout(400)
   await shot(page, hist, drip, 'pending-1280')
-  // The server's accept: the wait line, drawn only once it took the send.
-  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS, { timeout: 30_000 })
+  // The server's accept: the mark that it took the send.
+  await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(1, { timeout: 30_000 })
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveAttribute('data-ready', '', { timeout: 10_000 })
   await page.waitForTimeout(1_500)
   await saidOnce()

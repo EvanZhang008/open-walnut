@@ -12,6 +12,7 @@ import { answeredAsk } from '../../../../src/core/org/same-question';
 import { waysRead } from '../../../../src/core/org/thread-repick';
 import { answeredByHim, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
+import type { Ended } from './decision-ended';
 import { optionAndWords } from './option-words';
 import { isWord } from './request-reactions';
 import { ownPart, runOfBox, type RequestHead } from './request-runs';
@@ -59,6 +60,9 @@ function cameOn(b: Box, t: OrgThread, homes: ReadonlyMap<string, Box>): Box | un
   return undefined;
 }
 
+/** It is a decision, and he answered it: by a pick or in his own words. An older wording of one is none. Pure. */
+export const isAnswered = ({ p, each: { ended } }: { p: Pick<Box, 'answered'>; each: { ended?: Ended } }): boolean => !!p.answered?.length || (ended?.how === 'replied' && !ended.reworded);
+
 const silent = (b: Box): boolean => !b.text?.trim() && !b.live && !b.more?.length && !b.ack && !b.handedTo?.length;
 
 /** `boxes` with each answer of his drawn at the question it answered (`answered`, request-decided.ts withDecidedQuestions), and its own box in that question's card. Itself with none. */
@@ -81,9 +85,10 @@ export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes:
     placed.set(b, more?.some((r, i) => r !== own.more![i]) ? { ...own, more } : own);
   }
   if (!drawn.size) return boxes;
-  // The card of a question is the one its own box is in: his answer to an earlier one may hold it.
+  // The card of a question is the one its own box is in: his answer to an earlier one may hold it. A box with words the card has in a
+  // Request (request-runs.ts cardHeads) is that Request's, whatever else he answered in it: moved with one of them, the Request lost its name and what it was told stood in another.
   const cardOf = (b: Box, seen: readonly Box[] = []): string => {
-    const q = b.kind === 'decision' || seen.includes(b) ? undefined : [...b.messages].reverse().map((m) => at.get(m.id)).find((x) => !!x && x !== b);
+    const q = b.kind === 'decision' || seen.includes(b) || b.messages.some((m) => heads?.get(m.id)?.n) ? undefined : [...b.messages].reverse().map((m) => at.get(m.id)).find((x) => !!x && x !== b);
     return q && q.kind !== 'decision' ? cardOf(q, [...seen, b]) : runOfBox(heads, b);
   };
   const now = (b: Box): Box[] => {

@@ -82,12 +82,12 @@ for (const width of WIDTHS) {
 
     const request = card.locator('[data-request]').first(), title = request.locator('.org-request-title')
     await expect(title).toContainText(`Request 1 Find where the gate sticks ${ABOUT}`)
-    await expect(request).not.toContainText(/No reply yet/i)
+    await expect(request).not.toContainText(/no reply/i)
     await expect(answer(card, SAID[0])).toHaveCount(0)
-    await title.getByTestId('org-request-earlier').click()
+    await request.getByTestId('org-request-read').click()
     await expect(answer(card, SAID[0])).toContainText('Acknowledged')
     await expect(key(answer(card, SAID[0]), 'Undo')).toBeVisible()
-    await title.getByTestId('org-request-earlier').click()
+    await request.getByTestId('org-request-read').click()
     await expect(answer(card, SAID[0])).toHaveCount(0)
 
     const mine = request.locator('.org-request-mine'), bubble = mine.getByTestId('org-thread-bubble')

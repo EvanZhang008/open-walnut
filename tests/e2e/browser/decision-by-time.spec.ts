@@ -117,7 +117,7 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
 
   pane = await openPane(page, l, lead)
   await expect(card()).toBeVisible()
-  for (let i = 0; i < 6; i++) { const shut = card().locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-request-earlier"][aria-expanded="false"], [data-testid="org-thread-box-line"]').first(); if (!(await shut.isVisible())) break; await shut.click() }
+  for (let i = 0; i < 6; i++) { const shut = card().locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-thread-box-line"]').first(); if (!(await shut.isVisible())) break; await shut.click() }
   steps.push(['5-loaded', await note('5-loaded')])
   over.push(await gaps())
   console.log(`BYTIME ${nameOf(l)} drift ${drift} over ${JSON.stringify(over)}\n${found.join('\n')}`)
@@ -208,7 +208,7 @@ for (const l of LOOKS) test(`two Requests with a decision each: By conversation 
   /** The Requests each item draws, by their number. An item is found by its Request: the lighter one's first line quotes the newest reply on its thread. */
   const drawn = () => items().evaluateAll((all) => all.map((el) => [...el.querySelectorAll('[data-request]')].map((r) => r.getAttribute('data-n'))))
   expect((await drawn()).map((x) => x.length), 'one Request an item').toEqual([1, 1])
-  for (let i = 0; i < 6; i++) { const shut = of(2).locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-request-earlier"][aria-expanded="false"]').first(); if (!(await shut.isVisible())) break; await shut.click() }
+  for (let i = 0; i < 6; i++) { const shut = of(2).locator('[data-testid="org-request-read"][aria-expanded="false"]').first(); if (!(await shut.isVisible())) break; await shut.click() }
   for (const words of ['Please look at the gate.', PAINTED, GATE, DRY]) await expect(of(2), words).toContainText(words)
   await expect(of(1)).toContainText(BENCH)
   await expect(of(1)).not.toContainText('Please look at the gate.')

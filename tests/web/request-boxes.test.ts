@@ -137,7 +137,10 @@ describe('the boxes of a card drawn as Requests', () => {
   it('an update that is only holding words answers nothing: the question still waits', () => {
     const update = { key: 'description', ackId: 'description', kind: 'update', messages: [], text: 'On it.', at: at(10), ack: null }
     const card = boxes([box('m1', at(9), null), update])
-    expect(requestBoxes(card, thread(msg('m1', 9, [reply('On it.', 10, 'working')])))).toBe(card)
+    const out = requestBoxes(card, thread(msg('m1', 9, [reply('On it.', 10, 'working')])))
+    expect(out.open[0], 'the question as it was').toBe((card as { open: unknown[] }).open[0])
+    // The update stands with the message it is kept under.
+    expect(out.open.slice(1)).toEqual([{ ...update, card: 'm1' }])
   })
 
   describe('what else the thread keeps under a message (a later answer to the same message must stay visible)', () => {

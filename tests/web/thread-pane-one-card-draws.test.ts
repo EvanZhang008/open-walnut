@@ -390,6 +390,9 @@ for (const [label, set] of SWITCHES) {
         rig.store!.latest = rig.store!.latest.map((t) => (t.id === NODE ? { ...t, org_role: 'lead' } as never : t))
         api.list = (api.list as OrgThread[]).map((t) => (t.id === 'th-garden0006' ? { ...t, state: 'working', messages: t.messages.map((m) => ({ ...m, answer: { ...m.answer!, interim: true, handedTo: [NODE] } })) } as OrgThread : t))
         await mountPane()
+        // An answer he has read is in the line of what he handled, and the row of whom it was handed to with it.
+        const shut = () => cardOf('th-garden0006').querySelector<HTMLElement>('[data-testid="org-thread-handled"][aria-expanded="false"], [data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-request-fold"][aria-expanded="false"]')
+        for (let key = shut(), i = 0; key && i < 4; key = shut(), i++) await fire(key, 'click')
         const handed = () => cardOf('th-garden0006').querySelector('[data-testid="org-thread-entry-handed"]')!.textContent
         expect(handed()).toContain('not running now')
         await write(NODE, { user_status: { state: 'working', now: 'Digging', at: at(0) } })

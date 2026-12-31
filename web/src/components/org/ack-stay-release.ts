@@ -30,15 +30,16 @@ function prune(now: number): void {
 }
 
 /** What else keeps a card at its place (thread-reply-held.ts) hears its release here, before React draws it. */
-const heard = new Set<(ids: readonly string[]) => void>();
-/** `fn` is told the threads let go, in the task that lets them go: what it lets go then leaves in the same commit. Returns its stop. */
-export function onReleased(fn: (ids: readonly string[]) => void): () => void {
+type Released = (ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]>) => void;
+const heard = new Set<Released>();
+/** `fn` is told the threads let go, and the boxes (`[thread id, ack id]`) of cards that stay, in the task that lets them go: what it lets go then leaves in the same commit. Returns its stop. */
+export function onReleased(fn: Released): () => void {
   heard.add(fn);
   return () => { heard.delete(fn); };
 }
 /** His own act took these threads' cards to their next place: nothing else keeps them where they were. */
-export function letGoOf(ids: readonly string[]): void {
-  if (ids.length) for (const fn of heard) fn(ids);
+export function letGoOf(ids: readonly string[], boxes: ReadonlyArray<readonly [string, string]> = []): void {
+  if (ids.length || boxes.length) for (const fn of heard) fn(ids, boxes);
 }
 
 /** What a minute's end lets go: whole cards, and boxes (`[thread id, ack id]`) of cards that stay. */
@@ -54,7 +55,7 @@ export function noteReleased(ids: readonly string[], boxes: ReadonlyArray<readon
   const now = how.now ?? performance.now();
   prune(now);
   for (const key of [...ids, ...boxes.map(([id, ack]) => boxKey(id, ack))]) { released.set(key, now); if (how.still) still.add(key); else still.delete(key); }
-  letGoOf(ids);
+  letGoOf(ids, boxes);
   if (how.still) for (const fn of [...minutes]) fn({ ids, boxes });
 }
 

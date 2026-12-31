@@ -13,7 +13,9 @@
 import { clearDraft, draftHash, draftHolds, moveDraft, draftKey, draftKeysWith, onDraftKeys, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { NOT_SENT } from './not-sent';
 import { begunOn, moveBegun } from './words-begun';
-import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
+import { decisionOf, lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
+import { askedAs } from './kept-question';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { CardBoxes } from './thread-card-boxes-model';
 import type { OrgThread } from '@/api/org-threads';
 
@@ -60,6 +62,12 @@ function decisionDrafts(threadId: string): Array<{ key: string; draft: string }>
     return typeof draft === 'string' ? [{ key: k.slice(0, -AT.length), draft }] : [];
   });
 }
+/**
+ * The questions of `t` still open whose own field holds words he has not sent, by their reply ids, each by the key its own field keeps them
+ * under (KeptAnswer.tsx, thread-card-answer.tsx). Words he sends beside them answer none of them: he is still writing that answer.
+ */
+export const heldAsks = (t: OrgThread): string[] => t.messages.flatMap((m) => ((m as { replies?: ThreadReply[] }).replies ?? []).flatMap((r) =>
+  r.kind === 'ask' && !r.acted && r.id && draftHolds(decisionDraftKey(t.id, decisionOf(askedAs(t, r, m.id)))) ? [r.id] : []));
 /** He wrote words for a question of this thread, whether it is asked now or not. */
 export const wroteAnswer = (threadId: string): boolean => decisionDrafts(threadId).length > 0;
 /** The drafts that hold words he wrote for a question the thread does not ask now (`asked`: all it does). One an older version kept with no question named is none it asks. */

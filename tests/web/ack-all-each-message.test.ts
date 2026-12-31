@@ -174,7 +174,7 @@ const keyOf = (text: string) => { const piece = [...boxOf(text).querySelectorAll
 const undoKeys = () => [...host.querySelectorAll('[data-testid="thread-ack-stay-undo"]')]
 
 const said = (n: number, ago: number, text: string, more: object = {}) => ({ name: `A${n}`, n, id: `rp-0a1b2c3d4e2${n}`, at: at(ago), filedAt: at(ago), kind: 'update', from: 'summary', text, ...more })
-const asked = (n: number, ago: number, more: object = {}) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(ago), text: `Dig bed ${n}.`, via: 'chat', by: 'human', readsNothing: true, answer: { text: `Bed ${n} is dug.`, at: at(ago - 1), part: true }, ...more })
+const asked = (n: number, ago: number, more: object = {}) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(ago), text: `Dig bed ${n}.`, asks: `Bed ${n}`, via: 'chat', by: 'human', readsNothing: true, answer: { text: `Bed ${n} is dug.`, at: at(ago - 1), part: true }, ...more })
 const answer = { kind: 'answer', from: 'answer' }
 const TRIMMED = 'Trimmed on Monday.', METRES = 'The hedge is two metres.', HALF = 'Bed 1 is half dug.', BED1 = 'Bed 1 is dug.', BED2 = 'Bed 2 is dug.'
 /** The first post with an older message a merge put in its box, over what he asked. */
@@ -196,7 +196,7 @@ describe.each(CARDS)('%s: he acknowledged the newest of the two', (_what, card, 
     await click(keyOf(newest))
     expect(await unread(), 'his press read one').toEqual(less(newest))
     expect(boxOf(older).hasAttribute('data-grey') || boxOf(older).hasAttribute('data-folded'), 'its box is no grey one').toBe(false)
-    expect(words(foot()), words(host)).toBe('Acknowledge all')
+    expect(words(foot()), words(host)).toBe('Acknowledge 3 requests')
     await click(foot()!)
     expect(await unread(), JSON.stringify(sent.at(-1))).toEqual([])
     expect(undoKeys(), words(host)).toHaveLength(1)
@@ -259,7 +259,7 @@ it('above a chat a press reads what the card draws and nothing behind it, and th
   view = 'above a chat, opened whole'
   await draw()
   expect(boxOf(HALF).hasAttribute('data-grey') || boxOf(HALF).hasAttribute('data-folded'), words(host)).toBe(false)
-  expect(words(foot()), words(host)).toBe('Acknowledge all')
+  expect(words(foot()), words(host)).toBe('Acknowledge 2 requests')
   await click(foot()!)
   expect(await unread(), JSON.stringify(sent.at(-1))).toEqual([])
 })
@@ -379,7 +379,9 @@ it.each([false, true].flatMap((decides) => Array.from({ length: 4 }, (_, i) => (
     if (last) await click(last)
     // Two over the decision and nothing else unread: each has its own key, and no other stands.
     while (waits && !foot() && keys().length) await click(keys()[0]!)
-    expect(await unread(), says()).toEqual([])
+    // A first post that only says the title again is no message beside the decision: he answers it there (core/org/thread-card-boxes.ts boxesWithDecision).
+    const title = (await served()).title
+    expect((await unread()).filter((x) => !(waits && x === title)), says()).toEqual([])
     if (waits) expect((await served() as unknown as { state: string }).state, 'no key reads the decision').toBe('needs')
   }
   expect(walked).toBeGreaterThan(3)

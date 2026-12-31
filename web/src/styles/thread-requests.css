@@ -36,6 +36,15 @@
 .org-request-state .status-dot { display: none; }
 .org-request-state[data-needs] { color: var(--fg); font-weight: 600; }
 .org-request-state[data-needs]::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 50%; background: var(--error); vertical-align: middle; }
+.org-request-state[data-needs] + .org-request-state { min-width: 0; }
+/* A message in no Request says it under its words, at their edge. */
+.org-request-state.is-under { min-width: 0; line-height: 20px; text-align: start; }
+
+/* A message in no Request: no name, no frame, no ground, its words on the edge of the words in the Requests around it (request-home.ts). */
+.org-thread.is-keys-below .org-thread-box.is-request.is-plain { --foot-under: 0px; border-color: transparent; background: none; box-shadow: none; }
+/* Its last row stands under its words and is not pinned: pinned, it needs a fill to cover them, and that was a white band under a message with no frame. */
+.org-thread.is-keys-below .org-thread-box.is-request.is-plain > .org-thread-entry-meta { position: relative; bottom: auto; margin-top: 0; background: none; }
+.org-thread.is-keys-below .org-thread-box.is-request.is-plain > .org-thread-entry-meta::before { content: none; }
 
 /* What it is about, under its title: the line a card's own head has (org-threads.css .org-thread-tldr), on one line. Not pinned with the title. */
 .org-request-about { padding: 0 var(--request-edge) 4px; color: var(--fg-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -124,25 +133,18 @@
 /* An open line of what he is done with says in a word that it closes. */
 .org-request-collapse { flex: none; margin-inline-start: 12px; font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--accent); white-space: nowrap; }
 .org-request-fold-key > .org-request-collapse { margin-inline-start: auto; }
-:is(.org-request-earlier, .light-handled-key) .org-request-collapse { margin-inline-start: 8px; line-height: inherit; }
+.light-handled-key .org-request-collapse { margin-inline-start: 8px; line-height: inherit; }
 .org-request-fold { min-width: 0; }
 .org-request-fold-key { width: 100%; margin: 0; min-height: 32px; padding: 6px var(--request-edge); font-size: var(--font-size-md); line-height: 20px; font-weight: 500; color: var(--fg-muted); text-align: start; border-radius: var(--radius-sm); } /* shape: a whole row that folds, not a key */
 /* One line at every width, however long the replies or choices in it, so a folded row stays short: its name first, then what stands at its end, cut where the row ends. */
 .org-request-fold-key > .wn-disclosure-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .org-request-fold-key > .org-request-state { min-width: 0; max-width: 50%; margin-inline: auto 0; padding-inline-start: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
 .org-request-title:not([data-open]) > .org-request-line-key > .org-request-state { max-width: 50%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* A decision he answered: its question, cut where the line ends, and what he answered after it, half the line at most (components/org/answered-line.ts). */
-.org-request-fold-key.is-answered > .wn-disclosure-label { flex: 1; }
-/* Open, it is the question whole over what asked it. */
-.org-request-fold[data-open] > .is-answered > .wn-disclosure-label { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
-/* An item of the Time view has its edge on itself; with none named here the row's width would be void, and its time would stand against its name. */
+/* An item of the Time view has its edge on itself; with none named here the row's width was void, and its time stood against its name. */
 .thread-time-item .org-request-fold { --request-edge: 0px; }
 .org-request-fold > .org-thread-boxes { margin-top: 8px; }
 /* Inside a Request: as wide as its box, over the edges of the words. */
 .org-request-asked > .org-request-fold > .org-request-fold-key { width: calc(100% + 2 * var(--request-edge)); margin-inline: calc(-1 * var(--request-edge)); }
-.org-request-fold-body { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
-/* The parts opened in it stand on the Request's own edge. */
-.org-request-fold-body > .org-request-asked { padding: 0; }
 /* As tall as the key that comes in it, which a hidden one stands in for (request-folds.tsx ALL_SEAT), so nothing moves under the press that brings it. */
 .org-request-all-row { display: flex; justify-content: flex-end; min-height: 28px; margin-block: -6px; }
 .org-request-all[data-seat] { visibility: hidden; }
@@ -159,7 +161,6 @@
   .org-request-title[data-open] .org-request-state { min-width: 96px; line-height: 20px; }
   .org-request-state { min-width: 96px; line-height: 20px; }
   .org-request-line-key, .org-request-fold-key { min-height: 44px; }
-  .org-request-fold-key.is-answered > .org-request-state { max-width: 40%; margin-inline-start: 8px; }
   /* What his press leaves (Undo, Clear all) is as wide as the row here: the time gives way to it. */
   .org-request-foot:has(> .org-request-foot-end > .thread-ack-stay-label) > .org-request-when { display: none; }
 }

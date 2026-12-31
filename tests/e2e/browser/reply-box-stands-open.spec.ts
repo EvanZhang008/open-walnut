@@ -9,6 +9,8 @@
  *  5. One box at the end of a card: the card's own field is not drawn under the last Request's.
  *  6. Each field is seen as one: its fill stands off what is under it and its edge shows, in both themes.
  *  7. Under a decision that waits, which has its own field and its Acknowledge: a quiet Reply key, whose field takes the key's row.
+ *  8. A Request with two decisions in it, one not the card's current one: each keeps its own field, and the Request has its own box in its
+ *     last row, in both looks. What he sends there is his message in that Request, after a reload too.
  *
  * Stills: REPLY_BOX_STILLS, else test-results/reply-box/<what>-<width>.png.
  */
@@ -39,6 +41,8 @@ const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const made: string[] = []
 const lead = { task: '', sid: '' }
+/** The cards with two decisions sit with a lead of their own, so they move no other case's card down the page. */
+const poles = { task: '', sid: '' }, POLES_PROJECT = `${PROJECT} poles`
 let releaseServer: RestoreServerFlags | undefined
 
 const pond = (s: Size) => `th-0000002e${s.tag}010`, drip = (s: Size) => `th-0000002e${s.tag}020`, seed = (s: Size) => `th-0000002e${s.tag}030`
@@ -65,6 +69,25 @@ const askThread = (s: Size) => {
     messages: [{ id: `tm-0000002e${s.tag}041`, at: at(60), text: 'how are the bean poles doing', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [{ id: `rp-0000002e${s.tag}041`, name: 'A1', at: at(20), filedAt: at(20), placed: true, kind: 'ask', from: 'ask', text: 'Both cans are in the shed.', ask, askId, options: ['The tin one', 'The long one'] }] }],
   }
 }
+/** Two decisions in one Request, the older kept open while the card asks the newer one, and an update he has not read. */
+/** The one whose older decision has his words in its own field, not sent. */
+const HELD = 7
+const polesThread = (s: Size, light = false, k = light ? 6 : 5) => {
+  // One per look: his sentence in one ends the decisions of that thread.
+  const id = `th-0000002e${s.tag}0${k}0`, rp = (n: number) => `rp-0000002e${s.tag}0${k}${n}`, ak = (n: number) => `ak-0000002e${s.tag}0${k}${n}`
+  const ask = `Which can waters the poles at ${s.w}?`, older = `Reed or willow for the last pole at ${s.w}?`
+  const said = (n: number, min: number, over: object) => ({ id: rp(n), name: `A${n}`, at: at(min), filedAt: at(min), placed: true, kind: 'answer', from: 'answer', ...over })
+  const asks = (n: number, min: number, q: string, options: string[], over: object = {}) => said(n, min, { kind: 'ask', from: 'ask', text: `About it: ${q}`, ask: q, askId: ak(n), options, ...over })
+  return {
+    id, title: `Poles and plums ${s.w}${light ? ' light' : ''}${k === HELD ? ' held' : ''} ${STAMP}`, titled: true, state: 'needs', createdAt: at(60), updatedAt: at(20), latest: 'The poles', ask, askId: ak(3), needsAt: at(20), reply: `About it: ${ask}`, replyAt: at(20),
+    options: ['The tin one', 'The long one'].map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows what he likes there',
+    messages: [{ id: `tm-0000002e${s.tag}0${k}1`, at: at(60), text: 'how are the bean poles doing', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [
+      said(1, 40, { text: 'Nine poles stand and the string is on.' }),
+      asks(2, 30, older, ['Reed', 'Willow'], { undecided: true, keptOpen: at(20) }),
+      asks(3, 20, ask, ['The tin one', 'The long one']),
+    ] }],
+  }
+}
 const DRIP = 'RB_DRIP Watering moved to 6 am, and mulch goes on the two south beds this week.'
 const SEED = 'RB_SEED The seed tray sprouted: twelve of sixteen cells show leaves.'
 const REPLY_AT = at(20), FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
@@ -85,23 +108,29 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Garden ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Poles ${STAMP}`, project: POLES_PROJECT, source: 'local' })).task.id)
+  poles.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: POLES_PROJECT })).task.id
+  made.push(poles.task)
   writeLeadThreads(walnutHome, lead.task, SIZES.flatMap((s) => [pondThread(s), askThread(s), ...chatThreads(s)]))
-  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
-  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  writeLeadThreads(walnutHome, poles.task, SIZES.flatMap((s) => [polesThread(s), polesThread(s, true), polesThread(s, false, HELD)]))
+  for (const l of [lead, poles]) {
+    await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: l.task })
+    await expect.poll(async () => (l.sid = (await (await request.get(`/api/tasks/${l.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  }
 })
 test.afterAll(async ({ request }) => {
   await releaseServer?.(request)
   for (const id of [...made].reverse()) await removeTask(request, id)
 })
 
-async function openCard(page: Page, s: Size, id = pond(s)): Promise<Locator> {
-  await send(page.request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+async function openCard(page: Page, s: Size, id = pond(s), light = false, of = lead): Promise<Locator> {
+  await send(page.request, 'patch', `/api/tasks/${of.task}`, { threads_only: true })
   await page.setViewportSize({ width: s.w, height: s.h })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, LIST_ON, ['threads_light_card'])
-  await seedColumns(page, [lead.sid])
+  await pinPageFlags(page, light ? [...LIST_ON, 'threads_light_card'] : LIST_ON, light ? [] : ['threads_light_card'])
+  await seedColumns(page, [of.sid])
   await loadHome(page)
-  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`).getByTestId('threads-only-view')
+  const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${of.sid}"]`).getByTestId('threads-only-view')
   await expect(view.locator('[data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
   const card = view.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
   await expect(card).toHaveCount(1, { timeout: 15_000 })
@@ -304,7 +333,15 @@ for (const s of SIZES) {
     await expect(kept).toBeVisible()
     const u = (await undo.boundingBox())!, k = (await kept.boundingBox())!
     expect(u.x >= k.x + k.width || u.y >= k.y + k.height || u.y + u.height <= k.y, 'the Undo is not over the box').toBe(true)
-    await still(card, 'thread-greyed', s)
+    // On the grey it still reads as a field one can write in, at rest and open: its fill steps off the ground under it.
+    expect((await fieldBoxOnGround(kept.locator('.reply-open-plain.wn-input'))).step, 'at rest, the field stands off the grey').toBeGreaterThanOrEqual(8)
+    await still(card, 'thread-greyed-in', s)
+    await kept.click()
+    const greyField = kept.locator('textarea')
+    await expect(greyField).toBeFocused()
+    expect((await fieldBoxOnGround(greyField)).step, 'open, the field stands off the grey').toBeGreaterThanOrEqual(8)
+    await still(card, 'thread-greyed-open-in', s)
+    await greyField.evaluate((x: HTMLElement) => x.blur())
   })
 
   test(`a thread's card in the chat has its field open, and nothing moves as he goes into it (${s.w})`, async ({ page }) => {
@@ -364,4 +401,78 @@ for (const s of [SIZES[0], SIZES[2]]) test(`under a decision that waits the fiel
   expect(f!.width, 'room for a few words').toBeGreaterThan(120)
   await micTakesPress(reply.locator('xpath=..'), s)
   await still(card, 'decision-in', s)
+})
+
+for (const s of [SIZES[0], SIZES[2]]) for (const light of [false, true]) test(`a Request with two decisions has its own box in its last row, and his words go to it (${s.w}${light ? ', lighter card' : ''})`, async ({ page }) => {
+  const id = polesThread(s, light).id, look = light ? 'light' : 'today'
+  const card = await openCard(page, s, id, light, poles)
+  // The Request with both decisions: one of no title has no number.
+  const req = () => card.locator('[data-request]').filter({ has: page.getByTestId('org-thread-kept-answer') }), own = () => req().locator(':is(.org-thread-entry-meta, [data-testid="org-request-own-row"]) .reply-open-plain[role="textbox"]')
+  await expect(req().getByTestId('org-thread-kept-answer'), 'the older decision keeps its own field').toHaveCount(1)
+  await expect(req().locator('[data-decision-box]'), 'the newer one too').toHaveCount(1)
+  await expect(own(), 'one box of the Request, in its last row').toHaveCount(1)
+  // Never two boxes on top of each other: under the box nothing but its own row's keys, over it no decision's field right above.
+  const gap = await own().evaluate((box) => {
+    const fields = [...box.closest('[data-request]')!.querySelectorAll('[data-decision-box] textarea, [data-testid="org-thread-kept-answer"] textarea')].map((f) => f.getBoundingClientRect())
+    const b = box.getBoundingClientRect()
+    return Math.min(...fields.map((f) => b.top - f.bottom))
+  })
+  expect(gap, 'room between the newest decision\'s field and the Request\'s box').toBeGreaterThan(24)
+  // Both decisions in sight first: what was never on his screen stays his (had-on-screen.ts), and this case is of the Request's box.
+  // Each part has to stand in sight a moment (had-on-screen.ts SIGHT): the first not had yet is brought in, then looked at again.
+  const notHad = req().locator('[data-not-on-screen]')
+  await expect.poll(async () => { if (await notHad.count()) await notHad.first().scrollIntoViewIfNeeded(); return notHad.count() }, { timeout: 20_000, intervals: [400], message: 'all of it was on his screen' }).toBe(0)
+  await own().scrollIntoViewIfNeeded()
+  await still(req(), `poles-${look}`, s)
+  const reads = req().getByText('Nine poles stand'), was = await top(reads)
+  await own().click()
+  const field = req().locator(':is(.org-thread-entry-meta, [data-testid="org-request-own-row"]) textarea')
+  await expect(field).toBeFocused()
+  expect((await top(reads)) - was, 'what he reads stands still').toBe(0)
+  const words = `RB_POLES Willow, and the long can ${s.w} ${look}`
+  await page.keyboard.type(words)
+  await still(req(), `poles-${look}-in`, s)
+  await page.keyboard.press('Enter')
+  await expect(req().locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
+  await expect(field).toHaveValue('')
+  type Row = { id: string; state?: string; messages: Array<{ text: string; re?: string; replies?: Array<{ kind: string; acted?: unknown }> }> }
+  const row = async () => ((await (await page.request.get(`/api/v1/tasks/${poles.task}/threads?rows=whole&limit=100`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)
+  await expect.poll(async () => (await row())?.messages.find((m) => m.text.includes(words))?.re, { timeout: 30_000, message: 'filed in that Request, by its message' }).toBe(`tm-0000002e${s.tag}0${light ? 6 : 5}1`)
+  // The server's rule (request-replied.ts handledBy): a sentence in the Request answers each decision of it he had before him.
+  await expect.poll(async () => (await row())?.messages[0]?.replies?.filter((r) => r.kind === 'ask' && !r.acted).map((r) => (r as { id?: string }).id), { timeout: 30_000, message: 'no decision of it waits' }).toEqual([])
+  await loadHome(page)
+  const after = await row()
+  expect(after?.messages.filter((m) => m.text.includes(words)).length, 'his words, once, after a reload').toBe(1)
+  // Back with the agent now, the card leaves a list of what needs him; where it is drawn, his words stand once, in that Request.
+  const drawn = page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  if (await drawn.count()) await expect(drawn.locator('[data-request]').first().getByText(words)).toHaveCount(1)
+})
+
+for (const s of [SIZES[0], SIZES[2]]) test(`a decision whose own field holds his words stays open when he sends a sentence beside it (${s.w})`, async ({ page }) => {
+  const id = polesThread(s, false, HELD).id, rp = (n: number) => `rp-0000002e${s.tag}0${HELD}${n}`
+  const card = await openCard(page, s, id, false, poles)
+  const req = () => card.locator('[data-request]').filter({ has: page.getByTestId('org-thread-kept-answer') })
+  const kept = () => req().getByTestId('org-thread-kept-answer')
+  const resting = kept().locator('.reply-open-plain[role="textbox"]')
+  if (await resting.count()) await resting.click()
+  await kept().locator('textarea').click()
+  const held = `RB_HELD willow poles, row ${s.w}`
+  await page.keyboard.type(held)
+  await expect.poll(() => page.evaluate((w) => Object.values(localStorage).some((v) => v.includes(w)), held), { message: 'his words for it are kept' }).toBe(true)
+  const own = req().locator(':is(.org-thread-entry-meta, [data-testid="org-request-own-row"]) .reply-open-plain[role="textbox"]')
+  await own.scrollIntoViewIfNeeded()
+  await own.click()
+  const words = `RB_BESIDE long can, row ${s.w}`
+  await page.keyboard.type(words)
+  await page.keyboard.press('Enter')
+  await expect(req().locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
+  type Row = { id: string; messages: Array<{ text: string; replies?: Array<{ id?: string; kind: string; acted?: unknown }> }> }
+  const replies = async () => ((await (await page.request.get(`/api/v1/tasks/${poles.task}/threads?rows=whole&limit=100`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)?.messages[0]?.replies ?? []
+  const open = async () => (await replies()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.id)
+  // The server's rule (request-replied.ts hadBefore): what his page names as not had stays his; the one asked now he had, and it is answered.
+  await expect.poll(open, { timeout: 30_000, message: 'the decision he is writing for waits on' }).toEqual([rp(2)])
+  const card2 = await openCard(page, s, id, false, poles)
+  // Asked now, it is the card's decision; its field has the words under the same key.
+  await expect.poll(() => card2.evaluate((c, w) => [...c.querySelectorAll('textarea')].some((x) => x.value === w) || (c.textContent ?? '').includes(w), held), { message: 'his words for it, after a reload' }).toBe(true)
+  expect(await open(), 'and it still waits').toEqual([rp(2)])
 })

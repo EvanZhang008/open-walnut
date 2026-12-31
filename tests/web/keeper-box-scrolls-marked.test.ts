@@ -192,7 +192,7 @@ describe('a scroll of a box the scroll keeper holds is one it is told of', () =>
   it('keepAt, a notice of its own as jumpTo is, tells the keepers of the box and marks the write before it scrolls', () => {
     const src = fs.readFileSync(path.join(ROOT, 'web/src/hooks/scroll-jump.ts'), 'utf8')
     const body = /export function keepAt\(.*\{\n([\s\S]*?)\n\}/.exec(src)?.[1]?.split('\n').map((l) => l.trim()) ?? []
-    expect(body.slice(-3)).toEqual(['tellKeepers(box);', 'markProgrammaticScroll(box);', 'box.scrollTop += drift;'])
+    expect(body.slice(-3)).toEqual(['tellKeepers(box);', 'markProgrammaticScroll(box);', 'box.scrollTop += drift + edge() - stood;'])
   })
 
   it('each one listed as marked or told has its notice on its line or just before', () => {

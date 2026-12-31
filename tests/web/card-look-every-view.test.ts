@@ -8,7 +8,7 @@
  *  3. Read and grey are one: a message he read is grey, asks for nothing, and is a line the next time the card is drawn.
  *  4. A message starts with its own words: no label stands before each of them.
  *  5. A Request says its title beside its number, and its description under it; words with no title have no number.
- *  6. No message and no Request says WIP: only the thread's head does, and no message is served with it.
+ *  6. No message says WIP or whether it is answered: a Request says WIP once, beside its name, while its result is still to come.
  *
  * Real store, real press. Invented garden data. A new kind of card goes into KINDS, a new view into VIEWS.
  */
@@ -289,7 +289,7 @@ describe.each(VIEWS)('%s', (v) => {
     expect(seen).toBeGreaterThan(5)
   }, 60_000)
 
-  it('no message and no Request says WIP, nor is one served with it', async () => {
+  it('no message says WIP, nor is one served with it; a Request says it beside its name alone', async () => {
     const wrong: string[] = []
     let work = 0
     for (const kind of Object.keys(KINDS)) {
@@ -297,7 +297,10 @@ describe.each(VIEWS)('%s', (v) => {
       const { thread, messages, boxes } = (await served()).status5
       if (thread === 'wip') work += 1
       if ([...Object.values(messages), ...Object.values(boxes)].includes('wip')) wrong.push(`${kind}: served on a message`)
-      for (const el of host.querySelectorAll(`${MESSAGES}, [data-testid="org-thread-entry"], [data-testid="chat-thread-card-conversation"]`)) if (words(el).includes(STATUS5_WORDS.wip)) wrong.push(`${kind}: ${words(el).slice(0, 80)}`)
+      for (const el of host.querySelectorAll(`${MESSAGES}, [data-testid="org-thread-entry"], [data-testid="chat-thread-card-conversation"]`)) {
+        const all = [...el.querySelectorAll('*')].filter((x) => !x.children.length && words(x).includes(STATUS5_WORDS.wip) && !(x.closest('[data-request]') === el && x.matches('.org-request-state')))
+        if (all.length) wrong.push(`${kind}: ${words(el).slice(0, 80)}`)
+      }
     }
     expect(wrong).toEqual([])
     if (v !== 'in the chat') expect(work, 'a card at work is among them').toBeGreaterThan(0)

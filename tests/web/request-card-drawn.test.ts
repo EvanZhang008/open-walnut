@@ -35,6 +35,7 @@ beforeAll(() => {
   const g = globalThis as unknown as Record<string, unknown>
   g.window = dom.window
   g.document = dom.document
+  g.Element = dom.window.Element
   g.IS_REACT_ACT_ENVIRONMENT = true
   g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
   g.getComputedStyle = () => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : '') })
@@ -72,6 +73,8 @@ async function draw(raw: object, every: boolean): Promise<void> {
   const card = createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false } as never)
   await act(async () => { root!.render(createElement(MemoryRouter, null, card)) })
 }
+/** What he is through with in a Request is one line in it: he opens the first there is. */
+const openLine = () => act(async () => { host.querySelector('[data-testid="org-request-read"]')!.dispatchEvent(new (globalThis as unknown as { window: { Event: typeof Event } }).window.Event('click', { bubbles: true })) })
 const head = () => host.querySelector('[data-testid="org-thread-state"]')?.textContent
 
 describe.each([['every unread box has its own Acknowledge', true], ['only some do', false]] as const)('a card drawn as Requests, %s', (_, every) => {
@@ -106,8 +109,11 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(host.textContent!.split(words).length - 1, host.textContent!).toBe(1)
     expect(host.querySelector('.org-thread-box.is-decision')!.textContent).toContain(words)
     expect(host.querySelectorAll('[data-testid="org-answer-option"]').length).toBe(2)
-    expect(host.textContent).toContain('What shade do the ferns get?')
     expect(head()).toBe(STATUS5_WORDS.decide)
+    // What he wrote that the question came of is in the line of its Request.
+    await openLine()
+    expect(host.textContent!.split('What shade do the ferns get?').length - 1, host.textContent!).toBe(1)
+    expect(host.textContent!.split(words).length - 1, host.textContent!).toBe(1)
   })
 
   // Review of 2026-12-26: a question that came with no words of its own stood on its line and again under it.
@@ -122,16 +128,19 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(host.textContent!.split('Hurdles, for a start.').length - 1, host.textContent!).toBe(1)
   })
 
-  it('his "ok, thanks" on the answer an open decision came after stands under that answer, over the decision, and waits for nothing', async () => {
+  it('his "ok, thanks" on the answer an open decision came after is in the line with that answer, over the decision, and waits for nothing', async () => {
     const raw = thread([reply(1, 40, 'answer', 'Two hours of it, at noon.', { acted: { how: 'ack', at: at(30) } }), asks()], { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: 'Both stand in pots at the nursery.', replyAt: at(20) })
     Object.assign(raw.messages[0]!, { answer: { text: 'Both stand in pots at the nursery.', at: at(20), part: true } })
     const messages = [...raw.messages, { id: 'tm-0a1b2c3d4f05', at: at(30), text: 'ok, thanks', via: 'chat', reactsTo: { req: 1 } }]
     await draw({ ...raw, id: 'th-0a1b2c3d5f77', messages }, every)
     const said = host.textContent!
-    expect(said.split('ok, thanks').length - 1, said).toBe(1)
-    expect(said).not.toContain('No reply')
-    // His question went into the line with the answer he read; the words right above what waits stay out of it.
-    expect(said).toMatch(/Acknowledgedok, thanks.*Both stand in pots at the nursery\./)
+    // Nothing of what he said there waits for an answer, and the decision has none of his words beside it.
+    expect(said).not.toContain('ok, thanks')
+    expect(said).toMatch(/Acknowledged.*Both stand in pots at the nursery\./)
+    await openLine()
+    const open = host.textContent!
+    expect(open.split('ok, thanks').length - 1, open).toBe(1)
+    expect(open).toMatch(/Two hours of it, at noon\..*ok, thanks.*Both stand in pots at the nursery\./)
     // All of it in the one Request, the decision among it.
     expect([...host.querySelectorAll('[data-request]')].filter((el) => el.textContent!.includes('ok, thanks') && el.querySelector('.is-decision')), said).toHaveLength(1)
   })
@@ -162,7 +171,7 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     const raw = thread([reply(1, 40, 'answer', first, { acted: { how: 'ack', at: at(35) } }), { ...news, name: 'A3', id: 'rp-0a1b2c3d4e03' }, asks(act)], act ? { state: 'working', ...ask, reply: words, replyAt: at(20) }
       : { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: words, replyAt: at(20) })
     const under = raw.messages[0] as Record<string, unknown>
-    await draw({ ...raw, messages: [{ ...under, answer: { text: words, at: at(20), part: true } }] }, every)
+    await draw({ ...raw, id: act ? 'th-0a1b2c3d5f78' : 'th-0a1b2c3d5f79', messages: [{ ...under, answer: { text: words, at: at(20), part: true } }] }, every)
     expect(head()).toBe(act ? STATUS5_WORDS.read : STATUS5_WORDS.decide)
     // The question he answered is behind the row of what he is done with, whose words come as he opens it.
     for (const text of [NEWS, words]) expect(host.textContent!.split(text).length - 1, `${text} in: ${host.textContent}`).toBe(act && text === words ? 0 : 1)
@@ -175,9 +184,9 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
   it.each([
     ['typed in its Request', { re: 'tm-0a1b2c3d4f01', reReplies: ['A1'], inBox: true, readsNothing: true }],
     ['said in the chat, no box named', {}],
-  ])('"ok, thanks" %s: a message of his in that Request, once, and nothing waits for an answer to it', async (when, where) => {
+  ])('"ok, thanks" %s: a message of his in that Request, once, in its line, and nothing waits for an answer to it', async (when, where) => {
     // A thread of its own each time: one drawn before in this file is remembered as he left it.
-    const id = `th-0a1b2c3d4f${every ? 1 : 2}${when.length % 10}`
+    const id = `th-0a1b2c3d4f${every ? 1 : 2}${when.startsWith('typed') ? 1 : 2}`
     const raw = thread([reply(1, 40, 'answer', 'Two hours of it, at noon.')], { state: 'answered', reply: 'Six of them.', replyAt: at(20) })
     const messages = [...raw.messages,
       { id: 'tm-0a1b2c3d4f02', at: at(30), text: 'How many ferns are there?', via: 'chat', req: 2, round: 'A', readsNothing: true, replies: [{ ...reply(1, 20, 'answer', 'Six of them.'), id: 'rp-0a1b2c3d4e07' }] },
@@ -188,6 +197,9 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(holds(2)).not.toContain('ok, thanks')
     expect(host.textContent).not.toContain('No reply')
     expect(head()).toBe(STATUS5_WORDS.read)
+    // It asks for nothing, so it is in the line of its Request, where he finds it.
+    expect(host.textContent).not.toContain('ok, thanks')
+    await openLine()
     expect(holds(1), host.textContent!).toMatch(/Two hours of it, at noon\..*ok, thanks/)
     expect(host.textContent!.split('ok, thanks').length - 1, host.textContent!).toBe(1)
   })

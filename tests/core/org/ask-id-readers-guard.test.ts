@@ -50,12 +50,15 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/card-pointer.ts#answersPointed': 8,
   'src/core/org/kept-served.ts#asQuestion': 3,
   'src/core/org/kept-served.ts#servedAsking': 2,
+  'src/core/org/kept-served.ts#askedUnder': 2,
   'src/core/org/same-question.ts#placeOf': 2,
   'src/core/org/same-question.ts#spokeOf': 2,
   'src/core/org/pressed-question.ts#questionsOf': 3,
   'src/core/org/thread-repick.ts#changedPicks': 2,
   'web/src/components/org/kept-question.ts#askedAs': 2,
   'web/src/components/org/news-later.ts#readOn': 2,
+  // The question its own reply asks, and every earlier reply of that one id on the card.
+  'web/src/components/org/light-request.ts#askedAt': 2,
   'src/core/approvals/led-mirrors.ts#readLedAskState': 3,
   'src/core/org/report-said.ts#worded': 3,
   // The card's own question before the write and after it.

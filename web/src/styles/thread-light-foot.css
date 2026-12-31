@@ -65,7 +65,7 @@
 .light-handled > .org-thread-box > .org-request-title { background: none; box-shadow: none; clip-path: none; }
 .thread-light .org-request-title[data-open] > .org-request-line-key { padding-inline-end: calc(var(--request-edge, 0px) + 20px); color: var(--fg); }
 .thread-light .org-request-title[data-open] .wn-disclosure-chevron { inset-inline: auto var(--request-edge, 0px); }
-.thread-light .org-request-title[data-open] .org-request-state { display: none; }
+.thread-light .org-request-title[data-open] .org-request-state:empty { display: none; }
 .light-handled > .is-line + :is(.is-line, [data-opened]) { margin-top: 0 !important; }
 .org-thread.thread-light.is-keys-below .org-thread-box.is-line { padding: 0; }
 .thread-light .is-line .wn-disclosure.org-request-line-key { min-height: 32px; font-weight: 400; margin: 0; padding: 6px var(--request-edge, 0px); gap: 12px; border-radius: 0; font-size: var(--font-size-md); line-height: 20px; color: var(--fg-secondary); }

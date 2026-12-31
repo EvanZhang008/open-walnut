@@ -232,7 +232,8 @@ for (const w of WALKS) {
     await write(request, w, 'read', { latest: 'Saturday it is, Sam brings the ladder' })
     await expect(it.getByTestId('org-thread-tldr')).toHaveText('Saturday it is, Sam brings the ladder')
     await write(request, w, 'read', { state: 'answered', reply: 'The ladder is booked for Saturday at nine.' })
-    await expect(it.getByTestId('org-thread-entry-head').filter({ hasText: 'Update from' })).toHaveText(`Update from ${WRITER}`)
+    await expect(it.locator('.org-thread-entry-by').filter({ hasText: WRITER }), 'its writer stands at its time, over it no heading').toHaveCount(1)
+    await expect(it.getByTestId('org-thread-entry-head').filter({ hasText: 'Update' })).toHaveCount(0)
     await write(request, w, 'read', { state: 'working' })
     // One status: what he has to read, whatever state the task set.
     await expect(it.getByTestId('org-thread-state')).toHaveText('Needs you')

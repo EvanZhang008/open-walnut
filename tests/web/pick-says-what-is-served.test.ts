@@ -96,7 +96,7 @@ const asks = { state: 'needs', needsAt: at(10), askId: 'ak-1', ask: 'Which bed t
 const post = (text: string, replies?: object[]) => ({ by: 'task:bulbs', opener: { id: POST, text, at: at(60), from: 'node', by: 'task:bulbs', ...(replies ? { req: 1, round: 'A', replies: [{ name: 'A1', id: POST, at: at(60), filedAt: at(60), kind: 'update', text, from: 'opener' }, ...replies] } : {}) } })
 const ask = { name: 'A2', id: 'rp-0000000000bb', at: at(10), filedAt: at(10), kind: 'ask', text: BEDS, from: 'ask', ask: asks.ask, askId: asks.askId, options: asks.options.map((o) => o.label) }
 const HOSE = 'tm-000000000001'
-const hose = { id: HOSE, at: at(50), text: 'is the hose mended', via: 'chat', readsNothing: true, req: 2, replies: [{ name: 'A1', id: 'rp-0000000000cc', at: at(40), filedAt: at(40), kind: 'answer', from: 'answer', text: 'Mended, it holds the pressure.' }], answer: { text: 'Mended, it holds the pressure.', at: at(40), part: true } }
+const hose = { id: HOSE, at: at(50), text: 'is the hose mended', asks: 'The hose', via: 'chat', readsNothing: true, req: 2, replies: [{ name: 'A1', id: 'rp-0000000000cc', at: at(40), filedAt: at(40), kind: 'answer', from: 'answer', text: 'Mended, it holds the pressure.' }], answer: { text: 'Mended, it holds the pressure.', at: at(40), part: true } }
 const said = { reply: BEDS, replyAt: at(10) }
 
 /** Each card, and the messages his pick leaves to read. */

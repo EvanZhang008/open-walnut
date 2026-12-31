@@ -4,7 +4,7 @@
  *  1. Every quiet line of a card, and the question in the head of a card of a task below, starts on the title's own edge.
  *  2. Three threads merged into it have no line on the card; "Nothing new from ..." is one line on a phone.
  *  3. A decision by itself, with no Request of his, stands in the card and in no box of its own, at both widths.
- *  4. "9 handled" stands in the line of the title it is beside, in the List and in By conversation.
+ *  4. What he is through with in a Request is one line, right under its name, in the List and in By conversation.
  *  5. A decision that opens "Hello Mrs. Example," says all its words in its box: the period of "Mrs." ends no sentence.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -128,9 +128,8 @@ for (const width of [1510, 390]) {
     // 5. All its words.
     await expect(of('letter').locator('.org-thread-decision-words')).toHaveText(LETTER)
 
-    // 4. In the line of its title, here and in By conversation.
-    const inLine = async (card: Locator) => { const key = card.getByTestId('org-request-earlier'), a = await box(key), b = await box(card.locator('.org-request-head').first()); expect(Math.abs(a.y + a.height / 2 - b.y - b.height / 2), 'the middle of both').toBeLessThanOrEqual(3) }
-    await expect(of('update').getByTestId('org-request-earlier')).toContainText('9 handled')
+    // 4. Right under its name, here and in By conversation.
+    const inLine = async (card: Locator) => { const key = card.getByTestId('org-request-read'), a = await box(key), b = await box(card.locator('.org-request-head').first()); await expect(key).toHaveText('Acknowledged'); expect(a.y - b.y - b.height, 'right under it').toBeLessThanOrEqual(24); expect(a.height, 'one line').toBeLessThanOrEqual(46) }
     await inLine(of('update'))
     const view = page.getByTestId('threads-only-view').first()
     await view.getByTestId('org-threads-view-time').first().click()

@@ -9,7 +9,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
+import { RAIL, endTimer, openLead, preparePage } from './thread-leave-stay-helpers'
 import { nodeSays, send } from './thread-reply-card-helpers'
 import { T, barBottom, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
 import { TIME_FLAGS as FLAGS, TIME_SERVER_ON, at, items, openRest, restLine } from './thread-time-helpers'
@@ -162,39 +162,65 @@ test('a thread at work with an update he has not read is open; one with nothing 
   await expect(row(AT_WORK.quiet)).toHaveClass(/org-thread-folded/)
 })
 
-test('what he acknowledged keeps its place and its height past the stay, both ways, and is a line when he comes back', async ({ page }) => {
-  await page.clock.install({ time: new Date() })
+test('what he acknowledged keeps its place and its height while he reads there, both ways; its minute over and he past it, it is a line, and the one he reads stands', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
   for (const way of ['conversation', 'thread'] as const) {
     await at(page, `org-threads-time-${way}`).click()
-    const rowOf = (n: number) => (way === 'conversation' ? items(page) : at(page, 'org-thread')).and(page.locator(`[data-thread-id="${T.beds[n]!}"]`)).first()
-    const rows = (way === 'conversation' ? [30, 29, 28] : [26, 25, 24]).map(rowOf)
-    await rows[1]!.scrollIntoViewIfNeeded()
-    await framesDrawn(page, 8)
-    const places = async () => Promise.all(rows.map(async (r) => { const b = (await r.boundingBox())!; return [Math.round(b.y), Math.round(b.height)] }))
-    const was = await places()
-    for (const r of rows.slice(0, 2)) await r.getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
-    await framesDrawn(page, 10)
-    await page.waitForTimeout(900)
-    const pressed = await places()
+    const all = way === 'conversation' ? items(page) : at(page, 'org-thread')
+    const ids = (way === 'conversation' ? [30, 29, 28] : [26, 25, 24]).map((n) => T.beds[n]!), rows = ids.map((id) => all.and(page.locator(`[data-thread-id="${id}"]`)).first())
+    const [above, reads, below] = rows as [Locator, Locator, Locator]
+    await reads.scrollIntoViewIfNeeded()
+    const placeOf = async (r: Locator) => { const b = (await r.boundingBox())!; return [Math.round(b.y), Math.round(b.height)] as const }
+    const stands = async (r: Locator, was: readonly [number, number], what: string) => { const now = await placeOf(r); for (const i of [0, 1] as const) expect(Math.abs(now[i] - was[i]), `${way}, ${what}: ${['its top', 'its height'][i]}, ${was[i]} px, now ${now[i]} px`).toBeLessThan(2) }
+    const all3 = async () => [await placeOf(above), await placeOf(reads), await placeOf(below)] as const
+    const greyed = (r: Locator) => (way === 'conversation' ? expect(r).toHaveClass(/is-greyed/) : expect(r).toHaveAttribute('data-ack-stay', ''))
+    for (const [n, r] of [above, reads].entries()) {
+      // Its key under the pointer before anything is measured: a scroll that brings it there is no work of his press.
+      const key = r.getByRole('button', { name: 'Acknowledge', exact: true }).first()
+      await key.hover()
+      await framesDrawn(page, 8)
+      const stood = await all3()
+      await key.click()
+      await greyed(r)
+      await framesDrawn(page, 45)
+      for (const [i, x] of rows.entries()) await stands(x, stood[i]!, `row ${i} at his press on row ${n}`)
+    }
     await shot(page, at(page, 'org-threads').first(), `stay-${way}-pressed`)
+    // The middle line of the list, which says what he reads (web/src/components/org/reads-here.ts), runs through the second of them.
+    await reads.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await page.mouse.move(4, 4)
-    await page.clock.fastForward(310_000)
-    await page.waitForTimeout(1_500)
-    await framesDrawn(page, 10)
-    const past = await places()
+    await framesDrawn(page, 8)
+    const was = await all3()
+
+    // Both minutes over: the one he reads in stays as it is, the one above it leaves, and nothing he reads moves for it.
+    expect(await endTimer(page, 'last', 50)).toBeGreaterThan(0)
+    const left = (r: Locator) => (way === 'conversation' ? expect(r).toHaveClass(/is-line/) : expect(r).toHaveCount(0))
+    await left(above)
+    await framesDrawn(page, 90)
     await shot(page, at(page, 'org-threads').first(), `stay-${way}-past`)
-    console.log('PLACES', way, JSON.stringify({ was, pressed, past }))
+    await greyed(reads)
+    await stands(reads, was[1], 'the one he reads, past its minute')
+    await stands(below, was[2], 'the one under it')
+    await expect(reads.getByRole('button', { name: 'Reply', exact: true }).first(), 'read, and he can still reply').toBeVisible()
+
+    // He scrolls on to the next: the one he read is a line too, and the next stands where his scroll left it.
+    const box = (await scroller(page).boundingBox())!, by = Math.ceil(was[2][0] + was[2][1] / 2 - (box.y + box.height / 2))
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 24)
+    await page.mouse.wheel(0, by)
+    await left(reads)
+    await framesDrawn(page, 10)
+    await shot(page, at(page, 'org-threads').first(), `stay-${way}-read-on`)
+    await stands(below, [was[2][0] - by, was[2][1]], 'the one he reads now')
     if (way === 'conversation') {
-      expect(await Promise.all(rows.slice(0, 2).map((r) => r.evaluate((el) => el.classList.contains('is-line'))))).toEqual([false, false])
-      for (const [a, b] of [[was, pressed], [was, past]] as const) a.forEach((v, i) => { expect(Math.abs(v[0]! - b[i]![0]!), `row ${i} stands still: ${JSON.stringify({ was, pressed, past })}`).toBeLessThan(2) })
-      await expect(rows[1]!.getByRole('button', { name: 'Reply', exact: true }), 'read, and he can still reply').toBeVisible()
       await at(page, 'org-threads-view-list').click()
       await at(page, 'org-threads-view-time').click()
       await openRest(page)
-      await expect(rows[0]!).toHaveClass(/is-line/)
+      for (const r of [above, reads]) await expect(r, 'a line still as he comes back').toHaveClass(/is-line/)
+    } else {
+      await openRest(page)
+      for (const id of ids.slice(0, 2)) await expect(at(page, 'org-threads').locator(`li[data-thread-id="${id}"]`).first(), 'a line under the one at the end').toHaveClass(/org-thread-folded/)
     }
   }
 })

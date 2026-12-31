@@ -378,9 +378,10 @@ describe('a question the thread keeps open', () => {
   // 2026-12-26: its field went at his send (the Request 50 px shorter) and his words came in as a message under it (then 15 px taller).
   it.each(['pick', 'words'])('beside another, the older one stays as he answered it (%s), his words in its field and once on the card, also as the server has them', async (way) => {
     const older = () => host.querySelector('[data-testid="org-thread-kept-answer"]')!, request = () => older().closest('[data-request]')!
-    const reply = () => !!request().querySelector('[data-testid="org-thread-box-reply"]')
+    // The box of the Request: none while the question that waits is its last message, whose own field is the Request's then (request-stands.ts fieldRightOver).
+    const reply = () => !!request().querySelector('[data-testid="org-thread-box-reply"] .reply-open-plain[role="textbox"]')
     await draw(keeping(asked(1, 'Is the row netted?', NET), asked(2, 'And the shed?', SHED)))
-    expect(reply(), 'one way to answer while it waits').toBe(false)
+    expect(reply(), 'one field to write in while it waits').toBe(false)
     const field = older().querySelector('textarea')!, text = way === 'pick' ? 'The new one' : 'The green one'
     if (way === 'pick') await act(async () => { older().querySelector('[data-testid="org-answer-option"]')!.dispatchEvent(event('click')) })
     else { await type(field, text); await send(field) }

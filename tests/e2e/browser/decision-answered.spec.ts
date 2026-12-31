@@ -202,9 +202,9 @@ for (const [size, [width, height]] of ([[1568, 1080], [390, 844]] as const).entr
         await expect.soft(card.locator('[data-chosen]').filter({ visible: true })).toHaveText(c.picks ? [c.d.options[1]!.label] : [])
         const box = card.getByTestId('org-thread-entry').filter({ has: page.getByTestId('org-answer-option') })
         await expect.soft(box, 'the question is one box').toHaveCount(1)
-        // Open, the option is marked in the question, so its head says Replied alone. His own words wait for a reply: each of the two says how it stands beside its own time.
+        // Open, the option is marked in the question, so its head says Replied alone. His own words have no word on whether they are answered.
         if (c.picks) await expect.soft(box.getByTestId('org-conversation-status').filter({ visible: true }), c.d.key).toHaveText('Replied')
-        else await expect.soft(box.locator('.org-request-says').filter({ visible: true }), c.d.key).toHaveText(['Replied', 'No reply yet'])
+        else await expect.soft(box.locator('.org-request-says').filter({ visible: true }), c.d.key).toHaveText(['Replied'])
         if (!c.d.key.startsWith('board')) await expect.soft(optionsOf(card).first(), 'what it said').toHaveAttribute('data-detail', c.d.options[0]!.detail)
         if (c.d.key !== 'board-option' && c.d.key !== 'board-words') await expect.soft(box, 'with the words it was asked in').toContainText(c.d.why)
         await still(card, `${c.d.key}-4-opened`)

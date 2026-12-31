@@ -4,16 +4,18 @@
  * of its own to all that greys, counts, reads or keeps it, and what its Request is to the user (done with, grey, a line) asks
  * every box of the run, that one among them: no second rule. One no message of the user's holds (a letter, a Board, a matter the
  * agent raised) is in the Request of the thread's first post; one that nothing says where it was asked (its task's, shown here) in the
- * newest before it. A decision is a message like any other, so it
- * sorts by time as they do: it always stands in a Request, by its time alone, first where nothing was said before it. Pure.
+ * newest before it. A decision is a message like any other: it always stands in a Request, that of its own question (homeOf), and in
+ * there by its time alone, first where nothing was said before it. Pure.
  */
 import type { ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { FIRST_POST, newestRequestAt } from '../../../../src/core/org/request-groups';
-import { askingUnder } from '../../../../src/core/org/same-question';
+import { askedUnder } from '../../../../src/core/org/kept-served';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { answersIn, saidWith } from './decision-answer';
+import { questionNameOf } from './kept-question';
 import { headOfBox, type RequestHead } from './request-runs';
+import { holdersOf } from './request-words-home';
 import type { CardBox } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -22,15 +24,28 @@ type Line = { b: Box; earlier: boolean };
 /** A decision's box with its question alone. `saidOn`: the first of the words its box held. */
 type Asks = Box & { saidOn?: string | undefined };
 
-/** His message decision box `b` was asked under, on `t`, the thread as it asks it. */
-const askedUnder = (t: OrgThread, b: Asks): string | undefined => b.under ?? askingUnder(t) ?? b.messages[0]?.id ?? b.saidOn;
+/** The question decision box `b` asks, as `t` keeps it, with what it is stored under: the one the box is named for (`askOf`), else the one `t` asks him. */
+const askOf = (t: OrgThread, b: Box): ReturnType<typeof askedUnder> => (b.askOf === undefined ? undefined : holdersOf(t).flatMap((m) => (m.replies ?? []).flatMap((r) => (questionNameOf(r) === b.askOf ? [{ r, under: m.id }] : []))).pop()) ?? askedUnder(t);
+/** The message decision box `b` was asked under, on `t`, the thread as it asks it: its question's, else that of the words its box held. */
+const askedOf = (t: OrgThread, b: Asks): string | undefined => askOf(t, b)?.under ?? b.messages[0]?.id ?? b.saidOn;
+/**
+ * When decision box `b` was asked: when its question was first put, as its id keeps it (filed twice, it is one decision at its own time), or
+ * later where the card says so (put again in the same words). The box alone says since
+ * when the card waits on him (`needsAt`), which is older where another question waited first: by that, the next one he had to answer went under
+ * the Request of the last, with its choices.
+ */
+export const askedAt = (t: OrgThread, b: Box): string => {
+  const r = askOf(t, b)?.r, id = r?.askId;
+  const own = r && (id ? holdersOf(t).flatMap((m) => (m.replies ?? []).flatMap((x) => (x.kind === 'ask' && x.askId === id ? [x.at] : []))).reduce((a, x) => (x < a ? x : a), r.at) : r.at);
+  return own && own > b.at ? own : b.at;
+};
 const HELD = new WeakMap<OrgThread, ReadonlyMap<string, string>>();
 /**
- * Where his message `id` is drawn: his answer to a question stands at that question, in its Request, whatever Request his words
- * opened (decision-answer.ts `card`, the same reading). Otherwise a decision asked under such an answer would stand
- * beside its Request, which would say "Needs you" with nothing in it to press.
+ * Where his message `id` is drawn: his answer to a question stands at that question, in its Request, unless the
+ * card has them in one (request-runs.ts cardHeads), which they stay in (decision-answer.ts `card`, the same reading). A decision asked under such
+ * an answer stood beside its Request, which said "Needs you" and had nothing in it to press.
  */
-function drawnAt(t: OrgThread, id: string): string {
+function drawnAt(t: OrgThread, id: string, heads: Heads): string {
   let held = HELD.get(t);
   if (!held) {
     const answers = answersIn(t), out = new Map<string, string>();
@@ -38,28 +53,30 @@ function drawnAt(t: OrgThread, id: string): string {
     HELD.set(t, held = out);
   }
   const seen = new Set<string>();
-  while (!seen.has(id)) { seen.add(id); id = held.get(id) ?? id; }
+  while (!seen.has(id) && !heads?.get(id)?.n) { seen.add(id); id = held.get(id) ?? id; }
   return id;
 }
 /** When message `id` was said: his, else the first post. */
 const saidAt = (t: OrgThread, id: string): string => t.messages.find((m) => m.id === id)?.at ?? t.opener?.at ?? '';
 /** When its task asked the decision `t` shows; none known: now, so it stands in the newest Request there is. */
 const heldAt = (t: OrgThread): string => (t as { heldAsk?: { at?: string } }).heldAsk?.at ?? t.needsAt ?? '9999';
-/** The first post holds the question `t` asks: kept under it, or it is that question itself (a letter's, a Board's). */
-const underPost = (t: OrgThread): boolean => {
-  const post = t.opener as { from?: string; replies?: ThreadReply[] } | undefined, { askId, letter, choice } = t as { askId?: string; letter?: unknown; choice?: unknown };
-  return !!post && ((!!(letter || choice) && post.from !== 'node') || !!post.replies?.some((r) => r.kind === 'ask' && (askId ? r.askId === askId : !r.acted)));
+/** The first post is itself the question `t` asks: a letter's, a Board's. */
+const isPost = (t: OrgThread): boolean => {
+  const { opener, letter, choice } = t as { opener?: { from?: string }; letter?: unknown; choice?: unknown };
+  return !!opener && !!(letter || choice) && opener.from !== 'node';
 };
 /**
- * The Request decision box `b` stands in, by its id: that of the message it was asked under. One no message holds (its task's report
- * asks it), or that was asked before all of that Request (stored under words of his that came later), is in the newest Request begun by
- * then, and with none before it in the first. None only of a box that is no decision, or on a card not drawn as Requests.
+ * The Request decision box `b` stands in, by its id: that of the message its own question is stored under, whatever else the thread asks or
+ * asked. One no message holds (its task's report asks it), or that was asked before all of that Request (stored under words of his that came
+ * later), has no such id to go by: it is in the newest Request begun by then, and with none before it in the first. None only of a box that is no decision, or on a card not drawn as Requests.
  */
 export function homeOf(heads: Heads, t: OrgThread, b: Box): string | undefined {
   if (b.kind !== 'decision' || !heads?.size) return undefined;
-  const asked = askedUnder(t, b), when = b.at || heldAt(t), its = heads.get(asked === undefined ? (underPost(t) ? FIRST_POST : '') : drawnAt(t, asked));
+  const own = askOf(t, b), opened = own?.r.id === undefined ? undefined : heads.get(own.r.id);
+  if (opened?.n) return opened.id;
+  const asked = askedOf(t, b), when = askedAt(t, b) || heldAt(t), its = heads.get(asked === undefined ? (isPost(t) ? FIRST_POST : '') : drawnAt(t, asked, heads));
   if (its && saidAt(t, its.id) <= when) return its.id;
-  return (heads.get(drawnAt(t, newestRequestAt(t, when, (id) => heads.get(id)?.n) ?? FIRST_POST)) ?? its)?.id;
+  return (heads.get(drawnAt(t, newestRequestAt(t, when, (id) => heads.get(id)?.n) ?? FIRST_POST, heads)) ?? its)?.id;
 }
 
 const ASKS = new WeakMap<Box, Asks>(), SAID = new WeakMap<Box, Box | null>();
@@ -101,7 +118,7 @@ export function withSaid(line: readonly Line[], heads: Heads, asked: (b: Box) =>
     put(without(saidBefore(b), drawn, home));
     // Of its own Request alone: the box names his newest words where nothing says what it was asked under, and those may be of another, which
     // draws them (else an item of By conversation would hold the next Request's first words too, and none of the rest).
-    for (const id of [home, askedUnder(asked(b), b)]) { const his = drawn.has(id!) || heads!.get(id!)?.id !== home ? undefined : t.messages.find((m) => m.id === id); put(his ? messageAlone(his) : null); }
+    for (const id of [home, askedOf(asked(b), b)]) { const his = drawn.has(id!) || heads!.get(id!)?.id !== home ? undefined : t.messages.find((m) => m.id === id); put(his ? messageAlone(his) : null); }
   }
   return out;
 }
@@ -132,14 +149,14 @@ export function asRequest(run: Line[], home: string): Line[] {
 }
 
 /** One decision drawn inside a Request. `waits`: it waits for him. */
-export interface Inside { key: string; at: string; waits: boolean; /** He put it off: it waits, and asks nothing of him till then. */ aside?: boolean; node: ReactNode }
+export interface Inside { key: string; at: string; waits: boolean; /** He put it off: it waits, and asks nothing of him till then. */ aside?: boolean; /** What its question is known by in the Request once he answered it (request-pieces.ts askName). */ names?: readonly string[]; /** The press whose picture it is (thread-decided.ts). */ picture?: object | undefined; node: ReactNode }
 interface Part<I> { key: string; last: boolean; items: I[] }
 
 /**
  * The parts of a Request's conversation with its decisions among them, each by its time (`atOf`: an item's) and by nothing else.
  * A part of one box that goes on after a decision is cut there, and the first half keeps its key, so what he looks at is not made anew.
  */
-export function placeInside<I, P extends Part<I>>(parts: readonly P[], inside: readonly Inside[] | undefined, atOf: (item: I) => string): Array<P | Inside> {
+export function placeInside<I, P extends Part<I>>(parts: ReadonlyArray<P | Inside>, inside: readonly Inside[] | undefined, atOf: (item: I) => string): Array<P | Inside> {
   let out: Array<P | Inside> = [...parts];
   for (const d of inside ?? []) {
     const next: Array<P | Inside> = [];

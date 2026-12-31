@@ -5,7 +5,7 @@
  *     and nothing beside it; read, it folds as any other.
  *  2. A Request with nothing left but the decision asked in it is folded; the decision's own box says it needs him.
  *  3. What he chose is said at the end of the line that what he is through with folds to.
- *  4. A question later in one Request says "No reply yet" until it is answered there, whatever is answered in another.
+ *  4. A question later in one Request says WIP, its words with no word on them, until it is answered there, whatever is answered in another.
  *  5. The answer to what he asks in a Request stands in that Request, one card of it, before a reload and after.
  *
  *  6. A card is as wide as its column, and its rows start on one line and end on one (card-lines.ts), By thread too.
@@ -19,7 +19,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { expectCardLines } from './card-lines'
 import { startNode } from './thread-reply-card-helpers'
-import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
+import { T, cleanLook, seedLook, shot, stillWaits, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -122,7 +122,7 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   }
   const two = await show(TWO, '4-no-reply')
   const alarm = view === 'list' ? two.locator('[data-request="tm-0f7000000003"]') : two.filter({ hasText: 'who hears the bell' })
-  await expect(alarm).toContainText('No reply yet')
+  await stillWaits(alarm)
   await expect(message(two, 'No, they are fine.')).toContainText('Needs you')
 
   // 5: he asks more in the second Request, and it is answered while he looks.
@@ -144,13 +144,13 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
     const numbers = () => two.locator('[data-request][data-n]').evaluateAll((els) => els.map((x) => x.getAttribute('data-n')))
     expect(await numbers(), 'one card for one Request').toEqual(['1', '2'])
     await expect(roses).toContainText('The tulips are fine too.')
-    await expect(alarm).toContainText('No reply yet')
+    await stillWaits(alarm)
     await page.setViewportSize({ width: 1440, height: 1100 })
     await page.reload()
     await openLead(page, look!.project, T.beds[38]!)
     if (width < 500) await page.setViewportSize({ width, height: 844 })
     await expect.poll(numbers, { timeout: 30_000 }).toEqual(['1', '2'])
-    await expect(alarm).toContainText('No reply yet')
+    await stillWaits(alarm)
     await show(TWO, '5-after-reload')
   }
 })

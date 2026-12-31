@@ -6,9 +6,8 @@
  * has not sent stand in it, after a reload too. After his Enter it is empty with the focus still in it; the send settling
  * later moves nothing (another field he went on to). After his answer in the field of the decision the card asks, it takes
  * what he types on with. Then his words stand
- * in the chat as a row of its own (hooks/chat-row-sends.ts), on the card too once another card stands between (saidUnder), and the card says "Waiting for an answer" until the thread holds an answer to them (`sent`:
- * SentReplies, read from the stored threads, so the same after a reload and in a second window), then
- * "Got an answer" in the same line's room (ANSWERED_WORDS), drawn
+ * in the chat as a row of its own (hooks/chat-row-sends.ts), on the card too once another card stands between (saidUnder) (`sent`:
+ * SentReplies, read from the stored threads, so the same after a reload and in a second window), drawn
  * between the card's words and its foot, as a conversation reads: the foot stays the card's last line.
  *
  * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed, and
@@ -30,7 +29,7 @@ import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { ANSWERED_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { UNDELIVERED_OWNER, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { boxUnread } from '@/components/org/box-reply-ref';
 import { ToSaid } from './chat-card-to-said';
 import { repliedOn } from './chat-thread-card-grey';
@@ -193,21 +192,20 @@ function SentReplies({ t, replies, going, row, above }: { t: OrgThread; replies:
     <div className="chat-thread-card-sent" data-testid="chat-thread-card-sent">
       {out.map((r) => <Bubble key={r.m.id} m={r.m} t={r.t} onShow={null} />)}
       {alone && <Bubble m={{ id: 'going', at: going!.at, text: going!.text, via: 'follow-up' }} t={t} onShow={null} />}
-      {/* Its way ended for good: said as the Threads list says it (ThreadSentWords), never "Waiting for an answer". */}
+      {/* Its way ended for good: said as the Threads list says it (ThreadSentWords). */}
       {lost && <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-undelivered">{deliveryNote(lost.m, UNDELIVERED_OWNER)}</p>}
     </div>
   );
 }
 
 /**
- * How his words sent from this card stand, said in the row of its keys where its status stood, so his Enter leaves
- * the card as tall as it was (2026-12-24, QA: a line of its own made it 22 to 24 px taller): sending until the
- * server took them, then waiting, then answered. Null with none, and for one that never got there (SentReplies says it).
+ * That his words sent from this card are on their way, in the row of its keys where its status stood, over it, so his Enter and the
+ * server's take of them leave the card as tall as it was. Taken, they have no word on whether they are answered (the card's status says
+ * WIP), only a mark with nothing to see that the server has them. Null with none, and for one that never got there (SentReplies says it).
  */
 function standingWords(replies: readonly SentReply[], going: PendingReply | null): ReactNode {
   const last = replies[replies.length - 1];
+  if (going && !going.id) return <span className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-sending">{SENDING_WORD}</span>;
   if (!going && (!last || last.undelivered)) return null;
-  const [testId, words] = going ? (going.id ? ['chat-thread-card-waits', WAITING_WORDS] : ['chat-thread-card-sending', SENDING_WORD])
-    : last!.waits ? ['chat-thread-card-waits', WAITING_WORDS] : ['chat-thread-card-answered', ANSWERED_WORDS];
-  return <span className="org-thread-entry-by chat-thread-card-waits" data-testid={testId}>{words}</span>;
+  return <span hidden data-testid={going || last!.waits ? 'chat-thread-card-waits' : 'chat-thread-card-answered'} />;
 }

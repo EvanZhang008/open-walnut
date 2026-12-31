@@ -8,7 +8,7 @@
  * empty it is the plain box again. The row is as tall as its keys, and as wide as a key where a row breaks
  * (styles/open-reply.css), so neither the box nor the press on it moves anything.
  */
-import { useEffect, useRef, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useRef, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from 'react';
 import { followGrown } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -24,6 +24,9 @@ export const OPEN_REPLY_WORD = 'Reply';
 export const openReplyWord = (owner: OrgThread['owner'], here: string | undefined): string => (owner && owner.task_id !== here ? `${OPEN_REPLY_WORD} to ${ownerName(owner).title}` : OPEN_REPLY_WORD);
 /** Its name: what it replies to, by its first words. */
 export const replyName = (to: string): string => (to ? `Reply to \u201c${to}\u201d` : 'Reply to this message');
+
+/** The field of a decision that waits stands right over this row (request-stands.ts fieldRightOver): here is a quiet key till it is pressed. */
+export const FieldRightOver = createContext(false);
 
 const PLAIN = '.reply-open-plain';
 /** The plain box the focus was put back on (restOn): it opens at his next key, not at that focus. */
@@ -44,11 +47,11 @@ export function restOn(row: Element | null): void {
 const DRAG_GONE_MS = 120;
 
 /**
- * The row's box. `children`: the composer, once it is open. `asKey`: a quiet key till then, beside a question that waits with a field of its own.
+ * The row's box. `children`: the composer, once it is open.
  * `onOpen`: he opened it; `drag`: something he drags is over it, which may only pass: no focus, and nothing scrolls. `onLeave`: that went on, with nothing left in it.
  */
-export function OpenReply({ testId, name, word = OPEN_REPLY_WORD, className, rowRef, asKey, onOpen, onLeave, children }: { testId: string; name: string; word?: string; className?: string; asKey?: boolean | undefined; rowRef?: Ref<HTMLDivElement>; onOpen: (drag?: boolean) => void; onLeave: () => void; children: ReactNode }) {
-  const gone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), dragged = useRef(false);
+export function OpenReply({ testId, name, word = OPEN_REPLY_WORD, className, rowRef, onOpen, onLeave, children }: { testId: string; name: string; word?: string; className?: string; rowRef?: Ref<HTMLDivElement>; onOpen: (drag?: boolean) => void; onLeave: () => void; children: ReactNode }) {
+  const asKey = useContext(FieldRightOver), gone = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), dragged = useRef(false);
   useEffect(() => () => clearTimeout(gone.current), []);
   const onDragEnter = () => { clearTimeout(gone.current); if (!children) { dragged.current = true; onOpen(true); } };
   const onDragLeave = (e: DragEvent<HTMLDivElement>) => {

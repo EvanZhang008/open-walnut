@@ -106,33 +106,31 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('his o
   })
 })
 
-// "no reply yet" must stand beside sent words at once, without waiting for the page to be drawn anew.
-describe('words he sends on the lighter card say that nobody replied, from his press on', () => {
+// No sentence of his has a word on whether it is answered: words the agent said nothing after stand plain, and their Request says WIP.
+describe('words he sends on the lighter card stand once and plain, from his press on', () => {
   beforeEach(() => { light = true })
   const click = (at: string) => act(async () => { const el = host.querySelector(at); expect(el, at).toBeTruthy(); el!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   const say = async (field: Element | null, text: string) => { const key = field?.getAttribute('data-draft-key'); expect(key, host.textContent!).toBeTruthy(); await act(async () => { typed.get(key!)!(text) }); await act(async () => { void fields.get(key!)!(text); typed.get(key!)!('') }); await sent() }
-  const said = (text: string) => [times(text), times('no reply yet')]
-  it('sent to the whole thread; one that asks for nothing says nothing', async () => {
+  const said = (text: string) => [times(text), times('no reply')]
+  it('sent to the whole thread', async () => {
     const NEXT = { ...READ, id: 'tm-0d0000000002', text: 'And the plums?', asks: 'Asked: And the plums?', req: 2, answer: { text: 'The plums too.', at: iso(-10) }, replies: [{ ...READ.replies[0]!, id: 'rp-0d0000000002', at: iso(-10), filedAt: iso(-10), text: 'The plums too.' }] }
     const t = { state: 'answered', messages: [READ, NEXT] }
     await draw(t)
-    expect(times('no reply yet')).toBe(0)
     await click('[data-testid="org-thread-reply-key"]')
     await say(host.querySelector('.light-foot-field [data-draft-key]'), WORDS)
-    expect(said(WORDS), host.textContent!).toEqual([1, 1])
+    expect(said(WORDS), host.textContent!).toEqual([1, 0])
     await draw({ ...t, state: 'working', updatedAt: iso(1), messages: [READ, NEXT, { id: 'tm-0d0000000008', at: iso(0), text: WORDS, via: 'follow-up', req: 3, round: 'A', readsNothing: true }] })
-    expect(said(WORDS), `filed: ${host.textContent}`).toEqual([1, 1])
+    expect(said(WORDS), `filed: ${host.textContent}`).toEqual([1, 0])
     await say(host.querySelector('.light-foot-field [data-draft-key]'), 'ok, thanks')
-    expect(said('ok, thanks'), host.textContent!).toEqual([1, 1])
+    expect(said('ok, thanks'), host.textContent!).toEqual([1, 0])
   })
   it('sent under a decision he answered', async () => {
     await draw({ state: 'needs', needsAt: iso(-1), ask: ASK, askId: 'ask-0d2', options: ACTIONS, reply: 'The net is in the shed.', replyIs: 'reply', replyAt: iso(-1), messages: [READ] })
     await act(async () => { ([...host.querySelectorAll('[data-testid="org-answer-option"]')][0] as HTMLElement).dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
     await sent()
-    expect(times('no reply yet'), 'a pick alone').toBe(0)
     await click('[data-decision-box] [data-testid="org-thread-box-reply"]')
     await say(host.querySelector('[data-decision-box] [data-testid="org-thread-box-reply-field"] [data-draft-key]'), WORDS)
-    expect(said(WORDS), host.textContent!).toEqual([1, 1])
+    expect(said(WORDS), host.textContent!).toEqual([1, 0])
   })
   // With an answer still to read on the card, words to the whole thread must not go as a second answer to the decision: that would clear the pick.
   it('sent to the thread once he answered its decision: about the thread, and his pick stands', async () => {
@@ -142,7 +140,7 @@ describe('words he sends on the lighter card say that nobody replied, from his p
     await sent()
     await click('[data-testid="org-thread-reply-key"]')
     await say(host.querySelector('.light-foot-field [data-draft-key]'), WORDS)
-    expect(said(WORDS), host.textContent!).toEqual([1, 1])
+    expect(said(WORDS), host.textContent!).toEqual([1, 0])
     expect(host.querySelector('.light-foot-sent')?.textContent).toContain(WORDS)
     expect(host.querySelector('[data-decision-box] [data-chosen]')?.textContent).toContain('Net it')
     expect(went.map((x) => [x[1], !!x[6]]), 'the pick alone answers').toEqual([['Net it', true], [WORDS, false]])
@@ -151,6 +149,6 @@ describe('words he sends on the lighter card say that nobody replied, from his p
     await draw({ state: 'answered', messages: [READ] })
     await click('[data-testid="org-request-response"] [data-testid="org-thread-box-reply"]')
     await say(host.querySelector('[data-testid="org-thread-box-reply-field"] [data-draft-key]'), WORDS)
-    expect(said(WORDS), host.textContent!).toEqual([1, 1])
+    expect(said(WORDS), host.textContent!).toEqual([1, 0])
   })
 })

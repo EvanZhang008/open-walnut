@@ -55,16 +55,16 @@ export interface SentInPlace {
   /** The ids his message has had here: its key, the list's guess of it, and the stored one (`filed`). */
   readonly ids: Set<string>;
   filed?: string;
+  /** When the thread has that message as said: its place among what is said after it (RequestCard.tsx). */
+  filedAt?: string;
   /** The card he sent it from held the stored message once: moved to another card or taken away later, it never comes back from here (foot-sent.ts). */
   held?: true;
-  /** Its folded Request opened for it (RequestCard.tsx). */
-  opened?: true;
   /** What the thread said as the server took it (thread-sending.tsx). */
   news?: string;
 }
 
 export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
-type Said = Pick<OrgThreadMessage, 'id' | 'text'> & Partial<Pick<OrgThreadMessage, 're' | 'delivery'>>;
+type Said = Pick<OrgThreadMessage, 'id' | 'text'> & Partial<Pick<OrgThreadMessage, 'at' | 're' | 'delivery'>>;
 interface Sends { cards: number; all: SentInPlace[] }
 /** Every send of each thread on the page, in the order he made them. */
 const sends = new Map<string, Sends>();
@@ -122,7 +122,7 @@ export function sendOf(thread: string, m: Said): SentInPlace | undefined {
   const s = free.find((x) => x.re !== undefined && x.re === m.re) ?? free[0] ?? (guess ? could[could.length - 1] : undefined);
   if (!s) return undefined;
   s.ids.add(m.id);
-  if (!guess) s.filed = m.id;
+  if (!guess) { s.filed = m.id; if (m.at) s.filedAt = m.at; }
   return s;
 }
 /** `messages` in their order, each with its send: the first of two with the same words is the first he sent. */

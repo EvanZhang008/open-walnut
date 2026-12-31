@@ -1,16 +1,17 @@
 /**
- * Words of the node that name none of the user's messages (experiment threads_request_response). A message belongs to one
- * Request and is drawn once. The store has to keep these words somewhere, so they are under the user's newest message
- * with a mark (ThreadReply.noAnswer, thread-requests-replies.ts): a place, never an answer. Here, and nowhere
- * else on the page, that place is taken off: a card's boxes are made of the thread without them (withoutUnnamed), and then
- * each is a box of its own, "Update", once (withUnnamed). List, Tree and both ways of Time draw from the same boxes. A reply
- * stored before the mark stands where it stood. Pure.
+ * Words of the node that answer none of his messages (experiment threads_request_response). The store keeps them under one of his
+ * messages with a mark (ThreadReply.noAnswer, thread-requests-replies.ts): they stand in that message's Request, and never for its answer,
+ * so his question over them goes on waiting. So a card's boxes are made of the thread without them (withoutUnnamed), and then
+ * each is a box with none of his words in it, once (withUnnamed), which request-home.ts puts in its Request. List, Tree and both ways of
+ * Time draw from the same boxes. The same for what the first post keeps of a Request an agent opened there. A reply stored before the mark stands
+ * where it stood. Pure.
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { earlierHeadFor, notesIn } from '../../../../src/core/org/thread-reply-view';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import type { NamesQuestion } from './request-decided';
+import { replyKey } from './request-home';
 import { without } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -18,7 +19,13 @@ import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxe
 type Msg = OrgThreadMessage & { replies?: ThreadReply[] };
 type Box = CardBox<OrgThreadMessage>;
 
-const unnamedIn = (t: OrgThread): ThreadReply[] => (t.messages as readonly Msg[]).flatMap((m) => m.replies?.filter((r) => r.noAnswer) ?? []);
+const onPost = (t: OrgThread): readonly ThreadReply[] => (t.opener as { replies?: ThreadReply[] } | undefined)?.replies ?? [];
+/** What the first post keeps of a Request the agent opened there with a message of its own (request-groups.ts openedOn): that message and those that name it, which are no words of the post's box. */
+function openedOnPost(t: OrgThread): ThreadReply[] {
+  const all = onPost(t), opens = new Set(all.flatMap((r) => (r.id && r.asks?.trim() ? [r.id] : [])));
+  return opens.size ? all.filter((r) => !!r.id && (opens.has(r.id) || opens.has(r.replyTo?.id ?? ''))) : [];
+}
+const unnamedIn = (t: OrgThread): ThreadReply[] => [...openedOnPost(t), ...(t.messages as readonly Msg[]).flatMap((m) => m.replies?.filter((r) => r.noAnswer) ?? [])];
 
 /** `t` with only the answers its messages have; `t` itself where every reply is one. Made once for a thread: its card, its items and its statuses each ask. */
 export function withoutUnnamed(t: OrgThread): OrgThread {
@@ -29,7 +36,8 @@ export function withoutUnnamed(t: OrgThread): OrgThread {
 const keptOwn = new WeakMap<OrgThread, OrgThread>();
 function answersOnly(t: OrgThread): OrgThread {
   if (!unnamedIn(t).length) return t;
-  return { ...t, messages: (t.messages as readonly Msg[]).map((m) => (m.replies?.some((r) => r.noAnswer) ? { ...m, replies: m.replies.filter((r) => !r.noAnswer) } : m)) };
+  const opened = openedOnPost(t);
+  return { ...t, ...(opened.length ? { opener: { ...t.opener!, replies: onPost(t).filter((r) => !opened.includes(r)) } as OrgThread['opener'] } : {}), messages: (t.messages as readonly Msg[]).map((m) => (m.replies?.some((r) => r.noAnswer) ? { ...m, replies: m.replies.filter((r) => !r.noAnswer) } : m)) };
 }
 
 /** `boxes` without such words in the one place a user message had for an answer before replies (`answer`): they are drawn by themselves, and would otherwise stand there a second time, "Needs you" and all. */
@@ -58,7 +66,7 @@ export function withUnnamed<B extends CardBoxes<OrgThreadMessage>>(given: B, t: 
   const asked = (b: Box, r: ThreadReply): Box => asks(b, r, (ask) => flat(b.text!).includes(ask));
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier];
   for (const r of unnamed) {
-    const words = flat(ownPart(r.text)), key = `unnamed:${r.name}:${r.at}`;
+    const words = flat(ownPart(r.text)), key = replyKey(r);
     // An answer of the same words, said at another moment, is a message of its own: its box is not this one's, or an unread one would go off the page.
     const answers = (b: Box): boolean => b.at !== r.at && (t.messages as readonly Msg[]).some((m) => m.replies?.some((x) => !x.noAnswer && x.at === b.at && flat(ownPart(x.text)) === words));
     const its = all.filter((b) => nodes(b) && !now.has(b) && flat(ownPart(b.text!)) === words && !answers(b));

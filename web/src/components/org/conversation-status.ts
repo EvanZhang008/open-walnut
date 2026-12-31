@@ -88,7 +88,7 @@ export function threadStatusOf(t: ServedStatus5, statuses: readonly RequestStatu
 export interface ThreadConversations { requests: ThreadRequestView[]; status: HeadStatus; of?: OrgThread & { status5: Status5 } }
 
 /**
- * `t` with what each message of his says of its own answers alone: words that answer none of his are items of their own here
+ * `t` with what each message of his says of its own answers alone: words that answer none of his say their own status here
  * (request-unnamed.ts), and the server counts them in the box they are kept under, which is where the phone draws them. Which
  * boxes a reply stands in is the server's rule (statusItemsOf), and what it says is as served. Kept per thread: its card, its
  * items and its count each ask, and it reads every message twice (2026-12-26: 55 ms for 150 such threads, 5 without them).
@@ -157,10 +157,8 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
 }
 
 /**
- * What a message, or a Request's card, may say of `s`: never WIP: a message is something to read or
- * decide, and work in progress belongs to the thread. A Request is opened for each of his messages today, so to him it is one
- * message; one with no answer says "No reply yet". Only the thread's head says WIP, until an agent
- * opens a Request itself and gives it a state of its own. Pure.
+ * What a message may say of `s`: never WIP, for a message is one he reads or decides. What is still to come is said once by its Request
+ * (RequestCard.tsx), and a sentence of his with no answer has no word at all. Pure.
  */
 export const onMessage = <S extends { status: BoxStatus }>(s: S | null | undefined): S | null => (s && !AT_WORK.has(s.status) ? s : null);
 

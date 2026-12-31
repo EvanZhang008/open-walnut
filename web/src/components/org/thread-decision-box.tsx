@@ -10,7 +10,7 @@
  * foot. It sits among the card's boxes by when the decision was asked (boxesInTimeOrder).
  * Guard: tests/web/thread-decision-body-guard.test.ts.
  */
-import { useContext, useMemo, type ReactNode, type Ref } from 'react';
+import { useContext, useMemo, useRef, type ReactNode, type Ref } from 'react';
 import { DecisionAckPlace, DecisionSeat, useAckSeat } from './decision-ack-key';
 import { ACK_WORD } from './stay-words';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
@@ -83,6 +83,10 @@ export function DecisionBox({ root, saidAt, askedAgain = null, parts, descriptio
   const headSays = useContext(CardHeadStatus) !== undefined;
   const lastRow = !!ack || !!reply?.key || !!menu || !!cardKey || (below && (!!status || past || (headSays && !!when)));
   const inRow = below && lastRow;
+  // A row that has held a key keeps the key's line while he looks at it: his answer takes the Acknowledge away, and the row, with
+  // every card under it, would close up by what is left there (its menu is lower than a key; with no menu there is nothing).
+  const keyLine = useRef(false);
+  keyLine.current = !!(ack || reply?.key || (!light && menu)) || (keyLine.current && !past);
   const lost = useContext(LostChoiceContext);
   // On the lighter card they stand whole, whatever line the head has: this is where the user reads what is asked.
   const description = light && given ? <CardHeadLine.Provider value={null}>{given}</CardHeadLine.Provider> : given;
@@ -108,7 +112,7 @@ export function DecisionBox({ root, saidAt, askedAgain = null, parts, descriptio
         </LightOptionsPlace></AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <BoxLast />}
-      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && !light && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{light && <>{status}{menu}</>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end" data-with-ack={ack?.press && !askedAgain ? '' : undefined}>{reply?.key}{ack && !askedAgain && <DecisionSeat seat={ack} />}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{!light && menu}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key ? '' : undefined}>{below && !light && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{light && <>{status}{menu}</>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end" data-key-line={keyLine.current ? '' : undefined} data-with-ack={ack?.press && !askedAgain ? '' : undefined}>{reply?.key}{ack && !askedAgain && <DecisionSeat seat={ack} />}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{!light && menu}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

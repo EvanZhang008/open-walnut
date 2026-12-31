@@ -24,7 +24,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
-const { requestsName } = await import('../../web/src/components/org/request-folds')
+const { lostIn, requestsName } = await import('../../web/src/components/org/request-folds')
 const { noteCleared, noteReleased } = await import('../../web/src/components/org/ack-stay-release')
 const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { writeDraft } = await import('../../web/src/utils/drafts')
@@ -94,7 +94,7 @@ const watched = () => {
   const g = globalThis as unknown as Record<string, unknown>
   g.IntersectionObserver = class {
     els: Element[] = []
-    constructor(private cb: (e: object[]) => void) { seen.push((out) => act(async () => { const late = this.els.filter((x) => x.hasAttribute('data-late')); if (late.length) this.cb(late.map((target) => ({ target, isIntersecting: !out }))) })) }
+    constructor(private cb: (e: object[]) => void) { seen.push((out) => act(async () => { const late = this.els.filter((x) => x.matches('[data-request]')); if (late.length) this.cb(late.map((target) => ({ target, isIntersecting: !out }))) })) }
     observe(x: Element) { this.els.push(x) }
     disconnect() { this.els = [] }
   }
@@ -106,6 +106,29 @@ const watched = () => {
 const line = () => host.querySelector('[data-testid="org-request-read"]')!
 const card = (n: number) => host.querySelector(`[data-request="tm-0a1b2c3d4f0${n - 1}"]`)!
 
+it('two questions asked on an open page stand in the Request going on till they have titles, then each is its own at once, as on a page just loaded', async () => {
+  type Row = { messages: Array<Record<string, unknown> & { id: string; replies?: Array<Record<string, unknown>> }> }
+  const full = row(4) as unknown as Row, unread = (m: Row['messages'][number]) => ({ ...m, readAt: undefined, replies: m.replies?.map(({ acted: _a, readAt: _r, ...r }) => r) })
+  const at = (titled: number, n = 4) => {
+    const messages = full.messages.slice(0, n).map((m, i) => { if (i < 2) return m; const { asks, ...rest } = unread(m); return i < titled ? { ...rest, asks } : rest })
+    const t = { ...full, messages }
+    return { ...t, status5: status5Of(t as never, NOW) }
+  }
+  const order = () => [...host.querySelectorAll('[data-request]')].map((x) => `${x.getAttribute('data-request')} ${x.querySelector('.org-request-head')?.textContent ?? ''}`)
+  await draw(at(2, 2)); await draw(at(2))
+  const waiting = order()
+  expect(waiting.filter((x) => /planted/.test(x)).some((x) => /Bed [34] /.test(x)), waiting.join('; ')).toBe(false)
+  await draw(at(3))
+  expect(order().filter((x) => x.includes('Request 3 Bed 3 planted'))).toHaveLength(1)
+  await draw(at(4))
+  // The two he was done with before are one line on a page just loaded.
+  const his = () => order().filter((x) => /Request [34] /.test(x)), kept = his()
+  await act(async () => { root!.render(null) })
+  await draw(at(4))
+  expect(kept, 'a page kept open and one just loaded').toEqual(his())
+  expect(kept).toHaveLength(2)
+})
+
 it('names a run of them, whatever their numbers', () => {
   expect(requestsName([1, 2, 3])).toBe('Requests 1 to 3')
   expect(requestsName([1, 2, 5])).toBe('3 requests')
@@ -115,22 +138,23 @@ it('names a run of them, whatever their numbers', () => {
 
 it('ten he is done with are one line, the one he has not read stands open under it, and Expand all opens every one', async () => {
   await draw(row(11))
-  expect(lines()).toEqual(['AcknowledgedRequests 1 to 10 (10)'])
+  expect(lines()).toEqual(['Acknowledged (10)'])
+  expect(host.querySelector('[data-testid="org-request-read"]')!.getAttribute('aria-label'), 'which they are, for one who hears the page').toBe('Acknowledged: Requests 1 to 10')
   expect(entries().length, host.textContent!).toBe(1)
   expect(host.textContent).toContain('Bed 11 is planted.')
   await click(host.querySelector('[data-testid="org-request-all"]')!)
   for (let i = 1; i <= 11; i++) expect(host.textContent, `bed ${i}`).toContain(`Bed ${i} is planted.`)
 })
 
-it('one he asked again in and got no answer stands on its own line, which says so, never among the handled ones', async () => {
+it('one he asked again in and got no answer stands by itself and says WIP, never among the handled ones', async () => {
   const t = row(4) as unknown as { messages: Array<Record<string, unknown>> }
   // All four read; the third asked once more, with nothing said after it.
   t.messages = t.messages.map((m, i) => ({ ...m, readAt: at(3), replies: [reply(String(i + 1), 100 - i * 5 - 1, `Bed ${i + 1} is planted.`, ACK(3))] }))
   t.messages.push({ id: 'tm-0a1b2c3d4fff', at: at(4), text: 'And who waters bed 3?', asks: 'Bed 3 planted', sameAs: 'tm-0a1b2c3d4f02', req: 3, round: 'A', via: 'chat', by: 'human' })
   await draw({ ...t, state: 'working', status5: status5Of({ ...t, state: 'working' } as never, NOW) })
-  expect(lines()).toEqual(['Acknowledged3 requests (3)', 'Acknowledged (2)'])
+  expect(lines()).toEqual(['Acknowledged (3)', 'Acknowledged (2)'])
   // It was asked last, so it stands after them, by itself, and what he asked is in sight: over it, what he is through with is a line.
-  expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted.*And who waters bed 3\?.*No reply yet/)])
+  expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted\s*WIP.*And who waters bed 3\?/)])
 })
 
 it('his "ok, thanks" after the answer to what he asked again asks nothing: the Request is in the line of the handled ones', async () => {
@@ -142,30 +166,35 @@ it('his "ok, thanks" after the answer to what he asked again asks nothing: the R
   const status5 = status5Of({ ...t, state: 'answered' } as never, NOW)
   expect(status5.unanswered).toBeUndefined()
   await draw({ ...t, state: 'answered', status5 })
-  expect(lines()).toEqual(['Acknowledged4 requests (4)'])
+  expect(lines()).toEqual(['Acknowledged (4)'])
 })
 
 it('the first post is a Request in that line too, and drawn as the others are', async () => {
   await draw(row(4, { loose: true }))
-  expect(lines()).toEqual(['AcknowledgedRequests 1 to 4 (4)'])
+  expect(lines()).toEqual(['Acknowledged (4)'])
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   expect(entries().every((x) => x.classList.contains('is-request')), host.innerHTML.slice(0, 3000)).toBe(true)
 })
 
-it('words with no title are drawn in the same box with no number, count for no Request, and keep that box when the title comes', async () => {
+it('on a card with no Request words with no title are plain messages with no name; the first title makes one Request of the card, in the box it had', async () => {
   await draw(row(4, { untitled: 4 }))
   expect(lines()).toEqual(['Acknowledged (3)'])
   expect(host.textContent).not.toMatch(/Request \d/)
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   const order = () => [...host.querySelectorAll('[data-request]')].map((x) => x.getAttribute('data-request'))
-  const [before, his] = [order(), card(4)]
-  expect(his.querySelector('.org-request-name')!.textContent).toBe('Message')
+  const his = card(4)
+  expect(order()).toHaveLength(4)
+  expect([his.querySelector('.org-request-name'), his.querySelector('.org-request-title'), his.classList.contains('is-plain')]).toEqual([null, null, true])
   expect(his.querySelector('[data-testid="org-request-about"]')).toBeNull()
   const t = row(4, { untitled: 3 }) as unknown as { messages: Array<{ asksAbout?: string }> }
   t.messages[3]!.asksAbout = 'The one by the wall, before the frost.'
   await draw(t)
   expect(card(4), 'the same box').toBe(his)
-  expect(order()).toEqual(before)
+  expect(his.classList.contains('is-plain')).toBe(false)
+  // Those no agent titled were there before it, and are in it: the one Request there is.
+  expect(order()).toEqual([his.getAttribute('data-request')])
+  await click(his.querySelector('[data-testid="org-request-read"]')!)
+  for (const n of [1, 2, 3, 4]) expect(his.textContent).toContain(`Bed ${n} is planted.`)
   expect(his.querySelector('.org-request-head')!.textContent).toBe('Request 1 Bed 4 planted')
   expect(his.querySelector('[data-testid="org-request-about"]')!.textContent).toBe('The one by the wall, before the frost.')
   // Another title and a description that is that very title: the head line alone changes.
@@ -181,13 +210,12 @@ it('words with no title are drawn in the same box with no number, count for no R
   expect(his.querySelector('[data-testid="org-request-about"]')!.textContent).toBe('Bed 4 planted early.')
 })
 
-// Since 2026-12-29 nothing folds by itself while the page is open (request-folds.tsx FOLDS_BY_ITSELF): these hold it off.
+// Nothing folds by its place on the page: what was handled stands till its minute is over (request-stands.ts).
 it('one done with elsewhere while the card is open stays as he sees it, out of his sight too', async () => {
   const { seen, end } = watched()
   await draw(row(2))
   await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
   expect(host.textContent, 'in front of him').toContain('Bed 2 is planted.')
-  expect(host.querySelectorAll('[data-late]').length, host.textContent!).toBe(1)
   for (const s of seen) await s(false)
   expect(host.textContent).toContain('Bed 2 is planted.')
   for (const s of seen) await s(true)
@@ -270,8 +298,8 @@ it('a Request with nothing left for him but its open decision says Needs you, ne
     delete t.status5
     t.status5 = status5Of(t as never, NOW)
     await draw(t)
-    // Whether he acknowledged what came before the question or nothing did: the Request stands, and what he handled in it is a line there.
-    expect(lines(), String(before.length)).toEqual(['AcknowledgedRequests 1 to 2 (2)', ...before.map(() => 'Acknowledged (2)')])
+    // Whether he acknowledged what came before the question or nothing did: the Request stands with his words over the question, and the rest of it is one line there.
+    expect(lines(), String(before.length)).toEqual(['Acknowledged (2)', ...(before.length ? [`Acknowledged (${before.length})`] : [])])
     expect([card(3).hasAttribute('data-folded'), card(3).hasAttribute('data-grey')]).toEqual([false, false])
     const name = card(3).querySelector('.org-request-title')!.textContent!
     expect(name).toContain('Needs you')
@@ -382,9 +410,9 @@ for (const [name, n, open, from] of [['its title the first in view', 1, [1], 0],
     away = true
     await said(o, list, false)
     away = false
-    expect(host.querySelectorAll('[data-late]').length, 'whole while he was here').toBe(1)
+    expect(host.textContent, 'whole while he was here').toContain(`Bed ${open[0]} is planted.`)
     await said(o, list, true)
-    expect(host.querySelectorAll('[data-late]').length).toBe(1)
+    expect(host.textContent).toContain(`Bed ${open[0]} is planted.`)
     end()
   })
 }
@@ -437,20 +465,17 @@ it('in a Request that still has one for him, his presses fold nothing, and his H
   await draw(some(2))
   expect(folds()).toEqual([])
   expect(host.textContent).toContain('Row one is in.')
-  // The clock that ends a grey where he has no Clear all folds none of them under his eyes (2026-12-26).
-  noteReleased([], [['th-0a1b2c3d4f77', '#1 A1'], ['th-0a1b2c3d4f77', '#1 A2']])
-  await draw(some(2))
-  expect(folds()).toEqual([])
   // Whatever name his presses were made by: here the card's own words (2026-12-26: by the message's name alone, one of them stayed open).
   noteCleared(['th-0a1b2c3d4f77'], [], [['th-0a1b2c3d4f77', 'description']])
   await draw(some(2))
-  expect(folds()).toEqual(['Acknowledged (3)'])
+  // The two he pressed: his own words stand over the one still to read under them.
+  expect(folds()).toEqual(['Acknowledged (2)'])
   expect(host.textContent).not.toContain('Row one is in.')
   expect(host.textContent).toContain('Row three is in.')
   expect(host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length).toBe(1)
 })
 
-it('what he chose is said by the line it folds to, among messages he only acknowledged and among other Requests', async () => {
+it('a line says he is through and nothing of what he chose, among messages he only acknowledged and among other Requests; what never arrived it says', async () => {
   const picked = { how: 'choice', at: at(4), pick: { label: 'On Monday' } }
   const ask = (acted: object) => ({ ...reply('7', 30, 'When should I dig?', acted), kind: 'ask', from: 'ask', ask: 'When should I dig?', askId: 'ask-7', options: ['On Monday', 'On Friday'] })
   const made = (last: object[]) => {
@@ -462,9 +487,10 @@ it('what he chose is said by the line it folds to, among messages he only acknow
     return t
   }
   await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked)]))
-  expect(lines()).toEqual(['AcknowledgedReplied (Chose On Monday) (3)'])
+  expect(lines()).toEqual(['Acknowledged (3)'])
   await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked), reply('8', 2, 'It is dug.')]))
-  expect(lines()).toEqual(['AcknowledgedRequests 1 to 2 (2)', 'AcknowledgedChose On Monday (3)'])
+  expect(lines()).toEqual(['Acknowledged (2)', 'Acknowledged (2)'])
+  expect(lostIn([{ word: 'Acknowledged' }, { word: 'Your answer did not arrive', chose: true, lost: 'Your answer did not arrive' }])).toBe('Your answer did not arrive')
 })
 
 // A card whose head says "Needs you" must show the open question, also when a later message has the agent at work.
@@ -519,7 +545,7 @@ describe('a question he is asked, and his questions nobody answered, are on the 
   })
 })
 
-it('a question asked later in one Request says No reply yet until it is answered, whatever is answered in another Request', async () => {
+it('a Request with a question asked later in it says WIP until that is answered, whatever is answered in another Request', async () => {
   const say = (n: string, minAgo: number, text: string, acted?: object) => ({ ...reply(n, minAgo, text, acted), kind: 'answer', from: 'answer' })
   const his = (n: number, minAgo: number, text: string, more: object) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', ownAnswer: true, req: n, round: 'A', ...more })
   const [alarm, roses] = ['tm-0a1b2c3d4f01', 'tm-0a1b2c3d4f02']
@@ -534,20 +560,20 @@ it('a question asked later in one Request says No reply yet until it is answered
   }
   const alarmSays = () => host.querySelector(`[data-request="${alarm}"]`)!.textContent!
   await draw(thread(undefined))
-  expect(alarmSays()).toContain('No reply yet')
+  expect(alarmSays()).toContain('WIP')
   for (const acted of [undefined, ACK(1)]) {
     const t = thread(say('4', 5, 'The tulips are fine too.', acted))
     expect((t as never as { status5: { unanswered?: string[] } }).status5.unanswered).toEqual(['tm-0a1b2c3d4f03'])
     await draw(t)
-    expect(alarmSays(), acted ? 'the other answer read' : 'the other answer to read').toContain('No reply yet')
+    expect(alarmSays(), acted ? 'the other answer read' : 'the other answer to read').toContain('WIP')
   }
   // Answered in its own Request, by the words under the message after it: it waits no more.
   const own = thread(say('4', 5, 'The tulips are fine too.', ACK(1))) as never as { messages: object[] }
   await draw({ ...own, status5: status5Of({ ...own, messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never, NOW), messages: [...own.messages, his(5, 4, 'the bell I mean', { sameAs: alarm, replies: [say('5', 3, 'Your neighbour hears it.')] })] } as never)
-  expect(alarmSays()).not.toContain('No reply yet')
+  expect(alarmSays()).not.toContain('WIP')
 })
 
-it('words that only tell how the work goes are no answer: beside them, live or loaded anew, the question says No reply yet', async () => {
+it('words that only tell how the work goes are no answer: beside them, live or loaded anew, its Request says WIP, or that it needs him', async () => {
   const words = 'Still at it: the tape is out again.'
   const t = { id: 'th-0a1b2c3d4f09', title: 'Beds', titled: true, state: 'working', createdAt: at(110), updatedAt: at(5), messages: [
     { id: 'tm-0a1b2c3d4f01', at: at(100), text: 'Does the bed drain?', via: 'chat', req: 1, round: 'A', ownAnswer: true, asks: 'Drain', replies: [{ ...reply('1', 99, 'It drains.'), kind: 'answer', from: 'answer', acted: ACK(98) }] },
@@ -556,18 +582,17 @@ it('words that only tell how the work goes are no answer: beside them, live or l
   const drawn = { ...t, status5: status5Of(t as never, NOW) }
   expect(drawn.status5.unanswered).toEqual(['tm-0a1b2c3d4f02'])
   await draw(drawn)
-  expect(entries().map((x) => x.textContent!.match(/No reply yet/g)?.length)).toEqual([1])
-  // Beside words he has to read, which answer none of his and are an item of their own: the question still says so, once, and nothing says he acknowledged it.
+  expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 1 Drain\s*WIP\s*Acknowledged\s*and how deep is it/)])
+  expect(entries()[0]!.textContent, 'words that only tell are in the line').not.toContain(words)
+  // Beside words he has to read, which answer none of his and stand in its Request: what he asked stands all the same.
   const news = { ...t, messages: [t.messages[0]!, { ...t.messages[1]!, replies: [{ ...reply('3', 8, 'The spade is back.'), kind: 'answer', from: 'summary', noAnswer: true }, ...t.messages[1]!.replies] }] }
   await draw({ ...news, status5: status5Of(news as never, NOW) })
   const said = entries().map((x) => x.textContent!)
-  expect(said, said.join('\n')).toHaveLength(2)
-  expect(said.find((x) => x.includes('The spade is back.'))).toContain('Needs you')
-  const asked = said.find((x) => !x.includes('The spade is back.'))!
-  expect(asked.match(/No reply yet/g)).toHaveLength(1)
-  // What he asked is in sight and says so; what he is through with over it is a line, and the words that only tell are a press away.
-  expect(asked).toMatch(/Acknowledged.*and how deep is it.*No reply yet.*Acknowledged/)
-  await click([...entries().find((x) => !x.textContent!.includes('The spade is back.'))!.querySelectorAll('[data-testid="org-request-read"]')].pop()!)
+  expect(said, said.join('\n')).toHaveLength(1)
+  expect(said[0]!.replace(/\s+/g, ' ')).toMatch(/Needs you.*Acknowledged.*and how deep is it.*The spade is back\..*Needs you/)
+  expect(said[0]!.match(/WIP/g), 'his question waits').toHaveLength(1)
+  expect(said[0]).not.toContain(words)
+  await click(entries()[0]!.querySelector('[data-testid="org-request-read"]')!)
   expect(entries().map((x) => x.textContent!).join('\n')).toContain(words)
 })
 
@@ -584,14 +609,13 @@ it.each([['to read', undefined], ['read', ACK(3)]] as Array<[string, object | un
   const drawn = { ...t, status5: status5Of(t as never, NOW) }
   await draw(drawn)
   const says = entries().map((x) => x.textContent!)
-  // The two questions, and the words, which answer neither: an item of their own.
-  expect(says, says.join('\n')).toHaveLength(3)
-  expect(says.filter((x) => x.includes('No reply yet'))).toHaveLength(2)
-  const own = says.find((x) => !x.includes('No reply yet'))!
-  expect(own.includes('Needs you')).toBe(!acted)
-  expect(own).toContain(words)
+  // The two questions wait, and the words, which answer neither, stand in the Request that holds them: read, behind its line.
+  expect(says, says.join('\n')).toHaveLength(2)
+  const own = says.find((x) => x.includes('Roses'))!
+  expect([own.includes('Needs you'), own.includes('WIP'), own.includes(words)]).toEqual([!acted, true, !acted])
+  expect(says.find((x) => x !== own)).toContain('WIP')
   // By conversation too, neither question is done with.
-  const waits = byConversation([drawn as never], new Set(), NOW, FACTS).filter((c) => c.b?.messages.some((m) => m.id === 'tm-0a1b2c3d4f03' || m.id === 'tm-0a1b2c3d4f04'))
+  const waits = byConversation([drawn as never], new Set(), NOW, FACTS).filter((c) => (c.run ?? [c.b!]).some((b) => b.messages.some((m) => m.id === 'tm-0a1b2c3d4f03' || m.id === 'tm-0a1b2c3d4f04')))
   expect(waits.map((c) => c.read)).toEqual([false, false])
 })
 

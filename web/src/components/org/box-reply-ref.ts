@@ -13,6 +13,7 @@ import { besideOwn, ownWords } from './request-more-answers';
 import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ReplyRef } from './drawn-keys';
 import type { ThreadBox } from './thread-follow-up-send';
+import { heldAsks } from './thread-box-draft';
 import { hadTo, type AsBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -24,7 +25,8 @@ type Box = CardBox<OrgThreadMessage>;
  * had not been on his screen.
  */
 const taken = (t: OrgThread, ref: ThreadBox, had?: string): ThreadBox | undefined => {
-  const drewTo = hadTo(t, undefined, had);
+  // A question whose own field holds his words is left open by these, as one never on his screen (thread-box-draft.ts heldAsks).
+  const drewTo = hadTo(t, undefined, had, heldAsks(t));
   return takesBoxInput(t) || (ref.reply && !t.mergedInto && !t.movedTo) ? { ...ref, ...(drewTo ? { drewTo } : {}) } : undefined;
 };
 

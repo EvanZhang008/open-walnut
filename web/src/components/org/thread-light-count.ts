@@ -10,7 +10,7 @@ import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import type { Stay } from './ack-stay';
 import { useKeptByPress } from './kept-by-press';
 import { useAckStaysOf } from './ack-stay-store';
-import { requestHeads, runOfBox } from './request-runs';
+import { cardHeads, runOfBox } from './request-runs';
 import { homeOf } from './light-request';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { asksLeft } from './thread-pressed';
@@ -38,7 +38,7 @@ export function useAsksOn(t: OrgThread): SweepAsks {
  */
 export function useOneAnswer(t: OrgThread, boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open' | 'earlier'>): boolean {
   const { requests, asks } = useMemo(() => {
-    const heads = requestHeads(t), left = asksOn(t);
+    const heads = cardHeads(t), left = asksOn(t);
     return { requests: new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].map((b) => runOfBox(heads, b, homeOf(heads, t, b)))).size, asks: left.decide + left.read };
   }, [t, boxes]);
   const one = useKeptByPress<boolean | null>(t.id, 'one answer', null);

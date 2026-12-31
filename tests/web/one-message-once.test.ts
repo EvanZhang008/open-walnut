@@ -120,22 +120,22 @@ describe('words of the node that name none of his messages', () => {
     return t
   }
 
-  it('are an item of their own, once, with one Acknowledge; no question has them, in Time or on the card', () => {
+  it('stand in the Request of the message they are kept under, once, with one Acknowledge, and are no answer of it, in Time and on the card', () => {
     const t = told()
-    expect(seen(t).sort()).toEqual([[[], [BELL]], [[ALARM], [DOOR]], [[FLOWERS, ROSES], [FROZE]]].sort())
-    expect(t.items.filter((c) => saidOf(boxesIn(c)).includes(BELL)).map((c) => [c.b!.kind, c.read, keys(boxesIn(c))])).toEqual([['update', false, 1]])
+    expect(seen(t).sort()).toEqual([[[ALARM], [DOOR]], [[FLOWERS, ROSES], [FROZE, BELL]]].sort())
+    const its = t.items.flatMap(boxesIn).filter((b) => saidOf([b]).includes(BELL))
+    expect(its.map((b) => [b.kind, b.messages.length, !!b.ack, b.card])).toEqual([['update', 0, true, t.messages[0]!.id]])
     expect(t.card.filter((b) => saidOf([b]).includes(BELL)).map((b) => [b.kind, b.messages.length, !!b.ack])).toEqual([['update', 0, true]])
   })
 
-  it('stay as they are when more come: each an item with its own time, none lost or said twice, read or not', () => {
-    const t = told(), first = t.items.find((c) => c.b!.text === BELL)!
-    t.update('The bell has a new battery as well.')
-    const own = t.items.filter((c) => c.b!.kind === 'update')
-    expect(own.map((c) => c.b!.text).sort()).toEqual([BELL, 'The bell has a new battery as well.'].sort())
-    expect(own.map((c) => keys(boxesIn(c)))).toEqual([1, 1])
-    expect(own.find((c) => c.b!.text === BELL)).toMatchObject({ id: first.id, at: first.at })
+  it('stay as they are when more come: each a message with its own time and key, none lost or said twice, read or not', () => {
+    const MORE = 'The bell has a new battery as well.', own = (t: Thread) => t.items.flatMap(boxesIn).filter((b) => b.kind === 'update')
+    const t = told(), first = own(t)[0]!
+    t.update(MORE)
+    expect(own(t).map((b) => [b.text, !!b.ack]).sort()).toEqual([[BELL, true], [MORE, true]].sort())
+    expect(own(t).find((b) => b.text === BELL)).toMatchObject({ key: first.key, at: first.at, card: first.card })
     t.ack()
-    expect(t.items.filter((c) => c.b!.kind === 'update').map((c) => [c.b!.text, c.read]).sort()).toEqual([[BELL, true], ['The bell has a new battery as well.', true]].sort())
+    expect(own(t).map((b) => [b.text, !!b.ack]).sort()).toEqual([[BELL, false], [MORE, false]].sort())
   })
 
   it('answer his message once the turn\'s own answer to it says them', () => {
@@ -145,12 +145,12 @@ describe('words of the node that name none of his messages', () => {
     expect(seen(t).sort()).toEqual([[[ALARM], [DOOR]], [[FLOWERS, ROSES], [FROZE, BELL]]].sort())
   })
 
-  it('stay their own item when his message gets an answer of its own later', () => {
+  it('stay a message of their own there when his message gets an answer of its own later', () => {
     const t = told()
     t.answer(t.messages[2]!.id, YOU)
     expect(t.replies.filter((r) => r.text === BELL).map((r) => [r.noAnswer, r.replaces])).toEqual([[true, undefined]])
     expect(t.replies.filter((r) => r.text === YOU).map((r) => [r.noAnswer, r.replaces])).toEqual([[undefined, undefined]])
-    expect(seen(t).sort()).toEqual([[[], [BELL]], [[ALARM], [DOOR]], [[FLOWERS, ROSES], [FROZE, YOU]]].sort())
+    expect(seen(t).sort()).toEqual([[[ALARM], [DOOR]], [[FLOWERS, ROSES], [FROZE, YOU, BELL]]].sort())
   })
 })
 

@@ -203,10 +203,8 @@ async function repliedGreyed(hist: Locator): Promise<void> {
     const key = card.getByTestId('chat-thread-card-reply')
     await expect(key).toHaveText(REPLY_WORDS)
     await expect(key).toHaveCSS('pointer-events', 'auto')
-    // Grey, never a colour: its ground, its edge and its wait line.
+    // Grey, never a colour: its ground and its edge.
     expect(await card.evaluate(greenish, 'background-color'), `${kind}: grey ground`).toBe(false)
-    const waits = card.getByTestId('chat-thread-card-waits')
-    if (await waits.count()) expect(await waits.evaluate(greenish, 'color'), `${kind}: grey wait line`).toBe(false)
   }
   // A quiet line keeps its words and link beside the label.
   await expect(cardOf(hist, T.pond).getByTestId('chat-thread-card-foot-line')).toContainText('Latest reply')

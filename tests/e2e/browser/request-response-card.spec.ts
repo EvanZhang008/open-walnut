@@ -32,6 +32,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
+import { noLongerWaits, stillWaits } from './thread-look-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -383,7 +384,7 @@ for (const w of WIDTHS) {
     const first = cardN(card, 1)
     // The one nobody answered yet stands whole: the last he said stays in sight till it is answered.
     await expect(cardN(card, 4)).not.toHaveAttribute('data-folded', '')
-    await expect(cardN(card, 4)).toContainText('No reply yet')
+    await stillWaits(cardN(card, 4))
     await expect(first.getByTestId('org-request-asks')).toHaveText('Why does the heater stop at night?')
     // The first time he asked and the answer he read are one line, which he opens; the second and the one he has not read stand whole.
     await expect(first.getByTestId('org-request-asked')).toHaveCount(1)
@@ -393,7 +394,7 @@ for (const w of WIDTHS) {
     await expect(first.getByTestId('org-request-asked').nth(0)).toContainText('At 2 AM the pump')
     await expect(first.getByTestId('org-request-asked').nth(1)).toContainText('One switch carries 3000 watts')
     await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)
-    await expect(cardN(card, 4)).toContainText('No reply yet')
+    await stillWaits(cardN(card, 4))
     await expect(cardN(card, 4)).not.toHaveAttribute('data-grey', '')
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 3 requests')
     // Each Request that stands open has its own field, and the card none under the last one's.
@@ -428,7 +429,7 @@ for (const w of WIDTHS) {
     await expect(cardN(card, 3).getByTestId('org-thread-entry-ack')).toBeHidden()
     // The one still waiting for its Response is not greyed with them: it is white and says so.
     await expect(cardN(card, 4)).toHaveAttribute('data-waits', '')
-    await expect(cardN(card, 4)).toContainText('No reply yet')
+    await stillWaits(cardN(card, 4))
     const ground = (n: number) => cardN(card, n).evaluate(withCssColor((toRgba) => (el: Element) => { let b: Element | null = el; while (b && toRgba(getComputedStyle(b).backgroundColor)[3] === 0) b = b.parentElement; return b ? toRgba(getComputedStyle(b).backgroundColor) : [] }))
     expect(await ground(4)).toEqual([255, 255, 255, 1])
     expect(await ground(3)).not.toEqual([255, 255, 255, 1])
@@ -442,8 +443,8 @@ for (const w of WIDTHS) {
     // Words that only told how the work goes ask nothing: one line in their place, and a press shows them.
     await cardN(card, 1).getByTestId('org-thread-box-line').click()
     if (await cardN(card, 1).getByTestId('org-request-read').count()) await cardN(card, 1).getByTestId('org-request-read').click()
-    // The last answer is for both, and stands with the second: the first says so under what it was told on the way.
-    expect((await words(1)).map((x) => x.trim())).toEqual(['It does: the float falls, and the spare starts within a minute.', 'Answered with Request 2'])
+    // The last answer is for both, and stands with the second, and the first says nothing of it.
+    expect((await words(1)).map((x) => x.trim())).toEqual(['It does: the float falls, and the spare starts within a minute.'])
     expect((await words(2)).map((x) => x.trim())).toEqual(['The float is wired.', 'The mail is tested.', 'The new pump runs, and the old one stays as a spare. Both switch over by themselves.'])
     await cardN(card, 2).getByTestId('org-request-read').click()
     await expect(cardN(card, 2)).toContainText('The controller sends one mail when the spare starts.')
@@ -540,7 +541,7 @@ test('one answer to two questions is said once and read once', async ({ page }) 
   await expect(card.getByText(BOTH)).toHaveCount(1)
   // In the order he asked, though the first was answered last.
   expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => el.getAttribute('data-n')))).toEqual(['1', '2', '3'])
-  await expect(cardN(card, 1)).toContainText('Answered with Request 3')
+  await expect(cardN(card, 1)).not.toContainText(/Answered with/)
   await expect(card).not.toContainText('No reply of its own')
   await expect(cardN(card, 1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText('Acknowledge 2 requests')
@@ -589,7 +590,7 @@ for (const w of WIDTHS) {
     await expect(word(card, 2)).toHaveCount(0)
     await expect(cardN(card, 2)).not.toContainText('No reply')
     await expect(word(card, 6)).toHaveCount(0)
-    await expect(cardN(card, 6)).toContainText('No reply yet')
+    await stillWaits(cardN(card, 6))
     await expect(cardN(card, 5).getByTestId('org-request-state')).toHaveText('Needs you')
     await expect(cardN(card, 5).getByTestId('org-thread-entry-ack')).toBeVisible()
     await still(page, card, '8-handled', w)
@@ -672,7 +673,7 @@ for (const w of WIDTHS) {
     // One line for each run he is done with: his second sentence and the read messages on both sides of it are one.
     await expect(box.getByTestId('org-request-read')).toHaveCount(4)
     await expect(box.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge all 6')
-    await expect(box).not.toContainText('No reply yet')
+    await noLongerWaits(box)
     expect(await faults(card)).toEqual([])
     await still(page, card, '10-eleven', w)
 
@@ -865,20 +866,19 @@ for (const w of WIDTHS) {
   test(`Acknowledge all reads only what has an answer: the question nobody answered stays, and the card is not Done (${w})`, async ({ page }) => {
     const card = await openCard(page, w, threadId(w, BELL))
     const last = cardN(card, 2), head = card.getByTestId('org-thread-state').first()
-    await expect(last).toContainText('No reply yet')
+    await stillWaits(last)
     await card.getByTestId('org-thread-ack-all').click()
     await expect(card.locator('[data-needs-him]')).toHaveCount(0)
     await expect(head).toHaveText('WIP')
     // The rest is grey, the Request that still waits is white and says so, and its head claims nothing.
     await expect(cardN(card, 1)).not.toHaveAttribute('data-waits', '')
     await expect(last).toHaveAttribute('data-waits', '')
-    await expect(last).toContainText('No reply yet')
-    await expect(last.locator('.org-request-state')).toHaveText('')
+    await stillWaits(last)
     expect(await last.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)')
     await still(page, card, '12-ack-all-one-unanswered', w)
     const anew = await openCard(page, w, threadId(w, BELL))
     await expect(anew.getByTestId('org-thread-state').first()).toHaveText('WIP')
-    await expect(cardN(anew, 2)).toContainText('No reply yet')
+    await stillWaits(cardN(anew, 2))
     await still(page, anew, '12-after-reload', w)
   })
 }

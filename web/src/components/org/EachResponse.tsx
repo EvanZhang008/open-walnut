@@ -2,7 +2,7 @@
  * One Response of a Request as a message of its own (request-each.ts): its words, then one row with when it was said, its
  * status, and, while he has not read it, its own Acknowledge, which reads that one and nothing beside it; read, its menu, which
  * marks it unread again. What he had read
- * as the card was drawn stands behind one row in its place (request-folds.tsx RunFold), and opens there; his press folds nothing under his eyes.
+ * as the card was drawn stands behind one row in its place (request-folds.tsx AckLine), and opens there; his press folds nothing under his eyes.
  */
 import { useContext, useRef, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';

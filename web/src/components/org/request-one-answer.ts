@@ -15,11 +15,11 @@ import { questionNamer, withAnsweredAtHome, withDecidedQuestions, withoutPicks, 
 import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
 import { lastAsked, withHisWords } from './request-reactions';
+import { withHomes } from './request-home';
 import { withUnnamed } from './request-unnamed';
 import { lessEmptyPost, withMoreAnswers, without, withPost } from './request-more-answers';
-import { ownPart, requestHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { ownPart, cardHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { asStored, ofTwoTurns } from './request-stored-words';
-import { withAnsweredAt } from './request-answered-at';
 import { withLastWordOnce, withOlderWords } from './request-older-words';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -94,8 +94,8 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t
 /**
  * A card's boxes as its Requests draw them: each reply where the thread keeps it (request-stored-words.ts), each of his messages with the answer of its own, each update in the question it answers, each read question with the
  * answer the thread keeps under it, what else it keeps under them, then each answer whole in one place, and what the card asks him to read in view. A read question the node only said "on it" to shows that. His short word on an answer goes last, into the box it is about. In this order: an answer put in after
- * the look for twins would stand there a second time, beside the update that said it.
- * Words that name none of his messages are on none of them: each is a box of its own (request-unnamed.ts). Last, the older words a reply carries that none of these drew (request-older-words.ts), and where on the card the answer of each message that has none under it stands (request-answered-at.ts).
+ * the look for twins stood there a second time, beside the update that said it.
+ * Words that answer none of his messages are the answer of none (request-unnamed.ts). Then the older words a reply carries that none of these drew (request-older-words.ts). Last, each box in the Request that holds it (request-home.ts).
  */
 export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
   const { boxes: stands, kept, whole } = asStored(drawn, t), boxes = withPost(withAnsweredAtHome(stands, t), t);
@@ -103,8 +103,8 @@ export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, c
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
-  const heads = requestHeads(t);
-  const out = withAnswersInPlace(withAnsweredAt(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole, questionNamer(t)), t, conv)), t), t), t), t), heads, t);
+  const heads = cardHeads(t);
+  const out = withHomes(withAnswersInPlace(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole, questionNamer(t)), t, conv)), t), t), t), heads, t), t, heads);
   const all = lessEmptyPost(out);
   return all.decision ? { ...all, asRequests: true } : all;
 }
@@ -117,9 +117,9 @@ function unansweredIn(t: OrgThread): (b: Box) => boolean {
 
 /**
  * His words with nothing under them wait or not by that list, in every view, never by the box
- * the card had them in: one box over two questions of his, cut where the next is another Request, would tell the first it waits for
- * nothing the moment the second is answered (its "No reply yet" would go with no answer given). Words that say
- * they answer none of his (ThreadReply.noAnswer), and any said after a question that list says waits (a progress note must not take its "No reply yet" away), stand beside such a question, with their own key, and never for its answer. Pure.
+ * the card had them in: one box over two questions of his, cut where the next is another Request, told the first it waits for
+ * nothing the moment the second was answered. Words that say
+ * they answer none of his (ThreadReply.noAnswer), and any said after a question that list says waits ("Still at it" ended its wait), stand beside such a question, with their own key, and never for its answer. Pure.
  */
 export function waitingAsServed(boxes: CardBoxes<OrgThreadMessage>, t: OrgThread): CardBoxes<OrgThreadMessage> {
   const owed = unansweredIn(t), off = (b: Box): boolean => b.waits === false && owed(b);

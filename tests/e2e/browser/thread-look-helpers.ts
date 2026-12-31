@@ -149,3 +149,11 @@ export async function shot(page: Page, target: Locator, name: string, pad = 8): 
   if (y >= vp.height || r.y + r.height + pad <= y) return // no part of it is in the window
   await page.screenshot({ path: `${SHOTS}/${PHASE}-${name}.png`, clip: { x, y, width: Math.min(1280, r.x + r.width + pad - x, vp.width - x), height: Math.min(r.y + r.height + pad - y, vp.height - y) } })
 }
+
+/** The result of Request (or card) `box` is still to come: its Request says so once, WIP, or that it needs him while something in it does. No sentence of his has a word on whether it is answered. */
+export async function stillWaits(box: Locator, when?: string): Promise<void> {
+  await expect(box.locator('.org-request-state').filter({ visible: true }).filter({ hasText: /WIP|Needs you/ }).first(), when).toBeVisible()
+  await expect(box.getByText(/no reply yet/i), when).toHaveCount(0)
+}
+/** Nothing in `box` waits for the agent any more. */
+export const noLongerWaits = (box: Locator, when?: string): Promise<void> => expect(box.locator('.org-request-state').filter({ visible: true, hasText: 'WIP' }), when).toHaveCount(0)

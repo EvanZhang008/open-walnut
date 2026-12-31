@@ -40,7 +40,7 @@ import { ThreadCardBoxes } from './thread-card-boxes';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
 import { standingIn } from './decision-answer';
-import { boxHoldsUnread } from './RequestCard';
+import { boxHoldsUnread } from './request-pieces';
 import { ThreadDecisionOnly, decidesAs, decisionOf } from './ThreadDecisionOnly';
 import { DECISION_BOX, answersDecision, boxGreyed, cardGreyed, type AckStays } from './ack-stay';
 import { asksAnew } from './thread-decided';
@@ -52,7 +52,8 @@ import { BoxAloneContext } from './stay-label';
 import { onClearAll, onMinuteOver } from './ack-stay-release';
 import { onLeaving } from './fold-as-he-leaves';
 import { MIC_AT_WORK } from './stay-writing';
-import { FOLDS_BY_ITSELF, doneOpen, useStandsDone } from './request-folds';
+import { heldAgain } from './drawn-open';
+import { FOLDS_BY_ITSELF, HeldProvider, doneOpen, useHeld, useStandsDone } from './request-folds';
 import { AckStayDrawnContext } from './useAckStay';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
@@ -60,6 +61,7 @@ import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey, goneWords, leftReplies, wroteAnswer } from './thread-box-draft';
 import { asAsked, askedNow, besideBox, gaveTo } from './kept-question';
 import { DecisionAloneContext } from './card-field-slot';
+import { boxComes, restsWith } from './waits-on';
 import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
@@ -192,13 +194,12 @@ const isLine = (c: Conversation, at: { light: boolean; greyed: boolean; open: bo
 
 /** One conversation as this list and the Card view (OneCardView.tsx) draw it. */
 export const TimeItem = memo(function TimeItem(p: ItemProps & FieldProps & { whole: (t: OrgThread) => ReactNode; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
-  const { open } = p;
+  const { open } = p, came = useHeld(), its = useRef({ held: came, line: false });
   const pressed = useAckStaysOf((m) => boxesIn(p.c).map((b) => { const a = pressedAck(m, p.c, b); return a ? `${a.id} ${a.at}` : ''; }).join('\n'));
   const c = useMemo((): Conversation => {
     const acks = pressed.split('\n'), boxes = boxesIn(p.c);
     return (p.c.b && withBoxes(p.c, (b) => { const [id, at] = acks[boxes.indexOf(b)]?.split(' ') ?? []; return id && at ? { ...b, ack: { id, at } } : b; })) || p.c;
   }, [p.c, pressed]);
-  // Each is a stop of the sweep (time-needs.ts).
   const sweeps = useExperimental('threads_sweep');
   const light = useLightCard();
   // What its menu says of a call is kept by this item (useThreadCompact.ts), as by a card.
@@ -206,11 +207,16 @@ export const TimeItem = memo(function TimeItem(p: ItemProps & FieldProps & { who
   const greyed = useAckStaysOf((m) => greyedIn(m, c));
   const line = !!c.b && isLine(c, { light, greyed, open, kept: p.kept, first: p.first }), doneStands = !!c.b && !line && (c.read || greyed) && (open || p.kept) && !wroteIn(c, p.first);
   useStandsDone(doneStands);
+  // Whole again after it was its line, it is drawn anew: by what the drawing before put in a line, a sentence of his that waits stood in none.
+  if (!line && its.current.line) its.current.held = heldAgain();
+  its.current.line = line;
+  const { held } = its.current;
+  held.opened = open;
   // A thread of a task below is its one card, as in the List.
   if (!c.b) return <>{p.whole(c.t)}</>;
   return (
     <li {...doneOpen(doneStands)} className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed || c.read ? ' is-greyed' : ''}${open && !line ? ' is-open' : ''}${light && !line ? ` ${LIGHT_CARD}` : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind} {...(p.first ? { [THREAD_ITEM]: '' } : {})} {...sweepFrameAttrs(sweeps && !line)}>
-      {line && light ? <LightLine c={c} behind={p.behind} now={p.now} onOpen={() => p.onOpen(c.id, true)} /> : line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><AckStayDrawnContext.Provider value={null}><ThreadCardId.Provider value={cardId}><OpenItem {...p} c={c} greyed={greyed} /></ThreadCardId.Provider></AckStayDrawnContext.Provider></BoxAloneContext.Provider>}
+      {line && light ? <LightLine c={c} behind={p.behind} now={p.now} onOpen={() => p.onOpen(c.id, true)} /> : line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><HeldProvider value={held}><AckStayDrawnContext.Provider value={null}><ThreadCardId.Provider value={cardId}><OpenItem {...p} c={c} greyed={greyed} /></ThreadCardId.Provider></AckStayDrawnContext.Provider></HeldProvider></BoxAloneContext.Provider>}
       <ThreadSweepFoot on={sweeps && !line} />
     </li>
   );
@@ -231,6 +237,8 @@ function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>): Rea
   return out;
 }
 
+/** All that `c` still waits for was handed to tasks that rest, so its Request says no WIP (waits-on.ts) and neither does the line it goes under. */
+const handedAway = (c: Conversation, tasks: Parameters<typeof restsWith>[1]): boolean => { const all = boxesIn(c); return all.some((b) => !!b.handedTo && restsWith(b.handedTo, tasks)) && !all.some(boxComes(c.t, tasks)); };
 export interface TimeListHandle { /** Brings a thread's conversation `stop`, else its newest for him, into view; false: it has none here. */ show: (threadId: string, stop?: string) => boolean }
 
 /** What the model asks of a card here. */
@@ -290,7 +298,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   // Of a thread he put aside: none of it is for him till it is back, and it is under a line of its own (the lighter list alone has them, inTime).
   const aside = (c: Conversation) => snoozedNow(c.t, now);
   const atWork = useAtWork(), groupOf = useMemo(() => groupReader(now, atWork, backingNode(owner), shared), [now, atWork, owner, shared]);
-  const { top, rests, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!aside(c) && needsHimIn(c, greyed.has(c.id))) || (firsts.get(c.t.id) === c && leftWords(c.t)) || (joined && wroteIn(c, firsts.get(c.t.id) === c)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))), joined ? LIGHT_RESTS : undefined, joined ? (c) => (aside(c) ? 'wait' : restOf(c, groupOf(c.t))) : undefined);
+  const { top, rests, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!aside(c) && needsHimIn(c, greyed.has(c.id))) || (firsts.get(c.t.id) === c && leftWords(c.t)) || (joined && wroteIn(c, firsts.get(c.t.id) === c)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))), joined ? LIGHT_RESTS : undefined, joined ? (c) => (aside(c) ? 'wait' : handedAway(c, item.tasks) ? 'done' : restOf(c, groupOf(c.t))) : undefined);
   const place = placed(was.current, top);
   const whole = useRef(new Set<string>());
   // Those he is through with, folded as the List folds them; not on the card of before.

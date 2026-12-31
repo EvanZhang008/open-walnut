@@ -89,7 +89,6 @@
 .thread-light .org-request-head { flex: 0 1 auto; max-width: 100%; line-height: 22px; }
 .thread-light .org-request-name { margin-inline-end: 6px; }
 .thread-light .org-request-about { display: inline; margin-inline-start: 8px; padding: 0; font-size: var(--font-size-md); font-weight: 400; color: var(--fg-muted); white-space: normal; overflow: visible; }
-.wn-disclosure.org-request-earlier { flex: none; min-height: 22px; margin: 0 -4px; padding: 0 4px; flex-direction: row-reverse; gap: 4px; font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--fg-muted); }
 
 /* --- his words. The smaller "You" in front takes no height of its own: two lines are 40px. */
 .thread-light .org-request-asked { gap: 0; padding: 0 var(--request-edge, 0px); }
@@ -183,8 +182,9 @@
   .thread-light .org-request-title { position: relative; top: 0; display: block; }
   .thread-light .org-request-head { line-height: 22px; }
   .thread-light .org-request-about { display: block; margin: 0; line-height: 20px; }
-  .wn-disclosure.org-request-earlier { position: absolute; top: var(--title-over); right: calc(var(--request-edge, 0px) - 4px); margin: 0; }
-  .thread-light .org-request-title:has(> .org-request-earlier) > .org-request-head { padding-inline-end: 72px; }
+  /* Its one word, WIP, stands at the end of its name's first line. */
+  .thread-light .org-request-title > .org-request-state { position: absolute; top: var(--title-over); right: var(--request-edge, 0px); min-width: 0; }
+  .thread-light .org-request-title:has(> .org-request-state) > .org-request-head { padding-inline-end: 48px; }
   .org-request-clock, .light-wide { display: none; }
   .light-narrow { display: inline; }
   p.light-narrow { display: block; }
