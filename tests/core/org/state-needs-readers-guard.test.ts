@@ -112,7 +112,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-ask-ids.ts': [1, 'old'],
   'src/core/org/thread-one-shape-steps.ts': [1, 'old'],
   'src/core/org/thread-owed.ts': [2, 'judge'],
-  'src/core/org/thread-popup-rules.ts': [4, 'move'],
+  'src/core/org/thread-popup-rules.ts': [5, 'move'],
   'src/core/org/thread-questions-lost.ts': [4, 'old'],
   'src/core/org/thread-repick.ts': [1, 'own'],
   'src/core/org/thread-reply.ts': [1, 'own'],
