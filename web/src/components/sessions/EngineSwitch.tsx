@@ -15,6 +15,7 @@
  * on purpose from the task's earlier sessions (markOpenedOnPurpose).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
@@ -183,7 +184,7 @@ export function useEngineSwitchPick(opts: {
     enabled, pick, setPick, onProviderSwitch, providerLockReason, armed, sendOptions, server, markSent, commit, refused, sending,
     clear: useCallback(() => { pickRef.current = null; setPick(null); setRefused(null); }, []),
     /** The pick of a send that did not go out is picked again, unless another was made since. */
-    putBack: useCallback((was: EngineSwitchPick | null) => { if (!pickRef.current) setPick(was); }, []),
+    putBack: useLeanCallback((was: EngineSwitchPick | null) => { if (!pickRef.current) setPick(was); }, []),
   };
 }
 
