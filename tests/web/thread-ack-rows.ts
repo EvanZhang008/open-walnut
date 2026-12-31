@@ -242,6 +242,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-request-asks': card('the Request\'s title, in the agent\'s words: by the message\'s stored words'),
     'org-request-about': card('the Request\'s description under its title: by the message\'s stored words'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
+    'FieldRightOver.Provider': card('the field of the Request, or its quiet key under a decision that is its last message: never by an acknowledge of an answer'),
+    'org-request-own-row': card('the row that field has on the lighter card (threads_light_card): while a decision of it waits, one he handled here still stands or he writes in it; it goes as what he handled does, at the end of its minute or his Hide all'),
     LiveRoom: card('the room of its Acknowledge while the Response is written: by the stream'),
     CardWriteFailure: card('the line saying his write was refused: by the refusal, never by an acknowledge going through'),
     'org-thread-entry-ack': card('the Request\'s one Acknowledge: gone only on a card that still waits for an answer, whose row keeps its height'),
