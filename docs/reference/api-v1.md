@@ -2957,8 +2957,8 @@ session instead.
   switch_pending` (one already waits for this turn; cancel it first). A task with no conversation yet just starts on the
   engine. The write answers `501 not_supported_cloud` on the companion.
 - `DELETE /api/v1/tasks/:id/switch-engine` (`?deliver=1` or `{ deliver: true }`)
-  cancels a pending switch → `200 { cancelled, delivered? }`; `deliver` sends
-  its message to the current session instead.
+  cancels a pending switch → `200 { cancelled, delivered?, words? }`; `deliver` sends
+  its message to the current session instead; `words` (additive): the person's words it took back.
 - `Task.engine_picks` (additive, 2026-12) on the task row: a person's picks made while another switch
   of the task runs, oldest first, `{ id, at, to: { engine, model?, ... }, message?, display_text? }`. The newest
   runs once that switch is over, with the words of all of them, over a restart too; with `detach` and

@@ -38,7 +38,7 @@ export function fetchTaskSessions(taskId: string): Promise<TaskSessionsAnswer> {
 }
 
 /** Cancel a switch that waits for the running turn; `deliver` sends its message to the current session. */
-export function cancelEngineSwitch(taskId: string, deliver: boolean): Promise<{ cancelled: boolean; delivered?: boolean }> {
+export function cancelEngineSwitch(taskId: string, deliver: boolean): Promise<{ cancelled: boolean; delivered?: boolean; words?: string }> {
   return apiDelete(`/api/v1/tasks/${encodeURIComponent(taskId)}/switch-engine${deliver ? '?deliver=1' : ''}`);
 }
 

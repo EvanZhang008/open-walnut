@@ -14,7 +14,7 @@ export function followDraft(from: string, to: string): void {
   if (from === to) return;
   const at = document.activeElement;
   const typing = at?.tagName === 'TEXTAREA' && at.getAttribute('data-draft-key') === from;
-  follows.set(to, { from, typing, ...(typing ? { keys: catchKeys(to) } : {}) });
+  follows.set(to, { from, typing, ...(typing ? { keys: catchKeys(from, to) } : {}) });
   if (follows.size > 20) follows.delete(follows.keys().next().value!);
 }
 
@@ -23,12 +23,18 @@ export interface CaughtKeys { land(el: HTMLTextAreaElement | null): void }
 
 const CATCH_MS = 5_000;
 
-/** For a few frames no box has the caret and a key goes to the page: it is kept for the new box, never lost, and opens no shortcut. */
-function catchKeys(key: string): CaughtKeys {
+/**
+ * From here until the new box has the caret, his keys are kept for it: none is lost, none opens a shortcut. Those pressed
+ * in the old box too: it can go in the middle of a key press, which then types nowhere (keydown there, its input on the page).
+ */
+function catchKeys(from: string, key: string): CaughtKeys {
   let words = '';
   const onKey = (e: KeyboardEvent) => {
     const at = document.activeElement;
-    if ((at && at !== document.body) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const old = at?.getAttribute('data-draft-key') === from ? at as HTMLTextAreaElement : null;
+    // Not another field he went to, nor the middle of the old text: those keys land where they are.
+    if ((at && at !== document.body && !old) || (old && old.selectionStart < old.value.length)) return;
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Backspace' && words) words = words.slice(0, -1);
     else if (e.key.length === 1) words += e.key;
     else return;

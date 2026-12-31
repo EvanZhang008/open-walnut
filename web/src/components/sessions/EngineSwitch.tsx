@@ -238,9 +238,11 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
     try {
       const out = await cancelEngineSwitch(taskId, deliver);
       // Called off, what he typed with the pick is his again: back in the box, ahead of anything typed since.
-      if (out.cancelled && back) {
+      // The server's own account of what it took back: another window may have added to what this one shows.
+      const words = out.words ?? back?.words;
+      if (out.cancelled && back && words) {
         const key = sessionDraftKey(back.sessionId);
-        leadStoredDraft(key, shownDraft(key).trim() ? `${back.words}\n\n` : back.words);
+        leadStoredDraft(key, shownDraft(key).trim() ? `${words}\n\n` : words);
       }
     } catch (err) {
       log.warn('engine-switch', 'cancel failed', { taskId, error: err instanceof Error ? err.message : String(err) });
@@ -261,7 +263,7 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
   const nextUp = next ? <> Next it switches to <strong>{engineName(catalog, next.to.engine)}</strong>{nextWords ? <>, with: <em className="engine-switch-held">{nextWords}</em></> : '.'}</> : null;
   const mine = [server && serverLive && held && !moveTo && !asker ? held : '', nextWords ?? ''].filter(Boolean).join('\n\n');
   const box = sessionId ?? server?.from_session_id;
-  const callOff = () => void cancel(false, box && mine ? { sessionId: box, words: mine } : undefined);
+  const callOff = () => void cancel(false, box ? { sessionId: box, words: mine } : undefined);
 
   if (server?.state === 'pending') {
     const why = reasonTail(server.reason);
@@ -311,7 +313,7 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
           : moveTo
             ? <>{asker ? <><strong>{asker}</strong> is moving</> : 'Moving'} this task&apos;s work and conversation to <strong>{moveTo}</strong>…</>
             : <>Starting {toName} from this task&apos;s conversation…</>}{nextUp}</span>
-        {next && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(false, box && nextWords ? { sessionId: box, words: nextWords } : undefined)}>Cancel {engineName(catalog, next.to.engine)}</button>}
+        {next && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(false, box ? { sessionId: box, words: nextWords ?? '' } : undefined)}>Cancel {engineName(catalog, next.to.engine)}</button>}
       </div>
     );
   }

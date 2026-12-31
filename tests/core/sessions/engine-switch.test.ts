@@ -789,6 +789,21 @@ describe('engine switch inside a task', () => {
       await other;
     });
 
+    it('an automation\'s pick that waited and was refused is shown under its own name', async () => {
+      const { taskId } = await taskOn('claude');
+      edges.hostEngines.__local__ = { pi: { installed: false, version: null, reason: 'pi is not installed' } };
+      let go!: () => void;
+      edges.gate = new Promise<void>((r) => { go = () => { edges.gate = undefined; r(); }; });
+      const first = requestEngineSwitch({ taskId, engine: 'codex', message: 'The first words.', source: 'ui' });
+      await vi.waitFor(() => expect(edges.starts).toHaveLength(1));
+      const other = requestEngineSwitch({ taskId, engine: 'pi', message: 'By a script.', source: 'automation:nightly' });
+      go();
+      await first;
+      await expect(other).rejects.toMatchObject({ code: 'engine_not_on_host' });
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', message: 'By a script.', by: 'automation:nightly' });
+      edges.hostEngines = {};
+    });
+
     it('one to another folder is not kept as a pick: its text and place are its own', async () => {
       const { taskId, go } = await starting();
       const other = requestEngineSwitch({ taskId, engine: 'pi', cwd: `${WALNUT_HOME}/other`, message: 'Handed on by Walnut.', source: 'task-move' });
@@ -810,7 +825,7 @@ describe('engine switch inside a task', () => {
     it('called off alone while the switch before it starts: it never runs, and that switch goes on', async () => {
       const { taskId, go } = await starting();
       await pick(taskId, 'pi', 'The second words.');
-      expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true });
+      expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true, words: 'The second words.' });
       expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
       go();
       await settled(taskId, 'codex');
@@ -1362,7 +1377,7 @@ describe('engine switch inside a task', () => {
     const { taskId, sid } = await taskOn('claude', { status: 'running' });
     await requestEngineSwitch({ taskId, engine: 'codex', message: 'Later.', source: 'ui', when: 'turn_end' });
     await expect(requestEngineSwitch({ taskId, engine: 'codex', message: 'Again.', source: 'ui', when: 'turn_end' })).rejects.toMatchObject({ code: 'switch_pending' });
-    expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true });
+    expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true, words: expect.any(String) });
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', error: 'cancelled' });
     expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: false });
     await updateSessionRecord(sid, { process_status: 'idle' } as never);
@@ -1376,7 +1391,7 @@ describe('engine switch inside a task', () => {
     edges.failStart = true;
     await requestEngineSwitch({ taskId, engine: 'codex', message: 'Keep this.', source: 'ui' }).catch(() => {});
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', message: 'Keep this.' });
-    expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true });
+    expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true, words: expect.any(String) });
     expect((await getTask(taskId)).engine_switch?.message).toBeUndefined();
   });
 

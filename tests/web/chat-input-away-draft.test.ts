@@ -294,11 +294,15 @@ describe('the draft survives the composer going away', () => {
         for (const fn of listeners) fn(e)
         return e
       }
-      // The old box still has the caret: its own key.
+      // The old box still has the caret, and may go in the middle of this very key press: kept too.
+      expect(press('Backspace').preventDefault).not.toHaveBeenCalled()
+      expect(press('d').preventDefault).toHaveBeenCalled()
+      // Another field he went to keeps its keys.
+      at = doc.createElement('input')
       expect(press('x').preventDefault).not.toHaveBeenCalled()
       at = doc.body
-      expect(press('d').stopImmediatePropagation).toHaveBeenCalled()
-      press('l'); press('?'); press('Backspace')
+      expect(press('l').stopImmediatePropagation).toHaveBeenCalled()
+      press('?'); press('Backspace')
       expect(press('k', { metaKey: true }).preventDefault).not.toHaveBeenCalled()
       await h.render({ draftKey: 'draft:session:gap-new' })
       ;(h.textarea() as unknown as { setSelectionRange: () => void }).setSelectionRange = () => {}

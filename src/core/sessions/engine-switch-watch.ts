@@ -202,11 +202,8 @@ async function resumeSwitches(): Promise<number> {
   // A person's picks that waited behind another switch (engine-switch-picks.ts): next, unless that one still waits or runs here.
   const picked = tasks.filter((t) => t.engine_picks?.length);
   if (picked.length) {
-    const { runWaitingPicks, sendCutWords } = await import('./engine-switch.js');
-    for (const t of picked) {
-      await sendCutWords(t.id).catch(() => { /* on the task: shown as not sent, or sent by the next boot */ });
-      await runWaitingPicks(t.id);
-    }
+    const { runWaitingPicks } = await import('./engine-switch.js');
+    for (const t of picked) await runWaitingPicks(t.id);
   }
   if (unplaced.length) {
     n += unplaced.length;

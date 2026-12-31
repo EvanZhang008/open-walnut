@@ -418,7 +418,7 @@ async function settlePick(turn: Promise<EngineSwitchResult>, asked: () => Engine
           const claimed = await claimForSession(req.taskId, req.picks, now.claudeSessionId);
           if (!claimed) throw new EngineSwitchError('This switch was cancelled or replaced', 409, 'switch_cancelled');
           await deliverClaimed(req.taskId, claimed);
-        } else await sendAskedWords(req.taskId, now.claudeSessionId, { by: 'human', ...wordsOf(req) }, randomUUID());
+        } else await sendAskedWords(req.taskId, now.claudeSessionId, { by: by(req.callerSid, undefined, req.source), ...wordsOf(req) }, randomUUID());
       }
       await dropPicks(req.taskId, req.picks ?? []);
       return {
@@ -443,6 +443,7 @@ const requestWords = (w: AskedWords): Pick<EngineSwitchRequest, 'message' | 'dis
 export async function runWaitingPicks(taskId: string): Promise<void> {
   const busy = () => personPicks.has(taskId) || isSwitching(taskId) || delivering.has(taskId) || isServerStopping();
   if (busy()) return;
+  await sendCutWords(taskId).catch(() => { /* the task is gone */ });
   const next = await newestLeftPick(taskId);
   if (!next || busy()) return;
   const { pick, engine } = next;
@@ -467,10 +468,11 @@ async function noteRefusedAfterWait(req: EngineSwitchRequest, err: unknown): Pro
     if (!current) return;
     const { getTask } = await import('../task-manager.js');
     // With what the switch before it left unsent: this record takes that one's place. A move's text is Walnut's own.
-    const words = joinAsked([unsentWords((await getTask(req.taskId)).engine_switch, current.claudeSessionId), req.source === 'task-move' ? {} : wordsOf(req)]);
+    const asker = by(req.callerSid, undefined, req.source);
+    const words = joinAsked([asker === 'human' ? unsentWords((await getTask(req.taskId)).engine_switch, current.claudeSessionId) : {}, req.source === 'task-move' ? {} : wordsOf(req)]);
     const state: EngineSwitchState = {
       id: `es-${randomUUID()}`, state: 'failed', at: new Date().toISOString(), from_session_id: current.claudeSessionId,
-      ...(current.engine ? { from_engine: current.engine } : {}), to: { engine: resolveEngine(req.engine), host: normalizeHost(current.host) }, by: 'human',
+      ...(current.engine ? { from_engine: current.engine } : {}), to: { engine: resolveEngine(req.engine), host: normalizeHost(current.host) }, by: asker,
       // What was sent with it reached nobody: the line on the task offers it (Send here).
       ...words, ...(words.message ? { typed: true as const } : {}), ...(req.picks ? { picks: req.picks } : {}),
     };
@@ -753,7 +755,7 @@ const NO_WORDS = { message: undefined, display_text: undefined, dictation: undef
  * `deliver`, that message goes to the task's current session instead. `callerSid`: the session
  * cancelling, unset for a person. An agent whose waiting switch someone else cancels is told.
  */
-export async function cancelPendingSwitch(taskId: string, opts: { deliver?: boolean; callerSid?: string } = {}): Promise<{ cancelled: boolean; delivered?: boolean }> {
+export async function cancelPendingSwitch(taskId: string, opts: { deliver?: boolean; callerSid?: string } = {}): Promise<{ cancelled: boolean; delivered?: boolean; words?: string }> {
   // Its message is being sent already (a second press, another page): once is enough.
   if (delivering.has(taskId)) return { cancelled: false };
   if (!opts.deliver) return callOff(taskId, opts);
@@ -764,13 +766,14 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
 /** Tasks whose cancelled switch hands its message to the current session now. */
 const delivering = new Set<string>();
 
-async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: string }): Promise<{ cancelled: boolean; delivered?: boolean }> {
+async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: string }): Promise<{ cancelled: boolean; delivered?: boolean; words?: string }> {
   const tm = await import('../task-manager.js');
   const { taskConversation } = await import('./task-session-claim.js');
   const conversation = opts.deliver ? (await taskConversation(taskId))?.claudeSessionId : undefined;
   let held: EngineSwitchState | undefined;
   let waited = false;
   let mine: WaitingEnginePick | undefined;
+  let taken: string | undefined;
   await tm.updateTaskRaw(taskId, (cur) => {
     const sw = cur.engine_switch;
     // While its summary is written nothing of the task has changed: a move waiting on that can still be called off.
@@ -782,10 +785,14 @@ async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: st
     if (!held && !waited) return null;
     // A person's own words go to the session as one message, on the task as such from this same write on (claimForSession).
     const own = held?.by === 'human' && (!held.move || held.typed) ? held : undefined;
-    const words = opts.deliver ? joinAsked([own ?? {}, ...waiting]) : {};
+    const all = joinAsked([own ?? {}, ...waiting]);
+    // What the canceller gets back: all of it, a pick another window made meanwhile too.
+    taken = opts.deliver ? undefined : all.display_text;
+    const words = opts.deliver ? all : {};
     const to = held?.from_session_id ?? conversation;
     mine = words.message && to ? {
-      id: waiting.at(-1)?.id ?? `ep-${held!.id}`, at: new Date().toISOString(), source: 'ui', to: { engine: resolveEngine(waiting.at(-1)?.to.engine ?? held!.to.engine) }, ...words, send_to: to,
+      // An id of its own: the pick called off drops its own from the list as it ends.
+      id: `ep-${randomUUID()}`, at: new Date().toISOString(), source: 'ui', to: { engine: resolveEngine(waiting.at(-1)?.to.engine ?? held!.to.engine) }, ...words, send_to: to,
     } : undefined;
     if (words.message && !mine) { held = undefined; waited = false; return null; }
     const left = [...(cur.engine_picks ?? []).filter((p) => p.send_to), ...(mine ? [mine] : [])];
@@ -829,11 +836,17 @@ async function callOff(taskId: string, opts: { deliver?: boolean; callerSid?: st
   } finally {
     if (cancelled) void tellSwitchAsker([opts.deliver ? { ...cancelled, delivered } : cancelled]);
   }
-  return { cancelled: true, ...(delivered ? { delivered: true } : {}) };
+  return { cancelled: true, ...(delivered ? { delivered: true } : {}), ...(taken ? { words: taken } : {}) };
 }
 
 /** A person's words on their way to a session (claimForSession): sent under their id, then off the task; not sent, they show as such. */
-export async function deliverClaimed(taskId: string, words: WaitingEnginePick): Promise<void> {
+async function deliverClaimed(taskId: string, words: WaitingEnginePick): Promise<void> {
+  sendingNow.add(words.id);
+  try { await sendClaimed(taskId, words); } finally { sendingNow.delete(words.id); }
+}
+const sendingNow = new Set<string>();
+
+async function sendClaimed(taskId: string, words: WaitingEnginePick): Promise<void> {
   const tm = await import('../task-manager.js');
   const SOURCE = { source: 'engine-switch', emitEvent: true } as const;
   try {
@@ -843,7 +856,7 @@ export async function deliverClaimed(taskId: string, words: WaitingEnginePick): 
     if (isServerStopping()) throw err;
     await tm.updateTaskRaw(taskId, (cur) => {
       const sw = cur.engine_switch;
-      // Another switch runs: they stay as they are, and the next boot sends them.
+      // Another switch runs: they stay as they are, and go again once it is over.
       if (sw?.state === 'pending' || sw?.state === 'switching') return null;
       const state: EngineSwitchState = {
         ...(sw?.state === 'failed' && sw.by === 'human' && sw.from_session_id === words.send_to ? sw : { id: `es-${randomUUID()}`, at: words.at, from_session_id: words.send_to!, to: words.to, by: 'human' }),
@@ -856,10 +869,13 @@ export async function deliverClaimed(taskId: string, words: WaitingEnginePick): 
   await dropPicks(taskId, [words.id]);
 }
 
-/** At boot: the words a restart caught on their way to a session go again, under the id its queue takes once. */
-export async function sendCutWords(taskId: string): Promise<void> {
+/** The words a restart, or a failed write beside another switch, caught on their way to a session go again, under the id its queue takes once. */
+async function sendCutWords(taskId: string): Promise<void> {
   const { getTask } = await import('../task-manager.js');
-  for (const words of (await getTask(taskId)).engine_picks ?? []) if (words.send_to) await deliverClaimed(taskId, words);
+  for (const words of (await getTask(taskId)).engine_picks ?? []) {
+    // One that cannot go is on the task as not sent (or stays for the next look), and holds no other back.
+    if (words.send_to && !sendingNow.has(words.id)) await deliverClaimed(taskId, words).catch(() => {});
+  }
 }
 
 /** The words a switch was asked with, sent to `sessionId` of the task instead; a person's are filed there too (engine-switch-words.ts).
