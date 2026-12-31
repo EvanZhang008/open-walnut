@@ -122,6 +122,20 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(cutReadTop(-900, 1200, 1320, 400, false, partSeen(held))).toBe(-1020)
   })
 
+  // A short card: the middle of the view is under its last message, and the card's own keys are the lines nearest it. What is said
+  // next is drawn over those keys, so one of them held takes the message up by the height of it.
+  it.each([['the card\'s own', false], ['its Request\'s own', true]])('the middle is under the last message, %s keys there: the message holds as the next one comes in under it', (_, inRequest) => {
+    const parts = `${PARTS}, [data-testid="org-request-response"]`
+    const card = el('div', 'org-thread', -60, 330), request = el('div', 'org-thread-entry', -20, inRequest ? 280 : 170), said = el('div', 'org-request-response', 0, 140), words = document.createTextNode('w'.repeat(LINE_CHARS)), keys = document.createTextNode('Task')
+    said.append(words); request.append(said); card.append(request); (inRequest ? request : card).append(keys)
+    lineTops.set(words, 80); lineTops.set(keys, 210)
+    const held = readAnchor(list(card), ROWS, card, { parts, pressed: [said], middle: true })!
+    // The next message, 150 px of it, comes in between the last one and the keys.
+    ;(card as any).at.height += 150; (request as any).at.height += 150
+    lineTops.set(keys, 360)
+    expect(cutReadTop(held.top, held.height, 480, 400, false, partSeen(held)), 'nothing he reads moves').toBe(-60)
+  })
+
   // The middle is under the last words of a part, among its time and keys: its own top held, and all between that and what he read moved him.
   it.each([
     ['the next line of the card holds, what comes in over it moves nothing', 230, true],

@@ -296,13 +296,17 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const part = i >= 0 ? list[i]! : null;
   // While he does nothing, the line at the middle of the view comes first: what grows in the part over that line moves it by
   // nothing, and it is found again by its words when the part is drawn anew (drawnAgain).
+  // Never a line under the row's last message, its keys and its "+ Task": what is said next comes in over those, and one of them held took all
+  // he reads up by the height of it (152 px at 1568 as the answer to his pick came). With that message out of view over the edge, they hold.
+  const told = look.middle ? list.filter((p) => !fieldOf(p, look.parts)) : [];
+  const ends = Math.max(...told.filter((p) => !told.some((o) => o !== p && p.contains(o))).map((p) => p.getBoundingClientRect().bottom)), last = ends > edge ? ends : Infinity;
   const addMiddle = (k: number, end = edge + view): void => {
     // None there from the middle down (it is under a message's last words, or in the head over them): the row's next line or the last
     // one over the middle, the nearer. The part's own top moved the words he reads by what came in between (2026-12-30: 82, then 132 px).
-    const mid = edge + view / 2, from = at[k]!.top < view / 2 && mid < end, own = from ? topLineIn(list[k]!, mid, end) : null;
-    const next = from && !own ? topLineIn(row, mid, end) : null, last = from && !own ? linesOver(list[k]!, edge, mid, r.top)[0] : undefined;
-    const over = last && (!next || mid - (last.top + r.top) < next.top - mid), line = own ?? (over ? null : next);
-    if (over) holds.push(last);
+    const mid = edge + view / 2, from = at[k]!.top < view / 2 && mid < end, own = from ? topLineIn(list[k]!, mid, Math.min(end, last)) : null;
+    const next = from && !own ? topLineIn(row, mid, Math.min(end, last)) : null, before = from && !own ? linesOver(list[k]!, edge, Math.min(mid, last), r.top)[0] : undefined;
+    const over = before && (!next || mid - (before.top + r.top) < next.top - mid), line = own ?? (over ? null : next);
+    if (over) holds.push(before);
     if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
     add(k);
   };
