@@ -145,6 +145,15 @@ describe('POST /api/devices/adopt and /unadopt on the companion', () => {
     expect(await find('my-phone')).toMatchObject({ id: ID.phone, tokenHash: sha(T.phone) })
   })
 
+  it('a removal that arrives here before the copy it is meant for: the late copy is refused and its token stays out', async () => {
+    const phoneToken = tok()
+    const gone = await call('POST', '/api/devices/unadopt', T.mac, { token_hash: sha(phoneToken) })
+    expect(gone).toMatchObject({ status: 200, body: { name: null, revoked: false, refused: false } })
+    expect(await call('POST', '/api/devices/adopt', T.mac, body(sha(phoneToken)))).toEqual({ status: 400, body: { error: 'this pairing was revoked here', code: 'bad_request' } })
+    expect(await find('mac-phone')).toBeUndefined()
+    expect((await call('GET', '/api/v1/tasks', phoneToken)).status).toBe(401)
+  })
+
   it('bad input is a 400 with a code', async () => {
     expect(await call('POST', '/api/devices/adopt', T.mac, { name: 'x', token_hash: 'nope' })).toEqual({ status: 400, body: { error: expect.stringMatching(/token_hash/), code: 'bad_request' } })
     expect((await call('POST', '/api/devices/adopt', T.mac, { name: 'bad name', token_hash: sha('x') })).status).toBe(400)

@@ -209,6 +209,55 @@ describe('revokeAdoptedByHash', () => {
   })
 })
 
+describe('a revoke by hash of a copy that is here, when auth.json fails under it', () => {
+  const ASK_AGAIN = { name: null, refused: true, push: null }
+  async function copyHere(): Promise<string> {
+    const token = tok()
+    await adoptDeviceRecord({ name: 'my-phone', tokenHash: sha(token), adoptedFrom: 'cloud' })
+    return token
+  }
+  /** Asked again on a healthy file, the copy goes. */
+  async function goesNextTime(token: string): Promise<void> {
+    expect(await verifyDeviceToken(token)).toMatchObject({ name: 'my-phone' }) // it does still work here
+    expect(await revokeAdopted(sha(token))).toMatchObject({ name: 'my-phone', refused: false })
+    expect(await verifyDeviceToken(token)).toBeNull()
+  }
+
+  it('a removal that cannot be written is not done: refused, so the other box asks again', async () => {
+    const token = await copyHere()
+    const rename = vi.spyOn(fs, 'rename').mockRejectedValue(new Error('disk full'))
+    try {
+      expect(await revokeAdopted(sha(token))).toEqual(ASK_AGAIN)
+    } finally {
+      rename.mockRestore()
+    }
+    await goesNextTime(token)
+  })
+
+  it('a copy seen first, and an auth.json that no longer reads under the lock: not taken for gone', async () => {
+    const token = await copyHere()
+    const good = await raw()
+    const read = vi.spyOn(fs, 'readFile')
+    let revoking!: ReturnType<typeof revokeAdopted>
+    try {
+      await withAuthLock(async () => {
+        read.mockClear()
+        revoking = revokeAdopted(sha(token))
+        // It has seen the copy; now it waits for the lock, and the file breaks first.
+        await read.mock.results[0].value
+        await fs.rm(`${authFile()}.bak`, { force: true })
+        await fs.writeFile(authFile(), '{ not json', { mode: 0o600 })
+      })
+      expect(await revoking).toEqual(ASK_AGAIN)
+    } finally {
+      read.mockRestore()
+    }
+    expect(await raw()).toBe('{ not json') // left for the operator
+    await fs.writeFile(authFile(), good, { mode: 0o600 })
+    await goesNextTime(token)
+  })
+})
+
 describe('a revoke by hash that arrives before the copy it is meant for', () => {
   const NOT_HERE = { name: null, refused: false, push: null }
   const onDisk = async () => JSON.parse(await raw()) as { devices: Rec[]; revokedHashes?: string[] }

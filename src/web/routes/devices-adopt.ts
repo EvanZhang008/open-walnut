@@ -12,9 +12,11 @@
  * api_key_cannot_pair); the Mac's token, any other paired non-phone device or
  * this machine itself may.
  * Adopting the same hash again changes nothing; unadopting a hash that is not
- * here answers revoked:false, so both are safe to repeat. A pairing this box
- * keeps (a machine credential, the one with the owner's rights) answers
- * revoked:false with refused:true: the twin is still here.
+ * here answers revoked:false, so both are safe to repeat. refused:true with it
+ * means not done, ask again: this box keeps the pairing (a machine credential,
+ * the one with the owner's rights), or it could not remove it, or could not
+ * record the hash as revoked. refused:false: nothing has the hash, and a copy
+ * that arrives later is refused.
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express'

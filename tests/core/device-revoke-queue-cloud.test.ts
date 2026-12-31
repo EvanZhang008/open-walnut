@@ -31,7 +31,7 @@ vi.mock('../../src/constants.js', () => ({
   get CLOUD_MODE() { return box.cloud },
 }))
 
-type Failure = { kind: 'bridge_offline' | 'needs_upgrade' | 'error'; message: string; code?: string; notSent?: boolean }
+type Failure = { kind: 'bridge_offline' | 'needs_upgrade' | 'error'; message: string; status?: number; code?: string; notSent?: boolean }
 type Reply = { ok: true; result: Record<string, unknown> } | { ok: false; failure: Failure }
 const relay = vi.hoisted(() => ({
   callPrimaryControl: vi.fn(async (_action: string, _sid: string, _params?: Record<string, unknown>, _ms?: number): Promise<Reply> => (
@@ -164,6 +164,30 @@ describe('walnut device revoke on the companion', () => {
     expect(out.join('\n')).toMatch(/push notifications may not have stopped: refused/)
     expect(await queuedRevokeSteps()).toEqual([])
   })
+
+  // What the primary, its daemon or the link can answer instead of a removal (classifyRelayReply).
+  const ERRORS: Array<[string, Failure]> = [
+    ['its write failed', { kind: 'error', status: 500, code: 'internal', message: 'ENOSPC: no space left on device' }],
+    ['it follows another box now', { kind: 'error', status: 500, code: 'wrong_box', message: 'device adoption over the bridge is answered by the primary box' }],
+    ['a test server got the question', { kind: 'error', status: 500, code: 'internal', message: 'this relay reached a test server, not the Walnut that owns this host' }],
+    ['its daemon is shutting down', { kind: 'error', status: 400, code: 'bad_request', message: 'Daemon is shutting down; retry after reconnecting' }],
+  ]
+  for (const [why, failure] of ERRORS) {
+    it(`an error is never taken for the copy's removal (${why}): it stays queued until the primary confirms`, async () => {
+      const twin = { step: 'twin', tokenHash: sha(PHONE) }
+      relay.callPrimaryControl.mockImplementation(async (action) => (
+        action === 'server.devices.revoke-by-hash' ? { ok: false, failure } : OK({ removed: 1 })
+      ))
+      await runDeviceRevoke('my-phone', {} as never)
+      expect(out.join('\n')).toMatch(/server finishes the rest/)
+      expect(await queuedRevokeSteps()).toEqual([twin])
+      await drainRevokeQueue()
+      expect(await queuedRevokeSteps()).toEqual([twin])
+      relay.callPrimaryControl.mockReset().mockResolvedValue(OK({ name: 'my-phone', revoked: true }))
+      await drainRevokeQueue()
+      expect(await queuedRevokeSteps()).toEqual([])
+    })
+  }
 
   it('an older primary (needs_upgrade) keeps the push part queued for after its upgrade', async () => {
     relay.callPrimaryControl.mockImplementation(async (action) => (

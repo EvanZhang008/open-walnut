@@ -167,7 +167,7 @@ async function unadoptOnCloud(hash: string): Promise<boolean> {
     }
     const body = await res.json().catch(() => ({})) as { name?: unknown; revoked?: unknown; refused?: unknown }
     if (!twinRemovalDone(body)) {
-      log.web.warn('devices: the cloud companion kept its copy of a revoked pairing; its token still works there', { refused: body.refused ?? null })
+      log.web.warn('devices: the cloud companion did not confirm that its copy of a revoked pairing is gone; its token may still work there', { refused: body.refused ?? null })
       return false
     }
     log.web.info('devices: cloud copy of a revoked pairing removed', { name: typeof body.name === 'string' ? body.name : null })
@@ -232,10 +232,14 @@ async function revokeOnPrimary(hash: string): Promise<boolean> {
     // A primary that predates the action never held a copy.
     if (outcome.failure.kind === 'needs_upgrade') return true
     log.web.warn('devices: could not remove the primary\'s copy of a revoked pairing', { kind: outcome.failure.kind, error: outcome.failure.message })
-    return outcome.failure.kind === 'error' // a domain refusal will not change on retry
+    // No error is final. The hash is one of our own auth.json, so the primary has no fault to find
+    // with the question: an error is its own trouble (a failed write, a follower right after a leader
+    // switch) or the link's (a daemon shutting down, whose reply names no kind and so reads as a 400).
+    // The callers end the asking: removeTwin after REMOVE_TRIES, the revoke queue after 7 days.
+    return false
   }
   if (!twinRemovalDone(outcome.result)) {
-    log.web.warn('devices: the primary kept its copy of a revoked pairing; its token still works on the Mac', { refused: outcome.result.refused ?? null })
+    log.web.warn('devices: the primary did not confirm that its copy of a revoked pairing is gone; its token may still work on the Mac', { refused: outcome.result.refused ?? null })
     return false
   }
   log.web.info('devices: primary copy of a revoked pairing removed', { name: typeof outcome.result.name === 'string' ? outcome.result.name : null })
@@ -244,8 +248,9 @@ async function revokeOnPrimary(hash: string): Promise<boolean> {
 
 /**
  * Did the other box's answer remove the copy? Removed, or not there
- * (`refused: false`). A refusal is not done (the copy is still there, and its
- * token still works). An older box answers revoked:false for both and does not
+ * (`refused: false`). A refusal is not done: the copy is still there, or that
+ * box could not tell or could not write it down, so the token may still work.
+ * An older box answers revoked:false for both and does not
  * say which, so that counts as not done too: a removal is never assumed.
  */
 function twinRemovalDone(body: { revoked?: unknown; refused?: unknown }): boolean {
@@ -308,7 +313,7 @@ async function removeTwin(hash: string, attempt = 1): Promise<void> {
   const done = isCompanion() ? await revokeOnPrimary(hash) : await unadoptOnCloud(hash)
   if (done) return
   if (attempt >= REMOVE_TRIES) {
-    log.web.error('devices: gave up removing the other box\'s copy of a revoked pairing; its token still works there until it is removed there', {
+    log.web.error('devices: gave up removing the other box\'s copy of a revoked pairing; its token may still work there until it is removed there', {
       tries: attempt, other: isCompanion() ? 'primary' : 'cloud',
     })
     return

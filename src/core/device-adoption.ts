@@ -175,7 +175,7 @@ export async function adoptDeviceRecord(
   return out
 }
 
-/** What a revoke by hash did: removed `name`; nothing was here (done); or it refused (not done). */
+/** What a revoke by hash did: removed `name`; nothing was here (done); or not done, ask again (`refused`). */
 export type RevokeByHashOutcome = { name: string; refused: false } | { name: null; refused: boolean }
 
 /**
@@ -195,26 +195,16 @@ export async function revokeAdoptedByHash(tokenHash: unknown): Promise<string | 
  * the Mac itself, and removing it would cut the Mac's git sync and bridge; on
  * the Mac, the rule of the builds before owners were recorded, the pairing that
  * owns machine credentials there). A pairing that is not here is done once its
- * hash is recorded as revoked, so it cannot arrive later; a refusal is not done,
- * and says so (`refused`), so the box that asked does not take it for a removal.
+ * hash is recorded as revoked, so it cannot arrive later. Everything else is not
+ * done and says so (`refused`), so the box that asked asks again: a pairing this
+ * box keeps, a removal or a record that could not be written, an auth.json that
+ * does not read.
  */
-export async function revokeAdopted(tokenHash: unknown): Promise<RevokeByHashOutcome & { push: PushRevokeOutcome | null }> {
+export async function revokeAdopted(tokenHash: unknown): Promise<RevokeAnswer> {
   if (!isTokenHash(tokenHash)) throw new AdoptionError('token_hash must be 64 lowercase hex characters')
   const reg = await readDeviceRegistry()
   const record = reg.devices.find((d) => d.tokenHash === tokenHash)
-  if (!record) {
-    let noted: Awaited<ReturnType<typeof recordRevokedUnlessPaired>> | 'failed' = 'failed'
-    try {
-      noted = await recordRevokedUnlessPaired(tokenHash)
-    } catch (err) {
-      log.web.warn('device-adoption: could not record a pairing the other box revoked', { error: err instanceof Error ? err.message : String(err) })
-    }
-    // Its copy landed since the read above.
-    if (noted === 'paired') return revokeAdopted(tokenHash)
-    // Not recorded is not done: said as a refusal, which the other box asks again after (it takes
-    // an error over the bridge for a final answer, device-twins.ts revokeOnPrimary).
-    return { name: null, refused: noted !== 'recorded', push: null }
-  }
+  if (!record) return revokeAbsent(tokenHash)
   if (record.kind === 'machine' || hasOwnerRights(reg, record, isCompanion())) {
     log.web.warn('device-adoption: a revoke by hash was refused: that pairing is not a twin this box may remove', {
       name: record.name, machine: record.kind === 'machine',
@@ -223,7 +213,41 @@ export async function revokeAdopted(tokenHash: unknown): Promise<RevokeByHashOut
   }
   // Hash-guarded: a re-pairing of the same name in between is a different pairing.
   // `fromTwin`: the box asking is the one holding the other copy, and it removed its own.
-  const out = await revokePairing(record.name, { tokenHash, fromTwin: true })
-  if (out.revoked) log.web.info('device-adoption: twin pairing revoked', { name: record.name, adoptedFrom: record.adoptedFrom ?? null })
-  return out.revoked ? { name: record.name, refused: false, push: out.push } : { name: null, refused: false, push: null }
+  let out: Awaited<ReturnType<typeof revokePairing>>
+  try {
+    out = await revokePairing(record.name, { tokenHash, fromTwin: true })
+  } catch (err) {
+    log.web.warn('device-adoption: could not remove a pairing the other box revoked', { name: record.name, error: errorText(err) })
+    return ASK_AGAIN
+  }
+  // Gone since the read above, or auth.json stopped reading: only the locked look can say which.
+  if (!out.revoked) return revokeAbsent(tokenHash)
+  log.web.info('device-adoption: twin pairing revoked', { name: record.name, adoptedFrom: record.adoptedFrom ?? null })
+  return { name: record.name, refused: false, push: out.push }
+}
+
+type RevokeAnswer = RevokeByHashOutcome & { push: PushRevokeOutcome | null }
+
+/**
+ * Not done, for a passing reason. An answer and not an error: a companion from before 2026-12-31
+ * took an error over the bridge for a final answer and never asked again.
+ */
+const ASK_AGAIN: RevokeAnswer = { name: null, refused: true, push: null }
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** No pairing here has the hash: done once it is recorded as revoked, else the other box asks again. */
+async function revokeAbsent(tokenHash: string): Promise<RevokeAnswer> {
+  let noted: Awaited<ReturnType<typeof recordRevokedUnlessPaired>>
+  try {
+    noted = await recordRevokedUnlessPaired(tokenHash)
+  } catch (err) {
+    log.web.warn('device-adoption: could not record a pairing the other box revoked', { error: errorText(err) })
+    return ASK_AGAIN
+  }
+  // Its copy landed since the caller looked.
+  if (noted === 'paired') return revokeAdopted(tokenHash)
+  return noted === 'recorded' ? { name: null, refused: false, push: null } : ASK_AGAIN
 }
