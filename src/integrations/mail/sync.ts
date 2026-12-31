@@ -776,7 +776,10 @@ export class MailSync {
         if (deferred) announce(finish ? await this.finishIncoming(accountId, finish) : null)
       }
       if (announcing && otherHeadlines.length > 0) await this.routeArrivals(accountId, otherHeadlines, { inbox: false })
-      if (inbox && this.deps.sort && Date.now() < deadlineAt) {
+      // A first backfill can spend the whole tick on its pages, and its mail is on screen from the
+      // first one: without the categories every promotion sits in Important until a later tick has
+      // time over. This read has a budget of its own, so it runs then too, once the inbox answered.
+      if (inbox && this.deps.sort && (Date.now() < deadlineAt || (!state.backfilled && inboxPolled))) {
         await this.refreshCategoryHints(accountId, spec, inbox.mailbox_id, !state.backfilled)
       }
       if (exhausted) {

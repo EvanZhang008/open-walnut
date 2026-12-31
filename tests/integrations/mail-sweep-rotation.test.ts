@@ -35,6 +35,8 @@ interface Harness {
   overlaps: string[];
   /** One entry per `messages-received` event, which is what a human sees as "new mail". */
   announced: Array<{ received: number }>;
+  /** The provider's category lists as inbox sorting was given them, one entry per time. */
+  categories: string[][];
   setPollMs(ms: number): void;
   /** Make this container's poll throw. `code` rides on the error the way a provider's would. */
   failOn(mailboxId: string, code?: string): void;
@@ -88,6 +90,7 @@ function harness(
   const healthWrites: string[] = [];
   const overlaps: string[] = [];
   const announced: Array<{ received: number }> = [];
+  const categories: string[][] = [];
   const failing = new Map<string, string>();
   /** Containers currently inside their own poll. More than one at a time is the race. */
   const inPoll = new Set<string>();
@@ -147,6 +150,7 @@ function harness(
         inPoll.delete(request.mailbox);
       }
     },
+    categoryHints: async () => ({ promotions: ['INBOX:1'], social: [] }),
   };
 
   const sync = new MailSync({
@@ -177,6 +181,11 @@ function harness(
       messagesReceived: (_accountId: string, received: number) => { announced.push({ received }) },
       accountHealth: () => undefined,
     } as never,
+    sort: {
+      groupedOn: () => true,
+      refreshIdentities: async () => undefined,
+      applyCategoryHints: async (_accountId, _mailboxId, lists) => { categories.push(lists.promotions); return 0 },
+    },
   });
 
   return {
@@ -186,6 +195,7 @@ function harness(
     healthWrites,
     overlaps,
     announced,
+    categories,
     setPollMs: (ms: number) => { pollMs = ms },
     failOn: (mailboxId: string, code = 'not-found') => { failing.set(mailboxId, code) },
     async tick(options: { force?: boolean } = { force: true }): Promise<string[]> {
@@ -204,6 +214,37 @@ function harness(
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('the provider\'s category lists', () => {
+  it('reach inbox sorting in a first backfill that spent the whole tick on its pages', async () => {
+    const mail = harness();
+    try {
+      await mail.tick();
+      expect(mail.warnings).toHaveLength(1);
+      expect(mail.categories).toEqual([['INBOX:1']]);
+    } finally {
+      await mail.stop();
+    }
+  });
+
+  it('wait for a tick with time over once the first backfill is done', async () => {
+    const mail = harness();
+    try {
+      mail.setPollMs(100);
+      await mail.tick();
+      expect(mail.categories).toHaveLength(1);
+      mail.setPollMs(SLOW_POLL_MS);
+      await mail.tick();
+      expect(mail.warnings).toHaveLength(1);
+      expect(mail.categories).toHaveLength(1);
+      mail.setPollMs(100);
+      await mail.tick();
+      expect(mail.categories).toHaveLength(2);
+    } finally {
+      await mail.stop();
+    }
+  });
 });
 
 describe('a wide sweep that runs out of tick budget', () => {
