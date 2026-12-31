@@ -100,7 +100,7 @@ import { sharedAnswerStays, takeAnswerOff } from './answer-comes-off.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
 import { asideNow } from './thread-message-fields.js';
-import { unnamedAnswer } from './unnamed-answer.js';
+import { leftBefore, unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, deliveryOpen, heldForHisAct, heldOpen, hisOwnMessage, mayFillHeld, personsReply, resultOfHandOff, rowsOf, waitsForAnswer } from './thread-answer-facts.js';
 import { askMarkId } from './ask-thread-mark.js';
@@ -1851,7 +1851,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && source?.sid && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
   const owedIds = new Set(owedTo ? owedBefore(cur, { after: owedTo, upTo: owedTo }, () => true).map((m) => m.id) : []);
   // It names no message of his: the one Request that waits is answered by it, however old the question (unnamed-answer.ts).
-  if (owedTo && !opts.names) for (const id of unnamedAnswer(cur as unknown as RequestThread)?.to ?? []) if (!cur.messages.find((m) => m.id === id)?.answer) owedIds.add(id);
+  if (owedTo && !opts.names) for (const id of unnamedAnswer(leftBefore(cur, owedTo, at) as unknown as RequestThread)?.to ?? []) if (!cur.messages.find((m) => m.id === id)?.answer) owedIds.add(id);
   // Its request names the message it answers: no other takes it.
   const mine = (m: ThreadMessage) => !opts.names || (m.req !== undefined && opts.names.includes(m.req));
   const owed = (m: ThreadMessage) => owedIds.has(m.id) && mine(m);
@@ -1865,7 +1865,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // answer's line writes the state and the latest line only, never an answer under his message).
     const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo);
     // The one Request that waits (threads_request_response), or none of several: a summary names none.
-    const open = next.messages.filter((m) => (heldOpen(cur, m) && mine(m)) || owed(m)).map((m) => m.id), its = new Set(opts.names ? open : itsRequestOnly(cur, open));
+    const open = next.messages.filter((m) => (heldOpen(cur, m) && mine(m)) || owed(m)).map((m) => m.id), its = new Set(opts.names ? open : itsRequestOnly(cur, open, { readTo: opts.readTo }));
     // Held open before this write: the summary it writes is what may answer them.
     next.messages = next.messages.map((m) => (heldOpen(cur, m) ? fileAnswer(m, said, { replace: true, fillsHeld: ((its.has(m.id) && mayFillHeld(t0, m)) || resultOfHandOff(m.answer, said)) && lineMayFill(m) }) : m));
     // Then the ones owed (no answer at all): after the held ones, so filling them never lets older holding words go (M1).

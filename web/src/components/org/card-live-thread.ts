@@ -90,7 +90,7 @@ export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' 
   // continues is not read here: a message it names outside this set takes the words at the swap to the stored card
   // (reply-part-answers.ts continuedOf), the one place live and stored differ.
   const stored = t as unknown as Parameters<typeof partMessageIds>[0];
-  const ids = new Set(itsRequestOnly(stored, partMessageIds(stored, { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, full), { own: (id) => t.messages.some((m) => m.id === id && m.at > read) }));
+  const ids = new Set(itsRequestOnly(stored, partMessageIds(stored, { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, full), { own: (id) => t.messages.some((m) => m.id === id && m.at > read), readTo: read || undefined }));
   return t.messages.filter((m) => ids.has(m.id));
 }
 

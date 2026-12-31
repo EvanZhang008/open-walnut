@@ -677,7 +677,8 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   #61's too (`answers-too.ts`: the stored reply names both, and is drawn once), where he asked #61 before it was said; else #61 goes on waiting
   and the agent is told so. An older question left waiting beside #57 by the same turn goes on waiting too (`unnamed-answer.ts` namedAlone),
   and each one left is a question of its own (`notePassed`: a `passedAt` no other number has): later words that name none answer it only where it
-  waits alone, else none of them. Two passed over by a turn that named none are one question, and such words answer both. The same holds on a card another task
+  waits alone, else none of them. Two passed over by a turn that named none are one question, and such words answer both.
+  One an ended turn read and left with no word on the card is a question apart from what he asked since (`leftBefore`), so a plain line for the newer one leaves it waiting. The same holds on a card another task
   holds, where what the session read there counts as read (`card-line-below.ts` `held`), and which of his messages the turn read is asked as on the writer's own card (turnMessages, then `writeRequestWords`).
   Words that answer several list them all on the reply (`for`, `thread-requests-also.ts` standsWith), so a later question that puts the card at work asks none of them again.
   Only the agent says it, but for the box he typed in (below); nothing reads his words for it. Stored on his message (`asks`, `sameAs`,

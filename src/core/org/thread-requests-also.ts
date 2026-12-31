@@ -18,12 +18,13 @@ import { Edit, unreadByNode } from './thread-requests-edit.js';
 import { fileOne, kindSaid, storedOnce, tellWaiting, unnamedPlace, type Filing } from './thread-requests-replies.js';
 import { keyOf, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import type { ThreadMessage } from './thread-message-types.js';
+import { reachedAt } from './thread-reply-standing.js';
 import { says, standsIn } from './thread-text-stands.js';
 import { threadIdNow, type OrgThread } from './threads-model.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { turnWritingNow } from './turn-wrote.js';
 import { answerStands } from './request-groups.js';
-import { asItWaits, keepAsWaited, namedAlone, unnamedAnswer, waitsOnceBack, waitsSaid } from './unnamed-answer.js';
+import { asItWaits, keepAsWaited, leftBefore, namedAlone, unnamedAnswer, waitsOnceBack, waitsSaid } from './unnamed-answer.js';
 
 /** `at`: the turn's end. `filedAt`: the write's time. `newsOnly`: a done line's words are a result he has not read (card-line-below.ts saidThere). `readTo`: what the turn before this one had read (SaidLine.readTo). */
 interface AlsoWrite { at: string; filedAt: string; homes: () => RequestHomes; turn: TurnWrite | null; newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure; /** What the turn read of his there. */ his?: ReadOfHis }
@@ -64,7 +65,7 @@ const namedBy = (lines: readonly CardTag[]): Set<number> => new Set(lines.flatMa
  * or where words here answer none. `ownNone`: the line's own words do. Pure.
  */
 export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | null, w: AlsoWrite): { t: OrgThread; refused: SaidRefusal[]; ownNone?: true } {
-  const lines = own ? [...also, own] : also, read = asTurnRead(t, namedBy(lines), w), was = read.t;
+  const lines = own ? [...also, own] : also, read = asTurnRead(t, namedBy(lines), w), was = leftBefore(read.t, w.readTo, w.filedAt);
   const e = new Edit(was), refused: SaidRefusal[] = [], filed: Array<{ key: string; name: string; keys: string[]; named: boolean; byLine: boolean }> = [];
   const sid = w.turn?.sid, write = w.turn?.row ?? w.turn?.call;
   let none = false, ownNone: true | undefined;
@@ -89,10 +90,10 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     // Nothing of his there the turn could read: its words answer none, and the card keeps none that do.
     if (!place && !newest) { if (read.late) refused.push({ thread: t.id, what: 'answers', code: 'nothing', text: `${t.id}: these words are not kept on the card: his message there came after them. Say them again if they answer it.` }); continue; }
     // A line that is the turn's only answer there and names none stands for the Request that waited, as anywhere (unnamed-answer.ts). Beside others it is his newest one's,
-    // but for a turn that read no question of his: with several left waiting it stands for none.
-    const free = place || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), stands = also.length && !free?.which.length ? null : free;
+    // but for a turn that read no question of his: with several left waiting it stands for none. A turn that read one answers that one, as on the writer's own card.
+    const one = place || isTold(said) || (also.length && !asksNone) ? null : unnamedAnswer(e.t as unknown as RequestThread, w.his === 'press'), his = w.his === 'asks' && !!one?.which.length, free = his ? null : one, stands = also.length && !free?.which.length ? null : free;
     // Words beside others that name none are for his newest question, and for those that wait with it; standing for none, they list none.
-    const beside = !place && !stands && also.length && said.kind === 'answer' && !isTold(said) ? standsWith(was, newest!, namedBy(lines), w.readTo) : [];
+    const beside = !place && !stands && (also.length || his) && said.kind === 'answer' && !isTold(said) ? standsWith(was, newest!, namedBy(lines), w.readTo) : [];
     const { replaces, for: others = beside.length ? beside : undefined } = place ?? {};
     // A correction, and what is said after it, goes into no words before it.
     const alone = !!c.replaces || lines.slice(0, lines.indexOf(c)).some((x) => !!x.replaces);
@@ -162,7 +163,7 @@ function standsWith(was: OrgThread, key: string, named: ReadonlySet<number>, rea
   const t = was as unknown as RequestThread, its = t.messages.filter((m) => m.req !== undefined && !m.reactsTo), newest = its.filter((m) => requestKey(m.req!, m.reqNode) === key).at(-1);
   if (!newest) return [];
   const stands = answerStands(asItWaits(t)), waits = new Set(waitsOnceBack(t, its.map((m) => m.id)));
-  return [...new Set(its.filter((m) => waits.has(m.id) && !(readTo && m.at <= readTo) && m.req !== newest.req && m.reqNode === newest.reqNode && !named.has(m.req!) && stands(newest.id, m.id)).map((m) => m.req!))];
+  return [...new Set(its.filter((m) => waits.has(m.id) && !(readTo && reachedAt(m) <= readTo) && m.req !== newest.req && m.reqNode === newest.reqNode && !named.has(m.req!) && stands(newest.id, m.id)).map((m) => m.req!))];
 }
 
 /**

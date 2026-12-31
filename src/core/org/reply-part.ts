@@ -37,7 +37,7 @@ import { answeredUpTo, asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAns
 import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-types.js';
 import { answerStands } from './request-groups.js';
-import { asItWaits, unnamedAnswer } from './unnamed-answer.js';
+import { asItWaits, leftBefore, unnamedAnswer } from './unnamed-answer.js';
 import { pressesOn } from './thread-status5.js';
 import { isTold, type RequestThread, type ThreadReply } from './thread-requests.js';
 
@@ -212,15 +212,16 @@ export function owedBefore(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' |
  * nothing (a thanks, a choice) stays as it was, and what an earlier read of the turn filed (`also`) keeps it. Asked by every door that files one answer under several of his messages
  * (threads-model.ts updateThread, reply-part-answers.ts partAnswers, web card-live-thread.ts liveAnswers). Pure.
  */
-export function itsRequestOnly(t: Pick<OrgThread, 'messages'>, ids: readonly string[], opts: { own?: (id: string) => boolean; named?: (id: string) => boolean; also?: (id: string) => boolean; /** The turn read only choices he pressed (pressesInTurn). */ onPress?: boolean } = {}): string[] {
+export function itsRequestOnly(t: Pick<OrgThread, 'messages'>, ids: readonly string[], opts: { own?: (id: string) => boolean; named?: (id: string) => boolean; also?: (id: string) => boolean; /** The turn read only choices he pressed (pressesInTurn). */ onPress?: boolean; /** What the last ended turn had read: what it left waiting is another question (unnamed-answer.ts leftBefore). */ readTo?: string | undefined } = {}): string[] {
   const asks = new Set(t.messages.filter(asksOwnAnswer).map((m) => m.id));
   const questions = ids.filter((id) => asks.has(id));
   if (!questions.length) return [...ids];
+  const as = leftBefore(t, opts.readTo, opts.readTo ?? '') as unknown as RequestThread;
   const named = opts.named ?? (() => false), own = opts.own ?? (() => false), also = opts.also ?? (() => false), newest = [...questions].reverse();
-  const its = newest.find((id) => named(id)) ?? newest.find((id) => own(id)) ?? newest.find((id) => also(id)), none = its ? null : unnamedAnswer(t as unknown as RequestThread, opts.onPress);
+  const its = newest.find((id) => named(id)) ?? newest.find((id) => own(id)) ?? newest.find((id) => also(id)), none = its ? null : unnamedAnswer(as, opts.onPress);
   // Several wait and it names none: it is the answer of no question that needs one of its own ('' is in no Request).
   const at = its ?? (none?.which.length ? '' : none?.to.at(-1)) ?? newest[0]!;
-  const stands = answerStands(asItWaits(t as unknown as RequestThread));
+  const stands = answerStands(asItWaits(as));
   return ids.filter((id) => !asks.has(id) || named(id) || also(id) || stands(at, id));
 }
 

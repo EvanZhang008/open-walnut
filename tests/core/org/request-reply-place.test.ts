@@ -122,6 +122,20 @@ describe.each([['files', false], ['the database', true]] as const)('a reply of t
     expect(await waits()).toEqual([4, 5])
   })
 
+  it('that names none answers none of two, one read by a turn with no word on the card and one asked since', async () => {
+    const more = async (text: string) => {
+      const m = await store.fileThreadMessage(node, { text, via: 'chat', at: tick(), sid } as never)
+      await store.mergeThread(node, m.thread.id, id, `task:${node}`, { record: false })
+    }
+    await turn('It is cut.', 'state="done" request="#3"')
+    await more('How high is the wall?')
+    await applyReplyCards({ task: { id: node, title: 'Garden', threads_on: true } as never, sessionId: sid, reply: 'The path is swept.', replies: ['The path is swept.'], endedAt: tick(), turn: { after: last, upTo: tick() } as never }); last = tick()
+    await more('Which hose fits the pump?')
+    expect(await waits()).toEqual([4, 5])
+    expect(await update({ reply: 'All tidy again.', state: 'answered' })).toContain('these words name none')
+    expect(await waits()).toEqual([4, 5])
+  })
+
   it('that names none goes to the one question that waits', async () => {
     await update({ reply: 'It is cut.', state: 'answered' })
     expect([await said(), await waits()]).toEqual([[['Old timer.'], ['It is dry.'], ['It is cut.']], []])

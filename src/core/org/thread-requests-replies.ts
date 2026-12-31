@@ -54,7 +54,7 @@ import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
 import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, hisOwnAct, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { pressesOn } from './thread-status5.js';
-import { keepAsWaited, namedAlone, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
+import { keepAsWaited, namedAlone, noteLeft, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { passedInSilence, passedOver } from './thread-return.js';
 import { saysNothingNew } from './ask-words.js';
 import { recordsInto } from './thread-merged-record.js';
@@ -163,7 +163,9 @@ function onlyCarried(words: string, sources: readonly string[]): boolean {
  * split inside any write): a summary made only of them is no new words; any other summary is filed
  * (review round 3, R3-2).
  */
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null, were: ReadonlyMap<string, OrgThread> = new Map(), asked: AskedBy | null = null, spoke = false, readTo?: string): WaitingSaid | null | undefined {
+export function fileReplies(e: Edit, stood: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null, were: ReadonlyMap<string, OrgThread> = new Map(), asked: AskedBy | null = null, spoke = false, readTo?: string): WaitingSaid | null | undefined {
+  // What an ended turn read and left waiting is another question than what he asked since (unnamed-answer.ts).
+  const before = stood && (said || spoke) ? noteLeft(e, stood, readTo, at) : stood;
   const t = e.t;
   // Done over a decision he has not made would end it unseen: its reply is his to read, as a result's is.
   if (said?.done && before && asksHim(before)) { const { done: _d, ...rest } = said; said = rest; }

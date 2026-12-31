@@ -165,6 +165,29 @@ export function leftWaiting(t: RequestThread, ids: readonly string[]): string[] 
 /** The same, once the card is handed back: at work, one an answer stands for reads as waiting. Pure. */
 export const waitsOnceBack = (t: RequestThread, ids: readonly string[]): string[] => leftWaiting(handedBack(t as unknown as Status5Thread) as unknown as RequestThread, ids);
 
+/**
+ * `t` as words of the agent's written at `at` find it: a question an ended turn had read (`readTo`, as in keepAsWaited) and left waiting, with no word on the
+ * card, is passed over once he asked another in the same Request since: two questions, not one, so words that name none do not stand for both. `t` itself where there is none. Pure.
+ */
+export function leftBefore<T extends Pick<RequestThread, 'messages'>>(t: T, readTo: string | undefined, at: string): T {
+  const his = t.messages as unknown as readonly His[], read = (m: His): boolean => reachedAt(m) <= readTo!;
+  if (!readTo || !eachMessageRead() || (t as unknown as Status5Thread).closed || his.every(read)) return t;
+  const waits = new Set(waitsOnceBack(t as unknown as RequestThread, his.map((m) => m.id))), of = askedTogether(asItWaits(t) as unknown as RequestThread);
+  const newer = his.filter((m) => waits.has(m.id) && !read(m)), since = new Set(newer.map((m) => of.get(m.id))), numbers = new Set(newer.map(numberOf));
+  // Those of one number stay one question.
+  const left = (m: His): boolean => waits.has(m.id) && read(m) && !m.passedAt && since.has(of.get(m.id)) && !numbers.has(numberOf(m));
+  return his.some(left) ? { ...t, messages: his.map((m) => (left(m) ? { ...m, ownAnswer: true as const, passedAt: at } : m)) } as unknown as T : t;
+}
+
+/** The same noted on `e`, for a write that files such words; answers `before` so. */
+export function noteLeft<T extends Pick<RequestThread, 'messages'>>(e: Changing, before: T, readTo: string | undefined, at: string): T {
+  const left = leftBefore(before, readTo, at), had = new Map(before.messages.map((m) => [m.id, m]));
+  if (left === before) return before;
+  const its = new Set(left.messages.flatMap((m) => (m === had.get(m.id) ? [] : [m.id])));
+  e.msgs.forEach((m, i) => { if (its.has(m.id) && !(m as His).passedAt) e.setMessage(i, { ownAnswer: true, passedAt: at }); });
+  return left;
+}
+
 /** He pressed a choice the agent has read, a letter's too (which pickedOf leaves to the letter), and nothing the agent said on the thread, more than "on it", came after it. Pure. */
 function pickSaidNothing(t: RequestThread): boolean {
   const picks = new Set([...pickedOf(t as unknown as Status5Thread), ...(t.messages as unknown as ReadonlyArray<His & { via?: string; picked?: true }>).flatMap((m) => (m.via === 'letter' && m.picked ? [m.id] : []))]);

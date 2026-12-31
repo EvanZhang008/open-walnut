@@ -19,7 +19,7 @@ import { fileCarried, fileSummary, hisOwnWords, tellWaiting } from './thread-req
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
 import { keptDecisions } from './undecided.js';
 import { requestAt } from './thread-requests-said.js';
-import { keepAsWaited, namedAlone, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
+import { keepAsWaited, namedAlone, noteLeft, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { Edit } from './thread-requests-edit.js';
 import { FIRST_ROUND, isTold, numberedHolds, requestKey, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { carriedNote, descriptionOf, notesIn, reportSaidOn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
@@ -93,7 +93,7 @@ export function putSummary(e: Edit, s: Summary, covers: string, names?: readonly
   fileUnsaid(e, s.at);
   if (saidAlready(e.t, s).length) return null;
   const { ref, time } = coversSaid(covers), named = ref === undefined ? undefined : requestNamed(e.t, ref);
-  const before = e.t as unknown as RequestThread, its = names?.length ? requestAt(e, names[0]!)?.key : undefined;
+  const before = noteLeft(e, e.t as unknown as RequestThread, readTo, s.at), its = names?.length ? requestAt(e, names[0]!)?.key : undefined;
   const waits = named || its ? undefined : unnamedAnswer(before, false, !!covers || !!names), none = !!waits?.which.length;
   const on = its ?? (waits && !none ? e.msgs.flatMap((m) => (waits.to.includes(m.id) && m.req !== undefined ? [requestKey(m.req, m.reqNode)] : [])).at(-1) : undefined), key = its ?? (named?.key || on || e.latestRead());
   if (!key) throw new ThreadError('bad_input', 409, `Not written: thread ${e.t.id} has no message for a summary to stand under. Send the reply without covers.`);

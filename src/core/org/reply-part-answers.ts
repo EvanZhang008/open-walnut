@@ -295,7 +295,7 @@ export function partAnswers(
       // Never under a message an earlier turn answered (its own end, or the chat's read between
       // turns): that answer stays, and these words are the card's own (thread-answer-write.ts earlierTurnAnswer).
       // And only those of the Request these words answer (reply-part.ts itsRequestOnly), with what an earlier read of this turn filed.
-      const its = itsRequestOnly(t, all, { own: (id) => his.some((m) => m.id === id), named: (id) => named.has(id), also: (id) => !!also?.(t.messages.find((m) => m.id === id)!), onPress: allPresses(t, his) });
+      const its = itsRequestOnly(t, all, { own: (id) => his.some((m) => m.id === id), named: (id) => named.has(id), also: (id) => !!also?.(t.messages.find((m) => m.id === id)!), onPress: allPresses(t, his), readTo: turn?.after });
       const ids = its.filter((id) => !earlierTurnAnswer(t.messages.find((m) => m.id === id)?.answer, own, again));
       if (!ids.length) { skips?.push({ thread: t.id, messages: all, why: 'earlier_turn_answer' }); continue; }
       filed.set(s, ids);
