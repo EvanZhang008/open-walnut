@@ -15,6 +15,7 @@
 import { log } from '../../logging/index.js'
 import { errClause } from '../../utils/format.js'
 import type { Config } from '../types.js'
+import { CHECKS_MARK, isChecksRow } from './rows.js'
 import { linesOf } from './scripts.js'
 
 /** Our own line, so a checkout left in the folder is not copied after every turn: raise it here. */
@@ -26,16 +27,13 @@ const hostsOf = (config: Pick<Config, 'hosts'>): Hosts => (config.hosts ?? {}) a
 
 const configNow = async (): Promise<Config> => (await import('../config-manager.js')).getConfig({ view: true })
 
-/** The mark of the checks machine's host row, where a pod's names its cluster. */
-export const CHECKS_MARK = 'checks'
-
 /**
  * The checks machine, or undefined when none is set up. Only one that joined under that name while it was
  * set (checksMarkFor): a machine the user works on, named by mistake, is never handed to every pod.
  */
 export function checksHostOf(config: Pick<Config, 'pods' | 'hosts'>): string | undefined {
   const host = config.pods?.checks_host?.trim()
-  return host && Object.hasOwn(config.hosts ?? {}, host) && hostsOf(config)[host]?.pod?.backend === CHECKS_MARK ? host : undefined
+  return host && Object.hasOwn(config.hosts ?? {}, host) && isChecksRow(hostsOf(config)[host]) ? host : undefined
 }
 
 /** What the row of a machine that joins as `name` is marked with when it is to be the checks machine: from its first row on, so none of the user's data goes there. */

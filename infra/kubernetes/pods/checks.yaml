@@ -82,7 +82,7 @@ spec:
             - { name: WALNUT_POD_SEED, value: /nonexistent }
           resources:
             requests: { cpu: 100m, memory: 512Mi }
-            limits: { memory: 2Gi }
+            limits: { memory: 1Gi }
           # What the entrypoint needs to run cron and the host's programs as the user, and no more.
           securityContext:
             seccompProfile: { type: RuntimeDefault }

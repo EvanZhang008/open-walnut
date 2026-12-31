@@ -14,6 +14,7 @@
 
 import { spawn } from '../../lib/spawn-off-thread.js'
 import { getConfig } from '../config-manager.js'
+import { isChecksRow } from '../pods/rows.js'
 import { allHubPortRules, hubForwardsFileOf, hubPortStatus, ownWalnutPorts, type HubPortRule, type HubPortStatus } from '../hosts/hub-ports.js'
 import { checkScriptInput, runBoundedScript, SCRIPT_STDERR_TAIL, type ScriptInput, type ScriptResult } from '../../providers/host-script-core.js'
 
@@ -134,12 +135,16 @@ export async function getPluginHost(alias: string): Promise<PluginHostInfo | nul
   return { ...withPorts, platform: known ?? (row.local ? null : await askPlatform(alias)) }
 }
 
-/** This machine first, then every host in Settings, Hosts: what the config says, nothing asked of a host. */
+/**
+ * This machine first, then every host in Settings, Hosts: what the config says, nothing asked of a host. Not the
+ * machine the pods' trigger checks run on: no session runs there, every pod's scripts do, and a plugin that sets
+ * up each new machine would leave its key where all of them read it.
+ */
 function configuredHosts(config: Awaited<ReturnType<typeof getConfig>>): Row[] {
   const hosts = (config.hosts ?? {}) as Record<string, HostDef>
   return [
     { alias: LOCAL_HOST_ALIAS, local: true, enabled: true },
-    ...Object.entries(hosts).filter(([alias]) => alias !== LOCAL_HOST_ALIAS).map(([alias, def]) => hostInfo(alias, def ?? {})),
+    ...Object.entries(hosts).filter(([alias, def]) => alias !== LOCAL_HOST_ALIAS && !isChecksRow(def as { pod?: unknown })).map(([alias, def]) => hostInfo(alias, def ?? {})),
   ]
 }
 
@@ -235,7 +240,7 @@ export async function onPluginHostConnect(handler: (alias: string) => void): Pro
   return addOnDaemonHostConnected((hostKey) => {
     if (!hostKey || hostKey === LOCAL_HOST_ALIAS || hostKey.startsWith('direct:')) return
     void getConfig().then((config) => {
-      if (Object.hasOwn(config.hosts ?? {}, hostKey)) handler(hostKey)
+      if (Object.hasOwn(config.hosts ?? {}, hostKey) && !isChecksRow(config.hosts![hostKey])) handler(hostKey)
     }).catch(() => {})
   })
 }

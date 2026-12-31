@@ -11,7 +11,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('plugin-hosts-api-test'))
 vi.mock('../../src/core/config-manager.js', () => ({
-  getConfig: vi.fn(async () => ({ hosts: { 'home-pc': { hostname: 'home-pc.walnut-net.invalid' }, lab: { hostname: 'lab.example.test' } }, defaults: {} })),
+  getConfig: vi.fn(async () => ({ hosts: { 'home-pc': { hostname: 'home-pc.walnut-net.invalid' }, lab: { hostname: 'lab.example.test' }, 'checks-box': { hostname: 'checks.example.test', pod: { backend: 'checks', controller: true } } }, defaults: {} })),
   updatePluginConfig: vi.fn(async (_id: string, patch: Record<string, unknown>) => patch),
   patchPluginConfig: vi.fn(async (_id: string, patch: Record<string, unknown>) => ({ config: patch, changed: true })),
   seedConfigDefaults: vi.fn(async () => undefined),
@@ -29,7 +29,7 @@ import { PluginContext, type PluginLogger } from '../../src/core/plugins/plugin-
 import { createServerPluginApi } from '../../src/core/plugins/server-api.js'
 import { hubPortGrantRules, listHubPortGrants, resetHubPortGrantsForTest } from '../../src/core/hosts/hub-port-grants.js'
 import { recordProbedFacts } from '../../src/core/hosts/host-profile.js'
-import { listPluginHosts, platformOf } from '../../src/core/plugins/plugin-hosts.js'
+import { getPluginHost, listPluginHosts, platformOf } from '../../src/core/plugins/plugin-hosts.js'
 import type { HubPortDeclaration } from '../../src/core/hosts/hub-port-manifest.js'
 import { createTestPluginApi } from './plugin-test-utils.js'
 
@@ -75,14 +75,14 @@ describe('manifest hubPorts reach the plugin api', () => {
 })
 
 describe('walnut.hosts.onConnect', () => {
-  it('hears a host in Settings whose link came up; never this machine, a direct key or an unknown host; released with the plugin', async () => {
+  it('hears a host in Settings whose link came up; never this machine, a direct key, an unknown host or the machine of the pods\' checks; released with the plugin', async () => {
     const { api, context } = setup('coderelay')
     const heard: string[] = []
     api.hosts.onConnect(({ alias }: { alias: string }) => { heard.push(alias) })
     // The subscription lands once the link module loaded (a lazy import).
     for (let i = 0; i < 500 && connected.listeners.size === 0; i++) await new Promise((r) => setTimeout(r, 10))
     expect(connected.listeners.size).toBe(1)
-    for (const l of connected.listeners) { l('home-pc'); l('__local__'); l('direct:ws://127.0.0.1:1'); l('stranger'); l('lab') }
+    for (const l of connected.listeners) { l('home-pc'); l('__local__'); l('direct:ws://127.0.0.1:1'); l('stranger'); l('checks-box'); l('lab') }
     await settle()
     expect(heard).toEqual(['home-pc', 'lab'])
     // A throwing handler is logged, never thrown into the connect.
@@ -130,5 +130,8 @@ describe('platform on walnut.hosts', () => {
     expect(rows.find((r) => r.alias === '__local__')?.platform).toEqual(platformOf(process.platform, process.arch))
     expect(rows.find((r) => r.alias === 'home-pc')?.platform).toEqual({ os: 'linux', arch: 'amd64' })
     expect(rows.find((r) => r.alias === 'lab')?.platform).toBeNull()
+    // No plugin sets up the machine every pod's checks share: what it leaves there, all of them read.
+    expect(rows.map((r) => r.alias)).toEqual(['__local__', 'home-pc', 'lab'])
+    expect(await getPluginHost('checks-box')).toBeNull()
   })
 })

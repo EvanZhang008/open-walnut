@@ -163,7 +163,7 @@ the leader is away, and a lost pod says nothing first.
   `trigger_test` from a pod runs there too, so its author sees at once what is missing.
 - **As whom.** The same account name as in a pod, with the same network rules or narrower (`checks.yaml`:
   ports 443 and 80, no private network, no metadata address, no other pod), no cluster token, no cloud
-  identity, no sudo, and none of the user's notes or memory. A check's `walnut` calls act for the task that
+  identity, no sudo, and none of the user's notes or memory. No plugin sees the machine, so none leaves a key there. A check's `walnut` calls act for the task that
   wrote it, as they do from its pod. So it reaches nothing there that it could not reach from its pod. Of the
   sessions on other machines only those on a task's pod may put a check there. All tasks' checks share the
   machine and its account: one can read another's script and make `walnut` calls in its name. So a script holds
@@ -400,7 +400,7 @@ root through `sudo`.
 6. The checks machine (Triggers of a pod that sleeps): first `checks_host: checks-box` under `pods`, so that it is
    marked as it joins and none of the user's data goes there. Then Settings > Remote Hosts > Add a machine, named
    `checks-box`, and within its 10 minutes `TASK_IMAGE=... INVITE=... infra/kubernetes/pods/install-checks.sh`.
-   It asks for a tenth of a CPU and 512 MB, and runs on the controller's machine when there is room. A machine
+   It asks for a tenth of a CPU and 512 MB (1 GB at most), and runs on the controller's machine when there is room. A machine
    that was there before cannot be made the checks machine: remove it and let it join again.
 
 `config.json` of the controller:
