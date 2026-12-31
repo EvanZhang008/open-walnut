@@ -184,6 +184,13 @@ export interface ThreadApartOut { to: string; title: string; why?: string; msg?:
 export interface KeptField { was?: unknown; edit?: { head: number; tail: number; text: string; sig: string }; left: string }
 
 /**
+ * One Request of a card, as a short record on it (request-records.ts writes them). `id`: that of its first message, his or the
+ * agent's, kept when another comes before it. `said`: where the agent said it stands. `sawTo`: his newest message there the agent
+ * had. `with`: the tasks it went to, whose result has not come. Here, with no imports, so a reader of the card's type reads no more.
+ */
+export interface RequestRecord { id: string; n: number; title?: string; about?: string; said: 'wip' | 'done' | 'snoozed'; sawTo?: string; with?: string[] }
+
+/**
  * What a merge keeps on the record of the thread it merged away, so the merge can be taken back
  * (thread-unmerge.ts unmergeThread):
  *  - `from`: the merged thread as it stood, every field but its messages (they live in the kept
@@ -262,7 +269,7 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
    */
   last?: string;
   /** Its Requests, each a short record (request-records.ts), in the order the card draws them. Which one a message is in is its `in`. Added 2026-12-30; an older release keeps it unread. */
-  reqs?: import('./request-records.js').RequestRecord[];
+  reqs?: RequestRecord[];
   /**
    * When the task's status answer last moved this thread's state (sessions/status-threads.ts,
    * updateThread's `line`); gone once any other write sets it. A pending with none (the task's own thread_update, his

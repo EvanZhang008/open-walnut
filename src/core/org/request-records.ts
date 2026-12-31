@@ -17,10 +17,9 @@ import { unreadByNode } from './thread-requests-edit.js';
 import { nodeStands, pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread-status5.js';
 import { markedAnswer } from './thread-said.js';
 import { snoozedNow } from './thread-view.js';
-import type { OrgThread } from './thread-types.js';
+import type { OrgThread, RequestRecord } from './thread-types.js';
 
-/** `id`: that of its first message, his or the agent's, kept when another comes before it. `with`: the tasks it went to, whose result has not come. */
-export interface RequestRecord { id: string; n: number; title?: string; about?: string; said: 'wip' | 'done' | 'snoozed'; sawTo?: string; with?: string[] }
+export type { RequestRecord };
 /** The same with its messages, in order: his, and the agent's. */
 export interface RequestRead extends RequestRecord { his: string[]; replies: string[]; /** Of `his`, those the agent gave holding words or handed on, whose result has not come. */ held?: string[] }
 export interface Records { requests: RequestRead[]; /** Which Request each message is in, his and the agent's. */ in: ReadonlyMap<string, string>; /** Messages in none. */ none: string[] }
