@@ -39,8 +39,8 @@ describe('ephemeral snapshot copy', () => {
   it('never copies the Apple Health store, whatever file types it holds', () => {
     // Not only the SQLite files (those are skipped everywhere): an export or a
     // journal under health/ must stay home too.
-    write(path.join('health', 'health.sqlite'))
-    write(path.join('health', 'health.sqlite-wal'))
+    write(path.join('health', 'personal-apple-health.sqlite'))
+    write(path.join('health', 'personal-apple-health.sqlite-wal'))
     write(path.join('health', 'export.json'), '{"note":"invented"}')
     write(path.join('health', 'nested', 'part.txt'))
     write('tasks.json', '{"tasks":[]}')

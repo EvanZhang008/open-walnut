@@ -1099,7 +1099,7 @@ export const GITIGNORE_CONTENT = withPluginFilesBlockLast(GITIGNORE_BODY);
  *    .tmp copies, 1.3GB), and that every commit since then has carried. Not
  *    sensitive, but the single biggest thing in the data repo and regenerable
  *    by a download, so an existing install needs the untrack pass too.
- *  - health/: the Apple Health store (health.sqlite). Personal health data never
+ *  - health/: the Apple Health store (personal-apple-health.sqlite). Personal health data never
  *    leaves the Mac: not through git, not through the S3 backup. ROOT-ANCHORED
  *    like models/, because a health folder inside notes/ is the user's own notes.
  *  - places/: the visits the iPhone records once the user turns Places on

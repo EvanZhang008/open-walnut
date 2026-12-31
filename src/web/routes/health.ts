@@ -16,7 +16,6 @@
  * Logs record counts only, never a value.
  */
 
-import fs from 'node:fs'
 import { thisMachine } from '../../core/own-machine.js'
 import { Router, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
@@ -81,8 +80,8 @@ function intParam(req: Request, name: string): number | undefined {
 }
 
 async function storeExists(): Promise<boolean> {
-  const { healthDbPath } = await import('../../core/health/db.js')
-  return fs.existsSync(healthDbPath())
+  const { healthStoreExists } = await import('../../core/health/db.js')
+  return healthStoreExists()
 }
 
 type Reader = (req: Request) => Promise<Record<string, unknown>>

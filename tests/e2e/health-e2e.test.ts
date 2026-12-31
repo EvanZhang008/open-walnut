@@ -173,6 +173,26 @@ describe('Apple Health through a real server', () => {
     expect(bad.ok).toBe(false)
   })
 
+  it('an update from a build that named the store health.sqlite: the next start renames it, reads and sync go on', async () => {
+    const read = async () => JSON.stringify(((await executeOp('health_sleep', { from: addDays(TODAY, -3), to: D1 }, { apiBase: apiBase(), origin: LOCAL_ORIGIN })) as any).result.nights)
+    const before = await read()
+    const { storeId } = (await json('GET', '/api/v1/health/status')).body
+    await stopServer()
+    const dir = path.join(WALNUT_HOME, 'health')
+    const [file, old] = [path.join(dir, 'personal-apple-health.sqlite'), path.join(dir, 'health.sqlite')]
+    await fsp.rm(old, { recursive: true })
+    for (const s of ['', '-wal']) if (fs.existsSync(file + s)) await fsp.rename(file + s, old + s)
+
+    server = await startServer({ port: 0, dev: true })
+    port = (server.address() as { port: number }).port
+    expect(await read()).toBe(before)
+    expect(fs.statSync(old).isDirectory()).toBe(true)
+    expect((await json('GET', '/api/v1/health/status')).body.storeId).toBe(storeId)
+    const again = await json('POST', '/api/v1/health/sync', { ...sleepBatch, storeId })
+    expect(again.status).toBe(200)
+    expect(again.body.inserted).toBe(0)
+  }, 120_000)
+
   it('a paired phone syncs generic types, and the agent finds them in status and reads them', async () => {
     const { token } = await createDevice('e2e-phone')
     const phone = async (method: string, p: string, body?: unknown): Promise<{ status: number; body: any }> => {

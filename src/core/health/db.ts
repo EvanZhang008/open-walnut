@@ -1,5 +1,5 @@
 /**
- * The health store: ~/.open-walnut/health/health.sqlite (Mac only).
+ * The health store: ~/.open-walnut/health/personal-apple-health.sqlite (Mac only).
  *
  * Storage primitive only (schema, pragmas, meta). The primary is the ONLY writer:
  * a cloud replica relays every call and must never open this file, which
@@ -8,6 +8,11 @@
  * The directory is kept out of git-sync (CRITICAL_IGNORE_DIRS) and out of the S3
  * backup (EXCLUDED_DIRS): the raw samples, the recordings (a workout route is
  * where the user went) and this store never leave this machine.
+ *
+ * The name says whose data it is: the old one, health/health.sqlite, reads as if it held the readings
+ * of Walnut's own health monitor, which are in local/health-monitor/. The folder kept its name:
+ * every released build leaves `health/` out of git-sync, backups and test copies, so the store stays
+ * on this machine after a step back to an older build too.
  */
 
 import Database, { type Database as DatabaseType } from '../../lib/sqlite.js'
@@ -17,14 +22,113 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
 import { log } from '../../logging/index.js'
+import { noteDiskWrite } from '../observability/disk-writes.js'
 import { isFollower } from '../server-role.js'
 
 export function healthDir(): string {
   return path.join(WALNUT_HOME, 'health')
 }
 
+/**
+ * Where the store is: under its old name only while adoptOldStore() could not rename it, and never
+ * once there is one under the new name.
+ */
 export function healthDbPath(): string {
+  return !isStore(newHealthDbPath()) && isStore(oldHealthDbPath()) ? oldHealthDbPath() : newHealthDbPath()
+}
+
+function newHealthDbPath(): string {
+  return path.join(healthDir(), 'personal-apple-health.sqlite')
+}
+
+function oldHealthDbPath(): string {
   return path.join(healthDir(), 'health.sqlite')
+}
+
+/** The size of a plain file; null for a folder, nothing there, or a place this process may not read. */
+function fileSize(file: string): number | null {
+  try {
+    const stat = fs.statSync(file)
+    return stat.isFile() ? stat.size : null
+  } catch { return null }
+}
+
+/** An empty file is none: `sqlite3 <path>` leaves one where it finds nothing. */
+function isStore(file: string): boolean {
+  return (fileSize(file) ?? 0) > 0
+}
+
+/** Whether this machine has a store, which it opens nothing to answer. */
+export function healthStoreExists(): boolean {
+  adoptOldStore()
+  return isStore(healthDbPath())
+}
+
+/**
+ * Gives a store written under the old name its new one, once, before anything opens it.
+ *
+ * Leaving WAL mode first is what makes one rename enough: SQLite folds the -wal into the file and
+ * removes it, and refuses while any other process has the file open. Refused, or failed in any way:
+ * the store is used where it is, whole, and the next start tries again. It holds the loop once, for
+ * the size of the -wal (about 0.2 s for 80 MB); every later start finds nothing to do.
+ */
+function adoptOldStore(): void {
+  if (db || isFollower()) return
+  const [file, old] = [newHealthDbPath(), oldHealthDbPath()]
+  const size = fileSize(old)
+  if (size === null) return
+  try {
+    if (size === 0) {
+      if (!fs.existsSync(`${old}-wal`)) fs.rmSync(old)
+      return
+    }
+    if (isStore(file)) {
+      // Not made by any build (the signpost stands there): nobody's to merge or delete unasked.
+      log.web.warn('health: a second store under the old name is left alone')
+      return
+    }
+    // SQLite would play another store's leftover log into this one.
+    if (['-wal', '-journal'].some((s) => fs.existsSync(file + s))) throw new Error('a log of another store is at the new name')
+    const handle = new Database(old, { fileMustExist: true, timeout: 0 })
+    let mode: unknown
+    try { mode = handle.pragma('journal_mode = DELETE', { simple: true }) } finally { handle.close() }
+    if (mode !== 'delete' || fs.existsSync(`${old}-wal`)) throw new Error('the store is open elsewhere')
+    fs.renameSync(old, file)
+    placeSignpost()
+    log.web.info('health store renamed')
+  } catch (err) {
+    log.web.warn('health store keeps its old name for now', { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+const SIGNPOST = `This is not a database.
+
+Looking for the readings of Walnut's own health monitor (disk, memory, stalls, restarts)?
+They are in ../../local/health-monitor/ and the health_monitor tool reads them:
+  walnut tools call health_monitor '{}'
+
+../personal-apple-health.sqlite is the user's personal Apple Health data from their phone. The
+health_status, health_sleep, health_daily, health_series, health_samples and health_recordings
+tools read it when the user asks about their health.
+
+An older Walnut kept that data in a file with this folder's name. While this folder is here, an
+older Walnut cannot open its store, so it never starts an empty one: its health tools fail, and the
+phone keeps what it has to send. To use the data with an older Walnut: stop Walnut, remove this
+folder, and rename personal-apple-health.sqlite to health.sqlite together with its -wal file.
+`
+
+/** A folder at the old name (SIGNPOST says why). Best effort: the store works without it. */
+function placeSignpost(): void {
+  const old = oldHealthDbPath()
+  if (fs.existsSync(old)) return
+  try {
+    fs.mkdirSync(old, { mode: 0o700 })
+    const readme = path.join(old, 'README.txt')
+    fs.writeFileSync(readme, SIGNPOST)
+    noteDiskWrite(readme, Buffer.byteLength(SIGNPOST))
+  } catch (err) {
+    log.web.debug('health: no signpost at the old name', { error: err instanceof Error ? err.message : String(err) })
+  }
 }
 
 const SCHEMA = `
@@ -115,6 +219,8 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
 
 let db: DatabaseType | null = null
+/** The file `db` has open. */
+let dbFile = ''
 
 export class HealthStoreUnavailable extends Error {
   constructor(message: string) {
@@ -127,7 +233,7 @@ export class HealthStoreUnavailable extends Error {
 export function getHealthDb(): DatabaseType {
   if (isFollower()) throw new HealthStoreUnavailable('health data lives on the primary box only')
   if (db) {
-    db = reopenIfWiped(healthDbPath(), db, openHealthDb, (old) => old.close())
+    db = reopenIfWiped(dbFile, db, openHealthDb, (old) => old.close())
     return db
   }
   return openHealthDb()
@@ -140,25 +246,31 @@ export function getHealthDb(): DatabaseType {
  */
 function openHealthDb(): DatabaseType {
   fs.mkdirSync(healthDir(), { recursive: true, mode: 0o700 })
-  const handle = new Database(healthDbPath())
+  adoptOldStore()
+  const file = healthDbPath()
+  const handle = new Database(file)
   handle.pragma('journal_mode = WAL')
   handle.pragma('busy_timeout = 2000')
   handle.pragma('synchronous = NORMAL')
   // Deleted rows are overwritten, so "delete my health data" removes the bytes too.
   handle.pragma('secure_delete = ON')
   handle.exec(SCHEMA)
-  try { fs.chmodSync(healthDbPath(), 0o600) } catch { /* best effort */ }
+  try { fs.chmodSync(file, 0o600) } catch { /* best effort */ }
   const prior = db
+  const priorFile = dbFile
   db = handle
+  dbFile = file
   try {
     if (!getMeta('storeId')) setMeta('storeId', newStoreId())
     dropSeriesOfAnOlderStore(handle)
   } catch (err) {
     // Not cached half-opened: the next call opens again and runs these checks again.
     db = prior
+    dbFile = priorFile
     try { handle.close() } catch { /* already closed */ }
     throw err
   }
+  placeSignpost()
   return handle
 }
 
@@ -194,11 +306,14 @@ export function closeHealthDb(): void {
   db = null
 }
 
-/** Remove the database file and its WAL side files. The next getHealthDb() starts empty. */
+/** Remove the store under either name, with its WAL side files. The next getHealthDb() starts empty. */
 export function destroyHealthDbFiles(): void {
   closeHealthDb()
-  for (const suffix of ['', '-wal', '-shm']) {
-    try { fs.rmSync(healthDbPath() + suffix, { force: true }) } catch { /* gone */ }
+  for (const file of [newHealthDbPath(), oldHealthDbPath()]) {
+    for (const suffix of ['', '-wal', '-shm']) {
+      // The signpost is a folder, which this leaves.
+      try { fs.rmSync(file + suffix, { force: true }) } catch { /* gone */ }
+    }
   }
 }
 

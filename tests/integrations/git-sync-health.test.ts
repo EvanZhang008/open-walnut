@@ -1,5 +1,5 @@
 /**
- * The Apple Health store (~/.open-walnut/health/health.sqlite) never rides the
+ * The Apple Health store (~/.open-walnut/health/personal-apple-health.sqlite) never rides the
  * git data plane: a fresh install ignores it, an existing install gets the rule
  * appended, a store that was somehow tracked is dropped from the index but kept on
  * disk, and a folder inside notes/ with the same name as the store folder keeps
@@ -35,8 +35,8 @@ describe('git-sync keeps the Apple Health store on this Mac', () => {
     initSync()
     expect(await lines()).toContain('/health/')
     await fsp.mkdir(path.join(dir, 'health'), { recursive: true })
-    await fsp.writeFile(path.join(dir, 'health', 'health.sqlite'), 'sqlite-bytes')
-    await fsp.writeFile(path.join(dir, 'health', 'health.sqlite-wal'), 'wal-bytes')
+    await fsp.writeFile(path.join(dir, 'health', 'personal-apple-health.sqlite'), 'sqlite-bytes')
+    await fsp.writeFile(path.join(dir, 'health', 'personal-apple-health.sqlite-wal'), 'wal-bytes')
     execSync('git add -A', { cwd: dir })
     const staged = execSync('git diff --cached --name-only', { cwd: dir, encoding: 'utf-8' })
     expect(staged).not.toContain('health/')
@@ -45,7 +45,7 @@ describe('git-sync keeps the Apple Health store on this Mac', () => {
   it('repairs an old .gitignore, untracks a tracked store, keeps it on disk, and leaves notes alone', async () => {
     initSync()
     await fsp.writeFile(path.join(dir, '.gitignore'), 'images/\n', 'utf-8')
-    const store = path.join(dir, 'health', 'health.sqlite')
+    const store = path.join(dir, 'health', 'personal-apple-health.sqlite')
     // Same folder name as the store, nested under notes/: a root-anchored rule must not match it.
     const sameName = path.basename(path.dirname(store))
     const note = path.join(dir, 'notes', 'garden', sameName, 'seed-list.md')
@@ -61,8 +61,8 @@ describe('git-sync keeps the Apple Health store on this Mac', () => {
     ensureCriticalIgnores()
     expect((await lines()).filter((l) => l === '/health/')).toHaveLength(1)
 
-    expect(ensureMachineLocalUntracked()).toEqual(['health/health.sqlite'])
-    expect(tracked()).not.toContain('health/health.sqlite')
+    expect(ensureMachineLocalUntracked()).toEqual(['health/personal-apple-health.sqlite'])
+    expect(tracked()).not.toContain('health/personal-apple-health.sqlite')
     expect(tracked()).toContain(`notes/garden/${sameName}/seed-list.md`)
     await expect(fsp.readFile(store, 'utf-8')).resolves.toBe('sqlite-bytes')
 

@@ -25,7 +25,7 @@ export const EXCLUDED_DIRS = new Set([
   '.git',
   'browser',
   // Apple Health store: personal health data never leaves the Mac (git-sync
-  // ignores it too). Also keeps health.sqlite out of the sqlite snapshots.
+  // ignores it too). Also keeps the health store out of the sqlite snapshots.
   'health',
   // The iPhone's place visits (src/core/places/): same rule as health.
   'places',

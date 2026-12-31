@@ -182,9 +182,8 @@ interface HealthRead { segments: TimelineSegmentInput[]; sleeps: Array<[number, 
 
 /** One read of Apple Health for the range: nights (by wake date) and workouts. */
 async function readHealth(range: TimelineRange): Promise<HealthRead> {
-  const fs = await import('node:fs')
-  const { healthDbPath } = await import('../../health/db.js')
-  if (!fs.existsSync(healthDbPath())) return { segments: [], sleeps: [], available: false, note: 'Apple Health is not connected' }
+  const { healthStoreExists } = await import('../../health/db.js')
+  if (!healthStoreExists()) return { segments: [], sleeps: [], available: false, note: 'Apple Health is not connected' }
   const health = await import('../../health/index.js')
   const { localDate, systemTz } = await import('../../health/day-key.js')
   const today = localDate(Date.now(), systemTz())

@@ -6,9 +6,8 @@
  * a cloud replica only relays. Nothing here ever runs on a replica.
  */
 
-import fs from 'node:fs'
 import { log } from '../../logging/index.js'
-import { closeHealthDb, healthDbPath } from './db.js'
+import { closeHealthDb, healthStoreExists } from './db.js'
 import { resetMaterializeQueue, resumeMaterialize } from './materialize.js'
 import { disarmMissingCheck, startSleepReadyTimer } from './sleep-ready.js'
 import { isFollower } from '../server-role.js'
@@ -26,7 +25,7 @@ export { sanitizeHealthSync } from './sanitize.js'
  * drain any date a previous process committed as stale but never recomputed.
  */
 export function startHealth(): void {
-  if (isFollower() || !fs.existsSync(healthDbPath())) return
+  if (isFollower() || !healthStoreExists()) return
   startSleepReadyTimer()
   try { resumeMaterialize() } catch (err) {
     log.web.warn('health: could not resume pending recomputes', { error: err instanceof Error ? err.message : String(err) })

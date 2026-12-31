@@ -94,7 +94,7 @@ describe('ephemeral snapshot stores', () => {
     const stores = [path.join('tasks', 'tasks.sqlite'), 'sessions.sqlite', path.join('org', 'threads.sqlite'),
       path.join('router', 'areas', 'area-1', 'items.sqlite'), 'usage.sqlite', path.join('plugins', 'demo', 'data', 'plugin.sqlite')]
     for (const rel of stores) { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); liveStore(rel, [`row-${path.basename(rel)}`]).close() }
-    const left = ['search.sqlite', 'notes-index.sqlite', path.join('health', 'health.sqlite'), path.join('places', 'places.sqlite'),
+    const left = ['search.sqlite', 'notes-index.sqlite', path.join('health', 'personal-apple-health.sqlite'), path.join('places', 'places.sqlite'),
       path.join('cache', 'applied-ops.sqlite'), path.join('tasks', 'tasks.sqlite.20200101.backup.sqlite')]
     for (const rel of left) { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); liveStore(rel, ['x']).close() }
 

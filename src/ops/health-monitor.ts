@@ -122,7 +122,7 @@ defineOp({
     + 'status drift, the SSH certificate) and every log alarm (a kind of warn/error line far above its normal, or high '
     + 'every day), each with its state (OK, ALARM, INSUFFICIENT_DATA), value, condition, a 24-hour spark and what '
     + 'Walnut did about it (an auto-fix, a fix task, a notification). `state` lists only the alarms in that state. Give '
-    + '`alarm` for one alarm with its minute series and its history. Runs on the primary.',
+    + '`alarm` for one alarm with its minute series and its history. Its records are files in local/health-monitor/ of the data folder. Runs on the primary.',
   input: {
     alarm: z.string().max(200).optional().describe('One alarm id (as listed), for its series and history'),
     state: z.enum(['ALARM', 'INSUFFICIENT_DATA', 'OK']).optional().describe('Only the alarms in this state'),

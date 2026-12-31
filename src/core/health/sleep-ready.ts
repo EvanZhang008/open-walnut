@@ -14,11 +14,10 @@
  * never paired Apple Health, or stopped uploading days ago, stays silent.
  */
 
-import fs from 'node:fs'
 import { bus, EventNames } from '../event-bus.js'
 import type { HealthSleepReadyEvent } from '../event-types.js'
 import { log } from '../../logging/index.js'
-import { getHealthDb, getMeta, healthDbPath } from './db.js'
+import { getHealthDb, getMeta, healthStoreExists } from './db.js'
 import { addDays, isValidTz, localDate, localParts, systemTz, zonedTime } from './day-key.js'
 import { computeNight } from './materialize.js'
 
@@ -114,7 +113,7 @@ export function disarmMissingCheck(): void {
 
 /** Boot hook: arm only when a store already exists, so a Mac that never used Health opens nothing. */
 export function startSleepReadyTimer(): void {
-  if (!fs.existsSync(healthDbPath())) return
+  if (!healthStoreExists()) return
   try { armMissingCheck() } catch (err) {
     log.web.warn('health sleep-ready timer not armed', { error: err instanceof Error ? err.message : String(err) })
   }
