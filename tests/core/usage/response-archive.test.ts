@@ -4,11 +4,12 @@
  * Each case compares with a twin store that got the same imports and never archived.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ResponseUsageStore, type UsageEvidence } from '../../../src/core/usage/response-store.js';
-import { archiveOldResponses, type ArchiveRoundOpts } from '../../../src/core/usage/response-archive-round.js';
+import Database from '../../../src/lib/sqlite.js';
+import { archiveOldResponses, checkArchive, type ArchiveRoundOpts } from '../../../src/core/usage/response-archive-round.js';
 import { RESPONSE_COLUMNS, responseDigest } from '../../../src/core/usage/response-archive.js';
 import { reconcileUsage, type ProxyUsageRecord } from '../../../src/providers/usage-reconcile-core.js';
 import type { CanonicalUsageRecord } from '../../../src/providers/usage-scan-core.js';
@@ -65,7 +66,30 @@ async function pair() {
   }
   return { s, twin };
 }
-const round = (s: ResponseUsageStore, over: ArchiveRoundOpts = {}) => archiveOldResponses(s, { now: NOW, daysLimit: 100, force: true, ...over });
+/** A round at NOW copies; one a day later moves. */
+const round = (s: ResponseUsageStore, over: ArchiveRoundOpts = {}) => archiveOldResponses(s, { now: NOW, firstDays: null, ...over });
+async function archived(s: ResponseUsageStore): Promise<void> {
+  expect(await round(s)).toMatchObject({ moved: 0, copied: 7 });
+  expect(await round(s, { now: NOW + DAY })).toEqual({ moved: 7, copied: 0, through: '2026-08-06' });
+}
+/** What a pass does first. */
+const check = (s: ResponseUsageStore) => checkArchive(s);
+const file = (name: string) => path.join(root, name);
+function remove(name: string): void { for (const end of ['', '-wal', '-shm']) rmSync(file(name) + end, { force: true }); }
+/** The files as they are on the disk now, put back by `restore`. */
+function keep(name: string): () => void {
+  for (const end of ['', '-wal', '-shm']) if (existsSync(file(name) + end)) cpSync(file(name) + end, `${file(name)}.kept${end}`);
+  return () => { remove(name); for (const end of ['', '-wal', '-shm']) if (existsSync(`${file(name)}.kept${end}`)) cpSync(`${file(name)}.kept${end}`, file(name) + end); };
+}
+/** A build from before the archive on the same file: it stores what it reads and sums what usage.sqlite holds. */
+function older(use: (s: ResponseUsageStore) => Promise<void>): Promise<void> {
+  const s = new ResponseUsageStore(file('usage.sqlite'));
+  // It knows no archive: its own state says nothing is archived, and is put back as it leaves.
+  const state = s.database.prepare('SELECT * FROM usage_archive_state').all() as { key: string; value: string }[];
+  s.database.exec('DELETE FROM usage_archive_state');
+  s.rollup.setThresholds([200_000]);
+  return use(s).finally(() => { for (const r of state) s.archive.set(r.key, r.value); s.close(); });
+}
 const sums = (s: ResponseUsageStore) => s.database.prepare('SELECT * FROM usage_rollup ORDER BY date, host, session_id, model, agent, band').all();
 const live = (s: ResponseUsageStore) => (s.database.prepare('SELECT response_id id FROM response_usage ORDER BY id').all() as { id: string }[]).map(r => r.id);
 const whole = async (s: ResponseUsageStore) => {
@@ -88,34 +112,41 @@ describe('archive of old responses', () => {
     expect((await s.getOverview({})).summary.total_cost).toBeGreaterThan(0);
   });
 
-  it('moves whole days, keeps every value, and no number changes at any step', async () => {
+  it('moves old rows with every value kept, and no number changes at any step', async () => {
     const { s, twin } = await pair();
     const rows = s.database.prepare(`SELECT ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE date < '2026-10' ORDER BY date, rowid`).all();
-    expect(await round(s)).toEqual({ moved: [{ date: '2026-08-01', rows: 3 }, { date: '2026-08-02', rows: 2 }, { date: '2026-08-05', rows: 1 }, { date: '2026-08-06', rows: 1 }], removed: [], refused: [] });
-    // Moved: the originals still lie beside their copies, counted once.
+    expect(await round(s)).toEqual({ moved: 0, copied: 7, through: '' });
+    // Copied: the originals still count, and the copies do not.
     expect(live(s)).toHaveLength(9);
     await same(s, twin);
-    expect(s.archive.page(0, 100)!.rows).toEqual(rows);
+    expect(await round(s, { now: NOW + DAY / 2 })).toBeNull();
 
-    expect((await round(s, { now: NOW + DAY }))!.removed).toHaveLength(4);
+    expect(await round(s, { now: NOW + DAY })).toEqual({ moved: 7, copied: 0, through: '2026-08-06' });
     expect(live(s)).toEqual(['msg_z1', 'msg_z2']);
     await same(s, twin);
     expect(s.archive.page(0, 100)!.rows).toEqual(rows);
     expect(s.hasSession('session-two')).toBe(true);
+    // A filter that starts after the archived days reads usage.sqlite alone.
+    expect(await s.readsArchive({ startDate: '2026-08-07' })).toBe(false);
+    expect((await s.getOverview({ startDate: '2026-08-02', endDate: '2026-08-05' })).summary).toEqual((await twin.getOverview({ startDate: '2026-08-02', endDate: '2026-08-05' })).summary);
+    await check(s);
+    await same(s, twin);
   });
 
-  it('moves the oldest days first, no more than the limit, once a day, and none that is not old', async () => {
-    const { s } = await pair();
-    expect((await round(s, { daysLimit: 1 }))!.moved.map(d => d.date)).toEqual(['2026-08-01']);
-    expect((await round(s, { daysLimit: 1 }))!.moved).toEqual([]);
-    expect(await round(s, { force: false, now: NOW + 60_000 })).toBeNull();
-    expect((await round(s, { daysLimit: 9 }))!.moved.map(d => d.date)).toEqual(['2026-08-02', '2026-08-05', '2026-08-06']);
-  });
-
-  it.each([['with the originals still there', 0], ['with the originals gone', DAY]])('new price thresholds rebuild the old days from the archive, %s', async (_name, later) => {
+  it('only the oldest days while the first ones are watched, and none that is not old', async () => {
     const { s, twin } = await pair();
-    await round(s);
-    if (later) await round(s, { now: NOW + later });
+    const three = { firstDays: 3 };
+    expect(await round(s, three)).toMatchObject({ copied: 6 });
+    expect(await round(s, { ...three, now: NOW + DAY })).toMatchObject({ moved: 6, copied: 0, through: '2026-08-05' });
+    expect(await round(s, { ...three, now: NOW + 2 * DAY })).toMatchObject({ moved: 0, copied: 0 });
+    expect(live(s)).toEqual(['msg_d1', 'msg_z1', 'msg_z2']);
+    await same(s, twin);
+    expect(await round(s, { now: NOW + 2 * DAY })).toMatchObject({ copied: 1 });
+  });
+
+  it('new price thresholds rebuild the old days from the archive', async () => {
+    const { s, twin } = await pair();
+    await archived(s);
     for (const one of [s, twin]) {
       one.rollup.setThresholds([100_000, 500_000]);
       expect(one.rollup.isReady()).toBe(false);
@@ -125,10 +156,9 @@ describe('archive of old responses', () => {
     await same(s, twin);
   });
 
-  it.each([['with the originals still there', 0], ['with the originals gone', DAY]])('an old transcript read again adds nothing, %s; a response never seen on an archived day counts', async (_name, later) => {
+  it('an old transcript read again adds nothing; a response never seen on an archived day counts, and is archived later', async () => {
     const { s, twin } = await pair();
-    await round(s);
-    if (later) await round(s, { now: NOW + later });
+    await archived(s);
     const before = live(s), built = sums(s);
     await s.importHost('box', evidence(OLD), owners);
     // Under another name of the machine, and with a time that moved into a recent day.
@@ -143,86 +173,150 @@ describe('archive of old responses', () => {
     await same(s, twin);
     s.rollup.redoSums(); await s.rollup.backfill();
     await same(s, twin);
-    // Later rounds leave it where it is.
-    expect(await round(s, { now: NOW + 2 * DAY })).toMatchObject({ moved: [], refused: [] });
-    expect(live(s)).toContain('msg_late');
+    expect(await round(s, { now: NOW + 2 * DAY })).toMatchObject({ copied: 1 });
+    expect(await round(s, { now: NOW + 3 * DAY })).toMatchObject({ moved: 1 });
+    expect(live(s)).toEqual(before);
     await same(s, twin);
   });
 
-  it('with the archive gone no sum of its days is lost, no empty file takes its place, and the next round stops', async () => {
-    const { s } = await pair();
-    await round(s); await round(s, { now: NOW + DAY });
-    const old = (one: ResponseUsageStore) => one.database.prepare("SELECT * FROM usage_rollup WHERE date < '2026-10' ORDER BY rowid").all();
-    const before = old(s);
-    closeStore(s);
-    for (const end of ['', '-wal', '-shm']) rmSync(path.join(root, `usage-archive.sqlite${end}`), { force: true });
-    const again = storeAt('usage');
-    again.rollup.setThresholds([100_000]);
-    await again.rollup.backfill();
-    await again.importHost('box', evidence([record('late', '2026-08-01T15:00:00.000Z')]), owners);
-    expect(old(again)).toEqual(before);
-    expect((await again.getOverview({})).summary.api_calls).toBe(3);
-    expect((await round(again))!.refused).toHaveLength(4);
-    expect(existsSync(path.join(root, 'usage-archive.sqlite'))).toBe(false);
-  });
-
-  it('a copy cut short is not counted, and the next round writes the day whole', async () => {
+  it('an original that changed after its copy is not moved: the copies are made again from it', async () => {
     const { s, twin } = await pair();
-    await round(s, { daysLimit: 1 });
-    s.archive.append([{ ...s.archive.page(0, 1)!.rows[0], response_id: 'msg_half', date: '2026-08-02' }], new Map());
-    await same(s, twin);
     await round(s);
+    // A recent response whose time moved back onto an old day, and an incomplete one completed.
+    for (const one of [s, twin]) await one.importHost('box', evidence([{ ...RECENT[0], timestamp: '2026-08-01T18:00:00.000Z' }, { ...OLD[2], input_tokens: 700, complete: true }]), owners);
+    expect(await round(s, { now: NOW + DAY })).toMatchObject({ moved: 0, refused: expect.stringContaining('differs') });
+    expect(live(s)).toHaveLength(9);
     await same(s, twin);
-    expect(s.archive.page(0, 100, 1e9)!.rows.map(r => r.response_id)).not.toContain('msg_half');
+    expect(await round(s, { now: NOW + 2 * DAY })).toMatchObject({ copied: 8 });
+    expect(await round(s, { now: NOW + 3 * DAY })).toMatchObject({ moved: 8 });
+    await same(s, twin);
   });
 
-  it('a usage.sqlite that was wiped, or put back from before the move, takes the archived days in again', async () => {
+  it('a day whose rows and page disagree is not moved, and its sums are built again', async () => {
     const { s, twin } = await pair();
-    await round(s); await round(s, { now: NOW + DAY });
-    // Put back: the rows are there and it knows of no archived day.
-    s.database.exec('DELETE FROM usage_archived_days');
-    await s.importHost('box', evidence(OLD.slice(0, 3)), owners);
-    expect((await round(s))!.moved).toEqual([]);
+    await round(s);
+    s.database.prepare("UPDATE usage_rollup SET output = output + 1 WHERE date = '2026-08-02' AND session_id = 'session-two'").run();
+    expect(await round(s, { now: NOW + DAY })).toMatchObject({ moved: 0, refused: expect.stringContaining('output of 2026-08-02') });
     await s.rollup.backfill();
-    expect(live(s)).toEqual(['msg_z1', 'msg_z2']);
     await same(s, twin);
-    // Wiped.
+  });
+
+  it('a copy cut short is not counted, and is made again whole', async () => {
+    const { s, twin } = await pair();
+    await round(s, { firstDays: 1 }); await round(s, { firstDays: 1, now: NOW + DAY });
+    s.archive.copyDone(0);
+    s.archive.append([{ ...s.archive.page(0, 1)!.rows[0], response_id: 'msg_half' }], new Map());
+    await same(s, twin);
+    expect(await s.archive.whole(true)).toBe(true);
+    expect(await round(s)).toMatchObject({ moved: 0, copied: 4 });
+    await round(s, { now: NOW + DAY });
+    await same(s, twin);
+    expect(s.archive.page(0, 100)!.rows.map(r => r.response_id)).not.toContain('msg_half');
+  });
+
+  it.each<[string, (s: ResponseUsageStore) => void]>([
+    ['gone', () => remove('usage-archive.sqlite')],
+    ['short of a row', () => { const db = new Database(file('usage-archive.sqlite')); db.exec('DELETE FROM archived_response WHERE n = 2'); db.close(); }],
+    ['empty', () => { remove('usage-archive.sqlite'); writeFileSync(file('usage-archive.sqlite'), ''); }],
+    ['no database', () => { remove('usage-archive.sqlite'); writeFileSync(file('usage-archive.sqlite'), 'x'.repeat(9000)); }],
+  ])('with the archive %s: nothing fails, no sum of its days is lost, and all is right once it is back', async (_name, damage) => {
+    const { s, twin } = await pair();
+    await archived(s);
     closeStore(s);
-    for (const end of ['', '-wal', '-shm']) rmSync(path.join(root, `usage.sqlite${end}`), { force: true });
+    const back = keep('usage-archive.sqlite');
+    damage(s);
+    let again = storeAt('usage');
+    const old = (one: ResponseUsageStore) => one.database.prepare("SELECT date, calls, input, output, band FROM usage_rollup WHERE date < '2026-10' ORDER BY rowid").all();
+    const before = old(again);
+    again.rollup.setThresholds([100_000]); twin.rollup.setThresholds([100_000]);
+    await check(again); await again.rollup.backfill(); await twin.rollup.backfill();
+    // A late response, one read again, and a recent one: collection goes on.
+    const more = [record('late', '2026-08-01T15:00:00.000Z'), OLD[1], record('new', '2026-12-30T13:00:00.500Z')];
+    await again.importHost('box', evidence(more), owners); await twin.importHost('box', evidence(more), owners);
+    expect(old(again)).toEqual(before);
+    expect(again.rollup.isReady()).toBe(true);
+    expect((await again.getOverview({ startDate: '2026-12-01' })).summary.api_calls).toBe(3);
+    await again.getOverview({});
+    expect(await round(again)).toBeNull();
+    closeStore(again);
+    back();
+    again = storeAt('usage');
+    again.rollup.setThresholds([100_000]);
+    await check(again);
+    expect(live(again)).toEqual(['msg_late', 'msg_new', 'msg_z1', 'msg_z2']);
+    await same(again, twin);
+  });
+
+  it('a usage.sqlite that was wiped, or put back from before the move, takes the archive up again', async () => {
+    const { s, twin } = await pair();
+    await round(s);
+    const back = keep('usage.sqlite');
+    await round(s, { now: NOW + DAY });
+    closeStore(s);
+    back();
+    const old = storeAt('usage');
+    old.rollup.setThresholds([200_000]);
+    expect(live(old)).toHaveLength(9);
+    await check(old);
+    expect(live(old)).toEqual(['msg_z1', 'msg_z2']);
+    await same(old, twin);
+    // Wiped, then everything read again, one response with a time that moved.
+    closeStore(old);
+    remove('usage.sqlite');
     const fresh = storeAt('usage');
     fresh.rollup.setThresholds([200_000]);
+    await check(fresh);
+    await fresh.importHost('box', evidence([...OLD.slice(1), { ...OLD[0], timestamp: '2026-12-30T01:00:00.000Z' }, ...RECENT]), owners);
     await fresh.rollup.backfill();
-    await fresh.importHost('box', evidence(RECENT), owners);
-    await round(fresh); await fresh.rollup.backfill();
     await same(fresh, twin);
   });
 
-  it('a day whose rows and sums disagree stays in usage.sqlite', async () => {
-    const { s } = await pair();
-    s.database.prepare("UPDATE usage_rollup SET output = output + 1 WHERE date = '2026-08-02' AND session_id = 'session-two'").run();
-    const r = await round(s);
-    expect(r!.refused).toEqual([{ date: '2026-08-02', why: expect.stringContaining('output') }]);
-    expect(r!.moved.map(d => d.date)).toEqual(['2026-08-01', '2026-08-05', '2026-08-06']);
-    await round(s, { now: NOW + DAY });
-    expect(live(s)).toEqual(['msg_b1', 'msg_b2', 'msg_z1', 'msg_z2']);
-  });
-
-  it('sums an older build rebuilt without the archive are found and built again', async () => {
-    const { s, twin } = await pair();
-    await round(s); await round(s, { now: NOW + DAY });
-    s.database.exec("DELETE FROM usage_rollup WHERE engine = 'claude' AND date < '2026-10'"); // what its rebuild leaves
-    expect((await round(s))!.refused.every(d => d.why === 'sums')).toBe(true);
-    expect(s.rollup.isReady()).toBe(false);
-    await s.rollup.backfill();
-    await same(s, twin);
-  });
-
-  it('an archive that lost rows removes no original', async () => {
+  it('an archive put back from before the move, but after the copy, serves as well as the later one', async () => {
     const { s, twin } = await pair();
     await round(s);
-    s.archive.open()!.exec('DELETE FROM archived_response WHERE n = 2');
-    expect((await round(s, { now: NOW + DAY }))!).toMatchObject({ removed: [], refused: [{ date: '2026-08-01', why: 'rows' }] });
-    expect(live(s)).toHaveLength(9);
-    expect(live(twin)).toHaveLength(9);
+    const copied = keep('usage-archive.sqlite');
+    await round(s, { now: NOW + DAY });
+    closeStore(s);
+    copied();
+    const again = storeAt('usage');
+    again.rollup.setThresholds([200_000]);
+    await check(again);
+    await same(again, twin);
+  });
+
+  it('what an older build did in between is put right by the next pass', async () => {
+    const { s, twin } = await pair();
+    await archived(s);
+    closeStore(s);
+    const more = [record('late1', '2026-08-01T15:00:00.000Z'), record('late2', '2026-08-01T16:00:00.000Z')];
+    // It reads old transcripts again, beside two it had not seen: its sums of that day are of what it stored alone.
+    await older(async (o) => { await o.importHost('box', evidence([OLD[0], OLD[3], ...more]), owners); });
+    await twin.importHost('box', evidence(more), owners);
+    let again = storeAt('usage');
+    again.rollup.setThresholds([200_000]);
+    await check(again);
+    expect(live(again)).toEqual(['msg_late1', 'msg_late2', 'msg_z1', 'msg_z2']);
+    await same(again, twin);
+    // It builds every sum again without the archived rows.
+    closeStore(again);
+    await older(async (o) => { o.rollup.redoSums(); await o.rollup.backfill(); });
+    again = storeAt('usage');
+    again.rollup.setThresholds([200_000]);
+    await check(again);
+    await same(again, twin);
+  });
+
+  it('a rebuild that starts in the middle of a move counts each response once', async () => {
+    const { s, twin } = await pair();
+    const many = Array.from({ length: 900 }, (_, i) => record(`m${i}`, `2026-08-03T12:00:00.${String(i % 1000).padStart(3, '0')}Z`));
+    for (const one of [s, twin]) await one.importHost('box', evidence(many), owners);
+    await round(s);
+    const moving = round(s, { now: NOW + DAY });
+    for (let i = 0; i < 40; i++) await new Promise(setImmediate);
+    s.rollup.redoSums();
+    await Promise.all([moving, s.rollup.backfill()]);
+    await round(s, { now: NOW + 2 * DAY }); await round(s, { now: NOW + 3 * DAY });
+    expect(live(s)).toEqual(['msg_z1', 'msg_z2']);
+    await same(s, twin);
   });
 });

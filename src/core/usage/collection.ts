@@ -7,7 +7,7 @@ import { ResponseUsageStore, type OverviewPart, type UsageEvidence, type UsageOw
 import { getConfig } from '../config-manager.js';
 import { sessionRowsWhere, sessionStoreView } from '../session-tracker.js';
 import { link, reachableHosts } from '../hosts/link.js';
-import { archiveOldResponses } from './response-archive-round.js';
+import { archiveOldResponses, checkArchive } from './response-archive-round.js';
 import type { UsageFilter } from './types.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import type { DayBucket } from './cost-rollup.js';
@@ -113,7 +113,7 @@ function dropReader(client: PluginDatabaseClient): void {
 function usageReader(current: ResponseUsageStore): UsageReader | undefined {
   // Once days are archived the overview reads a view over both files, made on the connection first (its requests run in order;
   // one that fails to make it fails the reads after it, which then fall back below).
-  const view = current.archive.viewSql();
+  const view = current.archive.viewSql().join(';\n');
   if (reader?.store !== current || reader.view !== view) {
     if (reader) dropReader(reader.client);
     try {
@@ -150,6 +150,7 @@ export async function _closeUsageReaderForTesting(): Promise<void> {
 
 export async function reconciledOverview(filter: UsageFilter, limit: number, parts?: readonly OverviewPart[]) {
   const current = responseUsageStore();
+  await current.readsArchive(filter); // looked at before its view is asked for
   return { ...await current.getOverview(filter, limit, { reader: usageReader(current), parts }), collection: state };
 }
 
@@ -172,6 +173,8 @@ async function collect(since: string | undefined, until: string) {
   await ensurePriceBook();
   const rollup = responseUsageStore().rollup;
   rollup.setThresholds(priceThresholds(config.usage?.prices));
+  // First: with a usage.sqlite that was put back, the archive is taken up again before anything is stored a second time.
+  await checkArchive(responseUsageStore());
   const sinceFor = (host: string) => since === INCREMENTAL ? hostSince(host) : since;
   // Read only: the pass reads fields of every row (copying every row on each pass is wasteful).
   const sessions = await sessionRowsWhere(() => true);

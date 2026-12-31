@@ -14,7 +14,7 @@
 import type { Database as DatabaseType } from '../../lib/sqlite.js';
 import { setImmediate } from 'node:timers/promises';
 import { readOffThread, type ReadQuery } from '../../lib/sqlite-read-worker.js';
-import { ResponseArchive, type ArchivedDay, type SummedResponse } from './response-archive.js';
+import { ResponseArchive, type SummedResponse } from './response-archive.js';
 
 export interface RollupRow {
   date: string; host: string; source: string; engine: string; sessionId: string; taskId: string | null;
@@ -68,7 +68,10 @@ const BATCH = 250;
 
 /** Set once the copies of one response stored under several names of one machine were removed. */
 const DEDUPED_KEY = 'responses_deduped';
-/** The thresholds the archived days' sums were built with: a build from before the archive builds sums without them, and never writes this. */
+/**
+ * The thresholds the sums of the archived days (response-archive.ts) were built with, `kept:` before them when the archive
+ * could not be read and those days kept the sums they had. A build from before the archive never writes it.
+ */
 const ARCHIVE_BUILT_KEY = 'archive_built';
 
 export class CostRollup {
@@ -96,7 +99,7 @@ export class CostRollup {
   }
 
   /** Runs one writer at a time: a backfill and an import never interleave. */
-  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
     const next = this.lock.then(work, work);
     this.lock = next.catch(() => undefined);
     return next;
@@ -190,10 +193,6 @@ export class CostRollup {
     return originsOf(this.db.prepare(ORIGINS_QUERY.sql).all() as Record<string, unknown>[]);
   }
 
-  /** A value kept beside the sums. */
-  note(key: string): string | undefined { return this.meta(key); }
-  setNote(key: string, value: string): void { this.setMeta(key, value); }
-
   private meta(key: string): string | undefined {
     return (this.db.prepare('SELECT value FROM usage_rollup_meta WHERE key=?').get(key) as { value: string } | undefined)?.value;
   }
@@ -204,13 +203,15 @@ export class CostRollup {
 
   /** True once the Claude rows match the response table under the current thresholds (and its copies are gone). */
   isReady(): boolean {
-    return this.meta('claude_built') === this.thresholdsKey && this.meta(DEDUPED_KEY) === '1'
-      && (this.meta(ARCHIVE_BUILT_KEY) === this.thresholdsKey || !this.archive.any());
+    if (this.meta('claude_built') !== this.thresholdsKey || this.meta(DEDUPED_KEY) !== '1') return false;
+    return [this.thresholdsKey, `kept:${this.thresholdsKey}`].includes(this.meta(ARCHIVE_BUILT_KEY) ?? '') || this.archive.lastN() === 0;
   }
 
-  /** The sums stand for the archived days as they are (called in the commit that archives a day, whose sums were just checked). */
-  markArchiveCounted(): void { this.setMeta(ARCHIVE_BUILT_KEY, this.thresholdsKey); }
-  /** Sums went missing: the next read or pass builds them all again. */
+  /** Rows go to the archive with the sums as they stand (called before the commit that moves the first ones). */
+  archiveCounted(): void { this.setMeta(ARCHIVE_BUILT_KEY, this.thresholdsKey); }
+  /** True when the archived days still hold sums from before a rebuild that could not read them. */
+  archiveOwed(): boolean { return this.archive.lastN() > 0 && !!this.meta(ARCHIVE_BUILT_KEY)?.startsWith('kept:'); }
+  /** The sums are to be built again: the next read or pass does it. */
   redoSums(): void { this.setMeta('claude_built', ''); }
 
   /** How a response stored under several names is resolved: the lowest rank keeps it (the machine's own name). */
@@ -325,36 +326,36 @@ export class CostRollup {
         input_tokens, output_tokens, cache_read_tokens, cache_write_5m, cache_write_1h, cache_creation_tokens
         FROM response_usage WHERE rowid > ? AND rowid <= ?`);
       const top = (this.db.prepare('SELECT MAX(rowid) n FROM response_usage').get() as { n: number | null }).n ?? 0;
-      const archived = this.archive.days();
-      // No sum goes before the rows it is built from are at hand: with the archive unreadable, its days keep the sums they have.
-      const kept = archived.size && !this.archive.open() ? archived : null;
-      for (let cursor = 0; cursor < top; cursor += BATCH) {
-        for (const r of read.all(cursor, cursor + BATCH) as (SummedResponse & { rowid: number })[]) {
-          if (!kept?.has(r.date) && !isMoved(archived, r)) this.fold(sums, r, thresholds);
-        }
-        await setImmediate();
-      }
-      for (let after = 0; archived.size && !kept;) {
-        const page = this.archive.page(after, BATCH);
-        if (!page) throw new Error('the usage archive stopped answering; the stored sums stay');
-        if (!page.rows.length) break;
+      // The archived rows first, as they came first. No sum goes before the rows it is built from are at hand: with the
+      // archive unreadable, its days keep the sums they have.
+      const archived = this.archive.lastN(), through = this.archive.through();
+      let frozen = !await this.archive.whole();
+      for (let after = 0; after < archived && !frozen;) {
+        const page = this.archive.page(after, BATCH, archived);
+        if (!page?.rows.length) { frozen = true; sums.clear(); break; }
         for (const r of page.rows) this.fold(sums, r, thresholds);
         after = page.last;
         await setImmediate();
       }
+      for (let cursor = 0; cursor < top; cursor += BATCH) {
+        for (const r of read.all(cursor, cursor + BATCH) as SummedResponse[]) if (!frozen || r.date > through) this.fold(sums, r, thresholds);
+        await setImmediate();
+      }
       const all = [...sums.values()];
-      await this.deleteClaudeRows(kept ? [...kept.keys()] : []);
+      await this.deleteClaudeRows(frozen ? through : '');
       await this.writeRows(all);
       this.setMeta('claude_built', key);
-      this.setMeta(ARCHIVE_BUILT_KEY, key);
+      this.setMeta(ARCHIVE_BUILT_KEY, frozen ? `kept:${key}` : key);
     });
   }
 
-  /** Recomputes the Claude rows of the (session, day) pairs an import touched. */
-  refreshPairs(pairs: Iterable<{ sessionId: string; date: string }>): Promise<void> {
+  /** Recomputes the Claude rows of the (session, day) pairs an import touched. Answers those it could not: the archive may hold rows of theirs and cannot be read. */
+  refreshPairs(pairs: Iterable<{ sessionId: string; date: string }>): Promise<{ sessionId: string; date: string }[]> {
     const list = [...new Map([...pairs].map(p => [`${p.sessionId}\u0000${p.date}`, p])).values()];
     return this.exclusive(async () => {
-      if (!this.isReady()) return; // the pending backfill covers them
+      const whole = await this.archive.whole(), through = this.archive.through();
+      const later = whole ? [] : list.filter(p => p.date <= through);
+      if (!this.isReady()) return later; // the pending backfill covers the others
       const read = this.db.prepare(`SELECT rowid, date, host, source, session_id, task_id, model, agent_id, response_id,
         input_tokens, output_tokens, cache_read_tokens, cache_write_5m, cache_write_1h, cache_creation_tokens
         FROM response_usage WHERE session_id=? AND date=?`);
@@ -364,7 +365,6 @@ export class CostRollup {
         cache_w5m=@cacheWrite5m, cache_w1h=@cacheWrite1h, unknown=@unknown WHERE rowid=@rowid`);
       // A copy of a response this pair already holds (stored under another name of its machine) goes as it is summed.
       const dropCopy = this.db.prepare('DELETE FROM response_usage WHERE rowid=?');
-      const archived = this.archive.days();
       // Written in chunks of about BATCH rows read, with a yield between them; a
       // busy session-day alone is one chunk.
       for (let i = 0; i < list.length;) {
@@ -374,11 +374,12 @@ export class CostRollup {
         let rowsRead = 0;
         while (i < list.length && (rowsRead < BATCH || !batch.length)) {
           const p = list[i++];
-          const old = archived.has(p.date) ? this.archive.ofPair(p.sessionId, p.date) : [];
-          if (!old) continue; // its archived rows cannot be read: the pair keeps the sums it has
+          if (!whole && p.date <= through) continue; // among `later`: the pair keeps the sums it has
+          const old = this.archive.ofPair(p.sessionId, p.date);
+          if (!old) { later.push(p); continue; }
           batch.push(p);
           for (const r of old) this.fold(sums, r, this.thresholds);
-          const rows = (read.all(p.sessionId, p.date) as (SummedResponse & { rowid: number; response_id: string })[]).filter(r => !isMoved(archived, r));
+          const rows = read.all(p.sessionId, p.date) as (SummedResponse & { rowid: number; response_id: string })[];
           rowsRead += rows.length + old.length;
           const gone = this.copiesIn(rows);
           for (const r of rows) if (gone.has(r.rowid)) copies.push(r.rowid); else this.fold(sums, r, this.thresholds);
@@ -399,6 +400,7 @@ export class CostRollup {
         })();
         await setImmediate();
       }
+      return later;
     });
   }
 
@@ -502,10 +504,9 @@ export class CostRollup {
     for (const row of rows) insert.run(row);
   }
 
-  private async deleteClaudeRows(keepDays: readonly string[]): Promise<void> {
-    const drop = this.db.prepare(`DELETE FROM usage_rollup WHERE rowid IN (SELECT rowid FROM usage_rollup WHERE engine='claude'
-      AND date NOT IN (SELECT value FROM json_each(?)) LIMIT 2000)`);
-    while (drop.run(JSON.stringify(keepDays)).changes > 0) await setImmediate();
+  private async deleteClaudeRows(after: string): Promise<void> {
+    const drop = this.db.prepare("DELETE FROM usage_rollup WHERE rowid IN (SELECT rowid FROM usage_rollup WHERE engine='claude' AND date > ? LIMIT 2000)");
+    while (drop.run(after).changes > 0) await setImmediate();
   }
 
   private async writeRows(rows: RollupRow[]): Promise<void> {
@@ -555,11 +556,6 @@ const COLUMN: Record<RollupColumn, { sql: string; as: string }> = {
   engine: { sql: 'engine', as: 'engine' }, session: { sql: 'session_id', as: 'sessionId' }, task: { sql: 'task_id', as: 'taskId' },
   model: { sql: 'model', as: 'model' }, agent: { sql: 'agent', as: 'agent' }, band: { sql: 'band', as: 'band' },
 };
-
-/** True for a row whose archived copy counts in its place (response-archive.ts). */
-function isMoved(archived: ReadonlyMap<string, ArchivedDay>, r: { date: string; rowid: number }): boolean {
-  return r.rowid <= (archived.get(r.date)?.upto ?? 0);
-}
 
 function bandOf(prompt: number, thresholds: number[]): number {
   let n = 0;

@@ -130,9 +130,10 @@ describe('usage import: rows already stored', () => {
     await s.importHost('local', evidence([record('reply-1')]), owners);
     const refresh = s.rollup.refreshPairs.bind(s.rollup);
     s.rollup.refreshPairs = async (pairs) => {
-      await refresh(pairs);
+      const later = await refresh(pairs);
       // Another host's import commits a row of the same pair after these sums were read.
-      s.database.prepare("INSERT INTO usage_pairs_owed (session_id, date) VALUES ('session-one', ?)").run(pairs[0]!.date);
+      s.database.prepare("INSERT INTO usage_pairs_owed (session_id, date) VALUES ('session-one', ?)").run([...pairs][0]!.date);
+      return later;
     };
     await s.importHost('local', evidence([record('reply-1', { output_tokens: 9 })]), owners);
     s.rollup.refreshPairs = refresh;

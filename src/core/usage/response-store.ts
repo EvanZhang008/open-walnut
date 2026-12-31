@@ -169,7 +169,7 @@ export class ResponseUsageStore {
     ];
     const responses = rows.length;
     // A response in the archive is stored already: an old transcript read again adds nothing.
-    if (this.archive.any()) {
+    if (this.archive.lastN() > 0 && await this.archive.whole()) {
       const fresh: StoredResponse[] = [];
       for (const [i, row] of rows.entries()) {
         if (!this.archive.has(row)) fresh.push(row);
@@ -235,16 +235,27 @@ export class ResponseUsageStore {
       writeBatch(rows.slice(index, index + 100));
       await setImmediate();
     }
-    // With the pairs an earlier import left owed. Paid up to the last one read here: a pair another
-    // host's import owes while these sums are built (its rows may not be in them) stays owed.
-    const owed = this.db.prepare('SELECT seq, session_id sessionId, date FROM usage_pairs_owed ORDER BY seq').all() as { seq: number; sessionId: string; date: string }[];
-    if (owed.length) {
-      const pairs = new Map(owed.map(p => [`${p.sessionId}\0${p.date}`, { sessionId: p.sessionId, date: p.date }]));
-      await this.rollup.refreshPairs([...pairs.values()]);
-      this.db.prepare('DELETE FROM usage_pairs_owed WHERE seq <= ?').run(owed[owed.length - 1]!.seq);
-    }
+    await this.payOwed();
     return { host, responses, verified: matched, unverified: responses - matched, checks };
   }
+
+  /**
+   * Builds the sums of every pair owed, those an earlier import left too. Paid up to the last one read here: a pair another
+   * host's import owes while these sums are built (its rows may not be in them) stays owed, and so does one whose archived
+   * rows cannot be read now.
+   */
+  async payOwed(): Promise<void> {
+    const owed = this.db.prepare('SELECT seq, session_id sessionId, date FROM usage_pairs_owed ORDER BY seq').all() as { seq: number; sessionId: string; date: string }[];
+    if (!owed.length) return;
+    const pairs = new Map(owed.map(p => [`${p.sessionId}\0${p.date}`, { sessionId: p.sessionId, date: p.date }]));
+    const later = await this.rollup.refreshPairs([...pairs.values()]);
+    if (later.length === pairs.size) return;
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM usage_pairs_owed WHERE seq <= ?').run(owed[owed.length - 1]!.seq);
+      for (const p of later) this.owe(p.sessionId, p.date);
+    })();
+  }
+  owe(sessionId: string, date: string): void { this.db.prepare('INSERT INTO usage_pairs_owed (session_id, date) VALUES (?,?)').run(sessionId, date); }
 
   /**
    * Rows of an import that no stored row of their session and day is, but that may be stored all the
@@ -302,15 +313,15 @@ export class ResponseUsageStore {
     return await reader.all(`SELECT source, model, COUNT(*) calls FROM usage WHERE ${clauses.join(' AND ')} GROUP BY source, model`, args) as { source: string; model: string; calls: number }[];
   }
 
-  /** This store's own connection as a reader (tests, and when no worker can be started); one beside it once days are archived. */
+  /** This store's own connection as a reader (tests, and when no worker can be started); one beside it, read only, for the archive's view. */
   ownReader(): UsageReader {
     const view = this.archive.viewSql();
-    if (view && !this.wholeReader) {
-      const db = new Database(this.dbPath);
-      db.exec(view);
+    if (view.length && !this.wholeReader) {
+      const db = new Database(this.dbPath, { readonly: true });
+      try { for (const sql of view) db.exec(sql); } catch (err) { db.close(); throw err; }
       this.wholeReader = db;
     }
-    const db = view ? this.wholeReader! : this.db;
+    const db = view.length ? this.wholeReader! : this.db;
     return {
       get: async (sql, args) => db.prepare(sql).get(...(args as never[])) as Record<string, unknown> | undefined,
       all: async (sql, args) => db.prepare(sql).all(...(args as never[])) as Record<string, unknown>[],
@@ -342,6 +353,11 @@ export class ResponseUsageStore {
     this.db.prepare('INSERT OR REPLACE INTO usage_checks VALUES (?,?,?)').run(host, previous?.until ?? '', JSON.stringify([...kept, failure]));
   }
 
+  /** True when a filter reaches days that are in the archive. */
+  async readsArchive(filter: UsageFilter): Promise<boolean> {
+    return this.archive.lastN() > 0 && (!filter.startDate || filter.startDate <= this.archive.through()) && await this.archive.whole() && this.archive.viewSql().length > 0;
+  }
+
   /**
    * Every aggregate under one filter. Each one scans the per-response table (2.4 M rows, 2.2 GB on
    * the Mac, 2026-11-20): `reader` is a worker's connection (collection.ts usageReader), so none of it
@@ -350,6 +366,7 @@ export class ResponseUsageStore {
    * a 24 s stall.
    */
   async getOverview(filter: UsageFilter, limit = 100, opts: { reader?: UsageReader; parts?: readonly OverviewPart[] } = {}) {
+    const old = await this.readsArchive(filter);
     const reader = opts.reader ?? this.ownReader();
     const wants = (part: OverviewPart) => !opts.parts || opts.parts.includes(part);
     const clauses: string[] = []; const args: string[] = [];
@@ -360,8 +377,8 @@ export class ResponseUsageStore {
     clauses.push(BILLED_DAY_RESPONSE_CLAUSE); // a day an imported bill covers is already in the bill
     const where = `WHERE ${clauses.join(' AND ')}`;
     const verified = `verification='verified' AND pricing_version='${PRICING_VERSION}'`;
-    // Old days are in the archive: a view over both files (`viewSql`, which every reader ran first).
-    const responses = this.archive.viewSql() ? 'all_responses AS response_usage' : 'response_usage';
+    // The view over both files, which every reader made first (`viewSql`).
+    const responses = old ? 'all_responses AS response_usage' : 'response_usage';
     const total = await reader.get(`SELECT COUNT(*) calls, SUM(CASE WHEN ${verified} THEN 1 ELSE 0 END) verified,
       SUM(CASE WHEN ${verified} THEN estimate_usd ELSE 0 END) cost,
       SUM(input_tokens) input, SUM(output_tokens) output, SUM(cache_read_tokens) read,

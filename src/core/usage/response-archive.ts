@@ -1,25 +1,25 @@
 /**
  * Where a response's row goes once its day is old: out of usage.sqlite (542 bytes a row with its indexes, 94% of the
- * file, 2026-12-30) into usage-archive.sqlite, which holds the same values in about a sixth of the room. Nothing is
+ * file, 2026-12-30) into usage-archive.sqlite, which holds the same values in about a fifth of the room. Nothing is
  * dropped: every column of every row reads back as it was (`decode`), and every reader that covers old days reads both.
  *
  * How it is smaller: what the responses of one session share (its host, model, title, task and so on) is one row of
  * `archive_context`; a day is a number, a time is milliseconds, and an id made from the row's own values is not stored.
  *
- * Which row counts, from either file, at any moment (a crash included):
- *  - `usage_archived_days` in usage.sqlite names each archived day. Its row is written only after the archive's rows of
- *    that day were read back equal, in one commit: that commit is the move.
- *  - An archive row counts when its number is at most the highest `last_n` there. Rows past it are a copy cut short.
- *  - A usage.sqlite row of an archived day with a rowid up to `upto` is the moved original, waiting to be removed, and
- *    does not count. One past it came later (an old transcript read for the first time) and does; it stays there.
- *  - The archive keeps the same list (`archive_day`), so it stands on its own: beside a usage.sqlite that lost its rows or
- *    was put back from an older copy, its days are taken in again (response-archive-round.ts), never written over.
+ * Which file a response counts from is one number in usage.sqlite, `last_n`: the archive's rows up to it count, and so
+ * does every row of usage.sqlite. The commit that raises it is the commit that deletes the originals (`take`), so at
+ * any moment, a crash included, each response counts once. Archive rows past it are copies waiting for their move
+ * (response-archive-round.ts), or what a copy cut short left; they count nowhere.
+ *
+ * The archive is used only while it is whole: it opens and holds every row up to `last_n` (`whole`). When it is not,
+ * the sums of its days stay as they are, and what needed its rows is done once it is whole again.
  *
  * Read it by hand: `sqlite3 usage-archive.sqlite "SELECT * FROM responses LIMIT 5"` (a view with the old column names).
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import Database, { type Database as DatabaseType } from '../../lib/sqlite.js';
+import { readOffThread } from '../../lib/sqlite-read-worker.js';
 import { log } from '../../logging/index.js';
 import { timeHex } from '../../lib/time-ordered-id.js';
 
@@ -99,99 +99,150 @@ const SCHEMA = `
     task_id TEXT, project TEXT, title TEXT, agent_id TEXT, verification TEXT NOT NULL, pricing_version TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS archived_response (n INTEGER PRIMARY KEY, context INTEGER NOT NULL, day INTEGER NOT NULL, at NOT NULL, response_id TEXT NOT NULL, id,
     input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_5m INTEGER, cache_write_1h INTEGER, cache_creation_tokens INTEGER, estimate_usd REAL);
-  CREATE TABLE IF NOT EXISTS archive_day (date TEXT PRIMARY KEY, rows INTEGER NOT NULL, first_n INTEGER NOT NULL, last_n INTEGER NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS archive_state (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS idx_archive_context_session ON archive_context(session_id);
   CREATE INDEX IF NOT EXISTS idx_archived_response_context ON archived_response(context, day);
   CREATE INDEX IF NOT EXISTS idx_archived_response_tail ON archived_response(substr(response_id, -${TAIL}));
   CREATE VIEW IF NOT EXISTS responses AS ${viewSelect('')};`;
 
-/** One archived day: how many rows, where they lie in the archive, and up to which rowid the originals in usage.sqlite are moved ones (0: removed). */
-export interface ArchivedDay { date: string; rows: number; first_n: number; last_n: number; upto: number; at: number }
+/** The totals of one day, as its responses give them and as the per-day sums hold them. */
+export interface DayTotals { date: string; calls: number; input: number; output: number; read: number; write: number }
 
 export class ResponseArchive {
   private handle: DatabaseType | null = null;
-  private warned = false;
+  /** Whether the archive holds what counts from it; undefined until looked at (`whole`). */
+  private state: boolean | undefined;
+  private looking: Promise<boolean> | undefined;
 
   /** `file` absent: a store that never archives (a test's). */
   constructor(private readonly main: DatabaseType, readonly file?: string) {
-    main.exec(`CREATE TABLE IF NOT EXISTS usage_archived_days (date TEXT PRIMARY KEY, rows INTEGER NOT NULL,
-      first_n INTEGER NOT NULL, last_n INTEGER NOT NULL, upto INTEGER NOT NULL, at INTEGER NOT NULL)`);
+    main.exec('CREATE TABLE IF NOT EXISTS usage_archive_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   }
 
-  days(): Map<string, ArchivedDay> {
-    return new Map((this.main.prepare('SELECT * FROM usage_archived_days ORDER BY date').all() as ArchivedDay[]).map(d => [d.date, d]));
-  }
-  any(): boolean { return !!this.main.prepare('SELECT 1 FROM usage_archived_days LIMIT 1').get(); }
-  private lastN(): number { return (this.main.prepare('SELECT MAX(last_n) n FROM usage_archived_days').get() as { n: number | null }).n ?? 0; }
+  get(key: string): string | undefined { return (this.main.prepare('SELECT value FROM usage_archive_state WHERE key = ?').get(key) as { value: string } | undefined)?.value; }
+  set(key: string, value: string | number): void { this.main.prepare('INSERT OR REPLACE INTO usage_archive_state VALUES (?, ?)').run(key, String(value)); }
+  /** The archive's rows count up to this number (0: nothing is archived). */
+  lastN(): number { return Number(this.get('last_n') ?? 0); }
+  /** The latest day an archived row is on. */
+  through(): string { return this.get('through') ?? ''; }
 
-  /** The archive, open. Null when a day is archived and the file cannot be read: what needs those rows then keeps what it has. */
+  /** Looks again (each usage pass does): true when every row that counts from the archive is there to read. */
+  async whole(again = false): Promise<boolean> {
+    if (this.lastN() === 0) return true;
+    if (again && !this.looking) this.state = undefined;
+    if (this.state !== undefined) return this.state;
+    return this.looking ??= this.look().finally(() => { this.looking = undefined; });
+  }
+  private async look(): Promise<boolean> {
+    const last = this.lastN();
+    try {
+      const db = this.open();
+      if (!db) throw new Error('the file is missing');
+      const [rows, contexts] = await readOffThread(db, [{ sql: 'SELECT COUNT(*) n FROM archived_response WHERE n <= ?', args: [last] }, { sql: 'SELECT COUNT(*) n FROM archived_response a WHERE NOT EXISTS (SELECT 1 FROM archive_context c WHERE c.n = a.context)' }]);
+      const held = rows![0]!.n as number;
+      if (held !== last) throw new Error(`${held} of its ${last} rows are there`);
+      if (contexts![0]!.n !== 0) throw new Error(`${String(contexts![0]!.n)} rows have lost what their session shares`);
+      return this.state = true;
+    } catch (err) { return this.broken(err); }
+  }
+  /** Something of the archive could not be read: nothing uses it until the next look. */
+  private broken(err: unknown): false {
+    if (this.state !== false) log.usage.error('the archive of old usage cannot be read whole; the sums of its days stay as they are', { file: this.file, why: err instanceof Error ? err.message : String(err) });
+    this.state = false;
+    this.close();
+    return false;
+  }
+  /** Runs a read of the archive; null when it is not whole, or stops being so in this read. */
+  private reading<T>(read: (db: DatabaseType) => T): T | null {
+    if (this.state === false) return null;
+    try {
+      const db = this.open();
+      if (!db) throw new Error('the file is missing');
+      return read(db);
+    } catch (err) { this.broken(err); return null; }
+  }
+
+  /** The archive's own connection; made when absent only with `create`. Throws when it cannot be opened. */
   open(create = false): DatabaseType | null {
     if (this.handle) return this.handle;
-    if (!this.file || (!create && !fs.existsSync(this.file))) return this.unreadable('the file is missing');
+    if (!this.file || (!create && !fs.existsSync(this.file))) return null;
+    const db = new Database(this.file);
     try {
-      const db = new Database(this.file);
       db.pragma('journal_mode = WAL');
       // The originals go once these rows are written: a commit here is on the disk before that.
       db.pragma('synchronous = FULL');
       db.exec(SCHEMA);
       fs.chmodSync(this.file, 0o600);
-      return this.handle = db;
-    } catch (err) { return this.unreadable(String(err)); }
-  }
-  private unreadable(why: string): null {
-    if (!this.warned && this.any()) { this.warned = true; log.usage.error('the archive of old usage cannot be read; sums of its days stay as they are', { file: this.file, why }); }
-    return null;
+    } catch (err) { db.close(); throw err; }
+    return this.handle = db;
   }
 
-  /** True when this response is archived. An archived one is final: read again (an old transcript in a full read), it is not stored again. */
+  /** True when this response counts from the archive. An archived one is final: read again (an old transcript in a full read), it is not stored again. */
   has(r: { host: string; model: string; responseId: string; sessionId: string; date: string }, lastN = this.lastN()): boolean {
-    const db = this.open();
-    if (!db) return false;
-    // The same rule the live table has: one machine's response wherever it lies, or the same session and day under another name of the machine.
-    return !!db.prepare(`SELECT 1 FROM archived_response a JOIN archive_context c ON c.n = a.context WHERE substr(a.response_id, -${TAIL}) = substr(?, -${TAIL})
-      AND a.response_id = ? AND a.n <= ? AND c.model = ? AND (c.host = ? OR (c.session_id = ? AND a.day = ?)) LIMIT 1`)
-      .get(r.responseId, r.responseId, lastN, r.model, r.host, r.sessionId, packDay(r.date));
+    return this.reading((db) => !!db.prepare(`SELECT 1 FROM archived_response a JOIN archive_context c ON c.n = a.context WHERE ${sameResponse('?', '?', '?', '?', '?')} LIMIT 1`)
+      .get(r.responseId, r.responseId, lastN, r.model, r.host, r.sessionId, packDay(r.date))) ?? false;
   }
 
   hasSession(sessionId: string): boolean {
-    return this.any() && !!this.open()?.prepare('SELECT 1 FROM archive_context c JOIN archived_response a ON a.context = c.n WHERE c.session_id = ? AND a.n <= ? LIMIT 1').get(sessionId, this.lastN());
+    const last = this.lastN();
+    return last > 0 && !!this.reading((db) => db.prepare('SELECT 1 FROM archive_context c JOIN archived_response a ON a.context = c.n WHERE c.session_id = ? AND a.n <= ? LIMIT 1').get(sessionId, last));
   }
 
   /** The archived rows of one session's day; null when the archive cannot be read. */
   ofPair(sessionId: string, date: string): SummedResponse[] | null {
-    const db = this.open();
-    return db && db.prepare(`SELECT ? date, ${CONTEXT.map(c => `c.${c}`).join(', ')}, ${NUMBERS.map(c => `a.${c}`).join(', ')}
-      FROM archive_context c JOIN archived_response a ON a.context = c.n AND a.day = ? WHERE c.session_id = ? AND a.n <= ?`)
-      .all(date, packDay(date), sessionId, this.lastN()) as SummedResponse[];
+    if (date > this.through()) return [];
+    return this.reading((db) => db.prepare(`SELECT ? date, ${CONTEXT.map(c => `c.${c}`).join(', ')}, ${NUMBERS.map(c => `a.${c}`).join(', ')}
+      FROM archive_context c JOIN archived_response a ON a.context = c.n AND a.day = ? WHERE c.session_id = ? AND a.n <= ? ORDER BY a.n`)
+      .all(date, packDay(date), sessionId, this.lastN()) as SummedResponse[]);
   }
 
-  /** Archived rows after number `after`, a page at a time (every row of the archived days, in the order they were moved). */
-  page(after: number, limit: number, upTo = this.lastN(), db = this.open()): { rows: ResponseRow[]; last: number } | null {
-    if (!db) return null;
-    const packed = db.prepare(`SELECT a.n, a.response_id, a.id, a.at, a.day, ${CONTEXT.map(c => `c.${c}`).join(', ')}, ${NUMBERS.map(c => `a.${c}`).join(', ')}
-      FROM archived_response a JOIN archive_context c ON c.n = a.context WHERE a.n > ? AND a.n <= ? ORDER BY a.n LIMIT ?`).all(after, upTo, limit) as Packed[];
-    return { rows: packed.map(decode), last: packed.at(-1)?.n ?? after };
+  /** Rows after number `after` up to `upTo`, a page at a time, in order; null when the archive cannot be read. */
+  page(after: number, limit: number, upTo = this.lastN(), on?: DatabaseType): { rows: ResponseRow[]; last: number } | null {
+    return this.reading((own) => {
+      const packed = (on ?? own).prepare(`SELECT a.n, a.response_id, a.id, a.at, a.day, ${CONTEXT.map(c => `c.${c}`).join(', ')}, ${NUMBERS.map(c => `a.${c}`).join(', ')}
+        FROM archived_response a JOIN archive_context c ON c.n = a.context WHERE a.n > ? AND a.n <= ? ORDER BY a.n LIMIT ?`).all(after, upTo, limit) as Packed[];
+      return { rows: packed.map(decode), last: packed.at(-1)?.n ?? after };
+    });
   }
 
-  /** Statements that give a connection to usage.sqlite the view `all_responses`: each response once, from whichever file holds it. '' without an archive. */
-  viewSql(): string {
-    if (!this.any() || !this.open()) return '';
-    return `ATTACH '${this.file!.replaceAll("'", "''")}' AS archive;
-      CREATE TEMP VIEW all_responses AS
-      SELECT rowid, ${RESPONSE_COLUMNS.join(', ')} FROM main.response_usage r
-      WHERE r.date > (SELECT COALESCE(MAX(date), '') FROM main.usage_archived_days WHERE upto > 0)
-        OR NOT EXISTS (SELECT 1 FROM main.usage_archived_days d WHERE d.date = r.date AND r.rowid <= d.upto)
-      UNION ALL SELECT * FROM (${viewSelect('archive.')} WHERE a.n <= (SELECT MAX(last_n) FROM main.usage_archived_days));`;
+  /** What a connection to usage.sqlite runs to read the archive beside it. '' when nothing counts from it, or it is not whole. */
+  private attachSql(): string {
+    return this.lastN() > 0 && this.state === true && fs.existsSync(this.file!) ? `ATTACH '${this.file!.replaceAll("'", "''")}' AS archive` : '';
+  }
+  /** Statements that give a connection to usage.sqlite the view `all_responses`: each response once, from whichever file holds it. */
+  viewSql(): string[] {
+    const attach = this.attachSql();
+    return attach ? [attach, `CREATE TEMP VIEW all_responses AS SELECT rowid, ${RESPONSE_COLUMNS.join(', ')} FROM main.response_usage
+      UNION ALL SELECT * FROM (${viewSelect('archive.')} WHERE a.n <= (SELECT CAST(value AS INTEGER) FROM main.usage_archive_state WHERE key = 'last_n'))`] : [];
   }
 
-  /** Adds rows after the counted ones, in one commit. The number of the last one. */
-  append(rows: readonly ResponseRow[], contexts: Map<string, number>): number {
-    const db = this.open(true);
-    if (!db) throw new Error('the usage archive cannot be opened');
+  /** Rowids past `after` of rows of usage.sqlite that count from the archive already (an older build read an old transcript again, or this file was put back). */
+  async doubled(after: number): Promise<number[]> {
+    const attach = this.attachSql();
+    if (!attach) return [];
+    const [rows] = await readOffThread(this.main, [{ sql: `SELECT r.rowid n FROM main.response_usage r WHERE r.rowid > ? AND EXISTS (SELECT 1 FROM archive.archived_response a
+      JOIN archive.archive_context c ON c.n = a.context WHERE ${sameResponse('r.response_id', String(this.lastN()), 'r.model', 'r.host', 'r.session_id', "CAST(replace(r.date, '-', '') AS INTEGER)")})`, args: [after] }], { prelude: [attach], deadlineMs: 10 * 60_000 });
+    return rows!.map(r => r.n as number);
+  }
+
+  /** Each day's totals up to `to`, by its responses in both files and by the page's sums, read at one moment off the loop. */
+  async totals(from: string, to: string): Promise<{ rows: DayTotals[]; sums: DayTotals[] }> {
+    const view = this.viewSql(), args = [from, to];
+    const [rows, sums] = await readOffThread(this.main, [
+      { sql: `SELECT date, COUNT(*) calls, SUM(COALESCE(input_tokens, 0)) input, SUM(COALESCE(output_tokens, 0)) output, SUM(COALESCE(cache_read_tokens, 0)) read,
+        SUM(MAX(COALESCE(cache_creation_tokens, 0), COALESCE(cache_write_5m, 0) + COALESCE(cache_write_1h, 0))) write
+        FROM ${view.length ? 'all_responses' : 'response_usage'} WHERE date >= ? AND date <= ? GROUP BY date ORDER BY date`, args },
+      { sql: `SELECT date, SUM(calls) calls, SUM(input) input, SUM(output) output, SUM(cache_read) read, SUM(cache_w5m + cache_w1h) write
+        FROM usage_rollup WHERE engine = 'claude' AND date >= ? AND date <= ? GROUP BY date ORDER BY date`, args }], { prelude: view });
+    return { rows: rows as unknown as DayTotals[], sums: sums as unknown as DayTotals[] };
+  }
+
+  /** Adds copies after every row there, in one commit. */
+  append(rows: readonly ResponseRow[], contexts: Map<string, number>): void {
+    const db = this.open(true)!;
     const find = db.prepare(`SELECT n FROM archive_context WHERE session_id = @session_id AND ${CONTEXT.filter(c => c !== 'session_id').map(c => `${c} IS @${c}`).join(' AND ')} LIMIT 1`);
     const add = db.prepare(`INSERT INTO archive_context (${CONTEXT.join(', ')}) VALUES (${CONTEXT.map(c => `@${c}`).join(', ')})`);
     const put = db.prepare(`INSERT INTO archived_response (context, day, at, response_id, id, ${NUMBERS.join(', ')}) VALUES (@context, @day, @at, @response_id, @id, ${NUMBERS.map(c => `@${c}`).join(', ')})`);
-    let last = 0;
     db.transaction(() => {
       for (const row of rows) {
         const shared = Object.fromEntries(CONTEXT.map(c => [c, row[c]]));
@@ -201,30 +252,61 @@ export class ResponseArchive {
           context = (find.get(shared) as { n: number } | undefined)?.n ?? Number(add.run(shared).lastInsertRowid);
           contexts.set(key, context);
         }
-        last = Number(put.run({ context, day: packDay(row.date), at: packTime(row.timestamp), response_id: row.response_id, id: packId(row),
-          ...Object.fromEntries(NUMBERS.map(c => [c, row[c]])) }).lastInsertRowid);
+        put.run({ context, day: packDay(row.date), at: packTime(row.timestamp), response_id: row.response_id, id: packId(row), ...Object.fromEntries(NUMBERS.map(c => [c, row[c]])) });
       }
     })();
-    return last;
   }
 
-  /** Days the archive lists and usage.sqlite does not (it was wiped, or put back from an older copy). */
-  unknownDays(): Omit<ArchivedDay, 'upto'>[] {
-    if (!this.file || !fs.existsSync(this.file)) return [];
-    const known = this.days();
-    return ((this.open()?.prepare('SELECT * FROM archive_day ORDER BY date').all() ?? []) as Omit<ArchivedDay, 'upto'>[]).filter(d => !known.has(d.date));
+  /** The copies waiting to be moved: the last one's number, and when they were finished (0: a copy cut short). */
+  waiting(): { last: number; at: number } | null {
+    const db = this.open();
+    const last = (db?.prepare('SELECT MAX(n) n FROM archived_response').get() as { n: number | null } | undefined)?.n ?? 0;
+    return db && last > this.lastN() ? { last, at: this.own('copied_at') } : null;
   }
-  /** Puts the days usage.sqlite counts on the archive's own list (again after a crash between the two). */
-  listDays(): void {
-    const db = this.any() ? this.open() : null;
-    const put = db?.prepare('INSERT OR IGNORE INTO archive_day (date, rows, first_n, last_n, at) VALUES (?,?,?,?,?)');
-    for (const d of put ? this.days().values() : []) put!.run(d.date, d.rows, d.first_n, d.last_n, d.at);
+  private own(key: string): number { return (this.open()?.prepare('SELECT value FROM archive_state WHERE key = ?').get(key) as { value: number } | undefined)?.value ?? 0; }
+  private setOwn(key: string, value: number): void { this.open(true)!.prepare('INSERT OR REPLACE INTO archive_state VALUES (?, ?)').run(key, value); }
+  /** When the waiting copies were finished; 0 while they are made. */
+  copyDone(at: number): void { this.setOwn('copied_at', at); }
+
+  /** Removes waiting copies, the last ones first (the numbers keep no gap: `look` counts them): at most `limit`, and how many went. */
+  dropWaiting(limit: number): number {
+    this.copyDone(0);
+    return this.open()!.prepare('DELETE FROM archived_response WHERE n IN (SELECT n FROM archived_response WHERE n > ? ORDER BY n DESC LIMIT ?)').run(this.lastN(), limit).changes;
   }
 
-  /** Removes what a copy cut short left past the counted rows: at most `limit`, and how many went. */
-  dropUncounted(limit: number): number {
-    return this.open()?.prepare('DELETE FROM archived_response WHERE n IN (SELECT n FROM archived_response WHERE n > ? LIMIT ?)').run(this.lastN(), limit).changes ?? 0;
+  /**
+   * The move of one page of waiting copies: when each original is still there and equal in every column, they are deleted
+   * and `last_n` is raised, in one commit. False, and nothing changed, when one is not.
+   */
+  take(limit: number, upTo: number): boolean {
+    const page = this.page(this.lastN(), limit, upTo);
+    if (!page?.rows.length) return false;
+    const original = this.main.prepare(`SELECT ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE id = ?`);
+    const drop = this.main.prepare('DELETE FROM response_usage WHERE id = ?');
+    if (page.rows.some(row => !equalRows(original.get(row.id) as ResponseRow | undefined, row))) return false;
+    this.main.transaction(() => {
+      for (const row of page.rows) drop.run(row.id);
+      this.set('last_n', page.last);
+      this.set('through', [this.through(), ...page.rows.map(r => r.date)].sort().at(-1)!);
+    })();
+    return true;
+  }
+  /** The archive notes for itself how far it counts, so it stands on its own beside a usage.sqlite that was wiped or put back. */
+  noteCounted(): void { if (this.own('last_n') < this.lastN()) this.setOwn('last_n', this.lastN()); }
+  /** usage.sqlite counts less from the archive than it did: true when it took that up again. */
+  takeUpAgain(): boolean {
+    const known = this.own('last_n');
+    if (known <= this.lastN()) return false;
+    const day = (this.open()!.prepare('SELECT MAX(day) day FROM archived_response WHERE n <= ?').get(known) as { day: number }).day;
+    this.main.transaction(() => { this.set('last_n', known); this.set('through', unpackDay(day)); this.set('checked', 0); })();
+    return true;
   }
 
   close(): void { this.handle?.close(); this.handle = null; }
 }
+
+/** The one rule for "this response is that archived one": one machine's response wherever it lies, or the same session and day under another name of the machine. */
+function sameResponse(id: string, last: string, model: string, host: string, session: string, day = '?'): string {
+  return `substr(a.response_id, -${TAIL}) = substr(${id}, -${TAIL}) AND a.response_id = ${id} AND a.n <= ${last} AND c.model = ${model} AND (c.host = ${host} OR (c.session_id = ${session} AND a.day = ${day}))`;
+}
+export function equalRows(a: ResponseRow | undefined, b: ResponseRow | undefined): boolean { return !!a && !!b && RESPONSE_COLUMNS.every(c => a[c] === b[c]); }
