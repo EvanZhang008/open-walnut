@@ -274,7 +274,10 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
   if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live);
-  if (o.move?.sameDecision) for (const e of live) if (e.t.was?.some((id) => !curThreads.get(e.t.id)?.was?.includes(id))) askSameOnce(e, o.at, curThreads.get(e.t.id));
+  if (o.move?.sameDecision) for (const e of live) {
+    const took = (e.t.was ?? []).filter((id) => !curThreads.get(e.t.id)?.was?.includes(id));
+    if (took.length) askSameOnce(e, o.at, curThreads.get(e.t.id), took.flatMap((id) => curThreads.get(id) ?? []));
+  }
   // Last, on every write: a question he has decided, wherever it was asked, waits nowhere.
   endDecided(live, curThreads, o.at, { points: o.points, standIn: o.standIn, twins: o.twins });
   if (!o.move) for (const e of live) if (e.changed) releaseHeld(e, curThreads.get(e.t.id));

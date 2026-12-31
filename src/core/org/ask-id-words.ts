@@ -166,7 +166,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/answered-twins.ts#endPlace': { how: 'own', why: 'the message on the card that asks the very question the card shows for its report' },
   'src/core/sessions/settled-asks.ts#decisionHolds': { how: 'own', why: 'whether the question stored on a message of the card is the one that same card waits on, so only its request\'s messages are read back whole; an id no message has holds the whole card' },
   'src/core/sessions/decision-twins.ts#reportAsksAgain': { how: 'own', why: 'whether a card of the same task keeps the report\'s question: that card asks it again itself' },
-  'src/core/org/undecided-write.ts#askSameOnce': { how: 'own', why: 'the questions of one card, told as brought by this merge or kept there before it' },
+  'src/core/org/undecided-write.ts#askSameOnce': { how: 'own', why: 'the questions of one card, told as brought by this merge or kept there before it, and the needs id each card it took asked by, which the questions it brought carry' },
   'src/core/org/thread-take-back.ts#tookOf': { how: 'own', why: 'keeps the card\'s own id on his message that ends its decision' },
   'src/core/org/thread-take-back.ts#validTook': { how: 'own', why: 'the same record as read from disk' },
   'src/core/org/thread-take-back.ts#validOnQuestion': { how: 'own', why: 'the question his message on the card was filed on, as read from disk' },

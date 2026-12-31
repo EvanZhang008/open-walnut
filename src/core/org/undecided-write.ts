@@ -12,7 +12,7 @@ import { sameDecisionExactly } from './ask-alike.js';
 import { asksBack } from './his-answers.js';
 import { decisionKey } from './thread-merge-way.js';
 import { decisionNamedIn } from './thread-answer-facts.js';
-import { questionsOn, sameReply as same } from './asked-answer.js';
+import { questionsOn, sameReply as same, waitingOnCard } from './asked-answer.js';
 import { pickedIn, withReplies } from './thread-picked.js';
 import { choicesOf } from './thread-ask-choices.js';
 import type { OrgThread } from './threads-model.js';
@@ -137,13 +137,26 @@ const oneQuestion = (a: ThreadReply, b: ThreadReply): boolean => { const words =
  * A merge that says the two ask one decision (MergeOptions.sameDecision): a question it brought that is the card's own word for word,
  * with the same choices, is asked there once; the card's own, else the newest, stands. Never by the words alone: "Shall I go on?"
  * on two cards is two decisions until someone says it is one, and the merge says it of what it brought alone: two the card
- * (`before`, as it stood) kept already stay two. Pure.
+ * (`before`, as it stood) kept already stay two. And by ids alone: the question a card it took (`took`, as each stood) waited on
+ * under its own id, where this card holds the task's own question in its place for it (thread-merge-way.ts carriedDecision), is
+ * asked once, as the task's question; its words stay as asked before (2026-12-31: kept open beside the task's question, he was
+ * asked twice for what the merge called one). Pure.
  */
-export function askSameOnce(e: Edit, at: string, before: OrgThread | undefined): void {
+export function askSameOnce(e: Edit, at: string, before: OrgThread | undefined, took: readonly OrgThread[] = []): void {
   const by = (r: ThreadReply): string => r.askId ?? r.at, stood = new Set(before ? repliesOn(before).filter((r) => r.kind === 'ask').map(by) : []);
   const open = repliesOn(e.t).filter((r) => r.kind === 'ask' && askStands(r, e.t));
   const twice = open.filter((r) => r.undecided && open.some((x) => x !== r && stood.has(by(x)) !== stood.has(by(r)) && (!x.undecided || x.at > r.at) && oneQuestion(x, r)));
+  // The card holds the task's own question in its place and no needs of its own (thread-merge-way.ts heldAsTaskAsk): the needs ids of
+  // the cards it took are that question. Two needs of their own stay two, each told to who waits on it (two-decisions-one-card.test.ts).
+  const held = new Set(!e.t.askId && e.t.reportAsk ? took.flatMap((t) => (asksDecision(t) && t.askId ? [t.askId.toLowerCase()] : [])) : []);
+  const heldHere = (r: ThreadReply): boolean => !!r.undecided && !!r.askId && held.has(r.askId.toLowerCase()) && !stood.has(by(r));
+  // Only while the card still asks him that decision another way: one he answered already ends no question asked since (a wrong
+  // "waits" is seen, a wrong "ended" is not).
+  const asksElse = held.size > 0 && waitingOnCard(e.t).some((w) => !w.id || !held.has(w.id.toLowerCase()));
   if (twice.length) endOn(e, (r) => twice.some((x) => same(x, r)), (r) => wasAsked(r, at));
+  // Only the mark the merge gave it as it came (keepMoved, leftOpen) comes off: it is the taken card's own question again, which
+  // asks by that card's needs alone (askStands). No act is written, so an Undo, which gives that card its needs back, asks it again.
+  if (asksElse && open.some(heldHere)) endOn(e, heldHere, ({ undecided: _u, keptOpen: _k, askIdAlike: _a, ...own }) => own);
 }
 
 /** Whether the question `r` of `t` (as it was, or as the write leaves it) is only a pointer to one a task asks him, or asked and he answered there. */
