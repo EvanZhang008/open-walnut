@@ -81,8 +81,11 @@ describe('a session\'s call goes only to a server of its own Walnut', () => {
     const held = fnBody(src, 'heldCatalogAskAgain')
     expect(held).toMatch(/(const|var) target = gatewayTargetFor\(call\.home\)/)
     expect(held).toMatch(/call: relayAgainOf\(call, /)
-    expect(fnBody(src, 'relayAgainOf')).toMatch(/pinned: call\.pinned/)
-    expect(fnBody(src, 'relayAgainOf')).toMatch(/call\.caller/)
+    // It keeps every field but the ones an attempt leaves behind, which it takes out by name.
+    const again = fnBody(src, 'relayAgainOf')
+    const takenOut = /const \{([^}]*), \.\.\.kept \} = call/.exec(again)?.[1] ?? 'no such line: pinned'
+    for (const kept of ['pinned', 'caller', 'idempotent', 'home', 'deadline']) expect(takenOut).not.toMatch(new RegExp(`\\b${kept}\\b`))
+    expect(again).toMatch(/return \{ \.\.\.kept, sentOn: null, attempts: 0, \.\.\.change \}/)
     expect(held).toMatch(/sendRelayAttempt\(next, target\)/)
     expect(fnBody(src, 'historyFetchTarget')).toMatch(/home \? gatewayTargetFor\(home\) : pickTrustedClient\(''\)\.client/)
     const relays = enclosing(src, /(?<!function )\brelayToPrimary\(/).filter((fn) => fn !== 'relayToPrimary')
