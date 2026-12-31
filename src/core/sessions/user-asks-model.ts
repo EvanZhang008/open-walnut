@@ -357,10 +357,9 @@ export function owedWaker(task: TaskThreadsWake, word: ThreadWord | undefined): 
  * him since, and no thread of the task answered the same message. The one value the lead's note,
  * the Stop hook and the wake read.
  *
- * 2026-12-07 (the Personal VP): a worker's turn-end verdict named "why it is broken, not running"
- * owed at 18:27:58Z on 12-01 although its thread already held the answer (18:27:50Z, the card read
- * answered); its next verdict was never recorded and its session never ran again, so every team note
- * of the lead listed the ask for six days and the lead had no way to clear it.
+ * A worker's turn-end verdict can name an ask owed though its thread already holds the answer. When its
+ * next verdict is never recorded and its session never runs again, every team note of the lead lists
+ * the ask until it is too old, and the lead has no way to clear it: so the thread's answer counts here.
  */
 export function owedAsks(file: UserAsksFile, status: OwedStatus, threads: ThreadWords, nowMs: number): UserAsk[] {
   return openAsks(file).filter((a) => !!a.owedAt && !pastOpenTtl(a, nowMs) && !handedToUser(status, a) && threads.get(a.id) !== 'answered');
