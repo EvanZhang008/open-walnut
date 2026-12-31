@@ -103,6 +103,12 @@ spec:
   disruption:
     consolidationPolicy: WhenEmpty
     consolidateAfter: 1m
+    # Its pods do not hold their machine (one that is taken back must let go of them at once), so this
+    # does: only an empty machine is given up, never one for a newer image while a test runs.
+    budgets:
+      - nodes: "10%"
+      - nodes: "0"
+        reasons: ["Drifted"]
   limits:
     # A machine of 4 for each of 110 pods. Spot has a quota of its own in the account.
     cpu: "440"

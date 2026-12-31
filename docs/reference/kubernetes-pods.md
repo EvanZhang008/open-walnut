@@ -162,7 +162,10 @@ On agent-sandbox they have machines of their own (`tests` in the controller's `c
 minutes' notice. While there is no Spot the same request takes an ordinary machine, so no test waits. The pod of
 a task never runs there: its spec names the pool `walnut-tasks`, which has ordinary machines only, and does not
 tolerate the other's taint. When a machine is taken back, what ran on it ends, and the cluster makes the pod
-again on another machine with the same disk; `test_pods` says `waking` until it is linked again. A borrower
+again on another machine with the same disk; `test_pods` says `waking` until it is linked again. A test pod does
+not carry `karpenter.sh/do-not-disrupt`, as a task's does: with it the pod stays until the machine is cut off, and
+its disk is bound to the dead machine for 6 minutes more. The NodePool's `budgets` keep a running one from being
+moved for any other reason. A borrower
 asks again with the same words and gets the same pod. An existing test pod moves to these machines with its
 next wake. An AWS account that never used Spot needs the service-linked role `AWSServiceRoleForEC2Spot` first
 (`aws iam create-service-linked-role --aws-service-name spot.amazonaws.com`).

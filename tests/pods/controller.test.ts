@@ -320,6 +320,20 @@ describe('agent-sandbox', () => {
       expect(sent[0].spec.podTemplate!.spec).toMatchObject(own)
       expect((await drv.list()).every((p) => !p.machines)).toBe(true)
     })
+    it('let go of a test pod at once when they are taken back; the pod of a task is held', async () => {
+      const hold = 'karpenter.sh/do-not-disrupt'
+      const metadata = { annotations: { [hold]: 'true', other: 'x' } }
+      const held = (name: string, spec: object) => { const b = box(name, spec); return { ...b, spec: { ...b.spec, podTemplate: { metadata, spec } } } }
+      const sent: Array<{ spec: { podTemplate?: { metadata?: { annotations?: Record<string, unknown> }; spec?: object } } }> = []
+      const boxes: Record<string, unknown> = { 'pod-test-1': held('pod-test-1', tests), 'pod-a': held('pod-a', own) }
+      const kube = { get: async (p: string) => boxes[p.split('/').pop()!] ?? { items: [] }, post: async (p: string, b: never) => { if (p.endsWith('/sandboxes')) sent.push(b) }, patch: async (_p: string, b: never) => { sent.push(b) }, del: async () => {} } as unknown as Kube
+      const drv = new AgentSandboxDriver(kube, { namespace: 'tasks', spec: { podTemplate: { metadata, spec: own } }, tests })
+      await drv.open('pod-test-2', { taskId: 'test-2', invite: 'x' }); await drv.open('pod-b', { taskId: 'b', invite: 'x' })
+      expect(sent.map((s) => s.spec.podTemplate!.metadata!.annotations)).toEqual([{ other: 'x' }, metadata.annotations])
+      await drv.wake('pod-test-1'); await drv.wake('pod-a')
+      expect(sent[2].spec.podTemplate).toEqual({ metadata: { annotations: { [hold]: null } } })
+      expect(sent[3].spec.podTemplate).toBeUndefined()
+    })
     it('in the files of the install: tasks only on machines that are not taken back, and neither kind on the other\'s', () => {
       const cfg = JSON.parse(fs.readFileSync('infra/kubernetes/pods/config.json', 'utf8')) as { testsUsdPerHour: number; awakeUsdPerHour: number; tests: typeof tests; spec: { podTemplate: { spec: typeof own } } }
       const pools = fs.readFileSync('infra/kubernetes/pods/tasks.yaml', 'utf8').split(/^---$/m).map((d) => parse(d) as { kind?: string; metadata?: { name: string }; spec?: { template: { spec: { taints: Array<{ key: string }>; requirements: Array<{ key: string; values: string[] }> } } } }).filter((d) => d?.kind === 'NodePool')
@@ -331,6 +345,9 @@ describe('agent-sandbox', () => {
       const tolerates = (s: { tolerations: unknown[] }, p: typeof task) => p.taints.every((t) => (s.tolerations as Array<{ key: string }>).some((x) => x.key === t.key))
       expect([tolerates(cfg.spec.podTemplate.spec, task), tolerates(cfg.tests, test), tolerates(cfg.spec.podTemplate.spec, test), tolerates(cfg.tests, task)]).toEqual([true, true, false, false])
       expect(cfg.testsUsdPerHour).toBeLessThan(cfg.awakeUsdPerHour)
+      // Its pods do not hold their machine, so the pool must: a running test is moved only off one that is taken back.
+      const disruption = (pools.find((p) => p.metadata!.name === cfg.tests.nodeSelector['karpenter.sh/nodepool' as never]) as unknown as { spec: { disruption: object } }).spec.disruption
+      expect(disruption).toMatchObject({ consolidationPolicy: 'WhenEmpty', budgets: expect.arrayContaining([{ nodes: '0', reasons: ['Drifted'] }]) })
     })
   })
 

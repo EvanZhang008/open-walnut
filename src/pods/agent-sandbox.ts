@@ -33,7 +33,13 @@ export interface AgentSandboxConfig {
 interface Meta { name: string; creationTimestamp?: string; deletionTimestamp?: string; labels?: Record<string, string>; annotations?: Record<string, string> }
 interface Condition { type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }
 interface Container { name?: string; image?: string; [k: string]: unknown }
-interface Sandbox { metadata: Meta; spec?: { operatingMode?: string; podTemplate?: { spec?: PodSpec } }; status?: { conditions?: Condition[] } }
+/**
+ * Keeps the cluster from moving a pod to tidy its machines up. It also holds the pod on a machine that is
+ * being taken back, until that machine is cut off and its disk stays bound to it for 6 minutes more. So a
+ * test pod on machines that are taken back does not carry it: it leaves within the notice.
+ */
+const HOLDS = 'karpenter.sh/do-not-disrupt'
+interface Sandbox { metadata: Meta; spec?: { operatingMode?: string; podTemplate?: { metadata?: { annotations?: Record<string, string> }; spec?: PodSpec } }; status?: { conditions?: Condition[] } }
 interface ContainerState { waiting?: { reason?: string; message?: string }; terminated?: { reason?: string } }
 interface Pod { metadata: Meta & { uid?: string; ownerReferences?: Array<{ name: string }> }; status?: { phase?: string; conditions?: Condition[]; containerStatuses?: Array<{ name?: string; ready?: boolean; state?: ContainerState }> } }
 interface Claim { metadata: Meta; spec?: { resources?: { requests?: { storage?: string } } }; status?: { phase?: string; capacity?: { storage?: string } } }
@@ -222,12 +228,15 @@ export class AgentSandboxDriver implements PodDriver {
     this.dropped.delete(name)
     await this.kube.del(`/api/v1${this.ns}/secrets/${secret}`)
     await this.kube.post(`/api/v1${this.ns}/secrets`, { apiVersion: 'v1', kind: 'Secret', metadata: { name: secret }, stringData: { invite: req.invite } })
-    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string> }; spec: PodSpec & { securityContext?: SeLinux } } }
+    const spec = structuredClone(this.cfg.spec) as { podTemplate: { metadata?: { labels?: Record<string, string>; annotations?: Record<string, string> }; spec: PodSpec & { securityContext?: SeLinux } } }
     const volumes = (spec.podTemplate.spec.volumes ?? []).filter((v) => v.name !== 'join')
     spec.podTemplate.spec.volumes = [...volumes, { name: 'join', secret: { secretName: secret, optional: true } } as { name: string }]
     const own = spec.podTemplate.spec.securityContext
     spec.podTemplate.spec.securityContext = { ...own, seLinuxOptions: { level: ownLevel(), ...own?.seLinuxOptions } }
-    if (this.cfg.tests && isTestPod(name)) Object.assign(spec.podTemplate.spec, structuredClone(this.cfg.tests))
+    if (this.cfg.tests && isTestPod(name)) {
+      Object.assign(spec.podTemplate.spec, structuredClone(this.cfg.tests))
+      delete spec.podTemplate.metadata?.annotations?.[HOLDS]
+    }
     const quiet = this.canSay(volumes) && quietContainer(spec.podTemplate.spec.containers ?? [])
     if (quiet) spec.podTemplate.spec.containers!.push(quiet)
     spec.podTemplate.metadata = { ...spec.podTemplate.metadata, labels: { ...spec.podTemplate.metadata?.labels, 'openwalnut.dev/pod': 'task' } }
@@ -266,14 +275,16 @@ export class AgentSandboxDriver implements PodDriver {
   async wake(name: string): Promise<void> {
     // One opened before pods could say that they are idle, or before the install gave them shared memory,
     // gets both with the new pod.
-    const pod = ((await this.kube.get<Sandbox>(`${API}${this.ns}/sandboxes/${name}`)).spec?.podTemplate?.spec ?? {}) as PodSpec
+    const template = (await this.kube.get<Sandbox>(`${API}${this.ns}/sandboxes/${name}`)).spec?.podTemplate
+    const pod = (template?.spec ?? {}) as PodSpec
     const install = ((this.cfg.spec.podTemplate as { spec?: PodSpec } | undefined)?.spec ?? {})
     const quiet = this.canSay(pod.volumes) && quietContainer(pod.containers ?? [])
     const shm = sharedMemory(pod, install)
     const move = this.toTests(name, pod)
+    const free = this.cfg.tests && isTestPod(name) && template?.metadata?.annotations?.[HOLDS] !== undefined ? { metadata: { annotations: { [HOLDS]: null } } } : null
     // A merge patch takes a list whole; everything else of the template stays as it is.
     const containers = [...(shm?.containers ?? pod.containers ?? []), ...(quiet ? [quiet] : [])]
-    await this.mode(name, 'Running', new Date().toISOString(), quiet || shm || move ? { podTemplate: { spec: { ...(quiet || shm ? { containers } : {}), ...(shm ? { volumes: shm.volumes } : {}), ...move } } } : {})
+    await this.mode(name, 'Running', new Date().toISOString(), quiet || shm || move || free ? { podTemplate: { ...free, ...(quiet || shm || move ? { spec: { ...(quiet || shm ? { containers } : {}), ...(shm ? { volumes: shm.volumes } : {}), ...move } } : {}) } } : {})
   }
 
   async close(name: string): Promise<void> {
