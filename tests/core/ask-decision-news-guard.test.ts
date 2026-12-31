@@ -94,9 +94,9 @@ const REWORDINGS: Array<{ name: string; asks: string[]; numbersReplaced?: true }
     '\u7eb8\u8239\u989c\u8272\u6e05\u5355\u5df2\u586b\u597d\u5e76\u9009\u4e86 Yes\uff0c\u8bf7\u4f60\u5728 Pond to Pond \u4e0a\u68c0\u67e5\u4e00\u904d\u540e\u70b9 Submit\u3002',
   ] },
   { name: 'English, reordered with a recommendation', asks: [
-    'Approve testing on your real iPhone?',
-    'Can I run the tests on your own iPhone? (recommended: yes)',
-    'Testing needs your real iPhone for ten minutes: go ahead?',
+    'Paint the garden gate green?',
+    'Shall the garden gate be painted green? (recommended: yes)',
+    'The garden gate needs a coat of green paint: go ahead?',
   ] },
 ]
 
@@ -246,7 +246,7 @@ describe('a reworded ask is the same decision on every path', () => {
 })
 
 describe('what is news is still news', () => {
-  const base = () => turn(answer('Approve testing on your real iPhone?', ['FOR_USER_ASK_KIND: yes-no']), null, NOW - 3_600_000)
+  const base = () => turn(answer('Paint the garden gate green?', ['FOR_USER_ASK_KIND: yes-no']), null, NOW - 3_600_000)
   const changed = (before: StatusReport, after: StatusReport, extra: Partial<Task> = {}, beforeExtra: Partial<Task> = {}) => {
     const m = moves(taskOf(before, beforeExtra), taskOf(after, extra))
     // The thread and the watch compare the decision id alone: the same decision with new facts keeps them.
@@ -289,7 +289,7 @@ describe('what is news is still news', () => {
     const b = base()
     let prev = b
     for (const word of ['none', 'nothing new', 'No change.', '\u65e0\u65b0\u60c5\u51b5', '\u6ca1\u6709', '\u6682\u65e0\u65b0\u8fdb\u5c55\u3002', '\u306a\u3057']) {
-      const next = turn(answer('Approve testing on your real iPhone?', ['FOR_USER_ASK_KIND: yes-no', `FOR_USER_ASK_NEW: ${word}`]), prev, NOW)
+      const next = turn(answer('Paint the garden gate green?', ['FOR_USER_ASK_KIND: yes-no', `FOR_USER_ASK_NEW: ${word}`]), prev, NOW)
       expect(next.ask_rev, word).toBeUndefined()
       expect(changed(prev, next), word).toEqual([])
       prev = next
@@ -297,12 +297,12 @@ describe('what is news is still news', () => {
   })
   it('a new fact the session names', () => {
     const b = base()
-    const next = turn(answer('Approve testing on your real iPhone? It must happen today.', ['FOR_USER_ASK_NEW: the release moved to today']), b, NOW)
+    const next = turn(answer('Paint the garden gate green? The paint sale ends today.', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: the paint sale moved to today']), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     expect(next.ask_rev).toBe(1)
     expect(changed(b, next)).toEqual(ALL_FACT_PATHS)
     // Named again (the session is shown what it named last): the same fact, no second revision.
-    const again = turn(answer('Approve testing on your iPhone today?', ['FOR_USER_ASK_NEW: the release has moved to today']), next, NOW + 60_000)
+    const again = turn(answer('Paint the garden gate green today?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_NEW: the paint sale has moved to today']), next, NOW + 60_000)
     expect(again.ask_rev).toBe(1)
     expect(changed(next, again)).toEqual([])
   })
@@ -320,8 +320,8 @@ describe('what is news is still news', () => {
     expect(changed(multi, same)).toEqual([])
   })
   it('new options', () => {
-    const b = turn(answer('Which phone should run the tests?', ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: your iPhone (recommended) | the simulator only']), null, NOW - 3_600_000)
-    const next = turn(answer('Which phone should run the tests?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: your iPhone (recommended) | the test iPad | the simulator only']), b, NOW)
+    const b = turn(answer('Which brush paints the garden gate?', ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: the wide brush (recommended) | the roller only']), null, NOW - 3_600_000)
+    const next = turn(answer('Which brush paints the garden gate?', [`FOR_USER_ASK_ID: ${b.ask_id}`, 'FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: the wide brush (recommended) | the small brush | the roller only']), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     expect(changed(b, next)).toEqual(ALL_FACT_PATHS)
   })
@@ -348,12 +348,12 @@ describe('what is news is still news', () => {
   })
   it('a new deadline', () => {
     const b = base()
-    const next = turn(answer('Approve testing on your real iPhone?'), b, NOW)
+    const next = turn(answer('Paint the garden gate green?'), b, NOW)
     expect(changed(b, next, { due_date: '2026-11-12' }, { due_date: '2026-11-20' })).toEqual(ALL_FACT_PATHS)
   })
   it('new evidence', () => {
     const b = base()
-    const next = turn(answer('Approve testing on your real iPhone? Results: https://example.com/run/42'), b, NOW)
+    const next = turn(answer('Paint the garden gate green? Results: https://example.com/run/42', [`FOR_USER_ASK_ID: ${b.ask_id}`]), b, NOW)
     expect(next.ask_id).toBe(b.ask_id)
     expect(changed(b, next)).toEqual(ALL_FACT_PATHS)
   })
@@ -433,31 +433,31 @@ describe('an ask a lead answered for the user stays answered in other words', ()
     expect(held(taskOf(now), answerTo(taskOf(was)))).toBe(false)
   })
   it('the same words with a new fact, option or deadline since the answer: asked again', () => {
-    const was = turn(answer('Approve testing on your real iPhone?'), null, NOW - 3_600_000)
+    const was = turn(answer('Paint the garden gate green?'), null, NOW - 3_600_000)
     const a = answerTo(taskOf(was))
-    const fact = turn(answer('Approve testing on your real iPhone?', ['FOR_USER_ASK_NEW: the tests now erase every photo and reset the phone']), was, NOW)
+    const fact = turn(answer('Paint the garden gate green?', ['FOR_USER_ASK_NEW: the paint now covers the hinges and the lock too']), was, NOW)
     expect(fact.ask_rev).toBe(1)
     expect(held(taskOf(fact), a)).toBe(false)
-    const due = turn(answer('Approve testing on your real iPhone?'), was, NOW)
+    const due = turn(answer('Paint the garden gate green?'), was, NOW)
     expect(held(taskOf(due, { due_date: '2026-11-12' }), a)).toBe(false)
-    const picks = turn(answer('Approve testing on your real iPhone?', ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: Today | Tomorrow']), was, NOW)
+    const picks = turn(answer('Paint the garden gate green?', ['FOR_USER_ASK_KIND: single', 'FOR_USER_ASK_OPTIONS: Today | Tomorrow']), was, NOW)
     expect(held(taskOf(picks), a)).toBe(false)
     // Nothing new: still answered.
-    expect(held(taskOf(turn(answer('Approve testing on your real iPhone?'), was, NOW)), a)).toBe(true)
+    expect(held(taskOf(turn(answer('Paint the garden gate green?'), was, NOW)), a)).toBe(true)
   })
   it('past the hold the same words are a new decision', () => {
-    const was = turn(answer('Approve testing on your real iPhone?'), null, NOW - 3_600_000)
+    const was = turn(answer('Paint the garden gate green?'), null, NOW - 3_600_000)
     expect(answerHolds({ ...answerTo(taskOf(was)), at: iso(NOW - 8 * 24 * 3_600_000) }, was.ask, NOW, { id: was.ask_id!, said: true })).toBe(false)
   })
   it('an ask the user withdrew for good holds past the hold; another decision still comes back', () => {
-    const was = turn(answer('Approve testing on your real iPhone?'), null, NOW - 3_600_000)
+    const was = turn(answer('Paint the garden gate green?'), null, NOW - 3_600_000)
     const gone = { ...answerTo(taskOf(was)), at: iso(NOW - 30 * 24 * 3_600_000), withdrawn: true as const }
-    expect(answerHolds(gone, 'Approve testing on your real iPhone?', NOW)).toBe(true)
-    expect(answerHolds(gone, 'Can I run the tests on your own iPhone?', NOW, { ...taskDecision(taskOf(was))!, said: true })).toBe(true)
+    expect(answerHolds(gone, 'Paint the garden gate green?', NOW)).toBe(true)
+    expect(answerHolds(gone, 'Shall the garden gate be painted green?', NOW, { ...taskDecision(taskOf(was))!, said: true })).toBe(true)
     expect(answerHolds(gone, 'Delete the staging database now that the move is done?', NOW)).toBe(false)
   })
   it('the user writing in the task after a withdrawal lifts it: past the hold the ask comes back', () => {
-    const was = turn(answer('Approve testing on your real iPhone?'), null, NOW - 3_600_000)
+    const was = turn(answer('Paint the garden gate green?'), null, NOW - 3_600_000)
     const gone = { ...answerTo(taskOf(was)), at: iso(NOW - 30 * 24 * 3_600_000), withdrawn: true as const }
     const status = taskOf(was).user_status!
     expect(answeredAbove(status, [gone], NOW).state).toBe('waiting')
@@ -465,7 +465,7 @@ describe('an ask a lead answered for the user stays answered in other words', ()
     expect(answeredAbove(status, [gone], NOW, iso(NOW - 3_600_000)).state).toBe('needs')
   })
   it('a withdrawal is never undone by a later plain answer, nor pushed out by plain ones', () => {
-    const was = turn(answer('Approve testing on your real iPhone?'), null, NOW - 3_600_000)
+    const was = turn(answer('Paint the garden gate green?'), null, NOW - 3_600_000)
     const gone = { ...answerTo(taskOf(was)), withdrawn: true as const }
     let list = keptAnswers([], gone)
     list = keptAnswers(list, { ...answerTo(taskOf(was)), text: 'fine, go' })
