@@ -29,6 +29,8 @@
  *  15. The floating card, open and untouched, moves by nothing.
  *  16. Every decision has its Acknowledge in sight in every room, in one line with its field where the room folds the box's last row. A real
  *      press on each option, on Send and on Acknowledge does what it says, Threads on and off, and a letter beside it still waits.
+ *  17. With the eye of watched threads beside its name, a title whole in sight says of none of its words that there is more, and a cut one does.
+ *  18. Where the card scrolls as one, the rows held at its end stand solid over its words once he answered too.
  * Every page runs the switches of daily use (page-flags.ts dailyPageFlags).
  * Real: the fixture server, a mock CLI session, the threads routes. TOP_HALF_SHOTS=<dir> writes pictures.
  */
@@ -1326,4 +1328,40 @@ for (const size of ['wide', 'short', 'phone'] as const) test(`${size}: the card 
   } finally {
     await pickMode(page, panel, 'on')
   }
+})
+
+for (const size of ['wide', 'small', 'phone'] as const) test(`${size}: a title whole in sight says nothing of more with the eye beside it, and a cut one does`, async ({ page }) => {
+  const { panel, top } = await openTop(page, size, true, ['threads_watch_bar'])
+  for (const id of [CARDS.two, TITLED]) {
+    await pageTo(page, panel, top, id)
+    const title = top.locator('.org-thread-title').first()
+    await expect(title.locator('.thread-watch-key'), 'the eye is on it').toHaveCount(1)
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/title-eye-${size}-${id}.png` })
+    const said = await title.evaluate((q) => ({ says: getComputedStyle(q, '::after').content, under: q.querySelector('.org-thread-title-words')!.getBoundingClientRect().bottom - q.getBoundingClientRect().bottom }))
+    expect(said.says, `${id}: ${Math.round(said.under)} px of its words are under it`).toBe(said.under > 9 ? '"\u2026"' : 'none')
+    if (id === CARDS.two) expect(said.under, 'one line, whole').toBeLessThan(4)
+    if (id === TITLED && size === 'phone') expect(said.under, 'and this one is cut').toBeGreaterThan(9)
+  }
+})
+
+for (const how of ['Acknowledge', 'a pick'] as const) test(`small: answered by ${how} a long question lies under its options and keys, never through them`, async ({ page }) => {
+  // With Clear all on the card he answered stays on show.
+  const { panel, top } = await openTop(page, 'small', true, ['threads_ack_clear'])
+  const id = how === 'a pick' ? 'th-00000000d008' : LONG_ASK, card = top.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+  await pageTo(page, panel, top, id)
+  await expect(panel.getByTestId('session-top'), 'the card scrolls as one').toHaveAttribute('data-one', '')
+  /** The rows held at the card's end over its words, and the ground each stands on. */
+  const held = () => card.locator('.org-thread-box-choices').evaluateAll((rows) => rows.filter((r) => getComputedStyle(r).position === 'sticky').map((r) => {
+    const ground = getComputedStyle(r).backgroundColor, words = [...r.closest('.org-thread')!.querySelectorAll('.org-thread-decision-question, .org-thread-decision-words')].some((w) => w.getBoundingClientRect().bottom > r.getBoundingClientRect().top + 4)
+    return { over: words, solid: !/transparent|, 0\)|\/ 0\)/.test(ground) }
+  }))
+  const tall = (await look(panel)).height
+  expect(await held()).toEqual([{ over: true, solid: true }])
+  if (how === 'Acknowledge') await card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click()
+  else await card.getByTestId('org-answer-option').first().click()
+  await expect(card.getByText(how === 'Acknowledge' ? 'Acknowledged' : /^Chose /).filter({ visible: true }).first()).toBeVisible()
+  await settled(panel)
+  if (SHOTS) await panel.screenshot({ path: `${SHOTS}/small-answered-${how === 'a pick' ? 'pick' : 'ack'}.png` })
+  expect((await held()).map((r) => r.solid), 'as solid as before').toEqual([true])
+  expect(Math.abs((await look(panel)).height - tall)).toBeLessThanOrEqual(1)
 })

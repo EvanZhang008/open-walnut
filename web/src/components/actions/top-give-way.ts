@@ -275,13 +275,22 @@ export function markMore(top: HTMLElement): void {
   for (const b of top.querySelectorAll<HTMLElement>(`.top-thread-list ${OPTIONS_BLOCK}`)) markOptions(b);
   markAsked(top);
 }
+/**
+ * A line of the words of `q`, scrolled to `at`, is under what shows. By its words alone, half a line at least: the eye of a watched thread stands in a
+ * title too, taller than the line, or on one of its own where the words fill theirs, and a title whole in sight said there was more.
+ */
+function lineUnder(q: HTMLElement, at: number): boolean {
+  const cs = getComputedStyle(q), words = q.querySelector('.org-thread-title-words'), end = q.clientHeight + at;
+  const under = (words ? words.getBoundingClientRect().bottom - q.getBoundingClientRect().top - q.clientTop + q.scrollTop : q.scrollHeight) - end;
+  return under > (parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 || 20) / 2;
+}
 /** Marks a question held to a few lines with more of it below, and unmarks it at its end. Answers whether any is held so. */
 export function markAsked(root: HTMLElement): boolean {
   let cut = false;
   for (const q of root.querySelectorAll<HTMLElement>(ASKED_BLOCK)) {
     const more = q.scrollHeight > q.clientHeight + 1;
-    cut ||= more;
-    q.toggleAttribute('data-asked-more', more && q.scrollTop + q.clientHeight < q.scrollHeight - 1);
+    cut ||= more && lineUnder(q, 0);
+    q.toggleAttribute('data-asked-more', more && lineUnder(q, q.scrollTop));
   }
   return cut;
 }

@@ -154,7 +154,9 @@
 .session-top[data-one] .top-thread-list > .org-thread { overflow-y: auto; overscroll-behavior: contain; }
 .session-top[data-one] .top-thread-list :is(.org-thread-title, .org-thread-decision-question, .ask-card-question, .org-thread-summary, .org-thread-entries, .org-thread-boxes-ground, .ask-card-detail, .org-thread-decision-words) { flex: none; max-height: none !important; min-height: 0 !important; overflow: visible !important; }
 .session-top[data-one] .top-thread-list .org-thread[data-state="needs"] .org-thread-title { display: block; white-space: normal; }
-.session-top[data-one] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer, .org-thread-held-ask > .ask-card > .ask-card-answer, .org-thread > .org-thread-ask, .org-thread > .org-thread-follow, .org-thread > .org-thread-actions) { position: sticky; bottom: var(--one-end, 0px); z-index: 1; background: var(--card-bg); box-shadow: 0 16px 0 var(--card-bg); }
+.session-top[data-one] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer, .org-thread-held-ask > .ask-card > .ask-card-answer, .org-thread > .org-thread-ask, .org-thread > .org-thread-follow, .org-thread > .org-thread-actions) { position: sticky; bottom: var(--one-end, 0px); z-index: 1; background: var(--one-ground, var(--card-bg)) !important; box-shadow: 0 16px 0 var(--one-ground, var(--card-bg)) !important; }
+/* Greyed by his answer they stand on that ground, solid still: everything in a greyed card is drawn on the card's own (thread-ack-stay.css), and the words under them showed through. */
+.session-top[data-one] .top-thread-list :is([data-ack-stay], [data-ack-stay-box]) { --one-ground: var(--ack-stay-ground); }
 /* Its one cut line gives that field its room, as in the card that floats: with it the field ran 17 px under the card's end (2026-12-29, 800 x 600). */
 .session-top[data-one] .top-thread-list .org-thread-head > .org-thread-tldr { display: none; }
 /* It stands where the card's end leaves it (--one-end, actions/top-give-way.ts), so no scroll moves it, and no words show under it. A caret in his field
