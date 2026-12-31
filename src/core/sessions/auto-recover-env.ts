@@ -91,6 +91,8 @@ export interface AutoRecoverDeps {
   recoveryOwner: (record: SessionRecord) => Promise<'server' | 'daemon' | 'unknown'>
   /** The host daemon's fold of the session's stream file; null when it cannot answer. */
   fetchSnapshot: (record: SessionRecord) => Promise<SessionSnapshot | null>
+  /** The error the dead session's last turn was cut off by; null when that turn is over for good (unheard-failed-turn.ts). */
+  cutTurnError: (record: SessionRecord, snap: SessionSnapshot) => Promise<string | null>
   /** Does an ACP session's worker live on its host? null: another engine's session, or no answer. Optional in tests. */
   acpWorkerAlive?: (record: SessionRecord) => Promise<boolean | null>
   /** The task's durable directory on the session's host; null = unknown. */
@@ -257,6 +259,7 @@ export function defaultDeps(): AutoRecoverDeps {
         return null
       }
     },
+    cutTurnError: async (record, snap) => (await import('./unheard-failed-turn.js')).cutTurnError(record, snap),
     acpWorkerAlive: async (record) => {
       if (!isAcpEngine(record.engine) || !record.acpRuntimeId) return null
       const { getPooledSnapshotConnection } = await import('../../providers/daemon-connection.js')

@@ -3458,6 +3458,8 @@ export interface SessionRestartLoss {
   bootAt?: string;
   /** Work in flight at death; empty when the last turn had settled. */
   lost: RestartLostWork[];
+  /** Its last turn had ended on this error, which cut it off (sessions/unheard-failed-turn.ts). */
+  turnError?: string;
   /** Background commands still running at death. */
   backgroundCount?: number;
   /** Task phase when the loss was classified. */

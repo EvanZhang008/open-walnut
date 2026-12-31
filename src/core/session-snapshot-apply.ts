@@ -552,6 +552,11 @@ export async function applySnapshot(
     await noteRestartDeath(record, source === 'reconnect-pull' ? 'reconnect' : 'report', `snapshot-apply:${source}`, daemonStartedAt)
   }
 
+  // A turn that failed while its host was out of contact, in a process that lived through it: its
+  // event reached nobody, so the wait that continues it opens here, before the end is written.
+  const unheardError = projected === 'error' && snapshot.cliState !== 'dead' && (actual === 'running' || recoveringConnection)
+    ? await (await import('./sessions/unheard-failed-turn.js')).continueUnheardFailure(record, snapshot, sameTurn) : null
+
   if (sameTurn()) sessionRunner.findSessionByClaudeId(sessionId)?.setForegroundFromSnapshot?.(snapshot, epochChanged)
 
   let reconnectActivityCleared = false
@@ -761,6 +766,7 @@ export async function applySnapshot(
         filledMessage: updates.errorMessage !== undefined,
       })
     }
+    if (unheardError && !updates.errorMessage && (!record.errorMessage || droppedDisproven)) updates.errorMessage = unheardError
   }
 
   if (rewriteOnly) {

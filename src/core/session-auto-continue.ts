@@ -232,6 +232,12 @@ export class SessionAutoContinue {
     return this.pending.has(sessionId) || this.firesInWindow(sessionId) < this.cfg.maxPerHour
   }
 
+  /** A turn that ended so while its host was out of contact: no event said it (sessions/unheard-failed-turn.ts).
+   *  `text` null: its words could not be read, and it is tried once like the others. */
+  takeUnheard(sessionId: string, taskId: string | undefined, text: string | null): void {
+    if (this.cfg.enabled && (text === null || matchesRetryExhaustion(text))) this.schedule(sessionId, taskId)
+  }
+
   private firesInWindow(sessionId: string): number {
     const arr = this.fires.get(sessionId)
     if (!arr) return 0

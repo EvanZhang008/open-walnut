@@ -75,10 +75,14 @@ async function missingRows(pod: string, sid: string, since: number): Promise<Sen
   return rows.filter((m) => !m.lineUuid || !has.get(m.lineUuid))
 }
 
-/** The sessions at work on it as it was lost: some are written down as out of reach by the time that is known. */
+/**
+ * The sessions at work on it as it was lost: some are written down as out of reach by the time that is known,
+ * and one whose turn waits for its model endpoint (sessions/endpoint-wait.ts) is at work too. Nothing else
+ * brings its pod back: that wait only looks at a machine that is there.
+ */
 export async function sessionsAtWork(pod: string): Promise<string[]> {
   const { listSessionsWhere } = await import('../session-tracker.js')
-  return (await listSessionsWhere((s) => s.host === pod && !s.archived && (s.process_status === 'running' || (s.process_status === 'error' && s.status_reason === 'remote_unreachable')))).map((s) => s.claudeSessionId)
+  return (await listSessionsWhere((s) => s.host === pod && !s.archived && (s.process_status === 'running' || (s.process_status === 'error' && s.status_reason === 'remote_unreachable') || s.endpointWait?.state === 'waiting' || s.endpointWait?.state === 'resumed'))).map((s) => s.claudeSessionId)
 }
 
 /**

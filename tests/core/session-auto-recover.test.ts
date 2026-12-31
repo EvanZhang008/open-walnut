@@ -25,6 +25,7 @@ import {
   type AutoRecoverDeps,
 } from '../../src/core/session-auto-recover.js'
 import { RESUME_MESSAGE } from '../../src/core/sessions/restart-loss.js'
+import { cutTurnError } from '../../src/core/sessions/unheard-failed-turn.js'
 import { eventRowId, isEventRowOf } from '../../src/core/sessions/event-rows.js'
 import type { SessionRecord, SessionRestartLoss, TaskPhase } from '../../src/core/types.js'
 import type { SessionSnapshot } from '../../src/providers/daemon-fold.js'
@@ -43,6 +44,8 @@ class World {
   records = new Map<string, SessionRecord>()
   tasks = new Map<string, { phase: TaskPhase; isMain: boolean }>()
   snapshots = new Map<string, SessionSnapshot | null>()
+  /** The words of each session's last error result, in its stream file; an Error: they cannot be read. */
+  errorTexts = new Map<string, string | Error>()
   owner: 'server' | 'daemon' | 'unknown' = 'server'
   load = 0.5
   cwdOk: boolean | null = true
@@ -99,6 +102,11 @@ class World {
       getTask: async (id) => this.tasks.get(id) ?? null,
       recoveryOwner: async () => this.owner,
       fetchSnapshot: async (r) => this.snapshots.get(r.claudeSessionId) ?? null,
+      cutTurnError: (rec, s) => cutTurnError(rec, s, async () => {
+        const text = this.errorTexts.get(rec.claudeSessionId) ?? null
+        if (text instanceof Error) throw text
+        return text
+      }),
       cwdExists: async () => this.cwdOk,
       taskDir: async (taskId) => `/state/open-walnut/tasks/${taskId}`,
       bootTimeMs: () => BOOT,
@@ -264,6 +272,37 @@ describe('boot: only work that was in flight is resumed', () => {
     expect(w.loss('bg')).toMatchObject({ lost: ['background'], backgroundCount: 2 })
     // A settled session on a rebooted machine is still told once (its /tmp is gone).
     expect(w.loss('settled')).toMatchObject({ state: 'skipped', told: false })
+  })
+
+  it('a last turn that ended on an error of the outage was cut; one that is over for good was not', async () => {
+    const w = new World()
+    const sar = make(w)
+    const failed = snap({ lastResult: { isError: true, endOffset: 90 } })
+    const texts: Record<string, string | Error | null> = {
+      refused: 'API Error: 502 relay: Post "http://127.0.0.1:9000/v1/messages": dial tcp 127.0.0.1:9000: connect: connection refused.',
+      timeout: 'Request timed out', unreadable: new Error('no answer'),
+      login: 'API Error: 401 unauthorized', long: 'Prompt too long', wordless: null, clean: 'Request timed out',
+      waiting: 'API Error: Connection refused', handed: 'Request timed out', stopped: 'Request timed out',
+    }
+    for (const [sid, text] of Object.entries(texts)) {
+      const { rec, before } = dead(w, sid, sid === 'handed' ? 'NEED_ACTION' : 'IN_PROGRESS', { host: 'devbox', snapshot: sid === 'clean' ? snap() : failed })
+      if (text !== null) w.errorTexts.set(sid, text)
+      const extra = sid === 'waiting' ? { endpointWait: { state: 'waiting', since: before.lastActiveAt, host: 'devbox', where: 'devbox', resumes: 0 } }
+        : sid === 'stopped' ? { personStop: { id: 'p1', at: before.lastActiveAt, by: 'person', how: 'turn' } } : {}
+      const row = { ...rec, ...extra } as SessionRecord
+      w.records.set(sid, row)
+      expect(sar.noteLoss(row, 'host_restart', before, { requireInfra: false }), sid).toBe(sid !== 'stopped')
+    }
+    await w.advance(1000)
+    expect(Object.fromEntries(Object.keys(texts).map((sid) => [sid, w.loss(sid)?.verdict]))).toEqual({
+      refused: 'resume', timeout: 'resume', unreadable: 'resume',
+      login: 'settled', long: 'settled', wordless: 'settled', clean: 'settled',
+      // Its endpoint wait continues it; its user has it; its person stopped it.
+      waiting: 'settled', handed: 'handed_back', stopped: undefined,
+    })
+    expect(w.loss('refused')).toMatchObject({ lost: ['turn'], told: false, turnError: expect.stringContaining('connection refused') })
+    await w.advance(10 * 60_000)
+    expect(w.sends.map((s) => s.sessionId).sort()).toEqual(['refused', 'timeout', 'unreadable'])
   })
 
   it('a server restart (no reboot) does not bother an idle session with a notice', async () => {

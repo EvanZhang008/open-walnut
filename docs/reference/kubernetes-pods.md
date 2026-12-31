@@ -582,6 +582,17 @@ from its copy on any backend. So (`src/core/pods/sessions-back.ts`):
   is forgotten, since that stream is shorter now;
 - with nothing kept anywhere, the session reads as failed and its task goes back to its owner.
 
+A machine cut off from the network works on for a while: the turn asks for its model, gives up after some
+minutes and ends on an error that reaches nobody. That end is in what the machine kept, and the turn is still
+cut, not finished (`src/core/sessions/unheard-failed-turn.ts`):
+
+- its processes are gone: restart recovery resumes the session, told as above;
+- its processes live, and only the network was away: the session waits for its model endpoint and continues
+  once it answers (`endpoint-wait.ts`), as when the error is heard;
+- a session that already waits for its endpoint as its pod is lost counts as at work, so its pod is made again;
+- an error only the user can clear (a sign-in, a refusal), a turn someone stopped and one that finished stay as
+  they are. Not covered: Codex and the other ACP engines, whose journal does not hold the error's words.
+
 Not covered: a session its own host runs (the experiment `host_runs_sessions`), whose queue is in the pod.
 
 How a pod comes back after its machine is lost has four more numbers, all Walnut's own:

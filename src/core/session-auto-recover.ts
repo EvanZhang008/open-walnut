@@ -619,6 +619,8 @@ export class SessionAutoRecover {
         process_status: (fallbackInFlight ? 'running' : before.status) as SessionRecord['process_status'],
         pendingPermission: before.permission ? { requestId: 'before-loss', receivedAt: '' } : undefined,
       })
+    const turnError = snap ? await this.deps.cutTurnError(record, snap) : null
+    if (turnError) facts.turnError = turnError
     const task = await this.deps.getTask(taskId)
     // A start whose hand-back the error edge wrote before this took it on (the edge
     // and this run side by side): the line never ran, so the task still expects it.
@@ -645,6 +647,7 @@ export class SessionAutoRecover {
       ...(bootAt ? { bootAt } : {}),
       lost,
       ...(facts.backgroundCount ? { backgroundCount: facts.backgroundCount } : {}),
+      ...(turnError ? { turnError } : {}),
       phaseAtLoss: task?.phase ?? null,
       verdict,
       reason,
@@ -669,7 +672,7 @@ export class SessionAutoRecover {
     const stored = await this.deps.patchLoss(sid, (cur) => (cur && cur.state === 'pending' ? loss : cur))
     log.session.info('restart recovery: classified', {
       sessionId: sid, taskId, verdict, reason, cause: finalCause, facts: facts.source,
-      phase: task?.phase ?? null, lost,
+      phase: task?.phase ?? null, lost, ...(turnError ? { turnError } : {}),
     })
     if (!stored || stored.state !== loss.state || stored.at !== loss.at) {
       // A withdraw landed while this classified (it left the settling to it).

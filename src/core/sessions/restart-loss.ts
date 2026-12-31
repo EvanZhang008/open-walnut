@@ -7,7 +7,8 @@
  *     kept on disk across a reboot): a turn still open, background commands
  *     still running (or ended with the host, before the model heard of it: a host
  *     going down stops the commands first), an armed ScheduleWakeup, an armed /loop cron, an open
- *     permission prompt;
+ *     permission prompt, or a last turn that ended on an error its machine's
+ *     outage caused (unheard-failed-turn.ts): over in the fold, cut in fact;
  *   - when the daemon cannot fold it (host offline, file gone, old daemon), the
  *     record's last projected status, which the same fold wrote while it lived;
  *   - the task's phase: NEED_ACTION / TODO / COMPLETE means the work was already
@@ -34,6 +35,8 @@ export interface LossFacts {
   /** Where the facts came from: the stream fold, or the record's last status. */
   source: 'fold' | 'record'
   turnActive: boolean
+  /** The last turn is over, on an error that cut it off (unheard-failed-turn.ts cutTurnError). */
+  turnError?: string
   pendingPermission: boolean
   backgroundCount: number
   wakeupArmed: boolean
@@ -80,7 +83,7 @@ export function factsFromRecord(before: Pick<SessionRecord, 'process_status' | '
 
 export function lostWork(f: LossFacts): RestartLostWork[] {
   const out: RestartLostWork[] = []
-  if (f.turnActive) out.push('turn')
+  if (f.turnActive || f.turnError) out.push('turn')
   if (f.backgroundCount > 0) out.push('background')
   if (f.wakeupArmed) out.push('wakeup')
   if (f.cronActive) out.push('cron')
@@ -109,7 +112,7 @@ export function classifyRestartLoss(input: {
       : { verdict: 'settled', reason: 'the last turn had finished' }
   }
   // A cut turn shows the task was at work. Helpers alone do not: it may wait on the user already.
-  if (input.phaseUnknown && !facts.turnActive) return { verdict: 'handed_back', reason: 'no turn was cut, and this host does not hold the task' }
+  if (input.phaseUnknown && !lost.includes('turn')) return { verdict: 'handed_back', reason: 'no turn was cut, and this host does not hold the task' }
   if (input.cwdMissing) return { verdict: 'cwd_missing', reason: 'the working directory no longer exists' }
   return { verdict: 'resume', reason: `lost: ${lost.join(', ')}` }
 }
@@ -159,7 +162,7 @@ function describeCause(loss: SessionRestartLoss, host: string | undefined): stri
 
 function describeLost(loss: SessionRestartLoss): string {
   const parts: string[] = []
-  if (loss.lost.includes('turn')) parts.push('in the middle of a turn')
+  if (loss.lost.includes('turn')) parts.push(loss.turnError ? 'in a turn whose last request to the model had failed' : 'in the middle of a turn')
   if (loss.lost.includes('background')) {
     const n = loss.backgroundCount ?? 0
     parts.push(n > 0 ? `while ${n} background command${n === 1 ? '' : 's'} you started ${n === 1 ? 'was' : 'were'} still running` : 'while background commands you started were still running')
@@ -197,7 +200,7 @@ export function buildRestartNotice(loss: SessionRestartLoss, opts: { host?: stri
   // Where work that must outlive a reboot belongs (src/core/work-place.ts).
   lines.push(taskDirLine(loss.taskDir ?? null).trim())
   if (lostText) {
-    lines.push('Before continuing, check the real state (files you were editing, whether builds or commands actually finished, git status) instead of assuming your last action completed. Start again or re-arm anything you were waiting on, then carry on with the task.')
+    lines.push('Before continuing, check the real state (files you were editing, whether builds or commands actually finished, git status) instead of assuming your last action completed: how far it got is not certain. Above all, look before you repeat what must not be done twice (a push, a message, a deploy). Start again or re-arm anything you were waiting on, then carry on with the task.')
   }
   return lines.join('\n')
 }

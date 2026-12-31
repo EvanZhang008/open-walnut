@@ -17,7 +17,7 @@ vi.mock('../../../src/core/phase.js', () => ({ handBackTaskOnSessionEnd: async (
 vi.mock('../../../src/core/sessions/resend-already-ran.js', () => ({ lineTakenByHost: async (a: { lineUuid: string }) => { w.asked++; return w.away ? 'unasked' : w.taken.includes(a.lineUuid) ? 'taken' : 'no' } }))
 
 const { WALNUT_HOME } = await import('../../../src/constants.js')
-const { bringSessionsBack, keepDelivered } = await import('../../../src/core/pods/sessions-back.js')
+const { bringSessionsBack, keepDelivered, sessionsAtWork } = await import('../../../src/core/pods/sessions-back.js')
 const { enqueueMessage, getQueue, markProcessing, removeProcessed, removeTaken } = await import('../../../src/core/session-message-queue.js')
 
 let n = 0
@@ -111,6 +111,17 @@ describe('a pod that went back to an earlier state', () => {
     w.record.process_status = 'idle'
     await back({ working: [] })
     expect(await queued()).toEqual([]); expect(w.held).toBe(1)
+  })
+  it('at work as it was lost: a turn that runs, one out of reach, one that waits for its model endpoint', async () => {
+    const wait = (state: string) => ({ process_status: 'error', status_reason: 'snapshot_projection', endpointWait: { state } })
+    for (const [row, at] of [
+      [{ process_status: 'running' }, true], [{ process_status: 'error', status_reason: 'remote_unreachable' }, true],
+      [wait('waiting'), true], [wait('resumed'), true], [wait('gave_up'), false],
+      [{ process_status: 'error', status_reason: 'api_error' }, false], [{ process_status: 'idle' }, false], [{ ...wait('waiting'), archived: true }, false],
+    ] as const) {
+      w.record = { claudeSessionId: S, host: 'pod-t1', ...row }
+      expect(await sessionsAtWork('pod-t1'), JSON.stringify(row)).toEqual(at ? [S] : [])
+    }
   })
   it('nothing is kept of a session on another machine', async () => {
     w.record.host = 'devbox'; await deliver('a')
