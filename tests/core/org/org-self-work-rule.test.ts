@@ -1,8 +1,7 @@
 /**
  * Main and every VP never do the work themselves, except a job of fewer than 3 commands. This is the
- * top rule for both roles. What went wrong (2026-11-03): after a compaction the Walnut VP's start was
- * refused for a full slot, the refusal said "or do this part with your own tools", and it investigated
- * with host_exec itself.
+ * top rule for both roles. A refusal text must not undo it: a start refused for a full slot that says
+ * "or do this part with your own tools" would lead a VP to investigate with host_exec itself.
  *
  * Pinned here: the rule is the FIRST line of both default core instructions, it still holds under the
  * user's own words, the prompt an org node reads carries no line that tells it to do the work itself
@@ -40,9 +39,9 @@ const DO_IT_YOURSELF = [
 const ORG_TASKS = [
   { org_role: 'main' as const, project: 'Main' },
   { org_role: 'lead' as const, project: 'Walnut' },
-  { org_role: 'lead' as const, project: 'Walnut', org_leads: ['Walnut-Idea'] },
-  { org_role: 'lead' as const, project: 'Home', org_vp_only: true, org_leads: ['A', 'B'] },
-  { org_role: 'lead' as const, project: 'Home', org_vp_only: true },
+  { org_role: 'lead' as const, project: 'Walnut', org_leads: ['Paper-Boats'] },
+  { org_role: 'lead' as const, project: 'Garden', org_vp_only: true, org_leads: ['A', 'B'] },
+  { org_role: 'lead' as const, project: 'Garden', org_vp_only: true },
   { org_role: 'lead' as const, project: 'Walnut', org_name: 'Walnut' },
 ]
 
@@ -60,8 +59,8 @@ describe('Main and a VP never do the work themselves', () => {
   })
 
   it('what may be told as fact is said in one place, the charter, and in no copy', async () => {
-    // 2026-12-23, the user: one paragraph in the prompt that gives the reason, no program that scans replies
-    // for words, and no copy of the rule in each role's instructions or in the ops that write to him.
+    // One paragraph in the prompt gives the reason. No program scans replies for words, and no copy of the
+    // rule sits in each role's instructions or in the ops that write to the user.
     expect(TELL_AND_ASK_RULE).toMatch(/only what you, or an agent you sent, read at its source/)
     for (const role of ['main', 'lead'] as const) {
       expect(DEFAULT_ORG_INSTRUCTIONS[role]).not.toMatch(/read at its source/)
@@ -86,7 +85,7 @@ describe('Main and a VP never do the work themselves', () => {
   })
 
   it('the user\'s own words replace the default, and Walnut\'s rule for the role still holds under them', () => {
-    const task = { org_role: 'lead' as const, project: 'Walnut', org_instructions: { text: 'Ship fast.', at: '2026-11-03T08:00:00Z', by: 'human' } }
+    const task = { org_role: 'lead' as const, project: 'Walnut', org_instructions: { text: 'Ship fast.', at: '2026-01-01T00:00:00Z', by: 'human' } }
     const block = coreInstructionsBlock(task)
     expect(block).toMatch(/your user's own instructions for your role/)
     expect(block).toContain('Ship fast.')
@@ -111,8 +110,8 @@ describe('Main and a VP never do the work themselves', () => {
 })
 
 /**
- * The class: no path refuses Main's or a VP's own command. A switch that refused the 4th command was
- * dropped on 2026-11-04: Walnut must not block these commands at all. An org role adds no hook that runs
+ * The class: no path refuses Main's or a VP's own command, and no switch refuses the 4th one:
+ * Walnut must not block these commands at all. An org role adds no hook that runs
  * before a tool, no hook it adds prints a permission decision, and no source file may tie a deny to an
  * org role, except the ones listed here with why.
  */
@@ -146,7 +145,7 @@ describe('nothing refuses Main\'s or a VP\'s own command', () => {
     const ORG = /orgRole|org_role|block_own_commands|blockOwnCommands|pureLeader|pure_leader/
     const hits = walk(SRC).filter((f) => { const t = fs.readFileSync(f, 'utf8'); return DENY.test(t) && ORG.test(t) })
       .map((f) => path.relative(path.resolve(SRC, '..'), f))
-    expect(hits.filter((f) => !ORG_DENY_EXEMPT[f]), 'A path that may refuse Main\'s or a VP\'s own command: the user asked for reminders only').toEqual([])
+    expect(hits.filter((f) => !ORG_DENY_EXEMPT[f]), 'A path that may refuse Main\'s or a VP\'s own command: only reminders are allowed').toEqual([])
     for (const f of Object.keys(ORG_DENY_EXEMPT)) expect(hits, `${f} is listed but no longer matches: drop it`).toContain(f)
     // The retired switch is read nowhere (org-settings.ts only drops an older Walnut's value).
     const readers = walk(SRC).filter((f) => /block_own_commands|blockOwnCommands/.test(fs.readFileSync(f, 'utf8')))
@@ -165,13 +164,13 @@ describe('the spawn reads the org role from the prompt Walnut wrote', () => {
   })
 
   it('the oldest prompt still in use is read too (the Walnut VP spawned as "Walnut lead")', () => {
-    const old = 'You are working on the task "Walnut lead" (id mab116cd-a116, project "Walnut").\n\n'
+    const old = 'You are working on the task "Walnut lead" (id m0000000-0000, project "Walnut").\n\n'
       + 'Your task is the lead of project "Walnut": its open top-level tasks (its teams) report to you, and you report to the user\'s main agent.'
     expect(orgRoleOfPrompt(old)).toBe('lead')
   })
 
   it('a worker that only names its VP or Main is not read as one', () => {
     expect(orgRoleOfPrompt('Your task reports to "Walnut VP" (id x), the VP that leads its project. You are the user\'s main agent is what Main reads.')).toBeUndefined()
-    expect(orgRoleOfPrompt('Your task is a subtask of "Walnut VP" (id mab116cd-a116), your leader.')).toBeUndefined()
+    expect(orgRoleOfPrompt('Your task is a subtask of "Walnut VP" (id m0000000-0000), your leader.')).toBeUndefined()
   })
 })

@@ -1,8 +1,8 @@
 /**
- * A press answers the question he saw, never the one that took its place (2026-12-27: his page still drew "Who carries the
- * boards in?" while the task asked about something else with the same options, and his "Oak" was stored as his answer to that
- * one). What the page sends goes through the page's own send (thread-follow-up-send.ts), the wire's fields and the capture, or
- * the reply door of a card above. On both backends, with his words ending a question and without. Invented garden data.
+ * A press answers the question the page drew, never the one that took its place: a page can still draw an earlier question
+ * while the task asks another with the same options, so the label alone does not say which one is answered.
+ * What the page sends goes through the page's own send (thread-follow-up-send.ts), the wire's fields and the capture, or
+ * the reply door of a card above. On both backends, with the user's words ending a question and without. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -31,9 +31,9 @@ import { threadFollowUp } from '../../../web/src/components/org/thread-follow-up
 
 type Any = any
 const SID = '5e55104a-0000-4000-8000-0000000ca5e2'
-const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
+const KIND = { user_kind: 'spending', user_kind_why: 'the oak fence uses twice the boards in the garden plan' }
 const OPTIONS = ['Larch', 'Oak'], ASK = 'Which wood goes on the fence?', NEXT = 'Shall the old boat be burned as firewood?'
-const FIRST = 'Larch is cheaper, oak lasts twice as long.', ROTTEN = 'It has rotted through.'
+const FIRST = 'Larch is lighter, oak lasts twice as long.', ROTTEN = 'It has rotted through.'
 
 describe.each([['files', false, true], ['the database', true, true], ['the database, his words end no question', true, false]] as const)('on %s', (_name, onDb, ends) => {
   let id = '', T = '', n = 0
@@ -168,13 +168,13 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
     expect(asks(await here(c.id))).toEqual([[ASK, 'choice', 'Oak'], [ASK, 'choice', 'Larch']])
   })
 
-  it.each(['not "the cheap one": Oak', 'Not oak\nLarch is dear', 'Oak, but later', 'Oak?'])('words around an option are words: %j', async (words) => {
+  it.each(['not "the light one": Oak', 'Not oak\nLarch is soft', 'Oak, but later', 'Oak?'])('words around an option are words: %j', async (words) => {
     await report(); const [c] = await asking()
     for (const older of [false, true]) await onPage(c, words, { quotes: true, older })
     expect(asks(await here(c.id)).filter((a: Any) => a[2])).toEqual([])
   })
 
-  // 2026-12-27: typed in the question's field and kept as words, the choice was asked again on every other card. His words stay with it, so one who reads it reads both.
+  // An option typed in the question's field counts as the choice: kept only as words, it would be asked again on every other card. The words stay with it, so a reader sees both.
   it.each([['Oak\nonly on the front half', false], ['Oak\nonly on the front half', true], ['Oak\n\nonly on the front half', false]])('an option on a line of its own, his condition under it, is his choice: %j (an older page: %s)', async (words, older) => {
     await report(); const [c] = await asking(); await onPage(c, words, { quotes: true, older })
     const t = await here(c.id)

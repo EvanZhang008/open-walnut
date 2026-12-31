@@ -204,13 +204,13 @@ describe('3. a thread that waits too long with nothing from the node', () => {
     for (let i = 1; i < fired.length; i++) expect(fired[i]! - fired[i - 1]!).toBeGreaterThanOrEqual(NEEDS_QUIET_MS)
   })
 
-  it('his card names the nearest open linked task deadline, even after a quiet check', () => {
-    const f = openThread(emptyThreads('vp'), { title: 'Pick a date', text: 'Pick the date for the team offsite: May 3 or May 10. Both venues hold it until Friday.', from: 'node', tasks: ['open', 'closed'], options: [{ label: 'Book May 3', recommended: true }, { label: 'Book May 10' }], user_kind: 'user_own', user_kind_why: 'The user asked to pick a date' }, 'task:vp', iso(0)).file
+  it('the card names the nearest open linked task deadline, even after a quiet check', () => {
+    const f = openThread(emptyThreads('vp'), { title: 'Pick a date', text: 'Pick the date for the paper-boat race: May 3 or May 10. Both ponds are kept free until Friday.', from: 'node', tasks: ['open', 'closed'], options: [{ label: 'Book May 3', recommended: true }, { label: 'Book May 10' }], user_kind: 'user_own', user_kind_why: 'The choice between the two dates belongs to the user' }, 'task:vp', iso(0)).file
     const hour = 3600_000
     const tasks = [{ id: 'open', due_date: iso(50 * hour), phase: 'TODO' as const }, { id: 'closed', due_date: iso(30 * hour), phase: 'COMPLETE' as const }, { id: 'other', due_date: iso(29 * hour) }]
     const t = { ...f.threads[0], recheck: { since: iso(0), at: iso(24 * hour), why: 'needs' as const } }
     expect(threadDeadline(t, tasks, T0 + 25 * hour)).toBe(iso(50 * hour))
-    // His card says so; the node is not woken for it (2026-12-23: a card that waits on him is on his card).
+    // The card says so; the node is not woken for it, because a card that waits on the user already shows it.
     expect(overdueLine(t, 'VP', T0 + 27 * hour, (s) => s, iso(50 * hour))).toContain('A linked task is due')
     expect(threadsDueRecheck([t], T0 + 26 * hour, tasks)).toEqual([])
     expect(threadDeadline(t, [{ id: 'open', due_date: 'bad' }], T0)).toBeUndefined()
@@ -229,7 +229,7 @@ describe('3. a thread that waits too long with nothing from the node', () => {
   })
 
   it('a node is woken only for his message with no reply: never for a card that waits on him, nor a quiet one of its own', () => {
-    const f = openThread(emptyThreads('vp'), { title: 'Pick a date', text: 'Pick the date for the team offsite: May 3 or May 10. Both venues hold it until Friday.', from: 'node', options: [{ label: 'Book May 3', recommended: true }, { label: 'Book May 10' }], user_kind: 'user_own', user_kind_why: 'The user asked to pick a date' }, 'task:vp', iso(0)).file
+    const f = openThread(emptyThreads('vp'), { title: 'Pick a date', text: 'Pick the date for the paper-boat race: May 3 or May 10. Both ponds are kept free until Friday.', from: 'node', options: [{ label: 'Book May 3', recommended: true }, { label: 'Book May 10' }], user_kind: 'user_own', user_kind_why: 'The choice between the two dates belongs to the user' }, 'task:vp', iso(0)).file
     expect(threadOverdue(f.threads[0]!, T0 + NEEDS_QUIET_MS)?.why).toBe('needs')
     const quiet = openThread(f, { title: 'Order the chairs', text: 'Under way.', from: 'node', state: 'working' }, 'task:vp', iso(0)).file
     expect(threadsDueRecheck(quiet.threads, T0 + 3 * NEEDS_QUIET_MS)).toEqual([])

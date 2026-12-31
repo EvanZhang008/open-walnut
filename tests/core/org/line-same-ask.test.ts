@@ -1,15 +1,15 @@
 /**
  * A card line that asks the decision its card asks already only draws the card (src/core/org/reply-card-decision.ts
- * asksStanding, needsPatch). 2026-12-26: an agent wrote a decision whole with thread_update (its link, what each choice
- * leads to) and ended its reply with a line of the same choices, so the chat draws the card. The line, which names no
- * question of its own, put a second ask with the question alone, and the whole one was read: he opened the card and saw
- * neither the link nor the choices' words. In the turn that put the decision, whoever wrote it, on this task's thread or
- * another's: one message, with every word of both. In a later turn the same choices alone are no sign: a new asking takes
- * its place, as before; one he only wrote on is asked again whole by a line that says it is that one (ask= or decision="same";
- * 2026-12-27: the line's words are never read for it). Through the turn end's own write, on both stores.
+ * asksStanding, needsPatch). An agent can write a decision whole with thread_update (its link, what each choice leads to)
+ * and end its reply with a line of the same choices, so the chat draws the card. That line names no question of its own, so
+ * it must not put a second ask with the question alone: the card would then lose the link and the choices' words.
+ * In the turn that put the decision, whoever wrote it, on this task's thread or another's: one message, with every word of
+ * both. In a later turn the same choices alone are no sign: a new asking takes its place; one the user only wrote on is
+ * asked again whole by a line that says it is that one (ask= or decision="same"; the line's words are never read for it).
+ * Through the turn end's own write, on both stores.
  * A line of a later turn that asks the same decision with words of its own replaces the words that stand: two drafts of one
- * letter never stand in one message. The first ones stay a message where they are all he was told under his message, for they
- * may hold an answer, and no rule judges what kind of text they are; it is his to read till he acts. Those between are in the list.
+ * letter never stand in one message. The first ones stay a message where they are all the user was told under their message,
+ * for they may hold an answer, and no rule judges what kind of text they are; it stays to read till the user acts. Those between are in the list.
  * Garden data.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -331,11 +331,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       const CHANGE = 'Make it shorter, please.'
       beforeEach(async () => {
         sid = `5e55104a-0000-4000-8000-${String(n).padStart(12, '0')}`
-        // As on his server: each message is read by itself, so his chat words join a card that asks.
+        // With request-response on, each message is read by itself, so the user's chat words join a card that asks.
         setRequestResponse(true)
         resetTurnEnds(); _setTranscriptReadForTesting({ read: async () => null }); await createSessionRecord(sid, NODE, 'Garden', WALNUT_HOME, {})
         vi.setSystemTime(NOW - 60 * 60_000)
-        id = (await store.fileThreadMessage(NODE, { text: 'Write to Rosa about the drain.', via: 'chat', at: ago(60), sid })).thread.id
+        id = (await store.fileThreadMessage(NODE, { text: 'Write to Alice about the seed list.', via: 'chat', at: ago(60), sid })).thread.id
         if (byUpdate) { await put({ reply: OLD }, 50, sid); await turnEnd('It is up.', 49) } else await turnEnd(`${OLD}\n\n${same()}`, 49)
         vi.setSystemTime(NOW - 20 * 60_000)
       })
@@ -348,7 +348,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       it.each([['with seen="yes": the first draft is handled', ' seen="yes"', ['acknowledged', 'reply']], ['with no word that he read it: the first draft is still his to read', '', ['read', null]]] as const)('in the chat, and the line comes %s, and only the second asks', async (_w, seen, was) => {
         await store.fileThreadMessage(NODE, { text: CHANGE, via: 'chat', at: ago(20), sid, asksLines: true } as never)
         await turnEnd(`${NEW}\n\n${same()}`.replace('/>', `${seen}/>`), 10, 49)
-        expect((await read(id)).messages.map((m) => m.text)).toEqual(['Write to Rosa about the drain.', CHANGE])
+        expect((await read(id)).messages.map((m) => m.text)).toEqual(['Write to Alice about the seed list.', CHANGE])
         expect(await words()).toEqual([[OLD, ...was], [NEW, 'decide', null]])
       })
     })

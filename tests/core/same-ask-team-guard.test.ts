@@ -1,8 +1,7 @@
 /**
  * One decision shows once across a whole team, whatever the relation of the tasks that ask it
- * (src/core/same-ask.ts, same-ask-tree.ts; 2026-11-04, a VP's reflection after 874bac109: siblings
- * under one lead asked the same design decision, and an ask Main had already answered still waited
- * on the user).
+ * (src/core/same-ask.ts, same-ask-tree.ts). Siblings under one lead can ask the same decision, so
+ * only one of them may show it, and an ask Main has already answered must not still wait on the user.
  *
  * Every task of a fixture org that has one task of each relation (a subtask, a grandchild, siblings
  * under one task, top-level siblings in one project, cousins across a VP's two projects, a lead's own
@@ -19,7 +18,7 @@ import { teamKeysOf, teammatesIndex } from '../../src/core/same-ask-tree.js'
 import { askKey } from '../../src/core/same-ask.js'
 import type { Task } from '../../src/core/types.js'
 
-const ASK = 'Should the deploy handler wait for the plugin rollout?'
+const ASK = 'Should the seed list wait for the shed to be repainted?'
 const T0 = '2026-11-04T09:00:00.000Z'
 const NOW = Date.parse('2026-11-04T10:00:00.000Z')
 
@@ -30,7 +29,7 @@ function task(id: string, extra: Partial<Task> = {}): Task {
   return {
     id, title: `Task ${id}`, phase: asks ? 'NEED_ACTION' : 'IN_PROGRESS', project: 'Garden', status: 'todo',
     created_at: `2026-11-0${1 + (n % 3)}T00:00:${String(n).padStart(2, '0')}.000Z`, phase_changed_at: T0,
-    ...(asks ? { session_id: `sid-${id}`, status_report: { state: 'needs', ask: ASK, ask_id: 'ask-rollout1', ask_own: { kind: 'user_own', why: 'He decides the design' }, at: '2026-11-04T09:30:00.000Z', rule: 2 } } : {}),
+    ...(asks ? { session_id: `sid-${id}`, status_report: { state: 'needs', ask: ASK, ask_id: 'ask-seeding1', ask_own: { kind: 'user_own', why: 'The user decides the order' }, at: '2026-11-04T09:30:00.000Z', rule: 2 } } : {}),
     ...extra,
   } as Task
 }
@@ -130,11 +129,11 @@ describe('one decision shows once across a team', () => {
     const vp = task('stable-vp', { org_role: 'lead' });
     const a = task('stable-old', { created_at: '2026-11-01T00:00:00Z' });
     const b = task('stable-new', { created_at: '2026-11-02T00:00:00Z' });
-    a.status_report = { ...a.status_report!, ask: 'Approve the authentication step for the sandbox account?', ask_id: 'ask-shared', ask_distinct: true };
-    b.status_report = { ...b.status_report!, ask: 'Confirm this same pending phone challenge?', ask_id: 'ask-shared', ask_distinct: true };
+    a.status_report = { ...a.status_report!, ask: 'Approve the new shelf labels for the village library?', ask_id: 'ask-shared', ask_distinct: true };
+    b.status_report = { ...b.status_report!, ask: 'Confirm this same pending label design?', ask_id: 'ask-shared', ask_distinct: true };
     const settled = settle([vp, a, b]);
     expect(settled.filter((t) => t.user_status?.state === 'needs')).toHaveLength(1);
-    b.status_report = { ...b.status_report, ask_id: 'ask-other', ask: 'Approve authentication for the production account?' };
+    b.status_report = { ...b.status_report, ask_id: 'ask-other', ask: 'Approve new labels for the returns box?' };
     const separate = settle([vp, a, b]);
     expect(separate.filter((t) => t.user_status?.state === 'needs')).toHaveLength(2);
   });

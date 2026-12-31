@@ -17,7 +17,7 @@ import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
 import { disposeLoadedPlugins, loadPlugins, pluginBackendHandoverStrict, pluginBackendPlaceable, pluginBackendPlacementRefusal, pluginPlacementGroup, settlePluginBackend } from '../../../src/core/integration-loader.js'
 import { credentialsNotSentWords, setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 
-const AWAY = 'Its backend runs on oldmac, the machine that led before the switch.'
+const AWAY = 'Its backend runs on box-one, the machine that led before the switch.'
 let away = new Set<string>()
 const registries: IntegrationRegistry[] = []
 
@@ -27,7 +27,7 @@ beforeEach(() => {
   fs.writeFileSync(TASKS_FILE, JSON.stringify({ version: 1, tasks: [] }))
   fs.writeFileSync(CONFIG_FILE, yaml.dump({ version: 1, user: { name: 'test' }, defaults: { priority: 'none' }, plugins: { jira: { base_url: 'https://tracker.example.test' } } }))
   away = new Set()
-  setPluginBackendAnswers({ elsewhere: (id) => (away.has(id) ? AWAY : null), heldOn: (id) => (away.has(id) ? 'oldmac' : null) })
+  setPluginBackendAnswers({ elsewhere: (id) => (away.has(id) ? AWAY : null), heldOn: (id) => (away.has(id) ? 'box-one' : null) })
 })
 
 afterEach(async () => {
@@ -65,7 +65,7 @@ describe('a plugin backend held here while another machine runs it', () => {
   })
 
   it('held already, in other words now (the boot hold became the host\'s report): the record says them, nothing loads', async () => {
-    let why = 'Placed on oldmac, the machine that led before the switch: it waits for that machine to say whether it runs it there.'
+    let why = 'Placed on box-one, the machine that led before the switch: it waits for that machine to say whether it runs it there.'
     setPluginBackendAnswers({ elsewhere: (id) => (id === 'jira' ? why : null), heldOn: () => null })
     const registry = await loaded()
     expect(await settlePluginBackend(registry, 'jira')).toMatchObject({ state: 'disabled', reason: why })
@@ -103,7 +103,7 @@ describe('a plugin backend held here while another machine runs it', () => {
     expect(registry.get('jira')).toBeUndefined()
   })
 
-  // Review round 2, N5: an installed plugin's word about where it keeps its credentials is all it
+  // An installed plugin's word about where it keeps its credentials is all it
   // would rest on, and on Bun the guards there cannot stop each way its code could write the home.
   it('an installed plugin is refused on the machine that led before, in plain words, and placeable on any other; one with jobs keeps run_on for its jobs', async () => {
     const external = (id: string, extra: Record<string, unknown> = {}) => {
@@ -113,7 +113,7 @@ describe('a plugin backend held here while another machine runs it', () => {
       fs.writeFileSync(path.join(dir, 'dist', 'server.mjs'), 'export function activate() {}\nexport const jobs = { poll: async () => {} }\n')
     }
     external('acme-plain')
-    // What an older build of this branch took as its word: it says nothing now.
+    // A `credentials` claim in the manifest is not trusted: it changes nothing.
     external('acme-said', { credentials: 'secrets' })
     external('acme-jobs', { jobs: { poll: { every: '5m' } } })
     const registry = await loaded()
@@ -161,17 +161,17 @@ describe('a plugin backend held here while another machine runs it', () => {
   })
 })
 
-// Review round 1, H1 (its rest): a credential saved on the leader for a plugin that runs on another
+// A credential saved on the leader for a plugin that runs on another
 // machine does not reach it; the save's answer says so (PUT /api/config `notices`).
 describe('a credential saved here for a plugin that runs elsewhere', () => {
-  const names = { plugin: (id: string) => (id === 'jira' ? 'Jira' : id), host: (key: string) => (key === 'oldmac' ? 'Old Mac' : key) }
+  const names = { plugin: (id: string) => (id === 'jira' ? 'Jira' : id), host: (key: string) => (key === 'box-one' ? 'Box One' : key) }
   it('is said not to reach that machine, only when its credential changed and only while it runs there', () => {
     const before = { jira: { base_url: 'https://tracker.example.test', auth: { type: 'pat', token: 'fake-token-a' } } }
     const newToken = { jira: { ...before.jira, auth: { type: 'pat', token: 'fake-token-b' } } }
     expect(credentialsNotSentWords(before, newToken, names)).toEqual([])
     away.add('jira')
     expect(credentialsNotSentWords(before, newToken, names)).toEqual([
-      'Saved here. Old Mac still uses its own sign-in for Jira.',
+      'Saved here. Box One still uses its own sign-in for Jira.',
     ])
     // Another setting of it, or a plugin with no credential in its settings: nothing to say.
     expect(credentialsNotSentWords(before, { jira: { ...before.jira, base_url: 'https://other.example.test' } }, names)).toEqual([])

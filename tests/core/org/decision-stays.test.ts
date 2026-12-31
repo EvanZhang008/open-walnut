@@ -1,5 +1,5 @@
 /**
- * A decision he has not made never leaves him by itself (src/core/org/undecided.ts; 2026-12-26, threads_request_response).
+ * A decision he has not made never leaves him by itself (src/core/org/undecided.ts).
  * It goes in three ways: he picked or wrote an answer, the agent says it is void and why, or the agent asks another in its
  * place. A plain reply of the agent, whatever state it gives the card, leaves the question and its choices where they are.
  * Through the store's own doors, on both backends. Invented garden data in a temp home.
@@ -236,7 +236,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await asks()).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.ask)).toEqual(['Pine or cedar for the lid?'])
     await node({ state: 'answered', done: true, reply: 'The lid is measured.' })
     expect(await waits()).toEqual(WAITS)
-    const next = await openNodeThread(N, { title: 'Lid', text: 'Buy the lid?', reply: 'Buy the lid?', from: 'node', state: 'needs', ask: 'Buy the lid?', options: [{ label: 'Buy' }, { label: 'Make' }], user_kind: 'user_own', user_kind_why: 'It is his money.', supersedes: [ID] } as never, BY, from, { ...door, sameSubject: true } as never)
+    const next = await openNodeThread(N, { title: 'Lid', text: 'Buy the lid?', reply: 'Buy the lid?', from: 'node', state: 'needs', ask: 'Buy the lid?', options: [{ label: 'Buy' }, { label: 'Make' }], user_kind: 'user_own', user_kind_why: 'It is his choice of lid.', supersedes: [ID] } as never, BY, from, { ...door, sameSubject: true } as never)
     expect([(await waits()).requests, (await waits(next.id)).requests]).toEqual([0, 1])
   })
 
@@ -842,7 +842,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   })
 
   it('a card the agent opened itself is not closed over its open question by a done line, nor by a close with no reason', async () => {
-    const own = await openNodeThread(N, { title: 'Lid', text: 'Buy the lid?', reply: 'Buy the lid?', from: 'node', state: 'needs', ask: 'Buy the lid?', options: [{ label: 'Buy' }, { label: 'Make' }], user_kind: 'user_own', user_kind_why: 'It is his money.' } as never, BY, from, { ...door, sameSubject: true } as never)
+    const own = await openNodeThread(N, { title: 'Lid', text: 'Buy the lid?', reply: 'Buy the lid?', from: 'node', state: 'needs', ask: 'Buy the lid?', options: [{ label: 'Buy' }, { label: 'Make' }], user_kind: 'user_own', user_kind_why: 'It is his choice of lid.' } as never, BY, from, { ...door, sameSubject: true } as never)
     await writeOwnThreads(N, () => ({ writes: [{ id: own.id, patch: { close: 'dropped' }, fallback: { state: 'answered', reply: 'The lid is measured.' } }], opens: [] }), BY)
     expect([(await thread(own.id)).closed, (await waits(own.id)).requests]).toEqual([undefined, 1])
     await writeOwnThreads(N, () => ({ writes: [{ id: own.id, patch: { close: 'dropped' } }], opens: [] }), BY)

@@ -4,12 +4,12 @@
  * run (`ci-run:<run URL>`). A push's run, a run naming no task or several, and a router never get it:
  * the router decides those as before, with the run's facts in its context.
  *
- * Why (2026-12-16): three "Run failed: iOS fleet run - main" mails went to the main CI task, though
- * each run was one task's own test of its change and its title named that task.
+ * Why: a "Run failed: Shelf label run - main" subject names only the branch, so it does
+ * not show that a run belongs to one task; the run's title or tag does.
  *
- * 2026-12-26, one night: 17 "Run failed" mails started a turn each in 4 tasks. In most of them only a job
- * had been cancelled, and the others told a task what the run it waited for had told it already. Such
- * a notice stays in the mailbox and starts no turn; one with a failed job goes on as before.
+ * A notice of a run where jobs were only cancelled, or one that repeats what the awaited run already
+ * told its task, stays in the mailbox and starts no turn, because it brings nothing to act on. One with
+ * a failed job goes on as before.
  *
  * GitHub, the mail cache, the task store and the route are fakes. All repositories and ids are invented.
  */
@@ -29,12 +29,12 @@ const REPO = 'acme-labs/marina-app'
 const UUID = '7c1e9a42-3b5d-5f60-8a71-0d2e4c6b9f13'
 const SHORT = 'mq4k2x9a-5c3e'
 const SENDER = 'notifications@github.com'
-const SUBJECT = `[${REPO}] Run failed: iOS fleet run - main (1fd97d2)`
+const SUBJECT = `[${REPO}] Run failed: Shelf label run - main (0a1b2c3)`
 const runUrl = (id: string) => `https://github.com/${REPO}/actions/runs/${id}`
-const BODY = (id: string) => `[${REPO}] iOS fleet run workflow run\n\nRepository: ${REPO}\nWorkflow: iOS fleet run\n\nView results: ${runUrl(id)}\n\nJobs:\n  * iOS fleet run (ui) failed`
+const BODY = (id: string) => `[${REPO}] Shelf label run workflow run\n\nRepository: ${REPO}\nWorkflow: Shelf label run\n\nView results: ${runUrl(id)}\n\nJobs:\n  * Shelf label run (ui) failed`
 
 /** Workflow ids, as GitHub numbers them; their names come from the workflows endpoint. */
-const WORKFLOWS: Record<number, string> = { 444645983: 'iOS fleet run', 501: 'CI', 502: 'Release' }
+const WORKFLOWS: Record<number, string> = { 100000001: 'Shelf label run', 501: 'CI', 502: 'Release' }
 const workflowId = (name: string) => Number(Object.entries(WORKFLOWS).find(([, one]) => one === name)![0])
 
 /**
@@ -43,8 +43,8 @@ const workflowId = (name: string) => Number(Object.entries(WORKFLOWS).find(([, o
  */
 function ghRun(id: string, event: string, title: string, over: { sha?: string; name?: string; actor?: string } = {}) {
   return {
-    id: Number(id), event, head_branch: 'main', display_title: title, name: title, workflow_id: workflowId(over.name ?? 'iOS fleet run'),
-    head_sha: over.sha ?? '1fd97d2aa0c4e5b6d7f8091a2b3c4d5e6f708192', triggering_actor: { login: over.actor ?? 'pat-marina' },
+    id: Number(id), event, head_branch: 'main', display_title: title, name: title, workflow_id: workflowId(over.name ?? 'Shelf label run'),
+    head_sha: over.sha ?? '0a1b2c3aa0c4e5b6d7f8091a2b3c4d5e6f708192', triggering_actor: { login: over.actor ?? 'pat-marina' },
   }
 }
 
@@ -81,9 +81,9 @@ beforeEach(() => { clearGithubRunCache(); clearRunOwnerPass() })
 
 describe('githubRunNotice', () => {
   it('reads the repository, outcome, workflow, branch, commit and run of a GitHub run notice', () => {
-    expect(githubRunNotice(SENDER, SUBJECT, BODY('49906359283'))).toEqual({
-      repo: REPO, outcome: 'failed', workflow: 'iOS fleet run', branch: 'main', sha: '1fd97d2',
-      runId: '49906359283', runUrl: runUrl('49906359283'),
+    expect(githubRunNotice(SENDER, SUBJECT, BODY('10000000001'))).toEqual({
+      repo: REPO, outcome: 'failed', workflow: 'Shelf label run', branch: 'main', sha: '0a1b2c3',
+      runId: '10000000001', runUrl: runUrl('10000000001'),
     })
   })
 
@@ -103,9 +103,9 @@ describe('githubRunNotice', () => {
 
 describe('taskIdsIn', () => {
   it('finds both task id forms in a run title, a UUID once and never its pieces', () => {
-    expect(taskIdsIn(`iOS fleet run ${UUID}-20261216T193727Z-18682`)).toEqual([UUID])
-    expect(taskIdsIn(`iOS fleet run ${SHORT}-20261216T193727Z-18682`)).toEqual([SHORT])
-    expect(taskIdsIn('Push gate 1fd97d2c0ffee')).toEqual([])
+    expect(taskIdsIn(`Shelf label run ${UUID}-20260101T100000Z-10001`)).toEqual([UUID])
+    expect(taskIdsIn(`Shelf label run ${SHORT}-20260101T100000Z-10001`)).toEqual([SHORT])
+    expect(taskIdsIn('Push gate 0a1b2c3c0ffee')).toEqual([])
   })
 
   /**
@@ -137,11 +137,11 @@ describe('githubRunOwner', () => {
   const notice = githubRunNotice(SENDER, SUBJECT, BODY('101'))!
 
   it('a run dispatched by hand goes to the task its title names', async () => {
-    const d = deps({ 101: ghRun('101', 'workflow_dispatch', `iOS fleet run ${UUID}-20261216T193727Z-18682`) }, [{ id: UUID }])
+    const d = deps({ 101: ghRun('101', 'workflow_dispatch', `Shelf label run ${UUID}-20260101T100000Z-10001`) }, [{ id: UUID }])
     const found = await githubRunOwner(notice, d)
     expect(found.owner).toEqual({ taskId: UUID, by: 'title' })
     expect(found.facts?.event).toBe('workflow_dispatch')
-    expect(d.ghCalls).toEqual([['api', `repos/${REPO}/actions/runs/101`], ['api', `repos/${REPO}/actions/workflows/444645983`]])
+    expect(d.ghCalls).toEqual([['api', `repos/${REPO}/actions/runs/101`], ['api', `repos/${REPO}/actions/workflows/100000001`]])
   })
 
   it('a push\'s run never goes by its title: the title is a commit message', async () => {
@@ -154,7 +154,7 @@ describe('githubRunOwner', () => {
 
   it('no owner for a title naming no existing task, two tasks, or only a router', async () => {
     const title = (t: string) => ({ 101: ghRun('101', 'workflow_dispatch', t) })
-    expect((await githubRunOwner(notice, deps(title(`iOS fleet run ${UUID}-x`), []))).owner).toBeUndefined()
+    expect((await githubRunOwner(notice, deps(title(`Shelf label run ${UUID}-x`), []))).owner).toBeUndefined()
     clearGithubRunCache()
     expect((await githubRunOwner(notice, deps(title(`run ${UUID} and ${SHORT}`), [{ id: UUID }, { id: SHORT }]))).owner).toBeUndefined()
     clearGithubRunCache()
@@ -180,7 +180,7 @@ describe('githubRunOwner', () => {
   })
 
   it('a mail whose run GitHub describes differently (another commit, workflow or branch) names nobody', async () => {
-    const title = `iOS fleet run ${UUID}-x`
+    const title = `Shelf label run ${UUID}-x`
     for (const run of [
       ghRun('101', 'workflow_dispatch', title, { sha: 'ffff0000aaaa1111bbbb2222cccc3333dddd4444' }),
       ghRun('101', 'workflow_dispatch', title, { name: 'Release' }),
@@ -192,7 +192,7 @@ describe('githubRunOwner', () => {
   })
 
   it('names the owner, the run and why "main" is not the owner in its reason and brief', () => {
-    const facts = { runId: '101', url: runUrl('101'), event: 'workflow_dispatch', branch: 'main', title: `iOS fleet run ${UUID}-x`, workflow: 'iOS fleet run', sha: '1fd97d2', actor: 'pat-marina' }
+    const facts = { runId: '101', url: runUrl('101'), event: 'workflow_dispatch', branch: 'main', title: `Shelf label run ${UUID}-x`, workflow: 'Shelf label run', sha: '0a1b2c3', actor: 'pat-marina' }
     const { reason, text } = githubRunRoute(notice, { taskId: UUID, by: 'title' }, facts)
     expect(reason.length).toBeLessThanOrEqual(500)
     expect(reason).toContain('started by workflow_dispatch (pat-marina) on main')
@@ -202,18 +202,18 @@ describe('githubRunOwner', () => {
 })
 
 describe('the workflow is read apart from the run', () => {
-  // 2026-12-20: a fleet run titled "iOS fleet run mab112cd-a112-...-unit" went to another task: GitHub's
-  // run `name` is its run-name, so the workflow check compared the title with "iOS fleet run" and failed.
+  // A run titled "Shelf label run <task id>-...-unit" must reach the task it names. GitHub's
+  // run `name` is its run-name, so a workflow check on it would compare the title with "Shelf label run" and fail.
   it('a run whose name is its run-name still names its owner, the workflow read from its workflow id', async () => {
-    const d = deps({ 101: ghRun('101', 'workflow_dispatch', `iOS fleet run ${SHORT}-20261220T173047Z-unit`) }, [{ id: SHORT }])
+    const d = deps({ 101: ghRun('101', 'workflow_dispatch', `Shelf label run ${SHORT}-20260102T100000Z-unit`) }, [{ id: SHORT }])
     const found = await githubRunOwner(githubRunNotice(SENDER, SUBJECT, BODY('101'))!, d)
     expect(found.owner).toEqual({ taskId: SHORT, by: 'title' })
-    expect(found.facts?.workflow).toBe('iOS fleet run')
-    expect(d.ghCalls.map((one) => one[1])).toEqual([`repos/${REPO}/actions/runs/101`, `repos/${REPO}/actions/workflows/444645983`])
+    expect(found.facts?.workflow).toBe('Shelf label run')
+    expect(d.ghCalls.map((one) => one[1])).toEqual([`repos/${REPO}/actions/runs/101`, `repos/${REPO}/actions/workflows/100000001`])
   })
 
   it('a workflow GitHub does not name is no mismatch: commit and branch still decide', async () => {
-    const run = { ...ghRun('101', 'workflow_dispatch', `iOS fleet run ${UUID}-x`), workflow_id: 999 }
+    const run = { ...ghRun('101', 'workflow_dispatch', `Shelf label run ${UUID}-x`), workflow_id: 999 }
     const found = await githubRunOwner(githubRunNotice(SENDER, SUBJECT, BODY('101'))!, deps({ 101: run }, [{ id: UUID }]))
     expect(found.owner?.taskId).toBe(UUID)
     expect(found.facts?.workflow).toBe('')
@@ -262,7 +262,7 @@ describe('routeNamedOwners (the wake\'s first step)', () => {
     const reads: string[] = []
     const routes: Array<Record<string, unknown>> = []
     const d = {
-      ...deps({ 301: ghRun('301', 'workflow_dispatch', `iOS fleet run ${UUID}-t-1`), 302: ghRun('302', 'push', 'Merge things', { sha: 'abc1234ffff0000aaaa1111bbbb2222cccc3333', name: 'CI' }) }, [{ id: UUID }]),
+      ...deps({ 301: ghRun('301', 'workflow_dispatch', `Shelf label run ${UUID}-t-1`), 302: ghRun('302', 'push', 'Merge things', { sha: 'abc1234ffff0000aaaa1111bbbb2222cccc3333', name: 'CI' }) }, [{ id: UUID }]),
       resolve: async (s: RouterSource) => items.get(s.message)!.item,
       read: async (s: RouterSource) => { reads.push(s.message); const one = items.get(s.message)!; return content(one.item, one.body) },
       route: async (input: Record<string, unknown>) => { routes.push(input); return { route: {} as never, fresh: true } },
@@ -336,9 +336,9 @@ describe('routeNamedOwners (the wake\'s first step)', () => {
     await routeNamedOwners('mail', 'router-task', [src(id)], d as never)
     return routes
   }
-  const own = (id: string) => ghRun(id, 'workflow_dispatch', `iOS fleet run ${UUID}-t-1`)
-  const gate = (id: string) => ghRun(id, 'workflow_dispatch', 'Push gate 1fd97d2c0ffee', { name: 'CI' })
-  const GATE_SUBJECT = `[${REPO}] Run failed: CI - main (1fd97d2)`
+  const own = (id: string) => ghRun(id, 'workflow_dispatch', `Shelf label run ${UUID}-t-1`)
+  const gate = (id: string) => ghRun(id, 'workflow_dispatch', 'Push gate 0a1b2c3c0ffee', { name: 'CI' })
+  const GATE_SUBJECT = `[${REPO}] Run failed: CI - main (0a1b2c3)`
 
   it('leaves a run whose only unpassed jobs were cancelled in the mailbox, a named task\'s run or anyone\'s', async () => {
     for (const [id, run, subject] of [['601', own('601'), SUBJECT], ['602', gate('602'), GATE_SUBJECT]] as const) {

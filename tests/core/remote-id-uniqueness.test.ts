@@ -1,10 +1,9 @@
 /**
- * The remote-identity invariant is STRUCTURAL, not procedural (2026-09-02).
+ * The remote-identity invariant is STRUCTURAL, not procedural.
  *
- * "One remote item maps to at most one local task" was enforced three times by a
- * racy read (`findTaskByExtId` then insert), and forked tasks three times: Apr
- * 2026, Aug 2026 (the ledger), and Sep 2026 (this round, 3 tasks in one sync
- * tick). This file pins the replacements:
+ * "One remote item maps to at most one local task" cannot be enforced by a racy
+ * read (`findTaskByExtId` then insert): two writers can both miss and fork the
+ * task. This file pins the structural guards:
  *
  *   A. The partial UNIQUE ext-id index — the constraint itself, its default
  *      (paths[0] is unique), the pre-existing-duplicate fallback, and the
@@ -258,14 +257,14 @@ describe('A. partial UNIQUE ext-id index', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('B. isRemoteIdClaimedByLiveTask', () => {
-  it('B1: an id owned by a live task is claimed — this is the gate the fork slipped through', async () => {
+  it('B1: an id owned by a live task is claimed — this gate prevents a fork', async () => {
     await addTasksBulk([makeTask('t-owner', 'R1')]);
     recordRemoteLink({ source: SOURCE, remoteId: 'R1', taskId: 't-owner', state: 'owned' });
     expect(isRemoteIdClaimedByLiveTask(SOURCE, 'R1')).toEqual({ claimed: true, byTaskId: 't-owner' });
   });
 
   it('B2: a claim written BEFORE the owner carries the id still blocks (the migration window)', async () => {
-    // Exactly the 5-second window that forked mtizcojk-c15a: the remote POST has
+    // The window in which a task can fork during a migration: the remote POST has
     // returned, so the ledger row exists, but the local row still holds the OLD
     // id. A pull landing here must be refused even though findTaskByExtId misses.
     await addTasksBulk([makeTask('t-owner', 'OLD')]);

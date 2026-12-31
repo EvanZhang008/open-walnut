@@ -2,10 +2,10 @@
  * A session stays findable by the files it touched however long its transcript grew
  * (src/core/search/session-ledger.ts).
  *
- * 2026-12-14: a session appended to a golden-cases file with `cat >>` 210 MB before the end of its
- * 1.1 GB transcript. Its search document held only the transcript's end (the newest 4 MB read, then
- * the newest 50 KB of text), so a search for the file's name never named it. These tests drive the
- * real read pipeline (transcript on disk, the real index) with a transcript past both bounds.
+ * A session's search document holds only the transcript's end (the newest 4 MB read, then the newest
+ * 50 KB of text), so a file touched before that, for example with `cat >>`, must be findable by name
+ * from the ledger. These tests drive the real read pipeline (transcript on disk, the real index)
+ * with a transcript past both bounds.
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -393,10 +393,10 @@ describe('every session document carries the ledger', () => {
 
 describe('names in the index', () => {
   it('find a doc by the whole name only, never by a prefix of it', () => {
-    index.upsert({ kind: 'session', ref: 's-names', title: 'Build work', updatedAt: 1, identifiers: ['s-names'], names: ['lanternhub-push-approval.md'] });
-    index.upsert({ kind: 'task', ref: 't-ctx', title: 'LanternHub website', updatedAt: 1 });
-    expect(index.search('lanternhub-push-approval.md').map((h) => h.ref)).toContain('s-names');
-    expect(index.search('lanternhub').map((h) => h.ref)).not.toContain('s-names');
+    index.upsert({ kind: 'session', ref: 's-names', title: 'Build work', updatedAt: 1, identifiers: ['s-names'], names: ['paperboat-race-rules.md'] });
+    index.upsert({ kind: 'task', ref: 't-ctx', title: 'PaperBoat website', updatedAt: 1 });
+    expect(index.search('paperboat-race-rules.md').map((h) => h.ref)).toContain('s-names');
+    expect(index.search('paperboat').map((h) => h.ref)).not.toContain('s-names');
   });
 
   it('keep the hash of a doc without names, and travel to a copy of the index', async () => {

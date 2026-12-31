@@ -33,20 +33,20 @@ const HOST = 'cloudbox'
 const REMOTE_ACCOUNT = '/home/me'
 const BASE = Date.UTC(2026, 10, 13, 4, 0, 0)
 
-/** A VP reflection prompt: it names a notes path on the Mac, which a detached run must handle. */
+/** A seed list prompt: it names a notes path on the Mac, which a detached run must handle. */
 const VP_REFLECTION = [
-  'Daily Platform VP reflection. Do it now, as the Platform VP, before 21:00 Pacific.',
-  '1. Evidence, today\'s Pacific date only: what bothered the user (task_history rows with sentBy "person").',
+  'Daily garden seed list summary. Do it now, as the garden helper, in one pass.',
+  '1. Evidence, today\'s Pacific date only: which seed packets lack a label (task_history rows with sentBy "person").',
   '2. Every item becomes one outcome: memory: your MEMORY.md and the project memory.',
   '   Read yesterday\'s file first (same path, yesterday\'s date).',
-  `3. Write the result in Chinese to ${NOTES}/walnut/reflections/Claude-Platform-VP-reflection-<YYYY-MM-DD>.md (today's Pacific date).`,
+  `3. Write the seed list summary to ${NOTES}/walnut/reflections/Claude-Garden-seed-list-summary-<YYYY-MM-DD>.md (today's Pacific date).`,
   '4. The user: only a decision only they can make goes to them (one human_inbox_send letter).',
 ].join('\n')
 
 /** A Main reflection prompt: a folder with a trailing colon, and a vault-relative note. */
 const MAIN_REFLECTION = [
   'Daily reflection for Main.',
-  `0. Gather the VPs first. Read today's four VP reflections in ${NOTES}/walnut/reflections:`,
+  `0. Gather the VPs first. Read today's VP reflections in ${NOTES}/walnut/reflections:`,
   '   Claude-Walnut-VP-reflection-<YYYY-MM-DD>.md (Walnut VP vp-walnut-1).',
   '5. Write the reflection in Chinese to the vault note walnut/reflections/Claude-Main-reflection-<YYYY-MM-DD>.md.',
 ].join('\n')
@@ -54,10 +54,10 @@ const MAIN_REFLECTION = [
 const sessionJob = (prompt: string, over: Partial<CronJob> & { config?: Record<string, unknown> } = {}): CronJob => {
   const { config, ...rest } = over
   return {
-    id: 'job-vp-reflection', name: 'Platform VP daily reflection', enabled: true, wakeMode: 'now', createdAtMs: BASE, updatedAtMs: BASE,
+    id: 'job-vp-reflection', name: 'Lighthouse VP daily reflection', enabled: true, wakeMode: 'now', createdAtMs: BASE, updatedAtMs: BASE,
     sessionTarget: 'isolated', payload: { kind: 'agentTurn', message: prompt },
-    schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'America/Los_Angeles' },
-    executor: { type: 'session', config: { target: 'vp-platform', prompt, instructions: prompt, ...config } },
+    schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'UTC' },
+    executor: { type: 'session', config: { target: 'vp-lighthouse', prompt, instructions: prompt, ...config } },
     state: {}, ...rest,
   } as unknown as CronJob
 }
@@ -65,13 +65,13 @@ const sessionJob = (prompt: string, over: Partial<CronJob> & { config?: Record<s
 const mainJob = (prompt = MAIN_REFLECTION): CronJob => ({
   id: 'job-main-reflection', name: 'Main daily reflection', enabled: true, wakeMode: 'now', createdAtMs: BASE, updatedAtMs: BASE,
   sessionTarget: 'main', payload: { kind: 'systemEvent', text: prompt },
-  schedule: { kind: 'cron', expr: '0 21 * * *', tz: 'America/Los_Angeles' },
+  schedule: { kind: 'cron', expr: '0 21 * * *', tz: 'UTC' },
   executor: { type: 'main-agent', config: { instructions: prompt } },
   state: {},
 } as unknown as CronJob)
 
 const VP: OfflineOwner = {
-  id: 'vp-platform', title: 'Platform', project: 'Platform', phase: 'IN_PROGRESS', org_role: 'lead', org_name: 'Platform',
+  id: 'vp-lighthouse', title: 'Lighthouse', project: 'Lighthouse', phase: 'IN_PROGRESS', org_role: 'lead', org_name: 'Lighthouse',
   org_instructions: { text: 'Answer the user in short sentences. Delegate code work to your teams.', at: '2026-11-10T00:00:00.000Z' },
   memory: { text: '- The seed list waits on the watering plan.', at: '2026-11-12T00:00:00.000Z' },
 }
@@ -81,10 +81,10 @@ const WORKER: OfflineOwner = { id: 'w-1', title: 'Paper-boat race', project: 'Wa
 /** The owner's saved conversation: a person's long message (over the 4k a tail clips), the agent's answer, a tool row. */
 const LONG_USER = `Please look at the release notes: ${'n'.repeat(6000)} END-OF-LONG`
 const TRANSCRIPT: OwnerTranscript = {
-  sessionId: 'sess-owner-1', savedAt: '2026-11-13T03:59:00.000Z', truncated: false,
+  sessionId: 'sess-owner-1', savedAt: '2026-11-13T04:00:00.000Z', truncated: false,
   messages: [
-    { role: 'user', text: 'Morning: fix the flaky deploy check.', timestamp: '2026-11-13T01:00:00.000Z' },
-    { role: 'assistant', text: 'Done, the check is green.', timestamp: '2026-11-13T01:05:00.000Z' },
+    { role: 'user', text: 'Sample line: count the seed packets.', timestamp: '2026-11-13T01:00:00.000Z' },
+    { role: 'assistant', text: 'Sample answer: ten packets.', timestamp: '2026-11-13T01:05:00.000Z' },
     { role: 'assistant', text: 'Bash: ls', timestamp: '2026-11-13T01:06:00.000Z', kind: 'tool' },
     { role: 'user', text: LONG_USER, timestamp: '2026-11-13T02:00:00.000Z' },
   ],
@@ -125,7 +125,7 @@ describe('offlinePortability: which routines a detached worker may run, item by 
     expect(r.ok).toBe(true)
     if (!r.ok) return
     // The whole name, its date placeholder included (the path reader stops at the "<").
-    expect(r.notes).toEqual([{ named: `${NOTES}/walnut/reflections/Claude-Platform-VP-reflection-<YYYY-MM-DD>.md`, note: 'walnut/reflections/Claude-Platform-VP-reflection-<YYYY-MM-DD>.md' }])
+    expect(r.notes).toEqual([{ named: `${NOTES}/walnut/reflections/Claude-Garden-seed-list-summary-<YYYY-MM-DD>.md`, note: 'walnut/reflections/Claude-Garden-seed-list-summary-<YYYY-MM-DD>.md' }])
     expect(isOfflinePortable(sessionJob(VP_REFLECTION), VP, env)).toBe(true)
   })
 
@@ -195,28 +195,28 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     const spec = await offlineRoutineStartOf(sessionJob(VP_REFLECTION), HOST, d)
     expect(spec).not.toBeNull()
     expect(spec).toMatchObject({
-      home: MAC_HOME, host: HOST, title: 'Routine: Platform VP daily reflection', project: 'Routines',
-      cwd: `${REMOTE_ACCOUNT}/.open-walnut`, message: frameAsWalnut(VP_REFLECTION, 'routine', 'routine:job-vp-reflection:Platform VP daily reflection'), mode: 'auto', modeNamed: false,
+      home: MAC_HOME, host: HOST, title: 'Routine: Lighthouse VP daily reflection', project: 'Routines',
+      cwd: `${REMOTE_ACCOUNT}/.open-walnut`, message: frameAsWalnut(VP_REFLECTION, 'routine', 'routine:job-vp-reflection:Lighthouse VP daily reflection'), mode: 'auto', modeNamed: false,
     })
     // The generic context is built for the run's own task (the token), never as the owner, never with its role.
     expect(d.contextCalls).toHaveLength(1)
-    expect(d.contextCalls[0][0]).toEqual({ id: START_TASK_TOKEN, title: 'Routine: Platform VP daily reflection', project: 'Routines' })
+    expect(d.contextCalls[0][0]).toEqual({ id: START_TASK_TOKEN, title: 'Routine: Lighthouse VP daily reflection', project: 'Routines' })
     expect(d.contextCalls[0][1]).toBe(`${REMOTE_ACCOUNT}/.open-walnut`)
     expect(d.contextCalls[0][2]).toBe(HOST)
     const ctx = spec!.context!
-    expect(ctx.startsWith('You are working on the task "Routine: Platform VP daily reflection" (id __WALNUT_ROUTINE_TASK_ID__')).toBe(true)
+    expect(ctx.startsWith('You are working on the task "Routine: Lighthouse VP daily reflection" (id __WALNUT_ROUTINE_TASK_ID__')).toBe(true)
     expect(ctx).toContain('User rules as of now.')
     // Who it works for, and how.
-    expect(ctx).toContain('"Platform" (id vp-platform)')
-    expect(ctx).toContain('"Platform" (id vp-platform), the "Platform" VP, the lead (VP) of project "Platform"')
+    expect(ctx).toContain('"Lighthouse" (id vp-lighthouse)')
+    expect(ctx).toContain('"Lighthouse" (id vp-lighthouse), the "Lighthouse" VP, the lead (VP) of project "Lighthouse"')
     // Its conversation from the saved copy (no live read on a primary that is away), skimmed.
-    expect(ctx).toContain('task_history id=vp-platform fresh=false compact=true')
-    expect(ctx).toContain('agent_memory_read task=vp-platform')
-    expect(ctx).toContain('agent_memory_write task=vp-platform')
-    expect(ctx).toMatch(/task_send to=vp-platform[^\n]*expect_reply=false/)
+    expect(ctx).toContain('task_history id=vp-lighthouse fresh=false compact=true')
+    expect(ctx).toContain('agent_memory_read task=vp-lighthouse')
+    expect(ctx).toContain('agent_memory_write task=vp-lighthouse')
+    expect(ctx).toMatch(/task_send to=vp-lighthouse[^\n]*expect_reply=false/)
     expect(ctx).toMatch(/do the work yourself/i)
     // The Mac path is a note on the notes API, not a file here.
-    expect(ctx).toContain(`"${NOTES}/walnut/reflections/Claude-Platform-VP-reflection-<YYYY-MM-DD>.md" is the note path "walnut/reflections/Claude-Platform-VP-reflection-<YYYY-MM-DD>.md"`)
+    expect(ctx).toContain(`"${NOTES}/walnut/reflections/Claude-Garden-seed-list-summary-<YYYY-MM-DD>.md" is the note path "walnut/reflections/Claude-Garden-seed-list-summary-<YYYY-MM-DD>.md"`)
     expect(ctx).toMatch(/note_read[^\n]*note_write/)
     // A write that needs the server is not done.
     expect(ctx).toMatch(/needs the Walnut server[^\n]*not done/i)
@@ -230,7 +230,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     expect(ctx).toMatch(/credentials/i)
     // It rides a def the daemon reads as it is.
     expect(validateClockStartSpec(spec).ok).toBe(true)
-    const def = validateTriggerDef({ id: 'j', name: 'n', clock: { schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'America/Los_Angeles' }, fromMs: BASE }, start: spec })
+    const def = validateTriggerDef({ id: 'j', name: 'n', clock: { schedule: { kind: 'cron', expr: '0 20 * * *', tz: 'UTC' }, fromMs: BASE }, start: spec })
     expect(def.ok && def.def.start).toEqual(spec)
   })
 
@@ -251,7 +251,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
 
   it('a lead with no VP name reads as one clause; the instructions\' own asks (its instructions, a message to a task) are not forbidden', async () => {
     const spec = await offlineRoutineStartOf(sessionJob(VP_REFLECTION), HOST, deps({ tasks: [{ ...VP, org_name: undefined }] }))
-    expect(spec?.context).toContain('"Platform" (id vp-platform), the lead (VP) of project "Platform"')
+    expect(spec?.context).toContain('"Lighthouse" (id vp-lighthouse), the lead (VP) of project "Lighthouse"')
     const never = spec!.context!.split('\n').find((l) => l.startsWith('- Never complete'))
     expect(never).toBeDefined()
     expect(never).not.toMatch(/instructions/)
@@ -273,9 +273,9 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
 
   it('carries the owner\'s saved conversation: the newest visible messages whole (a >4k person message too), its session, time and truncation', async () => {
     const ctx = (await offlineRoutineStartOf(sessionJob(VP_REFLECTION), HOST, deps()))!.context!
-    expect(ctx).toContain('<owner_conversation task="vp-platform" session="sess-owner-1" saved_at="2026-11-13T03:59:00.000Z" messages="3" older_not_here="0" left_out="0">')
+    expect(ctx).toContain('<owner_conversation task="vp-lighthouse" session="sess-owner-1" saved_at="2026-11-13T04:00:00.000Z" messages="3" older_not_here="0" left_out="0">')
     expect(ctx).toContain(`[2026-11-13T02:00:00.000Z] user:\n${LONG_USER}`)
-    expect(ctx).toContain('[2026-11-13T01:05:00.000Z] agent:\nDone, the check is green.')
+    expect(ctx).toContain('[2026-11-13T01:05:00.000Z] agent:\nSample answer: ten packets.')
     expect(ctx).not.toContain('Bash: ls')
     expect(ctx).toMatch(/never its whole history/)
     expect(ctx).toMatch(/never say you read all of it/)
@@ -321,18 +321,18 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
   })
 
   it('offlineOwnerIdOf: the owner the start samples, by the same resolution, Main never made', async () => {
-    expect(await offlineOwnerIdOf(sessionJob(VP_REFLECTION), deps())).toBe('vp-platform')
+    expect(await offlineOwnerIdOf(sessionJob(VP_REFLECTION), deps())).toBe('vp-lighthouse')
     expect(await offlineOwnerIdOf(mainJob(), deps())).toBe('main-1')
     expect(await offlineOwnerIdOf(mainJob(), deps({ mainTask: async () => null }))).toBeNull()
-    const moved = { ...VP, id: 'vp-old', phase: 'COMPLETE', transferred_to: 'vp-platform' }
-    expect(await offlineOwnerIdOf(sessionJob(VP_REFLECTION, { config: { target: 'vp-old' } }), deps({ tasks: [moved, VP] }))).toBe('vp-platform')
+    const moved = { ...VP, id: 'vp-old', phase: 'COMPLETE', transferred_to: 'vp-lighthouse' }
+    expect(await offlineOwnerIdOf(sessionJob(VP_REFLECTION, { config: { target: 'vp-old' } }), deps({ tasks: [moved, VP] }))).toBe('vp-lighthouse')
     expect(await offlineOwnerIdOf(sessionJob(VP_REFLECTION), deps({ getTask: async () => { throw new Error('store down') } }))).toBeNull()
   })
 
   it('a moved owner: the task it moved to is the owner', async () => {
-    const moved = { ...VP, id: 'vp-old', phase: 'COMPLETE', transferred_to: 'vp-platform' }
+    const moved = { ...VP, id: 'vp-old', phase: 'COMPLETE', transferred_to: 'vp-lighthouse' }
     const spec = await offlineRoutineStartOf(sessionJob(VP_REFLECTION, { config: { target: 'vp-old' } }), HOST, deps({ tasks: [moved, VP] }))
-    expect(spec?.context).toContain('(id vp-platform)')
+    expect(spec?.context).toContain('(id vp-lighthouse)')
   })
 
   it('an owner whose conversation is on that host already: no detached run (its own delivery takes it there)', async () => {
@@ -379,7 +379,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     const asked: string[][] = []
     const spec = await offlineRoutineStartOf(sessionJob(VP_REFLECTION), HOST, deps({ notesBlocker: async (_h, notes) => { asked.push([...notes]); return null } }))
     expect(spec).not.toBeNull()
-    expect(asked).toEqual([['walnut/reflections/Claude-Platform-VP-reflection-<YYYY-MM-DD>.md']])
+    expect(asked).toEqual([['walnut/reflections/Claude-Garden-seed-list-summary-<YYYY-MM-DD>.md']])
     expect(await offlineRoutineStartOf(sessionJob(VP_REFLECTION), HOST, deps({ notesBlocker: async () => 'the host keeps no copy of the notes' }))).toBeNull()
     // A routine that names no note is not asked about the copy.
     const quiet = vi.fn(async () => 'never asked')
@@ -418,7 +418,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     const ctx = spec!.context!
     expect(ctx).not.toContain('RULE-HEAD')
     expect(ctx).not.toContain('<owner_instructions')
-    expect(ctx).toMatch(/owner_instructions is \d+ characters, too long to copy here: read them whole with task_get vp-platform before you act/)
+    expect(ctx).toMatch(/owner_instructions is \d+ characters, too long to copy here: read them whole with task_get vp-lighthouse before you act/)
     const quotedMemory = /<owner_memory[^>]*>\n([\s\S]*?)\n<\/owner_memory>/.exec(ctx)?.[1] ?? ''
     expect(quotedMemory.startsWith('MEM-HEAD\n- line 0 ')).toBe(true)
     expect(quotedMemory).not.toContain('MEM-TAIL')
@@ -427,7 +427,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     // Cut at a line end: its last line is a whole one of the file.
     expect(memText.startsWith(`${head}\n`)).toBe(true)
     // A neutral line: only its head is here and where the rest is; never an order to rewrite the owner's file.
-    expect(quotedMemory).toContain('more characters) It is over its limit; only its head is here; read it whole with agent_memory_read task=vp-platform.')
+    expect(quotedMemory).toContain('more characters) It is over its limit; only its head is here; read it whole with agent_memory_read task=vp-lighthouse.')
     expect(quotedMemory).not.toMatch(/rewrite|refused/i)
     expect(ctx.length).toBeLessThanOrEqual(START_CONTEXT_MAX)
     // At the limit exactly: still quoted whole.
@@ -447,8 +447,8 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     const spec = await offlineRoutineStartOf(job, HOST, deps({ tasks: [owner], sessionContext: async () => big }))
     expect(spec).not.toBeNull()
     expect(spec!.context!.length).toBeLessThanOrEqual(START_CONTEXT_MAX)
-    expect(spec!.context).toContain('agent_memory_read task=vp-platform')
-    expect(spec!.context).toContain('<owner_conversation task="vp-platform" session="sess-owner-1"')
+    expect(spec!.context).toContain('agent_memory_read task=vp-lighthouse')
+    expect(spec!.context).toContain('<owner_conversation task="vp-lighthouse" session="sess-owner-1"')
     expect(spec!.context).toContain('END-OF-LONG')
     expect(spec!.context).not.toContain('<owner_memory')
   })

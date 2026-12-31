@@ -231,9 +231,9 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
     // A MacBook kept always on still sleeps with its lid closed on AC; that must not open a fix task.
     const { mayBeAsleep, wokeFromSleep, watchStart, SLEEP_CYCLE_MS, FIRST_NAP_MS } = await import('../../../src/core/hosts/host-down-gauge.js')
     const MIN = 60_000
-    const t0 = Date.UTC(2026, 0, 1, 0, 48)
-    // Example Power Nap links of uneven length and spacing, in minutes after the lid closed (start, end).
-    const night: Array<[number, number]> = [[42, 53], [77, 83], [113, 115], [144, 146], [167, 177], [202, 207], [260, 268]]
+    const t0 = Date.UTC(2026, 0, 1, 0, 0)
+    // Synthetic Power Nap links, in minutes after the lid closed (start, end): 10 minutes every 40, then one longer gap.
+    const night: Array<[number, number]> = [[40, 50], [80, 90], [120, 130], [160, 170], [200, 210], [260, 270]]
     /** The longest run of minutes the gauge reads down. `slept` says what the ledger read at each link. */
     const replay = (minutes: number, links: Array<[number, number]>, slept: boolean, watchedSince: number | null = null) => {
       let lastUpAt = t0

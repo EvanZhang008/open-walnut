@@ -1,8 +1,7 @@
 /**
- * A scheduled run names the slot it stands for, in its routine's own zone with the date (2026-11-28:
- * the daily 20:00 Pacific VP reflections were delivered to sessions on a sleeping Mac; the turns ran
- * 1h44m later, one read "today" from another timestamp in its context, called the day done and
- * skipped it). Every way a scheduled run is built says it: the server's clock, the session
+ * A scheduled run names the slot it stands for, in its routine's own zone with the date. A run
+ * delivered to a sleeping host can start late, and without the slot it may read "today" from another
+ * timestamp in its context and skip the work. Every way a scheduled run is built says it: the server's clock, the session
  * clock's lead that every executor reads, and a host daemon's clock (a source guard fails a new builder that does not).
  */
 import { describe, it, expect } from 'vitest'
@@ -12,28 +11,28 @@ import { buildScheduledMessage, scheduledSlotLine } from '../../../src/providers
 import { buildScheduledSessionMessage } from '../../../src/core/routines/trigger-envelope.js'
 import { slotWords } from '../../../src/core/cron/trigger-timing.js'
 
-const SLOT = Date.parse('2026-11-29T04:00:00Z') // Nov 28, 8:00 PM in Los Angeles
-const LA = 'America/Los_Angeles'
+const SLOT = Date.parse('2030-01-15T03:00:00Z') // Jan 14, 10:00 PM in ZONE: the local date differs from the UTC date
+const ZONE = 'America/New_York'
 
 describe('a scheduled run names its slot', () => {
   it('in the routine\'s zone, with the date, on time or late', () => {
-    expect(slotWords(SLOT, LA)).toBe('Nov 28, 2026, 8:00 PM PST')
-    const onTime = buildScheduledMessage('Personal VP daily reflection', 'Write today\'s reflection.', { dueAtMs: SLOT, deliveredAtMs: SLOT + 30_000, tz: LA })
-    expect(onTime).toContain('This run stands for the slot of Nov 28, 2026, 8:00 PM PST')
+    expect(slotWords(SLOT, ZONE)).toBe('Jan 14, 2030, 10:00 PM EST')
+    const onTime = buildScheduledMessage('Garden daily seed list', 'Write today\'s seed list.', { dueAtMs: SLOT, deliveredAtMs: SLOT + 30_000, tz: ZONE })
+    expect(onTime).toContain('This run stands for the slot of Jan 14, 2030, 10:00 PM EST')
     expect(onTime).not.toContain('late.')
-    const late = buildScheduledMessage('Personal VP daily reflection', 'Write today\'s reflection.', { dueAtMs: SLOT, deliveredAtMs: SLOT + 104 * 60_000, tz: LA })
-    expect(late).toContain('Nov 28, 2026, 8:00 PM PST')
+    const late = buildScheduledMessage('Garden daily seed list', 'Write today\'s seed list.', { dueAtMs: SLOT, deliveredAtMs: SLOT + 100 * 60_000, tz: ZONE })
+    expect(late).toContain('Jan 14, 2030, 10:00 PM EST')
     expect(late).toContain('arrives 2h late')
     // No slot known: the prompt alone, as before.
     expect(buildScheduledMessage('x', 'Run.')).not.toContain('stands for the slot')
   })
 
   it('a plain run says it once: the clock leads the body with it, the session envelope adds none', () => {
-    const job = { name: 'Operations VP daily reflection' }
-    const body = `${scheduledSlotLine(SLOT, LA)}\n\nWrite today's reflection.`
+    const job = { name: 'Bakery daily rye order' }
+    const body = `${scheduledSlotLine(SLOT, ZONE)}\n\nWrite today's rye order.`
     const msg = buildScheduledSessionMessage(job, body)
     expect(msg.split('stands for the slot').length - 1).toBe(1)
-    expect(msg).toContain('Nov 28, 2026, 8:00 PM PST')
+    expect(msg).toContain('Jan 14, 2030, 10:00 PM EST')
   })
 
   it('every builder of a scheduled run in src passes its slot (source guard)', () => {

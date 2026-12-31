@@ -1,8 +1,7 @@
 /**
- * A text a leading session receives has one meaning for its role. On 2026-12-22 a lead on Pure leader ran
- * 16 commands of its own in one turn, because its instructions conflicted.
- * Its rule said to run no command of its own; the system prompt, its
- * team's guidance and a hook said to do and to read things itself (src/core/org/source-check.ts).
+ * A text a leading session receives has one meaning for its role. A lead on Pure leader runs no command of
+ * its own, so the system prompt, its team's guidance and the hooks must not tell it to do or to read things
+ * itself: with conflicting instructions it may run commands anyway (src/core/org/source-check.ts).
  *
  * This renders what Walnut sends a Pure leader, a VP and Main: the whole system prompt, every message
  * hint, every hook's words, what they read after a compaction, the notes that ask it to check something again, the
@@ -128,20 +127,20 @@ function hookWords(hooks: Record<string, unknown> | null): string {
 const GUIDANCE = { node: 'Orchard VP', file: '/w/guidance.md', lines: ['Before you give a cause, read it at its source yourself.'] }
 /** What each hint kind renders from. A kind that says nothing to a session that leads has no sample to give. */
 const HINT_SAMPLES: Record<string, Record<string, unknown>> = {
-  question: { request: { arg: '3' }, message: 'why is the bill higher?' },
+  question: { request: { arg: '3' }, message: 'why is the shed greener?' },
   'rich-output': { record: { output_mode: 'rich' } },
   'sent-from': { request: { arg: 'web' } },
   'voice-state': { voiceState: [{ key: 'needs', text: 'Needs the user (1):\n- Paint the gate [gate-1]: green or blue?', digest: 'd1', count: 1 }] },
   'voice-reply': { request: {} },
-  'voice-interrupted': { voiceCut: { id: 'c1', heard: 'The bill' } },
+  'voice-interrupted': { voiceCut: { id: 'c1', heard: 'The shed' } },
   'object-context': {},
   'user-away': { away: { away: true, lastSeenAt: null } },
   'user-focus': { focus: { name: 'Orchard' } },
   brief: { brief: { at: null, stale: true, words: '', key: 'none' } },
-  threads: { thread: { threadId: 'th-1', title: 'Bill', created: true, followUp: false, duplicate: false, open: [], closed: [] } },
-  'threads-tidy': { threadsTidy: { key: 'k', items: ['summary', 'reacted', 'untitled', 'state', 'decide'].map((why, i) => ({ id: `th-${i}`, title: 'Bill', state: 'answered', why })) } },
+  threads: { thread: { threadId: 'th-1', title: 'Shed', created: true, followUp: false, duplicate: false, open: [], closed: [] } },
+  'threads-tidy': { threadsTidy: { key: 'k', items: ['summary', 'reacted', 'untitled', 'state', 'decide'].map((why, i) => ({ id: `th-${i}`, title: 'Shed', state: 'answered', why })) } },
   'threads-held': {},
-  'threads-pile': { threadsHeld: { piles: () => [{ id: 'th-1', title: 'Bill', n: 3, parts: [{ req: 3, at: ['2026-12-27T08:00:00.000Z', '2026-12-27T08:10:00.000Z', '2026-12-27T08:20:00.000Z'] }], newest: '2026-12-27T08:20:00.000Z' }] } },
+  'threads-pile': { threadsHeld: { piles: () => [{ id: 'th-1', title: 'Shed', n: 3, parts: [{ req: 3, at: ['2026-12-27T08:00:00.000Z', '2026-12-27T08:10:00.000Z', '2026-12-27T08:20:00.000Z'] }], newest: '2026-12-27T08:20:00.000Z' }] } },
   'hand-on': {},
   'still-lead': {},
   'team-guidance': {},
@@ -279,7 +278,7 @@ describe('the guard reads what it should', () => {
   })
 
   it('a worker still reads that it does the work itself', () => {
-    const worker = defaultInstructions({ id: 'w-1', title: 'Fix the bill', project: 'Orchard' } as never)
+    const worker = defaultInstructions({ id: 'w-1', title: 'Repaint the shed', project: 'Garden' } as never)
     expect(worker).toContain('do the work with your own tools')
     expect(worker).toContain('decides and finishes the work itself')
   })

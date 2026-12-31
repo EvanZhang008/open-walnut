@@ -15,7 +15,7 @@ const at = (min: number) => new Date(Date.UTC(2026, 10, 8, 4, min)).toISOString(
 
 const main: FollowTask = { id: 'main-1', title: 'Main', org_role: 'main', phase: 'IN_PROGRESS', created_at: at(0) } as FollowTask
 const marina: FollowTask = { id: 'lead-marina', title: 'Marina VP', org_role: 'lead', project: 'Marina', phase: 'IN_PROGRESS', created_at: at(0) } as FollowTask
-const walnut: FollowTask = { id: 'lead-walnut', title: 'Walnut VP', org_role: 'lead', project: 'Walnut', org_leads: ['Walnut-Idea'], phase: 'IN_PROGRESS', created_at: at(0) } as FollowTask
+const walnut: FollowTask = { id: 'lead-walnut', title: 'Walnut VP', org_role: 'lead', project: 'Walnut', org_leads: ['Walnut-Shed'], phase: 'IN_PROGRESS', created_at: at(0) } as FollowTask
 const task = (id: string, extra: Partial<FollowTask>): FollowTask => ({ id, title: `Task ${id}`, phase: 'IN_PROGRESS', ...extra }) as FollowTask
 
 function threadListing(tasks: string[], id = 'th-aaaaaaaaaaaa'): OrgThread {
@@ -29,7 +29,7 @@ function plan(threads: OrgThread[], tasks: FollowTask[], node: FollowTask = mari
 }
 
 describe('the node a task works for', () => {
-  const p = orgPlaces([main, marina, walnut, task('w1', { parent_task_id: walnut.id }), task('w2', { parent_task_id: 'w1', project: 'Marina' }), task('p1', { project: 'Walnut-Idea' }), task('i1', { project: '' })])
+  const p = orgPlaces([main, marina, walnut, task('w1', { parent_task_id: walnut.id }), task('w2', { parent_task_id: 'w1', project: 'Marina' }), task('p1', { project: 'Walnut-Shed' }), task('i1', { project: '' })])
   it('its nearest node above it, else its project\'s lead, else Main', () => {
     expect(ownerNodeOf(p.byId.get('w1')!, p)?.id).toBe(walnut.id)
     // The parent chain wins over the project: a worker's subtask filed in another project is still its team's.
@@ -72,7 +72,7 @@ describe('which threads move (planThreadFollows): only a retired lead\'s, to its
   })
 
   it('a lead whose project another VP took over hands every open thread to that VP; never to a closed one, never a closed thread', () => {
-    const oldLead = { ...marina, id: 'lead-old', project: 'Walnut-Idea', phase: 'COMPLETE' } as FollowTask
+    const oldLead = { ...marina, id: 'lead-old', project: 'Walnut-Shed', phase: 'COMPLETE' } as FollowTask
     const closed = { ...threadListing(['y'], 'th-cccccccccccc'), closed: { how: 'acked' as const, at: at(3), by: 'human' as const } }
     const moves = planThreadFollows([{ node: oldLead, threads: [threadListing([]), threadListing(['x'], 'th-bbbbbbbbbbbb'), closed] }], orgPlaces([main, oldLead, walnut]))
     expect(moves.map((m) => [m.threadId, m.to.id])).toEqual([['th-aaaaaaaaaaaa', walnut.id], ['th-bbbbbbbbbbbb', walnut.id]])

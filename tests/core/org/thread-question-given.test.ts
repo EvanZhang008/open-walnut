@@ -121,7 +121,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(await client()).toEqual(before)
     await patchThread(N, T, { latest: 'At the shop' } as never, BY, undefined, { author: true } as never)
     expect(asked(await client())).toEqual([undefined, undefined, false])
-    await patchThread(N, T, { state: 'needs', ask: ASK, reply: 'Oak lasts forty years.', options: PICKS.map((label) => ({ label })), user_kind: 'spending', user_kind_why: 'It costs him money.' } as never, BY, undefined, { author: true } as never)
+    await patchThread(N, T, { state: 'needs', ask: ASK, reply: 'Oak lasts forty years.', options: PICKS.map((label) => ({ label })), user_kind: 'spending', user_kind_why: 'The fence needs new wood.' } as never, BY, undefined, { author: true } as never)
     expect((await client()).ask).toBe(ASK)
   })
 

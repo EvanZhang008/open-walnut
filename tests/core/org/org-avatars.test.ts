@@ -142,14 +142,14 @@ describe('who wears which', () => {
   it('fitting words', () => {
     expect(fittingCharacter('CRON - Shelf labels')).toBe('clock')
     expect(fittingCharacter('Ticket triage')).toBe('detective')
-    expect(fittingCharacter('Virtual teammate session import')).toBe('headset')
+    expect(fittingCharacter('New teammate session import')).toBe('headset')
     expect(fittingCharacter('Others')).toBe('party')
     expect(fittingCharacter('Maintain the garden')).toBe('walnut')
     expect(fittingCharacter('Something')).toBeUndefined()
     expect(fittingCharacter('DemoAI')).toBe('robot')
     expect(fittingCharacter('Something for the bonsai')).toBeUndefined()
     expect(fittingCharacter('Thai cooking')).toBe('chef')
-    expect(fittingCharacter('Health check-in')).toBe('house')
+    expect(fittingCharacter('Personal check-in')).toBe('house')
   })
 })
 

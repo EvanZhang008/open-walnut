@@ -62,7 +62,7 @@ describe('searchV2Lane', () => {
     index.upsert({
       kind: 'task',
       ref: 't-lane-1',
-      title: 'Fix AcmeEventOperator reconciler',
+      title: 'Fix AcmeSeedOperator reconciler',
       summary: '',
       note: 'The reconciler loops on missing CRDs and never converges.',
       meta: '',
@@ -80,10 +80,10 @@ describe('searchV2Lane', () => {
     index.upsert({
       kind: 'memory',
       ref: '/tmp/fake-memory.md',
-      title: 'AcmeEventOperator lore',
+      title: 'AcmeSeedOperator lore',
       updatedAt: Date.now(),
     });
-    const hits = await searchV2Lane('AcmeEventOperator', { kinds: ['memory'] });
+    const hits = await searchV2Lane('AcmeSeedOperator', { kinds: ['memory'] });
     expect(hits.every((h) => h.kind === 'memory')).toBe(true);
   });
 });

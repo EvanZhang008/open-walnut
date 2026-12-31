@@ -1,7 +1,7 @@
 /**
  * Who wrote each piece of an Org thread (src/core/org/threads-model.ts, thread-answers.ts): the
- * summary's writer, the first post's, each answer's (2026-11-07: a summary's path opened on the
- * node's current machine, though an older session on another host wrote it).
+ * summary's writer, the first post's, each answer's. A path in a summary must open on the host of
+ * the session that wrote it, which can differ from the node's current machine.
  *
  *  - a summary records its writer's verified session only when its words change; a pin, a close,
  *    a state move, or the same words sent again by another session keep the writer it had;
@@ -16,8 +16,8 @@ import {
 } from '../../../src/core/org/threads-model.js'
 import { answersFromRows, letterAnswerOf, type AnswerRow, type LetterTurn } from '../../../src/core/org/thread-answers.js'
 
-const at = (min: number) => new Date(Date.UTC(2026, 10, 7, 4, min)).toISOString()
-const REMOTE = { sid: 'sid-old-remote', host: 'devbox' }
+const at = (min: number) => new Date(Date.UTC(2026, 10, 1, 4, min)).toISOString()
+const REMOTE = { sid: 'sid-old-remote', host: 'box-one' }
 const LOCAL = { sid: 'sid-new-local', host: '__local__' }
 
 function oneThread(): { file: ThreadsFile; id: string } {
@@ -86,25 +86,25 @@ describe('a thread file from before the writer was recorded, or edited by hand',
 
   it('a session with no writer, a session on the user\'s words, a non-string or a writer with no words is dropped', () => {
     expect(raw({ reply: 'x', reply_sid: 'sid-1' }).reply_sid).toBeUndefined()
-    expect(raw({ reply: 'x', reply_by: 'human', reply_sid: 'sid-1', reply_host: 'devbox' })).toMatchObject({ reply_by: 'human' })
+    expect(raw({ reply: 'x', reply_by: 'human', reply_sid: 'sid-1', reply_host: 'box-one' })).toMatchObject({ reply_by: 'human' })
     expect(raw({ reply: 'x', reply_by: 'human', reply_sid: 'sid-1' }).reply_sid).toBeUndefined()
-    expect(raw({ reply: 'x', reply_by: 'task:a', reply_sid: 42, reply_host: 'devbox' }).reply_host).toBeUndefined()
+    expect(raw({ reply: 'x', reply_by: 'task:a', reply_sid: 42, reply_host: 'box-one' }).reply_host).toBeUndefined()
     expect(raw({ reply_by: 'task:a', reply_sid: 'sid-1' }).reply_by).toBeUndefined()
-    expect(raw({ reply: 'x', reply_by: 'task:a', reply_sid: 'sid-1', reply_host: 'devbox' })).toMatchObject({ reply_sid: 'sid-1', reply_host: 'devbox' })
+    expect(raw({ reply: 'x', reply_by: 'task:a', reply_sid: 'sid-1', reply_host: 'box-one' })).toMatchObject({ reply_sid: 'sid-1', reply_host: 'box-one' })
   })
 
   it('an answer and a first post keep only a well-formed session; the user\'s first post keeps none', () => {
     const t = raw({
       messages: [
         { id: 'tm-aaaaaaaaaaaa', at: at(0), text: 'a', sid: 'sid-sent-to', answer: { text: 'old answer', at: at(1) } },
-        { id: 'tm-bbbbbbbbbbbb', at: at(2), text: 'b', answer: { text: 'new answer', at: at(3), sid: 'sid-read', host: 'devbox' } },
-        { id: 'tm-cccccccccccc', at: at(4), text: 'c', answer: { text: 'bad', at: at(5), sid: { x: 1 }, host: 'devbox' } },
+        { id: 'tm-bbbbbbbbbbbb', at: at(2), text: 'b', answer: { text: 'new answer', at: at(3), sid: 'sid-read', host: 'box-one' } },
+        { id: 'tm-cccccccccccc', at: at(4), text: 'c', answer: { text: 'bad', at: at(5), sid: { x: 1 }, host: 'box-one' } },
       ],
-      opener: { text: 'From mail', at: at(0), from: 'mail', by: 'human', sid: 'sid-x', host: 'devbox' },
+      opener: { text: 'From mail', at: at(0), from: 'mail', by: 'human', sid: 'sid-x', host: 'box-one' },
     })
-    // The message's own sid is where his words went, never the answer's writer.
+    // The message's own sid is where the user's words went, never the answer's writer.
     expect(t.messages[0].answer).toEqual({ text: 'old answer', at: at(1) })
-    expect(t.messages[1].answer).toMatchObject({ sid: 'sid-read', host: 'devbox' })
+    expect(t.messages[1].answer).toMatchObject({ sid: 'sid-read', host: 'box-one' })
     expect(t.messages[2].answer?.sid).toBeUndefined()
     expect(t.messages[2].answer?.host).toBeUndefined()
     expect(t.opener?.sid).toBeUndefined()
@@ -114,7 +114,7 @@ describe('a thread file from before the writer was recorded, or edited by hand',
 
 describe('the first post of a thread the node opened', () => {
   it('records the opener\'s verified session; the user\'s and an unplaced caller\'s record none', () => {
-    const input = { title: 'From mail', text: 'Invoice at /home/me/inv.pdf', from: 'mail' as const, state: 'answered' as const }
+    const input = { title: 'From mail', text: 'Seed list at /home/me/seeds.pdf', from: 'mail' as const, state: 'answered' as const }
     expect(openThread(emptyThreads('lead-1'), input, 'task:lead-1', at(0), REMOTE).thread.opener).toMatchObject({ by: 'task:lead-1', sid: REMOTE.sid, host: REMOTE.host })
     const human = openThread(emptyThreads('lead-1'), input, 'human', at(0), REMOTE).thread.opener!
     expect([human.sid, human.host]).toEqual([undefined, undefined])
@@ -151,8 +151,8 @@ describe('an answer keeps the session it was read from', () => {
     expect(letterAnswerOf(note, turns({ sessionId: REMOTE.sid, host: REMOTE.host }))).toEqual({ text: 'In /home/me/notes.txt', at: at(1), from: 'letter', sid: REMOTE.sid, host: REMOTE.host })
     expect(letterAnswerOf(note, turns({ sessionId: REMOTE.sid }))).toEqual({ text: 'In /home/me/notes.txt', at: at(1), from: 'letter', sid: REMOTE.sid })
     // A plugin's turn: no session, but its recorded host names the machine.
-    expect(letterAnswerOf(note, turns({ sessionId: 'external', host: 'devbox' }))).toEqual({ text: 'In /home/me/notes.txt', at: at(1), from: 'letter', sid: 'external', host: 'devbox' })
-    for (const sender of [undefined, { sessionId: 'external' }, { sessionId: 'external', host: '  ' }, { host: 'devbox' }]) {
+    expect(letterAnswerOf(note, turns({ sessionId: 'external', host: 'box-one' }))).toEqual({ text: 'In /home/me/notes.txt', at: at(1), from: 'letter', sid: 'external', host: 'box-one' })
+    for (const sender of [undefined, { sessionId: 'external' }, { sessionId: 'external', host: '  ' }, { host: 'box-one' }]) {
       const got = letterAnswerOf(note, turns(sender))!
       expect([got.sid, got.host]).toEqual([undefined, undefined])
     }

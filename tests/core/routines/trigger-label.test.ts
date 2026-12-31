@@ -33,20 +33,20 @@ function cols(s: string): number {
 }
 
 // A trigger whose name was cut from its prompt (CJK test data as escapes).
-const SEED_LIST = {
-  name: 'The garden-seedbed-watch check fired. Never print packet...',
-  prompt: 'The garden-seedbed-watch check fired. Never print packet numbers or any seed list. Read the items: each says what happened.',
-  description: '\u6BCF 5 \u5206\u949F\u68C0\u67E5 box-one \u4E0A ~/.garden/seed \u91CC\u7684 seed list\uFF1A'
-    + '\u5728\u5C31\u5907\u4EFD\u90A3\u51E0\u884C\uFF080600\uFF09\uFF1B\u88AB\u6539\u6389\u4E14\u5907\u4EFD\u8FD8\u5728',
-  run: 'python3 -I ~/.open-walnut/triggers/garden-seedbed-watch/check.py',
+const BLUE_BOATS = {
+  name: 'The paper-boat-race-demo check fired. Never print rudder...',
+  prompt: 'The paper-boat-race-demo check fired. Never print rudder numbers or any blue boat. Read the items: each says what happened.',
+  description: '\u6BCF 5 \u5206\u949F\u68C0\u67E5 toy-sea \u4E0A ~/.boats/paper \u91CC\u7684 blue boat\uFF1A'
+    + '\u6709\u65B0\u7684\u5C31\u8BB0\u4E0B\u6765\uFF080001\uFF09\uFF1B\u6CA1\u6709\u65B0\u7684\u5C31\u518D\u7B49\u7B49',
+  run: 'python3 -I ~/.open-walnut/triggers/paper-boat-race-demo/check.py',
 };
 
 describe('the label', () => {
-  it('the seed list trigger: a name cut from its prompt becomes a label from its description', () => {
-    expect(L.isFromPrompt(SEED_LIST.name, SEED_LIST.prompt)).toBe(true);
-    const label = L.label(SEED_LIST);
+  it('the blue boat trigger: a name cut from its prompt becomes a label from its description', () => {
+    expect(L.isFromPrompt(BLUE_BOATS.name, BLUE_BOATS.prompt)).toBe(true);
+    const label = L.label(BLUE_BOATS);
     expect(label).not.toMatch(/fired|Never print/);
-    expect(label).toContain('~/.garden/seed');
+    expect(label).toContain('~/.boats/paper');
     // The cadence is the card's own line, not the label's.
     expect(label).not.toContain('5 \u5206\u949F');
     expect(cols(label)).toBeLessThanOrEqual(L.max);
@@ -57,7 +57,7 @@ describe('the label', () => {
     // As written: no trailing word or mark is taken off a label that fits.
     expect(L.label({ name: 'Is CI green?', prompt: 'Read the run.', description: 'd' })).toBe('Is CI green?');
     // A template's label opens no prompt: it stays.
-    expect(L.label({ name: 'Slack #seed-lists', prompt: 'Slack #seed-lists has new messages', description: 'x' })).toBe('Slack #seed-lists');
+    expect(L.label({ name: 'Slack #paper-boats', prompt: 'Slack #paper-boats has new messages', description: 'x' })).toBe('Slack #paper-boats');
     const long = L.label({ name: 'A very long label that someone wrote for this trigger to describe everything it does', description: 'd' });
     expect(cols(long)).toBeLessThanOrEqual(60);
     expect('A very long label that someone wrote for this trigger to describe everything it does'.startsWith(long)).toBe(true);
@@ -94,7 +94,7 @@ describe('the label', () => {
 
   it('never ends inside an id or a word, and never on a dangling word', () => {
     const id = '0000aaaa-0000-4000-8000-00000000000a';
-    const label = L.fromDescription(`\u6BCF 5 \u5206\u949F\u67E5 box-one \u4E0A Mac \u961F\u5217\u91CC\u4EFB\u52A1 ${id} \u7684\u8BF7\u6C42`);
+    const label = L.fromDescription(`\u6BCF 5 \u5206\u949F\u67E5 toy-sea \u4E0A Mac \u961F\u5217\u91CC\u4EFB\u52A1 ${id} \u7684\u8BF7\u6C42`);
     expect(cols(label)).toBeLessThanOrEqual(L.max);
     expect(label.includes(id) || !/[0-9a-f]-?$/.test(label)).toBe(true);
     // A long path with no space is cut at a "/", never down to the bare verb.
@@ -106,7 +106,7 @@ describe('the label', () => {
   });
 
   it('with no description, the check script\'s name; with nothing, never empty', () => {
-    expect(L.label({ name: SEED_LIST.name, prompt: SEED_LIST.prompt, run: SEED_LIST.run })).toBe('garden-seedbed-watch');
+    expect(L.label({ name: BLUE_BOATS.name, prompt: BLUE_BOATS.prompt, run: BLUE_BOATS.run })).toBe('paper-boat-race-demo');
     expect(L.label({ run: 'bash ~/.open-walnut/triggers/pr-comments/poll-pr.sh' })).toBe('poll-pr');
     expect(L.label({})).toBe('Unnamed trigger');
   });
@@ -116,13 +116,13 @@ describe('the label', () => {
 
 function trigger(over: Partial<CronJob> & Record<string, unknown> = {}): CronJob {
   return {
-    id: 'mtrig-0001', name: SEED_LIST.name, description: SEED_LIST.description, enabled: true,
+    id: 'mtrig-0001', name: BLUE_BOATS.name, description: BLUE_BOATS.description, enabled: true,
     createdAtMs: 0, updatedAtMs: 0,
     schedule: { kind: 'every', everyMs: 300_000, anchorMs: 0 },
     sessionTarget: 'isolated', wakeMode: 'now',
-    payload: { kind: 'agentTurn', message: SEED_LIST.prompt },
-    executor: { type: 'session', config: { target: 'mtask-1', prompt: SEED_LIST.prompt } },
-    check: { run: SEED_LIST.run, host: 'local' },
+    payload: { kind: 'agentTurn', message: BLUE_BOATS.prompt },
+    executor: { type: 'session', config: { target: 'mtask-1', prompt: BLUE_BOATS.prompt } },
+    check: { run: BLUE_BOATS.run, host: 'local' },
     state: {},
     ...over,
   } as unknown as CronJob;
@@ -159,8 +159,8 @@ describe('stored trigger names', () => {
     const state = makeState(storePath);
     await ensureLoaded(state, { skipRecompute: true });
     const names = state.store!.jobs.map((j) => j.name);
-    expect(names[0]).toBe(L.label(SEED_LIST));
-    expect(names.slice(1)).toEqual(['Inbox watch: new replies', SEED_LIST.name]);
+    expect(names[0]).toBe(L.label(BLUE_BOATS));
+    expect(names.slice(1)).toEqual(['Inbox watch: new replies', BLUE_BOATS.name]);
     const onDisk = JSON.parse(await fs.readFile(storePath, 'utf-8')) as CronStoreFile;
     expect(onDisk.jobs.map((j) => j.name)).toEqual(names);
 
@@ -176,7 +176,7 @@ describe('stored trigger names', () => {
     state.store = { version: 2, jobs: [trigger()] };
     await persist(state);
     const onDisk = JSON.parse(await fs.readFile(storePath, 'utf-8')) as CronStoreFile;
-    expect(onDisk.jobs[0].name).toBe(L.label(SEED_LIST));
+    expect(onDisk.jobs[0].name).toBe(L.label(BLUE_BOATS));
   });
 
   it('a routine created with a check and no name is named from its description, not its prompt', () => {

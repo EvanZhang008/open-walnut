@@ -101,28 +101,28 @@ describe('causeKeyForError — host connectivity signatures', () => {
   it('groups the start-failure wordings of one unreachable host', () => {
     // The WebSocket connect path says "timeout", the socket layer "timed out";
     // both must match, or the start cards for one frozen daemon share no group.
-    expect(causeKeyForError({ text: 'transport start failed\nWebSocket connection timeout.', host: 'clouddev' }))
-      .toBe('host:clouddev');
+    expect(causeKeyForError({ text: 'transport start failed\nWebSocket connection timeout.', host: 'box-two' }))
+      .toBe('host:box-two');
     // The remote daemon-dir probe names the host in its own sentence.
     expect(causeKeyForError({
-      text: 'daemon dir check on clouddev did not finish ( [0m [0m); Walnut will not guess where the daemon lives, and retries the connect',
-    })).toBe('host:clouddev');
-    expect(causeKeyForError({ text: 'daemon dir check on devbox-2 answered without its result lines' }))
-      .toBe('host:devbox-2');
+      text: 'daemon dir check on box-two did not finish ( [0m [0m); Walnut will not guess where the daemon lives, and retries the connect',
+    })).toBe('host:box-two');
+    expect(causeKeyForError({ text: 'daemon dir check on box-two answered without its result lines' }))
+      .toBe('host:box-two');
     // A DNS failure out of the ssh ProxyCommand, with the host from the hint.
-    expect(causeKeyForError({ text: 'getaddrinfo ENOTFOUND proxy.example.invalid', host: 'clouddev' }))
-      .toBe('host:clouddev');
+    expect(causeKeyForError({ text: 'getaddrinfo ENOTFOUND proxy.example.invalid', host: 'box-two' }))
+      .toBe('host:box-two');
   });
 
   it('accepts dotted and hyphenated aliases as one token', () => {
-    expect(causeKeyForError({ text: 'DaemonConnection not connected to build-host.internal' }))
-      .toBe('host:build-host.internal');
+    expect(causeKeyForError({ text: 'DaemonConnection not connected to box-one.example.com' }))
+      .toBe('host:box-one.example.com');
   });
 });
 
 describe('hostCauseKey / hostOfCauseKey', () => {
   it('round-trips a host alias', () => {
-    for (const host of ['devbox', 'buildhost', 'marina', 'build-host.internal']) {
+    for (const host of ['devbox', 'boxtwo', 'lighthouse', 'box-one.example.com']) {
       expect(hostOfCauseKey(hostCauseKey(host))).toBe(host);
     }
     expect(hostCauseKey('devbox')).toBe('host:devbox');
@@ -151,13 +151,13 @@ describe('the host network dial sentences are host outages', () => {
   it('each answer of the link names the host as the cause', async () => {
     const { explainNetDialFailure } = await import('../../../src/core/hosts/net-link.js');
     const { namesLinkDown } = await import('../../../src/core/notifications/error-cause.js');
-    const raw = new Error('WebSocket connection failed: ECONNRESET (host=devbox-2, url=ws://127.0.0.1:59116)');
+    const raw = new Error('WebSocket connection failed: ECONNRESET (host=box-two, url=ws://127.0.0.1:50000)');
     for (const up of [true, false, null]) {
-      const err = await explainNetDialFailure(raw, 'devbox-2', 'devbox-2', async () => up);
+      const err = await explainNetDialFailure(raw, 'box-two', 'box-two', async () => up);
       // Unknown (null) hands back the socket's own words, which name no host: the
       // log line's host hint carries it then, as the start-failure log gives it.
-      const input = up === null ? { text: err.message, host: 'devbox-2' } : { text: err.message };
-      expect(causeKeyForError(input), `${up}: ${err.message}`).toBe('host:devbox-2');
+      const input = up === null ? { text: err.message, host: 'box-two' } : { text: err.message };
+      expect(causeKeyForError(input), `${up}: ${err.message}`).toBe('host:box-two');
       if (up !== null) expect(namesLinkDown(err.message), `${up}: ${err.message}`).toBe(true);
     }
   });
@@ -173,9 +173,9 @@ describe('the host network dial sentences are host outages', () => {
     // This machine's own daemon needs a restart: not the host's outage.
     const notAnOutage = [/has no host network yet/];
     for (const tpl of sentences) {
-      const text = tpl.replace(/\$\{host\}/g, 'devbox-2').replace(/\$\{[^}]+\}/g, 'x');
+      const text = tpl.replace(/\$\{host\}/g, 'box-two').replace(/\$\{[^}]+\}/g, 'x');
       if (notAnOutage.some((re) => re.test(text))) continue;
-      expect(causeKeyForError({ text }), text).toBe('host:devbox-2');
+      expect(causeKeyForError({ text }), text).toBe('host:box-two');
       expect(namesLinkDown(text), text).toBe(true);
     }
   });

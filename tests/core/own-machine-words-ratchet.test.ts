@@ -2,8 +2,7 @@
  * The server's own machine is named by its platform (src/core/own-machine.ts): "this Mac" on macOS,
  * "this computer" anywhere else. The leader was always a Mac until a leader switch could move it to
  * a Linux box (docs/reference/leader-switch.md), and words that named the server's machine (host
- * `__local__`, `local`, no host) "this Mac" were then false there (2026-11-29: 38 such places, 12
- * on the task move's path).
+ * `__local__`, `local`, no host) "this Mac" are false there, the task move's path included.
  *
  * The class: a literal "this Mac" (any case) in a string or JSX text of src/** or web/src/**,
  * read by the TypeScript parser (comments never count). Each file that still has one is listed

@@ -9,9 +9,9 @@
  *
  * The two properties this file exists to hold apart:
  *
- *   WITHOUT a recorded cut nothing is ever dropped. Round 1 filtered by chain
- *   reachability always-on and measurably deleted 8.4% of rendered rows from
- *   never-rewound sessions, because innocent forks (an api_error line at EOF
+ *   WITHOUT a recorded cut nothing is ever dropped. An always-on filter by
+ *   chain reachability would delete rendered rows from never-rewound
+ *   sessions, because innocent forks (an api_error line at EOF
  *   re-parenting the next user message; a mid-turn slash command branching off
  *   pre-turn state) are topologically identical to rewind branches. Both shapes
  *   are pinned here against an UNFILTERED baseline parse.
@@ -19,8 +19,8 @@
  *   WITH a recorded cut only the recorded region goes. In particular the first
  *   post-rewind turn stays fully visible while `pendingResumeSessionAt` is still
  *   set to the rewind point (the production value, set for the whole first turn):
- *   round 1 truncated display at the rewind point for that entire window and then
- *   froze the poisoned set into the incremental cache.
+ *   truncating display at the rewind point would hide that entire window and then
+ *   freeze the poisoned set into the incremental cache.
  *
  * The user-visible expectations of the old golden case are ported verbatim (no
  * text contains 'ABANDONED'; the surviving texts are all present).
@@ -348,12 +348,11 @@ describe('queue-operation echoes of a rewound-away message', () => {
   });
 
   it('keeps a LIVE pre-cut queue row when the region carries backward-stamped lines', async () => {
-    // The measured ab0147cd shape: an attachment inside the dead region is
-    // stamped minutes BEFORE the rewind point (backward stamps are the norm —
-    // 35/40 real transcripts), so the old [min,max] time window opened before
-    // the cut and deleted live pre-cut Pattern-B rows, including a human-typed
-    // message. Identity keys collect only the region's own enqueue lines, so
-    // the live pre-cut queue row must survive every read.
+    // An attachment inside the dead region can be stamped minutes BEFORE the
+    // rewind point (backward stamps are common in transcripts), so a [min,max]
+    // time window would open before the cut and delete live pre-cut Pattern-B
+    // rows, including typed messages. Identity keys collect only the region's
+    // own enqueue lines, so the live pre-cut queue row must survive every read.
     const t = transcript()
       .user('u1', 'first', { at: T(10) }).assistant('a1', 'reply one', { at: T(11) })
       .raw({ type: 'queue-operation', operation: 'enqueue', sessionId: 's-back', content: 'live mid-turn ask', timestamp: T(12) })

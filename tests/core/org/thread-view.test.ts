@@ -1,12 +1,12 @@
 /**
  * How a thread reads (src/core/org/thread-view.ts): its conversation, numbered, and its card, which
- * keeps only the answers the user has not reacted to (seen 2026-11-01: after replies to answers one
- * through nine, the card still listed the first eight).
+ * keeps only the answers the user has not reacted to, so an answer already replied to is not listed
+ * again.
  */
 import { describe, it, expect } from 'vitest'
 import { listedForHim, newsAt, sharedAnswers, shownToHim, cardView, exchangesOf, unreactedAnswers, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 
-const at = (min: number, sec = 0) => new Date(Date.UTC(2026, 10, 1, 4, min, sec)).toISOString()
+const at = (min: number, sec = 0) => new Date(Date.UTC(2030, 0, 1, 0, min, sec)).toISOString()
 /** `read`: the minute his reply on the card marked the answer read. */
 const msg = (id: string, min: number, text: string, answer?: { min: number; text: string }, read?: number): ViewMessage => ({
   id, at: at(min), text, ...(read !== undefined ? { readAt: at(read) } : {}), ...(answer ? { answer: { at: at(answer.min), text: answer.text } } : {}),
@@ -16,11 +16,11 @@ const msg = (id: string, min: number, text: string, answer?: { min: number; text
 function fiveAsks(): ViewThread {
   return {
     messages: [
-      msg('tm-1', 24, 'what is the small model?', { min: 25, text: 'It is the fast model in the local config.' }, 25.5),
+      msg('tm-1', 24, 'where is the seed list?', { min: 25, text: 'It is in the top drawer of the shed.' }, 25.5),
       msg('tm-2', 25.5, 'which bed has the tulips?', { min: 28, text: 'Both are in the long bed.' }, 28.5),
       msg('tm-3', 26, 'and which has the daffodils?', { min: 28, text: 'Both are in the long bed.' }, 28.5),
-      msg('tm-4', 28.5, 'which part of Walnut, the titles?', { min: 30, text: 'Every small background job.' }),
-      msg('tm-5', 29, 'this is the same thread, why split it?', { min: 30, text: 'Every small background job.' }),
+      msg('tm-4', 28.5, 'which jobs are weekly, the beds?', { min: 30, text: 'Every small garden job.' }),
+      msg('tm-5', 29, 'and is the shed on the same list?', { min: 30, text: 'Every small garden job.' }),
     ],
   }
 }
@@ -29,7 +29,7 @@ describe('a thread as its conversation', () => {
   it('groups the messages one reply answered, numbered by message', () => {
     const xs = exchangesOf(fiveAsks())
     expect(xs.map((x) => [x.n, x.messages.map((m) => m.id)])).toEqual([[1, ['tm-1']], [2, ['tm-2', 'tm-3']], [4, ['tm-4', 'tm-5']]])
-    expect(xs.map((x) => x.answer?.text)).toEqual(['It is the fast model in the local config.', 'Both are in the long bed.', 'Every small background job.'])
+    expect(xs.map((x) => x.answer?.text)).toEqual(['It is in the top drawer of the shed.', 'Both are in the long bed.', 'Every small garden job.'])
   })
 
   it('he wrote after the first two answers, not after the last: the card keeps only the last', () => {
@@ -90,42 +90,42 @@ describe('a thread as its conversation', () => {
 })
 
 describe('one reply that covered messages of different threads', () => {
-  // 2026-11-01: one turn's reply was put under each message the user sent during it, so an
-  // unrelated long answer sat under a message about the task creation UI in another thread.
-  const reply = { min: 30, text: 'Found who pushed it: the tracker sync. And the local-only hook is in progress.' }
-  const tracker = { id: 'th-a', messages: [msg('tm-1', 20, 'who pushed this to the tracker?', reply)] }
-  const local = { id: 'th-b', messages: [msg('tm-2', 22, 'also in create new task UI, a source button', reply)] }
+  // One turn's reply is put under each message the user sent during it, so the same answer can sit
+  // in threads about different subjects.
+  const reply = { min: 30, text: 'The shelf labels are printed. And the rye order is in progress.' }
+  const labels = { id: 'th-a', messages: [msg('tm-1', 20, 'are the shelf labels printed?', reply)] }
+  const bakery = { id: 'th-b', messages: [msg('tm-2', 22, 'also add rye to the bakery order', reply)] }
 
   it('is his to read on each card, and counts there until he reads it on that one', () => {
-    const answered = (t: typeof tracker) => ({ ...t, state: 'answered' })
-    const shared = sharedAnswers([tracker, local])
-    for (const t of [tracker, local]) {
+    const answered = (t: typeof labels) => ({ ...t, state: 'answered' })
+    const shared = sharedAnswers([labels, bakery])
+    for (const t of [labels, bakery]) {
       expect(cardView(t, shared).unread).toHaveLength(1)
       expect(cardView(t, shared).waiting).toEqual([])
     }
     const now = Date.parse(at(60))
-    expect(listedForHim([answered(tracker), answered(local)], now).map((t) => t.id)).toEqual(['th-a', 'th-b'])
-    const read = { ...answered(tracker), messages: tracker.messages.map((m) => ({ ...m, readAt: at(50) })) }
-    expect(listedForHim([read, answered(local)], now).map((t) => t.id)).toEqual(['th-b'])
+    expect(listedForHim([answered(labels), answered(bakery)], now).map((t) => t.id)).toEqual(['th-a', 'th-b'])
+    const read = { ...answered(labels), messages: labels.messages.map((m) => ({ ...m, readAt: at(50) })) }
+    expect(listedForHim([read, answered(bakery)], now).map((t) => t.id)).toEqual(['th-b'])
   })
 
   it('a later answer of its own in the thread still shows', () => {
-    const t = { id: 'th-b', messages: [...local.messages, msg('tm-3', 40, 'and the button label?', { min: 41, text: 'Source.' })] }
-    const card = cardView(t, sharedAnswers([tracker, t]))
-    expect(card.unread.map((x) => x.answer?.text)).toContain('Source.')
+    const t = { id: 'th-b', messages: [...bakery.messages, msg('tm-3', 40, 'and how many loaves?', { min: 41, text: 'Twelve.' })] }
+    const card = cardView(t, sharedAnswers([labels, t]))
+    expect(card.unread.map((x) => x.answer?.text)).toContain('Twelve.')
   })
 })
 
 describe('a message whose reply was not found, between two the same reply covered', () => {
-  // 2026-11-01, real data: five quick messages, one reply; Walnut found no row for the fourth, so
-  // the card showed the one reply twice, before and after it.
-  const reply = { min: 30, text: 'All of these went to the focus task.' }
+  // A message with no reply row between two that share a reply must not split the exchange, or the
+  // card shows the one reply twice, before and after it.
+  const reply = { min: 30, text: 'All of these went to the garden task.' }
   const t: ViewThread = {
     messages: [
-      msg('tm-1', 20, 'all notifications should follow it', reply),
-      msg('tm-2', 21, 'but inside the app it is fine', reply),
-      msg('tm-3', 22, 'no number on the badge either'),
-      msg('tm-4', 23, 'so our do not disturb should be strong', reply),
+      msg('tm-1', 20, 'water the beds in the morning', reply),
+      msg('tm-2', 21, 'but the long bed can wait', reply),
+      msg('tm-3', 22, 'no water for the herbs either'),
+      msg('tm-4', 23, 'so the watering list should be short', reply),
     ],
   }
 
@@ -136,7 +136,7 @@ describe('a message whose reply was not found, between two the same reply covere
   })
 
   it('one sent after the reply still waits on its own, and one between two different replies stays alone', () => {
-    const later = { messages: [...t.messages, msg('tm-5', 31, 'and the phone?')] }
+    const later = { messages: [...t.messages, msg('tm-5', 31, 'and the shed?')] }
     expect(cardView(later).waiting.map((x) => x.messages[0].id)).toEqual(['tm-5'])
     const apart: ViewThread = { messages: [msg('tm-1', 20, 'a', { min: 21, text: 'A' }), msg('tm-2', 22, 'b'), msg('tm-3', 23, 'c', { min: 30, text: 'C' })] }
     expect(exchangesOf(apart).map((x) => x.messages.map((m) => m.id))).toEqual([['tm-1'], ['tm-2'], ['tm-3']])
@@ -144,8 +144,7 @@ describe('a message whose reply was not found, between two the same reply covere
 })
 
 describe('what his view shows', () => {
-  // Since 2026-11-01: a reply takes the thread out of the view at once; it does not stay listed
-  // with a working status.
+  // A reply takes the thread out of the view at once; it does not stay listed with a working status.
   const asked = msg('tm-1', 10, 'build it', { min: 11, text: 'Handed to the build task.' })
   const th = (state: string, messages: ViewMessage[], extra: Partial<ViewThread> = {}) => ({ state, messages, ...extra })
 
@@ -153,11 +152,11 @@ describe('what his view shows', () => {
     expect(shownToHim(th('needs', [msg('tm-1', 10, 'x')]))).toBe(true)
     expect(shownToHim(th('answered', [{ ...asked, readAt: at(12) }, msg('tm-2', 12, 'ok')]))).toBe(false)
     expect(shownToHim(th('new', [msg('tm-1', 10, 'build it')]), new Set(), Date.parse(at(13)))).toBe(false)
-    expect(shownToHim(th('working', [asked, msg('tm-2', 12, 'and the phone?')]), new Set(), Date.parse(at(13)))).toBe(false)
+    expect(shownToHim(th('working', [asked, msg('tm-2', 12, 'and the shed?')]), new Set(), Date.parse(at(13)))).toBe(false)
     expect(shownToHim(th('pending', [msg('tm-1', 10, 'x')]))).toBe(false)
   })
 
-  it('an answer he has not reacted to does not show a working or pending thread (2026-11-07: the real reply follows); a closed one never shows', () => {
+  it('an answer he has not reacted to does not show a working or pending thread (the full reply follows); a closed one never shows', () => {
     const soon = Date.parse(at(12))
     expect(shownToHim(th('working', [asked]), new Set(), soon)).toBe(false)
     expect(shownToHim(th('pending', [asked]), new Set(), soon)).toBe(false)
@@ -167,7 +166,7 @@ describe('what his view shows', () => {
   })
 
   it('he replies under the answer: the thread is working and leaves his view at once', () => {
-    expect(shownToHim(th('working', [asked, msg('tm-2', 12, 'also the phone')]), new Set(), Date.parse(at(13)))).toBe(false)
+    expect(shownToHim(th('working', [asked, msg('tm-2', 12, 'also the shed')]), new Set(), Date.parse(at(13)))).toBe(false)
   })
 
   it('a reply shared with another thread does not show it, even overdue', () => {

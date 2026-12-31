@@ -1,6 +1,6 @@
 /**
- * A thread opened for his chat by one call (src/core/org/thread-explicit-open.ts, once the experiment
- * threads_explicit_open, everyone's with Threads since 2026-12-19): its pure parts, the list of open
+ * A thread opened for a chat by one call (src/core/org/thread-explicit-open.ts, on for everyone with
+ * Threads; formerly the experiment threads_explicit_open): its pure parts, the list of open
  * threads a first call answers on a node that holds any, the rule and the note, and the open-thread
  * list with each one line.
  */
@@ -249,9 +249,9 @@ describe('a chat open on a node with open threads lists them first', () => {
   })
 })
 
-// 2026-12-21 (a lead's chat, 19:21Z): he sent #20 (a picture), #21 and #22 in one turn; the session opened a
-// thread for #22 and got "with his #20", then "#21", and only the third create took #22. A create takes every
-// message of his still held this turn, or exactly those it names, and says which.
+// One turn can hold several messages. If a create took only the oldest one, a thread meant for the last message
+// would get the wrong one, and it would need one create per held message to reach it. So a create takes every
+// message still held this turn, or exactly those it names, and says which.
 describe('which of his held messages a chat open takes', () => {
   const numbered = (id: string, m: number, req: number): OrgThread => {
     const t = provisional(id, m)

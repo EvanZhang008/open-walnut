@@ -60,14 +60,14 @@ function scan(query: string, n: number): void {
 
 describe('a search over a large store', () => {
   it('builds the patterns of its terms once, not once a row', () => {
-    const few = patternsBuilt(() => scan('marina eventoperator reconciler retry', 5));
-    const many = patternsBuilt(() => scan('quarry eventoperators reconcilers retries', 500));
+    const few = patternsBuilt(() => scan('marina seedoperator reconciler retry', 5));
+    const many = patternsBuilt(() => scan('quarry seedoperators reconcilers retries', 500));
     expect(few).toBeGreaterThan(0);
     expect(many).toBeLessThanOrEqual(few + 2);
   });
 
   it('splits the query once a scan of titles, not once a title', () => {
-    const query = 'marina eventoperator reconciler';
+    const query = 'marina seedoperator reconciler';
     const { tasks } = rows(300);
     expect(querySplits(query, () => titleHits(tasks, query))).toBe(1);
   });

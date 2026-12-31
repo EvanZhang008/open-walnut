@@ -4,8 +4,8 @@
  * program-run wait (user-status.ts isProgramRunWait), nothing else holding it open (a turn running,
  * an open subtask, a request it asked, a job that still wakes it: sessions/program-run-holds.ts), and
  * its sessions idle past `auto_complete_after_days` in a project the sweep covers
- * (sessions/external-session-import.ts sweepIdleImports). 2026-12-17: 20 finished ticket runs of one
- * plugin sat open for weeks, because the sweep only read tasks with the importer's tag. The sweep
+ * (sessions/external-session-import.ts sweepIdleImports). A sweep that read only tasks with the
+ * importer's tag would leave a plugin's finished runs open indefinitely. The sweep
  * writes the row only, and only a row nobody touched since it read it; it never stops a session's
  * process. The run keeps its marker, so its program's next send reopens it as its run.
  *
@@ -310,9 +310,9 @@ describe('the idle sweep completes a finished program run a plugin job runs in W
   });
 
   it('never a run that asks the user, waits on anything else, is parked, or someone adopted', async () => {
-    const asks = await finishedRun('run-asks', { facts: { openLetter: 'Approve the refund' } });
+    const asks = await finishedRun('run-asks', { facts: { openLetter: 'Approve the seed list' } });
     expect(asks.user_status?.state).toBe('needs');
-    const watch = await finishedRun('run-watch', { facts: { triggers: ['the deploy watch'] } });
+    const watch = await finishedRun('run-watch', { facts: { triggers: ['the oven timer watch'] } });
     expect(watch.user_status?.state).toBe('waiting');
     expect(isProgramRunWait(watch.user_status)).toBe(false);
     // Parked: WAITING, even with the program-run wait stored.

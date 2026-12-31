@@ -158,8 +158,8 @@ describe('private tasks against a sync plugin', () => {
   });
 
   it('a subtask of a private task is private too', async () => {
-    const { task: parent } = await addTask({ title: 'Marigold case', project: PROJECT });
-    const { task: child } = await addTask({ title: 'Collect quotes', project: PROJECT, parent_task_id: parent.id });
+    const { task: parent } = await addTask({ title: 'Marigold bed', project: PROJECT });
+    const { task: child } = await addTask({ title: 'Sort seeds', project: PROJECT, parent_task_id: parent.id });
     await settleSyncGates();
     expect(child.source).toBe('local');
     expect(child.sync_hold).toMatchObject({ state: 'chosen', reason: 'Its parent task is kept local' });

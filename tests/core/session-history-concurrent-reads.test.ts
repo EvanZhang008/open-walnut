@@ -3,8 +3,8 @@
  * in-flight keys) grow ONE kept parse. The state they grow from must be the same for both, whatever
  * the other one finished meanwhile: a read that advanced the shared state a second time moved its
  * offset past the next turn, whose last line could then pass for the one already parsed, and the
- * new turn was kept as "nothing new" for as long as the file stood still (seen 2026-12-24: a turn
- * in the transcript, absent from every history answer 8 minutes later).
+ * new turn was kept as "nothing new" for as long as the file stood still: a turn in the transcript,
+ * absent from every history answer.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
@@ -39,7 +39,7 @@ import { deleteHistoryCache, readHistoryCache } from '../../src/core/history-dis
 import { encodeProjectPath, readSessionHistory, _resetHistoryCacheForTesting } from '../../src/core/session-history.js';
 
 const CWD = '/tmp/concurrent-history-reads';
-const SID = '2487eac9-89ca-4dbc-8852-d4b5c94dce68';
+const SID = '00000000-0000-4000-9000-000000000001';
 const FILE = () => path.join(CLAUDE_HOME, 'projects', encodeProjectPath(CWD), `${SID}.jsonl`);
 
 /** Every kind of reader the server has: each has its own in-flight key, so they run side by side. */
@@ -50,7 +50,7 @@ const read = (options: typeof TAIL | typeof WHOLE) => readSessionHistory(SID, CW
 const texts = (rows: Array<{ text: string }>) => rows.map((m) => m.text);
 
 let n = 0;
-let clock = Date.parse('2026-12-24T06:33:20.000Z');
+let clock = Date.parse('2026-01-01T00:00:00.000Z');
 const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 /** A turn as a transcript holds it: the line's first and last 64 characters say nothing about which turn it is. */
 function turn(name: string, stateLine = false): string {

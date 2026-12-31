@@ -45,7 +45,7 @@ import { heldDecisionOf } from '../../../web/src/components/org/thread-decision-
 
 type Any = any
 const SID = '5e55104a-0000-4000-8000-0000000ca5e1'
-const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
+const KIND = { user_kind: 'spending', user_kind_why: 'the oak posts cost twice as much as the larch ones' }
 const OPTIONS = ['Larch', 'Oak'], ASK = 'Larch or oak for the fence posts?', OTHER_WORDS = 'Which wood should the posts of the fence be?'
 const FIRST = 'Larch is cheaper, oak lasts: https://yard.example/prices', NEW = 'Checked again at 09:00: the yard is still shut.', CODE = 'The gate code is 123456, good until noon.'
 
@@ -80,7 +80,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const update = (patch: Any) => patchThread(id, T, patch, `task:${id}` as Any)
   const card = (reply = FIRST) => update({ state: 'needs', ask: ASK, reply, options: OPTIONS.map((label) => ({ label })), ...KIND })
   const report = async (more: string, over: Any = {}) => { await setTaskReport(id, { state: 'needs', ask: ASK, ask_kind: 'single', ask_options: OPTIONS, ask_more: more, ...KIND, ...over }, { taskId: id, title: 'Fence', sessionId: SID }); await derive() }
-  const answer = (ask: string, more: string, same = '') => `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: spending: the dearer one costs twice the budget he set\nFOR_USER_ASK_KIND: single\nFOR_USER_ASK_OPTIONS: Larch | Oak\nFOR_USER_ASK_MORE: ${more}${same}`
+  const answer = (ask: string, more: string, same = '') => `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: spending: the oak posts cost twice as much as the larch ones\nFOR_USER_ASK_KIND: single\nFOR_USER_ASK_OPTIONS: Larch | Oak\nFOR_USER_ASK_MORE: ${more}${same}`
   const turnEnds = async (text: string) => { expect(await applyStatusAnswer(id, SID, readStatusReport(text)!, Date.now())).toBe(true); await derive() }
   const line = async (part: Any) => { const c = { state: 'needs', thread: T, ask: ASK, options: OPTIONS, kind: KIND.user_kind, why: KIND.user_kind_why, ...part }; if (!upAlready(await stored(), c as Any)) await applyNeedsCard(id, SID, c as Any); await derive() }
 

@@ -1,12 +1,12 @@
 /**
  * The decision id a thread stores (OrgThread.askId, a report's `ask-...` id; experiment
- * threads_reply_tag; review 2026-11-25), on both stores (JSON files and threads_sqlite):
+ * threads_reply_tag), on both stores (JSON files and threads_sqlite):
  *  - a thread an older build wrote (no id, or the pop-up's own `ak-` stamp) reads exactly as
  *    before, and counts as naming no decision: only its words do;
  *  - markThreadDecision names it on an open needs thread, the store keeps it through later writes,
  *    and a new stretch of needs leaves it behind; threads_pop_up's stamp keeps the id a write set;
- *  - every write that leaves a needs thread asking another question gives it a new id (review
- *    2026-11-25, N1), whichever writer it is: the rule runs in mutateThreads, the one place a
+ *  - every write that leaves a needs thread asking another question gives it a new id
+ *    (N1), whichever writer it is: the rule runs in mutateThreads, the one place a
  *    threads file is written (tests/core/org/thread-needs-push-guard.test.ts holds that), and the
  *    writers here are each that can change a needs thread's question;
  *  - an id held only while the thread asks it in needs holds the task's ask item (thread-holds.ts, N3);
@@ -63,7 +63,7 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       // Every write numbers a thread; the rest reads as written.
       expect(back.map((t) => unnumbered(t))).toEqual(older)
       expect(threadDecisionsOf({ threads_on: true }, back).map((d) => [d.thread, d.id])).toEqual([['th-c0b1d001', undefined], ['th-c0b1d002', undefined]])
-      // Word for word it is the same decision (2026-12-15, H2a); reworded, its words find nothing (only an id a card holds for certain does).
+      // Word for word it is the same decision (H2a); reworded, its words find nothing (only an id a card holds for certain does).
       expect(needsThreadOf(back, { id: D, ask: ASK })?.id).toBe('th-c0b1d001')
       expect(needsThreadOf(back, { id: D, ask: 'Should the compost bin have a lid?' })).toBeNull()
     })
@@ -75,7 +75,7 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
       expect(await markThreadDecision(node, 'th-c0b1d003', D)).toBe(true)
       expect(await markThreadDecision(node, 'th-c0b1d003', D)).toBe(false)
       expect((await read(node, 'th-c0b1d003')).askId).toBe(D)
-      // A later write while it still asks keeps it; it stays on the thread after it leaves needs (his answer there is read by it).
+      // A later write while it still asks keeps it; it stays on the thread after it leaves needs (the answer there is read by it).
       await set(node, 'th-c0b1d003', { reply: 'Wood lasts longer.' })
       expect((await read(node, 'th-c0b1d003')).askId).toBe(D)
       await set(node, 'th-c0b1d003', { state: 'working' })
@@ -101,7 +101,7 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
 
 const FENCE = 'Should the orchard fence be two metres tall or three?'
 const GATE = 'Should the orchard fence gate be painted green or brown?'
-const KIND = { user_kind: 'spending', user_kind_why: 'the taller fence costs twice the budget he set' } as const
+const KIND = { user_kind: 'spending', user_kind_why: 'the taller fence takes twice as many boards as the plan lists' } as const
 const BG = 'The fence posts arrive Friday; the taller fence needs a permit, the gate needs paint ordered.'
 
 for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as const) {
@@ -208,8 +208,8 @@ describe('the rule sits in the one write of a threads file (N1: no writer goes a
     // Only the id a write gives its own decision (underItsId) is named after it: the card may have had that very id before.
     expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file, undefined, opts\.decides\), opts\.decision\)\);[\s\S]*?stampAskIds\(cur, file, opts\.decides\)/)
     // Every function of the store that writes goes through it (no other updateJsonFile or db write), but
-    // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to him. And
-    // OLD_READS, the read marks older cards get once (thread-old-reads.ts withOldReads): it asks nothing of him.
+    // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to the user. And
+    // OLD_READS, the read marks older cards get once (thread-old-reads.ts withOldReads): it asks nothing of the user.
     const marks = src.slice(src.indexOf('const OLD_READS: OldReadsStore = {'), src.indexOf('\n};\n', src.indexOf('const OLD_READS: OldReadsStore = {')))
     expect(marks.match(/updateJsonFile</g)?.length).toBe(1)
     expect(marks.match(/withOldReads\(/g)?.length).toBe(2)

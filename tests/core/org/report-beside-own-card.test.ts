@@ -29,7 +29,7 @@ import { sessionRunner } from '../../../src/providers/claude-code-session.js'
 
 type Any = any
 const SID = '5e55104a-0000-4000-8000-0000000ca4d5'
-const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
+const KIND = { user_kind: 'spending', user_kind_why: 'the oak posts cost twice as much as the larch' }
 /** The sessions the runner holds: a fake one here answers the side questions. */
 const held = (sessionRunner as unknown as { sessions: Map<string, unknown> }).sessions
 const OPTIONS = ['Larch', 'Oak'], CARD = 'Larch or oak for the fence posts?', AGAIN = 'Which wood should the posts of the fence be?', OTHER = 'Order two bags of grit?'
@@ -49,7 +49,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await updateTaskRaw(id, () => ({ user_status } as Any), { push: false })
     await keepAskOnThread(await task())
   }
-  const answerOf = (ask: string, more = '') => `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: spending: the dearer one costs twice the budget he set\nFOR_USER_ASK_KIND: single\nFOR_USER_ASK_OPTIONS: Larch | Oak\nFOR_USER_ASK_MORE: Once you pick, I order them.${more}`
+  const answerOf = (ask: string, more = '') => `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${ask}\nFOR_USER_ASK_OWN: spending: the oak posts cost twice as much as the larch\nFOR_USER_ASK_KIND: single\nFOR_USER_ASK_OPTIONS: Larch | Oak\nFOR_USER_ASK_MORE: Once you pick, I order them.${more}`
   /** The two ends of a turn that read a status: its own question, and the summary of a session that is not asked one. */
   const ENDS = {
     'the status question': () => askStatus(id, SID, Date.now()),
@@ -152,8 +152,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     return { U, up }
   }
 
-  // 2026-12-26: he had answered the report's question on its card, the task had not read it yet, and every other decision
-  // of the task was refused as beside a question he was still asked.
+  // A question answered on its card is no longer open, even before the task reads the answer: it must not cause another
+  // decision of the task to be refused as beside a question still asked.
   it('a question he answered on its card asks him no more, read by the task or not: another decision goes up at every door', async () => {
     await report(OTHER); await derive()
     const place = (await threads()).find((t) => t.reportAsk)!
@@ -169,7 +169,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     }
   })
 
-  it('another decision put up while the report asks is written: both show (2026-12-26)', async () => {
+  it('another decision put up while the report asks is written: both show', async () => {
     await report(OTHER); await derive()
     const { U, up } = await second()
     expect(await up()).toBe('written')

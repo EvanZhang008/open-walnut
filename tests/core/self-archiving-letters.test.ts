@@ -1,9 +1,9 @@
 /**
  * A letter that tells the user it archives itself stays archived once its matter is over
- * (src/core/human-inbox/walnut-letters/alert-held.ts). 2026-11-29: the certificate letter
- * ("this letter archives itself once a renewed certificate is in place") was archived on renewal;
- * seven minutes later an agent wrote a correction turn on it, agentReply put it back in the inbox,
- * unread, and it stayed there until it was closed by hand a day later.
+ * (src/core/human-inbox/walnut-letters/alert-held.ts). The SSH host alert's letter is one such kind:
+ * its text says Walnut archives it when the alert's episode ends. agentReply normally puts a letter
+ * back in the inbox, unread, so an agent's late turn must not reopen one whose episode has ended:
+ * no later check would archive it again.
  *
  * Pinned here, through the real letter store and the real alerts (no ssh, no network):
  *   - an agent's turn on such a letter after its episode ended leaves it archived, and read if it was;
@@ -35,7 +35,7 @@ const LOCAL = path.join(WALNUT_HOME, 'local')
 const live: { cert?: HoldsLetters | null; hostAuth?: HoldsLetters | null; localNetwork?: HoldsLetters | null } = {}
 type HoldsLetters = { holdsLetter: (ref: { id: string; op?: string }) => Promise<boolean> }
 const walnut = { sessionId: 'external', host: 'local' }
-/** The session that wrote the 2026-11-29 correction turn. */
+/** An agent session that writes a turn on a letter it did not send. */
 const agent = { sessionId: 'main-session', host: 'local' }
 afterAll(async () => { setLetterAlertsForTest(null); await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
@@ -58,7 +58,7 @@ let expiries = 0
 
 /** One expiry, its letter sent past the expiry, then (`renew`) a renewed certificate. */
 async function expiredLetter(name: string, renew: boolean): Promise<{ id: string; statePath: string }> {
-  const expiresAt = Date.parse('2026-11-29T03:14:38Z') + (++expiries) * 86_400_000
+  const expiresAt = Date.parse('2030-01-01T00:00:00Z') + (++expiries) * 86_400_000
   const state = { expiresAt, now: expiresAt + 60_000 }
   const statePath = path.join(LOCAL, `cert-${name}.json`)
   const alert = certAlert(state, statePath)
@@ -84,7 +84,7 @@ beforeEach(async () => {
 })
 
 describe('an agent turn on a letter that archived itself', () => {
-  it('leaves it archived, and as read as it was, once its certificate is renewed (2026-11-29)', async () => {
+  it('leaves it archived, and as read as it was, once its certificate is renewed', async () => {
     const { id } = await expiredLetter('renewed', true)
     // Read it first: the turn must not mark it unread either.
     await setRead(id, true)
@@ -96,7 +96,7 @@ describe('an agent turn on a letter that archived itself', () => {
   })
 
   it('leaves it archived when a fresh sign-in still works past the expiry (its episode stays, the letter goes)', async () => {
-    const expiresAt = Date.parse('2026-11-29T03:14:38Z') + (++expiries) * 86_400_000
+    const expiresAt = Date.parse('2030-01-01T00:00:00Z') + (++expiries) * 86_400_000
     // Warned ahead of the expiry, then past it a fresh sign-in works.
     const state = { expiresAt, now: expiresAt - 2 * 3_600_000, signInWorks: true }
     const statePath = path.join(LOCAL, 'cert-sign-in-works.json')

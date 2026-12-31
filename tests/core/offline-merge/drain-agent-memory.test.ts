@@ -158,9 +158,9 @@ describe('one call, one entry: the drain and a retry straight at the Mac share t
 describe('an away MEMORY.md append at wake', () => {
   it('lands after what the file holds now, the owner\'s own write meanwhile kept, the run recorded as its writer', async () => {
     const id = await owner('- 2026-11-12: first line')
-    const run = (await addTask({ title: 'Routine: Platform VP daily reflection', project: 'Routines' } as never)).task.id
+    const run = (await addTask({ title: 'Routine: Garden bed daily reflection', project: 'Routines' } as never)).task.id
     sessions.set(RUN_SID, run)
-    const rec = memRec(id, { mode: 'append', content: 'reflection: CR 2 still waits \u4f60\u597d' })
+    const rec = memRec(id, { mode: 'append', content: 'reflection: bed 2 still dry \u4f60\u597d' })
     // The owner wrote its own line after the host saved the entry, before the Mac drained it.
     await changeNodeMemory(id, (cur) => ({ text: `${cur!.text}\n- 2026-11-13: owner line`, at: new Date().toISOString() }))
     await drain([rec])
@@ -169,7 +169,7 @@ describe('an away MEMORY.md append at wake', () => {
       '- 2026-11-12: first line',
       '- 2026-11-13: owner line',
       // Another writer's entry says whose it is, as an online one does (agent-memory-keep.ts).
-      `- ${new Date(rec.at).toISOString().slice(0, 10)} (by the task "Routine: Platform VP daily reflection"): reflection: CR 2 still waits \u4f60\u597d`,
+      `- ${new Date(rec.at).toISOString().slice(0, 10)} (by the task "Routine: Garden bed daily reflection"): reflection: bed 2 still dry \u4f60\u597d`,
     ])
     expect(t).toMatchObject({ by: `task:${run}`, by_name: expect.any(String) })
     expect(allEntries().filter((e) => e.taskId === id)).toEqual([])

@@ -70,11 +70,11 @@ describe('place labels', () => {
 
   it('refuses what it cannot place, with a sentence that says what to pass', () => {
     expect(() => setPlaceLabel({ label: '', visitId: 'v-home-1' })).toThrow(PlacesQueryError)
-    expect(() => setPlaceLabel({ label: 'Gym', visitId: 'nope' })).toThrow(/take an id from places_visits/)
-    expect(() => setPlaceLabel({ label: 'Gym', place: 'climbing' })).toThrow(/contains "climbing"/)
-    expect(() => setPlaceLabel({ label: 'Gym' })).toThrow(/give visit_id/)
-    expect(() => setPlaceLabel({ label: 'Gym', visitId: 'v-home-1', kind: 'castle' })).toThrow(/kind must be one of/)
-    expect(() => setPlaceLabel({ label: 'Gym', visitId: 'v-home-1', radiusM: 5 })).toThrow(/radius_m/)
-    expect(() => setPlaceLabel({ label: 'Gym', remove: true })).toThrow(/no place is labelled/)
+    expect(() => setPlaceLabel({ label: 'Shed', visitId: 'nope' })).toThrow(/take an id from places_visits/)
+    expect(() => setPlaceLabel({ label: 'Shed', place: 'bakery' })).toThrow(/contains "bakery"/)
+    expect(() => setPlaceLabel({ label: 'Shed' })).toThrow(/give visit_id/)
+    expect(() => setPlaceLabel({ label: 'Shed', visitId: 'v-home-1', kind: 'castle' })).toThrow(/kind must be one of/)
+    expect(() => setPlaceLabel({ label: 'Shed', visitId: 'v-home-1', radiusM: 5 })).toThrow(/radius_m/)
+    expect(() => setPlaceLabel({ label: 'Shed', remove: true })).toThrow(/no place is labelled/)
   })
 })

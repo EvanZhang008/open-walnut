@@ -1,9 +1,9 @@
 /**
  * A Walnut notification's `title` attribute is its folded title in the chat, as it is for a peer
- * note and a reply (src/lib/history-session-envelope.ts). 2026-11-03: Talk to CEO's attached mail
- * folded to `<external-content source="Mail">`, and the trigger-health and org hand-over notices
- * set titles nobody saw. Every notice Walnut builds with a title (enumerated from the source) must
- * come back with it.
+ * note and a reply (src/lib/history-session-envelope.ts). Without it, content that `ceoMessage`
+ * attaches folds to its raw `<external-content>` tag, and the titles set by the trigger-health and org
+ * hand-over notices are never shown. Every notice Walnut builds with a title (enumerated from the
+ * source) must come back with it.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,8 +19,8 @@ function envelopes(text: string) {
 }
 
 describe('notification titles', () => {
-  it("Talk to CEO's attached content folds to its title, under the person's words", () => {
-    const text = ceoMessage({ source: 'Mail', title: 'Lunch tomorrow', text: 'At one?' }, 'Is she free Friday?')
+  it('content attached by ceoMessage folds to its title, under the typed text', () => {
+    const text = ceoMessage({ source: 'Mail', title: 'Seed list', text: 'Beans and peas.' }, 'Which seeds are listed?')
     const segs = parseSessionEnvelopes(text) ?? []
     expect(segs[0]).toMatchObject({ kind: 'text' })
     const [env] = envelopes(text)

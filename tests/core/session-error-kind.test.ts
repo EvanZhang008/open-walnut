@@ -1,14 +1,13 @@
 /**
- * Unit tests for session-error-kind — the structural replacement for the prose
- * match that stranded 51 sessions (inc-1787439819342, 2026-08-22).
+ * Unit tests for session-error-kind, which classifies session errors by
+ * structured fields first and uses message prose only as a fallback.
  *
  * The single most important case in this file is `snapshotProjectedNoMessage`:
- * a session in 'error' with `errorMessage: null` written by the snapshot
- * projection. Both recovery paths used to test `errorMessage.includes('Connection
- * lost')`, so that exact shape read as "non-recoverable" and was skipped forever
- * — a remote host's weekly patch reboot left the session dead for 3.5 hours after
- * the host was healthy again. If a future refactor makes that shape
- * non-recoverable again, this file fails.
+ * a session in 'error' with no `errorMessage`, written by the snapshot
+ * projection. A check such as `errorMessage.includes('Connection lost')` reads
+ * that shape as "non-recoverable" and skips it forever, so a session stays dead
+ * after its remote host reboots and is healthy again. The shape must stay
+ * recoverable.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -73,7 +72,7 @@ describe('classifySessionError precedence', () => {
       errorMessage: 'Connection lost — unable to reach remote host',
     }))).toBe('infra')
     expect(classifySessionError(facts({
-      errorMessage: 'Connection to clouddev failed 31s ago: ssh: Connection closed by UNKNOWN port 65535',
+      errorMessage: 'Connection to box-one failed 30s ago: ssh: Connection closed by UNKNOWN port 65535',
     }))).toBe('infra')
   })
 
@@ -87,12 +86,12 @@ describe('classifySessionError precedence', () => {
     // must never be auto-resumed. Owning it here would resume both.
     expect(classifySessionError(facts({
       status_reason: 'api_error',
-      errorMessage: 'Error getting AWS credentials from awsCredentialExport',
+      errorMessage: 'Authentication failed: credentials could not be loaded',
     }))).toBe('unknown')
   })
 })
 
-describe('the incident shape', () => {
+describe('a snapshot-projected error without a message', () => {
   const snapshotProjectedNoMessage = facts({
     status_reason: 'snapshot_projection',
     errorMessage: undefined,
@@ -136,20 +135,20 @@ describe('the two tiers have different bars', () => {
   it('idle_timeout is terminal — reviving it would fight our own reaper', () => {
     expect(classifySessionError(facts({
       status_reason: 'idle_timeout',
-      errorMessage: 'No output for 31 min',
+      errorMessage: 'No output for 30 min',
     }))).toBe('terminal')
   })
 })
 
 // ═══════════════════════════════════════════════════════════════════
-//  isRescuableStoppedRecord — 'stopped' is no longer an unconditional
-//  dead end (inc-1787511363340: a spawn whose daemon `start` timed out
-//  was marked 'stopped'; the command executed 15s later anyway and the
-//  live CLI ran 1.6h behind a record every recovery loop skipped).
+//  isRescuableStoppedRecord: 'stopped' is not an unconditional dead
+//  end. A spawn whose daemon `start` times out can be marked 'stopped'
+//  while the command still executes later, which leaves a live CLI
+//  behind a record that every recovery loop would otherwise skip.
 // ═══════════════════════════════════════════════════════════════════
 
 describe('isRescuableStoppedRecord', () => {
-  const NOW = Date.parse('2026-08-23T18:50:00.000Z')
+  const NOW = Date.parse('2026-01-15T12:00:00.000Z')
   const RECENT = new Date(NOW - 10 * 60 * 1000).toISOString() // 10 min ago
   const STALE = new Date(NOW - 3 * 24 * 60 * 60 * 1000).toISOString() // 3 days ago
 
@@ -166,7 +165,7 @@ describe('isRescuableStoppedRecord', () => {
     }
   }
 
-  it('rescues the incident shape: recent bare stopped (un-stamped, no message)', () => {
+  it('rescues a recent bare stopped record (un-stamped, no message)', () => {
     expect(isRescuableStoppedRecord(stopped(), NOW)).toBe(true)
   })
 
