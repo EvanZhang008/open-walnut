@@ -24,7 +24,7 @@ import type { Config, Task } from '../types.js'
 import { clause } from '../../utils/format.js'
 import { isTestPod } from './test-pod-name.js'
 import { isTestRunTask } from '../test-run.js'
-import { DEFAULT_DELETE_AFTER_DAYS, podBackend, podsOn } from './config.js'
+import { DEFAULT_DELETE_AFTER_DAYS, podBackend, podBackends } from './config.js'
 import { ControllerAwayError, podsClient, type PodsClient } from './client.js'
 import { patience, patienceSignal } from './patience.js'
 import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
@@ -368,7 +368,8 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
   if (!mayClose()) return 'skipped'
   const config = await deps.config()
   const task = await deps.task(taskId)
-  if (!await podsOn(config) || !due(task, deps.now())) return 'skipped'
+  // Also with pods turned off: one that is there costs money until it goes.
+  if (!podBackends(config).length || !due(task, deps.now())) return 'skipped'
   if (isTestRunTask(task)) return await closeTestRunNow(taskId) ? 'closed' : 'skipped'
   const name = task.pod.name
 
@@ -526,7 +527,7 @@ export async function closeTestPod(b: PodBackendConfig, name: string): Promise<v
 // ── The clock ──
 
 export async function sweepPodClosing(ctx?: { overBudget(): boolean }): Promise<number> {
-  if (!mayClose() || !await podsOn(await deps.config())) return 0
+  if (!mayClose() || !podBackends(await deps.config()).length) return 0
   await catchUpPodClosing()
   const now = deps.now()
   let looked = 0

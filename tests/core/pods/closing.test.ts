@@ -316,6 +316,15 @@ describe('a pod is kept, with its reason, for', () => {
 })
 
 describe('when it is looked at', () => {
+  it('with pods turned off too: the pod of a done task goes, by the same checks', async () => {
+    setClosingDepsForTest({ ...world, config: async () => { const c = await world.config(); return { ...c, experimental: {} } } })
+    write(path.join(copy(), 'draft.txt'), 'only here')
+    expect(await sweepPodClosing()).toBe(1)
+    expect(closed).toEqual([]); expect(task.pod.kept_reason).toBeTruthy()
+    fs.rmSync(path.join(copy(), 'draft.txt')); delete task.pod.next_check
+    expect(await sweepPodClosing()).toBe(1)
+    expect(closed).toEqual([POD]); expect(task.pod.state).toBe('closed')
+  })
   it('a task on it that cannot be read is no finished one: nothing is deleted', async () => {
     sessions = [...sessions, { id: 'c'.repeat(8), taskId: 'other', ran: true }]
     setClosingDepsForTest({ ...world, task: async (id) => { if (id === 'other') throw new Error('the store is busy'); return world.task(id) } })

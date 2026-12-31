@@ -172,7 +172,8 @@ in it (for example 180 days after its last write), and keep older versions for a
 the newest is ever read, so a bad one can be put back by hand. A controller without `save` keeps no copy.
 
 
-`closing.ts` is the only code that deletes a pod. `pods.delete_after_days` (default 2) after its task
+`closing.ts` is the only code that deletes a pod. It goes on with the experiment turned off, since a pod
+that is there costs money. `pods.delete_after_days` (default 2) after its task
 completed, and only when all of these hold:
 
 - no checkout on it has an uncommitted change, a stash or an unfinished operation;
