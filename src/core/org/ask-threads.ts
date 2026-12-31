@@ -35,6 +35,7 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { experimentCache } from '../experimental-cache.js';
 import { reportDecision } from '../ask-decision.js';
 import type { StatusReport, UserStatus } from '../user-status.js';
+import { statusReportAt } from '../report-written.js';
 import { ASK_OVER, askedOnCard, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { openOwed, type TaskResultReport } from '../peers/structured-reply.js';
@@ -173,7 +174,7 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
   const out = new Map<string, string>();
   for (const t of askThreadsServed(task, threads)) {
     if (!t.reportAsk || !openNotWaiting(t) || snoozedNow(t, nowMs) || out.has(t.reportAsk.id)) continue;
-    if (repliedSinceAsk(t, task?.status_report?.at ?? task?.user_status?.at ?? t.reportAsk.at)) continue;
+    if (repliedSinceAsk(t, task?.status_report?.at ?? statusReportAt(task?.user_status) ?? t.reportAsk.at)) continue;
     out.set(t.reportAsk.id, t.id);
   }
   for (const id of Object.values(openOwed(task?.result_report)?.ids ?? {})) {

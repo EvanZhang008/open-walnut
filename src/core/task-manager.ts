@@ -34,7 +34,8 @@ import { isMainAgentTask } from './org/main-stays-active.js';
 import { reportAfterReopen } from './org/ask-taken-report.js';
 import { parkOnUserAsk, writerOf } from './user-ask-park.js';
 import { requeueTaskSearch } from './search/task-requeue.js';
-import { reportWithOwnMove, type MovingReport } from './user-status.js';
+import { reportWithOwnMove, type MovingReport, type StatusReport } from './user-status.js';
+import { withWrittenTimes } from './report-written.js';
 import { tasksByIdOf } from './tasks-by-id.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
 import { returningWaitUntil } from './task-wait-resume.js';
@@ -11092,6 +11093,11 @@ function prepareRawUpdate(
   if (typeof safeUpdates.summary === 'string' && safeUpdates.summary !== task.summary
     && safeUpdates.summary_session_id === undefined && task.summary_session_id) {
     (safeUpdates as Record<string, unknown>).summary_session_id = null;
+  }
+
+  // A report of this server's own keeps the time each of its sentences was written; a copied row carries its own times.
+  if (opts?.writer && safeUpdates.status_report) {
+    safeUpdates.status_report = withWrittenTimes(safeUpdates.status_report as StatusReport, task.status_report);
   }
 
   // Dirty check: skip disk write + event if nothing actually changed

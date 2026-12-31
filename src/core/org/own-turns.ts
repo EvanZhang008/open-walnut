@@ -13,6 +13,7 @@
 import { workReportOf } from '../turn-said.js';
 import type { Task } from '../types.js';
 import { reportIsCurrent, workStatusOf } from '../user-status.js';
+import { statusReportAt } from '../report-written.js';
 
 /** What a task armed for itself: its trigger's fire (through this server or its host) and its wait_until clock. */
 const OWN_WAKES: ReadonlySet<string> = new Set(['routine-trigger', 'trigger-host-delivery', 'wait-until']);
@@ -48,7 +49,7 @@ function asksOf(t: Row): string {
  */
 export function leadQuestionOf(t: Pick<Row, 'phase_changed_at' | 'user_status' | 'status_report'>): string | undefined {
   if (!reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at })) return '';
-  return t.user_status?.at === t.status_report?.at ? questionKey(leadWords(t.status_report)) : undefined;
+  return statusReportAt(t.user_status) === t.status_report?.at ? questionKey(leadWords(t.status_report)) : undefined;
 }
 /** A question as the told mark stores it: its case, its end marks and its spaces are no other question. */
 const questionKey = (words: string | undefined): string => (words ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[\p{P}\s]+$/u, '').trim();
@@ -138,9 +139,9 @@ export function ownTurnSettled(task: Row, nowMs = Date.now()): string[] | null {
   const reported = !!task.phase_changed_at && reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at });
   const work = workStatusOf(task);
   if (!reported || !work || work.state === 'working' || task.user_status?.transient) return null;
-  // And only the status read from that report says on whom it waits (user-status.ts words: it carries its report's time). One
+  // And only the status read from that report says on whom it waits (it carries its report's time: report-written.ts statusReportAt). One
   // read between the turn's phase move and its report says "not started" or "a message" (2026-12-26: the wait was forgotten on it).
-  if (task.user_status?.at !== r?.at) return null;
+  if (statusReportAt(task.user_status) !== r?.at) return null;
   if (!onItsLead(task) || asksOf(task) !== w.asks) { waits.delete(task.id); return null; }
   const now = task.phase_changed_at!;
   if (w.times.includes(now)) return null; // the row as it was before the turn's own phase move

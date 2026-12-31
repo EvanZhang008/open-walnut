@@ -22,6 +22,7 @@ import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { NEEDS_RECHECK_MS, agoWords } from '../user-status.js';
+import { statusReportAt } from '../report-written.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
@@ -117,7 +118,7 @@ export function recheckDue(task: Pick<Task, 'phase' | 'status' | 'user_status' |
   // Stamped only on an ask the session wrote itself (user-status.ts stampChecked), or on a Board
   // choice when it was written (stampChoiceChecked; one with no time was never checked). A snooze
   // that ran out since counts as the last look: the user put it away until then (snooze.ts).
-  const stamped = Date.parse(s.checkedAt ?? (s.source === 'letter' ? s.at ?? '' : ''))
+  const stamped = Date.parse(s.checkedAt ?? (s.source === 'letter' ? statusReportAt(s) ?? '' : ''))
     || (s.source === 'choice' ? (opts.unknownSince ?? 0) + spreadOf(task.id ?? '') - NEEDS_RECHECK_MS : NaN);
   const checked = Number.isFinite(opts.snoozeEndedMs) && opts.snoozeEndedMs! > stamped ? opts.snoozeEndedMs! : stamped;
   if (!Number.isFinite(checked) || opts.nowMs - checked < NEEDS_RECHECK_MS) return false;

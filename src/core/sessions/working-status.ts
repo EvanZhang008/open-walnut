@@ -26,6 +26,7 @@ import { isAcpEngine } from '../agents/engine-registry.js';
 import { hostTryLevel, requestNotSent } from '../session-channel/leader-links.js';
 import { cutEnd } from '../text-cut.js';
 import { markerRe } from './status-marker.js';
+import { wordsWrittenAt } from '../report-written.js';
 
 /** How old a working task's words may get before it is asked: two more tries fit before 3 hours. */
 export const WORK_WORDS_MAX_MS = 2 * 3_600_000;
@@ -56,7 +57,7 @@ export function wordsBehindWork(
   if (session.archived || session.process_status !== 'running') return null;
   if (session.provider === 'embedded' || session.lane?.startsWith('chat:') || isAcpEngine(session.engine)) return null;
   const r = task.status_report;
-  const reported = Date.parse(r?.own_write_at ?? r?.at ?? '') || 0;
+  const reported = Date.parse(r?.own_write_at ?? (r ? wordsWrittenAt(r) : '')) || 0;
   const since = Math.max(reported, Date.parse(task.work_words?.at ?? '') || 0) || Date.parse(session.startedAt ?? '');
   return Number.isFinite(since) && nowMs - since >= WORK_WORDS_MAX_MS ? since : null;
 }

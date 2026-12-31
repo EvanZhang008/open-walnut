@@ -22,6 +22,7 @@
 import { approvalAtWork, fallbackUserState, needsLineText, type BriefSectionTask, type TaskBrief, type UserState } from '../user-status.js';
 import { briefAskScope, briefAsksUser, briefSectionOf, headingSection, type BriefSectionKey } from './brief-structure.js';
 import { askShape, sameAskShape } from '../same-ask.js';
+import { statusReportAt } from '../report-written.js';
 import { statusDecision } from '../ask-decision.js';
 
 const WORDS_MAX = 160;
@@ -246,7 +247,7 @@ export function briefFreshness(owner: BriefSectionTask & { brief?: TaskBrief }, 
     if (named.has(t.id) || !briefAsksUser(t) || t.user_status?.transient || t.user_status?.source === 'thread') return false;
     if (!legacy && brief.asks) return !asked.has(t.id);
     // A letter stored before Walnut kept its asks: an ask set after the letter is new.
-    const at = Date.parse(t.user_status?.at ?? t.phase_changed_at ?? '');
+    const at = Date.parse(statusReportAt(t.user_status) ?? t.phase_changed_at ?? '');
     return Number.isFinite(at) && Number.isFinite(writtenMs) && at > writtenMs;
   }).map((t) => t.id);
   return { writtenAt: brief.at, moved, finished, newAsks, stale: moved.length + finished.length + newAsks.length > 0 };

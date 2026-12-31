@@ -27,6 +27,7 @@
 import { normalizeText } from './human-inbox/duplicate-letter.js';
 import { isLocalDraftAsk } from './org/user-kind.js';
 import type { RolledAsk, StatusReport, UserStatus } from './user-status.js';
+import { statusReportAt } from './report-written.js';
 import { matterWords } from './ask-matter.js';
 
 /** A deliberate second ask says why in at least this many characters. */
@@ -367,7 +368,7 @@ function stampOf(status: UserStatus, report: FoldContext['report']): string {
  */
 function madeFor(prev: UserStatus | null | undefined, status: UserStatus, report: FoldContext['report']): boolean {
   const stamp = prev?.sameAsk?.stamp;
-  return stamp === stampOf(status, report) || (!!report?.at && prev?.at === report.at && stamp === stampOf(status, null));
+  return stamp === stampOf(status, report) || (!!report?.at && statusReportAt(prev) === report.at && stamp === stampOf(status, null));
 }
 
 /** Whether the fold `f` rests on what makes two asks one decision: a pointer or a word of either task, a shared matter, or one id on both. Pure. */

@@ -77,7 +77,9 @@ export function workerStatus(own: UserStatus, workers: readonly UserStatus[], op
 }
 
 /** Keep context and rolled asks; drop the former state's reason, line and decision. */
-function words(s: UserStatus): Pick<UserStatus, 'now' | 'next' | 'at' | 'reportBy' | 'reportSessionId' | 'asks' | 'threads' | 'due'> {
-  const { now, next, at, reportBy, reportSessionId, asks, threads, due } = s;
-  return Object.fromEntries(Object.entries({ now, next, at, reportBy, reportSessionId, asks, threads, due }).filter(([, v]) => v !== undefined));
+function words(s: UserStatus): Pick<UserStatus, 'now' | 'next' | 'at' | 'reportAt' | 'checkedAt' | 'reportBy' | 'reportSessionId' | 'asks' | 'threads' | 'due'> {
+  const { now, next, at, reportAt, reportBy, reportSessionId, asks, threads, due } = s;
+  // The last look at kept words; an ask's own check stays with the ask.
+  const checkedAt = s.state === 'needs' ? undefined : s.checkedAt;
+  return Object.fromEntries(Object.entries({ now, next, at, reportAt, checkedAt, reportBy, reportSessionId, asks, threads, due }).filter(([, v]) => v !== undefined));
 }

@@ -157,7 +157,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/sessions/user-spoke.ts': [2, 'task'],
   'src/core/status-consistency.ts': [1, 'task'],
   'src/core/user-status-sync.ts': [6, 'task'],
-  'src/core/user-status.ts': [2, 'task'],
+  'src/core/user-status.ts': [3, 'task'],
   'src/core/worker-status.ts': [1, 'task'],
   'src/lib/card-chat-pieces.ts': [1, 'line'],
   'src/lib/card-merge-line.ts': [1, 'line'],

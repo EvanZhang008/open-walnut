@@ -31,6 +31,7 @@ import { askMatter, matterIndex, matterNamedIn, matterWords, sharedMatter } from
 import {
   FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, answersToDecision, askedInWords, SameAskError, sameMatterMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
 } from './same-ask.js';
+import { askWrittenAt, statusReportAt } from './report-written.js';
 
 // The tree itself (who is above, below and beside a task) lives in task-tree-index.ts.
 export { TREE_SHAPE_FIELDS, groupByParent, leadsOver, taskByIdIn, tasksByIdOf, tasksByParentOf, teamKeysOf, teammatesIndex, treeAround, treeAroundTasks, type TreeOptions } from './task-tree-index.js';
@@ -87,7 +88,7 @@ export function treeAsksOf(
     const s = task.user_status;
     // What it left for him at its close is no question another task can name as its own (user-status-sync.ts shownStatusOf).
     if (!open(task) || !s || s.state !== 'needs' || !s.ask || s.heldAsk || !s.source || !FOLDABLE_SOURCES.has(s.source)) continue;
-    out.push({ taskId: task.id, title: task.title, ask: s.ask, where: 'status', relation, ...(s.at ? { at: s.at } : {}) });
+    out.push({ taskId: task.id, title: task.title, ask: s.ask, where: 'status', relation, ...(askWrittenAt(s) ? { at: askWrittenAt(s) } : {}) });
   }
   for (const l of letters) {
     const relation = l.taskId ? relationOf.get(l.taskId) : undefined;
@@ -371,7 +372,7 @@ export function ownShownAsk(
   const r = self.status_report;
   if (r?.state !== 'needs' || !r.ask?.trim()) return null;
   const at = Date.parse(r.at ?? '');
-  const notDerived = at > (Date.parse(s?.at ?? '') || 0);
+  const notDerived = at > (Date.parse(statusReportAt(s) ?? '') || 0);
   if (!notDerived && s?.state !== 'working') return null;
   if (s?.snoozed || s?.sameAsk || s?.answeredFor) return null;
   if (opts.personAt && Date.parse(opts.personAt) >= at) return null;

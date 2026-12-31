@@ -41,6 +41,7 @@ import type { Task } from '../types.js';
 import { extractProgressLines } from '../task-progress.js';
 import { openOwed, type HeldDecision, type HeldPlace, type StructuredReply, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import type { UserStatus } from '../user-status.js';
+import { statusReportAt } from '../report-written.js';
 import { answeredAbove, answersOf, askedInWords } from '../same-ask.js';
 import { userSaidLine } from './user-spoke.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
@@ -101,7 +102,7 @@ export function answeredForUser(task: Pick<Task, 'ask_answered' | 'asks_answered
 export function holdsOwnAsk(task: Pick<Task, 'result_report' | 'user_status'>, ask: string): boolean {
   const owed = task.result_report?.owed;
   // The same words on a status built after the hold was settled are asked anew.
-  const askedAgain = !!owed?.settled && Date.parse(task.user_status?.at ?? '') > Date.parse(owed.settled.at);
+  const askedAgain = !!owed?.settled && Date.parse(statusReportAt(task.user_status) ?? '') > Date.parse(owed.settled.at);
   if (task.user_status?.heldAsk && task.user_status.ask === ask) return !askedAgain;
   return !!owed && ask === owed.ask && !askedAgain;
 }

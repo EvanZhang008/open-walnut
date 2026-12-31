@@ -106,7 +106,8 @@ describe('one ask', () => {
     expect(await due()).toEqual([id])
     expect(await report()).toEqual(asked)
     expect(await shown()).toMatchObject({ state: 'working', now: 'Step 1 is live.', next: 'I start step 2.', at: iso(START + WORK_WORDS_MAX_MS), reportBy: 'self', reportSessionId: SID, line: { text: 'I start step 2.', by: 'self' } })
-    expect(await stopped()).toMatchObject({ state: before.state, at: iso(START), now: 'Step 1 is live.' })
+    // The new words by their own time, the report they stand beside by its own.
+    expect(await stopped()).toMatchObject({ state: before.state, at: iso(START + WORK_WORDS_MAX_MS), reportAt: iso(START), now: 'Step 1 is live.' })
   })
 
   it('a line the session wrote itself hours ago is as old as that call, and gives way', async () => {

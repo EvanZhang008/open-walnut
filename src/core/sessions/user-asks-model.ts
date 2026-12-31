@@ -26,6 +26,7 @@
  * closes it. Each owed ask has one waker (owedWaker): its thread, or the asks' own wake.
  */
 import type { UserStatus } from '../user-status.js';
+import { statusReportAt } from '../report-written.js';
 import { withoutCredentials } from '../credential-text.js';
 import { isRetryOf } from '../send-retry.js';
 import { cutWords } from './user-words-readback.js';
@@ -298,7 +299,7 @@ export function owedReadback(asks: readonly UserAsk[], nowMs: number, max = 4_00
 }
 
 /** What of a task's status the owed readers look at. */
-export type OwedStatus = Pick<UserStatus, 'state' | 'ask' | 'source' | 'toRead' | 'at' | 'checkedAt' | 'stoppedBy' | 'limit'> | null | undefined;
+export type OwedStatus = Pick<UserStatus, 'state' | 'ask' | 'source' | 'toRead' | 'at' | 'reportAt' | 'checkedAt' | 'stoppedBy' | 'limit'> | null | undefined;
 
 /**
  * The task handed the move back to him since he wrote `a`: Walnut's live record of something it
@@ -314,7 +315,7 @@ export type OwedStatus = Pick<UserStatus, 'state' | 'ask' | 'source' | 'toRead' 
 export function handedToUser(status: OwedStatus, a: Pick<UserAsk, 'at'>): boolean {
   if (!status || status.source === 'error' || status.stoppedBy || status.limit) return false;
   if (status.state === 'needs' && status.ask && status.source !== 'session') return true;
-  const since = Math.max(Date.parse(status.at ?? '') || 0, Date.parse(status.checkedAt ?? '') || 0);
+  const since = Math.max(Date.parse(statusReportAt(status) ?? '') || 0, Date.parse(status.checkedAt ?? '') || 0);
   if (!(since > Date.parse(a.at))) return false;
   return status.state === 'needs' || (status.state === 'read' && (status.toRead === 'answer' || status.toRead === 'result'));
 }

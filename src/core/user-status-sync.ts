@@ -36,6 +36,7 @@ import { workReportOf } from './turn-said.js';
 import { phaseForReport } from './sessions/report-phase.js';
 import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportAsksUser, reportIsCurrent, reportWaitsOnUser, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type HeldLine, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
 import { answerContextOf } from './ask-decision.js';
+import { statusReportAt } from './report-written.js';
 import { answeredAbove, answerFor, answersOf, askKey, foldOf, foldSameAsk, askedInWords, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
@@ -1282,7 +1283,7 @@ function foldHolders(facts: StatusFacts, targets: readonly Task[], ids: Readonly
 function declaredOf(t: Task | undefined): Pick<NonNullable<Task['status_report']>, 'same_as' | 'ask_distinct' | 'decision_owner'> | null {
   const r = t?.status_report;
   if (!t || !r || t.user_status?.source !== 'session' || t.user_status.heldAsk) return null;
-  return t.user_status.at === r.at || reportIsCurrent({ report: r, phaseChangedAt: t.phase_changed_at }) ? r : null;
+  return statusReportAt(t.user_status) === r.at || reportIsCurrent({ report: r, phaseChangedAt: t.phase_changed_at }) ? r : null;
 }
 
 /**

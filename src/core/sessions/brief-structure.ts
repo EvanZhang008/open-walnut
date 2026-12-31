@@ -23,6 +23,7 @@ import { ANSWER_TO_READ, BRIEF_SECTIONS, MARKED_ASK, NEEDS_CATEGORY_LABELS, RESU
 import { pickLead } from '../org/org-tree.js';
 import { sameAreaTasks } from '../router/same-area.js';
 import { askLineWriter, sourcesOfPieces, type BriefPiece, type BriefTextSource } from './brief-source.js';
+import { statusReportAt } from '../report-written.js';
 
 // The web reads a Brief's writers through the alias it already has for this file.
 export { briefPathWriters, briefSourcesOf, type BriefTextSource, type BriefWriter } from './brief-source.js';
@@ -256,7 +257,7 @@ export function emptySectionLine(language?: string, text = ''): string {
 }
 
 function askedAt(t: BriefSectionTask): number {
-  const at = Date.parse(t.user_status?.checkedAt ?? t.user_status?.at ?? t.phase_changed_at ?? '');
+  const at = Date.parse(t.user_status?.checkedAt ?? statusReportAt(t.user_status) ?? t.phase_changed_at ?? '');
   return Number.isFinite(at) ? at : 0;
 }
 

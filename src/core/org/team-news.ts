@@ -14,6 +14,7 @@
 
 import type { TaskPhase } from '../types.js';
 import { fallbackUserState, needsLineText, wholeAskOf, type UserState, type UserStatus } from '../user-status.js';
+import { askWrittenAt } from '../report-written.js';
 
 export interface TeamNewsTask {
   id: string;
@@ -75,7 +76,7 @@ export function newsItem(t: TeamNewsTask): TeamNewsItem {
   // choice or a failure keeps an older report's time in `at`, so it takes the task's last move.
   const own = !!words && (state === 'needs' ? s?.source === 'session' : !!clean(s?.now));
   const moved = Math.max(ms(t.updated_at), ms(t.last_session_update));
-  return { taskId: t.id, title: t.title, state, words, reported: own && !s?.stale, at: (own && ms(s?.at)) || moved };
+  return { taskId: t.id, title: t.title, state, words, reported: own && !s?.stale, at: (own && ms(state === 'needs' ? askWrittenAt(s as UserStatus) : s?.at)) || moved };
 }
 
 /**

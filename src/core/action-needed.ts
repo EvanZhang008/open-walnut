@@ -266,7 +266,7 @@ export function applyActions(
   const until = all.map((i) => i.snoozedUntil!).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   return strip<UserStatus>({
     state: 'waiting', kind: 'time', waitingOn: `Snoozed until ${until}`, until,
-    now: s.now, next: s.next, at: s.at, line: s.line, stale: s.stale, due: s.due, threads: s.threads,
+    now: s.now, next: s.next, at: s.at, reportAt: s.reportAt, line: s.line, stale: s.stale, due: s.due, threads: s.threads,
     ...(s.reportBy ? { reportBy: s.reportBy } : {}), ...(s.reportSessionId ? { reportSessionId: s.reportSessionId } : {}),
     ...(s.askBy ? { askBy: s.askBy, ...(s.askSessionId ? { askSessionId: s.askSessionId } : {}) } : {}),
     snoozed: { until, ...(s.ask ? { ask: s.ask } : {}) }, actions: all,

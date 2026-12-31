@@ -43,6 +43,7 @@ import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, ope
 import { endedUnanswered, repliesOn } from './thread-return.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
 import { answerFor, answersOf } from '../same-ask.js';
+import { statusReportAt } from '../report-written.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { mayPlaceAsk } from './ask-place-brake.js';
 import { askedElsewhere, askNotPlaced, holdsKept, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
@@ -580,7 +581,7 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;
-    const at = task?.user_status?.at ?? t.reportAsk?.at;
+    const at = statusReportAt(task?.user_status) ?? t.reportAsk?.at;
     return repliedSinceAsk(t, at) ? t : heldOn(t, ask, at, placedId);
   });
 }

@@ -54,6 +54,7 @@ import { leftBelow } from './action-needed.js';
 export { ACTION_KINDS, ACTION_KIND_LABELS, leftTooLine, openActions, ownLineIsItem, promptKind, wholeAskOf, withoutLeftToo, type ActionItem, type ActionKind } from './action-needed.js';
 import { ERROR_OWNER_WORDS, USER_ERROR_WORDS, errorOwnerOf, usersErrorKind } from './sessions/session-error-owner.js';
 import { clockTime } from './time-words.js';
+import { lastSaidAt, newestSentenceAt, wordsWrittenAt, writtenAt, type ReportSentence } from './report-written.js';
 
 export type UserState = 'needs' | 'read' | 'working' | 'waiting' | 'done';
 
@@ -169,8 +170,11 @@ export interface StatusReport {
   now?: string;
   /** Who does what next, one sentence. */
   next?: string;
-  /** When the session wrote it (ISO). */
+  /** When this report was stored (ISO): which report it is. Its sentences may be older (`written`). */
   at: string;
+  /** When a sentence kept from the report before was written (ISO); one not named here is as new as the report. Set by the
+   *  task writer alone (report-written.ts). */
+  written?: Partial<Record<ReportSentence, string>>;
   /** When the turn it reports on ended (ISO); absent on a report an older Walnut stored. */
   turn_ended_at?: string;
   /** The phase move this report itself caused (reportWithOwnMove): the `phase_changed_at` that write gave
@@ -556,8 +560,11 @@ export interface UserStatus {
   next?: string;
   /** waiting: when it next checks by itself (its wait_until, ISO), for the UI to format. */
   until?: string;
-  /** When `now`/`next` were written (ISO). */
+  /** When these words were written (ISO), however often Walnut stored them again. */
   at?: string;
+  /** The time of the report this was read from, when it is another than `at`: which report, for code that ties the two
+   *  (report-written.ts statusReportAt). No surface shows it. */
+  reportAt?: string;
   /** Writer of the report's now/next only: paths in them open in that session. */
   reportBy?: StatusLineBy;
   reportSessionId?: string;
@@ -567,7 +574,7 @@ export interface UserStatus {
   /** Writer of waitingOn, only when it is the report's own waiting_on (copied or quoted); absent on Walnut's words. */
   waitingBy?: StatusLineBy;
   waitingSessionId?: string;
-  /** The words are a day or more old while the task is not running. */
+  /** Nothing of its report was written for a day or more while the task is not running. */
   stale?: boolean;
   /** The machine stopped it (a lost host, a restart, a dead process), not its work: Walnut
    *  resumes it, its lead restarts it when Walnut cannot (machineStop). */
@@ -582,6 +589,7 @@ export interface UserStatus {
   due?: { at: string; state: 'overdue' | 'soon' };
   /** needs from its own session: when the ask was last confirmed (ISO): by the session at a turn
    *  end (`checkedBy` session), or by a trigger it armed to watch that ask (`check`, watches:"ask").
+   *  Any state but needs: when a later turn end kept words written before it (`at`).
    *  Every other needs is Walnut's live record (a prompt, a letter, a choice, an error) and
    *  carries none. */
   checkedAt?: string;
@@ -890,15 +898,15 @@ export function reportAsksUser<R extends Pick<StatusReport, 'state' | 'ask'>>(re
 }
 
 function words(report: StatusReport | null | undefined, nowMs: number, running: boolean, work?: WorkWords | null): Pick<UserStatus, 'now' | 'next' | 'at' | 'stale' | 'reportBy' | 'reportSessionId'> {
-  // Said while at work, after the report: these are the words. They date the status only while it works:
-  // the report's own time says when its state and its ask were said, which no renewed word changes.
-  if (work?.now && !(Date.parse(report?.at ?? '') >= Date.parse(work.at))) {
-    const own = words(report, nowMs, running);
-    return { now: clean(work.now), next: clean(work.next) || undefined, at: running ? work.at : own.at ?? work.at, stale: own.stale, reportBy: 'self', reportSessionId: work.session_id };
+  // Said while at work, after the report's own words: these are the words. A report stored since that only kept older
+  // ones is no newer word. When its state and its ask were said is the report's time (UserStatus.reportAt).
+  if (work?.now && !(Date.parse(report ? lastSaidAt(report) : '') >= Date.parse(work.at))) {
+    const age = nowMs - Math.max(Date.parse(work.at), report ? Date.parse(newestSentenceAt(report)) : 0);
+    return { now: clean(work.now), next: clean(work.next) || undefined, at: work.at, stale: !running && age >= STALE_REPORT_MS ? true : undefined, reportBy: 'self', reportSessionId: work.session_id };
   }
   if (!report) return {};
-  const at = report.at;
-  const age = nowMs - Date.parse(at);
+  const at = wordsWrittenAt(report);
+  const age = nowMs - Date.parse(newestSentenceAt(report));
   const now = none(report.now) ? undefined : clean(report.now);
   const next = none(report.next) ? undefined : clean(report.next);
   return {
@@ -1180,6 +1188,12 @@ export function deriveUserStatus(raw: UserStatusInput, nowMs: number = Date.now(
   // handed it back" is no claim about the world.
   if (out.state === 'needs' && out.source === 'session' && out.ask && out.ask === reportAsk(input.report)) stampChecked(out, input, nowMs);
   if (out.state === 'needs' && out.source === 'choice') stampChoiceChecked(out, input, nowMs);
+  // Which report it was read from, where its words are of another time; kept words were looked at again when it was stored.
+  const reportAt = input.report?.at;
+  if (out.at && reportAt && reportAt !== out.at) {
+    out.reportAt = reportAt;
+    if (out.state !== 'needs' && Date.parse(reportAt) > Date.parse(out.at)) out.checkedAt = reportAt;
+  }
   // A review letter names what to do with a result or the session's own ask, never with a prompt,
   // a choice or a decision letter (those are decisions).
   const review = !none(input.openReview) && (storedUserState(out) === 'read' || out.source === 'session');
@@ -1330,13 +1344,14 @@ function lineOf(input: UserStatusInput, s: UserStatus): StatusLine | undefined {
   const r = reportIsCurrent(input) ? input.report : null;
   // Under a close's hold the report's own question waits somewhere else: no word of it here.
   if (!r || s.state === 'done' || s.heldAsk) return undefined;
-  const text = s.state === 'needs'
-    ? (r.state === 'needs' ? r.ask : waitIsUsers(r) ? r.waiting_on : undefined)
-    : s.state === 'waiting' ? (r.state === 'waiting' && !waitIsUsers(r) ? r.waiting_on : undefined)
-      : r.state === 'working' ? (r.next ?? r.now) : undefined;
-  if (none(text)) return undefined;
+  const field: ReportSentence | undefined = s.state === 'needs'
+    ? (r.state === 'needs' ? 'ask' : waitIsUsers(r) ? 'waiting_on' : undefined)
+    : s.state === 'waiting' ? (r.state === 'waiting' && !waitIsUsers(r) ? 'waiting_on' : undefined)
+      : r.state !== 'working' ? undefined : r.next !== undefined ? 'next' : 'now';
+  const text = field && r[field];
+  if (!field || none(text)) return undefined;
   const sid = typeof r.session_id === 'string' ? r.session_id.trim() : '';
-  return strip<StatusLine>({ text: clean(text).slice(0, 300), by: sourceByOf(r), byName: r.by_name, at: r.at, sessionId: sid || undefined });
+  return strip<StatusLine>({ text: clean(text).slice(0, 300), by: sourceByOf(r), byName: r.by_name, at: writtenAt(r, field), sessionId: sid || undefined });
 }
 
 /** Whether a snooze takes this status off the user until its date (snoozeOf): a Needs you or a wait
@@ -1491,7 +1506,7 @@ export function taskThreadNeeds(s: UserStatus, input: UserStatusInput): UserStat
   // (2026-11-30: a list of what needed him read 'Answer the thread "<title>"' and nothing else);
   // its title when it says nothing more. `threads.id` names the thread (askThreadOf).
   const ask = clean(th.ask || th.title || 'Its thread waiting on you').slice(0, 300);
-  return strip<UserStatus>({ state: 'needs', source: 'thread', ask, threads: th, ...(s.at ? { at: s.at } : {}) });
+  return strip<UserStatus>({ state: 'needs', source: 'thread', ask, threads: th, ...(s.at ? { at: s.at } : {}), ...(s.reportAt ? { reportAt: s.reportAt } : {}) });
 }
 
 /** The thread a task's Needs you stands for (askThreadOf). */

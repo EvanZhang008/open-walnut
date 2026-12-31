@@ -15,6 +15,7 @@
  */
 import { parseNoteSections } from './note-sections.js';
 import { withoutCredentials } from './credential-text.js';
+import type { StatusReport } from './user-status.js';
 
 /** Longest line shown: a sentence or two, enough to tell two deliverables apart. */
 export const DELIVERABLE_MAX = 280;
@@ -72,11 +73,11 @@ const at = (v: unknown): string => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}
 
 /** Its newest report in one line, led by when ('' when it has none). */
 export function latestLine(task: RoutingSource): string {
-  const status = (task.status_report ?? {}) as { at?: unknown; now?: unknown; ask?: unknown; state?: unknown };
+  const status = (task.status_report ?? {}) as { at?: unknown; now?: unknown; ask?: unknown; state?: unknown; written?: StatusReport['written'] };
   const result = (task.result_report ?? {}) as { at?: unknown; result?: unknown };
   const rows = [
     { when: at(result.at), text: str(result.result), kind: 'result' },
-    { when: at(status.at), text: str(status.now) || str(status.ask), kind: str(status.state) || 'status' },
+    { when: at(status.written?.[str(status.now) ? 'now' : 'ask'] ?? status.at), text: str(status.now) || str(status.ask), kind: str(status.state) || 'status' },
   ].filter((r) => r.when && r.text.trim()).sort((a, b) => b.when.localeCompare(a.when));
   const top = rows[0];
   return top ? `${top.when.slice(0, 16).replace('T', ' ')} UTC ${top.kind}: ${clip(top.text, LATEST_MAX)}` : '';

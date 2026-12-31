@@ -8,6 +8,7 @@
  */
 import { isOrgNode, userStateOf, type OrgTaskLike } from './org-tree.js';
 import type { HandedWork, HandedWorkOf } from './handed-work-read.js';
+import { statusReportAt } from '../report-written.js';
 
 /** The ids of the tasks whose status he reads as Working now: the lookup the groups take (`working`). */
 export type WorkingTasks = ReadonlySet<string>;
@@ -62,14 +63,14 @@ export function nodeWorks(t: { owner?: unknown }, working: WorkingTasks | undefi
 }
 
 /** A task as the hand-off's clock reads it: its status, and when it last changed. */
-export type StampedTask = Pick<OrgTaskLike, 'id' | 'phase' | 'user_status'> & { completed_at?: string; user_status?: { at?: string } };
+export type StampedTask = Pick<OrgTaskLike, 'id' | 'phase' | 'user_status'> & { completed_at?: string; user_status?: { at?: string; reportAt?: string } };
 
 /**
  * When a task's state last changed: its completion, or when its status was last written (review
  * round 2, F2). Never its `updated_at`: any write (a note, a title, Walnut's bookkeeping) moves that,
  * and a stopped task written to now and then would keep the node's reply clock from ever running. Pure.
  */
-const stampOf = (t: StampedTask): string => [t.completed_at, t.user_status?.at].filter((x): x is string => typeof x === 'string').sort().pop() ?? '';
+const stampOf = (t: StampedTask): string => [t.completed_at, statusReportAt(t.user_status)].filter((x): x is string => typeof x === 'string').sort().pop() ?? '';
 
 // What the reply clock reads of a task, and its registered reader, live in a leaf module, so
 // thread-view.ts never pulls this file's imports in (handed-work-read.ts).

@@ -45,6 +45,7 @@ import { buildOrgTree, projectKey, type OrgTaskNode } from './org-tree.js';
 import { newsItem, shortTitle, teamNews, type TeamNewsItem, type TeamNewsTask } from './team-news.js';
 import { askKey, readAsk } from './team-asks.js';
 import { leadQuestionOf, toldSameWait } from './own-turns.js';
+import { statusReportAt } from '../report-written.js';
 
 const kit = createEnvelopeKit();
 
@@ -257,7 +258,7 @@ function seenOf(t: TeamNewsTask, leadId: string | undefined, before?: string, sa
 const waitTime = (mark: string): string => mark.split(QUESTION_MARK)[0]!;
 /** The wait `t` is in now, as its mark says it. What was `told` of it stands while its question is not known, and where an older Walnut's mark names none. */
 function waitMark(t: TeamNewsTask, told: string | undefined): string {
-  const time = t.phase_changed_at ?? t.user_status?.at ?? '', question = leadQuestionOf(t);
+  const time = t.phase_changed_at ?? statusReportAt(t.user_status) ?? '', question = leadQuestionOf(t);
   if (told !== undefined && waitTime(told) === time && (question === undefined || !told.includes(QUESTION_MARK))) return told;
   return `${time}${QUESTION_MARK}${question ? hashKey(question) : ''}`;
 }
