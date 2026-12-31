@@ -1,12 +1,13 @@
 /**
  * Giving way to a place of another team: a task may point its decision at one it was told of and named
- * (standing-asks.ts marks), the one place of another team it may name. decision-owner.ts binds and
+ * (standing-asks.ts marks); a card of another team it is on it names as any card (decision-owner.ts otherTeamCard). decision-owner.ts binds and
  * resolves that pointer with every other; what is read of the mark is here. The mark alone ends it:
  * runStandingEnded wakes the task once, and nothing else of the pointer tells it anything. Not one
  * word of that place's question is copied onto the task, and its title only where it may be told as
  * the line that names it is written (readToldPlaces), never as it was when the pointer was bound.
  */
 import { asksHim } from '../org/ask-alike.js';
+import { cardNow } from '../org/card-pointer.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
@@ -50,11 +51,19 @@ const threadsAt = async (node: string): Promise<readonly OrgThread[] | undefined
 const mayName = (task: Task, node: string, m: StandingAsk, there: StandingAsk, threads: readonly OrgThread[] | undefined, all: readonly Task[]): Promise<boolean> =>
   mayBeTold(task, node, there.threadId && !threads ? null : [m.node!, ...(threads?.find((t) => t.id === there.threadId)?.tasks ?? [])], all);
 
-/** The tasks of `tasks` that point at a place they were told of and may be told its title now (decision-owner.ts standingPointed). */
-export async function readToldPlaces(tasks: Iterable<Task>, all: readonly Task[]): Promise<ReadonlySet<string>> {
+/**
+ * The tasks of `tasks` that point at a place of another team, one they were told of or a card (`cardsOf`: a node's Threads as
+ * the caller read them), and may be told its title now (decision-owner.ts standingPointed, otherTeamCard).
+ */
+export async function readToldPlaces(tasks: Iterable<Task>, all: readonly Task[], cardsOf?: (node: string) => readonly OrgThread[] | undefined): Promise<ReadonlySet<string>> {
   const told = new Set<string>();
   for (const task of tasks) {
     const ref = task.status_report?.decision_owner;
+    if (ref?.thread && !ref.letter && !ref.standing) {
+      const card = cardNow(cardsOf?.(ref.taskId) ?? [], ref.thread);
+      if (card && await mayBeTold(task, ref.taskId, card.tasks, all)) told.add(task.id);
+      continue;
+    }
     const m = ref?.standing ? markOf(task, ref.standing) : undefined;
     if (!ref || !m?.node) continue;
     const { mark: there, threads } = await followedPlace(m, threadsAt);

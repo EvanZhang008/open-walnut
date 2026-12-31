@@ -1226,7 +1226,7 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
   const carded = new Set([...targets, ...holders].flatMap((t) => (t.status_report?.decision_owner?.thread ? [t.status_report.decision_owner.taskId] : [])));
   facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(holders, nodeThreadRows, carded));
   facts.pointedLetters = await timedRead(took, 'pointed-letters', () => safely('pointed-letters', () => readPointedLetters(pointedLettersOf([...targets, ...holders])), undefined));
-  facts.toldPlaces = await timedRead(took, 'told-places', () => safely('told-places', () => readToldPlaces(targets, boardOf(facts)), undefined));
+  facts.toldPlaces = await timedRead(took, 'told-places', () => safely('told-places', () => readToldPlaces(targets, boardOf(facts), (id) => facts.holderThreads?.get(id)?.threads), undefined));
   if (!ids.size) return;
   await timedRead(took, 'fold-evidence', () => safely('fold-evidence', async () => {
     const { listSessionsForTasks } = await import('./session-tracker.js');
@@ -1881,7 +1881,9 @@ async function derivePass(
     for (const id of followers.of(task.id)) follow(id);
     // A task that pointed at a card is told what he wrote there, stopped or not, once (sessions/card-answered.ts).
     const pointed = task.status_report?.decision_owner, fold = foldKept(next, task.status_report?.ask);
-    if (fold?.answered && pointed?.thread && pointed.taskId === fold.id) {
+    // Its own fold: one behind another team's card keeps no word of it (decision-owner.ts otherTeamCard), so foldKept has none.
+    const there = foldOf(next);
+    if (there?.answered && pointed?.thread && pointed.taskId === there.id) {
       if (!pointed.told_at) void import('./sessions/card-answered.js').then((m) => m.tellCardAnswered(task.id)).catch(() => {});
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).

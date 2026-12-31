@@ -33,7 +33,7 @@ import { replyAsksDecision } from '../org/ask-id-words.js';
 import { withoutOwnAsk } from '../org/ask-taken-report.js';
 import { askThreadsServed, isCardOfAsk } from '../org/ask-threads.js';
 import { asksOwn, reportWords } from '../org/card-decision.js';
-import { cardAsk, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
+import { cardAsk, isKeyOf, pointerTo, pointsAtCard, type DecisionPointer } from '../org/card-pointer.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
 import { eachMessageRead } from '../org/reads-nothing.js';
 import type { OrgThread } from '../org/threads-model.js';
@@ -194,7 +194,7 @@ async function movePointers(node: string, rows: readonly OrgThread[], waiting: r
 /** Where he answered what `ref` points at on `card`, when that ended it there: the question of the id it names; one that names none (an older pointer, or a card with none) by the words it was set on. */
 function endedBy(card: OrgThread, ref: DecisionPointer): { thread: string; task?: string } | undefined {
   const asks = [card.opener, ...card.messages].flatMap((h) => (h as { replies?: Array<{ ask?: string; askId?: string; askIdAlike?: true; acted?: { there?: { thread: string; task?: string } } }> } | undefined)?.replies ?? []);
-  return asks.find((r) => !!r?.acted?.there && (ref.decisionId ? replyAsksDecision(r, ref.decisionId) : askKey(r.ask ?? '') === ref.askKey))?.acted!.there;
+  return asks.find((r) => !!r?.acted?.there && (ref.decisionId ? replyAsksDecision(r, ref.decisionId) : isKeyOf(ref.askKey, r.ask ?? '')))?.acted!.there;
 }
 
 /** He took those answers back: what each ended on the tasks above and below waits on him again. */

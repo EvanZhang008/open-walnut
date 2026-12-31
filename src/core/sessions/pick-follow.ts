@@ -16,7 +16,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { AnswerThere, TakenThere } from '../org/answered-there.js';
-import { hisRepliesSince, pointsAtCard } from '../org/card-pointer.js';
+import { hisRepliesSince, isKeyOf, pointsAtCard } from '../org/card-pointer.js';
 import { answeredAsksOn, hisChoice } from '../org/his-answers.js';
 import { namesAnother } from '../org/same-question.js';
 import { decisionNamedIn } from '../org/thread-answer-facts.js';
@@ -79,7 +79,7 @@ export async function followPick(taskId: string, told: { node: string; threadId?
     let { threadId, at, decision } = told;
     if (!threadId) {
       const { answersOn } = await import('../ask-repeat.js');
-      const his = answersOn(told.node, threads).filter((a) => (!!decision && a.decision === decision) || askKey(a.ask) === told.ask).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+      const his = answersOn(told.node, threads).filter((a) => (!!decision && a.decision === decision) || isKeyOf(told.ask, a.ask)).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
       if (!his) return;
       ({ threadId, at, decision } = his);
     }

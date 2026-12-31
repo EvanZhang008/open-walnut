@@ -484,7 +484,9 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
     ? '\nOther teams work on the same matter and said lately (read it before you ask the user anything about it: it may be done already or not needed, and the user is not told two different things):\n' + said.join('\n')
     : '';
   // The fold itself is news of its own ask, so it is told whatever the title of the other task: by its id then.
-  const who = fold ? `[${fold.id}]${may({ taskId: fold.id }) ? ` ${fold.title.replace(/\s+/g, ' ').slice(0, 80)}` : ''}` : '';
+  // With the card it named, so its next answer names that card again (FOR_USER_ASK_SAME), never the task, which may hold several.
+  const leftTo = self?.status_report?.decision_owner, onCard = fold && leftTo?.thread && leftTo.taskId === fold.id ? `, its card ${leftTo.thread}` : '';
+  const who = fold ? `[${fold.id}]${may({ taskId: fold.id }) ? ` ${fold.title.replace(/\s+/g, ' ').slice(0, 80)}` : ''}${onCard}` : '';
   const folded = !fold ? ''
     : fold.answered
       ? `\nThe user answered your ask through ${who}, which asked the same: get the answer from that task (task_send) and do not ask the user again.`

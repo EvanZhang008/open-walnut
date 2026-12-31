@@ -1,7 +1,7 @@
 /**
  * A decision pointer that names a card: `same_as: th-...`, or the id of a task with one card that lists the
  * writer (cardsFor). The card may be on any node's Threads (an Org node's too, which
- * thread-held-decision.ts never reads). The pointer keeps the card's id, so whether it still asks,
+ * thread-held-decision.ts never reads), another team's where the card has the writer on it (cardsFor, putQuestionOn). The pointer keeps the card's id, so whether it still asks,
  * whether he answered, and what the writer is told are all read from that one card. Pure.
  *
  * A holder may file its card again, and the id then names it no more (2026-12-24: the task that waited
@@ -12,6 +12,7 @@
  *  - closed and written anew, or asked again on the card under another id in other words: nothing links the
  *    two, so the pointer holds nothing and the writer's own ask is on him.
  */
+import { createHash } from 'node:crypto';
 import { isDecisionId } from '../ask-decision.js';
 import { askKey, type RelativeAsk } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
@@ -33,6 +34,11 @@ export type DecisionPointer = NonNullable<StatusReport['decision_owner']>;
  * card was put before him.
  */
 export type PointedAsk = RelativeAsk & { card?: string; since?: string };
+
+/** The askKey of a question on a card of another team, as a digest: a record on the task keeps no word of it. */
+export const askDigest = (ask: string): string => `#${createHash('sha256').update(askKey(ask)).digest('hex').slice(0, 32)}`;
+/** Whether `key`, an askKey or an askDigest, is that of the question `ask`. */
+export const isKeyOf = (key: string, ask: string): boolean => key === (key.startsWith('#') ? askDigest(ask) : askKey(ask));
 
 /** The words of one question: of a card as it asks it (askingCard, decisionsAsked), or of one that asks nothing any more. */
 const cardWords = (t: OrgThread): string => threadAskText(t)?.trim() || t.title;
@@ -59,6 +65,12 @@ export function openCardsOf(owner: Task, rows: readonly OrgThread[]): OrgThread[
 export function cardsFor(cards: readonly OrgThread[], asker: string): { one?: OrgThread; naming: OrgThread[] } {
   const naming = cards.filter((c) => c.tasks?.includes(asker));
   return { one: naming.length === 1 ? naming[0] : undefined, naming };
+}
+
+/** `taskId` put up a question that waits on `card`, by the card's own record of who wrote it: its card for that decision, also on another team's Threads and where the card lists it not. */
+export function putQuestionOn(card: OrgThread, taskId: string): boolean {
+  const by = `task:${taskId}`;
+  return (cardStillAsks(card) && card.reply_by === by) || questionsOn(card).some(({ r }) => r.kind === 'ask' && r.by === by && askStands(r, card));
 }
 
 /** The card `threadId` names on this list now: itself, or the one a merge put it under (threads-model.ts threadIdNow). */
@@ -153,10 +165,10 @@ export function cardAsk(owner: Task, of: OrgThread): PointedAsk {
   return { id: owner.id, title: owner.title, ask: cardWords(card), card: card.id, ...(card.needsAt ? { since: card.needsAt } : {}), ...(id ? { decision: { id, key: id } } : {}) };
 }
 
-/** The pointer stored for a resolved ask; `at`: when it was set, so his words since then are his reply to it (a pointer to a task from before 2026-12-24 has none). */
+/** The pointer stored for a resolved ask, with no word of one of another team (`elsewhere`); `at`: when it was set, so his words since then are his reply to it (a pointer to a task from before 2026-12-24 has none). */
 export function pointerTo(owner: PointedAsk, at: string = new Date().toISOString()): DecisionPointer {
   return {
-    taskId: owner.id, ...(owner.decision?.id ? { decisionId: owner.decision.id } : {}), askKey: askKey(owner.ask),
+    taskId: owner.id, ...(owner.decision?.id ? { decisionId: owner.decision.id } : {}), askKey: owner.elsewhere ? askDigest(owner.ask) : askKey(owner.ask),
     ...(owner.card ? { thread: owner.card } : {}), at,
   };
 }
@@ -183,7 +195,7 @@ function asksPointed(card: OrgThread, ref: DecisionPointer): OrgThread | undefin
   return asked.find((as) => isPointed(as, ref)) ?? (!ref.decisionId && !card.ask?.trim() && isPointed(card, ref) ? asked[0] : undefined);
 }
 
-const isPointed = (card: OrgThread, ref: DecisionPointer): boolean => (!!ref.decisionId && cardDecisionIdOf(card)?.toLowerCase() === ref.decisionId.toLowerCase()) || askKey(cardWords(card)) === ref.askKey;
+const isPointed = (card: OrgThread, ref: DecisionPointer): boolean => (!!ref.decisionId && cardDecisionIdOf(card)?.toLowerCase() === ref.decisionId.toLowerCase()) || isKeyOf(ref.askKey, cardWords(card));
 
 /**
  * Whether the card asks the very decision the pointer was set on: the same id, or the same words. A

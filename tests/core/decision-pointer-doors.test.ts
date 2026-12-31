@@ -27,6 +27,14 @@ describe('the doors of a same-decision pointer', () => {
     expect(where(/\bdecision_owner:/)).toEqual(['core/decision-owner.ts', 'core/sessions/decision-twins.ts', 'core/sessions/report-set.ts', 'core/sessions/status-question.ts'])
   })
 
+  it('a place is refused for being outside the tree only after the card was asked whether the task is on it', () => {
+    // The user's request may come to one team and be done by another: each reader of the tree's reach says what it does with a card there.
+    const src = fs.readFileSync(path.join(SRC, 'core/decision-owner.ts'), 'utf8')
+    const parts = src.split(/^(?=(?:export )?(?:async )?function |(?:export )?const )/m).filter((p) => /\breachOf\(/.test(p) && !p.startsWith('function reachOf'))
+    expect(parts.map((p) => /(?:function|const) (\w+)/.exec(p)![1])).toEqual(['resolveDecisionOwner', 'cardInReach', 'unboundPlace'])
+    for (const p of parts) expect(p, p.slice(0, 60)).toMatch(/\b(cardsFor|otherTeamCard)\(/)
+  })
+
   it('the clock tries an answered pointer again until its note went', () => {
     expect(where(/\brunCardAnswers\(/)).toEqual(['core/sessions/card-answered.ts', 'core/sessions/needs-recheck.ts'])
     expect(where(/\brunLetterEnds\(/)).toEqual(['core/sessions/letter-answered.ts', 'core/sessions/needs-recheck.ts'])
