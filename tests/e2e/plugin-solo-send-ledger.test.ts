@@ -18,9 +18,16 @@ import { BACKEND_LEADER_PREFIX } from '../../src/lib/plugin-backend-names.js';
 import * as userSpoke from '../../src/core/sessions/user-spoke.js';
 
 // The agent's way of "I checked" is the person's own words found in Walnut's record (user-spoke.ts): the lookups are watched here, the rest is real.
+// AGENT works for `agent.taskId`, for whoever asks and however often: more than the reset's route reads a caller's task in one request.
+const AGENT = 'agent-session-1';
+const agent = vi.hoisted(() => ({ taskId: null as string | null }));
 vi.mock('../../src/core/sessions/user-spoke.js', async (orig) => {
   const real = await orig<typeof import('../../src/core/sessions/user-spoke.js')>();
-  return { ...real, callerTaskOf: vi.fn(real.callerTaskOf), verifyUsersWords: vi.fn(real.verifyUsersWords) };
+  return {
+    ...real,
+    callerTaskOf: (sid: string | undefined) => (sid === AGENT ? Promise.resolve(agent.taskId) : real.callerTaskOf(sid)),
+    verifyUsersWords: vi.fn(real.verifyUsersWords),
+  };
 });
 
 const LEDGER = () => path.join(WALNUT_HOME, 'cache', 'solo-send-ledger.json');
@@ -185,25 +192,24 @@ describe('a solo leader (no leader switch) with plugin_backend_on_host on', () =
     await blockLedgerByRestart();
     await vi.waitFor(async () => expect(await blockedItem()).toBeTruthy(), { timeout: 15_000, interval: 100 });
     const asAgent = async (body: Record<string, unknown>) => {
-      const r = await fetch(`http://localhost:${port}/api/plugin-runtime/send-ledger/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-walnut-caller-sid': 'agent-session-1' }, body: JSON.stringify(body) });
+      const r = await fetch(`http://localhost:${port}/api/plugin-runtime/send-ledger/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-walnut-caller-sid': AGENT }, body: JSON.stringify(body) });
       return { status: r.status, data: await r.json() as Record<string, unknown> };
     };
     const stillBlocked = async () => (await ask('send/begin', { pluginId: 'mail', kind: 'plugin-fetch', opId: `still-${Math.random()}` })).status;
     // A session of no task of his, with words or not: refused.
-    vi.mocked(userSpoke.callerTaskOf).mockResolvedValueOnce(null);
+    agent.taskId = null;
     expect(await asAgent({ checked: true, user_words: 'yes I looked' })).toMatchObject({ status: 403, data: { code: 'user_words_required' } });
     expect(await stillBlocked()).toBeGreaterThanOrEqual(400);
     // A session of a task, no words: the check in Walnut's record refuses (nothing he wrote is quoted).
     const made = await api('POST', '/api/tasks', { title: 'Checking the Sent folders', description: 'agent task for the reset test' });
     const taskId = (made.data.task?.id ?? made.data.id) as string;
     expect(taskId).toBeTruthy();
-    vi.mocked(userSpoke.callerTaskOf).mockResolvedValueOnce(taskId);
+    agent.taskId = taskId;
     const noWords = await asAgent({ checked: true });
     expect(noWords).toMatchObject({ status: 403, data: { code: 'user_words_required' } });
     expect(String(noWords.data.error)).toMatch(/his own words|user's own decision/);
     expect(await stillBlocked()).toBeGreaterThanOrEqual(400);
     // Made-up words are not one message of his in the record: refused by the same check.
-    vi.mocked(userSpoke.callerTaskOf).mockResolvedValueOnce(taskId);
     expect(await asAgent({ checked: true, user_words: 'I made this up' })).toMatchObject({ status: 403, data: { code: 'user_words_required' } });
     expect(await stillBlocked()).toBeGreaterThanOrEqual(400);
     expect(vi.mocked(userSpoke.verifyUsersWords).mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -218,7 +224,6 @@ describe('a solo leader (no leader switch) with plugin_backend_on_host on', () =
     const recurred = (await blockedItem())!;
     const itemAt = new Date(recurred.lastTimestamp!).toISOString();
     expect(itemAt).not.toBe(new Date(recurred.timestamp).toISOString());
-    vi.mocked(userSpoke.callerTaskOf).mockResolvedValueOnce(taskId);
     vi.mocked(userSpoke.verifyUsersWords).mockResolvedValueOnce({ ok: true, word: { at: new Date().toISOString(), text: 'yes, I checked the Sent folder' }, where: 'the chat of the task' });
     const done = await asAgent({ checked: true, user_words: 'yes, I checked the Sent folder' });
     expect(done).toMatchObject({ status: 200, data: { ok: true } });
