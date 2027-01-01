@@ -19,7 +19,7 @@
  *
  * Decided from records only, never from a message's words. At once, as with the switch off
  * (goesAtOnce): a person's message, Restart, Retry or Start now, and every held row of that session
- * with it, in order; a session of Main or a lead (a VP is one); a session that runs already; a
+ * with it (the person's words lead the line, person-words-first.ts, the held rows follow in order); a session of Main or a lead (a VP is one); a session that runs already; a
  * health alarm's word to its owner; Walnut's own moves; a row whose sender is not known. Work declared
  * to relieve that very host (Task.relief) goes at once too, through the host's one reserved slot
  * (host-relief.ts); while another task holds the reserve it waits in line.
@@ -181,7 +181,8 @@ async function goesAtOnce(rec: SessionRecord, source: string | undefined, rows: 
 /** This session's task when it is declared to relieve the very host the session runs on, else null. */
 async function reliefOf(rec: SessionRecord): Promise<Task | null> {
   const task = await taskOf(rec);
-  return task && task.phase !== 'COMPLETE' && meansHost(task.relief?.host, cliHostOf(rec)) ? task : null;
+  if (!task) return null;
+  return task.phase !== 'COMPLETE' && meansHost(task.relief?.host, cliHostOf(rec)) ? task : null;
 }
 
 /** Would such work go at once now? Only asked; reliefSlot takes it. */
