@@ -23,6 +23,7 @@
  * manages active ClaudeCodeSession instances, reconnects on startup.
  */
 
+import { FirstOutput, firstOutputWait } from './first-output.js'
 import { accountDoorsClosedWhy } from '../core/leader/switch/doors.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -3640,6 +3641,9 @@ export class ClaudeCodeSession {
     return this._transport?.lastPreparedOutbound
   }
 
+  /** Whether this process's model began to answer: from then on its prompt cache can be read. */
+  private _firstOutput = new FirstOutput()
+
   /**
    * Await an in-flight spawn, if any (no-op once the transport is up).
    *
@@ -4170,6 +4174,7 @@ export class ClaudeCodeSession {
     const tmpId = isResume ? resumeSessionId : (preassignedId ?? crypto.randomBytes(8).toString('hex'))
 
     this._spawnTs = Date.now()
+    this._firstOutput.expect()
     // A new process has not received a line yet. Never carry the previous CLI's
     // delivery clock through a failed cold resume.
     this.clearStallDiagTimer()
@@ -9034,7 +9039,10 @@ export class ClaudeCodeSession {
 
     if ((event.type === 'assistant' || event.type === 'stream_event')
       && !(event as { parent_tool_use_id?: string }).parent_tool_use_id
-      && this._isReplayedByOffset() !== true) this.setForegroundActive(true)
+      && this._isReplayedByOffset() !== true) {
+      this.setForegroundActive(true)
+      this._firstOutput.seen()
+    }
 
     // The CLI's answer to the lines it took (line-answer-v1): their rows leave the queue.
     if (!isWalnutInjected && !this._isHistoryLine() && lineAnswerFrame(event)) this.noteLineAnswered()
@@ -12369,8 +12377,12 @@ export class ClaudeCodeSession {
         if (this.dropSideQuestion(requestId)) reject(new Error('side question timed out'))
       }, timeoutMs)
       this._pendingSideQuestions.set(requestId, { ownWords, resolve, reject, timer })
-      const ask = () => this._transport!.writeRaw(envelope)
-      Promise.resolve(ownWords ? this.withoutCompaction(ask) : ask()).then((ok) => {
+      // Taken back, timed out or torn down while it waited: nothing is written for nobody.
+      const ask = async () => !!this._transport && this._pendingSideQuestions.has(requestId) && await this._transport.writeRaw(envelope)
+      // Beside the process's first request it would write the whole prompt to the cache again
+      // (first-output.ts). A question whose asker stands waiting (`ownWords`: voice, a handoff) goes at once.
+      const first = ownWords ? undefined : this._firstOutput.wait(firstOutputWait(timeoutMs))
+      Promise.resolve(ownWords ? this.withoutCompaction(ask) : first ? first.then(ask) : ask()).then((ok) => {
         if (!ok) {
           const pending = this._pendingSideQuestions.get(requestId)
           if (pending) {

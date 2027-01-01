@@ -1,6 +1,7 @@
 import type { SystemHealth } from '@/hooks/useSystemHealth';
 import { useNavigate } from 'react-router-dom';
 import { ClaudeSignIn, SetupBanner } from './SetupBanner';
+import { ClaudePlanNote } from './ClaudePlanNote';
 import { SetupProgress } from './SetupProgress';
 import { checkLocalClaude } from '@/api/local-claude';
 import { localAnswerUnsettled } from '@/utils/local-claude-banner';
@@ -67,6 +68,7 @@ export function FirstUseSetup({ health, loading, onClose }: { health: SystemHeal
                 {health.localClaude?.claude.found && <>
                   <p>If you have not signed in, sign in once, then Check again.</p>
                   <ClaudeSignIn command="claude auth login" />
+                  <div className="setup-alt"><ClaudePlanNote /></div>
                 </>}
                 <button aria-busy={checking ? true : undefined} type="button" className="btn" disabled={checking} onClick={() => {
                   setChecking(true); setError(null);

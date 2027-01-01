@@ -23,6 +23,7 @@
  * (`.ask-card-answer .btn`, components/actions/ask-card.css).
  */
 import { CopyButton } from './CopyButton';
+import { ClaudePlanNote } from './ClaudePlanNote';
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import type { SystemHealth } from '@/hooks/useSystemHealth';
 import { checkLocalClaude, fixLocalClaude } from '@/api/local-claude';
@@ -397,6 +398,7 @@ function QuietSection({ header, view, pending, error, onFix, onCheck, onRepairNa
       {signIn ? (
         <>
           <ClaudeSignIn command={problem.commands[0] ?? 'claude'} />
+          <div className="setup-alt"><ClaudePlanNote /></div>
           <div className={panel ? 'ask-card-answer setup-actions' : 'setup-alt'}>
             <span className="text-sm text-muted">Walnut checks again every 15 seconds and hides this once you are signed in.</span>
             <button type="button" tabIndex={0} className="btn btn-sm" disabled={pending} onClick={onCheck} data-testid="setup-banner-check">Check again</button>

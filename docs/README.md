@@ -128,6 +128,8 @@ must live under one of these top-level categories instead of directly under
   anywhere with no companion: an encrypted iroh stream from a small Rust library in the app
   to the Mac's walnut-net, which lets in only paired phones; every request still needs the
   phone's token.
+- [Claude plan limits](reference/claude-plan-limits.md): why a Claude plan's 5-hour limit may run
+  out faster in Walnut than in a terminal, what is measured and what is not confirmed.
 - [Claude model configuration](reference/claude-model-configuration.md)
 - [Jev decisions](reference/jev-decisions.md) - optional System One backend for
   background classifications (session→project placement, quick-parse fields):

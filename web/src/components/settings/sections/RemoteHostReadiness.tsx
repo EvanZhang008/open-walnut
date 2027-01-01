@@ -27,6 +27,7 @@ import { CHECK_FAILED_TEXT, type HostActions } from '@/hooks/useHostActions';
 import { hostReadinessInfoNotes, hostReadinessProblems, type HostReadinessProblem } from '@/utils/host-readiness';
 import { useFixNotes } from '@/hooks/useFixNotes';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
+import { ClaudePlanNote } from '@/components/common/ClaudePlanNote';
 import { HostCommands } from '@/components/hosts/HostCommands';
 import { demoHostMessage, demoSignInCopy, DEMO_HOST_SIGN_IN_UNCONFIRMED } from '@/utils/demo-generation';
 import { SetupProgress } from '@/components/common/SetupProgress';
@@ -137,6 +138,7 @@ function ProblemLine({ problem, alias, label, installMethod, actions, withRechec
           : <InlineCodeText text={failedFix ? `${demoHostMessage(problem.message, problem.commands)} ${failedFix.text}.` : demoHostMessage(problem.message, problem.commands)} />}
       </span>
       <HostCommands commands={problem.commands} testId={`rh-readiness-commands-${problem.kind}`} />
+      {problem.kind === 'claude_not_logged_in' && <ClaudePlanNote />}
       {withRecheck && <span className="rh-readiness-actions"><CheckAgainButton actions={actions} /></span>}
     </div>
   );
@@ -194,6 +196,7 @@ export function RemoteHostReadiness({ alias, label, status, actions, rowFixes = 
           </span>}
           {checkError && <span className="rh-action-failed" role="alert">{checkError}</span>}
           {unknownSignIn && <HostCommands commands={['claude auth login']} testId="rh-readiness-commands-claude_auth_unknown" />}
+          {unknownSignIn && <ClaudePlanNote />}
           {problems.length === 0 && <span className="rh-readiness-actions"><CheckAgainButton actions={actions} /></span>}
         </div>
       )}

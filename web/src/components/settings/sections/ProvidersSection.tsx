@@ -18,6 +18,7 @@ import {
   type ProviderStatus, type ModelEntry, type CredentialTrace, type CredentialVerify,
 } from '@/api/config';
 import { InstallButton } from '@/components/common/InstallButton';
+import { ClaudePlanNote } from '@/components/common/ClaudePlanNote';
 import { useSystemHealth } from '@/hooks/useSystemHealth';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
@@ -615,7 +616,7 @@ export function ProvidersSection({ config, onSave }: Props) {
   const claudeHelp: ReactNode = claudeInfo?.credential_source === 'cli_not_installed'
     ? <>Claude Code isn&apos;t installed; install it and run <code>claude</code> once to sign in.</>
     : claudeInfo?.credential_detail
-      ? <>Claude Code signs in with {claudeInfo.credential_detail}.</>
+      ? <>Claude Code signs in with {claudeInfo.credential_detail}.{claudeInfo.credential_source === 'cli_subscription' && <>{' '}<ClaudePlanNote inline /></>}</>
       : 'Claude Code uses the login its own CLI already has.';
   const savedKeys = Boolean(config.providers?.bedrock?.aws_access_key_id);
   const tag = activeDef ? providerStatusTag(activeDef, providers[activeDef.name], savedKeys) : null;
