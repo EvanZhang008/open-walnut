@@ -33,6 +33,7 @@ const LISTED: Record<string, Why> = {
   'src/lib/card-stream.ts:endLines': { why: 'the live card\'s ends: each thread\'s newest line state in the turn (answered or done; a merge or close line files none), never its words, which come joined from cardStreamParts' },
   'src/core/org/reply-card-decision.ts:turnLinesNow': { why: 'names each message\'s lines as the threads are now, before every reader joins them' },
   'src/core/org/reply-card-earlier.ts:markedWords': { why: 'what the turn said under <walnut-answer> outside every line\'s words, which are no thread\'s yet' },
+  'src/core/org/reply-card-earlier.ts:wordsBelowReceipt': { why: 'whether the turn\'s last words stand below an emoji with no state, on no card: it files none of them' },
   'src/core/org/turn-arrivals.ts:afterTheLines': { why: 'where the last line of each card stands in the turn, against when his messages came; reads no words' },
   'src/core/org/reply-card-earlier.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (reply-card-merged.ts turnWordsNow)' },
   'src/core/org/reply-card-apart.ts:apartFirst': { why: 'renames the thread each message\'s lines speak for after his tangent left for its own card (threads_apart_own_card); reads no words' },

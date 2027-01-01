@@ -570,6 +570,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/org/reply-held-decision.ts', 'readTurnBlocks', 'reply', 'the held reply whole, as the Stop check read it'],
     ['src/core/org/reply-card-earlier.ts', 'readTurnBlocks', 'replies', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/reply-card-earlier.ts', 'readTurnBlocks', 'replies', 'the same messages, for what they say under <walnut-answer> outside every line (markedWords)'],
+    ['src/core/org/reply-card-earlier.ts', 'readTurnBlocks', 'replies', 'the same messages, for whether the last words stand below an emoji with no state (wordsBelowReceipt)'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
     ['src/core/org/thread-for-now.ts', 'readTurnBlocks', 'turnReplyTexts', 'each whole message of the turn, the reply last, read as the turn end\'s write reads them (a placing line in any of them, wherever it stands)'],
     ['src/lib/card-only-reply.ts', 'hasCardLine', 'text', 'the whole message (the parser\'s and the stream-convergence sentinel\'s card-only rule)'],
