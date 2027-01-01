@@ -23,13 +23,15 @@
  * in this tab yet: the page loads, a page, a panel or a plugin mounts again; for a view kept per
  * id, the first mount of that id), and from then on only its own writes change it. So the view
  * another tab left is the one this tab shows the next time it opens that view afresh, never in
- * the middle of using it. Typed text is no view: it lives in the draft store (utils/drafts.ts).
+ * the middle of using it. One load is no such time: the one the page makes by itself (self-move.ts), after
+ * which a tab shows the views it had (window-own.ts). Typed text is no view: it lives in the draft store (utils/drafts.ts).
  *
  * tests/web/view-memory-guard.test.ts fails when a page holds a view choice only in
  * component state; tests/web/view-memory-tabs.test.ts pins the one-tab rule.
  */
 import { useCallback, useMemo, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { dropOwnView, ownViewsOf, type OwnView } from './window-own';
 
 export const VIEW_PREFIX = 'open-walnut-view:';
 /** A view kept per node or per board holds at most this many, the last written kept. */
@@ -69,6 +71,33 @@ function rawOf(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
+/** Each key's text in storage last read while the tab came back with views of its own, and what the two make. */
+const openTexts = new Map<string, { raw: string | null; text: string | null }>();
+/** What storage holds of `key`, with the views this tab came back with after a load of its own (window-own.ts) in their place. */
+function openText(key: string): string | null {
+  const raw = rawOf(key), own = ownViewsOf(key);
+  if (!own) { openTexts.delete(key); return raw; }
+  const held = openTexts.get(key);
+  if (held && held.raw === raw) return held.text;
+  let text = raw;
+  for (const [id, view] of own) {
+    if (id === null) text = view;
+    else text = view === null ? JSON.stringify(pairsOf(text).filter(([k]) => k !== id)) : storedText(text, id, parse(view), ruleOf(key));
+  }
+  openTexts.set(key, { raw, text });
+  return text;
+}
+
+/** The last view this tab wrote of each id of a key no mount subscribes to. */
+const wrote = new Map<string, Map<string | null, string | null>>();
+/** Every view this tab shows, for the page that comes after a load of its own. */
+export function shownViews(): OwnView[] {
+  const out: OwnView[] = [];
+  for (const [key, ids] of shownIds) for (const id of ids.keys()) out.push([key, id, id === null ? live.get(key) ?? null : ownText(key, live.get(key) ?? null, id)]);
+  for (const [key, ids] of wrote) if (!live.has(key)) for (const [id, text] of ids) out.push([key, id, text]);
+  return out;
+}
+
 /** This tab's text of each key on screen now: read from storage when the first mount of it subscribes, gone when the last one leaves. */
 const live = new Map<string, string | null>();
 /** How many mounts show each id of a key (null: the key's own view). */
@@ -76,7 +105,7 @@ const shownIds = new Map<string, Map<string | null, number>>();
 
 /** The text this tab shows for `key`: its own while the key is on screen, else what storage holds. */
 export function shownText(key: string): string | null {
-  return live.has(key) ? live.get(key)! : rawOf(key);
+  return live.has(key) ? live.get(key)! : openText(key);
 }
 
 /**
@@ -85,9 +114,9 @@ export function shownText(key: string): string | null {
  * what its subscription settles on (no flash of an older view).
  */
 export function snapshotOf(key: string, id: string | null): string | null {
-  if (!live.has(key)) return rawOf(key);
+  if (!live.has(key)) return openText(key);
   const mine = live.get(key) ?? null;
-  if (id !== null && !shownIds.get(key)?.get(id)) return adoptId(key, mine, rawOf(key), id);
+  if (id !== null && !shownIds.get(key)?.get(id)) return adoptId(key, mine, openText(key), id);
   return mine;
 }
 
@@ -101,7 +130,7 @@ export function snapshotOf(key: string, id: string | null): string | null {
 export function ownSnapshotOf(key: string, id: string): string | null {
   // An id no mount of this tab shows yet is read from storage (as snapshotOf adopts it).
   const shown = live.has(key) && !!shownIds.get(key)?.get(id);
-  return ownText(key, shown ? live.get(key) ?? null : rawOf(key), id);
+  return ownText(key, shown ? live.get(key) ?? null : openText(key), id);
 }
 
 /** Each key's texts last read (the tab's and storage's), with every id's view as its own text. */
@@ -144,10 +173,10 @@ export function showKey(key: string, id: string | null, fn: () => void): () => v
   let ids = shownIds.get(key);
   if (!ids) shownIds.set(key, (ids = new Map()));
   let adopted = false;
-  if (set.size === 0) live.set(key, rawOf(key));
+  if (set.size === 0) live.set(key, openText(key));
   else if (id !== null && !ids.get(id)) {
     const cur = live.get(key) ?? null;
-    const next = adoptId(key, cur, rawOf(key), id);
+    const next = adoptId(key, cur, openText(key), id);
     if (next !== cur) { live.set(key, next); adopted = true; }
   }
   ids.set(id, (ids.get(id) ?? 0) + 1);
@@ -184,13 +213,19 @@ export function writeView(key: string, id: string | null, v: unknown): boolean {
   const raw = rawOf(key);
   const changed = !holds(cur);
   const kept = holds(raw);
-  if (!changed && kept) return false;
+  let mine = wrote.get(key);
+  if (!mine) wrote.set(key, (mine = new Map()));
+  mine.set(id, want ?? null);
+  // The view this tab came back with is no pick of his: another tab's stays in storage until he makes one.
+  if (!changed && (kept || ownViewsOf(key)?.has(id))) return false;
   if (changed && live.has(key)) live.set(key, storedText(cur, id, v, ruleOf(key)));
   if (!kept) {
     const stored = storedText(raw, id, v, ruleOf(key));
     // Storage off or full: the choice still holds for this load, it is just not kept.
     try { localStorage.setItem(key, stored); unstored.delete(key); } catch { unstored.set(key, stored); }
   }
+  dropOwnView(key, id);
+  openTexts.delete(key);
   if (changed) for (const fn of [...(listeners.get(key) ?? [])]) fn();
   return changed;
 }

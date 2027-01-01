@@ -36,6 +36,7 @@ import { LAYOUT_PREFIX, adoptsServerLayout } from './layout-record';
 import { BOOT_TIMEOUT_MS, EVENT_RETRY_TIMEOUT_MS, RETRY_PLAN, SLOW_RETRY_MS, settledRefusal } from './ui-prefs-retry';
 import { allowVisibleRemount, visibleRemountAllowed, forgetStale, showLatePrefs, staleValueOf, touchedSinceLateMerge, watchInteraction, __resetLateRemountForTests } from './ui-prefs-remount';
 import { UNION_PREF_KEYS } from '../../../src/core/recent-opened-list';
+import { readAsWindow, writesAsWindow } from './window-own';
 
 const INCLUDE_PREFIXES = ['open-walnut-', 'walnut-todo-'];
 /**
@@ -688,6 +689,8 @@ export function wrapLocalStorageWrites(): void {
   }
   storageProto.setItem = function setItem(this: Storage, key: string, value: string) {
     if (this !== localStorage) { rawSet.call(this, key, value); return; }
+    // What this window came back with after a load of its own (window-own.ts) is written only once it changes here.
+    if (writesAsWindow(key, String(value))) return;
     // A write of the value the key already holds changes nothing to sync: a boot that
     // re-saved its state used to PUT it back every load (N19).
     const unchanged = localGet(key) === String(value) && rawGet.call(this, key) === String(value);
@@ -696,12 +699,13 @@ export function wrapLocalStorageWrites(): void {
   };
   storageProto.removeItem = function removeItem(this: Storage, key: string) {
     if (this !== localStorage) { rawRemove.call(this, key); return; }
+    if (writesAsWindow(key, null)) return;
     localRemove(key);
     queue(key, null); notifyWrite(key, null);
   };
   // Every reader (view memory, the layout record, a plugin's own key) gets this page's value.
   storageProto.getItem = function getItem(this: Storage, key: string) {
-    return this === localStorage ? localGet(key) : rawGet.call(this, key);
+    return this === localStorage ? readAsWindow(key, () => localGet(key)) : rawGet.call(this, key);
   };
   storageProto.clear = function clear(this: Storage) {
     if (this === localStorage) pageWrites.clear();

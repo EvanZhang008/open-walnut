@@ -30,6 +30,7 @@
  */
 
 import { isPlaceholderColumnId, isWorkspaceWaitColumnId } from './column-ids';
+import { asShared, ownValue, showsInWindow } from './window-own';
 
 /** A column of a strip (the same shape as pages/sessionColumns.ts's LayoutSlot; utils/ never imports pages/). */
 export interface LayoutSlot {
@@ -189,9 +190,12 @@ export function readColumns(field: LayoutField, stores: LayoutStores = {}): Layo
  * left out, except a launch waiting for its workspace, which is keyed by its task.
  */
 export function writeColumns(field: LayoutField, cols: readonly LayoutSlot[], store: Store | null = local()): void {
+  writeLayoutField(field, keptColumns(cols), store);
+}
+function keptColumns(cols: readonly LayoutSlot[]): LayoutSlot[] | null {
   const persistable = cols.filter((s) => !isPlaceholderColumnId(s.id) || isWorkspaceWaitColumnId(s.id))
     .map((s) => (s.node ? { id: s.id, locked: s.locked, node: s.node } : { id: s.id, locked: s.locked }));
-  writeLayoutField(field, persistable.length > 0 ? persistable : null, store);
+  return persistable.length > 0 ? persistable : null;
 }
 
 export function readString(field: LayoutField, stores: LayoutStores = {}): string | null {
@@ -223,9 +227,13 @@ export function createStripWriter(field: LayoutField): (cols: readonly LayoutSlo
     for (const k of locked) released.delete(k);
     prevLocked = locked;
     const shown = new Set(cols.map(slotKey));
-    const kept = readColumns(field, { local: store, session: null })
+    const key = LAYOUT_FIELDS[field], mine = encodeField(keptColumns(cols));
+    // The strip this window came back with after a load of its own (window-own.ts): nobody changed it.
+    if (ownValue(key) === mine) return;
+    const kept = asShared(() => readColumns(field, { local: store, session: null }))
       .filter((s) => s.locked && !shown.has(slotKey(s)) && !released.has(slotKey(s)));
     writeColumns(field, kept.length > 0 ? [...cols, ...kept] : cols, store);
+    showsInWindow(key, mine);
   };
 }
 
