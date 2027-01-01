@@ -17,6 +17,15 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
+# A tool that type-checked the exact tree of HEAD names it (as .husky/pre-push reads it), and this checkout has
+# nothing beside it: tsc resolved every import of these very bytes, so a bundle can only say it again (21 minutes on
+# an overloaded machine). Any other tree is checked here.
+if [ -n "${WALNUT_PUSH_TYPECHECKED_TREE:-}" ] && [ "$WALNUT_PUSH_TYPECHECKED_TREE" = "$(git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null)" ] \
+  && [ -z "$(git status --porcelain 2>/dev/null)" ]; then
+  echo "✓ Committed tree: this very tree passed a type check already (WALNUT_PUSH_TYPECHECKED_TREE), not bundled again."
+  exit 0
+fi
+
 TMP=$(mktemp -d /tmp/committed-bundle.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
 

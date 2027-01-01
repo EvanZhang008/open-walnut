@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { gitChildEnv } from '../../src/lib/git-env.js'
 
 const REPO = path.join(import.meta.dirname, '..', '..')
 const SCRIPT = path.join(REPO, 'scripts', 'check-committed-bundle.sh')
@@ -61,6 +62,21 @@ function bundle(dir: string, extraArgs: string[]): { status: number; output: str
 }
 
 describe.skipIf(!fs.existsSync(ESBUILD))('committed-tree bundle gate', () => {
+  it('a tree that passed a type check already is not bundled again, and only that very tree, with nothing beside it', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-gate-'))
+    const env = gitChildEnv()
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { cwd: dir, env, encoding: 'utf-8' }).trim()
+    for (const d of ['src', 'packages']) { fs.mkdirSync(path.join(dir, d)); fs.writeFileSync(path.join(dir, d, 'a.ts'), 'export {}\n') }
+    for (const f of ['package.json', 'tsconfig.json']) fs.writeFileSync(path.join(dir, f), '{}\n')
+    git('init', '-q'); git('add', '.'); git('commit', '-q', '-m', 'base')
+    const skipped = (tree: string) => /not bundled again/.test(execFileSync('bash', [SCRIPT], { cwd: dir, env: { ...env, WALNUT_PUSH_TYPECHECKED_TREE: tree }, encoding: 'utf-8' }))
+    const tree = git('rev-parse', 'HEAD^{tree}')
+    expect([skipped(tree), skipped(''), skipped('0'.repeat(40))]).toEqual([true, false, false])
+    fs.writeFileSync(path.join(dir, 'src', 'b.ts'), 'export {}\n')
+    expect(skipped(tree)).toBe(false)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
   it('passes the override that makes a hidden dangling import fail', () => {
     const script = fs.readFileSync(SCRIPT, 'utf-8')
     expect(script).toMatch(/--log-override:ignored-dynamic-import=error/)
