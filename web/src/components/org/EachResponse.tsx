@@ -85,9 +85,11 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
   ) : null);
   // Read, whenever that was: brought back from its menu. In the row his Undo stands in, that does it.
   const more = menu && each.unread && !end ? <CardBoxMenu live label="More for this message" onShow={null} onUnread={() => markUnread(leave, each.unread!, own!.id)} /> : null;
+  // When it was said, a question's too, which has no Acknowledge to name it: words with no time are taken for ones never shown (had-on-screen.ts newsUnseen).
+  const from = each.own ?? each.stands ?? each.reply;
   const says = !!status && !each.untouched && !label && !(only && done);
   return (
-    <div ref={root} className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={each.own ? seenFrom(each.own) : undefined} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
+    <div ref={root} className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={from && seenFrom(from)} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       <DecisionAckPlace.Provider value={placeSeat}>{children}</DecisionAckPlace.Provider>
       <div className="org-request-foot">
         <span className="org-request-when">{when}{says && <> <span className="org-request-dot">{'\u00b7'}</span> <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>

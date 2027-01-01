@@ -238,6 +238,27 @@ for (const [i, view] of (['list', 'conversation'] as const).entries()) {
   })
 }
 
+// Two questions wait on one card, each in the seat it was first drawn in: his press on an option answers the question it stands under.
+for (const [i, [view, w, h]] of ([['list', 1568, 995], ['list', 390, 844], ['card', 1568, 995], ['card', 390, 844]] as const).entries()) for (const [k, held] of (['nothing', 'words'] as const).entries()) {
+  test(`one press on an option of the question that came second answers that one, ${held} in the field of the first: ${NAMES[view]}, ${w}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `a${i}${k}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, [w, h])
+    if (k) { await fieldOf(card, FIRST).click(); await page.keyboard.type('Pine, please') }
+    await asks(request, task, n, SECOND)
+    await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+    await page.keyboard.press('Shift', { delay: 2_500 })
+    const sent: string[] = []
+    page.on('request', (r) => { if (r.method() === 'POST' && /thread/.test(r.postData() ?? '')) sent.push(`${new URL(r.url()).pathname} ${r.postData()!.slice(0, 600)}`) })
+    await card.getByTestId('org-answer-option').filter({ hasText: SECOND.options[0]! }).click()
+    const how = async () => {
+      const t = ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }> }).threads.find((x) => x.id === idOf(n))!
+      return Object.fromEntries([FIRST, SECOND].map((q) => [q.ask, t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.ask === q.ask).map((r) => r.acted?.how ?? 'waits')]))
+    }
+    await expect.poll(how, { timeout: 20_000, message: 'the second is answered' }).not.toMatchObject({ [SECOND.ask]: ['waits'] }).catch((e: Error) => { throw new Error(`${e.message}\nsent ${JSON.stringify(sent)}`) })
+    expect((await how())[FIRST.ask], `the first waits still; sent ${JSON.stringify(sent)}`).toEqual(['waits'])
+  })
+}
+
 test('a card of a task below keeps the field he writes in as another question comes, and as the first gives way to a third', async ({ page, request }) => {
   test.setTimeout(180_000)
   const n = '80', project = `Beds ${n} ${STAMP}`
