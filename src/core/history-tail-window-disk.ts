@@ -445,14 +445,20 @@ export function dropDiskTailWindows(prefix: string): void {
  */
 export async function flushTailWindowDisk(): Promise<void> {
   await Promise.all([...asked.keys()].map((key) => runAsked(key, true)))
+  // What a timer had already started is in no list, and one not admitted joins `deferred` only as it ends.
+  await settleChains()
   await Promise.all([...deferred.keys()].map((key) => runAsked(key, true)))
-  // A write past the caps removes the oldest copy on its key's chain: wait for those too.
-  await Promise.all([...chains.values()])
+  await settleChains()
+}
+
+/** Every write and removal running, and each one they add: a write past the caps removes the oldest copy on that key's own chain. */
+async function settleChains(): Promise<void> {
+  while (chains.size > 0) await Promise.all([...chains.values()])
 }
 
 /** Test seam: the writes the timers started, settled (no flush). */
 export async function _settleTailWindowDiskForTesting(): Promise<void> {
-  await Promise.all([...chains.values()])
+  await settleChains()
 }
 
 /** Test seam: bytes written to window files so far (data and descriptions). */

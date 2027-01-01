@@ -367,6 +367,42 @@ describe('tail windows after a restart', () => {
     expect(back).toBe(disk.MAX_DISK_WINDOWS)
   })
 
+  it('a stop that meets a write its timer already started waits for the removals that write causes, and writes it when it was not admitted', async () => {
+    const realRm = fsp.rm.bind(fsp)
+    for (const recent of [false, true]) {
+      await fsp.rm(dir, { recursive: true, force: true })
+      await fsp.mkdir(dir)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const f = new FakeFile()
+      f.set(lines(0, 300))
+      const { win, disk } = await boot()
+      for (let k = 0; k < disk.MAX_DISK_WINDOWS; k++) await read(win, f, `old${k}@devbox|2000`)
+      await disk.flushTailWindowDisk()
+      // Old copies make room for the new window; recent ones refuse it until the stop.
+      if (!recent) vi.setSystemTime(Date.now() + disk.ADMIT_RECENT_MS + 1)
+      await read(win, f, 'late@devbox|2000')
+      // A removal that takes its time: a stop that does not wait for it leaves its files.
+      const rm = vi.spyOn(fsp, 'rm').mockImplementation(async (...args) => {
+        for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r))
+        return realRm(...args)
+      })
+      try {
+        vi.advanceTimersByTime(disk.TAIL_WINDOW_SAVE_EVERY_MS)
+        await disk.flushTailWindowDisk()
+        const names = await files()
+        expect(names.filter((x) => x.endsWith('.json')), `recent ${recent}`).toHaveLength(disk.MAX_DISK_WINDOWS)
+      } finally {
+        rm.mockRestore()
+      }
+      // The process ends here, with no second flush to write what the first one missed.
+      disk._stopTailWindowDiskForTesting()
+      vi.useRealTimers()
+      const next = await boot()
+      expect((await read(next.win, f, 'late@devbox|2000'))?.how, `recent ${recent}`).toBe('grown')
+      await stop()
+    }
+  })
+
   it('a kept window whose data file vanished is written whole again, never left failing', async () => {
     const f = new FakeFile()
     f.set(lines(0, 200))
