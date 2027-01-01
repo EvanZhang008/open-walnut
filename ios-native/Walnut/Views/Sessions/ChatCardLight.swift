@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 /// What the new look of the chat's cards (`TimelineCards.light`) needs of a thread beside what every card needs: the
 /// Request an answer is in, his messages it answers and those he wrote on it, a Snooze, and a question he answered with
@@ -94,20 +94,6 @@ struct ChatCardLighter {
 /// What he is through with on this visit, and what of it stands in one line.
 extension ChatCardsModel {
     var isLight: Bool { ServerClientSettings.shared.isOn(TimelineCards.lightExperiment) }
-    static let notToEnd = "Scroll to its end first"
-
-    /// Whether his Acknowledge on `box` reads it: once its last line was on the screen (`OrgHadOnScreen.reads`). Else its card says so.
-    func hadToEnd(_ foot: TimelineCardFoot, _ box: OrgThreadBoxes.Box?, on t: OrgThread) -> Bool {
-        guard foot.light != nil, let box, !OrgHadOnScreen.shared.reads(box, on: t.id) else { return true }
-        notes[foot.foldKey] = Self.notToEnd
-        AccessibilityNotification.Announcement(Self.notToEnd).post()
-        return false
-    }
-    /// Its last line stands on the screen: the card says no more that it did not.
-    func saw(_ r: OrgHadOnScreen.Reply, over foot: TimelineCardFoot) {
-        OrgHadOnScreen.shared.saw(r)
-        if notes[foot.foldKey] == Self.notToEnd { notes[foot.foldKey] = nil }
-    }
     /// What his words from a card's box name: in the new look they read only an answer he has had to its end.
     func names(_ t: OrgThread, _ aim: Aim) -> OrgThreadBoxes.Ref? {
         let all = threads.threads ?? [], ref = Self.ref(t, aim, in: all)

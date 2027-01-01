@@ -1020,9 +1020,9 @@ With it off the page is as before.
 - **An answer being written** grows at the end of its Request (`OrgLightLive.swift`), with the keys' room empty. Saved, it stands where it grew:
   the page does not hold it back as new, and cuts neither it nor the message over it.
 - **What counts as seen**: the last line of an answer on the screen (`OrgHadOnScreen`, marked at the end of `OrgLightBox`'s answer). One cut to
-  its start ("N more lines") has no last line, so "Acknowledge all" leaves it out. The list, the Card view and the chat's cards ask it the
-  same two things: `reads` for an Acknowledge (one not had to its end is not read; the press shows the rest, and in the chat the card says so),
-  and `ref` for words, which then name the reply's place and no reply (`OrgThreadBoxes.Ref.unread`, server NO_REPLY). Words to the thread as a
+  its start ("N more lines") has no last line, so "Acknowledge all" and what a press reads beside its own answer leave it out. An answer's own
+  Acknowledge reads it at the first press, cut or not. Words on an answer not had to its end leave it unread, by one rule for the list, the Card
+  view and the chat's cards (`OrgHadOnScreen.ref`): they name the reply's place and no reply (`OrgThreadBoxes.Ref.unread`, server NO_REPLY). Words to the thread as a
   whole name `Ref.wholeThread` (server WHOLE_THREAD).
 - **What comes while the reader looks** (`OrgLightPage.comes`): one that would move something on the screen waits behind the "New" key and is
   drawn once its place is off the screen, or on a press of that key.

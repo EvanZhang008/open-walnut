@@ -180,9 +180,9 @@ final class OrgCardPage {
 struct OrgCardActs {
     var pick: (OrgCardFlow.Part, OrgThread.Option, String, [SelectedImage]) -> Void
     var words: (OrgCardFlow.Part, String, [SelectedImage]) -> Void
-    var ack: (OrgCardFlow.Part) -> Bool
+    var ack: (OrgCardFlow.Part) -> Void
     /// Closes its question with nothing chosen (`OrgDecisionAck`); nil: the server knows none.
-    var ackDecision: ((OrgCardFlow.Part) -> Bool)?
+    var ackDecision: ((OrgCardFlow.Part) -> Void)?
     var edit: (OrgCardFlow.Part, OrgThreadEdit) -> Void
     var undo: (OrgCardFlow.Done) -> Void
     /// The thread is closed by now.
@@ -371,18 +371,14 @@ extension OrgThreadsView {
         cardHolds(p, row, nil, OrgStatusWords.replied, words, images, draft: cardDraft(p))
     }
 
-    /// False: nothing of it was had to its last line, so nothing is read.
-    private func cardAck(_ p: OrgCardFlow.Part) -> Bool {
-        let seen = OrgHadOnScreen.shared.seen(of: p)
-        guard p.kind == .ack || !seen.isEmpty else { return false }
+    private func cardAck(_ p: OrgCardFlow.Part) {
         cardPress(p, OrgStatusWords.acknowledged, box: p.kind == .ack ? nil : p.rows.first.map { OrgAckStay.stayKey($0.box) },
-                  p.kind == .ack ? .acknowledge : .ackAnswers(seen), card: p.kind == .ack)
-        return true
+                  p.kind == .ack ? .acknowledge : .ackAnswers(OrgHadOnScreen.shared.seen(of: p)), card: p.kind == .ack)
     }
 
     /// It closes the question with nothing chosen, as the list's own does, and reads what stands with it.
-    private func cardAckDecision(_ p: OrgCardFlow.Part) -> Bool {
-        guard let row = p.question, let d = row.decision, OrgHadOnScreen.shared.reads(row.box, on: p.thread.id) else { return false }
+    private func cardAckDecision(_ p: OrgCardFlow.Part) {
+        guard let row = p.question, let d = row.decision else { return }
         let page = cardPage, on = OrgLightCard.on(row.box, of: p.thread, visit: lightPage.visit(p.thread.id).id), key = OrgDecisionAck.key(d.asked, on: p.thread)
         var seen = OrgHadOnScreen.shared.seen(of: p)
         guard let keys = decisionAck(p.thread, d.asked, on: on, told: { outcome in
@@ -391,14 +387,10 @@ extension OrgThreadsView {
             guard outcome.went, !seen.isEmpty else { return }
             sendEdit(p.thread, .ackAnswers(seen), card: false, stayed: false)
             seen = []
-        }) else { return true }
-        guard keys.stage == nil else {
-            page.waitsForFirst(p)
-            return true
-        }
+        }) else { return }
+        guard keys.stage == nil else { return page.waitsForFirst(p) }
         keys.press()
         page.moves(pressed: true) { $0.finish(p, OrgStatusWords.acknowledged, .held(key)) }
-        return true
     }
 
     /// His Snooze of the thread takes all of it away.

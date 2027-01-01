@@ -109,7 +109,7 @@ struct OrgLightFoot: View {
         let all = card.rows.filter { if case .reads = $0.state { true } else { false } }
         let had = Array(all.filter { OrgHadOnScreen.shared.had($0.box, on: thread) }.prefix(OrgKeysBelow.ackAllMax))
         if had.count >= OrgKeysBelow.ackAllMin {
-            Button("Acknowledge \(had.count == all.count ? "all " : "")\(had.count)") { OrgThreadsPerf.tapped(); _ = acts.ack(had) }
+            Button("Acknowledge \(had.count == all.count ? "all " : "")\(had.count)") { OrgThreadsPerf.tapped(); acts.ack(had) }
                 .buttonStyle(.orgLight(.key))
                 .fixedSize()
                 .allowsHitTesting(!busy)

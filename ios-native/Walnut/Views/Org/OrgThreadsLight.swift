@@ -203,11 +203,10 @@ extension OrgThreadsView {
         }
         var acts = OrgLightActs()
         acts.ack = { rows in
-            let seen = rows.filter { OrgHadOnScreen.shared.reads($0.box, on: t.id) }.compactMap { r in if case .reads(let s) = r.state { s } else { nil } }
-            guard let first = rows.first, !seen.isEmpty else { return false }
+            let seen = rows.compactMap { r in if case .reads(let s) = r.state { s } else { nil } }
+            guard let first = rows.first, !seen.isEmpty else { return }
             at(first.box.key)
             sendEdit(t, .ackAnswers(seen), card: false, stayed: false)
-            return true
         }
         acts.ackCard = {
             at(OrgLightCard.ackKey)
@@ -231,10 +230,9 @@ extension OrgThreadsView {
             return await lightPick(t, row, option, words, images, draft)
         }
         acts.ackDecision = { row in
-            guard let d = row.decision, OrgHadOnScreen.shared.reads(row.box, on: t.id) else { return false }
+            guard let d = row.decision else { return }
             at(row.box.key)
             decisionAck(t, d.asked, on: OrgLightCard.on(row.box, of: t, visit: lightPage.visit(t.id).id))?.press()
-            return true
         }
         acts.hide = { request in
             feed.hold(card: t.id)

@@ -202,10 +202,7 @@ struct OrgCardPiece: View {
         guard page.presses() else { return }
         OrgThreadsPerf.tapped()
         page.fields.press([acts.draft(part)].compactMap { $0 }) { words, images, _ in
-            if words.isEmpty, images.isEmpty, page.speech == nil {
-                // What he has not had to its end is not read by it: the next of its words come in.
-                if !(part.decides ? acts.ackDecision?(part) ?? true : acts.ack(part)) { place.scrollTo(y: OrgCardPaging.next(tall.at, whole: tall.whole, seen: tall.seen)) }
-            } else { acts.words(part, words, images) }
+            if words.isEmpty, images.isEmpty, page.speech == nil { if part.decides { acts.ackDecision?(part) } else { acts.ack(part) } } else { acts.words(part, words, images) }
             return false
         }
     }

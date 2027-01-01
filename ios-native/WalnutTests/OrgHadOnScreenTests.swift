@@ -111,7 +111,7 @@ final class OrgHadOnScreenTests: XCTestCase {
         }
         reads(t)
         XCTAssertEqual(OrgHadOnScreen.shared.seen(of: .init(id: "a", thread: t, rows: rows, name: "words one")).map(\.id), ["#1 A1"])
-        XCTAssertEqual(OrgHadOnScreen.shared.seen(of: .init(id: "b", thread: t, rows: [rows[1]], name: "words one")).map(\.id), [], "alone it is what he presses on")
+        XCTAssertEqual(OrgHadOnScreen.shared.seen(of: .init(id: "b", thread: t, rows: [rows[1]], name: "words one")).map(\.id), ["#1 A2"], "alone it is what he presses on")
     }
 
     /// His words and his choice: the send names the late one, and the card keeps it unread at once.

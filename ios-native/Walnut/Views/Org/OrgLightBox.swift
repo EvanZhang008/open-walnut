@@ -2,15 +2,15 @@ import SwiftUI
 
 /// What the user does on a card of the lighter page; the list gives them (`OrgThreadsView.lightActs`).
 struct OrgLightActs {
-    /// Reads those of the replies he has had to their last line; false: none of them, and nothing was pressed.
-    var ack: ([OrgLightCard.Row]) -> Bool = { _ in false }
+    /// Reads these replies: the one he presses on, or of all those he has had.
+    var ack: ([OrgLightCard.Row]) -> Void = { _ in }
     /// The card's own Acknowledge.
     var ackCard: () -> Void = {}
     var undo: (_ box: String, OrgLightCard.Undo) -> Void = { _, _ in }
     /// A choice, with what he typed for the question and the draft it is in; false: not sent, his words stay.
     var pick: (OrgLightCard.Row, OrgThread.Option, String, [SelectedImage], _ draft: String?) async -> Bool = { _, _, _, _, _ in false }
-    /// Closes its question with nothing chosen; false: he has not had all of it.
-    var ackDecision: (OrgLightCard.Row) -> Bool = { _ in false }
+    /// Closes its question with nothing chosen.
+    var ackDecision: (OrgLightCard.Row) -> Void = { _ in }
     /// Folds what he handled of a Request.
     var hide: (_ request: String) -> Void = { _ in }
     var snooze: (OrgLightCard.Row, Date) -> Void = { _, _ in }
@@ -206,14 +206,14 @@ struct OrgLightBox: View {
     private var keys: some View {
         switch row.state {
         case .reads:
-            Button("Acknowledge") { press { acts.ack([row]) } }
+            Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ack([row]) }
                 .buttonStyle(.orgLight(.key))
                 .allowsHitTesting(!busy)
                 .accessibilityLabel("Acknowledge this message")
                 .accessibilityIdentifier("org.thread.box.ack")
         case .decides:
             if ServerClientSettings.shared.takesDecisionAck {
-                Button("Acknowledge") { press { acts.ackDecision(row) } }
+                Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ackDecision(row) }
                     .buttonStyle(.orgLight(.key))
                     .allowsHitTesting(!busy)
                     .accessibilityHint(OrgDecisionAckKey.hint)
@@ -227,13 +227,6 @@ struct OrgLightBox: View {
         case .over(let why): word(why)
         case .words, .plain: EmptyView()
         }
-    }
-
-    /// One whose end he has not had is not acknowledged by it: the press shows him the rest.
-    private func press(_ ack: () -> Bool) {
-        OrgThreadsPerf.tapped()
-        guard !ack() else { return }
-        if long != nil { his.set([fullKey], open: true) } else { page?.go(to: OrgLight.id(thread.id, box.key)) }
     }
 
     private func word(_ words: String) -> some View {

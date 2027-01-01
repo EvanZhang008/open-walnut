@@ -169,7 +169,7 @@ final class ChatCardsModel {
         case .choose(let row, let option): choose(row, option)
         case .ackDecision(let foot): ackDecision(foot)
         case .saw(let foot):
-            if let answer = foot.answer, let t = thread(foot.threadId), let box = Self.box(answer, on: t, in: threads.threads ?? []), let r = OrgHadOnScreen.Reply(box, on: t.id) { saw(r, over: foot) }
+            if let answer = foot.answer, let t = thread(foot.threadId), let box = Self.box(answer, on: t, in: threads.threads ?? []), let r = OrgHadOnScreen.Reply(box, on: t.id) { OrgHadOnScreen.shared.saw(r) }
         case .write: break // the timeline's own (`TimelineCardField`)
         }
     }
@@ -177,7 +177,7 @@ final class ChatCardsModel {
     /// The Acknowledge of the very answer the card draws: that box's own write, none when newer words took its place.
     func acknowledge(_ foot: TimelineCardFoot, at: String) async {
         guard let t = thread(foot.threadId), let answer = foot.answer, let box = Self.box(answer, on: t, in: threads.threads ?? []),
-              box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box), hadToEnd(foot, box, on: t) else { return }
+              box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box) else { return }
         notes[foot.foldKey] = nil
         var wrote: OrgThreadWriteAnswer?
         guard await threads.edit(t.id, edit, tells: false, waits: keptHere(foot.foldKey), filed: { wrote = $0 }) else { return notes[foot.foldKey] = Self.ackRefused }
@@ -198,8 +198,7 @@ final class ChatCardsModel {
 
     /// Acknowledge on the question `foot` asks: it goes as his words for it go, with nothing he typed there.
     private func ackDecision(_ foot: TimelineCardFoot) {
-        guard let choice = foot.asks, let (t, asked, _) = asking(foot.threadId, choice.ask), let key = ackKey(foot.threadId)?.key,
-              hadToEnd(foot, foot.answer.flatMap { Self.box($0, on: t, in: threads.threads ?? []) }, on: t) else { return }
+        guard let choice = foot.asks, let (t, asked, _) = asking(foot.threadId, choice.ask), let key = ackKey(foot.threadId)?.key else { return }
         notes[foot.foldKey] = nil
         var said = choice
         said.word = OrgStatusWords.acknowledged

@@ -35,7 +35,7 @@ final class OrgLightOneRuleTests: XCTestCase {
 
     // MARK: - What is read
 
-    func testOnlyAnAnswerHeHadToItsEndIsReadByAPressOrByHisWords() throws {
+    func testHisWordsReadOnlyAnAnswerHeHadToItsEnd() throws {
         let t = try thread(), judge = OrgHadOnScreen.shared, had = try box(first, t), not = try box(late, t)
         XCTAssertTrue(judge.reads(not, on: t.id), "no card of it marks its answers: it cannot be told")
         judge.draws(t.id)
@@ -51,6 +51,23 @@ final class OrgLightOneRuleTests: XCTestCase {
         XCTAssertNil(ref.seen)
         XCTAssertEqual(judge.names(judge.ref(had, on: t.id, waits: true), not, on: t.id, waits: true, card: "2026-01-01T09:21:00.000Z"),
                        .unread("tm-aaaa01", card: "2026-01-01T09:21:00.000Z"), "the chat says which card he wrote on")
+    }
+
+    /// An answer's own Acknowledge needs no sight of its end, and in the Card view one press always reads something.
+    func testAnAcknowledgeTakesTheFirstPress() throws {
+        let t = try thread(), judge = OrgHadOnScreen.shared
+        judge.draws(t.id)
+        let rows = try [first, late].map { id in
+            let b = try box(id, t)
+            return OrgLightCard.Row(box: b, state: .reads(try XCTUnwrap(b.ack)), titled: OrgThreadRequestTitle.of(b), name: "x")
+        }
+        func seen(_ rows: [OrgLightCard.Row]) -> [String] { judge.seen(of: .init(id: "p", thread: t, rows: rows, name: "x")).map(\.id) }
+        XCTAssertFalse(judge.reads(rows[1].box, on: t.id))
+        XCTAssertEqual(seen([rows[1]]), [rows[1].box.ack?.id])
+        XCTAssertEqual(OrgThreadBoxes.ackEdit(rows[1].box), .ackAnswers([try XCTUnwrap(rows[1].box.ack)]))
+        XCTAssertEqual(seen(rows), [rows[0].box.ack?.id], "a press that reads nothing")
+        judge.saw(try XCTUnwrap(.init(rows[1].box, on: t.id)))
+        XCTAssertEqual(seen(rows), [rows[1].box.ack?.id], "it reads one he has not had beside one he has")
     }
 
     func testWordsToTheWholeThreadNameNoMessageOfIt() {
