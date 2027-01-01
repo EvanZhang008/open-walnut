@@ -61,7 +61,7 @@ final class ChatCardsModel {
         var named = names.of(live: liveText)
         for m in messages { named.formUnion(names.of(m)) }
         let settings = ServerClientSettings.shared
-        let light = settings.isOn(TimelineCards.lightExperiment)
+        let light = OrgLight.inForce(settings.isOn)
         let list = threads.threads ?? [], switches = [settings.acksByReply, settings.listsNoWords, OrgKeysBelow.inForce(settings.isOn), light]
         let sent = light ? sending(named, in: list) : [:]
         if facts == nil || facts?.named != named || facts?.of != list || facts?.switches != switches || facts?.sent != sent {
@@ -259,7 +259,7 @@ final class ChatCardsModel {
         choice.picked = option.id
         choice.word = OrgAckStay.choseWord(option.label)
         let goes: @MainActor (String, [SelectedImage], String?) async -> Bool = { [self] words, images, draft in
-            if ServerClientSettings.shared.isOn(TimelineCards.lightExperiment) {
+            if OrgLight.inForce(ServerClientSettings.shared.isOn) {
                 return await holds(row, choice, option, t, asked, box: boxes?.decision, cardAt: at, words, images, draft)
             }
             guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }

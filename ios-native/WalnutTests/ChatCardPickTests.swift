@@ -87,7 +87,8 @@ final class ChatCardPickTests: XCTestCase {
     /// in their box again. Left alone it goes once, with them.
     func testInTheNewLookAChoiceCanBeTakenBack() async throws {
         func light(_ on: Bool) throws {
-            let json = #"{"config":{"experimental":{"threads_light_card":\#(on)}}}"#
+            let needs = [OrgLight.experimentID, OrgKeysBelow.experimentID, OrgThreadBoxes.experimentID, OrgThreadEntries.experimentID] + OrgThreadEntries.needs
+            let json = #"{"config":{"experimental":{\#(needs.map { #""\#($0)":\#(on)"# }.joined(separator: ","))}}}"#
             ServerClientSettings.shared.adopt(try JSONDecoder().decode(ServerConfigInfo.self, from: Data(json.utf8)))
         }
         try light(true)

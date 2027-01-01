@@ -2,10 +2,6 @@ import UIKit
 
 /// The new look of a thread's card in the chat (experiment `threads_light_card`): what its rows hold and how tall
 /// each part is. The rows themselves: `TimelineRowBuilder.lightCard`. Drawn: TimelineCardLightViews.swift.
-extension TimelineCards {
-    static let lightExperiment = "threads_light_card"
-}
-
 extension ChatCardFact {
     /// One message of his that stands on a card.
     struct Said: Hashable, Sendable {

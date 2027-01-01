@@ -167,7 +167,16 @@ final class OrgLightPage {
     func folds(_ q: String, on id: String) {
         guard let m = made[id], let q = m.card.requests.first(where: { $0.id == q }) else { return }
         let done = goes(q, m, on: id)
-        if !done.isEmpty { fold(done, on: id) }
+        guard !done.isEmpty else { return }
+        // What stands under it stays where it is, so the line he is left with is there too, however tall the answer was.
+        let gone = Set(done.map(\.box.key))
+        var under = m.card.live.flatMap { one in [one.headKey, one.writeKey] + one.standing.map(\.box.key) }.filter { !gone.contains($0) } + [OrgLightCard.footKey]
+        under = under.map { OrgLight.id(id, $0) } + order.filter { $0 != id }
+        if let low = done.compactMap({ window?.frame(of: OrgLight.id(id, $0.box.key))?.maxY }).max() {
+            let places = under.compactMap { key in window?.frame(of: key).map { (key: key, y: $0.minY) } }.filter { $0.y >= low - 1 }.sorted { $0.y < $1.y }
+            pin = Pin(card: id, places: places, from: window?.scroll?.contentOffset.y, till: Date().addingTimeInterval(1))
+        }
+        fold(done, on: id)
     }
     /// What of `q` may go behind its line: nothing where he is in a box of it or left words in one, no choice that waits to go, nor what the server has as unread.
     private func goes(_ q: OrgLightCard.Request, _ m: Made, on id: String) -> [OrgLightCard.Row] {
@@ -183,15 +192,25 @@ final class OrgLightPage {
         look.turn += 1
     }
 
-    /// Something of a card he sees in part goes from above what he sees: this place of it stays where it is on his screen.
-    private struct Pin { let card: String; let key: String; var y: CGFloat; let till: Date }
+    /// Something of a card goes from above what he sees: the first of these places that is still there stays where it is on his screen.
+    private struct Pin {
+        let card: String
+        var places: [(key: String, y: CGFloat)]
+        /// Where the scroll stood, till the first correction: the list may have brought it back to its own, shorter end before that.
+        var from: CGFloat?
+        let till: Date
+    }
     private var pin: Pin?
     private func pinned() {
         guard let p = pin else { return }
         guard Date() < p.till else { pin = nil; return }
-        guard let y = window?.frame(of: p.key)?.minY, abs(y - p.y) > 0.5 else { return }
-        pin?.y = y
-        feed?.grewAbove(in: p.card, by: y - p.y)
+        guard let was = p.places.first(where: { window?.frame(of: $0.key) != nil }), let y = window?.frame(of: was.key)?.minY, abs(y - was.y) > 0.5 else { return }
+        let back = p.from.flatMap { from in window?.scroll.map { from - $0.contentOffset.y } } ?? 0
+        // Brought back, the list counted that as a scroll: the card holds the screen again.
+        if abs(back) > 0.5 { feed?.hold(card: p.card) }
+        pin?.from = nil
+        pin?.places = [(was.key, y)]
+        feed?.grewAbove(in: p.card, by: y - was.y + back)
     }
 
     private var wake: Task<Void, Never>?
@@ -224,7 +243,7 @@ final class OrgLightPage {
                 var stays = [OrgLightCard.headKey, OrgLightCard.footKey]
                 for one in m.card.live { stays += [one.headKey, one.writeKey] + one.standing.map(\.box.key) }
                 if let key = stays.first(where: { !parts.contains($0) && inSight($0) }), let y = window?.frame(of: OrgLight.id(id, key))?.minY {
-                    pin = Pin(card: id, key: OrgLight.id(id, key), y: y, till: now.addingTimeInterval(1))
+                    pin = Pin(card: id, places: [(OrgLight.id(id, key), y)], till: now.addingTimeInterval(1))
                 }
                 fold(done, on: id)
                 // One at a time: the next is looked at once the list is laid out again.

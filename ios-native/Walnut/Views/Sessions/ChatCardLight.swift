@@ -95,7 +95,7 @@ struct ChatCardLighter {
 
 /// What he is through with on this visit, and what of it stands in one line.
 extension ChatCardsModel {
-    var isLight: Bool { ServerClientSettings.shared.isOn(TimelineCards.lightExperiment) }
+    var isLight: Bool { OrgLight.inForce(ServerClientSettings.shared.isOn) }
     /// What his words from a card's box name: in the new look they read only an answer he has had to its end.
     func names(_ t: OrgThread, _ aim: Aim) -> OrgThreadBoxes.Ref? {
         let all = threads.threads ?? [], ref = Self.ref(t, aim, in: all)

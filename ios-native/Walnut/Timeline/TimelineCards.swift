@@ -119,7 +119,7 @@ struct TimelineCards: Equatable, Sendable {
     let undoable: Set<String>
     /// The server closes a question he acknowledges (`OrgDecisionAck`).
     let acksDecisions: Bool
-    /// The new look (`lightExperiment`), and since when each answer he was through with on this visit is so, by `foldKey`.
+    /// The new look (`OrgLight.inForce`), and since when each answer he was through with on this visit is so, by `foldKey`.
     let light: Bool
     let since: [String: Date]
     /// When this visit began.

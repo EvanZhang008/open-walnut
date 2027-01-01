@@ -110,7 +110,8 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         let line = el(D.essay, "org.thread.boxes.earlier")
         XCTAssertTrue(line.waitForExistence(timeout: 5), "no line for what he handled")
         XCTAssertEqual(line.label, "Acknowledged")
-        reach(line)
+        let sees = pageBand(), at = line.frame
+        XCTAssertTrue(sees.contains(at.midY), "folding a tall answer took him away from it: its line is at \(at.midY), he sees \(sees)")
         line.tap()
         rest(1)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", D.essayEnd)).firstMatch.waitForExistence(timeout: 5), "the line opened nothing")
