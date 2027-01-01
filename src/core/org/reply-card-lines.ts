@@ -16,6 +16,7 @@ import { sawMessage, seenUpTo, type ReplySaw } from './reply-card-saw.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { threadTitleOf } from './request-titles.js';
 import { THREAD_REPLY_MAX, THREAD_TITLE_MAX, type ThreadsFile } from './threads-model.js';
+import { eachMessageRead } from './reads-nothing.js';
 import { opAskedThisTurn, opSummaryAsLatest, opWroteThisTurn, type StaysUp, saysWhatStands, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 
@@ -85,8 +86,10 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     // description, and the op's summary is kept as the short line (latest), never a second description.
     const opWrote = opWroteThisTurn(t, op);
     const opLatest = opWrote && part.part ? opSummaryAsLatest(t) : undefined;
-    // The decision this turn's op asked stays up: the line writes its latest alone.
-    if (opAskedThisTurn(t, op)) { stays.push({ thread: t.id, ...(c.latest ? { latest: c.latest } : {}) }); refused.push(refusal.stands(t.id)); }
+    // The decision this turn's op asked stays up: the line writes its latest alone. So does any other he has not answered, under a line with no
+    // words: it says nothing he could read in the question's place. With threads_request_response the write itself leaves it open (undecided.ts).
+    const askedNow = opAskedThisTurn(t, op), bare = !askedNow && !eachMessageRead() && t.state === 'needs' && !part.part && !progress;
+    if (askedNow || bare) { stays.push({ thread: t.id, ...(c.latest ? { latest: c.latest } : {}) }); refused.push(refusal.stands(t.id, askedNow)); }
     else if (opWrote && !part.part) {
       if (saysWhatStands(t, c.state!, progress)) opWon.push(t.id);
       else refused.push(refusal.yielded(c, !op?.since));
