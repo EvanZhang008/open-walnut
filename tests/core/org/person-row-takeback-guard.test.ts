@@ -250,7 +250,8 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
   it('a merge and a move carry his reply with the thread, and the copy behind sends nothing', () => {
     // A merge on one node: the messages, their deliveries with them, go into the thread that keeps them.
     const merge = bodyOf(model, 'export function mergeThreads(')
-    expect(merge).toMatch(/const messages = \[\.\.\.into\.messages, \.\.\.moved\]/)
+    expect(merge).toMatch(/const messages = \[\.\.\.waitingHere\(into, from, at, opts\.replyTurn\), \.\.\.moved\]/)
+    expect(bodyOf(model, 'function waitingHere(')).toMatch(/return into\.messages\.map\(/)
     expect(read('src/core/org/thread-merged-record.ts')).toMatch(/state: from\.state, messages: \[\]/)
     // A move: the copy behind drops its open deliveries (or keeps no message at all), and the store
     // hands every reply on its way to the node it moved to.
