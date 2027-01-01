@@ -58,7 +58,7 @@ const ALLOWED_ON_ROW: Record<string, string> = {
 describe('session header title row', () => {
   it('renders no pill, chip or badge outside the folded labels control', () => {
     const row = titleRowJsx()
-      .replace(/<SessionHeaderLabels(?: inMenu=\{hostTagsInMenu\})?>[\s\S]*?<\/SessionHeaderLabels>/g, '<SessionHeaderLabels />')
+      .replace(/<SessionHeaderLabels(?: (?:inMenu=\{hostTagsInMenu\}|fromMenu=\{ownTagsFromMenu\}))?>[\s\S]*?<\/SessionHeaderLabels>/g, '<SessionHeaderLabels />')
       .replace(/\bheaderPills\b/g, 'HEADER_PILLS')
       // The phone has no title row: its own top bar carries the wait as an hourglass
       // button beside its kebab (PhoneTopBar's action slot), a linked pull request's state
@@ -90,7 +90,7 @@ describe('session header title row', () => {
 
   it('draws the same pills and the same folded tags wherever the header is', () => {
     const header = headerJsx();
-    const folded = [...header.matchAll(/<SessionHeaderLabels(?: inMenu=\{hostTagsInMenu\})?>\{headerTags\}<\/SessionHeaderLabels>/g)];
+    const folded = [...header.matchAll(/<SessionHeaderLabels(?: (?:inMenu=\{hostTagsInMenu\}|fromMenu=\{ownTagsFromMenu\}))?>\{headerTags\}<\/SessionHeaderLabels>/g)];
     // The title row's own, and the host header's (an Org node draws the panel's header in its own,
     // the tags folded into its kebab).
     expect(folded.length).toBe(2);
@@ -104,7 +104,7 @@ describe('session header title row', () => {
     expect([...header.matchAll(/\bhostPills\s*\}/g)].length, 'the host header line').toBe(1);
     expect([...src.matchAll(/\bhostPills\s*\}/g)].length, 'the host header line and its kebab').toBe(2);
     // The control folds the tags and nothing else.
-    expect(src).not.toMatch(/<SessionHeaderLabels(?: inMenu=\{hostTagsInMenu\})?>(?!\{headerTags\}<\/SessionHeaderLabels>)/);
+    expect(src).not.toMatch(/<SessionHeaderLabels(?: (?:inMenu=\{hostTagsInMenu\}|fromMenu=\{ownTagsFromMenu\}))?>(?!\{headerTags\}<\/SessionHeaderLabels>)/);
   });
 
   it('folds only the link tags; every state pill stays on the row', () => {

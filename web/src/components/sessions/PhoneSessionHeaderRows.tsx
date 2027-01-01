@@ -17,6 +17,7 @@ import { openSessionContextLayers } from '@/components/context/SessionContextLay
 import { useExperimental } from '@/hooks/useExperimental';
 import type { ReactNode } from 'react';
 import { ICON_CLOSE, ICON_FILE, ICON_FOLDER_OUTLINE, ICON_INFO, ICON_TERMINAL } from '../common/Icons';
+import { SessionArtifactsRow, type ArtifactsInMenu } from './SessionArtifactsRow';
 import { BACKGROUND_TASKS_ICON, BOARD_ICON, PLAN_ICON, SessionMenuRow, THREADS_ICON, WEB_ICON } from './SessionMenuRow';
 
 export interface PhoneSessionHeaderRowsProps {
@@ -28,6 +29,8 @@ export interface PhoneSessionHeaderRowsProps {
   /** A leader's Threads (session-threads-model.ts), as the desktop menu's Open group has them. */
   threads?: ThreadsMenu;
   terminal: boolean;
+  /** The task's links and tags: the header that counts them is hidden here. */
+  artifacts?: ArtifactsInMenu | undefined;
   plan: boolean;
   onPlan: () => void;
   onCloseSession?: () => void;
@@ -57,6 +60,7 @@ export function PhoneSessionHeaderRows(p: PhoneSessionHeaderRowsProps) {
       {p.terminal && (
         <Row icon={ICON_TERMINAL} label="Terminal" active={p.activeView === 'terminal'} onClick={view('terminal')} testId="phone-row-terminal" />
       )}
+      {p.artifacts && <SessionArtifactsRow artifacts={p.artifacts} close={p.close} phone />}
       {summary && (
         <Row icon={WEB_ICON} label={`Web preview \u00B7 ${summary}`} active={p.activeView === 'web'} onClick={view('web')} testId="phone-row-web" />
       )}

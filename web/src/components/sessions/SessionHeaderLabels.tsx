@@ -16,6 +16,7 @@
  * `inMenu`: a host that keeps its header line quiet (the Org node, since 2026-11-23)
  * draws no control here; its menu's Tags row opens the same
  * list under the menu's key (`handle`), and `onCount` tells that row how many tags there are.
+ * `fromMenu`: the control is drawn here, and with no tag at all the menu's "Add artifact" row opens the list.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -64,9 +65,11 @@ export interface LabelsInMenu {
   onCount: (count: number) => void;
 }
 
-export function SessionHeaderLabels({ children, inMenu }: { children: ReactNode; inMenu?: LabelsInMenu }) {
-  // What the list opens under: this control's own button, or the menu's key (inMenu).
+export function SessionHeaderLabels({ children, inMenu, fromMenu }: { children: ReactNode; inMenu?: LabelsInMenu; fromMenu?: LabelsInMenu }) {
+  // What the list opens under, as it was opened: this control's own button, or the menu's key. A button
+  // that comes with the first tag moves no open list.
   const buttonRef = useRef<HTMLElement | null>(null);
+  const keyRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -98,16 +101,17 @@ export function SessionHeaderLabels({ children, inMenu }: { children: ReactNode;
   useEffect(() => {
     if (!open || !keyboardOpen.current) return;
     const frame = requestAnimationFrame(() => {
-      menuRef.current?.querySelector<HTMLElement>('button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')?.focus();
+      menuRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')?.focus();
     });
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
   // Folded into a menu: its row hears the count, and opens the list under the menu's key.
-  const onCount = inMenu?.onCount;
+  const menu = inMenu ?? fromMenu;
+  const onCount = menu?.onCount;
   useEffect(() => { onCount?.(labels.count); }, [onCount, labels.count]);
-  const handle = inMenu?.handle;
-  const anchor = inMenu?.anchor;
+  const handle = menu?.handle;
+  const anchor = menu?.anchor;
   useEffect(() => {
     if (!handle || !anchor) return;
     handle.current = {
@@ -143,7 +147,7 @@ export function SessionHeaderLabels({ children, inMenu }: { children: ReactNode;
   // (each stops its own pointerdown) still closes the list.
   useOverlayLayer({
     open,
-    refs: folded ? [menuRef] : [menuRef, buttonRef],
+    refs: folded ? [menuRef] : [menuRef, keyRef],
     passOutsideClick: true,
     onClose: (reason) => {
       setOpen(false);
@@ -156,7 +160,7 @@ export function SessionHeaderLabels({ children, inMenu }: { children: ReactNode;
     <>
       {count > 0 && !folded && (
         <button
-          ref={(el) => { buttonRef.current = el; }}
+          ref={keyRef}
           type="button"
           className="btn btn-sm btn-ghost session-header-labels-btn"
           data-testid="session-header-labels"
@@ -167,6 +171,7 @@ export function SessionHeaderLabels({ children, inMenu }: { children: ReactNode;
           // No pointerdown stop here: another flyout still open must hear this press to close.
           onClick={(e) => {
             e.stopPropagation();
+            buttonRef.current = e.currentTarget;
             // From the keyboard (no pointer, detail 0) the focus moves into the list.
             keyboardOpen.current = e.detail === 0;
             setOpen((o) => !o);

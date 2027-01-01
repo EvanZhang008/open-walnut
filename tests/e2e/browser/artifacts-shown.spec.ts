@@ -229,6 +229,54 @@ test('the session header lists what the task made, the merged review included', 
   await shot(page.getByTestId('change-card'), 'session-review-card')
 })
 
+test('a task that holds nothing takes its first from the menu, and the open list stays where it is', async ({ page, request }) => {
+  await openHome(page)
+  const panel = page.locator('.session-panel').first()
+  if (!(await panel.isVisible())) {
+    await (await taskRowFromSearch(page, LEAD, ids.lead)).locator('.todo-item-title').click()
+    await expect(panel).toBeVisible({ timeout: 30_000 })
+  }
+  await expect(headerLabelsButton(panel)).toHaveCount(0)
+  await panel.locator('.session-panel-header .task-kebab-btn').first().click()
+  await expect(page.getByTestId('session-menu-artifacts')).toHaveText('Add artifact')
+  await page.getByTestId('session-menu-artifacts').click()
+  const list = page.getByTestId('session-header-labels-flyout').filter({ visible: true }), field = list.getByTestId('artifact-add-input')
+  await expect(field).toBeFocused()
+  const was = (await list.boundingBox())!
+  await field.fill('https://docs.acme.dev/beds/first-plan')
+  await field.press('Enter')
+  await expect(list.getByTestId('artifact-item')).toHaveCount(1)
+  await expect(headerLabelsButton(panel)).toContainText('1')
+  const is = (await list.boundingBox())!
+  expect([Math.round(is.x), Math.round(is.y)]).toEqual([Math.round(was.x), Math.round(was.y)])
+  await shot(page.locator('body'), 'session-first')
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
+  // It has a control now: the menu offers no second way.
+  await panel.locator('.session-panel-header .task-kebab-btn').first().click()
+  await expect(page.getByTestId('session-kebab-open')).toBeVisible()
+  await expect(page.getByTestId('session-menu-artifacts')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await send(request, 'post', '/api/v1/artifacts', { task: ids.lead, remove: 'https://docs.acme.dev/beds/first-plan' })
+})
+
+test('at phone width the menu opens the list of the task', async ({ page }) => {
+  await openHome(page)
+  await (await taskRowFromSearch(page, 'Change status fixture task', MAKER)).locator('.todo-item-title').click()
+  await expect(headerLabelsButton(page.locator('.session-panel[data-session-id="pw-changes-session"]').first())).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.task-kebab-btn:visible').first().click()
+  await page.getByTestId('session-menu-artifacts').click()
+  const list = page.getByTestId('session-header-labels-flyout').filter({ visible: true })
+  await expect(list.getByTestId('artifact-item').first()).toBeVisible()
+  const box = (await list.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(390)
+  await shot(page.locator('body'), 'phone-task')
+  await list.getByTestId('artifact-add-input').click()
+  await expect(list).toBeVisible()
+})
+
 test('a search for a review says who made it, apart from who only names it', async ({ page }) => {
   // The fixture runs with its index off, and a thread on a list that is not the maker's lead's is found by it
   // (tests/web/routes/artifacts-v1.test.ts): the answer is the server's own, with that thread put in.

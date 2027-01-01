@@ -234,6 +234,7 @@ import { leaderText } from '@/api/leader-presence';
 import type { PlusMenuAction } from '@/components/chat/plus-menu-actions';
 import { useMainQuickPlusActions } from '@/components/org/useMainQuickPlusActions';
 import { SessionHeaderMoreMenu, SessionHeaderToolRow } from './SessionHeaderMore';
+import type { ArtifactsInMenu } from './SessionArtifactsRow';
 import { SessionHeaderLabels, type LabelsInMenu, type LabelsOpener } from './SessionHeaderLabels';
 import { titleRowBandProps, useTitleRowTight } from './useTitleRowTight';
 import { NoticeToken, PanelNotice } from './PanelNotice';
@@ -3303,6 +3304,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const hostTagsOpener = useRef<LabelsOpener | null>(null);
   const hostTagsAnchor = useLeanCallback(() => headerSlot?.querySelector<HTMLElement>('.task-kebab-btn') ?? headerSlot ?? null, [headerSlot]);
   const hostTagsInMenu = useMemo<LabelsInMenu>(() => ({ anchor: hostTagsAnchor, handle: hostTagsOpener, onCount: setHostTagCount }), [hostTagsAnchor]);
+  // The panel's own header: the kebab reads the count as it opens, so no tag draws the panel again.
+  const artifactsShown = useExperimental('artifacts_shown');
+  const ownTagCount = useRef(0);
+  const ownTagsFromMenu = useMemo<LabelsInMenu>(() => ({ anchor: () => (kebabSlot ?? panelRef.current?.querySelector('.session-panel-header'))?.querySelector<HTMLElement>('.task-kebab-btn') ?? null, handle: hostTagsOpener, onCount: (n) => { ownTagCount.current = n; } }), [kebabSlot]);
   // The session's link tags (threads, docs, CRs), folded behind one control
   // (SessionHeaderLabels.tsx) and counted there.
   const headerTags = sessionTask
@@ -3543,6 +3548,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
 
   // The agent handed this back (turn ended, errored, or waits on a decision).
   const needsAction = !!sessionTask && taskNeedsAction(sessionTask);
+  // Read as the menu opens: the row to the task's links and tags, where the header draws no control for them.
+  const artifactsInMenu = (): ArtifactsInMenu | undefined => {
+    const count = hostHeader ? hostTagCount : ownTagCount.current;
+    return artifactsShown && sessionTask && hostTagsOpener.current && (kebabSlot || !count) ? { count, onOpen: () => hostTagsOpener.current?.open(!count) } : undefined;
+  };
   // The session's kebab. On a phone it lives in the top bar's right slot (a portal,
   // so it keeps this tree), led by the header's own row-1 actions (C64).
   // What opens beside the chat and what moves the panel: the menu's Open and Window rows
@@ -3580,6 +3590,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       onFullscreen={inset || phoneWidth ? undefined : (shownFullscreen ? exitFullscreen : enterFullscreen)}
       fullscreenLabel={shownFullscreen ? 'Exit full screen' : 'Full screen'}
       {...(hostHeader && headerPillsInMenu ? { headerPills: hostPills } : {})}
+      artifacts={artifactsInMenu()}
       headerKeys={hostHeader ? {
         ...(taskSlot === 'live' && sessionTask ? { watch: sessionTask } : {}),
         ...(taskSlot === 'live' ? { locate: { label: locateLabel, why: locateWhy, onLocate: () => { const taskId = session?.taskId; if (taskId) locateOwnTask(taskId); } } } : {}),
@@ -4124,7 +4135,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   The run status (Running, Idle) is in the task detail, never here. Nothing else
                   joins this row: tests/web/session-header-labels-guard.test.ts. */}
               {!loading && !hostHeader && headerPills}
-              {!loading && !hostHeader && <SessionHeaderLabels>{headerTags}</SessionHeaderLabels>}
+              {!loading && !hostHeader && <SessionHeaderLabels fromMenu={ownTagsFromMenu}>{headerTags}</SessionHeaderLabels>}
               {loading && <span className="badge session-panel-badge">Loading…</span> /* empty-state-ok: header badge beside the title */}
               {!loading && sessionId && !kebabSlot && !hostHeader && renderSessionKebab()}
               {/* The host's header (headerSlot): the same pills and the kebab; the folded link tags,
@@ -4164,6 +4175,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   board={boardChipLive ? (boardWaitReason ? 'waiting' : 'live') : 'none'}
                   threads={threadsMenuRows}
                   terminal={!inset}
+                  artifacts={artifactsInMenu()}
                   plan={!!(hasPlanContent || showExecuteButtons)}
                   onPlan={() => setPlanPopoverOpen(true)}
                   onCloseSession={onClose ? phoneClose : undefined}
