@@ -147,7 +147,7 @@ function turnSpan(rows: readonly TurnRow[], end: TurnEndKnown, e = endRow(rows, 
     }
     const text = textOf(r);
     if (!text.trim()) continue;
-    texts.push(text); ats.push(Date.parse(r.timestamp) || undefined);
+    texts.push(text); ats.push((!e.byTime && Date.parse(r.timestamp)) || undefined); // found by time alone, it may be another turn's: when it was says nothing of this one
     if (r.msgId) { ids.push(r.msgId); read.add(r.msgId); }
   }
   const streamedRead = (end.ids ?? []).every((id) => read.has(id));
@@ -402,7 +402,8 @@ export async function lateTurnMessages(end: { sessionId: string; task?: Task; re
   if (!end.result?.trim() || !keepsThreads(end.task)) return kept;
   const turn = await turnFromTranscript(end.sessionId, { ...(end.replyIds ? { ids: end.replyIds } : {}), words: end.result, ...(sinceMs !== undefined ? { sinceMs } : {}), untilMs }, end.replyIds);
   // Unread: the filing's own read of the reply's row waits in the same line (endReplyRow, late).
-  if (!turn) return { ...kept, earlierUnread: true, replyRow: { unread: true }, his: null };
+  // Nor is the order the live stream kept this turn's: the lines taken in it may be of the turn after, so every message of his counts as read before the words (turn-arrivals.ts).
+  if (!turn) return { ...kept, window: undefined, earlierUnread: true, replyRow: { unread: true }, his: null };
   const replyIds = [...new Set([...(end.replyIds ?? []), ...turn.ids])];
   // The reply's row as these rows hold it: the filing's mark names it with no second read (applyReplyCards).
   // A row is dated when its words were whole, so one before his message never read it.

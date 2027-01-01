@@ -210,17 +210,16 @@ describe('the words after the last line, outside every part', () => {
     const below = `Yes, a lid keeps the mosquitoes out, ${k}.`
     const reply = `${progress}\n${line(y, 'working', 'Turning')}\n\n${below}`
     await replies([reply])
-    // The words below the last line are no card's, and M is the one message of the turn no line gave words to: they stand
-    // under it as holding words (reply-part-answers.ts outsideAnswer), never Y's part.
-    await vi.waitFor(async () => { expect(await answerOn(z, mWords)).toMatchObject({ text: below, part: true, interim: true }) }, { timeout: 15_000 })
+    // The words below the last line are no card's: whose they are nobody said, so they are the chat's alone, and M goes on waiting for a line.
+    await turnFiled(y, 'Turning')
     await resolveThreadAnswers(chat.leadId)
-    expect((await answerOn(z, mWords))?.text).toBe(below)
+    expect(await answerOn(z, mWords)).toBeUndefined()
     await nextTurn(`${k} b`)
     await resolveThreadAnswers(chat.leadId)
-    expect((await answerOn(z, mWords))?.text ?? '').not.toContain(progress)
+    expect(await answerOn(z, mWords)).toBeUndefined()
   }, 120_000)
 
-  it.each(['its own card', 'merged into another card in the turn'] as const)('M\'s answer above another card\'s opening, M on %s: the answer stands under M, after a merge too', async (where) => {
+  it.each(['its own card', 'merged into another card in the turn'] as const)('M\'s answer above another card\'s opening, M on %s: no line says whose it is, so it stands on no card', async (where) => {
     await setFlags(true)
     const k = where.slice(0, 6)
     const x = await hisMessage(`what do the fence posts cost, ${k}?`)
@@ -239,7 +238,7 @@ describe('the words after the last line, outside every part', () => {
     await turnFiled(x, 'Posts ordered')
     await nextTurn(`${k} c`)
     if (where === 'its own card') await mergeIt()
-    expect(await answerOn(y, mWords)).toMatchObject({ text: answer, part: true, interim: true })
-    expect(JSON.stringify((await threads()).find((t) => t.id === x))).not.toContain(answer)
+    expect(await answerOn(y, mWords)).toBeUndefined()
+    expect(JSON.stringify(await threads())).not.toContain(answer)
   }, 120_000)
 })

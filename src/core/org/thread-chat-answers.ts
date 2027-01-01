@@ -70,7 +70,7 @@ export async function chatAnswerFor(t: Raw, { thread, message, at }: ChatAnswerI
   try { rows = (await answerPage(m!.sid, { since: new Date(ms - SECOND).toISOString(), before: new Date(ms + SECOND).toISOString() })).messages as AnswerRow[]; } catch { return none('chat_not_read'); }
   const then = rows.filter((r) => Date.parse(r.timestamp) === ms && isReplyRow(r));
   if (then.length !== 1) return none(then.length ? 'two_then' : 'no_words_then');
-  if (turnNamesThreads(then, 0, thread)) return none('names_another_card');
+  if (turnNamesThreads(then, 0, thread, true)) return none('names_another_card');
   // The row's words are without Walnut's card lines already.
   return { message, at: then[0]!.timestamp, text: stripAboutTag(then[0]!.text).trim(), ...(await transcriptSource(m!.sid)) };
 }

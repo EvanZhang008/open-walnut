@@ -116,8 +116,10 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: T
   if (turn.read || turn.after) return his.filter((m) => readInTurn(m, turn));
   const newest = his[his.length - 1];
   if (!newest || !waitsForAnswer(t, newest)) return [];
-  let wrote = t.replyAt ?? '';
-  for (const m of t.messages) if (m !== newest && m.answer && m.answer.at > wrote) wrote = m.answer.at;
+  // What was written once this turn was over is a later turn's (a late end is read after it), and says nothing of what this one answered.
+  const before = (at: string | undefined): string => (at && at <= turn.upTo ? at : '');
+  let wrote = before(t.replyAt);
+  for (const m of t.messages) if (m !== newest && before(m.answer?.at) > wrote) wrote = m.answer!.at;
   return newest.at > wrote ? [newest] : [];
 }
 
