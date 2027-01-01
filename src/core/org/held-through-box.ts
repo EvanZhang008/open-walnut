@@ -59,7 +59,8 @@ export function boxQuestionSince(t: Pick<OrgThread, 'messages'>, since: string):
 export function askHeldThroughBox(task: Asking | null | undefined, t: Pick<OrgThread, 'reportAsk' | 'messages'>, reported: TaskAsk | null): TaskAsk | null {
   if (!task || task.phase === 'COMPLETE' || task.status === 'done' || !reported) return null;
   const s = task.user_status;
-  if (!s || s.state === 'needs' || s.sameAsk || s.answeredFor || s.snoozed) return null;
+  // A Needs you that is a card's (source thread) is no ask of the task's own: it may be this very card's question, held here.
+  if (!s || (s.state === 'needs' && s.source !== 'thread') || s.sameAsk || s.answeredFor || s.snoozed) return null;
   const place = t.reportAsk;
   const since = reported.since ?? place?.at;
   if (!place || !since || place.id !== reported.id || !boxQuestionSince(t, since)) return null;

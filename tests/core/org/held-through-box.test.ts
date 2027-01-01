@@ -53,6 +53,14 @@ describe('a box question keeps the decision while the turn answers it', () => {
     expect((t as OrgThread).askId).toBe(ID)
   })
 
+  // The task's Needs you that is this card's own (user-status.ts taskThreadNeeds, held) is no ask of the task: the card keeps the
+  // decision, or the two would take turns (the card lets it go, the row has no card, the card holds it again).
+  it('a Needs you that is the card\'s own keeps it; the task\'s own ask does not', () => {
+    const its = { state: 'needs', source: 'thread', ask: ASK, at: T(22), threads: { shown: 1, needs: 0, held: { id: 'th-0000000c2001', title: ASK, ask: ASK } } } as UserStatus
+    expect(held(thread(), task({ user_status: its })).heldAsk?.id).toBe(ID)
+    expect(held(thread(), task({ user_status: { state: 'needs', source: 'session', ask: ASK, at: T(22) } as UserStatus })).heldAsk).toBeUndefined()
+  })
+
   it('a restart mid-turn reads the same facts: the status rebuilt as working, the report and the thread as stored', () => {
     const rebuilt = task({ user_status: { state: 'working', at: T(40) } as UserStatus })
     expect(held(thread(), rebuilt).heldAsk?.id).toBe(ID)

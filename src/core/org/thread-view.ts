@@ -1227,6 +1227,9 @@ export interface ThreadCounts {
   titleWatched?: boolean;
   /** Of `shown`, the threads of tasks below listed above them (thread-popup.ts): never in `needs`. Absent when none. */
   below?: number;
+  /** With none in `needs`: the newest card that holds the task's own question (heldAsk), its words cut as `ask`. A task's Needs you
+   *  while that question waits there and its status no longer asks it (user-status.ts taskThreadNeeds). Absent otherwise. */
+  held?: { id: string; title: string; ask: string };
 }
 
 /** His reply on it has not reached the task that owns it yet, nor been read there whole (threads-model.ts replyUnread). */

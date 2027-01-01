@@ -66,3 +66,26 @@ describe('a task\'s Needs you that is its thread\'s', () => {
     expect(askThreadOf(undefined)).toBeNull()
   })
 })
+
+// A card that holds the task's own question (heldAsk) is not counted in `needs`, for the status asks it. Once a later turn leaves the
+// status asking nothing (its report is older than the turn), the question still waits there, so the task still reads Needs you for it.
+describe('a card holding the task\'s own question it asks no more', () => {
+  const held = (over: Partial<T> = {}) => thread('th-9', { title: 'Tulip bed', ask: 'Which bed gets the tulips?', options: [{ label: 'North' }, { label: 'South' }], heldAsk: { id: 'ask-000000000009', ask: 'Which bed gets the tulips?' }, ...over } as never)
+
+  it('counts in no `needs`, and is named as the one held', () => {
+    expect(threadCounts([held()], NOW)).toMatchObject({ needs: 0, held: { id: 'th-9', title: 'Tulip bed', ask: 'Which bed gets the tulips?' } })
+    // Another waiting on him is the one named: the held card names nothing then.
+    expect(threadCounts([held(), thread('th-1', { ask: 'Pick the beds for the compost' })], NOW).held).toBeUndefined()
+  })
+
+  it('is the task\'s Needs you once its turn ended with nothing asked, and names that card', () => {
+    const threads = threadCounts([held()], NOW)
+    const s = deriveUserStatus({ ...base, phase: 'NEED_ACTION', threads }, NOW)
+    expect(s).toMatchObject({ state: 'needs', source: 'thread', ask: 'Which bed gets the tulips?' })
+    expect(askThreadOf(s)).toMatchObject({ id: 'th-9', more: 0 })
+    // While a turn runs it is Working, and a lead keeps its counts.
+    expect(deriveUserStatus({ ...base, processStatus: 'running', threads }, NOW).state).toBe('working')
+    expect(deriveUserStatus({ ...base, isLead: true, phase: 'NEED_ACTION', threads }, NOW).source).not.toBe('thread')
+  })
+})
+

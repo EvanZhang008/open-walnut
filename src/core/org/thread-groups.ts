@@ -368,8 +368,12 @@ export function threadCounts<T extends Counted & { title: string }>(threads: rea
   const newest = (list: readonly T[]) => list.reduce<T | undefined>((a, t) => (!a || changedForHimAt(t) > changedForHimAt(a) ? t : a), undefined);
   const asking = newest(needs);
   const top = asking ?? watched[0] ?? newest(shown) ?? newest(below);
-  const ask = asking ? Array.from(waitingDecision(asking)?.ask?.replace(/\s+/g, ' ').trim() ?? '').slice(0, THREAD_ASK_MAX).join('') : undefined;
+  const words = (t: T): string => Array.from(waitingDecision(t)?.ask?.replace(/\s+/g, ' ').trim() ?? '').slice(0, THREAD_ASK_MAX).join('');
+  const ask = asking ? words(asking) : undefined;
+  // Nothing else waits on him, and a card holds the task's own question: its Needs you once the status no longer asks it.
+  const holding = needs.length ? undefined : newest(shown.filter((t) => !!t.heldAsk && asksDecision(t as unknown as AskingThread)));
   return {
+    ...(holding ? { held: { id: holding.id, title: holding.title, ask: words(holding) } } : {}),
     shown: lit.length, needs: needs.length, ...(watched.length ? { watched: watched.length } : {}),
     ...(top ? { title: top.title, id: top.id, ...(watchedNow(top) ? { titleWatched: true } : {}) } : {}),
     ...(ask ? { ask } : {}),

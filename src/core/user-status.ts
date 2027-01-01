@@ -1512,8 +1512,10 @@ function orgNodeNeverNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
  * carry their threads as counts instead (orgNodeNeverNeeds).
  */
 export function taskThreadNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
-  const th = input.threads;
-  if (input.isMain || input.isLead || !th || th.needs <= 0) return s;
+  const all = input.threads;
+  // A card holding the task's own question that its status asks no more (a later turn said nothing of it) is a thread waiting on him.
+  const th = all && (all.needs > 0 ? all : all.held ? { ...all, id: all.held.id, title: all.held.title, ask: all.held.ask } : undefined);
+  if (input.isMain || input.isLead || !th) return s;
   // Its own ask speaks first; Walnut's generic "its turn ended" is no ask, the thread's is.
   if (s.state === 'done' || s.state === 'working' || (s.state === 'needs' && clean(s.ask) !== HANDED_BACK_ASK)) return s;
   // What the thread asks, in its own words (org/kept-served.ts), never a pointer to it
