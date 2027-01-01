@@ -220,3 +220,32 @@ test('a reader further up keeps the page when the switch is done, and goes on wh
   await expect(page.locator(REAL_PANEL).first().locator('.session-history')).toContainText('Claude session', { timeout: 30_000 })
   await shot(page, 'reader-2-new')
 })
+
+test('after a switch the last answer is still on screen, and stays when the next message goes; a reload folds it', async ({ page }) => {
+  // Longer than the pane, so its end is on screen only when the chat stands at it.
+  const words = `Which colour for the shed door? ${'It faces the quay and gets the evening sun. '.repeat(90)}It was green.`
+  const panel = await answeredTask(page, words)
+  await pick(page, panel, 'codex')
+  const now = page.locator(REAL_PANEL).first()
+  await expect(now.getByTestId('session-switch-ready')).toBeVisible({ timeout: 60_000 })
+  const part = now.getByTestId('task-earlier-session')
+  const answer = part.locator('.session-msg-assistant').last()
+  await expect(answer).toContainText('It was green.', { timeout: 20_000 })
+  const endShows = () => answer.evaluate((el) => {
+    const chat = el.closest('.session-history')!.getBoundingClientRect()
+    const { bottom } = el.getBoundingClientRect()
+    return bottom > chat.top && bottom <= chat.bottom
+  })
+  await expect.poll(endShows).toBe(true)
+  await shot(page, 'last-answer-1-after-switch')
+  await box(now).fill('Blue, then.')
+  await box(now).press('Enter')
+  await expect(now.locator('.session-msg-assistant').filter({ hasText: 'Blue, then.' }).first()).toBeVisible({ timeout: 60_000 })
+  await expect(answer).toContainText('It was green.')
+  await shot(page, 'last-answer-2-next-message')
+  await page.reload()
+  await expect(now.locator('.session-msg-user').filter({ hasText: 'Blue, then.' })).toBeVisible({ timeout: 45_000 })
+  await expect(part).toHaveCount(1, { timeout: 30_000 })
+  await expect(part.locator('.task-earlier-toggle')).toHaveAttribute('aria-expanded', 'false')
+  await shot(page, 'last-answer-3-reload')
+})

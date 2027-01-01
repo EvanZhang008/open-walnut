@@ -784,6 +784,8 @@ export interface BuildTranscriptOptions {
    * carries its detail, previews, drawer handle or send targets.
    */
   lean?: boolean
+  /** No message's text is clipped (the rows, their count and their other fields as they are): a page a person reads on the web. */
+  wholeText?: boolean
 }
 
 /** A message a reader sees as text, the unit `visible` counts. */
@@ -1071,7 +1073,7 @@ async function buildSessionTranscriptNow(
     if (said) {
       messages.push({ ...said, timestamp: m.timestamp, ...(m.walnutMessageId ? { walnutMessageId: m.walnutMessageId } : {}) })
     } else if (text) {
-      const sent = opts?.full ? text : clipTranscriptText(text, opts?.live || wantRich ? 'live' : 'tail')
+      const sent = opts?.full || opts?.wholeText ? text : clipTranscriptText(text, opts?.live || wantRich ? 'live' : 'tail')
       // The threads' parts of the very text sent (the slim tail too: a few numbers, on a reply with card lines only).
       const places = m.role === 'assistant' && !lean ? replyCardPlaces(rawTextOf(m), sent, m) : undefined
       // A reply cut here is read out whole in voice mode: its handle on the rest.
@@ -1085,7 +1087,7 @@ async function buildSessionTranscriptNow(
         // From the whole text, before the clip: an envelope cut short reads as prose.
         // An injected line that got here is a Walnut message the CLI delivered: read as one.
         ...(m.role === 'user' ? sentByOf(m.injected ? { ...m, injected: false } : m) : {}),
-        ...(m.role === 'user' ? projectWalnutAdded(text, opts?.full ? null : (opts?.live || wantRich ? 'live' : 'tail')) : {}),
+        ...(m.role === 'user' ? projectWalnutAdded(text, opts?.full || opts?.wholeText ? null : (opts?.live || wantRich ? 'live' : 'tail')) : {}),
         ...(m.role === 'user' && m.reactions ? { reactions: m.reactions } : {}),
         ...(m.role === 'user' && m.walnutMessageId ? { walnutMessageId: m.walnutMessageId } : {}),
         // The tasks the reply is about (history parse, core/org/message-about.ts), for the phone's pills.

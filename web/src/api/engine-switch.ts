@@ -10,6 +10,8 @@ export interface TaskSessionRow {
   session_id: string;
   engine: string;
   model: string | null;
+  /** The name its engine lists that model by; absent from an older server. */
+  model_name?: string;
   host: string | null;
   cwd: string | null;
   started_at: string | null;
@@ -19,7 +21,7 @@ export interface TaskSessionRow {
   process_status: string;
   active: boolean;
   superseded_by?: string;
-  /** It started with no message and no turn ran in it since. */
+  /** No message ever reached it. */
   no_turns?: boolean;
   switched_from?: {
     session_id: string; engine: string; model: string | null; at: string;

@@ -393,6 +393,23 @@ describe('transcript ?rich=1', () => {
     })
   })
 
+  it('whole=1 gives each message in full and changes nothing else of the page', async () => {
+    const sid = 'sess-rich-whole'
+    await createSessionRecord(sid, '', '', CWD, { title: 'Long words', initialProcessStatus: 'idle' })
+    const pasted = `log line. `.repeat(4_200)
+    const lines: unknown[] = []
+    for (let turn = 1; turn <= 65; turn++) lines.push(userLine(turn === 65 ? pasted : `question ${turn}`), assistantLine(`msg_${turn}`, [{ type: 'text', text: `answer ${turn}` }]))
+    await writeJsonl(sid, lines)
+    const cut = (await getTranscript(sid, '?fresh=1&rich=1')).body
+    const whole = (await getTranscript(sid, '?fresh=1&rich=1&whole=1')).body
+    const at = cut.messages.findIndex((m) => m.text.startsWith('log line.'))
+    expect(cut.messages[at].text.endsWith('\u2026')).toBe(true)
+    expect(whole.messages[at].text).toBe(pasted.trim())
+    expect(whole.truncated).toBe(true)
+    const rest = (rows: Row[]): Row[] => rows.filter((_, i) => i !== at)
+    expect(rest(whole.messages)).toEqual(rest(cut.messages))
+  })
+
   it('full still implies rich, so the lane read keeps the shape it shipped', async () => {
     // The chat read (GET /api/v1/conversations/:id/messages, api-v1.ts:889) passes
     // `{ full: true }` and has shipped these fields since 85e212ba. Carving `rich`

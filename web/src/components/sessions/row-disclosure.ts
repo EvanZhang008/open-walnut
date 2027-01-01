@@ -79,6 +79,8 @@ export function useRowDisclosure(id: string | undefined, initial: boolean, opts?
   /** The state is true while the row is SHUT (`folded`, `collapsed`): going false is what opens
    *  it. tests/web/row-disclosure-ratchet.test.ts fails on a state named so that does not say it. */
   trueIs?: 'shut';
+  /** Drawn open as it is now (`initial` true), it stays open when it is drawn again after `initial` turned false. */
+  staysOpen?: boolean;
 }): [boolean, (next: boolean | ((open: boolean) => boolean)) => void] {
   const scope = useContext(RowDisclosureScope);
   const store = scope ? scopeStore(scope) : null;
@@ -99,6 +101,8 @@ export function useRowDisclosure(id: string | undefined, initial: boolean, opts?
   }
   const standIn = opts?.standIn;
   const shut = opts?.trueIs === 'shut';
+  const staysOpen = !!opts?.staysOpen && current;
+  useEffect(() => { if (staysOpen && store && id && !store.has(id)) remember(store, id, true); }, [store, id, staysOpen]);
   useEffect(() => () => { if (store && standIn && id === standIn) store.delete(id); }, [store, id, standIn]);
   const set = useCallback((next: boolean | ((open: boolean) => boolean)) => {
     setOpen((prev) => {

@@ -2,7 +2,8 @@
  * The parts of a task's conversation that ran in other sessions (core/sessions/engine-switch.ts), each
  * where it happened in this session's chat (task-stages.ts): above its first message, or between its
  * words before it was left and those after it came back. Each part is a collapsed, read-only block
- * naming its engine and model; opening it reads that session's transcript (the phone's row shape,
+ * naming its engine, model and start; the newest one is drawn open while nothing was said in this session
+ * since, so the last answer stays on screen. Opening one reads that session's transcript (the phone's row shape,
  * GET /api/v1/sessions/:id/transcript). Parts with nothing of this session between them are one line
  * that opens. A divider says where the engine changed and what went along.
  */
@@ -13,12 +14,14 @@ import { ApiError } from '@/api/api-error';
 import { fetchTaskSessions, type TaskSessionRow } from '@/api/engine-switch';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useHostDisplayLabels } from '@/hooks/useHostDisplayLabel';
-import { engineEntry } from '@/utils/engines';
+import { engineCaps } from '@/utils/engine-capabilities';
+import { engineEntry, type EngineCatalog } from '@/utils/engines';
 import { formatModelName } from '@/hooks/useSessionUsage';
 import { log } from '@/utils/log';
 import { pointInTime } from '@/utils/time';
 import { AgentText } from '@/components/common/AgentText';
 import { LoadEarlierButton } from './ChatEarlierBlock';
+import { groupAcpModels } from './acp-model-id';
 import { earlierParts, type ChatEarlierMessage } from './chat-earlier-parts';
 import { useKeepPlaceBelow } from './earlier-rows-place';
 import { markOpenedOnPurpose } from './EngineSwitch';
@@ -80,7 +83,8 @@ async function readStageRows(stage: Stage, held: StageRows | null): Promise<Stag
   const before = held?.oldest ?? (stage.to !== null ? new Date(stage.to).toISOString() : undefined);
   const b = await apiGet<{ messages?: TranscriptRow[]; truncated?: boolean; pageable?: boolean }>(
     `/api/v1/sessions/${encodeURIComponent(stage.row.session_id)}/transcript`,
-    { rich: '1', visible: String(PAGE_MESSAGES), ...(before ? { before } : {}) }, { priority: 'low' },
+    // `whole`: each message in full, as the chat shows it.
+    { rich: '1', whole: '1', visible: String(PAGE_MESSAGES), ...(before ? { before } : {}) }, { priority: 'low' },
   );
   const page = Array.isArray(b.messages) ? b.messages : [];
   const inStage = (at: string | undefined) => {
@@ -99,10 +103,22 @@ async function readStageRows(stage: Stage, held: StageRows | null): Promise<Stag
   };
 }
 
-function EarlierSessionBlock({ stage, onOpen }: { stage: Stage; onOpen?: (sid: string) => void }) {
+/** The name of the model `row` ran, as the picker lists it. */
+function modelName(catalog: EngineCatalog, row: TaskSessionRow): string {
+  if (!row.model) return '';
+  if (!engineCaps(row.engine, catalog).isAcp) return formatModelName(row.model);
+  return groupAcpModels([{ modelId: row.model, name: row.model_name ?? row.model }])[0].families[0].label;
+}
+
+function EarlierSessionBlock({ stage, newest, onOpen }: {
+  stage: Stage;
+  /** It holds the last words of the task (StageGroup.newest). */
+  newest?: boolean;
+  onOpen?: (sid: string) => void;
+}) {
   const catalog = useEngineCatalog();
   const { row } = stage;
-  const [open, setOpen] = useRowDisclosure(`stage-${stage.key}`, false);
+  const [open, setOpen] = useRowDisclosure(`stage-${stage.key}`, !!newest, { staysOpen: true });
   const [read, setRead] = useState<StageRows | null>(null);
   const [failed, setFailed] = useState<'unreadable' | 'nothing' | null>(null);
   const [asked, setAsked] = useState<'first' | 'older' | null>(null);
@@ -125,14 +141,13 @@ function EarlierSessionBlock({ stage, onOpen }: { stage: Stage; onOpen?: (sid: s
   };
   useEffect(() => { if (open && !read && !failed && !asked) load(null); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- one read per opening
   const parts = useMemo(() => earlierParts(read?.rows ?? []), [read]);
+  const model = modelName(catalog, row);
   return (
     <section className="task-earlier-session" data-testid="task-earlier-session" data-session-id={row.session_id}>
       <div className="task-earlier-head">
         <DisclosureButton className="task-earlier-toggle" expanded={open} onClick={() => setOpen((o) => !o)}>
-          {engineEntry(catalog, row.engine).displayName} session{row.model ? ` · ${formatModelName(row.model)}` : ''}
-          {stage.turns !== null ? ` · ${turnsText(stage.turns)}` : ''}
-          {/* The divider above it says when, where there is one. */}
-          {stage.entry.from ? '' : ` · ${pointInTime(stage.entry.at)}`}
+          {engineEntry(catalog, row.engine).displayName} session{model ? ` · ${model}` : ''}
+          {stage.turns !== null ? ` · ${turnsText(stage.turns)}` : ''} · {pointInTime(stage.entry.at)}
         </DisclosureButton>
         {onOpen && (
           <button type="button" className="btn btn-sm" onClick={() => { markOpenedOnPurpose(row.session_id); onOpen(row.session_id); }}>Open</button>
@@ -170,9 +185,13 @@ function EarlierSessionBlock({ stage, onOpen }: { stage: Stage; onOpen?: (sid: s
   );
 }
 
-/** "Switched Claude Code → Codex · 14:03 · the whole conversation went along" (switch-head.ts). */
-function StageDivider({ entry, from, to, rows }: {
+/** "Switched Claude Code → Codex · the whole conversation went along" (switch-head.ts). */
+function StageDivider({ entry, from, to, rows, overPart, nothingBefore }: {
   entry: StageEntry;
+  /** A part stands under it, whose line says when. */
+  overPart?: boolean;
+  /** Nothing was said in the task before it: nothing went along either. */
+  nothingBefore?: boolean;
   /** The session the reader sees before it, when the one it took over from held nothing to show. */
   from?: TaskSessionRow;
   to: TaskSessionRow;
@@ -185,12 +204,12 @@ function StageDivider({ entry, from, to, rows }: {
   const name = (engine: string) => engineEntry(catalog, engine).displayName;
   const head = switchHead(
     { engine: name(fromRow?.engine ?? entry.from.engine), ...(fromRow ? { host: hostName(fromRow.host) } : {}) },
-    { engine: name(to.engine), host: hostName(to.host) },
+    { engine: name(to.engine), host: hostName(to.host) }, entry.kind,
   );
-  const carried = carriedWords(entry);
+  const carried = nothingBefore ? '' : carriedWords(entry);
   return (
     <div className="chat-earlier-divider task-earlier-divider" role="separator" data-testid="engine-switch-divider" data-kind={entry.kind}>
-      <span>{head} · {pointInTime(entry.at)}{carried ? ` · ${carried}` : ''}</span>
+      <span>{head}{overPart ? '' : ` · ${pointInTime(entry.at)}`}{carried ? ` · ${carried}` : ''}</span>
     </div>
   );
 }
@@ -204,11 +223,11 @@ function StageParts({ group, before, rows, onOpen }: {
   onOpen?: (sid: string) => void;
 }) {
   const catalog = useEngineCatalog();
-  const [open, setOpen] = useRowDisclosure(group.stages.length > 1 ? group.key : undefined, false);
+  const [open, setOpen] = useRowDisclosure(group.stages.length > 1 ? group.key : undefined, !!group.newest, { staysOpen: true });
   const parts = group.stages.map((stage, i) => (
     <div key={stage.key}>
-      <StageDivider entry={stage.entry} from={i > 0 ? group.stages[i - 1].row : before} to={stage.row} rows={rows} />
-      <EarlierSessionBlock stage={stage} onOpen={onOpen} />
+      <StageDivider entry={stage.entry} from={i > 0 ? group.stages[i - 1].row : before} to={stage.row} rows={rows} overPart />
+      <EarlierSessionBlock stage={stage} newest={group.newest && i === group.stages.length - 1} onOpen={onOpen} />
     </div>
   ));
   if (parts.length < 2) return <>{parts}</>;
@@ -240,7 +259,7 @@ export function TaskEarlierSessions({ group, top, sessionId, rows, onOpenSession
   return (
     <div className="task-earlier-sessions" data-testid="task-earlier-sessions" data-find-skip="">
       <StageParts group={group} before={top ? undefined : current} rows={rows} onOpen={onOpenSession} />
-      {current && group.back && <StageDivider entry={group.back} from={last?.row} to={current} rows={rows} />}
+      {current && group.back && <StageDivider entry={group.back} from={last?.row} to={current} rows={rows} nothingBefore={!last} />}
     </div>
   );
 }

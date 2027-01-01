@@ -136,9 +136,9 @@ test('back on Claude Code: each part stands where it ran, its fold counts its tu
   await shot(page, 'round-trip-closed')
   const wanted = [
     /^Plan the garden walk/, /^Add a stop at the lighthouse/,
-    /^Switched Claude → Codex · .* · the whole conversation went along$/, /^Codex session.* · 2 turns$/, /^Switched Codex → Claude · .* · the 2 turns it missed went along$/,
+    /^Switched Claude → Codex · the whole conversation went along$/, /^Codex session · Mock GPT Best · 2 turns · /, /^Switched Codex → Claude · .* · the 2 turns it missed went along$/,
     /^Write the plan down/,
-    /^Switched Claude → Codex · .* · the 1 turn it missed went along$/, /^Codex session.* · 1 turn$/, /^Switched Codex → Claude · .* · the 1 turn it missed went along$/,
+    /^Switched Claude → Codex · the 1 turn it missed went along$/, /^Codex session.* · 1 turn · /, /^Switched Codex → Claude · .* · the 1 turn it missed went along$/,
     /^Put the tide times in/,
   ]
   expect(list, list.join('\n')).toHaveLength(wanted.length)
@@ -178,17 +178,45 @@ test('back with no message yet: the newest part is the last thing in the chat, a
   const group = panel.getByTestId('task-earlier-group')
   await expect(group).toHaveCount(1, { timeout: 30_000 })
   await expect(group.locator('.task-earlier-toggle').first()).toHaveText(/^2 earlier parts · Codex, OpenCode · 2 turns · /)
-  const closed = await reads(panel)
-  expect(closed.at(-1), closed.join('\n')).toMatch(/^Switched OpenCode → Claude /)
-  expect(closed[0]).toMatch(/^Name the boats/)
-  await shot(page, 'side-by-side-closed')
-  await group.locator('.task-earlier-toggle').first().click()
+  // Nothing was said here since: the newest part is open, so the last answer is on screen with no press.
   await expect(group.getByTestId('task-earlier-session')).toHaveCount(2)
+  await expect(group.getByTestId('task-earlier-session').last().locator('.session-msg-assistant').last()).toBeInViewport({ timeout: 20_000 })
+  await expect(group.getByTestId('task-earlier-session').first().locator('.task-earlier-toggle')).toHaveAttribute('aria-expanded', 'false')
   const open = await reads(panel)
+  expect(open.at(-1), open.join('\n')).toMatch(/^Switched OpenCode → Claude /)
+  expect(open[0]).toMatch(/^Name the boats/)
   const order = places(open, [/^Name the boats/, /^Switched Claude → Codex/, /^Codex session/, /^Switched Codex → OpenCode/, /^OpenCode session/, /^Switched OpenCode → Claude /])
   expect([...order].sort((a, b) => a - b), open.join('\n')).toEqual(order)
   expect(order, open.join('\n')).not.toContain(-1)
   await shot(page, 'side-by-side-open')
+  await group.locator('.task-earlier-toggle').first().click()
+  await expect(group.getByTestId('task-earlier-session')).toHaveCount(0)
+  await shot(page, 'side-by-side-closed')
+})
+
+test('an engine tried and left with no message leaves no line and no gap; a long message reads whole in its part', async ({ page, request }) => {
+  const { taskId, sid } = await startClaude(request, 'Count the oars')
+  const tried = await switchTo(request, taskId, 'opencode', '')
+  expect(await switchTo(request, taskId, 'claude', '')).toBe(sid)
+  const log = `Oar log\n\n${'one oar more. '.repeat(3_000)}and the last oar is blue.`
+  await say(request, sid, log)
+  const panel = await openColumn(page, sid)
+  await expect(panel.locator(MINE).filter({ hasText: 'the last oar is blue' })).toBeVisible({ timeout: 30_000 })
+  await expect(panel.getByTestId('task-earlier-sessions')).toHaveCount(0)
+  await shot(page, 'tried-and-left')
+
+  // In the tried engine's own chat, its two Claude parts are one: nothing stands between them.
+  expect(await switchTo(request, taskId, 'opencode', 'Name the blue oar')).toBe(tried)
+  const there = await openColumn(page, tried)
+  const part = there.getByTestId('task-earlier-session')
+  await expect(part).toHaveCount(1, { timeout: 30_000 })
+  const list = await reads(there)
+  expect(list, list.join('\n')).toHaveLength(3)
+  expect(list[0]).toMatch(/^Claude session.* · 2 turns · /)
+  expect(list[1]).toMatch(/^Switched Claude → OpenCode · .* · the 1 turn it missed went along$/)
+  await part.locator('.task-earlier-toggle').click()
+  await expect(part.getByText('the last oar is blue', { exact: false }).first()).toBeVisible({ timeout: 20_000 })
+  await shot(page, 'long-message-whole')
 })
 
 test('an engine left before anything was said there has no part: the line goes on from the one before it', async ({ page, request }) => {
@@ -263,7 +291,7 @@ test('a long chat loaded in pages: the other engine\'s part comes with the rows 
   const list = await reads(panel)
   expect(list[0]).toMatch(/^Open the ledger/)
   expect(list[1]).toMatch(/^Switched Claude → Codex/)
-  expect(list[2]).toMatch(/^Codex session.* · 1 turn$/)
+  expect(list[2]).toMatch(/^Codex session.* · 1 turn · /)
   expect(list[3]).toMatch(/^Switched Codex → Claude/)
   expect(list[4]).toMatch(/^Head the columns/)
   expect(list[5]).toMatch(/^Ledger line 1 of/)

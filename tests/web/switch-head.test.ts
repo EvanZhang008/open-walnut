@@ -19,6 +19,13 @@ describe('switchHead', () => {
   });
 
   it('an earlier session whose row is not known says only the engines', () => {
-    expect(switchHead({ engine: 'Claude Code' }, { engine: 'Claude Code', host: 'Dev box' })).toBe('Switched Claude Code → Claude Code');
+    expect(switchHead({ engine: 'Claude Code' }, { engine: 'Codex', host: 'Dev box' })).toBe('Switched Claude Code → Codex');
+  });
+
+  it('the same engine on the same machine says what the session is, never one name twice', () => {
+    const same = { engine: 'Claude Code', host: 'This Mac' };
+    expect(switchHead(same, same, 'started')).toBe('Started a new Claude Code session');
+    expect(switchHead(same, same, 'resumed')).toBe('Back in the earlier Claude Code session');
+    expect(switchHead({ engine: 'Claude Code' }, same)).toBe('Started a new Claude Code session');
   });
 });

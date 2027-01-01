@@ -41,6 +41,19 @@ describe('the line while the summary is written', () => {
   })
 })
 
+describe('the line of a move', () => {
+  it('names the machine as the page does, by its label', async () => {
+    const { seedHostStatus, __resetHostStatusForTests } = await import('../../web/src/hooks/useHostStatus')
+    seedHostStatus({ host: 'shed-box', label: 'Shed box', state: 'ready' } as never)
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(EngineSwitchLine, {
+      pick: null, catalog: CATALOG, taskId: 't-1', onUndo: () => {},
+      server: { id: 'es-3', state: 'switching', move: true, at: '2026-11-24T00:00:00.000Z', from_session_id: 'sid-old', to: { engine: 'antigravity', host: 'shed-box' }, by: 'human' } as never,
+    })))
+    __resetHostStatusForTests()
+    expect(text(html)).toContain('conversation to Shed box')
+  })
+})
+
 describe('a panel whose switch was followed at once by another', () => {
   it('goes to the task\'s session, and stays while its own switch is the task\'s', async () => {
     const { switchedPast } = await import('../../web/src/components/sessions/EngineSwitch')

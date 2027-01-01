@@ -56,6 +56,8 @@ const STARTS_OPEN: Record<string, string> = {
   'components/sessions/SessionMessage.tsx:open:useSoleCall()': 'the one tool card inside a tool run the reader opened by a click',
   'components/sessions/BashToolCall.tsx:open:useSoleCall()': 'the one command card inside a tool run the reader opened by a click',
   'components/sessions/IdleCompactLine.tsx:open:!!inOpenedRun': 'true only inside a notice run the reader opened by a click; alone it starts closed',
+  'components/sessions/TaskEarlierSessions.tsx:open:!!newest': "no notice: the conversation itself, whose last answer stays on screen after an engine switch while nothing was said since",
+  'components/sessions/TaskEarlierSessions.tsx:open:!!group.newest': 'the line over those parts, open with the newest of them',
 }
 
 function resolveImport(from: string, spec: string): string | null {

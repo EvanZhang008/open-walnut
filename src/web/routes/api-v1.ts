@@ -4302,6 +4302,9 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       ...(rawBeforeId ? { beforeId: rawBeforeId } : {}),
       ...(visible ? { visible } : {}),
       ...(rawSince ? { since: rawSince } : {}),
+      // Each message whole, not clipped at the phone's row bound. Only a build on this box honours it: a page read
+      // through another one keeps the bound its frames need.
+      ...(req.query.whole === '1' ? { wholeText: true } : {}),
     }
     // Same safe-id alphabet readSessionTranscript enforces (ids land in filenames).
     const safeId = /^[A-Za-z0-9_-]+$/.test(sessionId)

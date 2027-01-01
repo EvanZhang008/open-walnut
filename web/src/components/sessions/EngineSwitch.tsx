@@ -19,7 +19,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { SESSION_GOES_ON_EVENT, type SessionGoesOn } from '@/utils/open-session';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { localHostWords } from '@/utils/host-display-label';
-import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { useHostDisplayLabels, useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { Task } from '@open-walnut/core';
 import type { SessionRecord } from '@/types/session';
 import { cancelEngineSwitch, switchTaskEngine, SwitchSuperseded } from '@/api/engine-switch';
@@ -351,6 +351,7 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
   onUndo: () => void;
 }) {
   useServerPlatform();
+  const hostName = useHostDisplayLabels();
   const [busy, setBusy] = useState(false);
   const [dismissedFail, setDismissedFail] = useState<string | null>(null);
   const cancel = useLeanCallback(async (opts: { deliver?: boolean; only?: string }) => {
@@ -374,7 +375,7 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
   const takingOver = serverLive ? engineName(catalog, server?.to.engine) : toName;
   const held = server?.display_text ?? server?.message;
   // A move to another host (task_move) is the same switch with another host: it reads as a move.
-  const moveTo = server?.move ? (!server.to.host || server.to.host === '__local__' ? localHostWords() : server.to.host) : null;
+  const moveTo = server?.move ? (!server.to.host || server.to.host === '__local__' ? localHostWords() : hostName(server.to.host)) : null;
   const asker = switchAsker(server, taskId);
   // What waits behind it goes next. Each has its own button, which stops that one alone.
   const next = waiting?.at(-1);

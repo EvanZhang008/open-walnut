@@ -16,7 +16,7 @@ export interface StageEntry {
   /** The session it took over from. */
   from?: { session_id: string; engine: string };
   /** What of the conversation the session got: all of it, a summary, its newest part, or (`known`) all its predecessor
-   *  knew, which was itself less than the whole; null when not known. */
+   *  knew, which began at a summary; null when not known. */
   carried?: 'whole' | 'summary' | 'part' | 'known' | null;
   /** `resumed`: the turns it was told it had missed. */
   missed?: number;
@@ -46,6 +46,8 @@ export interface StageGroup {
   stages: Stage[];
   /** How this session went on after them; absent when it has not (they are the newest). */
   back?: StageEntry;
+  /** This session went on after them and nothing was said in it since: the newest of them ends with the last words of the task. */
+  newest?: true;
 }
 
 /** A row of the chat, as much as its place is told from. */
@@ -77,18 +79,22 @@ export function taskStages(rows: readonly TaskSessionRow[]): Stage[] {
       if (Number.isFinite(ms(r.at))) add(ms(r.at), { kind: 'resumed', at: r.at, from: r, missed: r.carried_turns, fromTurns: r.from_turns ?? null });
     }
   }
-  // All that a session knew is the whole conversation only when that session was given the whole too.
+  // All that a session knew is the whole conversation only when that session was given the whole too, and none on the
+  // way was compacted. What the nearest one that was not given it all got says what there was.
   const byId = new Map(rows.map((r) => [r.session_id, r]));
-  const knewAll = (row: TaskSessionRow | undefined, hops = 0): boolean => {
+  const given = (row: TaskSessionRow | undefined, hops = 0): StageEntry['carried'] => {
     const s = row?.switched_from;
-    if (!s || hops > rows.length) return true;
-    return s.carried === 'whole' ? knewAll(byId.get(s.session_id), hops + 1) : s.carried == null;
+    if (!s || hops > rows.length) return 'whole';
+    if (s.carried === 'part') return 'part';
+    if (s.carried === 'summary' || s.compacted) return 'known';
+    return s.carried === 'whole' ? given(byId.get(s.session_id), hops + 1) : 'whole';
   };
-  for (const { row, entry } of stages) if (entry.kind === 'started' && entry.carried === 'whole' && !knewAll(row)) entry.carried = 'known';
+  for (const { row, entry } of stages) if (entry.kind === 'started' && entry.carried === 'whole') entry.carried = given(row);
   stages.sort((a, b) => a.start - b.start);
   stages.forEach((stage, i) => {
     const next = stages[i + 1];
-    if (next?.entry.from?.session_id === stage.row.session_id) {
+    if (stage.row.no_turns) stage.turns = 0;
+    else if (next?.entry.from?.session_id === stage.row.session_id) {
       stage.turns = next.entry.fromTurns
         // Told before each stage's turns were kept: a session that missed this one stage was given its turns.
         ?? (next.entry.kind === 'resumed' && stages[i - 1]?.row === next.row ? next.entry.missed ?? null : null);
@@ -103,8 +109,17 @@ export function taskStages(rows: readonly TaskSessionRow[]): Stage[] {
   return stages;
 }
 
-/** A stage known to hold nothing that was said. */
-const isEmpty = (stage: Stage): boolean => stage.turns === 0;
+/** What there is to read of `stages`: those known to hold nothing go, and the two of one session such a one stood between are one. */
+function toRead(stages: readonly Stage[]): Stage[] {
+  const out: Stage[] = [];
+  for (const stage of stages) {
+    if (stage.turns === 0) continue;
+    const before = out[out.length - 1];
+    if (before?.row !== stage.row) { out.push(stage); continue; }
+    out[out.length - 1] = { ...before, to: stage.to, turns: before.turns === null || stage.turns === null ? null : before.turns + stage.turns };
+  }
+  return out;
+}
 
 /**
  * Where the other sessions' stages stand in the chat of `sessionId`, whose loaded rows are `messages`:
@@ -159,9 +174,15 @@ export function placeStages(
   });
   // Nothing of this session after them: after its last row, or by their time for a session the task still runs in.
   if (run.length) put(run, own[0].row.active ? placeOf(run[0].start) : messages.length);
-  const groupOf = (list: Stage[], back?: Stage): StageGroup => ({
-    key: `stages:${list[0].key}`, stages: list.filter((s) => !isEmpty(s)), ...(back ? { back: back.entry } : {}),
+  const groupOf = (list: Stage[], index: number, back?: Stage): StageGroup => ({
+    key: `stages:${list[0].key}`, stages: toRead(list), ...(back ? { back: back.entry, ...(index === messages.length ? { newest: true as const } : {}) } : {}),
   });
-  for (const r of runs) at.set(r.index, groupOf(r.stages, r.back));
-  return { top: top.length ? groupOf(top, own[0]) : null, at };
+  // Nothing of this session between what stands above it and the first run: one.
+  const first = top.length && fromStart && runs[0]?.index === 0 ? runs.shift() : undefined;
+  for (const r of runs) {
+    const group = groupOf(r.stages, r.index, r.back);
+    // Nothing was said there: this session's own words just go on.
+    if (group.stages.length) at.set(r.index, group);
+  }
+  return { top: top.length ? groupOf([...top, ...(first?.stages ?? [])], 0, first ? first.back : own[0]) : null, at };
 }
