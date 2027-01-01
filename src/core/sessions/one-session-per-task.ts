@@ -74,6 +74,9 @@ export function sessionExistsWords(task: { id: string; title?: string }): { head
   return { head, message: `${head} Continue with task_send {"to":"${task.id}","text":"..."}.` };
 }
 
+/** What a person who pressed Start reads after the head, in place of the send: the answer carries the session to open. */
+export const SESSION_EXISTS_PERSON = 'Nothing more was started. Open it to read it or write to it.';
+
 /** The session id that already belongs to `taskId`, other than `sessionId`. */
 export function otherTaskSessionId(handle: DatabaseType, taskId: string, sessionId: string): string | null {
   if (!taskId) return null;

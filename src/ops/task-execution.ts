@@ -94,6 +94,12 @@ export function taskExecution(task: Record<string, unknown>): Record<string, unk
   return { state, ...(status?.errorMessage ? { error: status.errorMessage } : {}) }
 }
 
+/** The fields taskExecution reads, for an answer that leaves them out of its row (a task_update's: web/routes/api-v1.ts). */
+export function executionFieldsOf(task: Record<string, unknown>): Record<string, unknown> {
+  const keys = ['session_id', 'exec_session_id', 'session_ids', 'session_history_count', 'session_status', 'exec_session_status', 'session_status_unavailable', 'last_start', 'start_queue']
+  return Object.fromEntries(keys.filter((k) => task[k] !== undefined).map((k) => [k, task[k]]))
+}
+
 export function taskView(task: Record<string, unknown>): Record<string, unknown> {
   const { status, session_status, exec_session_status, plan_session_status,
     session_id, exec_session_id, plan_session_id, session_ids, last_start,

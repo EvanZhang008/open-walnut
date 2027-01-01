@@ -2283,15 +2283,23 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   // ── ops ──
 
+  /** What this host can say of a task's run: its own processes, or that the copy names no session of it. One that runs elsewhere is not known here. */
+  function runStateHere(home: string, task: OfflineSliceTask): 'running' | 'stopped' | 'not_started' | 'unknown' {
+    const here = sessionsHere(home).filter((s) => s.taskId === task.id || s.sid === task.session_id)
+    if (here.some((s) => deps.isLive(s.sid) || deps.engineLive?.(s.sid))) return 'running'
+    // An ACP session's process is its server's own: this host's list says nothing of it.
+    if (here.length) return here.some((s) => s.acp) ? 'unknown' : 'stopped'
+    return task.session_id ? 'unknown' : 'not_started'
+  }
+
   function opTaskGet(home: string, args: Record<string, unknown>): GatewayResult {
     const ref = typeof args.id === 'string' ? args.id : ''
     if (!ref) return fail('bad_request', 'task_get needs "id"')
     const { task, error } = resolveTask(home, ref)
     if (error) return error
     if (!task) return needsServer(`Task ${ref} is not in this host's offline copy; reading it`)
-    const running = sessionsHere(home).some((s) => s.taskId === task.id && deps.isLive(s.sid))
     return ok({
-      task: { ...task, execution: { state: running ? 'running' : 'unknown' } },
+      task: { ...task, execution: { state: runStateHere(home, task) } },
       offline: true, as_of: asOf(home),
       outcome: `Task phase: ${task.phase ?? 'unknown'} (offline copy). ${offlineNote(home)}`,
       next: 'Nothing else is required.',

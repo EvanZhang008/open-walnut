@@ -59,6 +59,7 @@ import { messageIdOfStart } from '../../lib/op-call-id.js'
 import { OP_ID_HEADER } from '../middleware/op-id.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerSidOrOutside, wordsCallerSid } from './changed-by.js'
+import { SESSION_EXISTS_PERSON } from '../../core/sessions/one-session-per-task.js'
 
 export const taskV1Router = Router()
 
@@ -545,6 +546,11 @@ taskV1Router.put('/tasks/:id/report', async (req: Request, res: Response, next: 
   }
 })
 
+/** A start of a task that has its session, in a person's words; null for a session or a script, which hears how to send. */
+function existsToPerson(err: { head?: string }, req: Request): string | null {
+  return err.head && !callerSidOrOutside(req) ? `${err.head} ${SESSION_EXISTS_PERSON}` : null
+}
+
 taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: NextFunction) => {
   try {
     // Class C on a REPLICA: a replica does not run the leader's session starts, so
@@ -680,7 +686,7 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
         // What to do instead, never a dead end: the caller's own open ask to it, or how to send (session-exists-hint.ts).
         const { sessionExistsHint } = await import('../../core/sessions/session-exists-hint.js')
         const hint = err.taskId && err.head ? await sessionExistsHint(err.taskId, callerSid) : null
-        sendError(res, 409, 'session_exists', hint ? `${err.head} ${hint.line}` : err.message, {
+        sendError(res, 409, 'session_exists', existsToPerson(err, req) ?? (hint ? `${err.head} ${hint.line}` : err.message), {
           existing_session_id: err.existingSessionId,
           ...(hint?.openRequest ? { open_request: hint.openRequest } : {}),
         })
@@ -762,7 +768,7 @@ taskV1Router.post('/tasks/:id/start-queue/start', async (req: Request, res: Resp
       res.status(202).json(started)
     } catch (err) {
       if (err instanceof SessionExistsError) {
-        sendError(res, 409, 'session_exists', err.message, { existing_session_id: err.existingSessionId })
+        sendError(res, 409, 'session_exists', existsToPerson(err, req) ?? err.message, { existing_session_id: err.existingSessionId })
         return
       }
       if (err instanceof QuickStartError) {

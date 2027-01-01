@@ -3797,8 +3797,11 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
         : undefined
       const phaseIgnored = ignoredWhy && { phase: 'WAITING', ...ignoredWhy }
       // `title_shortened_from` (additive): the long title the session sent.
+      // A session reads in the answer how the task runs (`execution`), as task_get says it.
+      const [asked] = callerSidOrOutside(req) ? await (await import('./tasks.js')).enrichTasksWithSessionStatus([updated]) : []
+      const runs = asked && (await import('../../ops/task-execution.js')).executionFieldsOf(asked as unknown as Record<string, unknown>)
       res.json({
-        task: projectTask(updated),
+        task: { ...projectTask(updated), ...runs },
         ...(description !== undefined ? { contentHash: computeContentHash(updated.description ?? '') } : {}),
         ...(userSaid ? { userSaid } : {}),
         ...(titleShortenedFrom ? { title_shortened_from: titleShortenedFrom } : {}),

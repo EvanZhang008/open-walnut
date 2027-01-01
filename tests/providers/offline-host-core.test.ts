@@ -210,6 +210,13 @@ describe('offline host: the read copy', () => {
     expect(exact.ok && (exact.result.task as { execution: { state: string } }).execution.state).toBe('running')
     const prefix = await call(h, A, 'task_get', { id: 'mtaskccc' })
     expect(prefix.ok && (prefix.result.task as { id: string }).id).toBe('mtaskccc-0003')
+    // Its session is here and does not run; a task the copy names no session of; one whose session runs elsewhere.
+    const state = (r: typeof prefix) => r.ok && (r.result.task as { execution: { state: string } }).execution.state
+    expect(state(prefix)).toBe('stopped')
+    expect(state(await call(h, A, 'task_get', { id: 'mtaskbbz-0004' }))).toBe('not_started')
+    const far = harness()
+    far.host.configure(slice({ hash: 'h2', tasks: [{ id: 'mtaskddd-0005', title: 'Runs elsewhere', phase: 'IN_PROGRESS', session_id: 'dddddddd-0000-4000-8000-000000000001' }] }))
+    expect(state(await call(far, A, 'task_get', { id: 'mtaskddd-0005' }))).toBe('unknown')
     const ambiguous = await call(h, A, 'task_get', { id: 'mtaskbb' })
     expect(ambiguous.ok).toBe(false)
     expect(!ambiguous.ok && ambiguous.error.code).toBe('ambiguous_peer')

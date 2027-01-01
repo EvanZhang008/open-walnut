@@ -98,11 +98,12 @@ describe('session_start refuses a second session for the same task', () => {
     const liveSid = '11111111-2222-3333-4444-555555555555'
     await createSessionRecord(liveSid, task.id, 'slot-proj', '/tmp/slot-proj', { title: task.title })
 
-    const res = await fetch(api(`/api/v1/tasks/${task.id}/start`), {
+    const start = (headers: Record<string, string> = {}) => fetch(api(`/api/v1/tasks/${task.id}/start`), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify({ message: 'start another one' }),
     })
+    const res = await start({ 'x-walnut-caller-sid': '22222222-2222-3333-4444-555555555555' })
     expect(res.status).toBe(409)
     // sendV1Error spreads `extra` at the TOP level of the body, beside `error` —
     // not inside it. A client reading error.existing_session_id gets undefined.
@@ -114,6 +115,10 @@ describe('session_start refuses a second session for the same task', () => {
     expect(body.existing_session_id).toBe(liveSid)
     // The message must name the replacement call, not just refuse.
     expect(body.error.message).toContain('task_send')
+    // The person who pressed Start reads plain words, and the same session to open.
+    const person = await (await start()).json() as typeof body
+    expect(person.existing_session_id).toBe(liveSid)
+    expect(person.error.message).toBe('Task "already running work" is already started or starting. Nothing more was started. Open it to read it or write to it.')
   }, 30_000)
 
   it('404 for an unknown task id', async () => {
