@@ -172,7 +172,12 @@ final class TaskTransferWalkUITests: XCTestCase {
         _ = app.navigationBars["Transfer"].waitForNonExistence(timeout: 20)
         say("transfer POSTs: \(world.count("POST /api/v1/tasks/t-harbour/transfer "))")
         rest(1); shot("strip"); openSheet(); rest(2); say("opened again during the move"); shot("second-sheet-while-moving")
-        pick("transfer.host.cloud"); app.buttons["transfer.submit"].tap(); rest(5); shot("second-transfer"); say("strip \(strip); \(alertText())")
+        // It lands under the open sheet: the choices are read again, and the next move starts from where the task is now.
+        XCTAssertTrue(pollUntil(timeout: 60) { !self.el("transfer.already").exists }, "the sheet never let go of the move that ended")
+        XCTAssertTrue(app.buttons["transfer.engine.codex"].isSelected, "the sheet still shows the harness the task left"); shot("second-sheet-after-landing")
+        pick("transfer.host.cloud"); app.buttons["transfer.submit"].tap(); rest(5); shot("second-transfer")
+        XCTAssertEqual(world.lastEngine, "codex", "the second move took the task back to its old harness")
+        say("strip \(strip); \(alertText())")
         waitLanded(60); shot("end"); say("strip \(strip); \(whereAmI())")
     }
 
@@ -251,8 +256,9 @@ final class TaskTransferWalkUITests: XCTestCase {
         world.plan = .init(summaryFor: 5, movingFor: 3, end: .fails("host_offline", "Build box went offline. The task stays where it is."))
         openSheet(); pick("transfer.host.buildbox"); app.buttons["transfer.submit"].tap()
         _ = app.alerts.firstMatch.waitForExistence(timeout: 40); rest(1); say("failed: \(alertText())"); shot("failed")
-        if app.alerts.buttons["OK"].exists { app.alerts.buttons["OK"].tap() }
-        rest(1); say("box \(words)"); shot("failed-after-ok")
+        app.alerts.buttons["Try Again"].tap(); rest(2)
+        XCTAssertTrue(app.buttons["transfer.host.buildbox"].isSelected, "the next try forgot what was picked"); shot("try-again")
+        app.buttons["Cancel"].firstMatch.tap(); rest(1); say("box \(words)"); shot("failed-after-cancel")
         world.plan = .init(pendingFor: 8, summaryFor: 20, movingFor: 12)
         openSheet(); pick("transfer.host.cloud"); app.buttons["transfer.submit"].tap(); rest(5); shot("waits-for-turn"); say("strip \(strip)")
         rest(7); say("strip \(strip)"); shot("writing-summary")

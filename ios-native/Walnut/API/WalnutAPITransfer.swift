@@ -94,10 +94,12 @@ struct TransferPick: Equatable {
         options.source == start && options.engines.contains { $0.id == engine } && options.hosts.contains { $0.alias == host }
     }
 
-    /// What Transfer does, in one line.
+    /// What Transfer does, in one line: both names, so the one that stays is read too.
     func says(_ options: TransferOptions) -> String {
         let way = shownMode(options) == "brief" ? "starts from a summary" : "carries the conversation"
-        return (place(options) ?? "A new session here") + ", " + way
+        let machine = options.hosts.first { $0.alias == host }?.name ?? host
+        let harness = options.engines.first { $0.id == engine }?.displayName
+        return (harness.map { "\($0) on \(machine)" } ?? machine) + ", " + way
     }
 
     var body: TransferBody {

@@ -22,6 +22,11 @@ struct TaskTransferSheet: View {
     /// Cancel was pressed while the move was on its way to the server: it is taken back once that answers.
     @State private var calledOff = false
     @State private var open = true
+    /// The choices are slow to come, and the sheet says so.
+    @State private var slow = false
+    /// A move that was on its way ended while the sheet was open: what it showed is read again before it can send.
+    @State private var rereading = false
+    @State private var ended: TaskTransfers.Run?
     private let api = WalnutAPI()
 
     var body: some View {
@@ -33,7 +38,7 @@ struct TaskTransferSheet: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("transfer.oldServer")
                 } else if let options, let pick {
-                    if let moving, !sending, !started {
+                    if let moving = moving ?? ended, !sending, !started {
                         Section {
                             Text("This task is already on its way. " + moving.words)
                                 .foregroundStyle(.secondary)
@@ -42,7 +47,7 @@ struct TaskTransferSheet: View {
                     }
                     if macAway {
                         Section {
-                            Text("Your Mac is not answering. This phone keeps the move and starts it once your Mac is back and Walnut is open here. The harness stays the same.")
+                            Text("Your Mac is not answering. The move waits on this phone, and starts when your Mac is back and Walnut is open. Only the host can be picked now.")
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("transfer.macAway")
                         }
@@ -68,26 +73,28 @@ struct TaskTransferSheet: View {
                     } footer: {
                         Text(pick.shownMode(options) == "brief"
                              ? "The summary is written first, which can take a few minutes."
-                             : "One too long to fit goes as a summary.")
+                             : "If it is too long for the new session, a summary goes instead.")
                     }
                 } else if options != nil {
                     Text("This task has no conversation to move.").foregroundStyle(.secondary)
                 } else if loadError == nil {
-                    HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                    HStack { ProgressView(); Text(slow ? "Your Mac is slow to answer. Still trying…" : "Loading…").foregroundStyle(.secondary) }
                 } else {
                     Text(loadError ?? "").foregroundStyle(.secondary).accessibilityIdentifier("transfer.loadError")
                     Button("Retry") { Task { await load() } }
                 }
             }
-            .disabled(sending || started)
+            .disabled(sending || started || moving != nil || rereading)
             // With many hosts how the conversation goes is further down than the button that starts it.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let options, let pick, !blocked {
                     Text(pick.says(options))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 6)
                         .background(.bar)
                         .accessibilityIdentifier("transfer.says")
                 }
@@ -96,7 +103,7 @@ struct TaskTransferSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { calledOff = sending; dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     if sending || started { ProgressView() } else {
                         Button("Transfer") { Task { await transfer() } }
                             .disabled(blocked)
@@ -105,11 +112,18 @@ struct TaskTransferSheet: View {
                 }
             }
             .task { await load() }
+            .task {
+                try? await Task.sleep(for: .seconds(5))
+                slow = true
+            }
+            .onChange(of: moving) { was, now in
+                if now == nil, let was, !sending, !started { Task { await readAgain(after: was) } }
+            }
             .onDisappear {
                 open = false
                 if !sending, !started, moving == nil { TaskTransfers.shared.picks[taskId] = pick }
             }
-            .alert("Not transferred", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
+            .alert("Not moved", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(refusal ?? "")
@@ -123,7 +137,7 @@ struct TaskTransferSheet: View {
     }
 
     private var blocked: Bool {
-        if moving != nil { return true }
+        if moving != nil || rereading { return true }
         guard let options, options.defaultMode != nil, let pick else { return true }
         return pick.blocker(options) != nil
     }
@@ -147,11 +161,37 @@ struct TaskTransferSheet: View {
             // Beside a name at the largest sizes it leaves no room for one word of it.
             if now, typeSize.isAccessibilitySize { nowMark }
             // Outside the button: a disabled one fades what it holds, and the reason has to be read.
-            if let blocked { Text(blocked).font(.caption).foregroundStyle(.secondary) }
+            if let blocked { Text(blocked).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
     private var nowMark: some View { Text("Now").font(.caption).foregroundStyle(.secondary) }
+
+    /// The task runs somewhere else now, or stays after all: the rows say which, and nothing old is sent.
+    private func readAgain(after move: TaskTransfers.Run) async {
+        rereading = true
+        ended = move
+        defer { rereading = false; ended = nil }
+        // Right after a move the new session has no conversation on record for a moment.
+        for _ in 0..<10 where open {
+            if let read = try? await api.transferOptions(taskId: taskId), let source = read.source {
+                read.keep()
+                options = read
+                pick = keptPick(in: read) ?? TransferPick(source)
+                return
+            }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        options = nil
+        pick = nil
+        loadError = Self.unread
+    }
+
+    private static let unread = "The choices could not be read. Check that your Mac and this phone are online, then try again."
+
+    private func keptPick(in read: TransferOptions) -> TransferPick? {
+        TaskTransfers.shared.picks[taskId].flatMap { $0.holds(in: read) ? $0 : nil }
+    }
 
     private func load() async {
         loadError = nil
@@ -159,7 +199,7 @@ struct TaskTransferSheet: View {
             let read = try await api.transferOptions(taskId: taskId)
             read.keep()
             options = read
-            if pick == nil { pick = TaskTransfers.shared.picks[taskId].flatMap { $0.holds(in: read) ? $0 : nil } ?? read.source.map(TransferPick.init) }
+            if pick == nil { pick = keptPick(in: read) ?? read.source.map(TransferPick.init) }
         } catch let error as APIError where error.isCancelled {
             return
         } catch {
@@ -170,7 +210,7 @@ struct TaskTransferSheet: View {
                 if pick == nil { pick = away.source.map(TransferPick.init) }
                 return
             }
-            loadError = "The choices could not be read. Check that your Mac and this phone are online, then try again."
+            loadError = Self.unread
         }
     }
 
@@ -181,7 +221,8 @@ struct TaskTransferSheet: View {
         defer { sending = false }
         do {
             try await TaskTransfers.shared.start(taskId: taskId, body: pick.body, place: pick.place(options), from: sessionId)
-            TaskTransfers.shared.picks[taskId] = nil
+            // For a next try, when it fails or is called off. One that lands has moved the task, and they hold no more.
+            TaskTransfers.shared.picks[taskId] = pick
             started = true
             if calledOff { return await TaskTransfers.shared.cancel(taskId: taskId) }
             AppLog.info("transfer", "task transfer started", ["taskId": taskId, "engine": pick.engine, "host": pick.host])

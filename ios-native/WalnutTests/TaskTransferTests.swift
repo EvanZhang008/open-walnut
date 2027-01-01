@@ -118,6 +118,7 @@ final class TaskTransferTests: XCTestCase {
         pick.host = "devbox"
         XCTAssertNil(pick.blocker(away))
         XCTAssertEqual(pick.place(away), "Dev box")
+        XCTAssertEqual(pick.says(away), "Dev box, starts from a summary")
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(pick.body)) as? [String: Any])
         XCTAssertNil(sent["engine"])
         XCTAssertEqual(sent["host"] as? String, "devbox")
@@ -198,9 +199,9 @@ final class TaskTransferTests: XCTestCase {
         var pick = TransferPick(try XCTUnwrap(options.source))
         pick.host = "devbox"
         XCTAssertTrue(pick.holds(in: options))
-        XCTAssertEqual(pick.says(options), "Dev box, starts from a summary")
+        XCTAssertEqual(pick.says(options), "Claude Code on Dev box, starts from a summary")
         pick.mode = "carry"
-        XCTAssertEqual(pick.says(options), "Dev box, carries the conversation")
+        XCTAssertEqual(pick.says(options), "Claude Code on Dev box, carries the conversation")
         pick.host = "gone"
         XCTAssertFalse(pick.holds(in: options))
     }

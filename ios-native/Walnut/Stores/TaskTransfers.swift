@@ -143,6 +143,7 @@ final class TaskTransfers {
             linesClosed.subtract([from, sessionId])
             _ = DurableStore.save(links, key: Self.linksKey)
         }
+        picks[taskId] = nil
         clear(taskId: taskId)
     }
 

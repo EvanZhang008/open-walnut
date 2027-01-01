@@ -59,6 +59,8 @@ final class TaskTransferWalkWorld {
     var optionsDelay: TimeInterval { get { locked { optionsDelay_ } } set { locked { optionsDelay_ = newValue } } }
     var many: Bool { get { locked { many_ } } set { locked { many_ = newValue } } }
     var lines: [String] { locked { log } }
+    /// The harness the newest move was asked to go to.
+    var lastEngine: String? { locked { jobs.last?.engine } }
     func count(_ s: String) -> Int { lines.filter { $0.contains(s) }.count }
     func note(_ s: String) { locked { log.append(String(format: "%7.1f  %@", Date().timeIntervalSince(born), s)) } }
 

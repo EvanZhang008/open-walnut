@@ -89,7 +89,7 @@ struct TaskTransferStrip: View {
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             HStack(spacing: 10, content: said)
-            HStack(spacing: 10, content: keys)
+            HStack(spacing: 10, content: keys).fixedSize(horizontal: true, vertical: false)
         }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -152,6 +152,10 @@ struct TaskTransferPage: ViewModifier {
             .onChange(of: busy, initial: true) { _, now in busyNow = now }
             .task(id: LandingKey(stage: stage, sheetUp: showTransfer, busy: busy)) { await landed() }
             .alert("The transfer did not finish", isPresented: Binding(get: { failure != nil }, set: { if !$0 { clear() } })) {
+                Button("Try Again") {
+                    clear()
+                    showTransfer = true
+                }
                 Button("OK", role: .cancel) { clear() }
             } message: {
                 Text(failure ?? "")
