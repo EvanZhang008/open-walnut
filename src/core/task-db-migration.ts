@@ -39,8 +39,11 @@ import yaml from 'js-yaml';
 import { TASKS_FILE } from '../constants.js';
 import { log } from '../logging/index.js';
 import { readJsonFile } from '../utils/fs.js';
+import { readOffThread } from '../lib/sqlite-read-worker.js';
 import {
   getDb,
+  openOffLoopArmed,
+  START_WORKER_DEADLINE_MS,
   taskToRow,
   TASK_COLUMNS,
   transaction,
@@ -64,6 +67,25 @@ export interface MigrationResult {
 }
 
 /**
+ * Whether the table holds any row: one page, never a count of them. A server's start asks it on a
+ * worker, like its other first reads of a file the OS cache no longer holds (task-db.ts openOffLoop):
+ * the two pages it reads set off the kernel's readahead, 60 KB fetched from storage while the loop
+ * waited (measured 2027-01-01, a WAL over the checkpoint threshold left behind).
+ */
+async function holdsATask(db: NonNullable<ReturnType<typeof getDb>>): Promise<boolean> {
+  const sql = 'SELECT 1 AS one FROM tasks LIMIT 1';
+  if (openOffLoopArmed()) {
+    try {
+      const [rows] = await readOffThread(db, [{ sql }], { deadlineMs: START_WORKER_DEADLINE_MS });
+      return (rows ?? []).length > 0;
+    } catch (err) {
+      log.task.warn('task-db: the look for a first task failed off the loop; it is read on the loop', { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return db.prepare(sql).get() !== undefined;
+}
+
+/**
  * Run the one-shot JSON→SQLite migration if needed.
  *
  * Returns `{migrated: false}` in three cases (`count: 0` in 1 and 3):
@@ -79,8 +101,7 @@ export async function runMigrationIfNeeded(): Promise<MigrationResult> {
     return { migrated: false, count: 0 };
   }
 
-  // Whether the table holds any row: one page, never a count of them.
-  if (db.prepare('SELECT 1 AS one FROM tasks LIMIT 1').get()) {
+  if (await holdsATask(db)) {
     return { migrated: false };
   }
 
