@@ -24,7 +24,7 @@ const FLAGS = [...PROD, 'ask_threads', 'threads_cards_tree', 'threads_conversati
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
 /** One question a card, each a matter of its own: the same one asked by two tasks is refused at the report's door. */
-const ASKS: Record<string, string> = { '0report': 'Which wood for the shop fence?', '1report': 'Who paints the long bench?', '0agent': 'Where does the ladder hang?', '1agent': 'When is the hedge cut?', '0same': 'What goes under the gate post?', '1same': 'Which side does the gate open to?', '0next': 'Who carries the boards in?', '1next': 'Where do the old posts go?', '0own': 'What are the new posts cut from?', '1own': 'Which boards close the gap by the shed?', '0left': 'What holds the gate shut?', '1left': 'Which hinge goes on the shed door?' }
+const ASKS: Record<string, string> = { '0report': 'Which wood for the shop fence?', '1report': 'Who paints the long bench?', '0agent': 'Where does the ladder hang?', '1agent': 'When is the hedge cut?', '0same': 'What goes under the gate post?', '1same': 'Which side does the gate open to?', '0next': 'Who carries the boards in?', '1next': 'Where do the old posts go?', '0own': 'What are the new posts cut from?', '1own': 'Which boards close the gap by the shed?', '0left': 'What holds the gate shut?', '1left': 'Which hinge goes on the shed door?', '0looks': 'Which lock goes on the chest?', '1looks': 'Where does the rope hang?', '0light': 'Who oils the hinges?', '1light': 'When does the paint go on?' }
 const HALF = 'I would rather'
 const KIND = { user_kind: 'spending', user_kind_why: 'the dearer one costs twice the budget he set' }
 const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.'
@@ -78,13 +78,13 @@ test.beforeAll(async ({ request }) => {
   if (PORT === 3456) throw new Error('never production')
   const { walnutHome } = await discoverBrowserFixture(PORT)
   await hold(request, walnutHome, true)
-  for (const [s] of SIZES.entries()) for (const how of [...MADE, ...ANSWERED, 'own', 'left'] as const) {
+  for (const [s] of SIZES.entries()) for (const how of [...MADE, ...ANSWERED, 'own', 'left', 'looks', 'light'] as const) {
     // An ordinary task with Threads: a lead's own question takes no place on a card.
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mend the fence ${s}${how}`, project: `Fence ${STAMP}`, source: 'local' })).task.id
     made.push(task)
     const sid = await startNode(request, task), ask = ASKS[`${s}${how}`]!
     await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true, threads_only: true })
-    if (how === 'next' || how === 'same' || how === 'own' || how === 'left') { nodes.set(`${s}${how}`, { task, sid, card: '', ask }); continue }
+    if (how === 'next' || how === 'same' || how === 'own' || how === 'left' || how === 'looks' || how === 'light') { nodes.set(`${s}${how}`, { task, sid, card: '', ask }); continue }
     const own = how !== 'report' ? await nodeOpens(request, task, { title: `Garden ${how} ${STAMP}`, text: FIRST, state: 'needs', ask, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND }) : ''
     if (own) await nodeSays(request, task, own, { state: 'needs', ask, reply: FIRST, options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND })
     await report(request, { task, sid, ask }, FIRST)
@@ -366,4 +366,63 @@ for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left wi
   await pane.getByTestId('org-threads-view-list').click()
   await pane.locator(`[data-testid="org-thread"][data-thread-id="${n.card}"]:not([data-copy])`).getByTestId('org-answer-option').filter({ hasText: 'Oak' }).click()
   await expect.poll(async () => (await cardsOf(request, n.task)).filter((t) => t.id === n.card).flatMap((t) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? [])).filter((r) => r.kind === 'ask').map((r) => r.acted?.pick?.label), { timeout: 60_000 }).toEqual(['Oak'])
+})
+
+// 2027-01-01: a card Walnut opened for the question only holds it, and the question's time was no part of the thread's: asked once more on a page kept open it
+// stood grey, "WIP", the line over the list said "All seen", and only the page drawn anew asked him.
+const WROTE = ['Is there one in the shed already?', 'And what does the dear one cost?', 'Does it come in green?', 'How heavy is it?', 'Who brings it over?']
+for (const [s, [w, h]] of SIZES.entries()) for (const look of ['looks', 'light'] as const) test(`he writes back in the field of a question, and the task asks it again while he looks: it is open at once in its place, in every view: ${w}${look === 'light' ? ', the light card' : ''}`, async ({ page, request }) => {
+  test.setTimeout(420_000)
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  await hold(request, walnutHome, true)
+  const n = nodes.get(`${s}${look}`)!
+  await report(request, n, FIRST)
+  await expect.poll(async () => (n.card = (await cardsOf(request, n.task)).find((t) => !!t.heldAsk)?.id ?? ''), { timeout: 60_000 }).not.toBe('')
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, look === 'light' ? [...FLAGS, 'threads_light_card'] : FLAGS, look === 'light' ? [] : ['threads_light_card'])
+  await seedColumns(page, [n.sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${n.sid}"]`).getByTestId('threads-only-view')
+  for (const [i, view] of (['list', 'thread', 'conversation', 'card', 'card-thread'] as const).entries()) {
+    const inCards = view === 'card' || view === 'card-thread', wrote = WROTE[i]!, at = (x: string) => `${w}-${look}-${view}-${x}`
+    await pane.getByTestId(`org-threads-view-${view === 'list' ? view : inCards ? 'card' : 'time'}`).click()
+    const way = pane.getByTestId('thread-time-way').first()
+    if (view === 'thread' || view === 'conversation') {
+      if (await way.isVisible()) { await way.click(); await page.getByTestId('thread-time-way-menu').getByText(view === 'thread' ? 'By thread' : 'By conversation').click() } else await pane.getByTestId(`org-threads-time-${view}`).click()
+    }
+    if (inCards) await pane.getByTestId(`org-threads-card-${view === 'card' ? 'request' : 'thread'}`).click()
+    const card = pane.locator(`[data-thread-id="${n.card}"]`).filter({ has: page.locator('[data-decision-box]') }).filter({ visible: true }).first()
+    const options = card.locator('[data-testid="org-answer-option"]:enabled').filter({ visible: true }), field = card.locator('[data-decision-box] textarea').filter({ visible: true }).last()
+    await expect(options, `${at('asked')}: it asks`).toHaveCount(2, { timeout: 60_000 })
+    if (!(await field.isVisible())) await card.locator('[data-decision-box]').getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+    await field.click()
+    await page.keyboard.type(wrote)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => JSON.stringify((await cardsOf(request, n.task)).find((t) => t.id === n.card)?.messages ?? []).includes(wrote), { timeout: 30_000 }).toBe(true)
+    await expect(options, `${at('sent')}: it is answered`).toHaveCount(0, { timeout: 10_000 })
+    /** Where the card begins on the screen, and the last option of its question. */
+    const stands = () => card.evaluate((e) => ({ head: Math.round(e.getBoundingClientRect().top), option: Math.round([...e.querySelectorAll('[data-decision-box] [data-testid="org-answer-option"]')].filter((o) => o.getClientRects().length).at(-1)!.getBoundingClientRect().top) }))
+    // The Card view goes on to the next card once he has answered this one.
+    const was = inCards ? null : await stands()
+    await shot(page, at('1-sent'))
+    // The answer and the question in one report, as the task puts them; in the Card view the answer on the card first.
+    if (inCards) await nodeSays(request, n.task, n.card, { state: 'done', reply: 'The porter goes and looks.' })
+    await expect(async () => report(request, n, [FIRST, ...SAID, FIRST][i]!)).toPass({ timeout: 60_000 })
+    // Nothing is opened, clicked or loaded meanwhile. The Card view stood at its end: what comes there waits behind its one key, and the line over it counts it.
+    if (inCards) {
+      await expect(pane.getByTestId('thread-sweep'), `${at('asked again')}: counted`).toContainText(/1 (needs you|to decide)/, { timeout: 15_000 })
+      const key = pane.getByRole('button', { name: 'Open', exact: true })
+      await expect(async () => { if (await key.isVisible()) await key.click({ timeout: 2_000 }); await expect(options).toHaveCount(2, { timeout: 2_000 }) }).toPass({ timeout: 20_000 })
+    }
+    await expect(options, `${at('asked again')}: open to him on the page kept open`).toHaveCount(2, { timeout: 15_000 })
+    await framesDrawn(page, 3)
+    await shot(page, at('2-asked-again'))
+    expect(await card.locator('[data-decision-box]').filter({ visible: true }).count(), `${at('asked again')}: one box of it`).toBe(1)
+    // It comes under what he wrote: nothing comes over the card, and the question is in sight, where he answered it or as far down as those words take.
+    const now = was && await stands()
+    if (was && now) expect({ pushed: now.head > was.head + 1, over: now.option < was.option - 1 }, `${at('asked again')}: ${JSON.stringify({ was, now })}`).toEqual({ pushed: false, over: false })
+    await expect(options.last(), `${at('asked again')}: in sight`).toBeInViewport()
+    if (view === 'list') expect((await pane.getByTestId('thread-sweep').innerText()).replace(/\s+/g, ' '), 'the line over the list counts it').toMatch(/1 (needs you|to decide)/)
+  }
 })

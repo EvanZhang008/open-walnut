@@ -3,7 +3,7 @@ import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
 import { NO_STAYS, type Stay } from '../../web/src/components/org/ack-stay'
 import type { AckStaysStore } from '../../web/src/components/org/ack-stay-store'
 import type { CardBox } from '../../web/src/components/org/thread-card-boxes-model'
-import { besidePictures, decidedStands, placeDecided, type LastDrawn, type Placed } from '../../web/src/components/org/thread-decided'
+import { askedAgain, besidePictures, decidedStands, placeDecided, type LastDrawn, type Placed } from '../../web/src/components/org/thread-decided'
 
 /** A decision he answered stays where he answered it, whatever the thread says next (thread-decided.ts). */
 type Box = CardBox<OrgThreadMessage>
@@ -35,6 +35,17 @@ describe('placeDecided', () => {
     const next = placeDecided(s, CARD, row({ askId: 'ask-2', ask: 'Which hour?', needsAt: '2026-01-02T00:00:00Z' }), stay({ said: undefined } as Partial<Stay>), drawn, { question: 'Which hour?' }, before)
     expect(keys(next)).toEqual(['a', 'decision past', 'decision:1'])
     expect(new Set(next.map((x) => x.b.key)).size).toBe(3)
+  })
+  it('says the question he wrote back on is asked again once it is, by its id, in the same words or other ones, and not before', () => {
+    const wrote = [{ id: 'm1', text: 'Is Sunday dry?', at: '2026-01-01T01:00:00Z', answers: { ask_id: 'ask-1' } }] as unknown as OrgThreadMessage[], held = (at: string) => ({ id: 'ask-1', ask: 'Which day?', was: 'pending', at }) as OrgThread['heldAsk']
+    for (const ask of ['Which day?', 'Which day is it, then?']) {
+      // A card that only holds the question has no time of its own for it.
+      const asks = (messages: OrgThreadMessage[], at: string) => [askedAgain(row({ ask, messages, needsAt: at }), row()), askedAgain(row({ ask, messages, needsAt: undefined, heldAsk: held(at) }), row({ needsAt: undefined, heldAsk: held('2026-01-01T00:00:00Z') }))]
+      expect(asks(wrote, '2026-01-01T02:00:00Z'), ask).toEqual([true, true])
+      expect(asks(wrote, '2026-01-01T00:00:00Z'), `${ask}: as it was`).toEqual([false, false])
+      expect(asks([], '2026-01-01T02:00:00Z'), `${ask}: nothing of his on it`).toEqual([false, false])
+    }
+    expect(askedAgain(row({ askId: 'ask-2', messages: wrote, needsAt: '2026-01-01T02:00:00Z' }), row()), 'another question').toBe(false)
   })
   it('gives the decision back when his send was refused, and the card back when the stay is over', () => {
     const s = store()

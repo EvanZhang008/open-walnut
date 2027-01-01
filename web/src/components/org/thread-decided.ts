@@ -26,7 +26,7 @@ import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
 import { besidePick } from './decision-answer';
-import { answerTakenBack, asAsked, asksHim, drawnBeside, questionNameOf } from './kept-question';
+import { answerTakenBack, asAsked, askedAt, asksHim, drawnBeside, questionNameOf } from './kept-question';
 import { askIdsOf, pickedSince } from './picked-since';
 import { eachOf } from './request-each';
 import { without } from './request-more-answers';
@@ -34,6 +34,7 @@ import { ownPart } from './request-runs';
 import { typedIn, type StaySent } from './stay-sent';
 import { choseWord } from './stay-words';
 import { flat, type CardBox } from './thread-card-boxes-model';
+import { isLocalWords } from './thread-drawn-now';
 import type { DecisionParts } from './thread-decision-box';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -82,6 +83,16 @@ export const decidedStands = (store: AckStaysStore, card: string | undefined): b
 const asksIn = (row: OrgThread): ThreadReply[] => [row.opener, ...(row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask'));
 /** Those that nothing ended. */
 const openAsks = (row: OrgThread): ThreadReply[] => asksIn(row).filter((r) => !r.acted);
+/**
+ * `t` asks him the question of the row `was` again: by the same id, from after his answer to it, which the thread has. A question keeps its id however often it
+ * is asked (a task's own, of its status report, with other words and options too), and its time is when that asking began. Pure.
+ */
+export function askedAgain(t: OrgThread, was: OrgThread): boolean {
+  const at = askedAt(t), ids = askIdsOf(was).filter((id) => !!id);
+  if (!at || !asksHim(t) || t.closed || !askIdsOf(t).some((id) => !!id && ids.includes(id))) return false;
+  const had = new Set(was.messages.map((m) => m.id));
+  return t.messages.some((m) => { const id = had.has(m.id) || isLocalWords(m) || m.delivery?.withdrawn ? undefined : answeredAsk(m); return !!id && ids.includes(id) && m.at < at; });
+}
 /**
  * The question of the picture `d`, as the thread kept it at his press. Never one that stood open beside it: the picture does not say that one,
  * and taken for its words it went from the card as he took his answer to it back (2027-01-01).

@@ -9,7 +9,7 @@ import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { keepEqual } from '@/utils/keep-equal';
-import { answerTakenBack, asAsked, asksAsIn, asksHim, withGave, type AskedRow } from './kept-question';
+import { answerTakenBack, asAsked, askCame, asksAsIn, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD, choseWord } from './stay-words';
 import { cameForHim, leftOnPress } from './thread-pressed';
@@ -69,6 +69,9 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     if (s.undone && !s.ownClose && placeOnly(s) && row.snoozed?.by === 'human') { edit().set(id, { ...s, ownClose: true }); continue; }
     // He took his choice back before anything read it (Discard on a message that did not go): the decision is his again.
     if (choiceTakenBack(s, row)) { const back = choiceBack(row, s, every && !!needs); if (back) edit().set(id, back); else edit().delete(id); continue; }
+    // A question asked since is his at once, whoever asked it and in whatever words: one the card only holds is no part of the thread's own times. Read before
+    // his own act: where the page reads that act and the question in one go, the question came after it.
+    const asked = (!needs || needs(row)) && askCame(row, s.row);
     // His own act on the card since (his question from the chat, his reply on it) ends its stay at once,
     // its place too: the card is filed where the list now holds it (the lead, 2026-12-10). Only news
     // that is not his ends nothing more than the grey. A stay his own words made reads them below.
@@ -78,7 +81,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // reading every press asks: ack-stay.ts elseWaits): else what he greyed stays greyed, the rest stays live with its keys, and his
     // words are that stay's (2026-12-24: his Reply to one answer, his words filed, greyed the whole card "Replied" with another
     // answer unread, its Acknowledge gone).
-    if (hisActSince(s, row)) {
+    if (hisActSince(s, row) && !(asked && every && !s.gone)) {
       // His pick on the question he answered here, made in another window, is what the card says now.
       const chose = pickedSince(s.row, row), word = chose ? choseWord(chose.text) : s.word;
       if (!every || !needs || s.gone) edit().delete(id);
@@ -106,7 +109,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // One kept in its place by his words is his again only with something new for him on it: listed
     // before the server filed his words (a send held while a host is away) is no news.
     // His choice greyed it: his own words filed since are no news, only something newer for him (stayChose).
-    const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base || cameForHim(row, s.row, s.base);
+    const changed = s.said ? newerForHim(row, s.row, s.base) || asked : readBase(row) !== s.base || asked || cameForHim(row, s.row, s.base);
     // Listed again after his choice was filed is no reopen: his words did it (news only by `changed`, above).
     const back = s.kept ? listed.has(id) && changed : !s.said && s.filed && listed.has(id);
     // The time he snoozed it to is over (the list holds it again, by the snooze he set here and no older one): it needs him, whatever came on it.
@@ -364,7 +367,7 @@ function rowDrawn(t: OrgThread, s: Stay): OrgThread {
   if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t;
   if (s.whole) return greyedLive(t, s);
   const p = pictureOf(s);
-  return p ? withMarked(withRepicks(withLeft(p, t), t), t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row);
+  return p ? withMarked(withRepicks(withLeft(p, t), t), t) : s.kept ? inPlace(asAtPress(t, s.row), s.row, askCame(t, s.row) ? ASKED_FIELDS : PLACE_FIELDS) : asAtPress(t, s.row);
 }
 
 type Filed = { id?: string; name: string; kind?: string; acted?: unknown };
@@ -467,6 +470,9 @@ function withLeft(picture: OrgThread, live: OrgThread): OrgThread {
  * card dropped its Acknowledge, its answer row wrapping Snooze onto a line of its own, 2026-12-12: +36 px).
  */
 export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'owner', 'carries'] as const satisfies readonly (keyof OrgThread)[];
+
+/** The same on a card whose parts alone are greyed, once it asks him a question: that it asks is said by its state, and held as at his press the question was drawn nowhere. */
+const ASKED_FIELDS = PLACE_FIELDS.filter((k) => k !== 'state');
 
 /**
  * Beside PLACE_FIELDS, the fields his own choice changes on the decision (threads-model.ts: a thread that

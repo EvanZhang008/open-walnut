@@ -35,8 +35,9 @@ describe('his answer to an approval on a card', () => {
     expect(approvalsGreyed(m, BEANS.id)).toEqual([TRELLIS])
     expect(m.stays.get(BEANS.id)?.answered?.get(TRELLIS)).toBe('Denied')
     // Live: the row as the list holds it, its place fields as at his press.
-    const now = { ...BEANS, state: 'needs', needsAt: iso(1) } as unknown as OrgThread
-    expect(drawStays([now], m)![0]!.state).toBe('working')
+    expect(drawStays([{ ...BEANS, state: 'pending' } as unknown as OrgThread], m)![0]!.state).toBe('working')
+    // A question asked since is drawn asking: held at his press's state it stood nowhere on the card.
+    expect(drawStays([{ ...BEANS, state: 'needs', needsAt: iso(1) } as unknown as OrgThread], m)![0]!.state).toBe('needs')
     // No news on the thread is news on the approval's box (the approvals store holds its news).
     expect(boxGreyed(settleStays(m, [BEANS], listed([BEANS])), BEANS.id, approvalBox(TRELLIS))).toBe(true)
     expect(releaseIds(m)).toEqual([BEANS.id])

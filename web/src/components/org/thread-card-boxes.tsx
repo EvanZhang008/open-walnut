@@ -120,7 +120,7 @@ import { useThreadCompact } from './useThreadCompact';
 import { ChoiceStatus, ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { STATUS_LOOK, boxSnoozeOf, boxSnoozeSoon, cardBoxStatus, doneBox, greyBox, needsHimBy, onMessage, quietBox, restsBox } from './conversation-status';
 import { besideDecided } from './beside-decided';
-import { asksOf, isPast, besidePictures, placeDecided, replyKeyOf, type Decided, type LastDrawn, type Placed } from './thread-decided';
+import { askedAgain, asksOf, isPast, besidePictures, placeDecided, replyKeyOf, type Decided, type LastDrawn, type Placed } from './thread-decided';
 import { STAY_GREYED } from '@/utils/stay-live';
 import { ACK_WORD, REPLIED_WORD } from './stay-words';
 import { keepsTitle } from './thread-message-rows';
@@ -700,9 +700,9 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   const lastPlaced = useRef<LastDrawn | null>(null);
   // Each answer's own key by what the card holds of it through his stay (useConversations), as every other box's.
   const asHeld = conv?.of ? { ...t, status5: conv.of.status5 } as OrgThread : t;
-  // One the thread is past is a picture for the drawing he answered it in; the next one says it as the thread does.
+  // One the thread is past is a picture for the drawing he answered it in; the next one says it as the thread does. Asked again, its question is open in that place.
   const over = new Set<object>(), anew = folds && endsDrawing(drawing);
-  const placed = below && !compact ? placeDecided(list, card, asHeld, stay, held, parts ?? {}, lastPlaced.current, (d) => { const is = anew ? !!lastPlaced.current : pictureOver(drawing, d.row); if (is) over.add(d.row); return is; }) : null;
+  const placed = below && !compact ? placeDecided(list, card, asHeld, stay, held, parts ?? {}, lastPlaced.current, (d) => { const is = askedAgain(asHeld, d.row) || (anew ? !!lastPlaced.current : pictureOver(drawing, d.row)); if (is) over.add(d.row); return is; }) : null;
   // Read words behind the drawn boxes that a decision he answered here says already (thread-decided.ts) come up with the page drawn anew, never beside it.
   const pictures = placed?.flatMap((x) => x.decided ?? []) ?? [];
   before = (placed ? besidePictures(placed, boxes.earlier, asHeld) : boxes.earlier).flatMap((b) => (pictures.length ? besideDecided(b, pictures, asHeld) : b));

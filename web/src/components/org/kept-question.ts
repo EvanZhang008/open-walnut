@@ -105,6 +105,14 @@ export function boxAskOf(t: OrgThread): string | null {
 
 const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
 const repliesOn = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies ?? []);
+/** When the question `t` asks him now was asked. One the card only holds (its task's own, of a status report) has its time beside it, and the thread's own times never say it. Pure. */
+export const askedAt = (t: OrgThread): string => { const now = asAsked(t); return now.heldAsk?.at ?? now.needsAt ?? ''; };
+/** `t` waits on him with a question asked since the row `was`: another one, or the same once more. Not one that stood open there already, beside the one he answered. Pure. */
+export function askCame(t: OrgThread, was: OrgThread): boolean {
+  if (!asksHim(t) || t.closed) return false;
+  const at = askedAt(t);
+  return at > (asksHim(was) ? askedAt(was) : '') && !repliesOn(was).some((r) => r.kind === 'ask' && !r.acted && r.at === at);
+}
 /** Each question of a card he answered on another one while he looks at this: as it asked him, and as that answer ended it. */
 export type Gave = Readonly<Record<string, { asked: ThreadReply; ended: ThreadReply }>>;
 /** `gave` with one more. Kept open by its own mark: the thread's own question stood by the thread's state, which his answer ends. Pure. */
