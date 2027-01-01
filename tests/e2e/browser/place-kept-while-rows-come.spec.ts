@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { holdPanelCountLock } from './panel-count-lock'
 import { PROD } from './thread-leave-stay-helpers'
 import { PLACE_CHATS, PLACE_PICTURE_TURN, PLACE_TURNS, placeRow, rowsToEnd } from './place-chats-fixture'
 
@@ -35,6 +36,9 @@ const SLOW_PICTURE_MS = 8_000
 
 test.setTimeout(8 * MIN)
 test.skip(process.env.PW_BUILT_SPA !== '1', 'Bundle drift needs the hashed production build')
+// This page is answered four panels whatever the server's count is; the count is held all the same, so no file
+// that names it stands outside the rule (tests/web/panel-count-lock-guard.test.ts).
+holdPanelCountLock('test')
 
 interface Stop { name: string; turn: number; which: 'ask' | 'answer'; top: number }
 /** The row at the top of the box, and how far from that top it begins. */

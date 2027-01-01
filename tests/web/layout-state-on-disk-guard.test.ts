@@ -44,6 +44,7 @@ const SESSION_FILES: Record<string, string> = {
   'components/org/OneCardView.tsx': 'the threads he wrote on in the Card view of this tab, so words he left on one that is in the line no more are named there after a reload; the words themselves are drafts on disk',
   'components/org/card-opens.ts': 'the reply and the answers he has not seen that he had open in a Threads card, there again after a reload of this tab; a new tab starts with the cards folded',
   'components/org/thread-place-store.ts': 'the card each Threads list was read at last, kept for this tab across a reload like a scroll position; a new tab starts at the top',
+  'components/sessions/reading-place.ts': 'where this tab was in each chat as it was left, so a reload of the tab goes back to its own line when another window reads the same chat elsewhere; the place every window shares is in localStorage and survives a restart',
   'components/settings/sections/cloud/OwnDeviceSignOut.tsx': 'sets the sign-out notice flag',
   'components/settings/SettingsSection.tsx': 'the settings hash target of this visit',
   'components/settings/sections/ssh-draft-store.ts': 'a new SSH host typed and not saved yet, kept for this tab so leaving Remote Hosts loses nothing; Save or Cancel clears it',
@@ -74,6 +75,7 @@ const SESSION_FILES: Record<string, string> = {
 const SESSION_KEYS: Record<string, string> = {
   'walnut:one-card-wrote': 'the threads he wrote on in the Card view of this tab (components/org/OneCardView.tsx)',
   'walnut-test-run': 'test-run marker',
+  'walnut:reading-place.window.v1': 'where this tab was in each chat as it was left (components/sessions/reading-place.ts)',
   'walnut:quick-receipts': 'the quick bar receipts of this tab that could still lose words (components/quickbar/useQuickReceipts.ts)',
   'walnut-drawing-tab': 'the id of this tab for its unsaved drawing drafts (components/drawing/drawing-store.ts)',
   'walnut.vault.session': 'the Passwords unlock of this tab (a secret, never on disk)',
