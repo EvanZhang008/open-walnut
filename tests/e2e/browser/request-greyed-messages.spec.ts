@@ -9,7 +9,7 @@
  *  3. Greyed, a Request's name has a ground of its own while his words scroll under it, light and dark, the card greyed or that
  *     Request alone, or opened from its line.
  *  4. An option picked reads the news over it in its Request too: it says "Acknowledged", or "Replied" once he comes back, with no Acknowledge beside it and nothing that says it needs
- *     him, at once and once he comes back, where the Request is one line that says what he chose.
+ *     him, at once and once he comes back, where the Request is one line that says WIP, as its card does: the agent carries out what he chose.
  *  5. What he is through with is a line the moment a card opens (1568 and 390 wide), whatever else keeps its Request whole: a decision in a box
  *     of its own, a question nobody answered beside words that only tell how the work goes, news after a first post with no record.
  *  6. The short card above a chat (1568 and 390 wide): the newest answer acknowledged greys where it stands, and with the card drawn
@@ -282,9 +282,10 @@ for (const s of SIZES) {
     }
     await still(page, `4-picked-${n}`, s)
     if (n > 4) {
-      // What he is through with is one line, which says no more than that; opened, line by line, all of it is there, his choice marked.
+      // What he is through with is one line, which says how it stands and no more; opened, line by line, all of it is there, his choice marked.
       await expect(card).toContainText('Which vent for the roof?')
-      if (n === 5) await expect(card).toContainText('Acknowledged')
+      // He chose and the agent is at it: the card says WIP, and so does the line, never that he is done with it (waits-on.ts atWorkOn, 2027-01-01).
+      if (n === 5) { await expect(card.locator('.org-thread-head')).toContainText('WIP'); await expect(card.getByTestId('org-thread-box-line')).toHaveText(/WIP$/) }
       await expect(card, 'what he chose is said where the decision stands').not.toContainText('Chose')
       await expect(card.getByText(news)).toHaveCount(0)
       const shut = card.locator('[aria-expanded="false"]:not(.org-thread-head *, .org-thread-head)').filter({ hasText: /Acknowledged|Replied|Request|vent/ }).filter({ visible: true })
