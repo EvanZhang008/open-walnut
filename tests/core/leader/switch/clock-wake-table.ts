@@ -119,6 +119,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/sessions/lane-turn.ts': [UNREAD],
   'src/core/sessions/needs-recheck.ts': [UNREAD],
   'src/core/sessions/queue-after-turn.ts': [UNREAD],
+  'src/core/sessions/resume-pace.ts': [['light', 'armed only while a message waits for room on a full host; one pass looks at 60 waiting sessions at most, one after another, and lets one go']],
   'src/core/sessions/side-thread-manager.ts': [UNREAD],
   'src/core/sessions/start-queue.ts': [UNREAD],
   'src/core/sessions/status-reconcile.ts': [UNREAD],
