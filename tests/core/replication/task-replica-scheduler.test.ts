@@ -13,12 +13,12 @@
  * targets (replica-targets.ts), the real event bus; only the clock is fake
  * (setTimeout and setInterval; setImmediate stays real).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-task-replica-scheduler', { CLOUD_MODE: false }))
 
-import { confirmTaskReplicaRemoval, startTaskReplicaSync, _resetTaskReplicaForTesting, type TaskReplicaDeps } from '../../../src/core/replication/task-replica.js'
+import { confirmTaskReplicaRemoval, startTaskReplicaSync, syncTaskReplica, _resetTaskReplicaForTesting, type TaskReplicaDeps } from '../../../src/core/replication/task-replica.js'
 import { registerReplicaTarget, replicaTargetAvailable, replicaTargets, _resetReplicaTargetsForTesting, type ReplicaTarget } from '../../../src/core/replication/replica-targets.js'
 import { CONFIRM_RETRY_MAX_MS, CONFIRM_RETRY_MS, CONFIRM_TTL_MS, HELD_RETRY_MS, confirmRetryMs } from '../../../src/core/replication/kind.js'
 import { peekKindState } from '../../../src/core/replication/replica-status.js'
@@ -98,6 +98,16 @@ async function start(): Promise<void> {
   stop = startTaskReplicaSync(deps).stop
   await settle() // the bus and targets subscriptions are made on dynamic imports
 }
+
+/** A round loads modules as it first needs them, which takes as long as they are big: one whole round before the
+ *  first test loads them, whichever they are, so `settle` waits for promise chains alone. */
+beforeAll(async () => {
+  registerReplicaTarget(follower('host:warm', { holdOnce: 0, refuse: false, up: true }))
+  const [round] = await syncTaskReplica(deps)
+  expect(round).toMatchObject({ kind: 'tasks', action: 'synced' })
+  _resetTaskReplicaForTesting()
+  _resetReplicaTargetsForTesting()
+})
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
