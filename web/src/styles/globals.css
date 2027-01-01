@@ -14421,9 +14421,10 @@ html .sps-section-label.wn-menu-heading {
    the others are greyed + locked (engine is a spawn-time fact) and say why, on a
    draft they are clickable.
    The slot holds the narrow width in the picker's row; the rail inside it widens
-   OVER the model pane on hover (a pointer that hovers) or keyboard focus, showing
-   each engine's name beside its icon, and narrows again when the pointer leaves.
-   Nothing beside it moves. */
+   on hover (a pointer that hovers) or keyboard focus, showing each engine's name beside
+   its icon, and narrows again when the pointer leaves. It widens to the LEFT, out of the
+   picker (rail-names-left.ts marks the slot), so the engines and the models are both read;
+   with no room there it widens over the model pane. Nothing beside it moves. */
 .model-picker {
   /* The rail's two widths: the slot it holds in the row, and how far it widens over the pane. */
   --model-picker-rail-narrow: 57px;
@@ -14461,13 +14462,36 @@ html .sps-section-label.wn-menu-heading {
 @media (hover: hover) {
   .model-picker-rail:hover {
     width: var(--model-picker-rail-wide);
-    box-shadow: var(--sheet-shadow-right);
+    box-shadow: var(--rail-open-shadow, var(--sheet-shadow-right));
+    position: var(--rail-open-position, absolute);
+    inset: var(--rail-open-inset, 0 auto 0 0);
+    margin: var(--rail-open-margin, 0);
+    height: var(--rail-open-height, auto);
   }
 }
 .model-picker-rail:has(:focus-visible) {
   width: var(--model-picker-rail-wide);
-  box-shadow: var(--sheet-shadow-right);
+  box-shadow: var(--rail-open-shadow, var(--sheet-shadow-right));
+  position: var(--rail-open-position, absolute);
+  inset: var(--rail-open-inset, 0 auto 0 0);
+  margin: var(--rail-open-margin, 0);
+  height: var(--rail-open-height, auto);
 }
+/* Out to the left: fixed, because the picker clips what leaves it, and where it already stands
+   (auto insets), pulled left by what it grows. The names stand left of the icons, so no icon moves
+   from under the pointer. */
+.model-picker-rail-slot[data-names='left'] {
+  --rail-open-position: fixed;
+  --rail-open-inset: auto;
+  --rail-open-margin: var(--rail-clip-top, 0px) 0 0 calc(var(--model-picker-rail-narrow) - var(--model-picker-rail-wide));
+  --rail-open-height: var(--rail-shown-height);
+  --rail-open-shadow: 0 0 0 1px var(--overlay-border), var(--sheet-shadow-left);
+}
+.model-picker-rail-slot[data-names='left'] > .model-picker-rail {
+  border-radius: var(--overlay-radius) 0 0 var(--overlay-radius);
+  transition: none;
+}
+.model-picker-rail-slot[data-names='left'] .provider-rail-item { flex-direction: row-reverse; text-align: right; }
 
 /* Each engine is a shared Tab (TabList aria-orientation="vertical", choice-controls.css draws the
    hover, the picked fill and the focus ring); the rail sets only its size and the icon beside its

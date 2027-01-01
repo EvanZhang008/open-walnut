@@ -35,6 +35,7 @@ import { useSessionCost } from '@/hooks/useSessionCost';
 import { PickerFoldBar, type PickerFold } from './PickerFoldBar';
 import { Tab, TabList } from '@/components/controls';
 import { PickerRow } from './PickerRow';
+import { placeRailNames } from './rail-names-left';
 import { LockedEngineNote, type LockedPick } from './LockedEngineNote';
 import { oneRowPerModel, rowNamedLike } from './model-row-dedupe';
 
@@ -237,12 +238,17 @@ export function ProviderRail({ active, onSwitch, lockReason, onClose, onLockedPi
   }, [catalog, active]);
   const activeLabel = rows.find((row) => row.id === active)?.label ?? active;
 
-  // The slot keeps the rail's narrow width in the layout; the rail itself widens over the
-  // models on hover or keyboard focus to show each engine's name (globals.css).
+  // The slot keeps the rail's narrow width in the layout; the rail itself widens out of the
+  // picker on hover or keyboard focus to show each engine's name (rail-names-left.ts, globals.css).
   return (
     // The rail is laid over the slot, so the slot keeps the height the rail's rows need
     // (40px rows, 6px apart, 12px padding), "More engines" included.
-    <div className="model-picker-rail-slot" style={{ minHeight: 24 + (rows.length + 1) * 46 - 6 }}>
+    <div
+      className="model-picker-rail-slot"
+      style={{ minHeight: 24 + (rows.length + 1) * 46 - 6 }}
+      onPointerEnter={(e) => placeRailNames(e.currentTarget)}
+      onFocus={(e) => placeRailNames(e.currentTarget)}
+    >
     <TabList className="model-picker-rail" aria-orientation="vertical" flush aria-label="Engine" data-testid="provider-rail">
       {rows.map(({ id, label, unavailable }) => {
         const isActive = id === active;

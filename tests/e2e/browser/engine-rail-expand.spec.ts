@@ -3,7 +3,7 @@
  *   - It offers the engines Settings, Sessions turns on: by default the few common ones
  *     (DEFAULT_PICKER_ENGINES). The fixture keeps that default, as a person who just installed
  *     Walnut sees it, so this spec reads the rail as is.
- *   - Hovering the rail widens it over the models at once and shows each engine's name
+ *   - Hovering the rail widens it at once, to the left of the models, and shows each engine's name
  *     beside its icon; the pointer leaving narrows it again. Keyboard focus widens it too.
  *   - "More engines" opens Settings, Sessions, where an engine is turned on or off; Custom
  *     (ACP) is the one flipped here, because no other spec picks it on the real catalog.
@@ -70,6 +70,17 @@ test('the rail shows the default four engines and widens with their names on hov
   await expect(rail.locator('[data-provider="claude"] .provider-rail-label')).toHaveText('Claude Code')
   await expect(rail.getByTestId('provider-rail-more').locator('.provider-rail-label')).toHaveText('More engines')
   expect(Math.abs((await settledLeft(pane)) - paneLeft)).toBeLessThan(0.5)
+  // Both lists are read: the rail widened out of the picker, no part of it over the models, and its
+  // names are really drawn there (the picker clips what leaves it, unless it is fixed).
+  const railRight = await rail.evaluate((el) => el.getBoundingClientRect().right)
+  expect(railRight).toBeLessThanOrEqual(paneLeft + 0.5)
+  expect(await piLabel.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return document.elementFromPoint(r.right - 4, r.top + r.height / 2)?.closest('[data-provider]')?.getAttribute('data-provider')
+  })).toBe('pi')
+  if (process.env.PW_SHOTS_DIR) await page.screenshot({ path: `${process.env.PW_SHOTS_DIR}/rail-names-beside-models.png` })
+  // The icon under the pointer stayed under it: the hover still holds the same engine.
+  await expect(rail.locator('[data-provider="codex"]:hover')).toHaveCount(1)
 
   // The pointer leaves: narrow again.
   await pane.hover({ position: { x: 300, y: 40 } })
