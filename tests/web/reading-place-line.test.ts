@@ -4,9 +4,9 @@
  * map, which narrows the text: every row wraps again, and with the first row on screen held by its top, the line read
  * in the middle came back one line of text off.
  */
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { applyPlace, clearPlacesForTest, getPlace, placeDrift, readPlace, setPlace, type ReadingPlace } from '../../web/src/components/sessions/reading-place'
-import { chat, drawAgain, installPage, page, six, type Chat } from './reader-anchor-model'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyPlace, clearPlacesForTest, getPlace, keepAsLeft, pageShown, placeDrift, readPlace, setPlace, type ReadingPlace } from '../../web/src/components/sessions/reading-place'
+import { chat, drawAgain, installPage, page, rect, six, type Chat } from './reader-anchor-model'
 
 beforeAll(installPage)
 beforeEach(() => { page.reset(); clearPlacesForTest() })
@@ -73,6 +73,30 @@ describe('a kept place goes back to the line he looked at', () => {
     c.above[2] = 200
     applyPlace(c.box, place, 'after')
     expect(c.rows[2]!.getBoundingClientRect().top).toBe(-400)
+  })
+
+  it('a card over the chat as it was left, not yet drawn after the load: the line stands where it stood on the screen', () => {
+    const at = (c: Chat, top: number, left = 0) => { c.box.getBoundingClientRect = () => ({ ...rect(top, c.state.view), left }) as DOMRect }
+    const stored = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => { stored.set(k, v) }, removeItem: () => {} })
+    const c = rows(1500)
+    at(c, 126)
+    pageShown('s', '')
+    keepAsLeft('s', '', readPlace(c.box, 'before', true)!)
+    /** Where the line stands under the box's top (this model's rows are measured from a box at the top of the page). */
+    const inBox = topOf(c) - 126
+    /** The page is loaded anew: nothing in memory, the window's own storage as it was. */
+    const loaded = (left: number) => {
+      clearPlacesForTest()
+      page.reset()
+      const now = rows()
+      at(now, 0, left)
+      applyPlace(now.box, getPlace('s', '')!, 'after')
+      return topOf(now)
+    }
+    expect(loaded(0), 'on the screen: 126 px further down in the box').toBe(inBox + 126)
+    expect(loaded(600), 'another column: its height in the box').toBe(inBox)
+    vi.unstubAllGlobals()
   })
 
   it('no text of the chat is written with the place', () => {
