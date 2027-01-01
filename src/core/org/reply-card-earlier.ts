@@ -128,7 +128,10 @@ export function partsFromTurn(cards: readonly CardTag[], replies: readonly strin
     const names = withNumbers(t, c).continues;
     if (his.some((m) => arrived(m) > last.msg && (!names || !m.req || names.includes(m.req)))) return whole;
     taken = true; how.stale?.splice(0);
-    return c === whole || (paid && wordless(whole)) ? { ...c, part: words } : { ...whole, also: [...(whole.also ?? []), { ...c, part: words }] };
+    if (c === whole || (paid && wordless(whole))) return { ...c, part: words };
+    // The owed answer was said last: it is the line's own words, and those above the line stand before it.
+    if (paid) { const { also = [], ...first } = whole; return { ...c, part: words, also: [...also, first] }; }
+    return { ...whole, also: [...(whole.also ?? []), { ...c, part: words }] };
   });
   // Said once by id: a line that ends a matter with no words, and one at work whose agent put words where a line's would be read.
   if (how.bare && !taken && !cards.some((c) => replyPartText(c.part).includes(loose.at(-1)!.text))) how.bare.push(...(ended.length ? ended : marked.length || below ? ids(marked.length ? [...lines, ...owing] : lines.filter((c) => !c.owed)) : []));

@@ -129,6 +129,9 @@ describe('an answer under its own mark below a line that owes it', () => {
       expect(now.replies.join('\n').split(WORDS)).toHaveLength(2)
       const stored = JSON.stringify((await store.readThreads(writer)).threads.find((t) => t.id === one)!.messages)
       expect(stored.includes('I looked at the pump.')).toBe(!above.includes('|'))
+      // As a chat: what was said first stands first.
+      const all = (await store.readThreads(writer)).threads.find((t) => t.id === one)!.messages.flatMap((m) => (m as { replies?: Array<{ text: string; at: string }> }).replies ?? []).sort((a, b) => a.at.localeCompare(b.at)).map((r) => r.text)
+      expect(all).toEqual(above.includes('|') ? [WORDS] : ['I looked at the pump.', WORDS])
       expect(now.waits).toBe(0)
       expect(await seen(two)).toMatchObject({ replies: [], waits: 1 })
       expect(told).toEqual([])
