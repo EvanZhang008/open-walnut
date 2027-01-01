@@ -925,6 +925,8 @@ show inline after the open ones, other completed hits that show the query fold i
   (a box of 640px or more reserves a gutter for it, `data-thread-map="panel"` pads the scroll box)
   appears only after the user pressed "Keep open" (localStorage `walnut:thread-map.v1` = `open`;
    absent or `collapsed` = the rail, `useThreadMapCollapsed`; 2026-10-23).
+   Both shapes narrow the text, and the questions come with the chat's record, after its rows: a chat that
+   showed a map before keeps the map's room from its first draw (`utils/thread-map-seen.ts`, `mapToCome`).
    Specs about the panel get `open` seeded by
   `openThreadsSession` (`map: 'default'` leaves it unset). Three traps it encodes: pins alone are no question
   (a pins-only session keeps its outline, `mapHasContent`); a gutter change reflows every row

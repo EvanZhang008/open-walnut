@@ -252,6 +252,8 @@ export interface SessionThreadsApi {
    * side-question drawer) must not offer an Ask that silently records nothing.
    */
   canAsk: boolean;
+  /** The chat had a question map when it was shown last, and its questions are still to come (they are in its record). */
+  mapToCome: boolean;
 }
 
 const NOOP = () => {};
@@ -319,6 +321,7 @@ const EMPTY: SessionThreadsApi = {
   fileCardHost: null,
   setFileCardHost: NOOP,
   canAsk: false,
+  mapToCome: false,
 };
 
 /**

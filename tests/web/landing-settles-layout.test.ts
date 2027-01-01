@@ -60,6 +60,7 @@ const BOX_LAYOUT: Record<string, string> = {
   'onClick': 'not layout',
   'data-view-mode': 'follows the mode, not the width; a mode switch lands its own scroll',
   'data-thread-map': 'settled',
+  'data-map-to-come': 'the same gutter while the questions are still to come (the view it will be in), never with a question to land on',
   '--thread-map-w': 'settled',
   'data-review-sidebar': 'Conversation Mode only, where useThreadLanding is targetOnly and never lands',
   'display': 'a team tab hides the box; a hidden box has nothing to land',

@@ -1,15 +1,18 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useThreadMapCollapsed } from '@/hooks/useThreadMapCollapsed';
 import {
   MAP_PANEL_MIN_BOX, mapHasContent, mapPanelWidth, mapRows, mapShapeFor, type MapRowsInput, type ThreadMapShape,
 } from '@/utils/thread-map';
+import { noteThreadMap } from '@/utils/thread-map-seen';
 import type { TreeRow } from '@/utils/thread-tree-rows';
 
 export interface ThreadMapLayout {
   rows: TreeRow[];
-  /** null: no map (no questions, or a timeline without a question store). */
+  /** The room the map has in the box. null: no map (no questions, or a timeline without a question store). */
   shape: ThreadMapShape | null;
+  /** The map has something to show. False with a `shape`: its room is kept for the questions still to come. */
+  drawn: boolean;
   /** The panel's width in px (the gutter pads by it). */
   panelWidth: number;
   /** The scroll box's width in px. */
@@ -63,6 +66,8 @@ export function useThreadMapLayout(
   enabled: boolean,
   input: MapRowsInput,
   isFollowingBottom?: () => boolean,
+  /** `toCome`: the chat had a map when it was shown last and its questions are not here yet. `whole`: every row of it is. */
+  chat?: { id: string; toCome: boolean; whole: boolean },
 ): ThreadMapLayout {
   const [collapsed, setCollapsed] = useThreadMapCollapsed();
   const { tree, index, pins, live, pending, drafts, currentKey, doneGroupsOpen } = input;
@@ -70,7 +75,12 @@ export function useThreadMapLayout(
     () => (enabled ? mapRows({ tree, index, pins, live, pending, drafts, currentKey, doneGroupsOpen }) : NO_ROWS),
     [enabled, tree, index, pins, live, pending, drafts, currentKey, doneGroupsOpen],
   );
-  const visible = enabled && mapHasContent(rows);
+  const drawn = enabled && mapHasContent(rows);
+  // The text is wrapped as it will be beside the map from the chat's first draw (utils/thread-map-seen.ts).
+  const visible = drawn || (enabled && !!chat?.toCome);
+  const chatId = chat?.id;
+  const known = !!chat && enabled && !chat.toCome && (drawn || chat.whole);
+  useEffect(() => { if (chatId && known) noteThreadMap(chatId, drawn); }, [chatId, known, drawn]);
 
   // Width only: the height changes on every push and pop, and state here
   // re-renders the whole timeline (the map measures its own height).
@@ -142,6 +152,7 @@ export function useThreadMapLayout(
   return {
     rows,
     shape,
+    drawn,
     panelWidth,
     boxWidth: width,
     roomy: width >= MAP_PANEL_MIN_BOX,
