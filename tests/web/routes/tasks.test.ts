@@ -7,6 +7,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants());
 import express from 'express';
 import request from 'supertest';
 import { tasksRouter } from '../../../src/web/routes/tasks.js';
+import { taskRowsExit } from '../../../src/web/middleware/task-rows-answer.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { addTask, linkSession, linkSessionSlot, _resetForTesting } from '../../../src/core/task-manager.js';
 import { closeDb } from '../../../src/core/task-db.js';
@@ -17,6 +18,7 @@ import { INBOX_PROJECT, isInboxProject } from '../../../src/core/inbox-project.j
 
 function createApp() {
   const app = express();
+  app.use(taskRowsExit);
   app.use(express.json());
   app.use('/api/tasks', tasksRouter);
   app.use(errorHandler);
@@ -334,6 +336,36 @@ describe('GET /api/tasks — canonical query params', () => {
     expect(await copiesFor('?slim=1&limit=3')).toEqual({ copies: 3, returned: 3 });
     expect(await copiesFor('?fields=list')).toEqual({ copies: 30, returned: 30 });
   });
+
+  it('fields=<names> sends only those fields and the id, never the whole tasks', async () => {
+    await addTask({ title: 'Repot the fern', description: 'long '.repeat(400) });
+    const res = await request(createApp()).get('/api/tasks?fields=title,phase,no_such_field');
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body.tasks[0]).sort()).toEqual(['id', 'phase', 'title']);
+    expect(res.body.total).toBe(1);
+    // `full` is a shape of its own (task_list asks for it), not a field name.
+    const full = await request(createApp()).get('/api/tasks?fields=full');
+    expect(full.body.tasks[0]).toMatchObject({ title: 'Repot the fern', description: 'long '.repeat(400) });
+  });
+
+  // A script's read of a whole board (70 MB) was copied row by row, then made as one string on the event loop.
+  it('a read of many whole tasks copies none, goes out in pieces, and holds the same as the one-piece answer', async () => {
+    const { _storeStatsForTesting } = await import('../../../src/core/task-manager.js');
+    const { PIECES_OVER_ROWS } = await import('../../../src/web/middleware/task-rows-answer.js');
+    const n = PIECES_OVER_ROWS + 5;
+    for (let i = 0; i < n; i++) await addTask({ title: `Task ${i} \u6d47\u82b1`, description: 'soil '.repeat(400) });
+    const app = createApp();
+    await request(app).get('/api/tasks?fields=list');
+    const before = _storeStatsForTesting().queryCopies;
+    const whole = await request(app).get('/api/tasks?sort=title_asc');
+    expect(_storeStatsForTesting().queryCopies - before).toBe(0);
+    expect(whole.headers['content-length']).toBeUndefined();
+    expect(whole.headers['content-type']).toContain('application/json');
+    expect({ total: whole.body.total, truncated: whole.body.truncated, rows: whole.body.tasks.length }).toEqual({ total: n, truncated: false, rows: n });
+    const some = await request(app).get('/api/tasks?sort=title_asc&limit=20');
+    expect(some.headers['content-length']).toBeDefined();
+    expect(whole.body.tasks.slice(0, 20)).toEqual(some.body.tasks);
+  }, 60_000);
 
   it('the unloaded completed count excludes every hidden organization role', async () => {
     const { completeTask, updateTaskRaw } = await import('../../../src/core/task-manager.js');

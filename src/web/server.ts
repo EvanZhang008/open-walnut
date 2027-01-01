@@ -2530,6 +2530,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   }
 
   // -- Middleware --
+  // First, so it is the innermost res.json: every later one has changed the rows before they are written.
+  app.use((await import('./middleware/task-rows-answer.js')).taskRowsExit)
   // CORS: reflect only trusted origins — NEVER `*`. A wildcard let any public
   // web page drive the API cross-origin (the LAN auth bypass + arbitrary
   // file-content read made that a real data-exfil / agent-RCE vector). Native

@@ -5750,7 +5750,8 @@ export function taskQueryCandidateSql(
 
 async function runTaskQuery(
   query: TaskQuery,
-  projection: 'full' | 'slim' | 'minimal',
+  /** `view`: whole tasks as the cache holds them, to read only. */
+  projection: 'full' | 'view' | 'slim' | 'minimal',
   /** Leave out the tasks a plugin keeps to its own view (Task.plugin_only), before the sort
    *  and the limit, so a capped page still fills and `total` counts only what it may show.
    *  completedWithinDays: the completed tasks older than that many days are left out before
@@ -5796,11 +5797,12 @@ async function runTaskQuery(
     // Date.parse, so the two disagree on any non-canonical stamp — and a SQL LIMIT
     // on a candidate set the JS predicate still narrows returns too few rows.
     const whereSql = conds.length > 0 ? ` WHERE ${conds.join(' AND ')}` : '';
-    const selectSql = projection === 'full' ? '*' : slimSelectSql(projection === 'minimal');
+    const whole = projection === 'full' || projection === 'view';
+    const selectSql = whole ? '*' : slimSelectSql(projection === 'minimal');
     const rows = db.prepare(`SELECT ${selectSql} FROM tasks${whereSql}`)
       .all(params) as Record<string, any>[];
 
-    candidates = projection === 'full'
+    candidates = whole
       ? rows.map(rowToTask)
       // Slim rows never carry note/conversation_log; neither the predicate nor the
       // comparator reads those, so they evaluate identically to a full Task.
@@ -5832,13 +5834,13 @@ async function runTaskQuery(
   // tasks out of 36 and conclude the rest had vanished.
   const { taskMatchPage } = await import('./task-query-page.js');
   const page = taskMatchPage(matched, normalized.limit, opts.completedWithinDays);
-  if (fromView) {
+  if (fromView && projection !== 'view') {
     storeStats.queryCopies += page.tasks.length;
     page.tasks = projection === 'full'
       ? page.tasks.map((t) => cloneTask(t as unknown as FrozenTask))
       : page.tasks.map((t) => taskToSlimTask(t, projection === 'minimal')) as unknown as Task[];
   }
-  return projection === 'full'
+  return projection === 'full' || projection === 'view'
     ? page as TaskQueryPage<Task>
     : page as unknown as TaskQueryPage<SlimTask>;
 }
@@ -5858,6 +5860,11 @@ export async function queryTasks(query: TaskQuery): Promise<Task[]> {
  */
 export async function queryTasksPage(query: TaskQuery, opts: { hidePluginOnly?: boolean; completedWithinDays?: number } = {}): Promise<TaskQueryPage<Task>> {
   return await runTaskQuery(query, 'full', opts) as TaskQueryPage<Task>;
+}
+
+/** queryTasksPage without the copies: the cache's own rows, to read only (GET /api/tasks answers with them). */
+export async function queryTaskViewsPage(query: TaskQuery, opts: { hidePluginOnly?: boolean; completedWithinDays?: number } = {}): Promise<TaskQueryPage<FrozenTask>> {
+  return await runTaskQuery(query, 'view', opts) as unknown as TaskQueryPage<FrozenTask>;
 }
 
 /**

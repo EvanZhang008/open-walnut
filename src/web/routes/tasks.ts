@@ -4,6 +4,7 @@
 
 import { callerSidOrOutside } from './changed-by.js'
 import { openedByCaller } from './opened-by-caller.js'
+import { namedFields, taskRowsAnswer } from '../middleware/task-rows-answer.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { registerTaskChangeRoutes } from './task-changes.js'
@@ -16,7 +17,7 @@ import {
   addTask,
   listTasks,
   taskStoreSnapshot,
-  queryTasksPage,
+  queryTaskViewsPage,
   queryTasksSlimPage,
   getTask,
   completeTask,
@@ -380,6 +381,7 @@ tasksRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
 
     let query: TaskQuery
     let isMinimal: boolean
+    let named: string[] | undefined
     let isSlim: boolean
     let completedWithinDays: number | undefined
     try {
@@ -387,6 +389,7 @@ tasksRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
       // fields=list implies slim + drops summary/description/ext for the home
       // list payload (~2.6MB saved); the regular ?slim=1 path keeps them inline.
       isMinimal = fields === 'list'
+      named = namedFields(fields)
       isSlim = queryString(rawQuery.slim, 'slim') === '1' || isMinimal
       query = parseTaskQueryParams(rawQuery)
       completedWithinDays = parseCompletedWithinDays(rawQuery.completedWithinDays)
@@ -410,8 +413,8 @@ tasksRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
       // limit, so only the rows this answer returns are copied out of the store.
       const page = isSlim
         ? await queryTasksSlimPage(query, { minimal: isMinimal, hidePluginOnly, completedWithinDays })
-        : await queryTasksPage(query, { hidePluginOnly, completedWithinDays })
-      queried = page.tasks
+        : await queryTaskViewsPage(query, { hidePluginOnly, completedWithinDays })
+      queried = page.tasks as Task[] | SlimTask[]
       total = page.total
       truncated = page.truncated
       completedHidden = page.completedHidden
@@ -436,6 +439,8 @@ tasksRouter.get('/', async (req: Request, res: Response, next: NextFunction) => 
     // reporting it as the board. Only computed for working_set — it is a second
     // store read no other query needs.
     const board = query.workingSet === true ? await getBoardCounts() : undefined
+    // The home list keeps its one-piece answer; a list of whole tasks can be most of 100 MB (task-rows-answer.ts).
+    if (!isMinimal) taskRowsAnswer(res, named)
     res.json({
       tasks: tasksWithBlocked, total, truncated,
       ...(completedHidden !== undefined ? { completedHidden } : {}),

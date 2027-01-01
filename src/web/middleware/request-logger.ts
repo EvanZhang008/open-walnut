@@ -313,6 +313,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // behind "Untitled session" (inc-1784686852150) — keep this visible.
     const respCl = res.getHeader('content-length')
     if (respCl !== undefined) meta.respBytes = Number(respCl)
+    // An answer written in pieces counts its own (task-rows-answer.ts).
+    else if (typeof res.locals?.answerBytes === 'number') meta.respBytes = res.locals.answerBytes
     // A 304 can only come from conditional-request handling; record what the
     // client sent so we can tell browser-cache revalidation from proxies.
     if (status === 304 && req.headers['if-none-match']) {
