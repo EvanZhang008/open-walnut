@@ -134,7 +134,7 @@
   "web/src/components/sessions/DraftWhereRow.tsx": 1,
   "web/src/components/sessions/EngineFallbackBanner.tsx": 1,
   "web/src/components/sessions/EngineSettingsPopoverBody.tsx": 2,
-  "web/src/components/sessions/EngineSwitch.tsx": 7,
+  "web/src/components/sessions/EngineSwitch.tsx": 8,
   "web/src/components/sessions/FileTreeEditRow.tsx": 1,
   "web/src/components/sessions/FolderGoneBanner.tsx": 1,
   "web/src/components/sessions/HostFeatureUnavailable.tsx": 1,

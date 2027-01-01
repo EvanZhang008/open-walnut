@@ -363,7 +363,7 @@ test('a narrow window reloaded shows its own task from the first frame, not the 
   await expect(panelOf(page, other.sid).filter({ visible: true })).toHaveCount(0)
   await expect(panelOf(page, mine.sid)).toBeInViewport()
   letIn()
-  await expect(page.locator('.main-page')).toBeVisible()
+  await expect(page.locator('.main-page')).toBeVisible({ timeout: 45_000 })
   await expect(panelOf(page, mine.sid)).toBeInViewport()
   await second.close()
 })

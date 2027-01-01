@@ -229,9 +229,9 @@ export function useEngineSwitchPick(opts: {
       if (openingRef.current === to && shownSidRef.current === sessionId) replacedRef.current?.(sessionId, to);
     });
   }, [sessionId]);
-  const goOnNow = useCallback((to: string) => { setReady(null); goOnTo(to); }, [goOnTo]);
+  const goOnNow = useLeanCallback((to: string) => { setReady(null); goOnTo(to); }, [goOnTo]);
   /** At once, or once the reader is back at the end of the chat (`held` ends) or asks for it. */
-  const follow = useCallback((to: string) => {
+  const follow = useLeanCallback((to: string) => {
     if (readingUp.current && openingRef.current !== to) { setReady(to); setHeld(true); } else goOnNow(to);
   }, [goOnNow]);
   useEffect(() => { if (ready && !held) goOnNow(ready); }, [goOnNow, held, ready]);

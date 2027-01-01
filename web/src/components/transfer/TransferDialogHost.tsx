@@ -17,6 +17,8 @@ import { log } from '@/utils/log';
 import { registerTransferHost, TRANSFER_OPEN_EVENT } from './transfer-events';
 import { buildTransferBody, formWithPicks, picksOf, type KeptPicks, type TransferForm } from './transfer-model';
 import { useAllHostStatus } from '@/hooks/useHostStatus';
+import { useHeldState } from '@/hooks/held-state';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { redialHosts } from '@/api/sessions';
 import { operationErrorWords } from '@/utils/operation-error-words';
 import { TransferDialog } from './TransferDialog';
@@ -65,16 +67,18 @@ function LinkWatch({ hosts, onChange }: { hosts: string[]; onChange: () => void 
 export function TransferDialogHost() {
   const navigate = useNavigate();
   const { notify } = useNotificationActions();
-  const [state, setState] = useState<TransferState | null>(null);
+  // Written at once and drawn next: an answer, a close and a cancel each build on what the one before left.
+  const [state, stateRef, setState] = useHeldState<TransferState | null>(null);
+  const update = useLeanCallback((to: (held: TransferState | null) => TransferState | null) => setState(to(stateRef.current)), [setState]);
 
   // What was picked in a window that was closed, per task, until its transfer starts.
   const kept = useRef(new Map<string, KeptPicks>());
 
   /** `again`: the window already shows an answer, and keeps it when this one does not come. */
   const load = useCallback((taskId: string, again = false) => {
-    if (!again) setState((s) => (s && s.taskId === taskId ? { ...s, loadError: null } : s));
+    if (!again) update((s) => (s && s.taskId === taskId ? { ...s, loadError: null } : s));
     fetchTransferOptions(taskId).then((options) => {
-      setState((s) => (s && s.taskId === taskId && !(again && s.busy)
+      update((s) => (s && s.taskId === taskId && !(again && s.busy)
         ? { ...s, options, form: s.form ?? (options.source ? formWithPicks(options, options.source, kept.current.get(taskId)) : null) }
         : s));
       // Dialed behind the window: a host that answers can be picked as soon as its link is up, and one
@@ -83,12 +87,9 @@ export function TransferDialogHost() {
     }).catch((err) => {
       if (again) return;
       log.warn('transfer', 'options failed', { taskId, error: errorText(err) });
-      setState((s) => (s && s.taskId === taskId ? { ...s, loadError: errorText(err) } : s));
+      update((s) => (s && s.taskId === taskId ? { ...s, loadError: errorText(err) } : s));
     });
   }, []);
-
-  const stateRef = useRef(state);
-  stateRef.current = state;
 
   useEffect(() => registerTransferHost(), []);
 
@@ -101,7 +102,7 @@ export function TransferDialogHost() {
         // One transfer at a time: the running one keeps its dialog.
         notify({ kind: 'hint', toastReason: 'failure', severity: 'info', title: 'A transfer is still running', body: 'Wait for it to finish, then try again.', dedupKey: 'transfer:busy', persistent: false });
       }
-      setState((s) => {
+      update((s) => {
         if (s && (s.taskId === taskId || s.busy)) return { ...s, visible: true };
         return { taskId, visible: true, options: null, loadError: null, form: null, busy: false, error: null };
       });
@@ -137,7 +138,7 @@ export function TransferDialogHost() {
   }, [askAgain, askFor, load]);
 
   const setForm = useCallback((patch: Partial<TransferForm>) => {
-    setState((s) => (s?.form && !s.busy ? { ...s, form: { ...s.form, ...patch }, error: null } : s));
+    update((s) => (s?.form && !s.busy ? { ...s, form: { ...s.form, ...patch }, error: null } : s));
   }, []);
 
   const close = useCallback(() => {
@@ -147,11 +148,11 @@ export function TransferDialogHost() {
       const picks = picksOf(s.options.source, s.form);
       if (picks) kept.current.set(s.taskId, picks); else kept.current.delete(s.taskId);
     }
-    setState((cur) => (cur?.busy ? { ...cur, visible: false } : null));
+    update((cur) => (cur?.busy ? { ...cur, visible: false } : null));
   }, []);
 
   const submit = useCallback(() => {
-    const s = state;
+    const s = stateRef.current;
     if (!s?.options?.source || !s.form || s.busy) return;
     const { taskId } = s;
     const from = s.options.source.sessionId;
@@ -164,19 +165,19 @@ export function TransferDialogHost() {
     // window goes and the chat it covered is there to read and write in.
     const taken = () => {
       if (stateRef.current?.taskId !== taskId || !stateRef.current.visible) return;
-      setState((cur) => (cur && cur.taskId === taskId ? { ...cur, visible: false } : cur));
+      update((cur) => (cur && cur.taskId === taskId ? { ...cur, visible: false } : cur));
       openSessionOnHome(from, navigate, { inPlaceOf: from });
     };
     transferTask(taskId, body, taken).then((res) => {
       log.info('transfer', 'done', { taskId, sameTask: res.sameTask === true, sessionId: res.sessionId, history: res.history });
-      setState((cur) => (cur && cur.taskId === taskId ? null : cur));
+      // On another page by now: it waits on Home, and the page being read stays.
+      const elsewhere = stateRef.current?.taskId === taskId && !stateRef.current.visible && window.location.pathname !== '/';
+      update((cur) => (cur && cur.taskId === taskId ? null : cur));
       // The task's session opens: that is the result, so no toast says it (the UI standard's toast rule).
       // A task open, not a Locate: a hidden task panel stays hidden, and on the Org page the task
       // opens there, as every task opened on that page does (openTaskHere).
       // It goes on in the column of the session it came from: a second column would push another task
       // off the strip and leave the old one beside it.
-      // On another page by now: it waits on Home, and the page being read stays.
-      const elsewhere = stateRef.current?.taskId === taskId && !stateRef.current.visible && window.location.pathname !== '/';
       if (res.sessionId) openSessionOnHome(res.sessionId, elsewhere ? () => {} : navigate, { inPlaceOf: from });
       else openTaskHere(res.taskId, navigate);
     }).catch((err) => {
@@ -186,12 +187,12 @@ export function TransferDialogHost() {
       if (code === 'switch_cancelled') {
         // Called off on the line, or by a newer pick: what was asked for, so no window comes back. The picks wait for the next one.
         if (picks) kept.current.set(taskId, picks);
-        setState((cur) => (cur && cur.taskId === taskId ? null : cur));
+        update((cur) => (cur && cur.taskId === taskId ? null : cur));
         return;
       }
-      setState((cur) => (cur && cur.taskId === taskId ? { ...cur, busy: false, error: message, visible: true } : cur));
+      update((cur) => (cur && cur.taskId === taskId ? { ...cur, busy: false, error: message, visible: true } : cur));
     });
-  }, [state, notify, navigate]);
+  }, [notify, navigate]);
 
   if (!state?.visible) return null;
   return (

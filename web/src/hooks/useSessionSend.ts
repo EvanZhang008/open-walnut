@@ -457,7 +457,10 @@ export function useSessionSend(activeSessionId: string | null, options?: {
 
   // Words this tab sent from an earlier session of the task while this chat is open: it draws them as its own send.
   useEffect(() => (activeSessionId && !sendOnly
-    ? onFollowedSend(activeSessionId, (bubble) => setOptimisticMsgs((prev) => (prev.some((m) => m.queueId === bubble.queueId) ? prev : [...prev, bubble])))
+    ? onFollowedSend(activeSessionId, (bubble) => {
+      // Drawn already, from the server's queue: that row stays. One set and not drawn yet gives way to this.
+      if (!msgsRef.current.some((m) => m.queueId === bubble.queueId)) setOptimisticMsgs((prev) => [...prev.filter((m) => m.queueId !== bubble.queueId), bubble]);
+    })
     : undefined), [activeSessionId, sendOnly]);
 
   // A refused send the server proves it kept after all (its queued event came late): accepted
