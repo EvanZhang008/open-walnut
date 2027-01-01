@@ -44,7 +44,7 @@ async function changesNow(pod: string, sid: string, time: { over(): boolean }): 
   if (noRecord) return null
   // Deleted once before and opened again in a new checkout: a diff that one still had is not to be had any more.
   const before = new Map((await read(pod, sid))?.groups.flatMap((g) => g.files).map((f): [string, SessionFileChange] => [f.filePath, f]))
-  const empty = (f?: SessionFileChange) => !f || (!f.before && !f.after)
+  const empty = (f?: SessionFileChange) => !f || f.before === f.after
   let left = TOTAL_MAX_CHARS
   const groups: SessionChangesResult['groups'] = []
   for (const g of list.groups) {

@@ -175,10 +175,9 @@ describe('its cluster or its link is away when its time comes', () => {
     world.run = async (h, script, args) => { at.follower = true; return run(h, script, args) }; setClosingDepsForTest(world)
     expect(await closePodIfSafe('demo-1')).toBe('skipped'); expect(closed).toEqual([])
   })
-  it('what a program left running wrote while the copy was made keeps it', async () => {
+  it('what was written while the copies were made keeps it', async () => {
     // At the last moment before the second look: while what it changed was read for the Changes page.
-    world.saveChanges = async () => { write(path.join(copy(), 'late.txt'), 'written by a server left running') }
-    world.left = async () => ['bun dist/server.js']
+    world.saveChanges = async () => { write(path.join(copy(), 'late.txt'), 'written meanwhile') }
     setClosingDepsForTest(world)
     await kept(/uncommitted|untracked/)
   })

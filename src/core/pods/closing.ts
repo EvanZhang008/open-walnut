@@ -463,11 +463,11 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     let verdict: Awaited<ReturnType<typeof look>>
     try {
       verdict = await look()
-      if (verdict.ok) await deps.saveChanges(name, (await deps.sessionsOn(name)).filter((s) => s.ran).map((s) => s.id))
-      // A program left running may have written or committed while the copy was made: everything once more, now that it takes seconds.
-      const left = verdict.ok ? await deps.left(name) : []
-      if (!left || left.length) {
-        log.session.info('pods: a done task left programs running in its pod', { taskId, pod: name, left: left?.slice(0, 5) })
+      if (verdict.ok) {
+        await deps.saveChanges(name, (await deps.sessionsOn(name)).filter((s) => s.ran).map((s) => s.id))
+        const left = await deps.left(name)
+        if (left?.length) log.session.info('pods: a done task left programs running in its pod', { taskId, pod: name, left: left.slice(0, 5) })
+        // Anything may have been written or committed while the copies were made: everything once more, now that it takes seconds.
         verdict = await look()
       }
     } catch (err) { return await keep(`it could not be checked (${errText(err)})`, err) }

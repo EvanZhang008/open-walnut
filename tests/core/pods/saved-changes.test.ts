@@ -64,7 +64,7 @@ describe('the Changes page of a deleted pod', () => {
     expect(a).toMatchObject({ after: '', partial: true }); expect(b).toMatchObject({ after: 'new\n', partial: false })
   })
   it('a second delete, from a new checkout without the old text, keeps the diffs of the first', async () => {
-    await saveChanges(POD, [SID]); text = { 'a.txt': ['', ''], 'b.txt': ['new\n', 'newer\n'] }
+    await saveChanges(POD, [SID]); text = { 'a.txt': ['two\n', 'two\n'], 'b.txt': ['new\n', 'newer\n'] }
     await saveChanges(POD, [SID]); gone()
     expect((await savedChanges(POD, SID))!.groups[0].files.map((f) => [f.before, f.after])).toEqual([['one\n', 'two\n'], ['new\n', 'newer\n']])
   })
