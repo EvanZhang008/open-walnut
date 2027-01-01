@@ -135,9 +135,10 @@ function scan(file: string, text: string): CwdWrite[] {
     if (!writer.endsWith('Bulk') && writesTarget(shape)) found(file, m.index!, writer, hostedShape(shape));
     if (writer.endsWith('Bulk')) for (const o of objectOpens(text, open + 1, end)) objectAt(file, text, o, writer, found);
     // Arguments built elsewhere: a variable, a helper's result, a spread of either. An update's
-    // first argument is the task's id.
+    // first argument is the task's id; a keyed create's later ones are its key and what was asked, compared, never written.
     let at = open + 1;
     topLevelArgs(args).forEach((arg, n) => {
+      if (writer === 'addTaskIdempotently' && n > 0) return;
       if (n > 0 || writer.startsWith('add') || writer === 'updateTasksBulk') evalArg(file, text, at, at + arg.length, writer, DEPTH, found, new Set(), writer.endsWith('Bulk'));
       at += arg.length + 1;
     });
