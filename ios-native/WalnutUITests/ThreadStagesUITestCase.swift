@@ -95,7 +95,7 @@ class ThreadStagesUITestCase: XCTestCase {
 
     func press(_ id: String) {
         let key = el(id)
-        XCTAssertTrue(key.waitForExistence(timeout: 8), "not there: \(id)")
+        XCTAssertTrue(key.exists || key.waitForExistence(timeout: 8), "not there: \(id)")
         key.tap()
     }
 

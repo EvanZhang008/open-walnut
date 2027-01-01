@@ -63,7 +63,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
 
     // MARK: - A press and its Undo, what comes in, and the chat
 
-    func testAPressMovesNothingAndWhatComesWaitsBehindItsKey() throws {
+    func testAPressMovesNothingAndItsLineFoldsAndOpens() throws {
         let data = WalkData(light: true)
         try launch(data)
         XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
@@ -117,7 +117,15 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(1)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", D.essayEnd)).firstMatch.waitForExistence(timeout: 5), "the line opened nothing")
         shot("46-opened")
-        // Replies and a card come in while he reads: the page stays, and one key goes to them.
+    }
+
+    /// Replies and a card come in while he reads: the page stays, and one key goes to them. The three dots of a reply lead to his
+    /// message in the chat.
+    func testWhatComesInWaitsBehindItsKeyAndAReplyLeadsToTheChat() throws {
+        let data = WalkData(light: true)
+        try launch(data)
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
+        rest(3)
         goes(to: D.boatTitle)
         let reading = reads(), now = count
         data.fileAnswersWhileHeTypes()
@@ -132,8 +140,15 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("48-at-what-came")
         // His message, in the chat: the dots of a reply come with a tap on it.
         goes(to: "Two hinges or three for the door?")
-        if topmost(["org.thread.box.more"]) == nil { try tap(XCTUnwrap(topmost(["org.thread.box.time"]), "no time under the reply")); rest(1) }
-        try tap(XCTUnwrap(topmost(["org.thread.box.more"]), "no three dots on the reply"))
+        func under(_ id: String) -> XCUIElementSnapshot? {
+            let band = pageBand()
+            guard let all = (try? app.snapshot())?.allNodes, let his = all.first(where: { $0.label.contains("Two hinges or three for the door?") && !$0.frame.isEmpty && $0.children.isEmpty })?.frame else { return nil }
+            return all.filter { $0.identifier == id && $0.frame.minY > his.maxY && $0.frame.maxY < band.upperBound }.min { $0.frame.minY < $1.frame.minY }
+        }
+        for _ in 0..<3 where under("org.thread.box.time") == nil { dragList(app, by: -140, in: pageBand()); rest(0.5) }
+        try tap(XCTUnwrap(under("org.thread.box.time"), "no time under the answer to it"))
+        rest(1)
+        try tap(XCTUnwrap(under("org.thread.box.more"), "no three dots on the answer"))
         shot("49-three-dots-of-a-reply")
         let chat = app.buttons["Show in chat"].firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 5), "no Show in chat")
@@ -198,6 +213,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         reach(foot)
         shot("68-the-foot")
         write("Hold the door open", in: "org.thread.new", "69-a-new-request")
+        XCTAssertGreaterThan(el("org.thread.new.input").frame.width, app.frame.width * 0.4, "the key beside the box leaves his words no room")
         press("org.thread.new.send")
         XCTAssertTrue(pollUntil(timeout: 10) { data.sends.contains { $0["text"] as? String == "Hold the door open" } }, "it was not sent")
         rest(1)
@@ -427,18 +443,22 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
 
     /// Goes to the reply named by one of `names`, by the keys of the bar, or by his finger where none stops at it.
     func goes(to names: String...) {
-        func isHere() -> Bool {
-            let band = pageBand()
-            return (try? app.snapshot())?.allNodes.contains { n in n.elementType == .staticText && n.frame.midY > band.lowerBound && n.frame.midY < band.upperBound && names.contains { n.label.contains($0) } } == true
+        func isHere(_ band: ClosedRange<CGFloat>) -> Bool {
+            (try? app.snapshot())?.allNodes.contains { n in n.elementType == .staticText && n.frame.midY > band.lowerBound && n.frame.midY < band.upperBound && names.contains { n.label.contains($0) } } == true
         }
-        for key in ["org.threads.toDecide", "org.threads.toAcknowledge"] where el(key).exists {
-            for _ in 0..<14 {
-                if isHere() { return }
+        let band = pageBand()
+        if isHere(band) { return }
+        // Read once: the bar and the message box stay where they are, and a heading is pinned from the first press on.
+        let under = (readOnce(el("org.threads.count"))?.frame.maxY).map { max(band.lowerBound, $0 + 52) } ?? band.lowerBound
+        for key in ["org.threads.toDecide", "org.threads.toAcknowledge"] {
+            // Once round all it counts, and no more.
+            guard let n = readOnce(el(key)).flatMap({ Int($0.label.prefix { $0.isNumber }) }) else { continue }
+            for _ in 0...n {
                 press(key)
                 rest(1.2)
+                if isHere(under...max(under + 1, band.upperBound)) { return }
             }
         }
-        if isHere() { return }
         let named = NSCompoundPredicate(orPredicateWithSubpredicates: names.map { NSPredicate(format: "label CONTAINS %@", $0) })
         reach(app.staticTexts.matching(named).firstMatch)
         rest(1)
