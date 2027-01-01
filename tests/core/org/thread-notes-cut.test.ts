@@ -18,6 +18,7 @@ import { patchThread, readThreads, storedThreads } from '../../../src/core/org/t
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
 import { notesCut } from '../../../src/core/org/thread-notes-cut.js'
 import { EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const T0 = Date.parse('2026-12-20T08:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -36,7 +37,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true })
   })
   const put = async (threads: Raw[]) => { await fsp.writeFile(path.join(dir, 'bed-a.json'), JSON.stringify({ version: 1, taskId: 'bed-a', threads })); if (onDb) { _resetThreadsBackendForTesting(true); await readThreads('bed-a') } }
-  const stored = async (): Promise<Raw> => (((await storedThreads('bed-a')).stored as Raw).threads as Raw[])[0]!
+  const stored = async (): Promise<Raw> => ((withoutWhichMessage((await storedThreads('bed-a')).stored) as Raw).threads as Raw[])[0]!
 
   it('a dry run counts, the write cuts the copies alone, what he has not read stays so, and it goes back', async () => {
     await put([thread([reply(2, OLD, { acted: { at: at(5), how: 'ack', by: 'human' } }), reply(3, note(MID, OLD)), reply(4, note(NEW, MID, OLD)), reply(5, note('All done.', 'Words that stand nowhere else on it.'))])])

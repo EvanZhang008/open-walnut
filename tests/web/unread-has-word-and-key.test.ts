@@ -10,6 +10,7 @@ import type { OrgThread } from '../../src/core/org/threads-model'
 import { eachOf } from '../../web/src/components/org/request-each'
 import { besideOwn, ownWords } from '../../web/src/components/org/request-more-answers'
 import { requestPageBoxes, requestSwitches } from '../helpers/request-page'
+import { named } from '../../src/core/org/which-message-name.js'
 
 beforeEach(() => requestSwitches(true))
 afterEach(() => requestSwitches(false))
@@ -23,7 +24,7 @@ const UPDATE = 'I measured the north shelf too: four more fit there.'
 type Row = Record<string, unknown>
 const r = (name: string, min: number, text: string, from: string, more: Row = {}) => ({ name, at: at(min), filedAt: at(min), kind: from === 'answer' ? 'answer' : 'update', text, from, ...more })
 const acted = { acted: { how: 'ack', at: at(5) } }
-const thread = (more: Row): OrgThread => ({ id: 'th-0d1c2d3e5f01', title: 'Spring seeds', titled: true, state: 'answered', createdAt: at(500), updatedAt: at(5), messages: [], ...more }) as never
+const thread = (more: Row): OrgThread => named({ id: 'th-0d1c2d3e5f01', title: 'Spring seeds', titled: true, state: 'answered', createdAt: at(500), updatedAt: at(5), messages: [], ...more }) as never
 const opener = (more: Row = {}) => ({ text: POST, at: at(400), from: 'node', ...more })
 const asked = (more: Row = {}) => ({ id: 'tm-0d1c2d3e5f11', at: at(300), text: 'how many trays fit on the shelf?', via: 'chat', ...more })
 

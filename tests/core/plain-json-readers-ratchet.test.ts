@@ -59,7 +59,7 @@ const PLAIN_READS: Record<string, number> = {
   'core/org/reflection/state.ts': 1,
   'core/org/thread-numbers.ts': 1,
   // Its own state, read once a start (org/threads-old-reads.json).
-  'core/org/thread-old-reads.ts': 1,
+  'core/org/thread-node-steps.ts': 1,
   // The write under way, with every card's hash: read by the next such run, which stops when it cannot be read.
   'core/org/thread-one-shape-counts.ts': 1,
   'core/org/thread-one-shape-notes.ts': 1,

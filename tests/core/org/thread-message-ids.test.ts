@@ -18,6 +18,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, openNodeThread, patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', step = 'message_ids' as const
@@ -34,7 +35,7 @@ const cards = (): Raw[] => [
   // A later message under the first post, and one that has its id already.
   card(4, {}, [copy(4), { ...copy(5, { name: 'A2', id: rp(50), n: 50, from: 'summary', text: 'Bed 4 is sown.' }) }]), card(6, {}, [copy(6, { id: rp(6) })]),
 ]
-const stored = async (): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads(N)).stored)).threads
+const stored = async (): Promise<Raw[]> => JSON.parse(JSON.stringify(withoutWhichMessage((await storedThreads(N)).stored))).threads
 const seen = async () => Object.fromEntries((await readThreads(N)).threads.map((t) => [t.id, seesOf(t, Date.now())]))
 /** Every message of the node, the copy of a first post by whether it has the post's id. */
 const bare = (all: Raw[]) => all.flatMap((t) => [t.opener, ...t.messages].filter(Boolean).flatMap((h: Raw) => (h.replies ?? []).filter((r: Raw) => (r.from === 'opener' ? r.id !== h.id || !h.id : !r.id)).map((r: Raw) => [t.id, r.name])))

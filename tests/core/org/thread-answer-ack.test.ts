@@ -20,6 +20,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import * as store from '../../../src/core/org/threads-store.js'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack.js'
 import { cardView, type ViewThread } from '../../../src/core/org/thread-view.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const NODE = 'node-answer-ack'
 const T0 = Date.now() - 60 * 60_000
@@ -50,7 +51,8 @@ afterAll(async () => {
 })
 
 describe('the one rule (pure)', () => {
-  const t = { ...base, messages: THREE }
+  // As the store hands it out: its words say which message they are.
+  const t = named({ ...base, messages: THREE })
   it('reads only that exchange, and says whether it was the last entry', () => {
     const r = ackAnswerOn(t, 'tm-a00002', at(30))
     expect(r.ok).toBe(true)
@@ -58,7 +60,7 @@ describe('the one rule (pure)', () => {
     expect(r.messages.map((m) => m.readAt ?? null)).toEqual([null, at(30), null])
     expect(r.last).toBe(false)
     expect(entryKeys({ ...t, messages: r.messages })).toEqual(['tm-a00001', 'tm-a00003'])
-    const one = { ...t, messages: THREE.map((m) => (m.id === 'tm-a00003' ? m : { ...m, readAt: at(25) })) }
+    const one = { ...t, messages: t.messages.map((m) => (m.id === 'tm-a00003' ? m : { ...m, readAt: at(25) })) }
     const last = ackAnswerOn(one, 'tm-a00003', at(30))
     expect(last.ok && last.last).toBe(true)
   })

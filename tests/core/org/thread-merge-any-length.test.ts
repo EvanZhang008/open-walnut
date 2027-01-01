@@ -24,6 +24,7 @@ import { owedQuestions } from '../../../src/core/org/thread-owed'
 import { putSummary, takeSummary } from '../../../src/core/org/thread-covered'
 import { leftWrite } from '../../../src/core/org/thread-merge-left'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write'
+import { named } from '../../../src/core/org/which-message-name.js'
 import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads'
 
 const BY = 'task:garden' as const
@@ -42,7 +43,7 @@ function card(id: string, text: string, min: number, read = false, more: Partial
   } as unknown as OrgThread
 }
 const merged = (from: OrgThread, into: OrgThread, by: 'human' | typeof BY = BY) =>
-  mergeThreads({ version: 1, taskId: 'garden', threads: [from, into] } as unknown as ThreadsFile, from.id, into.id, by, JOINED, {}).thread
+  mergeThreads({ version: 1, taskId: 'garden', threads: [named(from), named(into)] } as unknown as ThreadsFile, from.id, into.id, by, JOINED, {}).thread
 /** The file as the store keeps it; `read`: the cards he had read all of. */
 const kept0f = (read: string[], ...threads: OrgThread[]) => numbered({ version: 1, taskId: 'garden', threads } as unknown as ThreadsFile, at(50), Object.fromEntries(read.map((id) => [id, at(50)])))
 /** The merge into INTO as stored. */

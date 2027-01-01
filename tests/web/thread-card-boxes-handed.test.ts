@@ -13,6 +13,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { boxesOfCard, hasBoxAck } from '../../web/src/components/org/thread-card-boxes-model'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const NOW = Date.parse('2026-12-06T16:00:00.000Z')
 type M = ViewMessage
@@ -24,7 +25,7 @@ const q2: M = { id: 'tm-oven2', at: '2026-12-05T20:09:00.000Z', text: 'and can i
 const RQ = 'rq-0000000a0001'
 const held = (to: string[], asks: string[] = [RQ]) => ({ text: HOLD, at: '2026-12-05T20:01:00.000Z', part: true, interim: true, handedTo: to, ...(asks.length ? { handedAsks: asks } : {}) })
 const result = (extra: object = {}) => ({ text: RESULT, at: '2026-12-06T12:00:00.000Z', part: true, ...extra })
-const card = (messages: M[], tasks: string[]): T => ({ state: 'answered', tasks, replyIs: 'reply', reply: RESULT, replyAt: '2026-12-06T12:00:00.010Z', lineState: '2026-12-06T12:00:00.010Z', messages } as T)
+const card = (messages: M[], tasks: string[]): T => named({ state: 'answered', tasks, replyIs: 'reply', reply: RESULT, replyAt: '2026-12-06T12:00:00.010Z', lineState: '2026-12-06T12:00:00.010Z', messages } as T)
 const boxes = (t: T) => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), false, NOW)
 const shape = (b: ReturnType<typeof boxes>) => ({
   open: b.open.map((x) => ({ kind: x.kind, messages: x.messages.map((m) => m.id), ack: x.ack?.id ?? null })),

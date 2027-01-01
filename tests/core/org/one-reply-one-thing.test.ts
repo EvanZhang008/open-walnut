@@ -25,18 +25,21 @@ import { descriptionOf, drawnSummary, replyKeyOf, summaryHost } from '../../../s
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AckSeen } from '../../../src/core/org/thread-answer-ack.js'
 import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 // threads_reply_is_card in force: it, and the card lines and one matter it needs.
 
 type M = ViewMessage
 type T = ViewThread<M> & { id: string; state: string; closed?: unknown; lineState?: string; updatedAt: string; createdAt?: string }
+/** As the store hands a card out: its words say which message they are. */
+const its = (t: T): T => named(t as never) as T
 const PAGE = 'The planting page is up on the shed door. It lists every bed of the season with who looks after it.'
 const HOW = 'Longer words about how the page was made, which pens and which board. '.repeat(12).trim()
 const HOLD = 'Still looking: I will come back with the planting page shortly, once the beds are counted.'
 
 /** The reported shape (invented words): two messages held, two answered by the summary's words, one answered earlier. */
 function reported(lineState: string): T {
-  return {
+  return its({
     id: 'th-aaaaaaaaaaaa', state: 'answered', createdAt: '2026-12-04T23:31:07.953Z', updatedAt: lineState,
     reply: PAGE, replyAt: '2026-12-05T00:01:42.879Z', lineReplyAt: '2026-12-05T00:01:42.879Z', replyIs: 'reply', lineState,
     messages: [
@@ -46,7 +49,7 @@ function reported(lineState: string): T {
       { id: 'tm-444444444444', at: '2026-12-04T23:31:57.506Z', text: 'thanks', via: 'chat', answer: { text: PAGE, at: '2026-12-05T00:01:42.855Z', part: true } },
       { id: 'tm-555555555555', at: '2026-12-04T23:34:13.856Z', text: 'how did you make it, with what and where is it', via: 'chat', answer: { text: HOW, at: '2026-12-04T23:46:47.725Z', part: true } },
     ],
-  } as T
+  } as T)
 }
 const NOW = Date.parse('2026-12-05T20:50:00.000Z')
 const listed = (t: T, now = NOW) => listedForHim([t], now).length > 0
@@ -107,7 +110,7 @@ describe('the reported card: acknowledged everything, and it stayed in For your 
 
 describe('a summary that is an answer plus the earlier note a write carried into it is that answer', () => {
   const NOTE = 'The old plan had the beds in two rows along the fence.'
-  const carried = (read?: string): T => ({
+  const carried = (read?: string): T => its({
     id: 'th-cccccccccccc', state: 'answered', updatedAt: '2026-12-05T10:05:00.000Z', replyIs: 'reply',
     reply: `${PAGE}\n\n**Earlier on this card:** ${NOTE}`, replyAt: '2026-12-05T10:05:00.000Z', lineReplyAt: '2026-12-05T10:05:00.000Z',
     messages: [{ id: 'tm-c1', at: '2026-12-05T10:00:00.000Z', text: 'where is the planting page?', via: 'chat', ...(read ? { readAt: read } : {}), answer: { text: PAGE, at: '2026-12-05T10:06:00.000Z', part: true } }],
@@ -221,11 +224,11 @@ function shape(r: () => number, n: number): T {
   const host = answers.length ? pick(answers) : undefined
   const reply = summary === 'none' ? undefined : summary === 'same' && host ? host.text : summary === 'part' && host ? host.text.slice(0, Math.max(4, Math.floor(host.text.length / 2))) : 'A summary in words of its own.'
   const state = pick(['answered', 'answered', 'pending', 'needs', 'working'] as const)
-  return {
+  return its({
     id: `th-${n}`, state, updatedAt: iso(100), createdAt: iso(0), messages,
     ...(reply ? { reply, replyAt: iso(40 + Math.floor(r() * 80)), replyIs: pick(['reply', undefined]) } : {}),
     ...(r() < 0.5 ? { lineState: iso(100 + Math.floor(r() * 80)) } : {}),
-  } as T
+  } as T)
 }
 
 /** What a card lets him acknowledge: each entry, and holding words with words for him he has not read. */

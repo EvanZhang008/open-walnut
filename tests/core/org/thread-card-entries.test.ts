@@ -9,12 +9,13 @@
 import { describe, expect, it } from 'vitest'
 import { cardView, sharedAnswers, type ViewThread } from '../../../src/core/org/thread-view'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const T0 = Date.UTC(2026, 11, 3, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 type M = { id: string; at: string; text: string; via?: string; answer?: { text: string; at: string }; readAt?: string }
 const msg = (id: string, min: number, text: string, answer?: [string, number]): M => ({ id, at: at(min), text, ...(answer ? { answer: { text: answer[0], at: at(answer[1]) } } : {}) })
-const thread = (messages: M[], extra: Partial<ViewThread<M>> = {}): ViewThread<M> & { id: string } => ({ id: 'th-a', messages, updatedAt: at(60), ...extra })
+const thread = (messages: M[], extra: Partial<ViewThread<M>> = {}): ViewThread<M> & { id: string } => named({ id: 'th-a', messages, updatedAt: at(60), ...extra })
 
 const A1 = 'The north gate needs two hinges; the south gate is fine.'
 const A2 = 'The farm shop has them in stock and delivers on Thursday.'

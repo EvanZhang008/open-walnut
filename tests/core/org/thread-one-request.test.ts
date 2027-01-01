@@ -30,6 +30,7 @@ import { boxesIn, itemsOfThread } from '../../../web/src/components/org/thread-t
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 import { requestPageBoxes, requestSwitches } from '../../helpers/request-page'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-r', BY = `task:${N}` as const, T = 'th-0000000000b1'
@@ -51,7 +52,7 @@ const FOUR = (): Raw[] => [his(1, [said(1, { acted: PRESSED })]), his(2, [said(2
 const beds = (messages: Raw[] = FOUR(), more: Raw = {}): Raw => ({ id: T, title: 'The beds', titled: true, state: 'answered', by: BY, tno: 1, nextN: 90, createdAt: at(0), updatedAt: at(400), messages, ...more })
 const ITEM: JoinItem = { thread: T, keep: tm(2), join: tm(4) }
 
-const stored = async (): Promise<Raw> => structuredClone(((await storedThreads(N)).stored as Raw).threads[0])
+const stored = async (): Promise<Raw> => structuredClone((withoutWhichMessage((await storedThreads(N)).stored) as Raw).threads[0])
 const dry = (...xs: Array<Partial<JoinItem>>) => runOneShape({ dryRun: true, step: 'one_request', join: xs.map((x) => ({ ...ITEM, ...x })) })
 const step = async (...xs: Array<Partial<JoinItem>>) => { const plan = await dry(...xs); return { plan, wrote: await runOneShape({ dryRunAt: plan.at, step: 'one_request' }) } }
 const undo = async (written?: string) => { const o = { step: 'one_request' as const, ...(written ? { written } : {}) }; return takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at }) }
@@ -301,7 +302,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     }
     const threads = Array.from({ length: 14 }, (_, i) => long(i + 1))
     await putAll(threads)
-    const all = async () => structuredClone(((await storedThreads(N)).stored as Raw).threads) as Raw[], before = await all()
+    const all = async () => structuredClone((withoutWhichMessage((await storedThreads(N)).stored) as Raw).threads) as Raw[], before = await all()
     const items = threads.flatMap((t) => Array.from({ length: 5 }, () => ({ thread: t.id, keep: t.messages[pick(t.messages.length)]?.id ?? tm(1), join: t.messages[pick(t.messages.length)]?.id ?? tm(1) })))
     const { plan, wrote } = await step(...items), after = await all(), r = plan.one_request!
     expect([plan.not_adding_up.count, r.joined.length + r.refused.length]).toEqual([0, items.length])

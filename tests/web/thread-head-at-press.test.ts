@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { named } from '../../src/core/org/which-message-name.js'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => ['threads_conversation_status', 'threads_keys_below'].includes(id), experimentalOn: () => false }))
 
@@ -26,7 +27,8 @@ const asked = (id: string, no: number, min: number) => ({
   id, at: iso(min - 1), text: 'How is the row?', via: 'chat', req: no, round: 'A', readsNothing: true, answer: { text: `Answer ${no}.`, at: iso(min) },
   replies: [{ id: id.replace('tm-', 'rp-'), name: 'A1', at: iso(min), filedAt: iso(min), kind: 'answer', text: `Answer ${no}.`, from: 'answer' }],
 })
-const served = (t: object): Thread => ({ ...t, status5: status5Of(t as never, now) }) as unknown as Thread
+/** As the server sends a card: its words say which message they are. */
+const served = (raw: object): Thread => { const t = named(raw); return { ...t, status5: status5Of(t as never, now) } as unknown as Thread }
 const ROW = served({ id: ID, title: 'Orchard row', state: 'answered', createdAt: iso(-60), updatedAt: iso(-10), messages: [asked(PRUNED, 1, -30), asked(WATERED, 2, -20)] })
 const box = (id: string, min: number) => ({ kind: 'answer', key: id, ackId: id, ack: { id, at: iso(min) }, messages: [{ id }] })
 const BOXES = { decision: null, open: [box(PRUNED, -30), box(WATERED, -20)], earlier: [] }

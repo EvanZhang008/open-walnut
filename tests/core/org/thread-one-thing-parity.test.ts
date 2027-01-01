@@ -18,6 +18,7 @@ import path from 'node:path'
 import { cardView, exchangesOf, heldOpen, listedForHim, summaryUnread, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { drawnSummary, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed } from '../../../src/core/org/thread-answer-ack.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 type T = ViewThread<ViewMessage> & { id: string; state: string }
 type Case = { name: string; thread: T; expected: { reply_of: string | null; summaryUnread: boolean; listed: boolean; entries: Array<{ kind: string; key: string; ackId?: string }>; heldOpen: boolean[]; known: boolean[]; drawn: { reply: string | null; replyEarlier: string | null }; boxes: { open: number; earlierNew: number }; asks?: string[]; press?: { seen: Array<{ id: string; at: string }>; now: string; closes: boolean; state: string } } }
@@ -31,7 +32,8 @@ describe('one reply is one thing: the shared cases', () => {
   })
   for (const c of file.cases) {
     it(c.name, () => {
-      const t = c.thread
+      // As the store hands it out: its words say which message they are.
+      const t = named(c.thread)
       const card = cardView(t, new Set(), { reply: true })
       const { boxes: _boxes, asks, press, ...server } = c.expected
       expect({

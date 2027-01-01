@@ -64,7 +64,7 @@ afterEach(() => setAskThreads(false))
 
 describe('every reader of a node\'s threads sees the view', () => {
   it('readThreads returns askThreadsView of the stored threads', () => {
-    expect(code('src/core/org/threads-store.ts')).toMatch(/export async function readThreads\(taskId: string\): Promise<ThreadsFile> \{\s*if \(isFollower\(\)\) \{\s*const copied = await threadsCopyNow\(\)\?\.file\(taskId\);\s*return copied \? askThreadsView\(handedOut\(copied\)\) : emptyThreads\(taskId\);\s*\}\s*return askThreadsView\(await readStoredThreads\(taskId\)\);\s*\}/)
+    expect(code('src/core/org/threads-store.ts')).toMatch(/export async function readThreads\(taskId: string\): Promise<ThreadsFile> \{\s*if \(isFollower\(\)\) \{\s*const copied = await threadsCopyNow\(\)\?\.file\(taskId\);\s*return copied \? askThreadsView\(await handedOut\(copied\)\) : emptyThreads\(taskId\);\s*\}\s*return askThreadsView\(await readStoredThreads\(taskId\)\);\s*\}/)
   })
 
   it('the stored threads are written only by the one locked write, which hands every write the view', () => {
@@ -79,8 +79,8 @@ describe('every reader of a node\'s threads sees the view', () => {
     expect(rewrite.match(/\bdbRewriteNode\(/g)).toHaveLength(1)
     expect(store.match(/\bdbRewriteNode\(/g)).toHaveLength(1)
     expect(store.match(/\bdbMutateThreads\(/g)).toHaveLength(1)
-    // And once in the read marks older cards get (thread-old-reads.ts), put on what is stored: a card the view leaves out gets its own too.
-    const oldReads = store.slice(store.indexOf('const OLD_READS: OldReadsStore = {'), store.indexOf('\n};\n', store.indexOf('const OLD_READS: OldReadsStore = {')))
+    // And once in what a start gives older cards (thread-old-reads.ts), put on what is stored: a card the view leaves out gets its own too.
+    const oldReads = store.slice(store.indexOf('const OLD_READS: StepStore = {'), store.indexOf('\n};\n', store.indexOf('const OLD_READS: StepStore = {')))
     expect(oldReads.match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
     expect(store.replace(rewrite, '').replace(oldReads, '').match(/\bupdateJsonFile(?:<[^>]*>)?\(/g)).toHaveLength(1)
     expect(body).toMatch(/\bdbMutateThreads\(/)

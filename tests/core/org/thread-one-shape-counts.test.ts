@@ -34,6 +34,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { madeUpThread, MADE_UP_WORDS, seeded } from '../../helpers/made-up-threads.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const A = 'garden01-aaaa', B = 'garden02-bbbb', OTHER = 'garden03-cccc'
@@ -57,7 +58,7 @@ function older(seed: number, more: Raw[] = []): Raw[] {
   const text = 'Quince bed 500 is dug.', post = card(500 + seed, [], { opener: { id: `rp-${String(500 + seed).padStart(12, '0')}`, n: 1, at: at(1), text, from: 'node', req: 1, round: 'A', replies: [{ name: 'A1', at: at(1), filedAt: at(1), kind: 'update', from: 'opener', text, acted: { at: at(30), how: 'ack' } }] } })
   return [...cards, merged, post, card(800 + seed, [his(800 + seed, 'ok, thanks')]), card(700 + seed, [his(700 + seed, 'Which tree here?', { replies: [reply(700 + seed, { acted: { at: at(710 + seed), how: 'ack' } })] })], { ...ASK, askId: `tree-${seed}`, options: [{ id: 'a', label: 'Medlar' }, { id: 'b', label: 'Quince' }], reply_by: `task:${A}`, reply: 'Both grow well there.', replyAt: at(720 + seed), needsAt: at(720 + seed) }), ...more]
 }
-const stored = async (n: string): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads(n)).stored)).threads.map(({ nextN: _n, ...t }: Raw) => t)
+const stored = async (n: string): Promise<Raw[]> => withoutWhichMessage((await storedThreads(n)).stored as { threads: Raw[] }).threads.map(({ nextN: _n, ...t }: Raw) => t)
 // But for the number a card gives its next message: it never goes back, so none is given twice.
 const everything = async () => ({ [A]: await stored(A), [B]: await stored(B), [OTHER]: await stored(OTHER) })
 

@@ -20,10 +20,12 @@ import { lightCount } from '../../web/src/components/org/useLightBar'
 import { threadLists } from '../../web/src/components/org/useThreadLists'
 import { MADE_UP_NOW as NOW, madeUpThread, seeded } from '../helpers/made-up-threads'
 import { requestSwitches } from '../helpers/request-page'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const NOBODY = new Set<string>(), STAYS = new Map()
 const at = (min: number) => new Date(NOW - min * 60_000).toISOString()
-const serve = (t: object) => ({ ...t, status5: status5Of(t as never, NOW) }) as unknown as OrgThread & { status5: { messages: Record<string, string> } }
+/** As the server sends a card: its words say which message they are. */
+const serve = (raw: object) => { const t = named(raw); return { ...t, status5: status5Of(t as never, NOW) } as unknown as OrgThread & { status5: { messages: Record<string, string> } } }
 const SHAPES: OrgThread[] = []
 beforeAll(() => {
   requestSwitches(true)

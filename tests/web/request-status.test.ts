@@ -23,6 +23,7 @@ import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-mode
 import { pressedReplies } from '../../src/core/org/thread-press-replies'
 import { leftOnPress } from '../../web/src/components/org/thread-pressed'
 import { messageRowsOf } from '../../web/src/components/org/thread-message-rows'
+import { named } from '../../src/core/org/which-message-name.js'
 
 /** `working`: words that only tell how the work goes, as the server hands them out (`told`). */
 type KeptKind = ReplyKind | 'working'
@@ -49,7 +50,7 @@ const his = (id: string, req: number, min: number, replies: Said[] = [], extra: 
 const read = (r: Said, min?: number) => ({ answer: { text: r.text, at: r.at, ...(min === undefined ? {} : { readAt: at(min) }) } })
 const thread = (messages: Array<{ replies: Said[] }>, extra: object = {}) => {
   const summary = messages.flatMap((m) => m.replies).filter((r) => r.from === 'summary').sort((a, b) => a.at.localeCompare(b.at)).pop()
-  return { id: 'th-garden000001', title: 'Beds by the wall', state: 'working', tno: 1, createdAt: at(0), updatedAt: at(500), messages, ...(summary ? { reply: summary.text, replyAt: summary.at } : {}), ...extra }
+  return named({ id: 'th-garden000001', title: 'Beds by the wall', state: 'working', tno: 1, createdAt: at(0), updatedAt: at(500), messages, ...(summary ? { reply: summary.text, replyAt: summary.at } : {}), ...extra })
 }
 
 /** The items of `raw` in the Time view by conversation. */
@@ -402,7 +403,7 @@ describe('every message of a card has a status (2026-12-25)', () => {
   const at = (min: number) => new Date(Date.parse('2026-12-25T09:00:00.000Z') + min * 60_000).toISOString()
   const say = (name: string, min: number, text: string, more: object = {}) => ({ id: `rp-0b00000000${name.toLowerCase()}`, name, from: 'summary', kind: 'update', at: at(min), filedAt: at(min), text, ...more })
   const ask = (name: string, min: number, text: string, askId: string, more: object = {}) => say(name, min, text, { from: 'ask', kind: 'ask', ask: text, askId, options: ['Yes', 'No'], ...more })
-  const card = (messages: object[], more: object = {}) => ({ id: 'th-0b0000000000', title: 'Shed roof', state: 'needs', askId: 'ask-new', createdAt: at(-90), updatedAt: at(0), messages, ...more })
+  const card = (messages: object[], more: object = {}) => named({ id: 'th-0b0000000000', title: 'Shed roof', state: 'needs', askId: 'ask-new', createdAt: at(-90), updatedAt: at(0), messages, ...more })
   const his = (id: string, req: number, min: number, text: string, replies: object[]) => ({ id, at: at(min), text, via: 'chat', by: 'human', req, n: req, replies })
   const served = (t: object, ended?: Record<string, 'replied' | 'history'>) => ({ ...t, status5: { ...status5Of(t as never, Date.parse(at(1))), ...(ended ? { ended } : {}) } }) as never
   const OLD = 'Felt or tiles for the roof?', NEW = 'Tiles: red or grey?'

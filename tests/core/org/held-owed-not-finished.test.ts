@@ -21,6 +21,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { ackAnswersOn, ackLeavesOwed } from '../../../src/core/org/thread-answer-ack.js'
 import { threadOverdue, REPLY_DUE_MS } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const NODE = 'node-held-owed'
 const T0 = Date.now() - 60 * 60_000
@@ -86,11 +87,11 @@ describe('his Acknowledge leaves only the owed question: the card is worked on a
   })
 
   it('the rule (pure): owed only when everything else is read and a question is held', () => {
-    const t = caseS() as never
+    const t = named(caseS() as never) as never
     const acked = ackAnswersOn(t, [{ id: 'tm-b00002', at: at(3) }], at(20))
     expect(acked.ok && acked.last).toBe(false)
-    expect(ackLeavesOwed(caseS(), acked as never)).toBe(true)
-    expect(ackLeavesOwed(caseS('needs'), acked as never)).toBe(false)
+    expect(ackLeavesOwed(named(caseS() as never) as never, acked as never)).toBe(true)
+    expect(ackLeavesOwed(named(caseS('needs') as never) as never, acked as never)).toBe(false)
   })
 
   it('after it, the node is reminded of the held question by its words, the clock from when he asked it', async () => {

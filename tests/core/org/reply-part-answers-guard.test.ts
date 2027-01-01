@@ -72,6 +72,8 @@ const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
   'src/core/org/thread-handed-settle.ts withSettles': 'a hand-off row gains the requests found for it and their settle time: its words and marks are kept as they are',
   'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',
+  'src/core/org/which-message-name.ts withNames': 'puts on the kept answer which message it is: its words and marks stay',
+  'src/core/org/which-message.ts summaryPutOtherwise': 'the same answer, its record following a summary a reader put otherwise: never stored',
   'src/core/org/thread-one-wording.ts answersNow': 'reads the kept answer with the words its own reply says now, never one stored',
   'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back with its source checked',
   'src/core/org/thread-open-tags.ts cleanMessage': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back',
@@ -159,7 +161,9 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-answer-write.ts beforeOwnReply': 'takes an answer off a view for reading, never one stored',
     'src/core/org/thread-handed-settle.ts withSettles': 'adds the requests found and their settle time to a stored hand-off row, its words kept',
     'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back, its source checked',
-    'src/core/org/thread-one-wording.ts answersNow': 'reads the kept answer with the words its own reply says now, never one stored',
+    'src/core/org/which-message-name.ts withNames': 'puts on the kept answer which message it is: its words and marks stay',
+  'src/core/org/which-message.ts summaryPutOtherwise': 'the same answer, its record following a summary a reader put otherwise: never stored',
+  'src/core/org/thread-one-wording.ts answersNow': 'reads the kept answer with the words its own reply says now, never one stored',
     'src/core/org/thread-open-tags.ts cleanMessage': 'takes a raw opening tag off the stored words as it reads them, never new words and nothing written back',
     'src/core/org/thread-requests-replies.ts placedUnder': 'moves the copy of a moved reply\'s words to the message it answers, never onto one that has an answer',
     'src/core/org/thread-reworded-list.ts reworded': 'puts a few named words of the stored answer otherwise, asked for by hand from a list, as in the message it is a copy of: never another answer',
@@ -227,7 +231,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     // The turn's end files a part under the messages a holding part answered too, unless the words are another thread's answer
     // (`held` false: reply-part.ts heldFills).
     expect(code('src/core/org/reply-part.ts')).toMatch(/const fills = \(m: ThreadMessage\): boolean => held && m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\) && !\(gaveNews\(m\) && m\.at < answered\);[\s\S]{0,80}now\.has\(m\.id\) \|\| !!also\?\.\(m\) \|\| fills\(m\)/)
-    expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
+    expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.putOtherwise\(m\.answer, clipAnswerText\(/)
   })
 
   /**

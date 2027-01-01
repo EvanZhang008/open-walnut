@@ -11,6 +11,7 @@ import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js';
 import { settleVerdict } from '../../../src/core/org/thread-settle.js';
 import * as model from '../../../src/core/org/threads-model.js';
 import { cardView, exchangesOf, hasThreadNews, joinedNoteUnread, shownToHim, summaryUnread } from '../../../src/core/org/thread-view.js';
+import { named } from '../../../src/core/org/which-message-name.js';
 
 const T0 = Date.UTC(2026, 10, 21, 21, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
@@ -18,7 +19,7 @@ const by = 'task:lead' as const;
 const LONG = 'The soil of the long bed is too wet to dig today. '.repeat(40).trim();
 
 type T = model.OrgThread;
-const fileOf = (...threads: Array<Partial<T>>): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: threads.map((t) => ({
+const fileOf = (...threads: Array<Partial<T>>): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: threads.map((t) => named({
   id: 'th-aaaaaa', title: 'The long bed', state: 'answered', createdAt: at(0), updatedAt: at(10), by, messages: [], ...t }) as T) });
 const asked = (more: object = {}): T['messages'][number] => ({ id: 'tm-aaaaaa', at: at(0), text: 'How is the long bed?', via: 'chat', answer: { text: LONG, at: at(10) }, ...more });
 const SUMMARY = { reply: 'The fence along the beds is painted.', replyAt: at(12), reply_by: by };
@@ -61,8 +62,8 @@ describe('his reply typed on a card', () => {
 
   it('what he put aside until later is not read by it', () => {
     const until = at(9000), aside = (text: string, sec: number) => [{ name: 'A1', id: 'rp-000000000001', from: 'answer', kind: 'answer', at: at(sec), filedAt: at(sec), text, snoozed: { until, at: at(20), by: 'human' } }] as never;
-    expect(reads(onCard(fileOf({ messages: [asked({ replies: aside(LONG, 10) })], ...SUMMARY }), 60))).toMatchObject({ answer: false, summary: true });
-    const summary = onCard(fileOf({ messages: [asked({ replies: aside(SUMMARY.reply, 12) })], ...SUMMARY }), 60);
+    expect(reads(onCard(fileOf({ messages: [asked({ req: 1, round: 'A', replies: aside(LONG, 10) })], ...SUMMARY }), 60))).toMatchObject({ answer: false, summary: true });
+    const summary = onCard(fileOf({ messages: [asked({ req: 1, round: 'A', replies: aside(SUMMARY.reply, 12) })], ...SUMMARY }), 60);
     expect(reads(summary)).toMatchObject({ answer: true, summary: false });
     expect(reads(onCard(fileOf({ opener: { text: LONG, at: at(1), from: 'task', by, snoozed: { until, at: at(20), by: 'human' } } as never, messages: [asked()] }), 60))).toMatchObject({ answer: true, opener: false });
   });
@@ -93,8 +94,8 @@ describe('his reply typed on a card', () => {
     const until = at(9000), aside = [{ name: 'A1', id: 'rp-000000000001', from: 'answer', kind: 'answer', at: at(10), filedAt: at(10), text: LONG, snoozed: { until, at: at(20), by: 'human' } }] as never;
     const known = (more: object, act: object, patch: object = {}) => { const f = fileOf({ messages: [asked(more)] }), said = model.fileMessage(f, { threadId: 'th-aaaaaa', text: 'And the south bed?', via: 'follow-up', at: at(60), messageId: 'tm-bbbbbb', ...act } as never); return model.updateThread(said.file, 'th-aaaaaa', { known: 'all', ...patch }, by, at(700)).thread.messages[0]!.readAt; };
     expect(known({}, { drewTo: at(12) })).toBe(at(12));
-    expect(() => known({ replies: aside }, { drewTo: at(12) })).toThrow(/has not replied on its card/);
-    expect(() => known({ replies: aside }, { via: 'chat' }, { user_words: 'And the south bed?' })).toThrow(/has not replied on its card/);
+    expect(() => known({ req: 1, round: 'A', replies: aside }, { drewTo: at(12) })).toThrow(/has not replied on its card/);
+    expect(() => known({ req: 1, round: 'A', replies: aside }, { via: 'chat' }, { user_words: 'And the south bed?' })).toThrow(/has not replied on its card/);
     const brought = { mergedFrom: 'th-cccccc', mergedAt: at(50) };
     expect(() => known(brought, { drewTo: at(12) })).toThrow(/has not replied on its card/);
     expect(known(brought, { drewTo: at(50) })).toBe(at(50));

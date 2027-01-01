@@ -24,6 +24,7 @@ import { mergeThread, patchThread, readThreads, setThreadAnswers, storedThreads 
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { madeUpThread, seeded } from '../../helpers/made-up-threads.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}` as const
@@ -40,7 +41,7 @@ const read = { acted: { at: at(5), how: 'ack' } }
 const opener = { id: 'rp-0000000000f1', text: 'The fence is old.', at: at(1), from: 'node', by: BY, req: 9, round: 'A', n: 1, replies: [] }
 
 const live = async (more: Raw = {}) => { await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, ...more } } as never); await refreshPromptInputs() }
-const stored = async (x = 'a'): Promise<Raw> => (((await storedThreads(N)).stored as Raw).threads as Raw[]).find((t) => t.id === id(x))!
+const stored = async (x = 'a'): Promise<Raw> => withoutWhichMessage((((await storedThreads(N)).stored as Raw).threads as Raw[]).find((t) => t.id === id(x))!)
 const all = (t: Raw): Array<{ head: string; r: Raw }> => [t.opener, ...t.messages].filter(Boolean).flatMap((h: Raw) => (h.replies ?? []).map((r: Raw) => ({ head: h.id, r })))
 const said = (t: Raw) => all(t).filter(({ r }) => r.text === SAID)
 const unread = async (x = 'a') => { const t = (await readThreads(N)).threads.find((y) => y.id === id(x))!; return statusItemsOf(t as never).filter((i) => i.item.author === 'node' && !i.item.acted && !i.item.told).flatMap((i) => i.boxes ?? []) }

@@ -16,7 +16,7 @@ import { wordJudgeCallsIn } from '../helpers/word-judge-calls.js'
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const listed = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/setup/word-judge-calls.json'), 'utf8')) as { comparisons: string[]; callers: string[] }
 /** How many callers are left. Lower it with each one removed. */
-const CALLERS_MAX = 241
+const CALLERS_MAX = 232
 
 const found: string[] = []
 for (const file of execFileSync('git', ['ls-files', 'src', 'web/src'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')) {

@@ -19,6 +19,7 @@ import { normalizeThreads, setAnswers, updateThread, type OrgThread, type Thread
 import { answeredUpTo } from '../../../src/core/org/thread-answer-facts.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
 import { holdSettles, requestsOfRow, settledFills, withSettles, type HoldSettle, type SettleRow } from '../../../src/core/org/thread-handed-settle.js'
+import { namedFile } from '../../../src/core/org/which-message-name.js'
 
 
 type T = ViewThread<ViewMessage> & { id: string; state: string }
@@ -44,7 +45,7 @@ function stored(messages: object[], extra: object = {}): ThreadsFile {
 function settledFile(f: ThreadsFile, s: ReadonlyMap<string, HoldSettle>): { file: ThreadsFile } {
   const stamped = withSettles(f, s)
   const fills = settledFills(f, s)
-  return { file: fills.size ? setAnswers(stamped, fills).file : stamped }
+  return { file: namedFile(f, f, fills.size ? setAnswers(stamped, fills).file : stamped) }
 }
 /** The file as the records make it: settles read, and the fills they make. */
 const settled = (f: ThreadsFile, rows: SettleRow[], turnStart?: number) => settledFile(f, holdSettles(f, rows, () => turnStart)).file

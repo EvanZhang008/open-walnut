@@ -23,6 +23,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-b', BY = `task:${N}` as const, T = 'th-00000000000c'
@@ -40,7 +41,7 @@ const beans = (one: Raw = {}, two: Raw = {}, more: Raw = {}): Raw => ({
   messages: [his(1, [reply(1, 20, SAID, one)]), his(2, [reply(2, 20, SAID, two)]), his(3, [reply(3, 30, 'The compost is in.')])], ...more })
 const PAIR = { thread: T, reply: rp(1), other: rp(2) }
 
-const stored = async (): Promise<Raw> => structuredClone(((await storedThreads(N)).stored as Raw).threads[0])
+const stored = async (): Promise<Raw> => structuredClone((withoutWhichMessage((await storedThreads(N)).stored) as Raw).threads[0])
 const dry = (...pairs: Array<Partial<typeof PAIR>>) => runOneShape({ dryRun: true, step: 'one_of_two', pairs: pairs.map((x) => ({ ...PAIR, ...x })) })
 const step = async (...pairs: Array<Partial<typeof PAIR>>) => { const plan = await dry(...pairs); return { plan, wrote: await runOneShape({ dryRunAt: plan.at, step: 'one_of_two' }) } }
 const undo = async () => takeOneShapeBack('all', { step: 'one_of_two', dryRunAt: (await takeOneShapeBack('all', { step: 'one_of_two', dryRun: true })).at })

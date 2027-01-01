@@ -16,6 +16,7 @@ import { withRequests, type NumberMarks } from '../../../src/core/org/thread-req
 import type { SaidLine } from '../../../src/core/org/reply-said.js'
 import { cardsNowRead } from '../../../src/core/org/reply-card-decision.js'
 import type { CardTag } from '../../../src/lib/card-tag.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 const NODE = 'node-garden'
 const T = 'th-eeeeee000011'
@@ -77,7 +78,7 @@ describe('continues (C3, C8, C12)', () => {
       { no: 1, status: 'working', replies: ['A1 told'] },
       { no: 3, status: 'fyi', replies: ['B1 answer'] },
     ])
-    expect(oldCard(placed.file)).toEqual(oldCard(guessed))
+    expect(withoutWhichMessage(oldCard(placed.file))).toEqual(withoutWhichMessage(oldCard(guessed)))
   })
 
   it('C8: continues="#1 #3" is one reply under #3, the newest, naming #1', () => {

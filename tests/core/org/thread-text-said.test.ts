@@ -34,6 +34,7 @@ import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { unnumbered } from '../../helpers/numbered-threads.js'
 import { _forgetNumberMarks, readNumberMarks, threadNumbersPath } from '../../../src/core/org/thread-numbers.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}` as const, SID = '5e55104a-0000-4000-8000-0000000b0a01'
@@ -72,9 +73,12 @@ function randomCards(from = 20261227, shut: Raw[] = [{ closed: { how: 'acked', a
 /** The random cards as they are, and with every second one from before numbers: no number and no filed reply. */
 const ROWS: Array<[string, (t: Raw, i: number) => Raw]> = [['numbered', (t) => t], ['half with no number', (t, i) => (i % 2 ? unnumbered(t as never) : t)]]
 
-const stored = async (n = 1): Promise<Raw> => (((await storedThreads(N)).stored as Raw).threads as Raw[]).find((t) => t.id === id(n))!
+const stored = async (n = 1): Promise<Raw> => withoutWhichMessage(its((await storedThreads(N)).stored, n)), its = (file: unknown, n: number): Raw => ((file as Raw).threads as Raw[]).find((t) => t.id === id(n))!
 /** What he sees of a card, a closed one too. */
-const seen = async (n = 1) => { const { read } = await storedThreads(N), s = status5Of(read(await stored(n)) as unknown as Status5Thread, NOW); return { ...s, unread: Object.values(s.messages).filter((m) => m === 'read').length + Object.values(s.unrecorded ?? {}).filter((m) => m === 'read').length } }
+const seenIn = ({ stored: file, read }: Awaited<ReturnType<typeof storedThreads>>, n: number) => { const s = status5Of(read(its(file, n)) as unknown as Status5Thread, NOW); return { ...s, unread: Object.values(s.messages).filter((m) => m === 'read').length + Object.values(s.unrecorded ?? {}).filter((m) => m === 'read').length } }
+const seen = async (n = 1) => seenIn(await storedThreads(N), n)
+/** The same of the first `n` cards, from one read of the node. */
+const seenOf = async (n: number) => { const file = await storedThreads(N); return Object.fromEntries(Array.from({ length: n }, (_x, i) => [id(i + 1), seenIn(file, i + 1)] as const)) }
 type Step = 'old_texts' | 'asks_filed'
 const plan = (step: Step = 'old_texts') => runOneShape({ dryRun: true, step })
 const run = async (step: Step = 'old_texts') => { const dry = await plan(step); return { dry, wrote: await runOneShape({ dryRun: false, dryRunAt: dry.at, step }) } }
@@ -271,12 +275,12 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await put(...cards)
     // The summaries first: a text he has read must not speak for a summary he has not that says it again.
     const first = await runOneShape({ dryRun: true, step: 'summary_reply' }); await runOneShape({ dryRun: false, dryRunAt: first.at, step: 'summary_reply' })
-    const all = async () => Object.fromEntries(await Promise.all(cards.map(async (_c, i) => [id(i + 1), await seen(i + 1)] as const)))
-    const was = await all(), kept = JSON.parse(JSON.stringify((await storedThreads(N)).stored)) as Raw, { dry, wrote } = await run(), is = await all()
+    const all = () => seenOf(cards.length)
+    const was = await all(), kept = JSON.parse(JSON.stringify(withoutWhichMessage((await storedThreads(N)).stored))) as Raw, { dry, wrote } = await run(), is = await all()
     expect(dry.not_adding_up).toMatchObject({ count: 0, first: [] })
     expect(wrote.texts!.put.count).toBeGreaterThan(80)
     // Nothing is stored as answering nothing but a summary.
-    expect(((await storedThreads(N)).stored as Raw).threads.flatMap((t: Raw) => t.messages.flatMap((m: Raw) => m.replies ?? [])).filter((r: Raw) => r.noAnswer && r.from !== 'summary')).toEqual([])
+    expect((withoutWhichMessage((await storedThreads(N)).stored) as Raw).threads.flatMap((t: Raw) => t.messages.flatMap((m: Raw) => m.replies ?? [])).filter((r: Raw) => r.noAnswer && r.from !== 'summary')).toEqual([])
     for (const c of cards) {
       const [a, b] = [was[c.id]!, is[c.id]!]
       expect([b.thread, b.unanswered], c.id).toEqual([a.thread, a.unanswered])
@@ -295,13 +299,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await plan()).texts!.put.count).toBe(0)
     await back(wrote.at)
     const plain = (f: Raw) => f.threads.map((t: Raw) => ({ ...t, nextN: 90 }))
-    expect(plain((await storedThreads(N)).stored as Raw)).toEqual(plain(kept))
+    expect(plain(withoutWhichMessage((await storedThreads(N)).stored) as Raw)).toEqual(plain(kept))
   })
 
   it.each<[string, (t: Raw, i: number) => Raw]>(ROWS)('%s: the next ordinary write of the node opens no closed card after it, and moves nothing it would not move without it', async (_how, as) => {
     const today = new Date(Date.now() - 3600_000).toISOString(), other = card(900, { title: 'Path' }), quiet = { ...other, messages: [his(3, 10, { id: tm(9001), replies: [reply(9001, 'D1', 20, NEW, READ)] })] }
     const cards = randomCards(7, [{ closed: { how: 'acked', at: today, by: 'human' } }, { closed: { how: 'acked', at: today, by: BY, why: 'All beds are dug.' } }, { closed: { how: 'dropped', at: today, by: 'task:bed-b' } }]).map(as)
-    const all = async () => Object.fromEntries(await Promise.all(cards.map(async (_c, i) => { const s = await seen(i + 1), t = await stored(i + 1); return [id(i + 1), { thread: s.thread, unread: s.unread, waits: s.unanswered?.join() ?? '', closed: t.closed?.at ?? '', again: !!t.openedAgain, decision: JSON.stringify([t.state === 'needs', t.ask, t.options]) }] as const })))
+    const all = async () => { const file = await storedThreads(N); return Object.fromEntries(cards.map((_c, i) => { const s = seenIn(file, i + 1), t = its(file.stored, i + 1); return [id(i + 1), { thread: s.thread, unread: s.unread, waits: s.unanswered?.join() ?? '', closed: t.closed?.at ?? '', again: !!t.openedAgain, decision: JSON.stringify([t.state === 'needs', t.ask, t.options]) }] as const })) }
     const asked: number[] = []
     const go = async (step: boolean) => {
       await fresh(); await put(...cards, quiet)
@@ -370,7 +374,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const one = (n: number) => card(n, { messages: [his(n, 10, { answer: answer(20), replies: [reply(10 + n, 'B1', 30, NEW)] })] })
     await put(one(1), one(2))
     await fsp.writeFile(path.join(dir, 'bed-private-1.json'), JSON.stringify({ version: 1, taskId: 'bed-private-1', threads: [one(3)] })); if (onDb) await readThreads('bed-private-1')
-    const was = await stored(2), theirs = JSON.stringify((await storedThreads('bed-private-1')).stored), skip = [` ${id(2).toUpperCase()} `, 'BED-priv']
+    const was = await stored(2), theirs = JSON.stringify(withoutWhichMessage((await storedThreads('bed-private-1')).stored)), skip = [` ${id(2).toUpperCase()} `, 'BED-priv']
     // A name that is of nothing stops the run: the card it was meant for would be read and changed.
     for (const wrong of [id(8), 'bed-privat3', '  ']) await expect(runOneShape({ dryRun: true, step: 'old_texts', skip: [...skip, wrong] })).rejects.toMatchObject({ status: 404, code: 'unknown_skip' })
     await expect(runOneShape({ dryRun: true, step: 'old_texts', skip: [id(3), 'bed-private-1'] })).rejects.toThrow(/left out whole/)
@@ -379,7 +383,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await expect(runOneShape({ dryRun: false, dryRunAt: dry.at, step: 'old_texts', skip: [id(2)] })).rejects.toThrow(/numbers first/)
     const wrote = await runOneShape({ dryRun: false, dryRunAt: dry.at, step: 'old_texts' })
     expect([wrote.left_out, wrote.texts!.put.count, wrote.nodes.written]).toEqual([{ named: 2, tasks: 1, threads: 1 }, 1, 1])
-    expect([await stored(2), JSON.stringify((await storedThreads('bed-private-1')).stored)]).toEqual([was, theirs])
+    expect([await stored(2), JSON.stringify(withoutWhichMessage((await storedThreads('bed-private-1')).stored))]).toEqual([was, theirs])
     await back(wrote.at)
     expect([(await stored(1)).messages[0].replies.length, await stored(2)]).toEqual([1, was])
   })

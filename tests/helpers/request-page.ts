@@ -12,6 +12,7 @@ import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { everyBoxAck } from '../../web/src/components/org/thread-card-ack'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { messageRowsOf } from '../../web/src/components/org/thread-message-rows'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const NONE = new Set<string>()
 
@@ -23,14 +24,16 @@ export const requestSwitches = (on: boolean): void => {
 }
 
 /** The boxes of `raw` as the page draws them, and the thread with its statuses. */
-export function requestPageBoxes(raw: OrgThread) {
+export function requestPageBoxes(stored: OrgThread) {
+  const raw = named(stored)
   const t = { ...raw, status5: status5Of(raw as never, Date.now()) } as never as Parameters<typeof conversationsOf>[0]
   const made = everyBoxAck(boxesOfCard(t as never, cardView(t as never, NONE, { reply: true }) as never, NONE, raw.state === 'needs', Date.now()))
   return { t, boxes: requestBoxes(messageRowsOf(made, { title: t.title }, false), t, conversationsOf(t)!) }
 }
 
 /** What the page draws of `raw`: its group and head, and each box that says something with its word and key. */
-export function requestPage(raw: OrgThread) {
+export function requestPage(stored: OrgThread) {
+  const raw = named(stored)
   const t = { ...raw, status5: status5Of(raw as never, Date.now()) } as never as Parameters<typeof conversationsOf>[0]
   const card = cardView(t as never, NONE, { reply: true })
   const made = everyBoxAck(boxesOfCard(t as never, card as never, NONE, raw.state === 'needs', Date.now()))

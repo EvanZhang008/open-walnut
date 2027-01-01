@@ -15,12 +15,13 @@ import { oneBody } from '../../../src/core/org/thread-one-body.js'
 import { pressedReplies } from '../../../src/core/org/thread-press-replies.js'
 import { repliedSeen } from '../../../src/core/org/thread-requests-ack.js'
 import { replyBox } from '../../../src/core/org/thread-requests.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
 const SAME = 'The long bed is dug and the beans went in this morning.'
 const reply = (n: number, min: number, extra: object = {}) => ({ id: `rp-${String(n).padStart(12, '0')}`, n, name: `A${n}`, kind: 'answer', text: SAME, at: at(min), filedAt: at(min), from: 'summary', placed: true, ...extra })
 const his = (id: string, req: number, min: number, replies: object[], extra: object = {}) => ({ id, req, round: 'A', via: 'chat', at: at(min), text: 'Is it dug?', replies, ...extra })
-const thread = (messages: object[], extra: object = {}) => ({ id: 'th-garden000001', title: 'Beds', state: 'answered', tno: 1, createdAt: at(0), updatedAt: at(60), messages, ...extra }) as never
+const thread = (messages: object[], extra: object = {}) => named({ id: 'th-garden000001', title: 'Beds', state: 'answered', tno: 1, createdAt: at(0), updatedAt: at(60), messages, ...extra }) as never
 
 beforeAll(() => { setAnswerReplacedRead(() => true) })
 afterAll(() => { setAnswerReplacedRead(() => false) })

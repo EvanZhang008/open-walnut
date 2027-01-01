@@ -11,6 +11,7 @@ import { writeFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
+import { named } from '../../src/core/org/which-message-name.js'
 
 vi.hoisted(() => {
   class StorageShim {
@@ -83,7 +84,7 @@ const reply = (min: number, text: string, more: Row = {}) => ({ name: 'A1', id: 
 const asked = (n: number, min: number, text: string, more: Row = {}) => ({ id: `tm-0b1c2d3e5b${n.toString(16).padStart(2, '0')}`, at: at(min), text, via: 'chat', readsNothing: true, req: n, round: 'A', ...more })
 const answered = (n: number, min: number, text: string, answer: string, more: Row = {}) => asked(n, min, text, { answer: { text: answer, at: at(min - 5), part: true }, replies: [reply(min - 5, answer, more)] })
 const old = asked(1, 90, 'Which mulch?', { readAt: at(70), answer: { text: 'Bark.', at: at(85), part: true }, replies: [reply(85, 'Bark.', { acted: { how: 'ack', at: at(70) } })] })
-const card = (id: string, more: Row = {}): Row => ({ id: `th-0b1c2d3e5c${id}`, title: 'Mulch for the roses', titled: true, state: 'answered', createdAt: at(100), updatedAt: at(5), latest: 'The bark is here; two beds are still open.', messages: [old, answered(2, 30, 'How thick a layer?', LONG), answered(3, 20, 'And for the hedge?', 'Three centimetres under the hedge.')], ...more })
+const card = (id: string, more: Row = {}): Row => named({ id: `th-0b1c2d3e5c${id}`, title: 'Mulch for the roses', titled: true, state: 'answered', createdAt: at(100), updatedAt: at(5), latest: 'The bark is here; two beds are still open.', messages: [old, answered(2, 30, 'How thick a layer?', LONG), answered(3, 20, 'And for the hedge?', 'Three centimetres under the hedge.')], ...more })
 const DECIDE: Row = { state: 'needs', needsAt: at(10), ask: 'Now, or after the rain?', askId: 'ask-mulch-1', options: [{ id: 'now', label: 'Mulch now', recommended: true, detail: 'The bark is dry today' }, { id: 'rain', label: 'After the rain', detail: 'Two days later' }], reply: 'The bark is here.', replyAt: at(10), replyIs: 'reply' }
 const later = (min: number) => new Date(NOW + min * 60_000).toISOString()
 

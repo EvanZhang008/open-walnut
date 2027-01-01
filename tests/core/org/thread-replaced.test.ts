@@ -16,6 +16,7 @@ import { closeReplaced, namedRefusal, namedVerdict, otherAsksWords, ownNeedsThre
 import { askedNowOn, heldWhy, holdsHim, HOLDS, replacedLine } from '../../../src/core/org/thread-ended.js'
 import { threadStatus, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 import { THREAD_STATES, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const NOW = Date.parse('2026-11-24T12:00:00Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
@@ -50,7 +51,7 @@ const own = (over: Partial<OrgThread> = {}): OrgThread => ({
   messages: [], opener: { by: BY, from: 'task', at: ago(50), text: 'Order larch posts?' },
   reply: 'Order larch posts for the orchard fence? I recommend it: a third cheaper than oak.', replyAt: ago(50), createdAt: ago(50), updatedAt: ago(50), by: BY, ...over,
 }) as OrgThread
-const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: LEAD, threads } as ThreadsFile)
+const file = (...threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: LEAD, threads: threads.map((t) => named(t)) } as ThreadsFile)
 /** The question on `t`, ended as replaced by `now`, nothing else of it changed. */
 const endedOn = (t: OrgThread, now: string) => {
   expect(askedNowOn(t)).toBe(now)

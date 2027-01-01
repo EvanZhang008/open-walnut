@@ -9,13 +9,15 @@ import { cardView, STAND_IN_MAX } from '../../../src/core/org/thread-view.js'
 import { replyIsCardIn } from '../../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { THREADS_BY_RUN } from '../../../src/core/experimental.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
 
 const TABLE = '| Case | Height |\n|---|---|\n| Deer | 2 m |\n| Rabbits | 1 m |'
 const ANSWER = `The fence height by case:\n\n${TABLE}\n\n${'The posts go in on Monday. '.repeat(20).trim()}`
 
-const thread = (over: Partial<OrgThread> = {}): OrgThread => ({
+// As the store hands it out: its words say which message they are.
+const thread = (over: Partial<OrgThread> = {}): OrgThread => named({
   id: 'th-aaaaaaaaaaaa', title: 'Orchard fence', state: 'answered', createdAt: at(0), updatedAt: at(2), by: 'task:lead-1',
   messages: [{ id: 'tm-aaaaaaaaaaaa', text: 'how tall should the fence be?', via: 'chat', at: at(0), answer: { text: ANSWER, at: at(1) } }],
   ...over,

@@ -27,6 +27,7 @@ import { switchesMoved } from '../../../src/core/switch-epoch'
 import { markThreadsReadOnly } from '../../../src/core/org/thread-kept'
 import { corrected, get, revert, saidAgain, twoForOne, twoForOneTwice } from '../../helpers/said-replaced-shapes'
 import type { OrgThread } from '../../../src/core/org/threads-model'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const sw = { card: true, said: true, holding: undefined as string | undefined, heldRead: undefined as string | undefined, choice: false }
 beforeAll(() => {
@@ -169,14 +170,14 @@ describe('readings kept per thread object', () => {
 
   it('the summary\'s host follows the card across a join\'s check: kept before, worked out again after', () => {
     // A first message, answered; then one joined in recently (its check pending), answered by the words the summary holds.
-    const t = {
+    const t = named({
       id: 'th-host-join', title: 'Barrel order', state: 'answered', createdAt: at(0), updatedAt: at(20),
       reply: 'Six oak barrels are ordered.', replyAt: at(20), by: 'task:node-a',
       messages: [
         { id: 'tm-hj-1', at: at(2), text: 'Is the cellar clear?', via: 'chat', answer: { text: 'The cellar is clear.', at: at(4), part: true } },
         { id: 'tm-hj-2', at: at(10), text: 'And the barrels?', via: 'chat', joined: 'recent', answer: { text: 'Six oak barrels are ordered.', at: at(20), part: true } },
       ],
-    } as unknown as OrgThread
+    } as unknown as OrgThread)
     const before = T0 + 3600_000
     const after = T0 + 10_000 + JOIN_CHECK_MS + 3600_000
     const hostAt = (now: number) => readAll([t], now, true)[0]!.host as { messages: Array<{ id: string }> } | null

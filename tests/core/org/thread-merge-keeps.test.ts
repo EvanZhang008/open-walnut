@@ -13,6 +13,7 @@ import { seenAt } from '../../helpers/threads-in-sight.js'
 import { messageStatus, status5Of, statusItemsOf, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 import { guardWrite } from '../../../src/core/org/organize/guards.js'
 import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
+import { namedFile } from '../../../src/core/org/which-message-name.js'
 
 const NODE = 'garden-lead', BY = `task:${NODE}` as const
 const T0 = Date.parse('2026-12-10T08:00:00.000Z'), NOW = T0 + 86_400_000
@@ -141,7 +142,7 @@ describe('the Undo of one merge leaves what another merge filed', () => {
     return { ...file, threads: threads.map((t) => (read ? { ...t, entriesRead: { ...t.entriesRead, description: t.replyAt } } as OrgThread : t)) }
   }
   const merge = (f: ThreadsFile, from: string, into: string, min: number) => asStored(f, mergeThreads(f, from, into, BY, at(min), { carry: true }).file, Date.parse(at(min)))
-  const undo = (f: ThreadsFile, into: string, from: string, min: number) => unmergeThread(f, into, from, 'human', at(min))!.file
+  const undo = (f: ThreadsFile, into: string, from: string, min: number) => namedFile(f, f, unmergeThread(f, into, from, 'human', at(min))!.file)
   const of = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
   /** Every message with its id, words and act, and what the summary reads as. */
   const shape = (t: OrgThread) => ({ said: replies(t).map((r) => [r.id, r.text, r.acted]), reply: t.reply, status: statusItemsOf(t as unknown as Status5Thread).map((x) => [x.key, messageStatus(x.item, NOW)]) })
@@ -178,6 +179,8 @@ describe('every order of merges over three and four cards, undone last one first
     return { ...file, threads: file.threads.map((t, k) => ({ ...t, reply: `The ${TAGS[k]} waits for its turn.`, replyAt: at(61 + k), reply_by: BY, ...(read(k) ? { entriesRead: { ...t.entriesRead, description: at(61 + k) } } : {}) }) as OrgThread) }
   }
 
+  /** An Undo as the store writes it. */
+  const undone = (f: ThreadsFile, into: string, from: string, min: number) => namedFile(f, f, unmergeThread(f, into, from, 'human', at(min))!.file)
   /** Every way to merge on from `f`; each merge is undone and must give back `f` before its caller undoes its own. Answers how many it undid. */
   function walk(f: ThreadsFile, min: number, story: string): number {
     const was = shapes(f)
@@ -188,12 +191,12 @@ describe('every order of merges over three and four cards, undone last one first
       const merged = asStored(f, mergeThreads(f, from.id, into.id, BY, at(min), { carry: true }).file, Date.parse(at(min)))
       expect(mergeLoss(from, into, merged.threads.find((t) => t.id === into.id)!, NOW), step).toBeNull()
       n += 1 + walk(merged, min + 1, step)
-      const u = unmergeThread(merged, into.id, from.id, 'human', at(min + 10))!
-      expect(shapes(u.file), step).toEqual(was)
+      const back = undone(merged, into.id, from.id, min + 10)
+      expect(shapes(back), step).toEqual(was)
       // And every merge under it, on the file the Undo left, one after the other.
-      for (let g = u.file, left = min - 1; left >= 70; left--) {
+      for (let g = back, left = min - 1; left >= 70; left--) {
         const last = g.threads.filter((t) => t.mergedInto).sort((a, b) => b.mergedInto!.at.localeCompare(a.mergedInto!.at))[0]!
-        g = unmergeThread(g, last.mergedInto!.id, last.id, 'human', at(min + 20 - left + 70))!.file
+        g = undone(g, last.mergedInto!.id, last.id, min + 20 - left + 70)
         if (left === 70) expect(shapes(g), `${step} all undone`).toEqual(began)
       }
     }

@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { named } from '../../src/core/org/which-message-name.js'
 
 // Where a draft is kept: there before the page's modules read it.
 vi.hoisted(() => { class S { m = new Map<string, string>(); getItem(k: string) { return this.m.has(k) ? this.m.get(k)! : null } setItem(k: string, v: string) { this.m.set(k, String(v)) } removeItem(k: string) { this.m.delete(k) } clear() { this.m.clear() } key(i: number) { return [...this.m.keys()][i] ?? null } get length() { return this.m.size } }
@@ -77,7 +78,7 @@ const ACK = (min: number) => ({ how: 'ack', at: at(min) })
 const row = (n: number, { loose = false, untitled = 0, last = undefined as object | undefined } = {}) => {
   const messages = Array.from({ length: n }, (_, i) => ({ id: `tm-0a1b2c3d4f${String(i).padStart(2, '0')}`, at: at(100 - i * 5), text: `Plant bed ${i + 1}.`, title: `Bed ${i + 1}`, ...(i < untitled ? {} : { asks: `Bed ${i + 1} planted` }), via: 'chat', by: 'human', req: i + 1, round: 'A', replies: [reply(`${i + 1}`, 99 - i * 5, `Bed ${i + 1} is planted.`, i < n - 1 ? ACK(50) : last)] }))
   const opener = loose ? { id: 'rp-0a1b2c3d4eff', from: 'node', by: 'agent', at: at(101), text: 'Seeds came today.', req: 90, round: 'A', replies: [{ name: 'A1', at: at(101), filedAt: at(101), kind: 'answer', text: 'Seeds came today.', from: 'opener', acted: ACK(50) }] } : undefined
-  const t = { id: 'th-0a1b2c3d4f08', title: 'Beds', titled: true, state: last ? 'working' : 'answered', createdAt: at(110), updatedAt: at(5), messages, ...(opener ? { opener } : {}) }
+  const t = named({ id: 'th-0a1b2c3d4f08', title: 'Beds', titled: true, state: last ? 'working' : 'answered', createdAt: at(110), updatedAt: at(5), messages, ...(opener ? { opener } : {}) })
   return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
 }
 async function draw(t: object, tasks: object[] = []): Promise<void> {
@@ -352,9 +353,8 @@ it('an answer he has not read stands over the decision it was given before, outs
     { ...reply('2', 20, ASK), kind: 'ask', from: 'answer', ask: 'Which day?', askId: 'ask-1', options: ['Monday', 'Friday'] },
   ] })
   Object.assign(t, { state: 'needs', ask: 'Which day?', askId: 'ask-1', needsAt: at(20), reply: ASK, replyAt: at(20), options: [{ id: 'o1', label: 'Monday' }, { id: 'o2', label: 'Friday' }] })
-  delete t.status5
-  t.status5 = status5Of(t as never, NOW)
-  await draw(t)
+  const { status5: _was, whichMessage: _had, ...bare } = t, its = named(bare)
+  await draw({ ...its, status5: status5Of(its as never, NOW) })
   const news = [...host.querySelectorAll('[data-testid="org-request-response"]')].find((x) => x.textContent!.includes('All of it fits in one van.'))!
   expect(news.querySelector('[data-testid="org-response-ack"]'), news.outerHTML).toBeTruthy()
   expect(news.closest('.is-decision'), 'his choice greys the decision box whole').toBeNull()
@@ -524,7 +524,7 @@ describe('a question he is asked, and his questions nobody answered, are on the 
   const serve = (t: object) => ({ ...t, status5: status5Of(t as never, NOW) }) as never as { id: string }
   const his = (n: number, minAgo: number, text: string, more: object = {}) => ({ id: `tm-0a1b2c3d4f${String(n).padStart(2, '0')}`, at: at(minAgo), text, via: 'chat', by: 'human', ownAnswer: true, req: n, round: 'A', ...more })
   const ans = (n: string, minAgo: number, text: string, acted?: object) => ({ ...reply(n, minAgo, text, acted), kind: 'answer', from: 'answer' })
-  const base = (id: string, messages: object[], more: object = {}) => ({ id: `th-0a1b2c3d5${id}`, title: 'Beds', titled: true, state: 'answered', createdAt: at(110), updatedAt: at(2), messages, ...more })
+  const base = (id: string, messages: object[], more: object = {}) => named({ id: `th-0a1b2c3d5${id}`, title: 'Beds', titled: true, state: 'answered', createdAt: at(110), updatedAt: at(2), messages, ...more })
   const ASK = { ask: 'Which shade do we put up?', askId: 'ak-0a1b2c3d01' }, WORDS = 'Both stand in pots at the nursery.'
   const question = (more: object = {}) => ({ name: 'A2', id: 'rp-0a1b2c3d4e22', at: at(70), filedAt: at(70), kind: 'ask', from: 'ask', text: WORDS, ...ASK, options: ['A new net', 'Hurdles'], placed: true, ...more })
   const thanks = (n: number, req: number, minAgo: number) => ({ ...his(n, minAgo, 'ok, thanks', { reactsTo: { req } }), req: undefined })
@@ -625,12 +625,12 @@ it.each([['to read', undefined], ['read', ACK(3)]] as Array<[string, object | un
   const words = 'The corner house hears it first.'
   const say = (n: string, min: number, text: string, more: object = {}) => ({ ...reply(n, min, text), kind: 'answer', from: 'answer', ...more })
   const his = (n: number, min: number, text: string, more: object) => ({ id: `tm-0a1b2c3d4f0${n}`, at: at(min), text, via: 'chat', req: n, round: 'A', ownAnswer: true, ...more })
-  const t = { id: 'th-0a1b2c3d4f08', title: 'Beds', titled: true, state: 'answered', createdAt: at(110), updatedAt: at(5), reply: words, replyAt: at(5), reply_by: 'task:x', messages: [
+  const t = named({ id: 'th-0a1b2c3d4f08', title: 'Beds', titled: true, state: 'answered', createdAt: at(110), updatedAt: at(5), reply: words, replyAt: at(5), reply_by: 'task:x', messages: [
     his(1, 100, 'Can the alarm go off?', { asks: 'Alarm', replies: [say('1', 99, 'Answer one.', { acted: ACK(98) })] }),
     his(2, 90, 'Did the roses freeze?', { asks: 'Roses', replies: [say('2', 89, 'Answer two.', { acted: ACK(88) })] }),
     his(3, 20, 'who hears the bell', { sameAs: 'tm-0a1b2c3d4f01' }),
     his(4, 15, 'and the tulips', { sameAs: 'tm-0a1b2c3d4f02', replies: [say('4', 5, words, { from: 'summary', noAnswer: true, ...(acted ? { acted } : {}) })] }),
-  ] }
+  ] })
   const drawn = { ...t, status5: status5Of(t as never, NOW) }
   await draw(drawn)
   const says = entries().map((x) => x.textContent!)

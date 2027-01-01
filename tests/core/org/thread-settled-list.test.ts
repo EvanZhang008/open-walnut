@@ -21,6 +21,7 @@ import { storedReplies } from '../../../src/core/org/thread-one-shape.js'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 import { storeNumbered } from '../../helpers/numbered-threads.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 /** Two hours ago, never a set date: a closed card is out of sight once it is a week old (threads-week.ts), and the cases read the real clock. */
@@ -30,7 +31,7 @@ const A = 'th-00000000000a', B = 'th-00000000000b', C = 'th-00000000000c', id = 
 const reply = (n: number, text: string, more: Raw = {}): Raw => ({ name: `A${n}`, id: id(n), n, from: 'answer', at: at(n), filedAt: at(n), text, kind: 'answer', ...more })
 const thread = (tid: string, replies: Raw[], more: Raw = {}): Raw => ({ id: tid, title: 'Pears', state: 'answered', by: 'agent', createdAt: at(0), updatedAt: at(60), reply: replies.at(-1)!.text, replyAt: replies.at(-1)!.at, messages: [{ id: tid.replace('th', 'tm'), at: at(1), text: 'Is it ready?', via: 'chat', n: 1, req: 2, round: 'A', replies }], opened: { by: 'node', at: at(0) }, ...more })
 const put = async (threads: Raw[]) => { await fsp.mkdir(dir, { recursive: true }); await fsp.writeFile(file, JSON.stringify({ version: 1, taskId: 'bed-a', threads })) }
-const text = () => fsp.readFile(file, 'utf8'), stored = async (): Promise<Raw[]> => JSON.parse(await text()).threads
+const text = () => fsp.readFile(file, 'utf8'), stored = async (): Promise<Raw[]> => withoutWhichMessage(JSON.parse(await text())).threads
 const said = (t: Raw): Raw[] => t.messages.flatMap((m: Raw) => m.replies ?? [])
 const dry = (settle: Raw[]) => runOneShape({ dryRun: true, step: 'settled', settle: settle as never })
 const step = async (settle: Raw[]) => { const plan = await dry(settle); return { plan, wrote: await runOneShape({ dryRun: false, dryRunAt: plan.at, step: 'settled' }) } }
@@ -205,7 +206,7 @@ it('said again by a decision that waits: the words before it are handled, the de
 const OLD = (n: number, how: string): Raw => ({ acted: { at: at(n + 10), how } })
 describe.each([['the JSON files', false], ['the Threads database', true]] as const)('unread again, on %s', (_name, onDb) => {
   const lay = async (threads: Raw[]) => { await put(threads); _resetThreadsBackendForTesting(onDb); expect(await useThreadsDb()).toBe(onDb) }
-  const now = async (): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads('bed-a')).stored)).threads
+  const now = async (): Promise<Raw[]> => JSON.parse(JSON.stringify(withoutWhichMessage((await storedThreads('bed-a')).stored))).threads
   const says = async (tid = A) => { const s = status5Of((await readThreads('bed-a')).threads.find((t) => t.id === tid)! as never, Date.now()); return { thread: s.thread, ...s.messages } as Raw }
   const undo = async () => takeOneShapeBack('all', { step: 'settled', dryRunAt: (await takeOneShapeBack('all', { step: 'settled', dryRun: true })).at })
 

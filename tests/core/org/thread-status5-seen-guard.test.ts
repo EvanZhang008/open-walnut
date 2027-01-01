@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const ROOT = join(__dirname, '..', '..', '..')
 const src = (p: string) => readFileSync(join(ROOT, p), 'utf8')
@@ -44,14 +45,14 @@ const his = (id: string, replies: ThreadReply[]): ThreadMessage =>
 const thread = (id: string, messages: ThreadMessage[], extra: Partial<OrgThread> = {}): OrgThread =>
   ({ id, title: 'Hedge', state: 'working', messages, createdAt: at(0), updatedAt: at(5), tno: 1, askId: 'ask-hedge', ...extra } as OrgThread)
 
-/** One thread in each of the five statuses. */
+/** One thread in each of the five statuses, as the store hands it out: its words say which message they are. */
 const FIXTURES: OrgThread[] = [
   thread('th-guard00decide', [his('tm-guard000001', [reply('rp-guard0000001', 'ask')])], { state: 'needs' }),
   thread('th-guard000read', [his('tm-guard000002', [reply('rp-guard0000002', 'answer')])], { state: 'answered' }),
   thread('th-guard0000wip', [his('tm-guard000003', [reply('rp-guard0000003', 'answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'working' }),
   thread('th-guard000wait', [his('tm-guard000004', [reply('rp-guard0000004', 'update', { snoozed: { until: at(70), at: at(6), by: 'human' } })])], { state: 'pending' }),
   thread('th-guard000done', [his('tm-guard000005', [reply('rp-guard0000005', 'answer', { acted: { at: at(6), how: 'close' } })])], { state: 'answered', closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>),
-]
+].map((t) => named(t))
 
 /** Every way a seen field could be set: a time, a flag, a mark naming the message, a list. */
 const VALUES = (msgId: string): unknown[] => [at(50), true, 'threads', { through: msgId, at: at(50), by: 'human' }, { opener: at(50), description: at(50) }, [{ id: msgId, at: at(50) }]]

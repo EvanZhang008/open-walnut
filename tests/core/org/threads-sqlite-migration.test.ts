@@ -39,6 +39,7 @@ import { _resetThreadsBackendForTesting, useThreadsDb, writeThreadsLeftovers } f
 import { _setThreadsExportEveryForTesting, flushThreadsExports, parseThreadsText } from '../../../src/core/org/threads-sync.js'
 import { listThreadNodes, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
 import * as backend from '../../../src/core/org/threads-backend.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 import {
   emptyThreads, fileMessage, mergeThreads, moveThreadIn, moveThreadOut, setAnswers, splitThreadMessage, updateThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
@@ -130,11 +131,11 @@ describe('the move into the database', () => {
 
     for (const node of NODES) {
       // Everything it holds, the closed thread past its week too, exactly (key order included).
-      expect(JSON.stringify(readNodeForCheck(node))).toBe(JSON.stringify(want[node]))
+      expect(JSON.stringify(withoutWhichMessage(readNodeForCheck(node)))).toBe(JSON.stringify(withoutWhichMessage(want[node])))
       const read = await readThreads(node)
       const live = want[node].threads.filter((t) => !t.closed || Date.now() - Date.parse(t.closed.at) <= 7 * 24 * 3600_000)
       // A read leaves out only the closed thread past its week (it stays stored).
-      expect(JSON.stringify(read)).toBe(JSON.stringify({ ...want[node], threads: live }))
+      expect(JSON.stringify(withoutWhichMessage(read))).toBe(JSON.stringify(withoutWhichMessage({ ...want[node], threads: live })))
     }
     const orchard = (await readThreads(NODES[0])).threads
     expect(orchard[0].messages.map((m) => m.text)).toEqual(['Order the \u79cd\u5b50 trays, caf\u00e9 size \u{1F331}', 'And the potting soil?'])
@@ -290,7 +291,7 @@ describe('what the database never gives up to a bad file, and what survives a sw
     await fsp.writeFile(fileOf(NODES[0]), '')
     expect(await readThreads(NODES[0])).toEqual(want)
     await flushThreadsExports()
-    await vi.waitFor(() => expect(parseThreadsText(text(NODES[0]), NODES[0])).toEqual(want))
+    await vi.waitFor(() => expect(withoutWhichMessage(parseThreadsText(text(NODES[0]), NODES[0]))).toEqual(withoutWhichMessage(want)))
   })
 
   it('a file that names a thread twice is read in with the first, and every other node still moves', async () => {

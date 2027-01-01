@@ -13,6 +13,7 @@ import { headLeft, statusAfter } from '../../web/src/components/org/stay-head-pa
 import { leftOnPress, type Press } from '../../web/src/components/org/thread-pressed'
 import { splitForHim } from '../../web/src/components/org/time-for-him'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const T0 = Date.parse('2026-12-25T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -46,7 +47,8 @@ const KINDS: Record<string, { t: object; presses: Array<{ press: Press; reads: s
     presses: [{ press: { id: '#1 A1', at: iso(-30) }, reads: 'A1' }],
   },
 }
-const served = (t: object): OrgThread => ({ ...t, status5: status5Of(t as never, T0) }) as never
+/** As the server sends a card: its words say which message they are. */
+const served = (raw: object): OrgThread => { const t = named(raw); return { ...t, status5: status5Of(t as never, T0) } as never }
 /** `t` as the server answers a press that read the reply `name`. */
 const filed = (t: object, name: string): OrgThread => {
   const act = <M extends { replies?: R[] }>(m: M): M => ({ ...m, ...(m.replies ? { replies: m.replies.map((r) => (r.name === name ? { ...r, acted: { at: iso(0), how: 'ack' } } : r)) } : {}) })

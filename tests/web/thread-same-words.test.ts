@@ -24,6 +24,7 @@ import { HOST_MS, summaryHost } from '../../src/core/org/thread-reply-view'
 import { ackAnswersOn, type AckSeen } from '../../src/core/org/thread-answer-ack'
 import { BOX_KINDS, boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { quotedStrings } from '../helpers/source-literals'
+import { named } from '../../src/core/org/which-message-name.js'
 
 type M = ViewMessage
 type T = ViewThread<M> & { id: string; state: string; closed?: unknown; options?: unknown }
@@ -35,6 +36,8 @@ type Case = {
 }
 const ROOT = path.resolve(__dirname, '../..')
 const file = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/thread-same-words/cases.json'), 'utf8')) as { now: string; cases: Case[] }
+// As the store hands a card out: its words say which message they are.
+for (const c of file.cases) c.thread = named(c.thread)
 const NOW = Date.parse(file.now)
 
 const inForce = (on: boolean) => { setReadsNothingRead(() => on) }
@@ -176,7 +179,7 @@ function generated(r: () => number, n: number): T {
 }
 
 describe('the same words are one box: generated threads', () => {
-  const threads = Array.from({ length: 600 }, (_, i) => generated(rng(0x5eed + i), i))
+  const threads = Array.from({ length: 600 }, (_, i) => named(generated(rng(0x5eed + i), i)))
 
   it('no card draws the same words in two open boxes, on the server or on the web', () => {
     const bad = threads.flatMap((t) => { const d = twice(t); return d.server || d.web ? [`${t.id} ${JSON.stringify(d)}`] : [] })

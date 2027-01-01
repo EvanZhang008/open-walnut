@@ -34,6 +34,7 @@ import { sharedAnswers } from '../../../src/core/org/thread-view.js'
 import { asStored } from '../../../src/core/org/thread-merge-keeps.js'
 import { releaseModule } from '../../helpers/release-threads-reader.js'
 import { seenAt } from '../../helpers/threads-in-sight.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 const NODE = 'node-garden-unmerge'
 const BY = `task:${NODE}` as const
@@ -82,8 +83,8 @@ const mergeOld = (f: ThreadsFile, from: string, into: string, min: number): Thre
   return roundTrip({ ...merged, threads: merged.threads.map((t) => { const { mergeKept: _k, ...rest } = t; return rest }) })
 }
 const of = (f: ThreadsFile, id: string): OrgThread => f.threads.find((t) => t.id === id)!
-/** A thread without the two fields every write sets, and the mark of a thread someone took out. */
-const still = (t: OrgThread) => { const { updatedAt: _u, by: _b, splitOut: _s, ...rest } = t; return rest }
+/** A thread without the two fields every write sets, the mark of a thread someone took out, and which message its words are. */
+const still = (t: OrgThread) => { const { updatedAt: _u, by: _b, splitOut: _s, ...rest } = withoutWhichMessage(t); return rest }
 const SUMMARY = ['reply', 'replyAt', 'reply_by', 'latest', 'latest_at', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote'] as const
 const summaryOf = (t: OrgThread) => Object.fromEntries(SUMMARY.map((k) => [k, (t as unknown as Record<string, unknown>)[k]]))
 
@@ -203,7 +204,7 @@ describe('a merge taken back: the merged thread is a thread again under its own 
       // The kept thread: its own message, summary, state and turn marks, and no id of another. While
       // the first merge stood, his later message on it was his reading of its answer (the second
       // merge wrote that mark out: preserveReaction), so the time of that reading is the later one.
-      const [kept, was] = [of(both, B), of(before, B)]
+      const [kept, was] = withoutWhichMessage([of(both, B), of(before, B)])
       expect(kept.messages.map((m) => [m.id, m.text, m.answer, !!m.readAt])).toEqual(was.messages.map((m) => [m.id, m.text, m.answer, !!m.readAt]))
       expect(summaryOf(kept)).toEqual(summaryOf(was))
       expect([kept.state, kept.title, kept.was, kept.turnWrites, kept.tasks]).toEqual([was.state, was.title, undefined, was.turnWrites, was.tasks])

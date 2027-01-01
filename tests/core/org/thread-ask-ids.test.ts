@@ -25,6 +25,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const T0 = Date.now() - 6 * 3600_000
@@ -146,7 +147,7 @@ describe('his press on such a card', () => {
 describe('the step ask_ids, by name', () => {
   const step = 'ask_ids' as const
   const file = (node: string) => path.join(WALNUT_HOME, 'org', 'threads', `${node}.json`)
-  const stored = async (node: string): Promise<Raw[]> => JSON.parse(await fsp.readFile(file(node), 'utf8')).threads
+  const stored = async (node: string): Promise<Raw[]> => withoutWhichMessage(JSON.parse(await fsp.readFile(file(node), 'utf8'))).threads
   beforeEach(async () => {
     closeThreadsDb()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })

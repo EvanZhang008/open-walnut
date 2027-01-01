@@ -36,6 +36,7 @@ const SAME_OR_KEPT: Record<string, string> = {
   handedAsksFound: 'beside `handedAsks` only, written with them by thread-handed-settle.ts when they were found in the request records for an older row, never by a reply\'s write; dropped with them when new holding words replace the row (fileAnswer)',
   handedSettledAt: 'beside `handedTo` only, written on the hand-off row by thread-handed-settle.ts from the request records, never by a reply\'s write; dropped when new holding words replace the row, which restart the wait (fileAnswer)',
   resultOfAsks: 'stamped by setAnswers on a result from the request records, settled within the turn that wrote it: a second write of the same reply reads the same records and the same turn (thread-handed-result.ts withResultOf)',
+  whichMessage: 'which message it is, named at the end of every write of the store (which-message-name.ts)',
   sid: 'the same row\'s session',
   host: 'the same row\'s session',
   msgId: 'the same row\'s chat message (thread-answer-rows.ts answerOfRow); an answer stored without it is told by the words instead (earlierTurnAnswer)',

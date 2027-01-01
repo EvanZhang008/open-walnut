@@ -21,6 +21,7 @@ import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers
 import { noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { linkOf, heldAsks, withResultOf, type HandOffLinks } from '../../../src/core/org/thread-handed-result.js'
 import { holdSettles, settledFills, withSettles, type HoldSettle } from '../../../src/core/org/thread-handed-settle.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 
 afterEach(() => { resetHandedOn() })
@@ -55,7 +56,7 @@ function settledFile(f: ThreadsFile, s: ReadonlyMap<string, HoldSettle>): { file
 /** A thread as the store reads it back (written as JSON, read through the normalizer). */
 function stored(t: object): OrgThread {
   const file = normalizeThreads(JSON.parse(JSON.stringify({ version: 1, taskId: NODE, threads: [{ title: 'Oven', status: 'open', createdAt: q1.at, updatedAt: q1.at, by: `task:${NODE}`, ...t }] })), NODE)
-  return file.threads[0]!
+  return named(file.threads[0]!)
 }
 const fileOf = (...t: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads: t } as ThreadsFile)
 const asksIds = (t: T) => (cardView(t, new Set(), { reply: true }).asks ?? []).flatMap((x) => x.messages.map((m) => m.id))

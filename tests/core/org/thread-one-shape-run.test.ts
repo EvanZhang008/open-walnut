@@ -40,6 +40,7 @@ import { _atNodeWriteForTesting, BEFORE_DIR, packShapeCopies, runOneShape, takeO
 import { readCopy } from '../../../src/core/org/thread-copies-file.js'
 import type { ShapeStep } from '../../../src/core/org/thread-one-shape-steps.js'
 import { MADE_UP_WORDS, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const NODES = ['bed-a', 'bed-b', 'bed-c', 'bed-d']
@@ -70,7 +71,7 @@ afterAll(async () => {
 })
 
 describe.each([['the JSON files', false], ['the Threads database', true]] as const)('on %s', (_, onDb) => {
-  const stored = async (): Promise<Raw> => Object.fromEntries(await Promise.all(NODES.map(async (n) => [n, JSON.parse(JSON.stringify((await store.storedThreads(n)).stored))])))
+  const stored = async (): Promise<Raw> => Object.fromEntries(await Promise.all(NODES.map(async (n) => [n, withoutWhichMessage((await store.storedThreads(n)).stored)])))
   /** The store as an older server left it: its words in the files, and in the rows too. */
   const lay = async (nodes: Record<string, Raw>) => {
     await fsp.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
@@ -135,7 +136,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(wrote).toMatchObject({ dry_run: false, nodes: { all: 4, to_write: 4, written: 4, done_before: 0, refused: 0 }, before: dry.before, after: dry.after, not_adding_up: { count: 0 } })
     const now = await stored()
     expect(working(now)).toBe(0)
-    for (const n of NODES) expect(JSON.parse(await textOf(`${n}.json`))).toEqual(old[n])
+    for (const n of NODES) expect(withoutWhichMessage(JSON.parse(await textOf(`${n}.json`)))).toEqual(old[n])
 
     const again = await both()
     expect(again.wrote).toMatchObject({ nodes: { to_write: 0, written: 0, done_before: 4 }, before: dry.after, after: dry.after })
@@ -156,7 +157,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const { wrote } = await both()
     expect(wrote).toMatchObject({ nodes: { done_before: 1, refused: 0 }, after: dry.after, not_adding_up: { count: 0 } })
     expect(working(await stored())).toBe(0)
-    expect(JSON.parse(await textOf('bed-b.json'))).toEqual(old['bed-b'])
+    expect(withoutWhichMessage(JSON.parse(await textOf('bed-b.json')))).toEqual(old['bed-b'])
     // Two writes of one step, for it was cut short: each goes back by its time, and together they are all of it.
     await undo()
     expect((await runOneShape({ dryRun: true })).before).toEqual(dry.before)
@@ -293,7 +294,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(wrote).toMatchObject({ nodes: { written: 4, refused: 0 } })
     for (const [name, body] of Object.entries(before)) expect(await fsp.readFile(copy(name), 'utf8')).toBe(body)
     expect((await fsp.readdir(copy(''))).filter((x) => /^bed-b(\.\d+)?\.json$/.test(x)).sort()).toEqual(Object.keys(before).sort())
-    expect(JSON.parse(await textOf('bed-a.json'))).toEqual(old['bed-a'])
+    expect(withoutWhichMessage(JSON.parse(await textOf('bed-a.json')))).toEqual(old['bed-a'])
     await undo()
     expect(await stored()).toEqual(old)
   })
@@ -687,7 +688,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       const dry = await takeOneShapeBack(['bed-a'], { dryRun: true, step: 'told' })
       expect([dry.written_down.failed, dry.nodes.taken_back]).toEqual([['bed-b'], 1])
       await takeOneShapeBack(['bed-a'], { dryRunAt: dry.at, step: 'told' })
-      expect(JSON.parse(JSON.stringify((await store.storedThreads('bed-a')).stored))).toEqual((old as Raw)['bed-a'])
+      expect(withoutWhichMessage((await store.storedThreads('bed-a')).stored)).toEqual((old as Raw)['bed-a'])
     })
     it('a node that cannot be read is named, and stops only its own way back', async () => {
       await lay(three())

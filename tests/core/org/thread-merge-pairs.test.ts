@@ -53,9 +53,11 @@ describe('every generated pair: every message of both stands on it as its own, a
     ['node', BY, {}],
     ['his own', 'human', {}],
   ]
-  it('holds for every state, first post, summary, read state, order, size and merger', () => {
+  it('holds for every state, first post, summary, read state, order, size and merger', async () => {
     let checked = 0
-    for (const fs of STATES.filter((s) => s !== 'needs')) for (const is of STATES)
+    // Thousands of merges: the loop gets a turn between the pairs of states.
+    for (const fs of STATES.filter((s) => s !== 'needs')) for (const is of STATES) {
+      await new Promise((turn) => setImmediate(turn))
       for (const fo of bools) for (const io of bools) for (const fsum of bools) for (const isum of bools)
         for (const fr of bools) for (const ir of bools) for (const fromNewer of bools) for (const [size, fz, iz] of SIZES)
           for (const [name, by, opts] of mergers) {
@@ -99,6 +101,7 @@ describe('every generated pair: every message of both stands on it as its own, a
             }
             if (kU && mU && !fromNewer) expect(topOf(t), label).toBe(cardSummaryOf(into))
           }
+    }
     expect(checked).toBeGreaterThan(4000)
     // Over 4000 pairs: about 22 s alone, past the usual 30 s on a busy host.
   }, 180_000)

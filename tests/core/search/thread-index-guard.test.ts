@@ -58,8 +58,8 @@ describe('every threads write reaches the search index', () => {
     // mutateThreads, and rewriteThreads (the one change of the whole store): both tell every listener of a write.
     // The third puts read marks on older cards, once (OLD_READS, thread-old-reads.ts): a write of marks alone tells nobody, as in the funnel.
     expect(read(STORE).match(/\bupdateJsonFile</g)?.length).toBe(3)
-    const marks = read(STORE).slice(read(STORE).indexOf('const OLD_READS: OldReadsStore = {'), read(STORE).indexOf('const oldReadsFirst ='))
-    expect(marks.match(/\bwithOldReads\(/g)?.length).toBe(2)
+    const marks = read(STORE).slice(read(STORE).indexOf('const OLD_READS: StepStore = {'), read(STORE).indexOf('const oldReadsFirst ='))
+    expect(marks.match(/\bput\b/g)?.length).toBe(3)
     expect(marks.match(/\bupdateJsonFile</g)?.length).toBe(1)
     expect(marks.match(/\bdbPutOnThreads\(/g)?.length).toBe(1)
     expect(read(STORE).match(/\n  (?:if \(.*\) )?noteThreadsWritten\(taskId\);/g)?.length).toBe(2)

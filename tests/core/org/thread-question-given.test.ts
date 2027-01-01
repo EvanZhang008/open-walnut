@@ -22,6 +22,7 @@ import { THREAD_ASK_MAX } from '../../../src/core/org/threads-model.js'
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-q', BY = `task:${N}` as const, T = 'th-0000000000c1', ASK = 'Oak or pine?', TEXT = `Two posts are rotten.\n\n**Your pick: ${ASK}**`
@@ -40,7 +41,7 @@ const card = (ask: Raw = {}, top: Raw = {}, more: Raw[] = []): Raw => ({
 const ITEM: GivenItem = { thread: T, reply: rp(2), ask: ASK }
 const LEFT = { undecided: true, keptOpen: at(31) }
 
-const stored = async (): Promise<Raw> => structuredClone(((await storedThreads(N)).stored as Raw).threads[0])
+const stored = async (): Promise<Raw> => withoutWhichMessage(((await storedThreads(N)).stored as Raw).threads[0])
 const dry = (...xs: Array<Partial<GivenItem>>) => runOneShape({ dryRun: true, step: 'question_given', asks: xs.map((x) => ({ ...ITEM, ...x })) })
 const undo = async () => takeOneShapeBack('all', { step: 'question_given', dryRunAt: (await takeOneShapeBack('all', { step: 'question_given', dryRun: true })).at })
 /** `t` with the question on that message, and on the card where `top`. */

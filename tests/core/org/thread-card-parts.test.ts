@@ -13,12 +13,13 @@
 import { describe, expect, it } from 'vitest'
 import { cardView, hasThreadNews, sharedAnswers, unreactedAnswers, type ViewThread } from '../../../src/core/org/thread-view'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const T0 = Date.UTC(2026, 11, 3, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 type A = { text: string; at: string; part?: boolean; interim?: boolean }
 type M = { id: string; at: string; text: string; answer?: A; readAt?: string; readsNothing?: true }
-const thread = (id: string, messages: M[], extra: Partial<ViewThread<M>> = {}): ViewThread<M> & { id: string; state: string } => ({ id, state: 'answered', messages, updatedAt: at(60), ...extra })
+const thread = (id: string, messages: M[], extra: Partial<ViewThread<M>> = {}): ViewThread<M> & { id: string; state: string } => named({ id, state: 'answered', messages, updatedAt: at(60), ...extra })
 
 const SAME = 'Both are ordered for Thursday.'
 const HOLD = 'Checking the shop\'s stock now; back shortly.'

@@ -17,6 +17,7 @@ import type { CardBox } from '../../web/src/components/org/thread-card-boxes-mod
 import type { OrgThread } from '../../src/core/org/threads-model'
 import { seeded } from '../helpers/made-up-threads'
 import { requestPageBoxes, requestSwitches } from '../helpers/request-page'
+import { named } from '../../src/core/org/which-message-name.js'
 
 beforeEach(() => requestSwitches(true))
 afterEach(() => requestSwitches(false))
@@ -30,7 +31,7 @@ const reply = (name: string, when: string, text: string, more: Row = {}): Row =>
 const told = (name: string, when: string, text: string) => reply(name, when, text, { kind: 'update', told: true, acted: { how: 'told', at: when } })
 const old = (text: string, when: string, more: Row = {}) => ({ text, at: when, part: true, ...more })
 const his = (req: number, min: number, more: Row = {}): Row => ({ id: id('tm'), at: at(min), text: `question ${req}`, via: 'chat', req, round: 'C', asks: `Bed ${req}`, ...more })
-const thread = (more: Row): OrgThread => ({ id: 'th-000000000001', title: 'Spring beds', titled: true, state: 'answered', createdAt: at(900), updatedAt: at(1), messages: [], ...more }) as never
+const thread = (more: Row): OrgThread => named({ id: 'th-000000000001', title: 'Spring beds', titled: true, state: 'answered', createdAt: at(900), updatedAt: at(1), messages: [], ...more }) as never
 const ASK = { state: 'needs', needsAt: at(100), ask: 'Which shelf first?', askId: 'ask-000000000001', options: [{ label: 'South' }, { label: 'North' }] }
 const asks = (name: string, when: string, text: string) => reply(name, when, text, { kind: 'ask', from: 'ask', ask: ASK.ask, askId: ASK.askId, options: ['South', 'North'] })
 const TRAYS = 'Six trays fit on the south shelf, and the north shelf takes four more.'

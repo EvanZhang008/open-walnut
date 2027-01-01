@@ -24,6 +24,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}` as const, step = 'copies_joined' as const
@@ -45,9 +46,9 @@ const cards = () => [...KINDS.map(([, copy, now], i) => two(i + 1, copy, now, i 
   two(10, LONG, OTHER, READ, { state: 'needs', needsAt: at(40), askId: 'wood', ask: 'Larch or oak?', options: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], reply: 'Both are in stock.', replyAt: at(40), reply_by: BY }),
   two(11, LONG, MORE, {}, { reply: LONG, replyAt: at(20), reply_by: BY, replyEarlier: 'The posts are in the ground.', replyKey: replyKeyOf(LONG) })]
 
-const all = async (): Promise<Raw[]> => ((await storedThreads(N)).stored as Raw).threads
+const all = async (): Promise<Raw[]> => (withoutWhichMessage((await storedThreads(N)).stored) as Raw).threads
 /** Each card as the page and the phone are given it, with its statuses. */
-const served = async () => { const { read } = await storedThreads(N); return Object.fromEntries((await all()).map((t) => { const s = newestWords(saidNewest(read(t)!)); return [t.id, { ...s, status5: status5Of(s as unknown as Status5Thread, NOW) }] })) }
+const served = async () => { const { read } = await storedThreads(N); return Object.fromEntries((await all()).map((t) => { const s = newestWords(saidNewest(read(t)!)); return [t.id, { ...withoutWhichMessage(s), status5: status5Of(s as unknown as Status5Thread, NOW) }] })) }
 const linesOf = (t: Raw) => [t.opener, ...t.messages].filter(Boolean).flatMap((h: Raw) => [h.text, h.answer?.text, ...(h.replies ?? []).map((r: Raw) => r.text)]).concat(t.reply, t.replyWhole, t.replyEarlier).flatMap((x) => String(x ?? '').split('\n')).map((x) => x.replace('**Earlier on this card:**', '').trim()).filter(Boolean)
 
 afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })

@@ -6,14 +6,16 @@ import { shownToHim, cardView } from '../../../src/core/org/thread-view.js';
 import { withNewsOpening } from '../../../src/core/org/news-opens-card.js';
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js';
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js';
+import { named } from '../../../src/core/org/which-message-name.js';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 14, 6, n)).toISOString();
 const by = 'task:lead' as const;
-const base = (): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [{
+// As the store hands a card out: its words say which message they are.
+const base = (): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [named({
   id: 'th-aaaaaa', title: 'Thread explanation', state: 'answered', reply: 'The explanation.', replyAt: at(2),
   createdAt: at(0), updatedAt: at(2), by,
   messages: [{ id: 'tm-aaaaaa', at: at(0), text: 'Explain threads?', via: 'chat', answer: { text: 'The explanation.', at: at(2) } }],
-}] });
+})] });
 /** The ThreadError code a write is refused with, or undefined when it is written. */
 const codeOf = (f: () => unknown): string | undefined => { try { f(); return undefined; } catch (e) { return e instanceof model.ThreadError ? e.code : String(e); } };
 const reacted = () => model.fileMessage(base(), { threadId: 'th-aaaaaa', text: 'Another subject?', via: 'follow-up', at: at(3), messageId: 'tm-bbbbbb' });

@@ -16,6 +16,7 @@ import { askFormFrom } from '../../src/core/user-status'
 import { heldDecisionOf, ownQuestionOf, saidBeforeHeld, wholeQuestion } from '../../web/src/components/org/thread-decision-words'
 import { drawnOnNodeCard, headTldrOf, type Drawn } from '../../web/src/components/org/thread-tldr'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -25,7 +26,7 @@ const REWORDED = 'Spread the compost on the vegetable beds this week or wait?'
 const MORE = 'The left bin has sat since August at 60 degrees; see notes/compost.md for the log.'
 const REPLY = 'The compost in the left bin is ready: it sat since August and held 60 degrees for weeks (notes/compost.md has the log). Spreading this week feeds the beds before the frost; waiting keeps both bins full until March, and the new clippings have nowhere to go.'
 
-const card = (extra: Partial<OrgThread> = {}): OrgThread => ({
+const card = (extra: Partial<OrgThread> = {}): OrgThread => named({
   id: 'th-0a1b2c3d4e5f', title: REWORDED, state: 'needs', createdAt: at(90), updatedAt: at(5), replyAt: at(20), replyIs: 'reply',
   ask: REWORDED, reply: `${REWORDED}\n\n${MORE}\n\n${REPLY}`, reportAsk: { id: 'as-1', ask: FIRST, at: at(20) },
   heldAsk: { id: 'as-1', ask: REWORDED, more: MORE, reply: REPLY, was: 'pending' }, messages: [],
@@ -135,7 +136,7 @@ describe('his follow-up in a box never takes the description away (review C1)', 
   })
   it('after it, the summary rewritten to that answer: the answer stays in its box, the decision keeps the ask\'s detail', () => {
     const rewritten = { ...base, replyAt: at(3), reply: `${ASK}\n\n${MORE_X}\n\nTwo inches.`, heldAsk: { ...base.heldAsk!, reply: 'Two inches.' }, messages: [follow] } as unknown as OrgThread
-    expect(heldDecisionOf(rewritten, ASK)).toEqual({ questionInTitle: true, detail: MORE_X, summaryHere: false, boxReply: 'Two inches.' })
+    expect(heldDecisionOf(named({ ...rewritten, whichMessage: undefined }), ASK)).toEqual({ questionInTitle: true, detail: MORE_X, summaryHere: false, boxReply: 'Two inches.' })
   })
   it('a thread that set needs with its reply keeps that reply as the description, even where it also answers his message', () => {
     const answer = 'Two inches deep, then water it in; my pick is to spread it this week.'

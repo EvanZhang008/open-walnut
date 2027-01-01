@@ -12,6 +12,7 @@ import { clipTo } from '../../../src/core/org/thread-answer-max.js'
 import { requestsOf, standingAsk, TOLD } from '../../../src/core/org/thread-requests.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { messageStatus, status5Of, statusItemsOf, threadStatus } from '../../../src/core/org/thread-status5.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const NODE = 'node-garden'
 const T = 'th-abababab0001'
@@ -98,7 +99,8 @@ describe('an old answer a longer reply holds, from before answers were marked', 
   it('stays where it is: a thread he finished shows nothing new at its next write', () => {
     const f = write(asked(), summary('x', 5), 5)
     const reply = { name: 'A1', id: 'rp-00000001', at: at(6), filedAt: at(6), kind: 'answer', from: 'summary', text: `${FIRST} ${SECOND}`, acted: { at: at(9), how: 'ack' } }
-    const old = { ...get(f), state: 'answered', reply: `${FIRST} ${SECOND}`, replyAt: at(6), messages: get(f).messages.map((m) => ({ ...m, answerFiled: undefined, answer: { text: SECOND, at: at(5) }, replies: [reply] })) } as unknown as OrgThread
+    // As the store hands it out: its words say which message they are.
+    const old = named({ ...get(f), state: 'answered', reply: `${FIRST} ${SECOND}`, replyAt: at(6), messages: get(f).messages.map((m) => ({ ...m, answerFiled: undefined, answer: { text: SECOND, at: at(5) }, replies: [reply] })) } as unknown as OrgThread)
     const before = { ...f, threads: [old] }
     const after = write(before, (t) => ({ ...t, title: 'Bed three' }), 60)
     expect(said(after)).toEqual([['A1', `${FIRST} ${SECOND}`]])

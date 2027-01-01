@@ -20,6 +20,7 @@ import { BEFORE_DIR } from '../../src/core/org/thread-one-shape-run.js'
 import { readCopy } from '../../src/core/org/thread-copies-file.js'
 import { answerMark } from '../../src/core/org/answer-mark.js'
 import { fileThreadMessage, patchThread, readThreads, rewriteThreads, setThreadAnswers, storedThreads } from '../../src/core/org/threads-store.js'
+import { withoutWhichMessage } from '../helpers/without-which-message.js'
 
 let server: Server
 let root = ''
@@ -214,7 +215,7 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   ].map((c) => JSON.parse(JSON.stringify(c)) as Raw)
   await rewriteThreads(task, (stored) => ({ file: { ...(stored as object), threads: [...(stored as { threads: Raw[] }).threads, ...cards] } as never, ids: new Set(cards.map((c) => c.id)) }))
   await readThreads(task)
-  const kept = async () => Object.fromEntries(((await storedThreads(task)).stored as { threads: Raw[] }).threads.filter((t) => cards.some((c) => c.id === t.id)).map((t) => { const { nextN: _n, ...x } = t; return [t.id, x] }))
+  const kept = async () => Object.fromEntries((withoutWhichMessage((await storedThreads(task)).stored) as { threads: Raw[] }).threads.filter((t) => cards.some((c) => c.id === t.id)).map((t) => { const { nextN: _n, ...x } = t; return [t.id, x] }))
   const drawn = async () => Object.fromEntries(((await call('GET', `/api/v1/tasks/${task}/threads`)).body.threads as Raw[]).filter((t) => cards.some((c) => c.id === t.id)).map((t) => [t.id, [t.state, t.closed?.at, t.ask, t.options, t.status5?.thread, t.status5?.unanswered, t.movedTo, t.mergedInto]]))
   const was = await kept(), seen = await drawn()
   expect(Object.keys(was)).toHaveLength(cards.length)

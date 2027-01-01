@@ -16,6 +16,7 @@ import * as store from '../../../src/core/org/threads-store.js';
 import { newestWords } from '../../../src/core/org/thread-one-wording.js';
 import { status5Of, type Status5Thread } from '../../../src/core/org/thread-status5.js';
 import { answerMark } from '../../../src/core/org/answer-mark.js';
+import { named } from '../../../src/core/org/which-message-name.js';
 import { STORED_ROWS } from '../../helpers/unrecorded-rows.js';
 
 type Raw = Record<string, any>;
@@ -26,7 +27,8 @@ const reply = (name: string, text: string, min: number, more: Raw = {}): Raw => 
 const his = (id: string, min: number, more: Raw): Raw => ({ id: `tm-00000000000${id}`, at: at(min), text: 'Which day do the boards come?', via: 'chat', req: 2, round: 'A', ...more });
 const post = (more: Raw = {}): Raw => ({ text: POST, at: at(300), from: 'node', by: 'task:garden', req: 1, round: 'A', ...more });
 const card = (over: Raw): Raw => ({ id: 'th-000000000001', title: 'Raised bed', state: 'answered', by: 'task:garden', createdAt: at(300), updatedAt: at(5), messages: [], ...over });
-const says = (t: Raw) => { const s = status5Of(t as unknown as Status5Thread, Date.parse(at(0))); return { unrecorded: s.unrecorded, messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => id.startsWith('rp-'))) }; };
+// As the store hands the card out: its words say which message they are.
+const says = (t: Raw) => { const s = status5Of(named(t as never) as unknown as Status5Thread, Date.parse(at(0))); return { unrecorded: s.unrecorded, messages: Object.fromEntries(Object.entries(s.messages).filter(([id]) => id.startsWith('rp-'))) }; };
 
 describe('the words of the node no message holds', () => {
   it('beside an unread message in the same box, each says its own', () => {
@@ -72,7 +74,7 @@ describe('the words of the node no message holds', () => {
   });
 
   it('is left out where every word is a message', () => {
-    expect('unrecorded' in status5Of(card({ opener: post({ id: 'rp-0000000000b1', replies: [reply('A1', POST, 300, { from: 'opener', kind: 'update' })] }), reply: NEW, replyAt: at(100), messages: [his('1', 200, { answer: { text: NEW, at: at(100) }, replies: [reply('A1', NEW, 100)] })] }) as unknown as Status5Thread, Date.parse(at(0)))).toBe(false);
+    expect('unrecorded' in status5Of(named(card({ opener: post({ id: 'rp-0000000000b1', replies: [reply('A1', POST, 300, { from: 'opener', kind: 'update' })] }), reply: NEW, replyAt: at(100), messages: [his('1', 200, { answer: { text: NEW, at: at(100) }, replies: [reply('A1', NEW, 100)] })] }) as never) as unknown as Status5Thread, Date.parse(at(0)))).toBe(false);
   });
 });
 

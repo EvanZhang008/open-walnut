@@ -9,6 +9,8 @@ import { clipTo, oneNote } from '../../src/core/org/thread-answer-max.js'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view.js'
 import { withRequests } from '../../src/core/org/thread-requests-write.js'
 import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model.js'
+import { named } from '../../src/core/org/which-message-name.js'
+import { withoutWhichMessage } from './without-which-message.js'
 
 export const MADE_UP_NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (min: number): string => new Date(MADE_UP_NOW - min * 60_000).toISOString()
@@ -131,5 +133,6 @@ export function madeUpThread(random: () => number, i: number, long = false): Org
       if (often(0.05)) r.snoozed = { until: at(-60), at: at(5), by: 'human' }
     }
   }
-  return chosen(often(0.2) ? { ...numbered, reply: say(), replyAt: at(1) } : numbered)
+  // The words above were changed after the write named them: which message they are is said anew, as a store reads such a card.
+  return named(withoutWhichMessage(chosen(often(0.2) ? { ...numbered, reply: say(), replyAt: at(1) } : numbered)))
 }

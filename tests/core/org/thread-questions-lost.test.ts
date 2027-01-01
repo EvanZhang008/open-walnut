@@ -24,6 +24,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 import { rewriteThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const T0 = Date.parse('2026-12-20T08:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -32,7 +33,7 @@ const git = (min: number, ...args: string[]) => execFileSync('git', ['-c', 'user
 const put = async (node: string, threads: Raw[]) => { await fsp.mkdir(dir, { recursive: true }); await fsp.writeFile(path.join(dir, `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads })) }
 /** The node's file as it is now, as a version of that minute. */
 const version = (min: number) => { git(min, 'init', '-q'); git(min, 'add', '-A'); git(min, 'commit', '-qm', 'x', '--allow-empty') }
-const stored = async (node = 'bed-a'): Promise<Raw[]> => ((await storedThreads(node)).stored as Raw).threads
+const stored = async (node = 'bed-a'): Promise<Raw[]> => withoutWhichMessage((await storedThreads(node)).stored as Raw).threads
 
 const OPTIONS = [{ id: 'wood', label: 'Oak', detail: 'Lasts ten years.', recommended: true }, { id: 'ash', label: 'Ash', detail: 'Bends without a crack.' }]
 const WHOLE = [{ label: 'Oak', id: 'wood', detail: 'Lasts ten years.', recommended: true }, { label: 'Ash', id: 'ash', detail: 'Bends without a crack.' }]

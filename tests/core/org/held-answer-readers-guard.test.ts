@@ -137,6 +137,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
   'src/core/org/thread-reply-view.ts > mayHaveHost': 'whether some answer was written with the summary, before summaryHost is asked: holding words too, as summaryHost reads them',
   'src/core/org/thread-reply-view.ts > replyDescription': 'the newest words the node said, as the description candidate; cardView keeps a holding part out of the entries',
+  'src/core/org/thread-reply-view.ts > saysDescription': 'whether an answer is the description, by the record of the two: cardView has left holding parts out',
   'src/core/org/thread-reply-view.ts > summaryHost': 'which answer the summary is, by its words: holding words too (one reply is one thing); whether a question is owed is not its call',
   'src/core/org/thread-settle-run.ts > newestAnswerAt': 'the time of the newest thing the node said, for the sweep\'s bound',
   'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule reads the exchanges after waitsOnHim, which keeps every card with a held question',

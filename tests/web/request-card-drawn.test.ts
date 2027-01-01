@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const flags: Record<string, boolean> = {}
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
@@ -55,7 +56,7 @@ afterEach(async () => {
 })
 
 const reply = (n: number, minAgo: number, kind: string, text: string, more: object = {}) => ({ name: `A${n}`, id: `rp-0a1b2c3d4e0${n}`, at: at(minAgo), filedAt: at(minAgo), kind, text, from: kind === 'answer' ? 'answer' : 'summary', placed: true, ...more })
-const thread = (replies: object[], more: object) => ({ id: 'th-0a1b2c3d4f01', title: 'Shade for the ferns', titled: true, createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f01', at: at(60), text: 'What shade do the ferns get?', via: 'chat', req: 1, round: 'A', readsNothing: true, replies }], ...more })
+const thread = (replies: object[], more: object) => named({ id: 'th-0a1b2c3d4f01', title: 'Shade for the ferns', titled: true, createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f01', at: at(60), text: 'What shade do the ferns get?', via: 'chat', req: 1, round: 'A', readsNothing: true, replies }], ...more })
 const ask = { ask: 'Which shade do we put up?', askId: 'ak-0a1b2c3d01' }
 const asks = (act?: object) => reply(2, 20, 'ask', 'Both stand in pots at the nursery.', { from: 'ask', ...ask, options: ['A new net', 'Hurdles'], ...act })
 const news = reply(1, 30, 'update', NEWS)
@@ -172,7 +173,7 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     const raw = thread([reply(1, 40, 'answer', first, { acted: { how: 'ack', at: at(35) } }), { ...news, name: 'A3', id: 'rp-0a1b2c3d4e03' }, asks(act)], act ? { state: 'working', ...ask, reply: words, replyAt: at(20) }
       : { state: 'needs', ...ask, needsAt: at(20), options: [{ label: 'A new net' }, { label: 'Hurdles' }], reply: words, replyAt: at(20) })
     const under = raw.messages[0] as Record<string, unknown>
-    await draw({ ...raw, id: act ? 'th-0a1b2c3d5f78' : 'th-0a1b2c3d5f79', messages: [{ ...under, answer: { text: words, at: at(20), part: true } }] }, every)
+    await draw(named({ ...raw, whichMessage: undefined, id: act ? 'th-0a1b2c3d5f78' : 'th-0a1b2c3d5f79', messages: [{ ...under, answer: { text: words, at: at(20), part: true } }] }), every)
     expect(head()).toBe(act ? STATUS5_WORDS.read : STATUS5_WORDS.decide)
     // The question he answered is behind the row of what he is done with, whose words come as he opens it.
     for (const text of [NEWS, words]) expect(host.textContent!.split(text).length - 1, `${text} in: ${host.textContent}`).toBe(act && text === words ? 0 : 1)

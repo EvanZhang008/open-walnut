@@ -13,6 +13,7 @@ import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { leftOnPress } from '../../web/src/components/org/thread-pressed'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { choiceReadsRead, setChoiceReadsRead } from '../../src/core/org/reads-nothing'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const base = { id: 'th-1', title: 'Store switch', messages: [], createdAt: '2026-11-20T00:00:00.000Z', updatedAt: '2026-11-20T00:00:00.000Z' } as unknown as OrgThread
 
@@ -28,11 +29,11 @@ describe('heardOn', () => {
     // As the list serves a card that holds its task's question: the summary is the question, its detail and the last answer, joined.
     const said = 'Spread it on the tomato beds first, two inches deep.', ask = 'Spread the beds now or wait for spring?', more = 'The bin is full and the frost is due in ten days.', at = '2026-11-20T00:10:00.000Z'
     const read = { id: 'rp-1', name: 'A1', n: 2, kind: 'answer', from: 'answer', text: said, at, filedAt: at, in: 'tm-1', acted: { at: '2026-11-20T00:20:00.000Z', how: 'ack', by: 'human' } }
-    const t = {
+    const t = named({
       ...base, state: 'needs', askId: 'ak-1', ask, options: [{ id: 'now', label: 'Now' }, { id: 'later', label: 'Later' }], replyIs: 'reply', replyAt: at, reply: `${ask}\n\n${more}\n\n${said}`,
       reportAsk: { id: 'ak-1', at: '2026-11-20T00:30:00.000Z', ask, options: ['Now', 'Later'], explained: more }, heldAsk: { id: 'ak-1', ask, more, reply: said, was: 'answered', at: '2026-11-20T00:30:00.000Z' },
       messages: [{ id: 'tm-1', at: '2026-11-20T00:00:00.000Z', text: 'Which beds first?', via: 'follow-up', readsNothing: true, req: 1, round: 'A', n: 1, in: 'tm-1', readAt: '2026-11-20T00:20:00.000Z', answer: { text: said, at, part: true }, answerFiled: `${at}#x`, replies: [read] }],
-    } as unknown as OrgThread
+    }) as unknown as OrgThread
     expect(heardOn(t, undefined, 'Now please', '2026-11-20T01:00:00.000Z').reply).toBe(said)
     expect(leftOnPress(t, [{ id: 'decision' }]).his, 'the card greys whole').toBe(false)
     const unread = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: undefined, replies: [{ ...read, acted: undefined }] })) } as unknown as OrgThread

@@ -19,6 +19,7 @@ import { liveCardsOf } from '../../web/src/components/org/card-stream-model'
 import { LiveStore } from '../../web/src/components/org/card-stream'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 import { drawnSummary } from '../../src/core/org/thread-reply-view'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -29,7 +30,7 @@ const msg = (id: string, minAgo: number, text: string, answer?: { text: string; 
   ...extra,
 } as M)
 type T = ViewThread<M> & { closed?: unknown; replyIs?: string }
-const boxes = (t: T, decision = false) => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), decision, NOW)
+const boxes = (raw: T, decision = false, t = named(raw)) => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), decision, NOW)
 
 beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
@@ -216,7 +217,8 @@ describe('the boxes of a card', () => {
   it('a card draws as many open boxes as it holds things for him (each unread entry, an older summary under it, each question still waiting), never a box for a replaced summary: the shared cases (2026-12-06)', () => {
     const file = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/thread-one-thing/cases.json'), 'utf8')) as { now: string; cases: Array<{ name: string; thread: T; expected: { boxes: { open: number; earlierNew: number } } }> }
     expect(file.cases.length).toBeGreaterThanOrEqual(15)
-    for (const c of file.cases) {
+    for (const raw of file.cases) {
+      const c = { ...raw, thread: named(raw.thread) }
       const card = cardView(c.thread, new Set(), { reply: true })
       const b = boxesOfCard(c.thread, card, new Set(), false, Date.parse(file.now))
       const entries = card.entries ?? []

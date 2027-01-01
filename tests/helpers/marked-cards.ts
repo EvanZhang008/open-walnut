@@ -12,6 +12,7 @@ import { afterNextWrite, asStored, opened, seesOf } from '../../src/core/org/thr
 import { sweepUnseen } from '../../src/core/org/thread-sweep.js'
 import { cardView, hasThreadNews } from '../../src/core/org/thread-view.js'
 import { fileMessage, normalizeThreads, updateThread, type OrgThread, type ThreadsFile } from '../../src/core/org/threads-model.js'
+import { named } from '../../src/core/org/which-message-name.js'
 
 export type Raw = Record<string, any>
 // Closed less than a week ago: the database leaves an older one out of a read.
@@ -83,7 +84,8 @@ export const cards = (): Raw[] => [
   card(27, [his(54, 5, { ...slot(6, GATE), ...said(54, 6, GATE, { name: 'B1' }), round: 'B', req: 51, readAt: at(10) }), follows(55, 10)], { ...postA1(), reactedAt: at(10), known: { through: tm(54), at: at(10), by: 'human' }, state: 'working' }),
 ]
 
-export const readOne = (t: unknown, node = 'bed-a'): OrgThread => normalizeThreads({ version: 1, taskId: node, threads: [structuredClone(t)] } as never, node).threads[0]!
+/** A card as a store gives it: each of its words named the message it is, as a start does for cards of before. */
+export const readOne = (t: unknown, node = 'bed-a'): OrgThread => named(normalizeThreads({ version: 1, taskId: node, threads: [structuredClone(t)] } as never, node).threads[0]!)
 
 /** What he and Walnut's own readers see of `t`. */
 export function facts(t: OrgThread, now: number) {

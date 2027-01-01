@@ -17,6 +17,7 @@ import { plainLine, summaryUnread } from '../../../src/core/org/thread-view.js';
 import { mergedFromLine, withoutMergeSaid } from '../../../src/core/org/merge-message.js';
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js';
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js';
+import { named } from '../../../src/core/org/which-message-name.js';
 
 const AT = '2026-12-01T10:00:00.000Z';
 const NODE = 'task:garden';
@@ -113,7 +114,7 @@ describe('what a merge left open, when the kept card is part of another merge', 
   const open = (id: string, over: Partial<OrgThread> = {}) => filed(card(id, { reply: words, replyAt: LATER, was: ['th-c00001'], wasBy: { 'th-c00001': { by: NODE, at: LATER, title: 'Gate hinge' } }, ...over }), words, LATER);
   const answer = (id: string, replyAt: string, over: Partial<OrgThread> = {}) => filed(card(id, { state: 'answered', reply: 'The seeds came.', replyAt, ...over }), 'The seeds came.', replyAt);
   const merged = (from: OrgThread, into: OrgThread) => {
-    const before = file(from, into);
+    const before = file(named(from), named(into));
     return asStored(before, mergeThreads(before, from.id, into.id, NODE, NOW, {}).file, Date.parse(NOW)).threads.find((t) => t.id === into.id)!;
   };
 

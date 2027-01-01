@@ -23,6 +23,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-p', BY = `task:${N}` as const, T = 'th-0000000000a1'
@@ -42,7 +43,7 @@ const hose = (its: Raw = {}, over: { two?: Raw[]; three?: Raw[]; more?: Raw[]; t
   messages: [his(1, [reply(1, 10, 'The compost is in.', { acted: PRESSED })]), his(2, over.two), his(3, over.three ?? [reply(3, 20, 'The gate is oiled.', { name: 'C1' }), reply(4, 21, SAID, { name: 'C2', ...its })]), ...(over.more ?? [])], ...over.thread })
 const ITEM = { thread: T, reply: rp(4), message: tm(2) }
 
-const stored = async (): Promise<Raw> => structuredClone(((await storedThreads(N)).stored as Raw).threads[0])
+const stored = async (): Promise<Raw> => structuredClone((withoutWhichMessage((await storedThreads(N)).stored) as Raw).threads[0])
 const dry = (...xs: Array<Partial<typeof ITEM>>) => runOneShape({ dryRun: true, step: 'placed', place: xs.map((x) => ({ ...ITEM, ...x })) })
 const step = async (...xs: Array<Partial<typeof ITEM>>) => { const plan = await dry(...xs); return { plan, wrote: await runOneShape({ dryRunAt: plan.at, step: 'placed' }) } }
 const undo = async (written?: string) => { const o = { step: 'placed' as const, ...(written ? { written } : {}) }; return takeOneShapeBack('all', { ...o, dryRunAt: (await takeOneShapeBack('all', { ...o, dryRun: true })).at }) }

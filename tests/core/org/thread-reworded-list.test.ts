@@ -24,6 +24,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { patchThread, readThreads, setThreadAnswers, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}` as const, SID = '5e55104a-0000-4000-8000-0000000b0a01'
@@ -46,7 +47,7 @@ const gate = (text = OLD, more: Raw = {}): Raw => card(
   { reply: clipTo(text, THREAD_REPLY_MAX), ...(text.length > THREAD_REPLY_MAX ? { replyWhole: text } : {}), replyKey: replyKeyOf(clipTo(text, THREAD_REPLY_MAX)), replyAt: at(20), reply_by: BY, reply_sid: SID, reply_host: '__local__', latest: OLD, latestAt: at(20), ...more })
 
 const live = async () => { await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs() }
-const stored = async (): Promise<Raw[]> => structuredClone(((await storedThreads(N)).stored as Raw).threads)
+const stored = async (): Promise<Raw[]> => withoutWhichMessage(((await storedThreads(N)).stored as Raw).threads)
 const unread = async () => statusItemsOf((await readThreads(N)).threads.find((t) => t.id === A)! as never).filter((i) => i.item.author === 'node' && !i.item.acted && !i.item.told).flatMap((i) => i.boxes ?? [])
 type Item = Partial<RewordItem>
 const list = (items: Item[]): RewordItem[] => items.map((x) => ({ thread: A, reply: rp(20), from: FROM, to: TO, ...x }))

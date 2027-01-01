@@ -308,8 +308,6 @@
     "src/core/org/thread-one-body.ts#oneMessage same",
     "src/core/org/thread-picked.ts#asksStill same",
     "src/core/org/thread-text-stands.ts#saysOnlyAsk same",
-    "src/core/org/thread-unrecorded.ts#READING same",
-    "src/core/org/thread-unrecorded.ts#headOf floor",
     "src/core/org/thread-words-over.ts#markStands same",
     "src/core/org/turn-wrote.ts#onlyMarksMoved same",
     "src/core/private-tasks/sync-gate.ts#judgeAndApply same",
@@ -335,7 +333,15 @@
     "web/src/utils/thread-tree.ts#findSamePassageThread same",
     "web/src/voice/stop-word.ts#answerSaid same",
     "web/src/utils/draft-send-news.ts#holdsWords same",
-    "src/core/same-ask.ts#askedInWords same"
+    "src/core/same-ask.ts#askedInWords same",
+    "src/core/org/which-message-words.ts#standsIn same",
+    "src/core/org/which-message-words.ts#says same",
+    "src/core/org/which-message-words.ts#saysKept floor",
+    "src/core/org/which-message-words.ts#saysKept same",
+    "src/core/org/which-message-words.ts#saysHead same",
+    "src/core/org/which-message-words.ts#sayParts floor",
+    "src/core/org/which-message-words.ts#sayParts same",
+    "src/core/org/which-message-words.ts#holdsSummary same"
   ],
   "goes": [
     "src/core/org/ask-alike.ts#offersMore same",
@@ -365,7 +371,6 @@
     "src/core/org/thread-requests-replies.ts#beginsOne floor",
     "src/core/org/thread-requests-replies.ts#dropEarly same",
     "src/core/org/thread-requests-replies.ts#fileMergedWords same",
-    "src/core/org/thread-requests-replies.ts#fileReplies same",
     "src/core/org/thread-requests-replies.ts#grewFrom same",
     "src/core/org/thread-requests-replies.ts#grownIn floor",
     "src/core/org/thread-requests-replies.ts#hisYet floor",
@@ -382,9 +387,6 @@
     "src/core/org/thread-requests-write.ts#readWithDecision same",
     "src/core/org/thread-requests-write.ts#readsReplies same",
     "src/core/org/thread-row-words.ts#rowMatches same",
-    "src/core/org/thread-status5.ts#saysWords same",
-    "src/core/org/thread-status5.ts#summaryUnsaid floor",
-    "src/core/org/thread-status5.ts#summaryUnsaid same",
     "src/core/org/thread-text-stands.ts#says same",
     "src/core/org/thread-text-stands.ts#withoutAsk same",
     "src/core/org/threads-model.ts#carryHisWords same",
@@ -436,6 +438,7 @@
     "web/src/components/sessions/chat-card-fold.ts#sameWords same",
     "web/src/components/sessions/chat-thread-card-model.ts#writtenIsShown same",
     "web/src/components/sessions/threads-only-sends.ts#filedUnder same",
-    "web/src/voice/stream-reader.ts#StreamReader same"
+    "web/src/voice/stream-reader.ts#StreamReader same",
+    "web/src/components/org/request-each.ts#saysSummary same"
   ]
 }

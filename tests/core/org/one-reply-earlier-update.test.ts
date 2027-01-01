@@ -21,6 +21,7 @@ import { carriedNote, drawnSummary, EARLIER_LABEL, flat, replyKeyOf, summaryHost
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ackSeenOf, parseAckAnswers } from '../../../src/core/org/thread-answer-ack.js'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread } from '../../../src/core/org/threads-model.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 
 type M = ViewMessage
@@ -186,14 +187,14 @@ describe('M3: holding words are history only by a result of the same request, an
 })
 
 describe('M4: a stale press never closes a card holding a question of his with no answer', () => {
-  const t = (withC: boolean): T => ({
+  const t = (withC: boolean): T => named({
     id: 'th-m4aaaaaaaaa', state: 'answered', updatedAt: '2026-12-05T12:00:00.000Z', replyIs: 'reply',
     reply: 'The gate is green.', replyAt: '2026-12-05T10:00:00.000Z', lineReplyAt: '2026-12-05T10:00:00.000Z',
     messages: [
       { id: 'tm-m4b', at: '2026-12-05T09:30:00.000Z', text: 'what colour should the gate be?', via: 'chat', readAt: '2026-12-05T10:30:00.000Z', answer: { text: 'The gate is green.', at: '2026-12-05T10:00:00.000Z', part: true } },
       ...(withC ? [{ id: 'tm-m4c', at: '2026-12-05T11:00:00.000Z', text: 'and how tall is the fence?', via: 'card' }] : []),
     ],
-  } as T)
+  } as never) as T
   it('refused with question C open; closes without it', () => {
     const stale = [{ id: 'tm-m4b', at: '2026-12-05T10:00:00.000Z' }]
     const a = ackAnswersOn(t(true), stale, '2026-12-05T12:30:00.000Z')
@@ -222,7 +223,7 @@ describe('M5: the summary is an answer only of an answer written about when it w
     expect(summaryUnread(p2b)).toBe(true)
     expect(listed(p2b)).toBe(true)
     // The same answer written with the summary (a part, the same second) is its host.
-    const same = { ...p2b, messages: [{ ...p2b.messages[0]!, readAt: '2026-12-05T12:30:00.000Z', answer: { text: 'Yes.', at: '2026-12-05T12:00:20.000Z', part: true } }] } as T
+    const same = named({ ...p2b, messages: [{ ...p2b.messages[0]!, readAt: '2026-12-05T12:30:00.000Z', answer: { text: 'Yes.', at: '2026-12-05T12:00:20.000Z', part: true } }] } as never) as T
     expect(summaryHost(same, exchangesOf(same), new Set(), true)?.messages[0]?.id).toBe('tm-m5a')
     expect(summaryUnread(same)).toBe(false)
   })

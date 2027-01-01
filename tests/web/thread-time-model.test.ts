@@ -4,6 +4,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { boxesIn, byConversation, newsAt, placed, threadsByTime, wordsAt, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
 import { besideDecided } from '@/components/org/beside-decided';
 import { sentNow } from '@/components/org/sent-in-place';
+import { named } from '../../src/core/org/which-message-name.js';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -11,7 +12,7 @@ const said = (id: string, min: number, text: string, answer?: string, read = fal
   id, at: ago(min), text, via: 'chat',
   ...(answer ? { answer: { text: answer, at: ago(min - 1), part: true } } : {}), ...(read ? { readAt: ago(min - 2) } : {}),
 });
-const thread = (id: string, messages: unknown[], more: Record<string, unknown> = {}): OrgThread => ({ id, title: id, titled: true, state: 'answered', createdAt: ago(5000), updatedAt: ago(0), messages, ...more }) as unknown as OrgThread;
+const thread = (id: string, messages: unknown[], more: Record<string, unknown> = {}): OrgThread => named({ id, title: id, titled: true, state: 'answered', createdAt: ago(5000), updatedAt: ago(0), messages, ...more }) as unknown as OrgThread;
 const NONE: ReadonlySet<string> = new Set();
 const FACTS: CardFacts = { everyAck: true, decision: (t) => ({ stored: t, decides: t.state === 'needs' }) };
 

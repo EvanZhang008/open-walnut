@@ -612,6 +612,13 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   It gives the messages of older threads their missing numbers in the same change, as the node's next write would. The step `asks_filed` (`thread-ask-said.ts`) gives a decision only its card shows the message that asks it.
   The step `copies_joined` (`thread-copies-joined.ts`, by hand too) stores a message kept in two copies that differ as the one text every reader is given (`thread-one-wording.ts`), so both places say the same. No new code may read or write the answer kept on his message or the card's summary: the messages are read (`requestsOf`), and
   `tests/core/org/old-text-places-ratchet.test.ts` names each file that still does, a list that only shrinks.
+  Words kept outside a message say which message they are (2026-12-31, `which-message.ts`): the answer on his message, the first post and the card's summary each have
+  `whichMessage`, the ids of the stored messages they are (several for a summary joined of several answers, none for words of their own) and a digest of the words the ids are of.
+  Their state is that message's in every rule, after an Undo too: unread, waiting, a decision's box and filing ask the id, and no reader compares two texts
+  (`tests/core/org/which-message-guard.test.ts`). The write that puts a message's words in such a place names it (`which-message-name.ts`). A card that names none yet, of before
+  or written by an older version since, is named at the next start, before anyone reads it (`thread-old-reads.ts`), or by its next write, by the comparing rules kept for that
+  alone (`which-message-words.ts`). It is no mark that he read something: going back to an older release, which ignores it, changes nothing of a card. Words an older version put
+  there keep an old record whose digest no longer fits, so it says nothing until they are named again.
   A first post filed beside a question of its own moment says its own reading wherever that question has a box apart from it (kept open while the
   thread stands elsewhere, or asked by the task's item, or on a page whose Requests are off); "Needs you" stands on the question (2026-12-27).
   One stored reply is one text on the page (`thread-one-wording.ts` `oneText`, 2026-12-27): the copy kept as the first post, or as the answer

@@ -72,10 +72,10 @@ afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefine
 /** The shapes whose card says words that no message says. */
 const OWN_WORDS: Record<string, string> = { 'words older than all he wrote there': NOTE, 'words his task\'s report added to, the question over': `${A[2]}\n\n${NOTE}`, 'words that no message says': NOTE, 'an earlier note under its words': NOTE, 'an earlier note kept apart alone': NOTE }
 const repliesOf = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[])
-/** All of a card but what a summary may change: the marks (of each reply, and the old ones), the card's time, and which words head it. */
+/** All of a card but what a summary may change: the marks (of each reply, and the old ones), the card's time, and which words head it, with the message they are. */
 const rest = (whole: Raw): Raw => {
-  const t = withoutRequests(whole), { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, replyEarlier: _re, reportSaid: _rs, reply_by: _b, reply_sid: _s, reply_host: _h, last: _id, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
-  return { ...card, messages: messages.map(({ replies: _x, readAt: _ra2, answerFiled: _af, ...m }: Raw) => m) }
+  const t = withoutRequests(whole), { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, replyEarlier: _re, reportSaid: _rs, reply_by: _b, reply_sid: _s, reply_host: _h, last: _id, whichMessage: _sa, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
+  return { ...card, messages: messages.map(({ replies: _x, readAt: _ra2, answerFiled: _af, answer, ...m }: Raw) => { const { whichMessage: _which, ...kept } = answer ?? {}; return { ...m, ...(answer ? { answer: kept } : {}) } }) }
 }
 
 describe.each([['files', false], ['the database', true]] as const)('a summary, on %s', (_store, onDb) => {

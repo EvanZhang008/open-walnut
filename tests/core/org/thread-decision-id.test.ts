@@ -213,10 +213,10 @@ describe('the rule sits in the one write of a threads file (N1: no writer goes a
     expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file, mint, decides\), opts\.decision\), mint\);[\s\S]*?stampAskIds\(cur, file, decides, one\)/)
     // Every function of the store that writes goes through it (no other updateJsonFile or db write), but
     // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to the user. And
-    // OLD_READS, the read marks older cards get once (thread-old-reads.ts withOldReads): it asks nothing of the user.
-    const marks = src.slice(src.indexOf('const OLD_READS: OldReadsStore = {'), src.indexOf('\n};\n', src.indexOf('const OLD_READS: OldReadsStore = {')))
+    // OLD_READS, the read marks older cards get once (thread-old-reads.ts): it asks nothing of the user.
+    const marks = src.slice(src.indexOf('const OLD_READS: StepStore = {'), src.indexOf('\n};\n', src.indexOf('const OLD_READS: StepStore = {')))
     expect(marks.match(/updateJsonFile</g)?.length).toBe(1)
-    expect(marks.match(/withOldReads\(/g)?.length).toBe(2)
+    expect(marks.match(/\bput\(/g)?.length).toBe(1)
     const bodies = src.replace(marks, '').split(/^(?=(?:export )?(?:async )?function )/m).filter((f) => /updateJsonFile<|dbMutateThreads\(|dbRewriteNode\(/.test(f))
     expect(bodies.map((f) => /function (\w+)/.exec(f)![1]).sort()).toEqual(['mutateThreads', 'rewriteThreads'])
     expect(src.match(/updateJsonFile</g)?.length).toBe(3)

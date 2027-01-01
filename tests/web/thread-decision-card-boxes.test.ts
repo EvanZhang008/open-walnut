@@ -28,6 +28,7 @@ import { filesUnderOf, sendTargetOf } from '../../web/src/components/org/card-fi
 import { heldReplyHost } from '../../src/core/org/thread-reply-view'
 import { cardAnswerWordsOn } from '../../src/core/user-status'
 import { repliedSinceAsk } from '../../src/core/org/ask-threads'
+import { named } from '../../src/core/org/which-message-name.js'
 // Where the card's one field files a send no keystroke locked (thread-card-field.tsx calls sendTargetOf at his send).
 const routed = (b: Pick<CardBoxes<any>, 'decision' | 'open'>): string => filesUnderOf(sendTargetOf(null, b.decision ? { id: 'own', question: 'Which mulch?' } : null, b))
 
@@ -35,8 +36,8 @@ const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 type M = ViewMessage
 type T = ViewThread<M> & { closed?: unknown; replyIs?: string; needsAt?: string; heldAsk?: { id: string; ask: string; more?: string; reply?: string; was: string }; ask?: string }
-const view = (t: T) => cardView(t, new Set(), { reply: true })
-const boxesOf = (t: T, decision: boolean | 'after') => boxesOfCard(t, view(t), new Set(), decision, NOW)
+const view = (t: T) => cardView(named(t), new Set(), { reply: true })
+const boxesOf = (raw: T, decision: boolean | 'after', t = named(raw)) => boxesOfCard(t, view(t), new Set(), decision, NOW)
 /** What the card's model holds: the decision, the open boxes, then Earlier (the order drawn: `order`). */
 const drawn = (b: CardBoxes<M>) => ({
   decision: b.decision ? { kind: b.decision.kind, text: b.decision.text ?? null } : null,
@@ -121,7 +122,7 @@ describe('a card holding its task\'s ask with two follow-ups typed in its decisi
   } as T
 
   it('the summary is the first follow-up\'s answer, so it is never drawn flat under the decision', () => {
-    expect(heldReplyHost(y, exchangesOf(y))?.messages.map((m) => m.id)).toEqual(['tm-0000000000y1'])
+    expect(heldReplyHost(named(y), exchangesOf(named(y)))?.messages.map((m) => m.id)).toEqual(['tm-0000000000y1'])
   })
 
   it('read answers go behind Earlier, the unread one is a box with its Acknowledge; the decision after it holds the card\'s one field', () => {

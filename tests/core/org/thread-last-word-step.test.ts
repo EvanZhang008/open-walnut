@@ -16,6 +16,7 @@ import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { EARLIER_LABEL } from '../../../src/core/org/thread-reply-view.js'
 import { storedThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = any
 const step = 'last_word_id' as const, N = 'bed-a'
@@ -52,7 +53,7 @@ const on = (i: number, text: string): string => text.replace(/\b(rp|tm)-00/g, `$
 const given = (i: number): string | undefined => { const id = CARDS[names[i]!]!.gets?.[0]; return id && on(i, id) }
 
 describe.each([['files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
-  const stored = async (): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads(N)).stored)).threads
+  const stored = async (): Promise<Raw[]> => withoutWhichMessage((await storedThreads(N)).stored as { threads: Raw[] }).threads
   beforeEach(async () => {
     closeThreadsDb()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })

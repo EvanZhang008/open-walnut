@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { foldPlain, recentWorkLines, recentWorkText, RECENT_WORK_MAX_CHARS, RECENT_WORK_MAX_LINES, whenLabel } from '../../../src/core/org/recent-work.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 const NOW = Date.parse('2026-11-08T20:00:00Z')
 const iso = (hoursAgo: number) => new Date(NOW - hoursAgo * 3600_000).toISOString()
@@ -16,7 +17,8 @@ function thread(over: Partial<OrgThread> & { said?: { text: string; h: number };
   const { said, wrote, ...rest } = over
   const messages = wrote ? [{ id: `tm-${'0'.repeat(6)}${n}`, at: iso(wrote.h), text: wrote.text, via: 'chat' as const,
     ...(said ? { answer: { text: said.text, at: iso(said.h) } } : {}) }] : []
-  return { id: `th-${'a'.repeat(10)}${n}`, title: `Thread ${n}`, state: 'answered', messages, createdAt: iso(100), updatedAt: iso(0), ...rest }
+  // As the store hands it out: its words say which message they are.
+  return named({ id: `th-${'a'.repeat(10)}${n}`, title: `Thread ${n}`, state: 'answered', messages, createdAt: iso(100), updatedAt: iso(0), ...rest })
 }
 
 describe('recentWorkLines', () => {

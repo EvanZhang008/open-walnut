@@ -26,6 +26,7 @@ import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { exchangesOf } from '../../../src/core/org/thread-view.js'
+import { asNamed } from '../../../src/core/org/which-message-name.js'
 
 const NODE = 'node-garden-write', BY = `task:${NODE}` as const, SID = 'sess-garden'
 const CHAT = 'th-00000000cf01', HIS = 'tm-0000000000f1', NEXT = 'tm-0000000000f2'
@@ -147,7 +148,7 @@ describe('one write by any doors in any order', () => {
     for (let seed = 1; seed <= 600; seed++) {
       const n = draws(seed), marks = { req: 100, thread: 2 }, count = 1 + n(3)
       let clock = 100, t: OrgThread | null = null, said: SaidLine | undefined
-      const write = (change: (x: OrgThread | null) => OrgThread) => { clock += n(3); const next = change(t); const r = withRequests(file(t), file(next), { node: NODE, marks, at: at(clock), turn: { sid: SID, at: at(clock), row: 'row-1' }, ...(said ? { said: [said] } : {}) }); Object.assign(marks, r.marks); t = r.file.threads[0]!; said = undefined }
+      const write = (change: (x: OrgThread | null) => OrgThread) => { clock += n(3); const was = t ?? undefined, next = change(t); const r = withRequests(file(t), file(next), { node: NODE, marks, at: at(clock), turn: { sid: SID, at: at(clock), row: 'row-1' }, ...(said ? { said: [said] } : {}) }); Object.assign(marks, r.marks); t = asNamed(r.file.threads[0]! as never, was as never); said = undefined }
       const slot = (m: ThreadMessage) => ({ ...m, answer: { text: ANSWER, at: at(clock), part: true as const, sid: SID } })
       const his = Array.from({ length: count }, (_, i) => msg(i + 1)), early = n(2) === 0
       // The write that opens the card, with his questions on it already or not.

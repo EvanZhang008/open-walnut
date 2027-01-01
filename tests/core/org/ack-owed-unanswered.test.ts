@@ -28,6 +28,7 @@ import { cardView, hasUnseenAnswer, listedForHim, threadOverdue, type ViewThread
 import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { threadGroupOf } from '../../../src/core/org/thread-groups.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 import { unnumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-ack-owed-unanswered'
@@ -36,7 +37,8 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const ID = 'th-000000f00001'
 const CEDAR = 'Cedar: it lasts twenty years in wet ground and needs no paint.'
 /** q1 answered (his to read), then q2 typed in the chat with no answer yet; the node called the card answered. */
-const card = (q2 = 'And how far apart should the posts stand?') => ({
+// As the store hands it out: its words say which message they are.
+const card = (q2 = 'And how far apart should the posts stand?') => named({
   id: ID, title: 'Fence posts', titled: true, createdAt: at(0), updatedAt: at(6), state: 'answered', reply: CEDAR, replyAt: at(3), lineReplyAt: at(3), replyIs: 'reply',
   messages: [
     { id: 'tm-f00001', at: at(1), text: 'Which wood for the posts?', via: 'chat', answer: { text: CEDAR, at: at(3), part: true } },
@@ -149,7 +151,7 @@ describe('every order of events: his questions wait by their own times (answered
   })
 
   it('an older message of his that no answer was ever found for, before the answered one, is history', () => {
-    const t = { ...card(), messages: [his('tm-f00000', 0, 'Is the old fence coming down?'), { ...Q1, at: at(1.5) }] }
+    const t = named({ ...card(), messages: [his('tm-f00000', 0, 'Is the old fence coming down?'), { ...Q1, at: at(1.5) }] })
     expect(owed(t)).toEqual([])
     expect(press(t as never)).toEqual({ closes: true, owed: false })
   })

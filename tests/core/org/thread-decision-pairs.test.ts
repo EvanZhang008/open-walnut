@@ -22,6 +22,7 @@ import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
+import { withoutWhichMessage } from '../../helpers/without-which-message.js'
 
 type Raw = any
 const step = 'decision_pairs' as const, N = 'bed-a', AWAY = 'bed-b', SID = 'sess-bed'
@@ -106,7 +107,7 @@ const CASES: Record<string, Case> = Object.fromEntries(Object.entries(GIVEN).fla
 const NAMES = Object.keys(CASES), th = (i: number) => `th-${String(i + 1).padStart(12, '0')}`
 const cards = (): Raw[] => NAMES.map((k, i) => ({ ...CASES[k]!.t(), id: th(i) }))
 const readOne = (t: Raw): Raw => normalizeThreads({ version: 1, taskId: N, threads: [t] }, N).threads[0]
-const stored = async (n = N): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads(n)).stored)).threads
+const stored = async (n = N): Promise<Raw[]> => withoutWhichMessage((await storedThreads(n)).stored as { threads: Raw[] }).threads
 const replies = (t: Raw): Raw[] => storedReplies(t) as Raw[]
 /** What he sees, but for the message that went. */
 const sees = (t: Raw, gone = A) => { const { words, ...s } = seesOf(t, Date.now()), { [gone]: _gone, ...rest } = words; return { ...s, words: rest } }

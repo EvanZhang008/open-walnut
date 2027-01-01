@@ -11,12 +11,13 @@ import { threadGroupOf } from '../../src/core/org/thread-groups'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { answersReadOn, answersTakeCard } from '../../web/src/components/org/thread-left'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 const CEDAR = 'Cedar: it lasts twenty years in wet ground and needs no paint.'
 /** q1 answered and unread, q2 typed in the chat with no answer yet; the node called the card answered. */
-const card = (q2 = 'And how far apart should the posts stand?'): OrgThread => ({
+const card = (q2 = 'And how far apart should the posts stand?'): OrgThread => named({
   id: 'th-000000f00011', title: 'Fence posts', state: 'answered', createdAt: at(60), updatedAt: at(10), reply: CEDAR, replyAt: at(40), replyIs: 'reply',
   messages: [
     { id: 'tm-f00011', at: at(50), text: 'Which wood for the posts?', via: 'chat', readsNothing: true, answer: { text: CEDAR, at: at(40), part: true } },
@@ -24,7 +25,7 @@ const card = (q2 = 'And how far apart should the posts stand?'): OrgThread => ({
   ],
 } as unknown as OrgThread)
 const SEEN = [{ id: 'tm-f00011', at: at(40) }]
-const boxes = (t: OrgThread) => boxesOfCard(t as unknown as ViewThread<ViewMessage>, cardView(t as unknown as ViewThread<ViewMessage>, new Set(), { reply: true }), new Set(), false, NOW)
+const boxes = (raw: OrgThread, t = named(raw)) => boxesOfCard(t as unknown as ViewThread<ViewMessage>, cardView(t as unknown as ViewThread<ViewMessage>, new Set(), { reply: true }), new Set(), false, NOW)
 
 beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
