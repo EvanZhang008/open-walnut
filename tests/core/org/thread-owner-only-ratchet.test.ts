@@ -58,7 +58,8 @@ const WRITERS: Record<string, string> = {
 // askThreadsPlaced: the task's ask placed on a copy of its own file (ask_threads, ask-threads.ts), nothing written.
 // prefetchThreadReads: a read's file checks of the nodes it is about to read, sent at once (read-scope.ts), nothing written.
 // threadsForCopy, threadsFromCopy: a node as stored, for a host's copy of it, and that copy read there (replication/kinds/threads.ts), nothing written.
-const READERS = ['threadsForCopy', 'threadsFromCopy', 'storedThreads', 'threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced', 'prefetchThreadReads']
+// tellSnoozesOver: tells the pages that the time of a snooze came (an event alone), nothing written.
+const READERS = ['tellSnoozesOver', 'threadsForCopy', 'threadsFromCopy', 'storedThreads', 'threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced', 'prefetchThreadReads']
 
 describe('every export of the threads store is classified', () => {
   it('a new export fails until it says how it keeps one record', () => {
