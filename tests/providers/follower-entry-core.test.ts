@@ -148,6 +148,10 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(await away.send(HOME, { sid: 'sid-x', text: 'hi' })).toEqual({ ok: false, error: 'follower.send: not a session of this Walnut on this host', extra: { errorKind: 'not_found' } })
     expect(await away.send(HOME, { sid: 'sid-a', text: 'hi', messageId: 'qm-1' })).toEqual({ ok: true, result: { delivered: true, messageId: 'qm-1' } })
     expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'hi', 'qm-1', { threadId: undefined, person: undefined }])
+    // Every call names its op id; only a send that says so has it on its record (the leader's ledger then knows the call).
+    await away.send(HOME, { sid: 'sid-a', text: 'once', messageId: 'qm-4', opId: 'op-1' })
+    await away.send(HOME, { sid: 'sid-a', text: 'once', messageId: 'qm-5', opId: 'op-2', ownOpId: true })
+    expect(r.calls.filter((c) => c[3] === 'once').map((c) => (c[5] as { opId?: unknown }).opId)).toEqual([undefined, 'op-2'])
     // A Follow up's thread goes on to the record (offline-host-core.ts checks its shape).
     await away.send(HOME, { sid: 'sid-a', text: 'and more', messageId: 'qm-2', threadId: 'th-0a1b2c3d4e5f', person: true })
     expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'and more', 'qm-2', { threadId: 'th-0a1b2c3d4e5f', person: true }])

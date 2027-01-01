@@ -827,8 +827,9 @@ describe('runOfflineHandover over journal v2', () => {
     // apply-note-attachment.ts, apply-conversation-edit.ts, apply-inbox-reply.ts); `session-send-direct`:
     // a send the companion delivered without this Mac (apply-session-send-direct.ts); `session-act`: what a
     // person did to a session through it (apply-session-act.ts); `approval-answer`: the person's answer on the phone to an ask
-    // this Mac holds (apply-approval-answer.ts).
-    expect(drain.params).toEqual({ home: WALNUT_HOME, kinds: ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-answer'] })
+    // this Mac holds (apply-approval-answer.ts); `task-create-keyed`: a create asked private or under a key, and
+    // what follows it (offline-journal-core.ts isKeyed).
+    expect(drain.params).toEqual({ home: WALNUT_HOME, kinds: ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-answer', 'task-create-keyed'] })
     // `now`: the Mac's clock as it acks (a host replica's overlay compares a manifest's asOf on it).
     expect(d.calls.filter((c) => c.cmd === 'offline.ack').map((c) => c.params)).toEqual([{ home: WALNUT_HOME, seqs: [1, 2], now: expect.any(Number) }])
     expect(d.pending.size).toBe(0)

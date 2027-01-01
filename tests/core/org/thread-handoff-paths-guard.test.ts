@@ -360,8 +360,8 @@ describe('every send its host delivers by itself hands the thread on too (HOST_H
     expect(code(read('src/providers/follower-entry-core.ts'))).toMatch(/handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom/)
     const daemon = code(read(HOST_HANDOFF_PATHS.daemon))
     const human = daemon.slice(at(daemon, 'async function deliverHuman(', 'deliverHuman'))
-    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery', fromSessionId: '',[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)/)
-    expect(human.slice(0, 6000)).toMatch(/kind: 'resume', sid,[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)/)
+    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery', fromSessionId: '',[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\) \}, false, under\)/)
+    expect(human.slice(0, 6000)).toMatch(/kind: 'resume', sid,[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\) \}, false, under\)/)
   })
 
   it('only the leader runs a drained hand-off: a replica never drains a host\'s journal, and the drain refuses on one', () => {

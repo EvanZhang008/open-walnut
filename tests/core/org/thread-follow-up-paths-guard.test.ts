@@ -193,7 +193,7 @@ const PORT_SENDS: Record<string, { n: number; person: RegExp } | { n: number; no
   'src/replica/ws-writes.ts': { n: 1, person: /port\.send\([^\n]*\.\.\.\(person \? \{ person \} : \{\}\)/ },
   // A start's message may carry the starting session's hand-off beside the frame (never a person's mark).
   'src/replica/away-starts.ts': { n: 1, none: 'a start\'s first message, framed by Walnut for the session it starts (framed: true)', framed: /port\.send\([^\n]*\{ framed: true, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)/ },
-  'src/replica/away-sends.ts': { n: 1, none: 'a task\'s or a job\'s message to another task, framed as theirs (framed: true)' },
+  'src/replica/away-sends.ts': { n: 1, none: 'a task\'s or a job\'s message to another task, framed as theirs (framed: true)', framed: /port\.send\([^\n]*\{ framed: true, \.\.\.\(reopens \? \{\} : \{ ownOpId: true \}\) \}\)/ },
 }
 
 /** Every mention of each carrier's name in code, per file: its calls, its import or definition, nothing else. */
@@ -386,13 +386,13 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(human).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
     expect(human).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
     // The sender's facts, each named: a start's hand-off (handOff, handOffFrom) rides beside them and is never his words.
-    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies, threadReply: cmd\.threadReply, threadDrewTo: cmd\.threadDrewTo, threadAsk: cmd\.threadAsk, threadPick: cmd\.threadPick, handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom \}\)/)
+    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies, threadReply: cmd\.threadReply, threadDrewTo: cmd\.threadDrewTo, threadAsk: cmd\.threadAsk, threadPick: cmd\.threadPick, handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom, \.\.\.\(cmd\.ownOpId === true \? \{ opId: cmd\.opId \} : \{\}\) \}\)/)
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
     expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ person: true as const, words: body/)
     // After his words only the start's hand-off, which holds no words (send-rules.ts PeerHandOff).
-    expect(human).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
-    expect(human).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(human).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}, false, under\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(human).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}, false, under\)\n\s*if \(keep\) keptWordsBound\(home\)/)
     expect(read('src/core/sessions/send-rules.ts')).toContain('export interface PeerHandOff { thread?: string; handsOn?: true; asks?: true; by?: string }')
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/case 'delivery': \{\s*await applyDelivery\(record, offset\)/)

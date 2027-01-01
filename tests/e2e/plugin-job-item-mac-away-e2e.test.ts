@@ -12,6 +12,9 @@
  *   task_start                  of a task whose create started nothing; asked twice, one session
  *   task_send, forced too       to a task that was finished
  *   task_update, task_pin_set, task_focus_tier_set
+ *   task_send                   to what the primary made and ran here before it left: a running session, a
+ *                               stopped one (started again with it) and a finished task's; and to a task whose
+ *                               session is on another machine, refused
  *   the primary back            one task and one session per item, private, the key the primary's own;
  *                               the same create asked of it again is the same task, under the call id
  *                               it had and under a new one; asked again whole, the item starts nothing
@@ -27,7 +30,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { startReplicaCluster, waitFor, WINDOWS, type ReplicaCluster } from '../helpers/replica-cluster.js'
 import { jobCaller, jobDir, jobPlugin, macConflicts, stepCallId } from '../helpers/plugin-job-rig.js'
-import { hostJournal, hostStream, macSessions, macTasks, replicaKnowsDefaultHost, writeClusterLogs } from '../helpers/replica-cluster-reads.js'
+import { deliveries, hostJournal, hostStream, macSessions, macTasks, replicaKnowsDefaultHost, replicaRows, sessionCliPid, turnsWith, writeClusterLogs } from '../helpers/replica-cluster-reads.js'
+import { cmd, connectWs } from '../helpers/follower-twin-rig.js'
 
 const PLUGIN = jobPlugin({ id: 'garden', name: 'Garden' })
 const PROJECT = 'Garden beds'
@@ -62,6 +66,38 @@ describe('a plugin\'s worker takes an item while the primary is away', () => {
   let bed1Sid = ''
   let bed2 = ''
   let bed2Sid = ''
+  /** Tasks the primary made and ran on this host before it left. */
+  const ran = { running: { id: '', sid: '' }, stopped: { id: '', sid: '' }, finished: { id: '', sid: '' } }
+  const RAN = ['running', 'stopped', 'finished'] as const
+
+  /** The idle reaper's stop of a session here, and its CLI gone. */
+  async function stopIdle(sid: string): Promise<void> {
+    if (sessionCliPid(c, sid) === 0) return
+    const ws = await connectWs(Number(fs.readFileSync(path.join(c.base, 'hd', 'daemon.port'), 'utf8').trim()))
+    try { expect(await cmd(ws, { cmd: 'stop', sid, reason: 'idle', home: c.macData })).toMatchObject({ ok: true }) } finally { ws.close() }
+    await waitFor(() => sessionCliPid(c, sid) === 0 || null, 30_000, `the CLI of ${sid} to end`)
+  }
+
+  async function ranBefore(): Promise<void> {
+    for (const how of RAN) {
+      const made = await c.mac('POST', '/api/tasks', { title: `Rake path, ${how}`, project: PROJECT })
+      expect(made.status, JSON.stringify(made.json)).toBe(201)
+      const id = String(made.json.task.id)
+      const started = await c.mac('POST', `/api/v1/tasks/${id}/start`, { host: 'devbox', cwd: hostCwd, mode: 'default', message: `rake, ${how}` })
+      expect(started.status, JSON.stringify(started.json)).toBe(202)
+      ran[how] = { id, sid: String(started.json.sessionId) }
+      await waitFor(() => turnsWith(c, ran[how].sid, `rake, ${how}`) > 0 || null, 120_000, `the ${how} session to answer`)
+    }
+    good(await raw('task_update', { id: ran.finished.id, phase: 'COMPLETE' }))
+    await waitFor(() => {
+      const held = (c.stores().sessions as { hashes?: Record<string, string> } | null)?.hashes ?? {}
+      const row = replicaRows(c, 'SELECT * FROM tasks WHERE id = ?', path.join('tasks', 'tasks.sqlite'), ran.finished.id)[0]
+      return RAN.every((how) => held[ran[how].sid]) && JSON.stringify(row ?? '').includes('COMPLETE') ? true : null
+    }, 120_000, 'the host\'s copy to hold the three tasks')
+    await stopIdle(ran.stopped.sid)
+    await stopIdle(ran.finished.sid)
+    expect(sessionCliPid(c, ran.running.sid)).not.toBe(0)
+  }
 
   beforeAll(async () => {
     c = await startReplicaCluster({ plugin: PLUGIN })
@@ -74,6 +110,7 @@ describe('a plugin\'s worker takes an item while the primary is away', () => {
     good(await raw('task_list', { limit: 1 }))
     // While the primary answers, nothing is promised of this host.
     expect(good(await raw('task_start_check', { mode: 'bypass' })).result).not.toHaveProperty('starts_here')
+    await ranBefore()
     const slept = c.sleepMac()
     await c.waitAway(token, undefined, { judged: true })
     const quietAt = slept.after + WINDOWS.quietMs + 1_000
@@ -174,6 +211,38 @@ describe('a plugin\'s worker takes an item while the primary is away', () => {
     good(await call('task_update reopen', 'task_update', { id: bed1, phase: 'IN_PROGRESS' }))
   }, 420_000)
 
+  const words = (how: string) => `the third row is dry, ${how}`
+  const note = (how: 'running' | 'stopped' | 'finished') => ({
+    to: ran[how].id, title: 'Other row', text: words(how), expect_reply: false, wake: true,
+    ...(how === 'finished' ? { force: true, reason: 'the row dried out again' } : {}),
+  })
+
+  it('sends to a task the primary made and ran here: into its running session, or starting its stopped one with it, once', async () => {
+    keepLogs()
+    const unforced = await call('task_send to one the primary finished, no force', 'task_send', { ...note('finished'), force: undefined, reason: undefined })
+    expect(unforced.ok, JSON.stringify(unforced).slice(0, 500)).toBe(false)
+    for (const how of RAN) {
+      const sent = good(await call(`task_send to one the primary ran here, ${how}`, 'task_send', note(how)))
+      expect(sent.result, how).toMatchObject({ targetSessionId: ran[how].sid, targetTaskId: ran[how].id })
+      if (how === 'running') expect(sent.result, how).not.toHaveProperty('resumed')
+      else expect(sent.result, how).toMatchObject({ resumed: true })
+      await waitFor(() => turnsWith(c, ran[how].sid, words(how)) > 0 || null, 120_000, `the ${how} session to hear it`)
+      // The very call again (its answer lost) is answered, and written no second time.
+      good(await call(`task_send again, ${how}`, 'task_send', note(how), `task_send to one the primary ran here, ${how}`))
+      expect([deliveries(c, ran[how].sid, words(how)), turnsWith(c, ran[how].sid, words(how))], how).toEqual([1, 1])
+    }
+    expect(good(await call('task_get of the finished one', 'task_get', { id: ran.finished.id })).result.task).toMatchObject({ phase: 'IN_PROGRESS' })
+  }, 420_000)
+
+  it('a task whose session is on another machine is refused with the reason, and nothing is kept', async () => {
+    keepLogs()
+    const before = hostJournal(c).length
+    const no = await call('task_send, its session on another machine', 'task_send', { to: c.ids.board, title: 'Other row', text: 'the other row is dry', expect_reply: false, wake: true })
+    process.stdout.write(`OTHER MACHINE ${JSON.stringify(no)}\n`)
+    expect(no, JSON.stringify(no)).toMatchObject({ ok: false, code: 'needs_leader' })
+    expect(hostJournal(c)).toHaveLength(before)
+  }, 240_000)
+
   it('pins it, names its tier and unpins it', async () => {
     keepLogs()
     good(await call('task_pin_set true', 'task_pin_set', { id: bed1, pinned: true }))
@@ -219,6 +288,16 @@ describe('a plugin\'s worker takes an item while the primary is away', () => {
       ['task_pin_set false', 'task_pin_set', { id: bed1, pinned: false }], ['task_send', 'task_send', { to: bed1, title: 'More water', text: 'bed 1 is still dry', expect_reply: false, wake: true }],
     ] as Array<[string, string, Record<string, unknown>]>) good(await call(`${step}, the primary back`, name, args, step))
     expect(heard()).toBe(before)
+    // What it sent to the tasks the primary ran here: asked again of the primary, still written once, in the one session each has.
+    for (const how of RAN) {
+      const back = good(await call(`task_send to the ${how} one, the primary back`, 'task_send', note(how), `task_send to one the primary ran here, ${how}`))
+      expect(back.result, how).toMatchObject({ duplicate: true })
+      expect(macSessions(c).filter((s) => s.task_id === ran[how].id).map((s) => s.claude_session_id), how).toEqual([ran[how].sid])
+    }
+    // Open again on the primary too; its session answered since, so the turn's end may have moved it on.
+    expect(['IN_PROGRESS', 'NEED_ACTION']).toContain(((await c.mac('GET', `/api/tasks/${ran.finished.id}`)).json as Answer).task?.phase)
+    for (const how of RAN) expect([deliveries(c, ran[how].sid, words(how)), turnsWith(c, ran[how].sid, words(how))], how).toEqual([1, 1])
+    expect(macConflicts(c).filter((e) => RAN.some((how) => e.taskId === ran[how].id))).toEqual([])
     expect(macSessions(c)).toHaveLength(sessionsBefore)
   }, 420_000)
 })

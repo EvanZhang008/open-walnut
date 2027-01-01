@@ -5770,7 +5770,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
-  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; handOff?: unknown; handOffFrom?: unknown } = {}): Promise<GatewayResult> {
+  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; threadDrewTo?: unknown; handOff?: unknown; handOffFrom?: unknown; opId?: unknown } = {}): Promise<GatewayResult> {
     try {
       if (!slices.get(home)) return fail('not_found', 'this host holds no copy for that Walnut')
       if (!sessionOf(home, sid)) return fail('not_found', 'no session of that Walnut with that id on this host')
@@ -5799,6 +5799,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // An ACP session is never resumed here as a CLI: its worker takes it (engine-direct.ts), or the server does.
       if (sessionOf(home, sid)?.acp && !engineHere(home, sid)) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
       const mid = messageId(given)
+      // A plugin job's call (replica/away-sends.ts jobSend): its op id rides the record, so the leader, asked the same
+      // call again once it is back, finds it in its ledger and writes nothing a second time.
+      const under = typeof sender.opId === 'string' && OP_ID_RE.test(sender.opId) ? { opId: sender.opId } : {}
       // A replica asking again after a lost answer (the same message id, write-port.ts):
       // the first delivery answers, the session never gets the words twice. A retry can
       // arrive while the first is still delivering or starting the session (the replica's 5 s
@@ -5833,7 +5836,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           const taskId = sessionOf(home, sid)?.taskId ?? ''
           const resumed = await resumeWithTaskRouting(home, sid, told, mid, taskId, true)
           if (!resumed.ok) return fail('not_running', `this session is stopped and could not be started again here: ${resumed.reason}`)
-          append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard, ...(handOff ? { handOff } : {}) })
+          append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard, ...(handOff ? { handOff } : {}) }, false, under)
           if (keep) keptWordsBound(home)
           deps.log('info', 'offline host: a person\'s message resumed a stopped session while no server leads', { home, sid, taskId, messageId: mid })
           return ok({ delivered: true, resumed: true, targetSessionId: sid, messageId: mid })
@@ -5842,7 +5845,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (denied) return denied
         const delivered = await deliverWithTaskRouting(home, sid, told, mid, { person: true })
         if (!delivered.ok) return fail(delivered.notWritten ? 'not_running' : 'internal', `delivery failed: ${delivered.reason}`)
-        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard, ...(handOff ? { handOff } : {}) })
+        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard, ...(handOff ? { handOff } : {}) }, false, under)
         if (keep) keptWordsBound(home)
         deps.log('info', 'offline host: a person wrote to a session while no server leads', { home, to: sid, messageId: mid })
         return ok({ delivered: true, targetSessionId: sid, messageId: mid })

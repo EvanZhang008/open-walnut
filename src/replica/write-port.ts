@@ -274,9 +274,10 @@ export interface WritePort {
    * escaped as the Mac's queue escapes it; `framed`: text already in its sender's envelope
    * (a local call's, away-starts.ts) goes as it is. `handOff`: the work a session's task start hands
    * on with it, by session `handOff.by` (away-starts.ts), journaled with the delivery for the leader's
-   * drain (send-rules.ts PeerHandOff; an older daemon drops it).
+   * drain (send-rules.ts PeerHandOff; an older daemon drops it). `ownOpId`: the record carries this write's op
+   * id, so the same call made to the leader later is answered from its ledger, never delivered again.
    */
-  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean; threadId?: string; person?: boolean; threadBox?: BoxRef; threadPress?: PressRef; handOff?: PeerHandOff & { by: string } }): Promise<PortAnswer>
+  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean; threadId?: string; person?: boolean; threadBox?: BoxRef; threadPress?: PressRef; handOff?: PeerHandOff & { by: string }; ownOpId?: boolean }): Promise<PortAnswer>
   /** A person's answer to that session's prompt: `follower.permission`. */
   permission(w: ReplicaWrite, sid: string, answer: Record<string, unknown>): Promise<PortAnswer>
   /** A paired device revoked while away: `device_revoke` (applied to this replica's device copy by the caller). */
@@ -537,11 +538,15 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
       await attachJudgeFirst(sid, 'write-port.send')
       // The person's words and the Follow up's thread ride the daemon's record of it, for the leader's Threads (an older daemon drops both).
-      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox), ...pressWire(opts.threadPress) } : pressWire(opts?.threadPress)), ...(opts?.person ? { person: true } : {}), ...(opts?.handOff ? { handOff: opts.handOff, handOffFrom: opts.handOff.by } : {}) })
+      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox), ...pressWire(opts.threadPress) } : pressWire(opts?.threadPress)), ...(opts?.person ? { person: true } : {}), ...(opts?.handOff ? { handOff: opts.handOff, handOffFrom: opts.handOff.by } : {}), ...(opts?.ownOpId ? { ownOpId: true } : {}) })
       if (r.kind === 'answered') return { answered: true }
       if (r.kind === 'refused') return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
       log('info', 'replica: a message went to a session on this host while the Mac is away', { sessionId: sid, messageId: r.reply.messageId, opId: w.opId })
-      return { answered: false, status: 202, body: { delivered: true, messageId: r.reply.messageId ?? sendMessageId(messageId, w.opId), offline: true } }
+      return {
+        answered: false, status: 202,
+        // `resumed`: its session was stopped, and started again with the message; `duplicate`: this message went before.
+        body: { delivered: true, messageId: r.reply.messageId ?? sendMessageId(messageId, w.opId), offline: true, ...(r.reply.resumed === true ? { resumed: true } : {}), ...(r.reply.duplicate === true ? { duplicate: true } : {}) },
+      }
     },
     async permission(w, sid, answer) {
       await attachJudgeFirst(sid, 'write-port.permission')

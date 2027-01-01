@@ -389,12 +389,14 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     if ('error' in admitted) return admitted.error
     // A job its host's daemon vouched for is named as its App's job, as the Mac names it (session-send-core.ts).
     const job = deps.vouchedJob ? vouchedActorJob(req, actor, { vouchedJob: deps.vouchedJob }) : null
-    const a = await deps.port.send(w, s.sid, await deps.frame(admitted.text, actor, job), undefined, { framed: true })
+    // A forced one takes two records, and the op id goes to the reopening below: either way the leader knows the call.
+    const reopens = admitted.text !== text
+    const a = await deps.port.send(w, s.sid, await deps.frame(admitted.text, actor, job), undefined, { framed: true, ...(reopens ? {} : { ownOpId: true }) })
     if (a.answered || a.status >= 300) return a
     deps.continued?.(s.sid)
     // Forced into a finished task: it is open again, as the leader's own send leaves it. Its write goes under
     // this call's op id (the message went under its message id alone); one that is not kept loses no message.
-    if (admitted.text !== text) {
+    if (reopens) {
       const open = await deps.port.taskUpdate(w, actor, to, { phase: 'IN_PROGRESS' })
       if (open.answered || open.status >= 300) deps.log('warn', 'replica: a forced message was delivered, and its finished task was not reopened', { taskId: to, opId: w.opId })
     }

@@ -220,8 +220,11 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   async function send(home: string, cmd: Record<string, unknown>): Promise<FollowerAnswer> {
     const t = writeTarget(home, cmd, 'follower.send')
     if ('ok' in t) return t
-    const r = await offline.deliverHuman(home, t.sid, cmd.text, cmd.messageId, { threadId: cmd.threadId, person: cmd.person, threadRe: cmd.threadRe, threadReAt: cmd.threadReAt, threadReplies: cmd.threadReplies, threadReply: cmd.threadReply, threadDrewTo: cmd.threadDrewTo, threadAsk: cmd.threadAsk, threadPick: cmd.threadPick, handOff: cmd.handOff, handOffFrom: cmd.handOffFrom })
-    if (r.ok) return ok({ delivered: true, messageId: (r.result as { messageId?: unknown }).messageId })
+    const r = await offline.deliverHuman(home, t.sid, cmd.text, cmd.messageId, { threadId: cmd.threadId, person: cmd.person, threadRe: cmd.threadRe, threadReAt: cmd.threadReAt, threadReplies: cmd.threadReplies, threadReply: cmd.threadReply, threadDrewTo: cmd.threadDrewTo, threadAsk: cmd.threadAsk, threadPick: cmd.threadPick, handOff: cmd.handOff, handOffFrom: cmd.handOffFrom, ...(cmd.ownOpId === true ? { opId: cmd.opId } : {}) })
+    if (r.ok) {
+      const said = r.result as { messageId?: unknown; resumed?: unknown; duplicate?: unknown }
+      return ok({ delivered: true, messageId: said.messageId, ...(said.resumed === true ? { resumed: true } : {}), ...(said.duplicate === true ? { duplicate: true } : {}) })
+    }
     return no('follower.send: ' + r.error.message, { errorKind: r.error.code })
   }
 
