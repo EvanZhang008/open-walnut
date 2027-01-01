@@ -259,9 +259,9 @@ function scheduleSessionUpsert(sessionId: string): void {
     if (!row) return
     // A plugin's own task's session (Task.plugin_only) never reaches the phone's list; a test
     // task's reaches a test run's own phone only.
-    const { pluginOnlyTaskIds } = await import('../../core/task-manager.js')
-    if (!hiddenSessionRow(row, await pluginOnlyTaskIds())) emitFeedEvent('session-upsert', row)
-    else if (!hiddenSessionRow(row, await pluginOnlyTaskIds({ testViewer: true }))) emitFeedEvent('session-upsert', row, 'test-viewers')
+    const { pluginOnlyTaskIdsListed } = await import('../../core/leader/host-started.js')
+    if (!hiddenSessionRow(row, await pluginOnlyTaskIdsListed())) emitFeedEvent('session-upsert', row)
+    else if (!hiddenSessionRow(row, await pluginOnlyTaskIdsListed({ testViewer: true }))) emitFeedEvent('session-upsert', row, 'test-viewers')
   }, () => pendingSessionUpserts.delete(sessionId)))
 }
 
@@ -535,7 +535,7 @@ async function buildSnapshot(): Promise<{ sessions: unknown[]; tasks: unknown[] 
     }
     // The sessions of a plugin's own tasks (Task.plugin_only) live in that plugin's view; a test
     // task's show to a test run's own phone (core/test-run.ts).
-    const hidden = await (await import('../../core/task-manager.js')).pluginOnlyTaskIds({ testViewer })
+    const hidden = await (await import('../../core/leader/host-started.js')).pluginOnlyTaskIdsListed({ testViewer })
     if (hidden.size > 0) sessions = sessions.filter((s) => !hiddenSessionRow(s, hidden))
   } catch (err) {
     log.web.warn('mobile-events: session snapshot failed', {

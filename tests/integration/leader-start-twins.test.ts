@@ -157,6 +157,12 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     const listed = await r.list()
     expect(listed.sessions).toEqual([expect.objectContaining({ sid, taskId: 'mtasknew-0002', title: 'Count the ropes', cwd: r.cwd, mode: 'default', state: expect.stringMatching(/working|idle/) })])
     expect(listed.modes).toMatchObject({ [sid]: 'default' })
+    // On the companion's bridge alone: the same question, lead and epoch on a link of this machine is refused.
+    const near = await connectWs(r.d.port)
+    const refused = await cmd(near, { cmd: 'leader.sessions', walnutId: WALNUT, epoch: 2 })
+    near.close()
+    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('the cloud bridge only') })
+    expect(refused).not.toHaveProperty('sessions')
 
     const mac = await r.mac()
     const drained = await cmd(mac, { cmd: 'offline.drain', home: HOME, kinds: [...MAC_DRAINS] })
@@ -237,7 +243,10 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     // The companion says "my own machine" to a host the primary knows as another.
     const other = await rig({ host: 'newdev' })
     expect(await other.start()).toMatchObject({ ...no, errorKind: 'not_own_machine' })
-    expect(await other.list()).toMatchObject({ ok: false, errorKind: 'not_own_machine' })
+    // Its list is told to the companion that leads it, of what was started there by itself: nothing here
+    // (tests/core/leader/host-started.test.ts), and to no other epoch.
+    expect(await other.list()).toMatchObject({ ok: true, sessions: [], starting: [], modes: {} })
+    expect(await other.companion.request('leader.sessions', { walnutId: WALNUT, epoch: 1 })).toMatchObject({ ok: false, errorKind: 'stale_epoch' })
     const unclaimed = await rig({ ownServer: false })
     expect(await unclaimed.start()).toMatchObject({ ...no, errorKind: 'not_own_machine' })
     expect([...older.clis(), ...other.clis(), ...unclaimed.clis()]).toEqual([])

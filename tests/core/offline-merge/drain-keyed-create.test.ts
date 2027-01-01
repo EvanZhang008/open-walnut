@@ -30,7 +30,7 @@ vi.mock('../../../src/core/sessions/owner-stop.js', () => ({
 }))
 
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
-import { _resetForTesting, ensureProject, getTask, listTasks, settleBackgroundPushes } from '../../../src/core/task-manager.js'
+import { _resetForTesting, ensureProject, getTask, listTasks, settleBackgroundPushes, updateTask } from '../../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -292,6 +292,23 @@ describe('one key, one task', () => {
     try { await drain(records) } finally { _setLedgerFileForTesting(null) }
     expect(await titled(bed)).toHaveLength(1)
     expect((await getTask(bed.id)).session_ids).toEqual([s])
+  })
+
+  it('cut off after the create, before its session: the next drain gives that task its session, and what was changed here meanwhile stays', async () => {
+    const bed = item('bed-cut')
+    const s = sid()
+    await drain([createRec(bed)])
+    expect(await getTask(bed.id)).toMatchObject(PRIVATE)
+    await updateTask(bed.id, { priority: 'important' })
+    _resetOfflineHandoverForTesting()
+    await drain([sessionRec(s, bed.id), fieldsRec(bed.id, { phase: { base: 'TODO', value: 'IN_PROGRESS' } })])
+    expect(await titled(bed)).toHaveLength(1)
+    expect(await getTask(bed.id)).toMatchObject({ ...PRIVATE, session_id: s, priority: 'important', phase: 'IN_PROGRESS' })
+    expect(await getSessionByClaudeId(s)).toMatchObject({ taskId: bed.id, host: 'devbox' })
+    expect(conflicts().filter((e) => e.taskId === bed.id)).toEqual([])
+    expect(stopped.sids).toEqual([])
+    await settleBackgroundPushes()
+    expect(pushed.map((t) => t.id)).not.toContain(bed.id)
   })
 })
 

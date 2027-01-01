@@ -565,6 +565,20 @@ task is refused with what is so ("your Mac is back and is still taking over what
 written, ask again in a minute: `offline-host-core.ts` whileTakenOver). Twins: `tests/integration/leader-start-twins.test.ts`; both journal orders on real
 servers: `tests/e2e/companion-starts-handover-e2e.test.ts`.
 
+**A host's own starts are told to the companion that leads it** (`leader-host-sessions-v1`; no experiment, for every
+host it leads). A host's own Walnut server starts sessions of tasks by itself while the Mac is away (a plugin's
+worker, a session, a person there); no copy the companion holds names them. `leader.sessions` lists them to the holder
+of that host's lead alone, at its epoch, for that Walnut alone: each run of a task the Mac's copy on that host holds,
+or one the host made, with that task's records (`offline-host-core.ts` runsForLeader). A run of any other task is left
+out: the Mac keeps such a task to itself. `leader.start` stays for the companion's own machine.
+`src/core/leader/host-started.ts` has one reader per host (`started-reader.ts`, the one `own-started.ts` uses), joined
+to the session list in `companion-sessions.ts`, so a message, a stop, an answer and a fresh transcript take such a
+session as any other of that host. A task the host made is read on the phone (`GET /api/v1/tasks`, `/tasks/:id`,
+`/tasks/:id/sessions`), marked local when its maker said so; it is never written to the companion's store, and any
+other call of it answers `needs_leader` `made_while_away`. Each goes once the Mac's copy names it. A list says what is known and asks in the background: it
+waits half a second at most, before a host's first word, so a host that is linked and silent costs it nothing. With sessions kept
+off the companion, no host is asked. E2E: `tests/e2e/plugin-job-item-companion-e2e.test.ts`.
+
 **A write nothing can take while the leader is away is held for it, not refused.** The daemon keeps
 it in the host's journal as an `op` record under the call's own id (`held-<call id>`; a retry meets the
 first), marked `held`, and the caller hears `held: true` with nothing to redo (`offline-host-core.ts`

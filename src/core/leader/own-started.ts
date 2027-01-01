@@ -1,7 +1,7 @@
 /**
  * The sessions of tasks the cloud companion started on its own machine while it leads
- * (start-here.ts), as that machine's process manager lists them (`leader.sessions`,
- * providers/leader-start-core.ts): each until the primary has it and the companion's copy of the
+ * (start-here.ts), as that machine's process manager lists them (started-reader.ts, the reader of
+ * every machine it leads): each until the primary has it and the companion's copy of the
  * primary's sessions names it.
  *
  * One reader for all: companion-sessions.ts joins these rows to the copy's, so the phone's list, a
@@ -24,24 +24,13 @@
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { LEADER_START_CAPABILITY } from '../../providers/leader-core.js'
 import type { ExperimentalFeatureId } from '../experimental.js'
-import type { SessionMode, SessionRecord } from '../types.js'
+import type { SessionRecord } from '../types.js'
 import { log } from '../../logging/index.js'
 import { answersAsOwnServer } from './companion-own-server.js'
+import { ASK_TIMEOUT_MS, NOT_REACHED_MS, createStartedReader, isStartedAnswer, type Asked, type StartedReader } from './started-reader.js'
 import { _resetStartsMarkForTesting, forgetStartsMade, startsMade } from './starts-mark.js'
 
-const ASK_TIMEOUT_MS = 3_000
-/** A list, a page and an event read this many times a second: one ask answers them. */
-const FRESH_MS = 1_500
-/** A session the primary took stays listed this long at most, until the copy names it. */
-const HANDED_OVER_MS = 10 * 60_000
-/** From the first ask with no answer: past it nobody waits for that machine's word any more. */
-export const NOT_REACHED_MS = 60_000
-
-export interface OwnStarted {
-  rows: SessionRecord[]
-  /** The mode each live session of this Walnut on this machine runs in now, by session. */
-  modes: Readonly<Record<string, string>>
-}
+export { NOT_REACHED_MS }
 
 export interface OwnStartedDeps {
   /** Whether this companion starts sessions there now: with the switch off nobody is asked, unless one it started may be there. */
@@ -60,8 +49,6 @@ export interface OwnStartedDeps {
   /** Tests only: another NOT_REACHED_MS. */
   notReachedMs?: number
 }
-
-const NONE: OwnStarted = { rows: [], modes: {} }
 
 /** One start that may have started. `ended`: when its call ended with no clear answer, or it was found under way there (`step`). */
 interface Mark { ended?: number }
@@ -128,91 +115,34 @@ async function takenOver(taskId: string): Promise<SessionRecord | undefined> {
   return (await readCompanionTaskSessions(taskId)).find((r) => r.host === CLOUD_BOX_HOST_ALIAS)
 }
 
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
-
-function rowOf(s: Record<string, unknown>): SessionRecord | null {
-  const sid = str(s.sid)
-  const taskId = str(s.taskId)
-  if (!sid || !taskId) return null
-  const startedAt = new Date(typeof s.startedAt === 'number' ? s.startedAt : Date.now()).toISOString()
-  return {
-    claudeSessionId: sid, taskId, project: '', host: CLOUD_BOX_HOST_ALIAS,
-    process_status: s.state === 'working' ? 'running' : s.state === 'idle' ? 'idle' : 'stopped',
-    mode: (str(s.mode) ?? 'default') as SessionMode,
-    startedAt, lastActiveAt: str(s.lastActiveAt) ?? startedAt, messageCount: 1,
-    ...(str(s.title) ? { title: str(s.title) } : {}), ...(str(s.cwd) ? { cwd: str(s.cwd) } : {}),
-    ...(str(s.model) ? { cliModel: str(s.model) } : {}), ...(str(s.effort) ? { effort: str(s.effort) as SessionRecord['effort'] } : {}),
-  } as SessionRecord
-}
-
-export function createOwnStarted(deps: OwnStartedDeps) {
-  /** The last rows by session, each with when the process manager last listed it. */
-  const known = new Map<string, { row: SessionRecord; at: number }>()
-  let last: { at: number; answer: Promise<OwnStarted | null> } | null = null
-
-  /** The first ask of a row of asks with no answer. */
-  let unreachedSince: number | null = null
-  /** The last ask found that this machine hosts no session of the primary. */
-  let hostsNone = false
-
-  /** Asked now. Null: not known (no link there, not leading there yet, no answer). */
-  async function ask(): Promise<OwnStarted | null> {
+export function createOwnStarted(deps: OwnStartedDeps): StartedReader {
+  async function ask(known: number): Promise<Asked> {
     const asked = ++step
-    const answer = await askAt(asked)
-    hostsNone = answer === 'hosts_none'
-    if (answer) unreachedSince = null
-    else unreachedSince ??= deps.now()
-    return answer === 'hosts_none' ? NONE : answer
-  }
-
-  async function askAt(asked: number): Promise<OwnStarted | 'hosts_none' | null> {
     const made = await deps.made()
-    const none = !made && known.size === 0 && sent.size === 0
-    if (none && !(await deps.starts())) return NONE
+    const none = !made && known === 0 && sent.size === 0
+    if (none && !(await deps.starts())) return 'none'
     const lists = await deps.lists()
     // An older process manager started none; one that was newer when it did cannot say so.
-    if (lists === false && !made) return NONE
+    if (lists === false && !made) return 'none'
     if (lists === null && none && !(await deps.hosts())) return 'hosts_none'
     const lead = await deps.lead()
     if (!lead || !lists) return null
     let r: Record<string, unknown>
     try { r = await deps.request('leader.sessions', { walnutId: lead.walnutId, epoch: lead.epoch }, ASK_TIMEOUT_MS) } catch { return null }
-    if (r.ok !== true || !Array.isArray(r.sessions) || !Array.isArray(r.starting)) return null
-    const rows = (r.sessions as Array<Record<string, unknown>>).map(rowOf).filter((x): x is SessionRecord => x !== null)
-    for (const row of rows) known.set(row.claudeSessionId, { row, at: deps.now() })
-    settle(asked, new Set((r.starting as Array<Record<string, unknown>>).map((s) => str(s.taskId)).filter((x): x is string => x !== undefined)))
-    if (made && rows.length === 0 && sent.size === 0) {
-      await deps.forget(() => sent.size === 0 && lastSent < asked).catch((err: unknown) => {
-        log.leader.warn('companion: could not take back its mark of starts on this machine; it asks for them again', { error: err instanceof Error ? err.message : String(err) })
-      })
-    }
-    return { rows, modes: (r.modes ?? {}) as Record<string, string> }
+    if (!isStartedAnswer(r)) return null
+    return { answer: r, settle: () => settled(asked, made, r) }
   }
 
-  function read(): Promise<OwnStarted | null> {
-    if (!last || deps.now() - last.at >= FRESH_MS) last = { at: deps.now(), answer: ask() }
-    return last.answer
+  /** What an answer asked at `asked` says of the starts sent from here, and of the mark on disk. */
+  async function settled(asked: number, made: boolean, r: Record<string, unknown>): Promise<void> {
+    settle(asked, new Set((r.starting as Array<Record<string, unknown>>).map((s) => s.taskId).filter((x): x is string => typeof x === 'string' && x !== '')))
+    if (!made || (r.sessions as unknown[]).length > 0 || sent.size > 0) return
+    await deps.forget(() => sent.size === 0 && lastSent < asked).catch((err: unknown) => {
+      log.leader.warn('companion: could not take back its mark of starts on this machine; it asks for them again', { error: err instanceof Error ? err.message : String(err) })
+    })
   }
 
-  /** The rows a list adds to the copy's, `inCopy` told out: the copy's row wins once it is there. */
-  async function rows(inCopy: (sid: string) => boolean): Promise<SessionRecord[]> {
-    await read()
-    for (const [sid, k] of known) if (inCopy(sid) || deps.now() - k.at > HANDED_OVER_MS) known.delete(sid)
-    return [...known.values()].map((k) => k.row)
-  }
-
-  return {
-    rows,
-    /** Past the last answer: a start or a write just changed it. */
-    now: (): Promise<OwnStarted | null> => { last = null; return read() },
-    /**
-     * As the last ask found it: this machine is not waited for. It hosts none of the primary's sessions, or it
-     * gave no answer since NOT_REACHED_MS. What is asked of it meanwhile is as with the switch off.
-     */
-    outOfReach: (): boolean => hostsNone || (unreachedSince !== null && deps.now() - unreachedSince >= (deps.notReachedMs ?? NOT_REACHED_MS)),
-    /** The rows last seen, asked of nobody. */
-    seen: (taskId: string): SessionRecord[] => [...known.values()].map((k) => k.row).filter((r) => r.taskId === taskId),
-  }
+  return createStartedReader({ host: CLOUD_BOX_HOST_ALIAS, ask, now: deps.now, ...(deps.notReachedMs !== undefined ? { notReachedMs: deps.notReachedMs } : {}) })
 }
 
 export const STARTS_SESSIONS_EXPERIMENT = 'companion_starts_sessions' satisfies ExperimentalFeatureId
@@ -229,11 +159,11 @@ async function hostsSessions(): Promise<boolean> {
   return getConfig().then((config) => cloudExecStatus(config, hasCapability('cloud-exec')).enabled, () => true)
 }
 
-let instance: ReturnType<typeof createOwnStarted> | null = null
+let instance: StartedReader | null = null
 let notReachedMs: number | undefined
 
 /** This companion's one reader. */
-export function ownStarted(): ReturnType<typeof createOwnStarted> {
+export function ownStarted(): StartedReader {
   return instance ??= createOwnStarted({
     starts: startsSessionsHere,
     lead: async () => (await (await import('./backup-leader.js')).getBackupLeader())?.leadFor(CLOUD_BOX_HOST_ALIAS) ?? null,

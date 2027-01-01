@@ -16,5 +16,8 @@ export const BRIDGE_CAPS = [
   // The companion's "ask again" for an approval the leader keeps, passed through.
   'ask-again-v1',
   // A message the companion routes may start a session stopped on the host; a task's session started there.
-  'leader-deliver-start-v1', 'leader-start-v1', 'engine-direct-v1',
+  'leader-deliver-start-v1', 'leader-start-v1',
+  // The sessions of tasks a machine the companion leads started by itself, told to that companion.
+  'leader-host-sessions-v1',
+  'engine-direct-v1',
 ]

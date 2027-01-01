@@ -44,7 +44,7 @@ import {
   classifyTemplateGateway, templateCheckGap, templateCheckInput, templateCheckReplyMs, templateCheckRequestInput,
 } from './trigger-check-core.js'
 import { SKILL_POINTER, formatOpHelp, formatToolsTable, inGroup, type ToolGroupRow, type ToolRow } from '../ops/op-help.js'
-import { failureOnStdout, gatewayFailureCode, renderToolCallFailure, splitToolsJsonFlag, toolCallFailure } from './tool-call-output.js'
+import { failureOnStdout, gatewayFailureCode, jobFailureCode, renderToolCallFailure, splitToolsJsonFlag, toolCallFailure } from './tool-call-output.js'
 import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-report.js'
 import { CLI_EXPORT_CODE, cliExportRefusal, holdsUserData, stdoutFile, workPlaces } from './cli-export-brake.js'
 import { BAD_ANSWER, ENTRY_LOST, NO_REPLY, awayLines, brokeAfterSend, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
@@ -869,6 +869,7 @@ async function runPluginJobProcess(argv: string[]): Promise<number> {
     onSignal: (signal, fn) => { process.on(signal, fn) },
     write: (text) => { process.stdout.write(text + '\n') },
     exit: (code) => process.exit(code),
+    failureCode: jobFailureCode,
     onFatal: (fn) => {
       for (const kind of ['uncaughtException', 'unhandledRejection'] as const) {
         process.removeAllListeners(kind)

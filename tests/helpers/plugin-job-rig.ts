@@ -23,7 +23,7 @@ export const jobs = {
       if (!fs.existsSync(file)) { await new Promise((r) => setTimeout(r, 100)); continue }
       const c = JSON.parse(fs.readFileSync(file, 'utf8'))
       let out
-      try { out = { ok: true, result: await walnut.ops.call(c.name, c.args) } } catch (e) { out = { ok: false, code: e.code, message: e.message, error: { ...e } } }
+      try { out = { ok: true, result: await walnut.ops.call(c.name, c.args) } } catch (e) { out = { ok: false, code: e.code, message: e.message, detail: e.detail, error: { ...e } } }
       fs.writeFileSync(path.join(dir, 'res-' + n + '.json'), JSON.stringify(out))
       n++
     }

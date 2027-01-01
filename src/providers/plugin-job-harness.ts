@@ -65,6 +65,8 @@ export interface PluginJobHarnessDeps {
   onSignal: (signal: 'SIGTERM' | 'SIGINT', fn: () => void) => void
   /** One line to stdout (the job's log); the newline is added here. */
   write: (line: string) => void
+  /** The code a failed call is known by (tool-call-output.ts jobFailureCode); absent: the gateway's own. */
+  failureCode?: (e: { code?: string; message?: string; api?: { code?: string }; detail?: unknown }) => string
   /** End the process now (a run that did not stop in its grace). */
   exit: (code: number) => void
   /** Take over the process's uncaught exception and unhandled rejection handlers. */
@@ -139,11 +141,11 @@ export function createPluginJobHarness(deps: PluginJobHarnessDeps) {
     if (callId) args = { ...args, callId }
     const lostLine = callId ? ` (call ${callId}: it may have run; read it with op_result {"call_id":"${callId}"} before calling it again)` : ''
     /** A gateway answer as the job sees it: its result, or an Error with the answer's code. */
-    const fromReply = (reply: { ok?: boolean; result?: Record<string, unknown>; error?: { code?: string; message?: string; detail?: unknown } }): Record<string, unknown> => {
+    const fromReply = (reply: { ok?: boolean; result?: Record<string, unknown>; error?: { code?: string; message?: string; detail?: unknown; api?: { code?: string } } }): Record<string, unknown> => {
       if (reply.ok === true) return reply.result ?? {}
       const e = reply.error ?? {}
       const err = new Error((e.message || 'the Walnut op failed') + (e.code === 'hub_timeout' ? lostLine : '')) as Error & { code?: string; detail?: unknown; callId?: string }
-      err.code = e.code || 'internal'
+      err.code = deps.failureCode?.(e) ?? (e.code || 'internal')
       if (callId) err.callId = callId
       if (e.detail !== undefined) err.detail = e.detail
       throw err

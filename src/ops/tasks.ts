@@ -799,7 +799,9 @@ export const TASK_CREATE = defineOp({
     const parentId = placement?.parent_task_id ?? (task.parent_task_id as string | undefined)
     const cardLine = (started: boolean) => boardCardSentence(parentId, id, started, call)
     if (created?.reused) {
-      return withOutcome(withRef(view, { ...extra, reused: true }), 'The original task was reused. No start was issued.', 'Read task_get for the current state.');
+      // Asked for as a record alone: that nothing was started is what the caller wanted, so no start comes next.
+      if (recordOnly) return withOutcome(withRef(view, { ...extra, reused: true }), 'The original task was reused. Nothing was made or started, as asked.', 'Nothing more to do for it. Do not create another task.')
+      return withOutcome(withRef(view, { ...extra, reused: true }), 'The original task was reused. No start was issued.', `Read task_get ${id}: when it has no session, its work was never started, so call task_start '{"id":"${id}"}' with your message. Do not create another task.`);
     }
     if (recordOnly) {
       return withOutcome(

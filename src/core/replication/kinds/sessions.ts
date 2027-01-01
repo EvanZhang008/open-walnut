@@ -265,7 +265,11 @@ export function sessionsFollower(): RowSetFollower {
       const db = await import('../../session-db.js')
       // Projected again here: whatever a leader sends, no stored row names a process.
       const projected = (rows ?? []).map(projectSession)
-      if (onCompanion()) { db.applyCompanionSessionCopy(companionCopyFile(), { rows: projected, removeIds }); return { skipped: [] } }
+      if (onCompanion()) {
+        db.applyCompanionSessionCopy(companionCopyFile(), { rows: projected, removeIds })
+        ;(await import('../../leader/host-started.js')).copyNames(projected.map((r) => r.claudeSessionId))
+        return { skipped: [] }
+      }
       // A put of a round whose manifest the leader built before a start's carried rows were read
       // (their `at`) may hold an older copy of them: those stay as carried, asked for again next
       // round (a manifest built after the carry). Every other row is read after the manifest.

@@ -1,6 +1,13 @@
 /**
  * The cloud companion, leading, starts the session of a task on its own machine ('leader-start-v1'):
- * `leader.start`, and `leader.sessions`, the sessions started so that the primary has not taken over yet.
+ * `leader.start`, and `leader.sessions`, the sessions of tasks started there that the primary has not taken over yet.
+ *
+ * The list is told of every machine the companion leads ('leader-host-sessions-v1'), not of its own alone: a
+ * host's own server starts sessions there too (a plugin's worker, a session's task_start), their names are in
+ * no copy the companion holds, and it already lists, writes to and stops every other session of that Walnut on
+ * that machine. It is told to the holder of that machine's lead only, at its epoch, of that Walnut's runs only,
+ * and of a task this machine's copy holds or this journal made (offline-host-core.ts runsForLeader): one the
+ * primary keeps to itself is not named. It starts nothing.
  *
  * One starter for every start made away: follower-entry-core.ts start, with its own checks, limits and
  * records. This module only decides whether the companion may ask it, which is on its own machine alone:
@@ -26,7 +33,7 @@ import type { FollowerAnswer, FollowerEntry } from './follower-entry-core.js'
 
 export interface LeaderStartDeps {
   leaderBook: Pick<LeaderBook, 'fence' | 'backupLead' | 'drainsFor'>
-  offline: Pick<OfflineHost, 'onCompanionMachine' | 'hostOf' | 'sessionsOfTask' | 'startedRuns'>
+  offline: Pick<OfflineHost, 'onCompanionMachine' | 'hostOf' | 'sessionsOfTask' | 'startedRuns' | 'runsForLeader'>
   entry: Pick<FollowerEntry, 'start' | 'sessions'>
   /** The permission mode a live session runs in now. */
   modeOf(sid: string): string | undefined
@@ -38,19 +45,22 @@ export function createLeaderStart(deps: LeaderStartDeps) {
   /** Starts under way here by task: until its record is kept no list names such a session but `starting` (sessions). */
   const underWay = new Map<string, string>()
 
-  /**
-   * The home the companion asks for, on its own machine; else why not. A start needs the claim's word that the
-   * machine is its own (`ownServer`). The list does not (`lists`): a companion that restarted with the switch
-   * off still has to see, and stop, what it started here before.
-   */
-  function ownHome(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean, lists = false): { home: string } | FollowerAnswer {
+  /** The home the companion leads here, at the epoch it names, over a bridge that speaks for it; else why not. */
+  function ledHome(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): { home: string } | FollowerAnswer {
     const lead = deps.leaderBook.fence(cmd.walnutId, cmd.epoch)
     if (!lead.ok) return no(lead.message, { errorKind: lead.code, ...(lead.epoch !== undefined ? { epoch: lead.epoch } : {}) })
     if (!speaksFor(lead.home)) return no('another Walnut\'s companion', { errorKind: 'refused' })
-    if ((!lists && deps.leaderBook.backupLead(lead.home)?.ownServer !== true) || !deps.offline.onCompanionMachine(lead.home)) {
+    return { home: lead.home }
+  }
+
+  /** The same for a start: on the companion's own machine alone, by the claim's word (`ownServer`) and the primary's copy. */
+  function ownHome(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): { home: string } | FollowerAnswer {
+    const led = ledHome(cmd, speaksFor)
+    if ('ok' in led) return led
+    if (deps.leaderBook.backupLead(led.home)?.ownServer !== true || !deps.offline.onCompanionMachine(led.home)) {
       return no('this is not the cloud companion\'s own machine', { errorKind: 'not_own_machine' })
     }
-    return { home: lead.home }
+    return led
   }
 
   /**
@@ -95,32 +105,40 @@ export function createLeaderStart(deps: LeaderStartDeps) {
   }
 
   /**
-   * The runs of tasks started here that this journal still holds for the primary, with how each one is now,
-   * and the mode each live session of this Walnut runs in: who asks for a start is held to its own.
+   * The runs of tasks started here that this journal still holds for the primary, with how each one is now.
+   * On the companion's own machine also the mode each live session of this Walnut runs in (who asks for a
+   * start there is held to its own; elsewhere it starts nothing, and hears of the runs it is told alone), and
+   * whatever the switch says: a companion that restarted with it off still sees, and stops, what it started.
    * `starting`: the starts under way, in no journal yet. A start in neither list is not here, and a companion
    * that lost its answer, or restarted meanwhile, knows it by that.
+   * `made`: the records of a run's task, when this journal made it: no copy the companion holds has it.
    */
   function sessions(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): FollowerAnswer {
-    const own = ownHome(cmd, speaksFor, true)
-    if ('ok' in own) return own
-    const live = new Map((deps.entry.sessions(own.home).sessions as Array<Record<string, unknown> & { sid: string }>).map((s) => [s.sid, s]))
+    const led = ledHome(cmd, speaksFor)
+    if ('ok' in led) return led
+    const { home } = led
+    const own = deps.offline.onCompanionMachine(home)
+    const runs: ReturnType<OfflineHost['runsForLeader']> = own ? deps.offline.startedRuns(home).map((run) => ({ run })) : deps.offline.runsForLeader(home)
+    const told = own ? null : new Set(runs.map((r) => r.run.sid))
+    const live = new Map((deps.entry.sessions(home).sessions as Array<Record<string, unknown> & { sid: string }>).map((s) => [s.sid, s]))
     const modes: Record<string, string> = {}
     for (const [sid, s] of live) {
-      const mode = s.state === 'stopped' ? undefined : deps.modeOf(sid)
+      const mode = s.state === 'stopped' || (told && !told.has(sid)) ? undefined : deps.modeOf(sid)
       if (mode) modes[sid] = mode
     }
     return {
       ok: true,
       result: {
-        sessions: deps.offline.startedRuns(own.home).map((r) => {
+        sessions: runs.map(({ run: r, made }) => {
           const now = live.get(r.sid)
           return {
             sid: r.sid, taskId: r.taskId, title: r.title, cwd: r.cwd, mode: modes[r.sid] ?? r.mode, startedAt: r.startedAt,
             ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}),
             state: now?.state ?? 'stopped', ...(now?.lastActiveAt ? { lastActiveAt: now.lastActiveAt } : {}),
+            ...(made ? { made } : {}),
           }
         }),
-        starting: [...underWay].filter(([key]) => key.startsWith(`${own.home}\n`)).map(([key, sid]) => ({ sid, taskId: key.slice(own.home.length + 1) })),
+        starting: [...underWay].filter(([key]) => key.startsWith(`${home}\n`)).map(([key, sid]) => ({ sid, taskId: key.slice(home.length + 1) })),
         modes,
       },
     }

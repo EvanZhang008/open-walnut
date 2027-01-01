@@ -3752,6 +3752,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   await (await import('../core/stt/voice-archive-replication.js')).startVoiceArchiveReplication()
   // A browser trading its one-time sign-in code for a device token (public, see auth.ts).
   app.use('/api/v1', (await import('./routes/browser-pair.js')).browserPairV1Router)
+  // A task a host made by itself while the companion leads it: its reads, before the routes that know only this store.
+  if (bootPolicy('v1-forward')) app.use('/api/v1', (await import('./routes/host-started-tasks-v1.js')).hostStartedTasksV1Router)
   // Frozen REST+SSE facade for mobile clients (see docs/reference/api-v1.md).
   app.use('/api/v1', apiV1Router)
   // Session talk endpoints (additive): send into + stream out of CC sessions.

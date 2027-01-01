@@ -29,6 +29,8 @@
 export const LEADER_DELIVER_START_CAPABILITY = 'leader-deliver-start-v1'
 /** On the bridge's hello: this process manager starts the session of a task on the companion's own machine when that leads it, and lists what it started (leader-start-core.ts). */
 export const LEADER_START_CAPABILITY = 'leader-start-v1'
+/** On the bridge's hello: `leader.sessions` answers for every machine the companion leads, not for its own alone (leader-start-core.ts); an older process manager refuses it anywhere else. */
+export const LEADER_HOST_SESSIONS_CAPABILITY = 'leader-host-sessions-v1'
 
 export type LeaderHolder = 'primary' | 'backup'
 

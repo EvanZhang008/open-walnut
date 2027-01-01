@@ -257,6 +257,8 @@ export async function pushListenedRow(row: SessionRecord): Promise<void> {
   if (!(await macAway()) || await sessionsOff()) return
   const t = await standingRow(row.claudeSessionId)
   if (!t || !t.linked) return
+  // A plugin's own task (Task.plugin_only) is on no feed, as in no list.
+  if (row.taskId && (await (await import('../leader/host-started.js')).pluginOnlyTaskIdsListed()).has(row.taskId)) return
   const [{ projectSession, readSessionProjection }, { handleBridgeMobileEvent }] = await Promise.all([import('../session-projection.js'), import('../../web/routes/events-v1.js')])
   const copy = (await readSessionProjection())?.sessions.find((s) => s.id === row.claudeSessionId)
   // The feed's session-upsert also says the status on the session's own stream (events-v1.ts).

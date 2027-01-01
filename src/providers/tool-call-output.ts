@@ -100,6 +100,19 @@ export function gatewayFailureCode(code: string, message: string, api?: { code?:
   return code === 'internal' || code === 'bad_request' ? opFailureCode(message, code, api?.code) : code
 }
 
+/**
+ * The code a plugin's job reads of a call that failed (plugin-job-harness.ts), as a session's CLI names it: a
+ * worker decides by it, so a refusal is never the catch-all while Walnut knows more. An op that answered and
+ * whose start failed (task_create: the task is made, its session is not) carries the start's own code in its
+ * result (`detail.execution.code`, ops/task-execution.ts StartFailure).
+ */
+export function jobFailureCode(e: { code?: string; message?: string; api?: { code?: string }; detail?: unknown }): string {
+  const code = gatewayFailureCode(e.code || 'internal', e.message ?? '', e.api)
+  if (code !== 'internal') return code
+  const started = (e.detail as { execution?: { code?: unknown } } | null | undefined)?.execution?.code
+  return typeof started === 'string' && /^[a-z][a-z0-9_]{1,40}$/.test(started) ? started : code
+}
+
 export function splitToolsJsonFlag(args: readonly string[]): { args: string[]; json: boolean } {
   let json = false
   let i = 0

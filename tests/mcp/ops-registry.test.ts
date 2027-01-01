@@ -379,6 +379,18 @@ describe('ops registry — parity with the live server (P4)', () => {
     expect(await phaseOf()).toBe('COMPLETE')
   })
 
+  it('a repeated create of a record alone names no start as what comes next', async () => {
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') throw new Error('no port')
+    const base = `http://127.0.0.1:${addr.port}`
+    const ask = { record_only: true, title: 'Repeated record probe', idempotency_key: 'record-probe-1' }
+    const first = await executeOp('task_create', ask, { apiBase: base })
+    expect(first.ok, JSON.stringify(first)).toBe(true)
+    const again = await executeOp('task_create', ask, { apiBase: base })
+    expect(again).toMatchObject({ ok: true, result: { reused: true, id: (first.result as { id: string }).id } })
+    expect(JSON.stringify(again.result)).not.toContain('task_start')
+  })
+
   it('reads a shipped skill by directory name', async () => {
     const addr = server.address()
     if (!addr || typeof addr === 'string') throw new Error('no port')

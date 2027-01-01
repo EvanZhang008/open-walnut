@@ -1563,6 +1563,28 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
+   * Those runs as the companion that leads this machine hears of them (leader-start-core.ts sessions): each of a
+   * task the primary's copy here holds, or one this journal made, with that task's records (`made`, as they are
+   * kept: a reader folds them, offline-merge/task-row-fold.ts). A run of any other task is left out: the primary
+   * keeps such a task to itself, and says so to this machine by its absence.
+   */
+  function runsForLeader(home: string): Array<{ run: Extract<OfflineRecordV2, { kind: 'session' }>; made?: Array<Record<string, unknown>> }> {
+    const runs = startedRuns(home)
+    if (runs.length === 0) return []
+    const copied = new Set((slices.get(home)?.tasks ?? []).map((t) => t.id))
+    const wanted = new Set(runs.map((r) => r.taskId).filter((id) => !copied.has(id)))
+    const madeOf = new Map<string, Array<Record<string, unknown>>>()
+    for (const rec of wanted.size ? recordsOf(home) : []) {
+      const r = rec as unknown as Record<string, unknown> & { kind: string; args?: { id?: unknown } }
+      const id = r.kind === 'op' ? r.args?.id : r.taskId
+      if (typeof id !== 'string' || !wanted.has(id)) continue
+      if (r.kind === 'task-create') madeOf.set(id, [r])
+      else if (r.kind === 'task-fields' || r.kind === 'task-move' || r.kind === 'op') madeOf.get(id)?.push(r)
+    }
+    return runs.flatMap((run) => (copied.has(run.taskId) ? [{ run }] : madeOf.has(run.taskId) ? [{ run, made: madeOf.get(run.taskId)! }] : []))
+  }
+
+  /**
    * Whether a claude-code routine's run may be started here (clock-host-start-v1): its
    * `task-create` and `session` records would be kept, for a Mac that adopts a routine's
    * session (`routine-run` in its drains; an older Mac would take it for an ask). Journals nothing.
@@ -6239,7 +6261,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, engineOf, noteEngineStarted, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, pendingStopOf, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, engineOf, noteEngineStarted, sessionsOfTask, startedRuns, runsForLeader, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, pendingStopOf, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,
     /** The follower's trigger_test (follower.trigger.test): the check run once here, as this host's own trigger_test runs it. */
     followerTriggerTest: (home: string, req: { actor?: unknown; args?: unknown }): Promise<GatewayResult> => {

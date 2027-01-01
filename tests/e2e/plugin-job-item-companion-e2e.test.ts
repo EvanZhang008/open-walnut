@@ -4,12 +4,12 @@
  * tests/helpers/host-judge-cluster.ts with its companion, the plugin of tests/helpers/plugin-job-rig.ts):
  *
  *   made      the worker's task_create (private, keyed) makes the task on the host and starts it there
- *   unknown   the companion does not know that session until the primary has it: only the companion's own
- *             machine lists the sessions it started (`leader.sessions`, providers/leader-start-core.ts). So the
- *             phone's list leaves it out and its message is refused with the reason, never taken and lost
- *   back      the primary holds one task and one session, private, with nothing listed as a conflict
- *   reached   then the phone lists it, its message reaches it once, its stop ends a turn, its answer
- *             settles a prompt
+ *   listed    the host tells the companion that leads it (`leader.sessions`, core/leader/host-started.ts), so
+ *             the phone lists the session and its task, the task marked local, and reads what it said
+ *   operated  the phone's message reaches it once, its stop ends a turn, its answer settles a prompt, all of
+ *             it with the primary still away; a change of the task itself waits for the primary, said so
+ *   back      the primary holds one task and one session, private, with nothing listed as a conflict, and the
+ *             phone lists each once, by the primary's own record
  *
  * The plugin (garden) and its items are made up.
  */
@@ -33,6 +33,8 @@ describe('people talk with the session of an item taken while the primary is awa
   let cwd = ''
   let taskId = ''
   let sid = ''
+  let endedTask = ''
+  let endedSid = ''
   const mid = () => `qm-mobile-${crypto.randomBytes(6).toString('hex')}`
   const fail = (err: unknown) => {
     const file = writeClusterLogs(h.c, 'plugin-job-item-companion')
@@ -72,35 +74,30 @@ describe('people talk with the session of an item taken while the primary is awa
     expect(await raw('task_create', item())).toMatchObject({ ok: true, result: { reused: true, id: taskId } })
   }, 400_000)
 
-  it('the phone does not know it yet: left out of its list, and its message refused with the reason, not taken and lost', async () => {
-    const list = await h.phone('GET', '/api/v1/sessions')
-    expect(list.status, JSON.stringify(list.json)).toBe(200)
-    expect((list.json.sessions as Array<{ id: string }>).map((s) => s.id)).not.toContain(sid)
-    const sent = await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'ROUND too early', messageId: mid() })
-    expect(sent.status, JSON.stringify(sent.json)).toBe(503)
-    expect(sent.json.error).toMatchObject({ code: 'bridge_offline', message: expect.stringContaining('Mac') })
-  }, 120_000)
-
-  it('the primary back holds one task and one session, private', async () => {
-    h.c.wakeMac()
-    const mine = await waitFor(() => {
-      const s = macSessions(h.c).filter((x) => x.task_id === taskId)
-      return s.length ? s : null
-    }, 240_000, 'the primary to hold the session').catch(fail)
-    expect((mine as Array<{ claude_session_id: string }>).map((s) => s.claude_session_id)).toEqual([sid])
-    expect(macTasks(h.c).filter((t) => t.title === 'Water bed 1').map((t) => t.id)).toEqual([taskId])
-    const r = await h.c.mac('GET', `/api/tasks/${taskId}`)
-    expect((r.json as { task: unknown }).task).toMatchObject({ source: 'local', sync_hold: { state: 'chosen', by: 'user' } })
-    expect(macConflicts(h.c).filter((e) => e.taskId === taskId)).toEqual([])
-    expect(await call('task_create', item())).toMatchObject({ ok: true, result: { reused: true, id: taskId } })
-  }, 400_000)
-
-  it('then the phone lists it, its message reaches it once, its stop ends a turn, and its answer settles a prompt', async () => {
+  it('the phone lists the session and its task before the primary is back, the task local, and reads what it said', async () => {
     const row = await waitFor(async () => {
       const r = await h.phone('GET', '/api/v1/sessions')
-      return r.status === 200 ? (r.json.sessions as Array<{ id: string }>).find((s) => s.id === sid) ?? null : null
-    }, 120_000, 'the phone\'s list to show the session').catch(fail)
-    expect(row).toMatchObject({ host: HOST_KEY })
+      return r.status === 200 ? (r.json.sessions as Array<{ id: string }>).filter((s) => s.id === sid)[0] ?? null : null
+    }, 60_000, 'the phone\'s list to show the session').catch(fail)
+    expect(row).toMatchObject({ host: HOST_KEY, task_id: taskId, project: PROJECT })
+    const tasks = await h.phone('GET', '/api/v1/tasks')
+    expect((tasks.json.tasks as Array<{ id: string }>).filter((t) => t.id === taskId)).toEqual([expect.objectContaining({ title: 'Water bed 1', project: PROJECT })])
+    const one = await h.phone('GET', `/api/v1/tasks/${taskId}`)
+    expect(one.status, JSON.stringify(one.json)).toBe(200)
+    expect(one.json.task).toMatchObject({ id: taskId, source: 'local', sync_hold: { state: 'chosen', by: 'user' }, session_id: sid })
+    expect((await h.phone('GET', `/api/v1/tasks/${taskId}/sessions`)).json.sessions).toHaveLength(1)
+    const d = await h.phone('GET', `/api/v1/sessions/${sid}`)
+    expect(d.status, JSON.stringify(d.json)).toBe(200)
+    const said = await h.phone('GET', `/api/v1/sessions/${sid}/transcript?fresh=1`)
+    expect(said.status, JSON.stringify(said.json).slice(0, 600)).toBe(200)
+    expect(JSON.stringify(said.json)).toContain('water bed 1')
+    // Nothing of the task is written here: its changes are the primary's.
+    const change = await h.phone('PATCH', `/api/v1/tasks/${taskId}`, { title: 'Water bed 9' })
+    expect(change.status, JSON.stringify(change.json)).toBe(503)
+    expect(change.json.error).toMatchObject({ code: 'needs_leader', why: 'made_while_away' })
+  }, 200_000)
+
+  it('the phone\'s message reaches it once, its stop ends a turn, and its answer settles a prompt, the primary still away', async () => {
     const id = mid()
     for (let i = 0; i < 2; i++) {
       const sent = await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'ROUND from the phone', messageId: id })
@@ -121,7 +118,49 @@ describe('people talk with the session of an item taken while the primary is awa
     const a = await h.phone('POST', `/api/v1/sessions/${sid}/permission`, { requestId: (prompt as { requestId: string }).requestId, allow: true })
     expect(a.status, JSON.stringify(a.json)).toBe(200)
     await waitFor(() => (answers('ran make check') ? true : null), 60_000, 'the tool to run').catch(fail)
-    // The message refused while the primary was away never ran.
-    expect(answers('ROUND too early')).toBe(0)
+  }, 400_000)
+
+  it('a session that ends while the primary is away: the phone shows it stopped, still one, and it is the task\'s when the primary is back', async () => {
+    const other = await call('task_create', { ...item(), title: 'Water bed 2', message: 'water bed 2', idempotency_key: 'garden:bed-2' })
+    expect(other.ok, JSON.stringify(other).slice(0, 1500)).toBe(true)
+    endedTask = String(other.result.id ?? other.result.task?.id)
+    endedSid = String(other.result.sessionId ?? other.result.execution?.sessionId ?? '')
+    await waitFor(async () => ((await h.phone('GET', '/api/v1/sessions')).json.sessions?.some((s: { id: string }) => s.id === endedSid) ? true : null), 60_000, 'the phone to list it').catch(fail)
+    const stop = await h.phone('POST', `/api/v1/sessions/${endedSid}/terminate`, {})
+    expect(stop.status, JSON.stringify(stop.json)).toBe(200)
+    const rows = await waitFor(async () => {
+      const of = ((await h.phone('GET', '/api/v1/sessions')).json.sessions as Array<{ id: string; process_status: string }>).filter((s) => s.id === endedSid)
+      return of.length === 1 && of[0]!.process_status === 'stopped' ? of : null
+    }, 60_000, 'the phone to show it stopped').catch(fail)
+    expect(rows).toHaveLength(1)
+  }, 300_000)
+
+  it('the primary back holds one task and one session, private', async () => {
+    h.c.wakeMac()
+    const mine = await waitFor(() => {
+      const s = macSessions(h.c).filter((x) => x.task_id === taskId)
+      return s.length ? s : null
+    }, 240_000, 'the primary to hold the session').catch(fail)
+    expect((mine as Array<{ claude_session_id: string }>).map((s) => s.claude_session_id)).toEqual([sid])
+    expect(macTasks(h.c).filter((t) => t.title === 'Water bed 1').map((t) => t.id)).toEqual([taskId])
+    const r = await h.c.mac('GET', `/api/tasks/${taskId}`)
+    expect((r.json as { task: unknown }).task).toMatchObject({ source: 'local', sync_hold: { state: 'chosen', by: 'user' } })
+    expect(macConflicts(h.c).filter((e) => e.taskId === taskId)).toEqual([])
+    expect(await call('task_create', item())).toMatchObject({ ok: true, result: { reused: true, id: taskId } })
+    // The companion hears of both from the primary's copy now: each once.
+    const once = await waitFor(async () => {
+      const [ss, ts] = [await h.phone('GET', '/api/v1/sessions'), await h.phone('GET', '/api/v1/tasks')]
+      const n = [ss.json.sessions?.filter((x: { id: string }) => x.id === sid).length, ts.json.tasks?.filter((x: { id: string }) => x.id === taskId).length]
+      return n[0] === 1 && n[1] === 1 ? n : null
+    }, 120_000, 'the phone to list each once').catch(fail)
+    expect(once).toEqual([1, 1])
+    // The one that ended meanwhile: the same task's, once, and it runs nowhere.
+    const ended = await waitFor(() => { const s = macSessions(h.c).filter((x) => x.task_id === endedTask); return s.length ? s : null }, 120_000, 'the primary to hold the ended session').catch(fail)
+    expect((ended as Array<{ claude_session_id: string }>).map((s) => s.claude_session_id)).toEqual([endedSid])
+    const shown = await waitFor(async () => {
+      const of = ((await h.phone('GET', '/api/v1/sessions')).json.sessions as Array<{ id: string; process_status: string }>).filter((s) => s.id === endedSid)
+      return of.length === 1 && of[0]!.process_status === 'stopped' ? of : null
+    }, 120_000, 'the phone to show the ended one once').catch(fail)
+    expect(shown).toHaveLength(1)
   }, 400_000)
 })

@@ -9,6 +9,8 @@
  *     are true, which leaves the journal as it was;
  *   - with only the settings copy held, no answer is an empty one for "not known";
  *   - a task kept off hosts is in no answer, and a call about it takes nothing;
+ *   - a task a led host made by itself and called local is listed and read, marked local, and nothing of it is written
+ *     here, where an outside service could get it; one its plugin keeps to its own view is in no list;
  *   - another host gains nothing, and with the switch off this machine gets what it got before;
  *   - what the companion took lands on the primary once, also when it is drained again, and never
  *     over what was changed there meanwhile.
@@ -45,7 +47,12 @@ vi.mock('../../src/integrations/cloud-bridge-config.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask, setProjectMetadata, updateTaskRaw } from '../../src/core/task-manager.js'
+import type { Task } from '../../src/core/types.js'
+import { addTask, applyTaskReplica, getTask, listTasks, setProjectMetadata, updateTaskRaw } from '../../src/core/task-manager.js'
+import { setPluginsKeepingTasksFromLeader } from '../../src/core/plugins/plugin-task-visibility.js'
+import { createDevice } from '../../src/core/device-auth.js'
+import { namesMadeTask } from '../../src/web/routes/host-started-tasks-v1.js'
+import { listQueuedOps } from '../../src/core/task-queue.js'
 import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { gatewayTakes, takenFromEveryHost } from '../../src/core/leader/backup-gateway.js'
@@ -78,6 +85,8 @@ const at = new Date(Date.now() - 60_000).toISOString()
 const BEDS = '# Beds\n\nNorth bed first.\n'
 const MAC_HOME_DIR = `${WALNUT_HOME}-mac`
 let port = 0
+/** The server's express app. */
+let app: unknown
 /** The caller's task, a task on another host, one nobody works on, a task kept off hosts and its subtask. */
 let mine = '', far = '', shed = '', quiet = '', quietSub = ''
 let box: FakeLedHost
@@ -87,6 +96,41 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** A frame of that machine with no thread write held. */
 const FRAME = { threadWrites: [] as unknown[] }
 const line = (o: unknown) => JSON.stringify(o) + '\n'
+
+// ── what devbox started by itself: a local task, one that is not, and one its plugin keeps to its own view ──
+interface Led { task: string; sid: string; title: string; local?: true; plugin?: string }
+const LED: Record<'local' | 'open' | 'plugged', Led> = {
+  local: { task: 'mledlocal-0001', sid: SID(11), title: 'Fern shelf', local: true },
+  open: { task: 'mledopen-0005', sid: SID(15), title: 'Rose arch' },
+  // Its plugin keeps its tasks to its own view (Task.plugin_only).
+  plugged: { task: 'mledplugin-0006', sid: SID(16), title: 'Reed pond', plugin: 'reeds' },
+}
+const wordsOf = (l: Led): string[] => [l.task, l.sid, l.title, `/srv/${l.task}`]
+/** What a led host's process manager answers to `leader.sessions`; null: it says nothing. */
+let ledSays: Record<string, unknown> | null = {
+  modes: {}, starting: [], sessions: Object.values(LED).map((l) => ({
+    sid: l.sid, taskId: l.task, title: l.title, cwd: `/srv/${l.task}`, mode: 'bypass', startedAt: Date.now() - 50_000, state: 'working',
+    made: [{
+      v: 2, seq: 1, kind: 'task-create', taskId: l.task, at: Date.now() - 50_000, opId: `op-${l.task}`, actor: { kind: 'plugin-job', plugin: l.plugin ?? 'garden', job: 'worker' },
+      fields: { title: l.title, description: `Notes on ${l.title}` }, placement: { project: 'Garden beds' }, ...(l.local ? { private: true, localOnly: true } : {}),
+    }],
+  })),
+}
+/** What the phone's live feed says first, up to the snapshot that names `until`. */
+async function feedStart(until: string): Promise<string> {
+  const stop = new AbortController()
+  const timer = setTimeout(() => stop.abort(), 20_000)
+  let said = ''
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/v1/events`, { headers: { Authorization: `Bearer ${phoneToken}` }, signal: stop.signal })
+    const text = new TextDecoder()
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) if ((said += text.decode(chunk, { stream: true })).includes(until)) return said
+    throw new Error(`the feed never named ${until}: ${said.slice(0, 400)}`)
+  } finally { clearTimeout(timer); stop.abort() }
+}
+/** A person's own read, on the phone. */
+let phoneToken = ''
+const phone = async (p: string): Promise<string> => (await fetch(`http://127.0.0.1:${port}${p}`, { headers: { Authorization: `Bearer ${phoneToken}` } })).text()
 
 // ── the copies, put as the primary's rounds put them ──
 
@@ -309,7 +353,10 @@ beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(path.join(WALNUT_HOME, 'sessions'), { recursive: true })
   const server: Server = await startServer({ port: 0, dev: true })
+  app = server.listeners('request')[0]
   port = (server.address() as AddressInfo).port
+  setPluginsKeepingTasksFromLeader(['reeds'])
+  phoneToken = (await createDevice('own-machine-phone')).token
   mine = (await addTask({ title: 'Garden lead', project: 'Acme' })).task.id
   far = (await addTask({ title: 'Docs lead', project: 'Acme' })).task.id
   shed = (await addTask({ title: 'Tool shed', project: 'Acme' })).task.id
@@ -327,10 +374,13 @@ beforeAll(async () => {
   const world = {
     port, walnutId: WALNUT, sockets,
     callerOf: (alias: string) => (alias === '__cloudbox__' ? { sid: BOX_SID, taskId: mine, title: 'Garden lead' } : { sid: FAR_SID, taskId: far, title: 'Docs lead' }),
-    answer: (cmd: Record<string, any>) => (cmd.cmd === 'read-history' ? { main: said, cut: false, size: Buffer.byteLength(said) } : undefined),
+    answer: (cmd: Record<string, any>) => {
+      if (cmd.cmd === 'leader.sessions') return ledSays ?? 'silent' as const
+      return cmd.cmd === 'read-history' ? { main: said, cut: false, size: Buffer.byteLength(said) } : undefined
+    },
   }
   box = await fakeLedHost(world, '__cloudbox__', ['leader-v1', 'read-history'])
-  other = await fakeLedHost(world, 'devbox', ['leader-v1'])
+  other = await fakeLedHost(world, 'devbox', ['leader-v1', 'leader-host-sessions-v1'])
   const leader = (await getBackupLeader())!
   for (let i = 0; i < 40 && !(leader.leadFor('__cloudbox__') && leader.leadFor('devbox')); i++) {
     await sleep(200)
@@ -412,6 +462,36 @@ describe('the companion as its own machine\'s Walnut server', () => {
     const ensured = await ask(box, 'project_tracking_ensure', { project: 'Orchard' })
     expect(ensured).toMatchObject({ ok: true, result: { path: 'orchard/tracking.md', created: true } })
   }, 600_000)
+
+  it('a task a led host made and calls local is listed and read, marked local, and nothing of it is written here; a plugin\'s own is in no list', async () => {
+    const [tasks, sessions] = [await phone('/api/v1/tasks'), await phone('/api/v1/sessions')]
+    for (const l of [LED.local, LED.open]) expect({ task: l.task, listed: [tasks.includes(l.title), sessions.includes(l.sid)] }).toEqual({ task: l.task, listed: [true, true] })
+    expect([tasks, sessions, await feedStart(LED.open.sid)].map((x) => wordsOf(LED.plugged).filter((w) => x.includes(w)))).toEqual([[], [], []])
+    expect(JSON.parse(await phone(`/api/v1/tasks/${LED.local.task}`)).task).toMatchObject({ source: 'local', sync_hold: { state: 'chosen' } })
+    // An outside service is given what the store, the queue to the primary or the journal holds: none has it, a change asked for included.
+    for (const op of ['task_update', 'task_complete']) expect(await ask(box, op, { id: LED.local.task, ...(op === 'task_update' ? { title: 'Fern shelf two' } : { result: 'Done' }) })).toMatchObject({ ok: false })
+    expect((await listTasks()).filter((t) => t.id.startsWith('mled'))).toEqual([])
+    expect([records(), JSON.stringify(await listQueuedOps())].filter((x) => x.includes('mled'))).toEqual([])
+    // The primary took the task's record and was cut off before its session's: each is still listed once, the task local.
+    const row = JSON.parse(await phone(`/api/v1/tasks/${LED.local.task}`)).task as Task
+    await applyTaskReplica({ rows: [row] })
+    const of = async (p: string, key: 'tasks' | 'sessions', id: string) => (JSON.parse(await phone(p))[key] as Array<{ id: string }>).filter((x) => x.id === id)
+    expect([(await of('/api/v1/tasks', 'tasks', LED.local.task)).length, (await of('/api/v1/sessions', 'sessions', LED.local.sid)).length]).toEqual([1, 1])
+    expect(await getTask(LED.local.task)).toMatchObject({ source: 'local', sync_hold: { state: 'chosen' } })
+    // That host says nothing any more: what it told last stays listed.
+    ledSays = null
+    await sleep(2_000)
+    for (let i = 0; i < 2; i++) expect(await phone('/api/v1/sessions')).toContain(LED.open.sid)
+  }, 120_000)
+
+  it('a fixed path beside `/tasks/:id` is no task a host made: it asks no host', () => {
+    interface Layer { route?: { path?: unknown }; handle?: { stack?: Layer[] } }
+    const paths = (layers: Layer[]): string[] => layers.flatMap((l) => [...(typeof l.route?.path === 'string' ? [l.route.path] : []), ...paths(l.handle?.stack ?? [])])
+    const fixed = [...new Set(paths((app as { router: { stack: Layer[] } }).router.stack).map((p) => /^\/tasks\/([^/:]+)/.exec(p)?.[1]).filter((p): p is string => !!p))]
+    expect(fixed).toEqual(expect.arrayContaining(['enriched', 'groups', 'quick-parse', 'start-check']))
+    expect(fixed.filter(namesMadeTask)).toEqual([])
+    expect([mine, LED.open.task].map(namesMadeTask)).toEqual([true, true])
+  })
 
   it('another host gains nothing, and with the switch off this machine has today\'s list', async () => {
     const extra = opsAnsweredHere().filter((op) => !gatewayTakes(op))

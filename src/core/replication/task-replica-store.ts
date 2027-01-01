@@ -223,7 +223,10 @@ async function applyToStore(change: Parameters<typeof import('../task-manager.js
   // The companion's base of its next write to each row (task-queue.ts, WP13).
   if ((change.rows?.length || change.removeIds?.length) && followerKind() === 'companion') {
     const q = await import('../task-queue.js')
-    if (change.rows?.length) q.noteKnownTaskRows(change.rows, r.skipped)
+    if (change.rows?.length) {
+      q.noteKnownTaskRows(change.rows, r.skipped)
+      ;(await import('../leader/host-started.js')).copyNames(change.rows.map((t) => t.id))
+    }
     if (change.removeIds?.length) q.forgetKnownTaskRows(change.removeIds.filter((id) => !r.skipped.includes(id)))
   }
   return r

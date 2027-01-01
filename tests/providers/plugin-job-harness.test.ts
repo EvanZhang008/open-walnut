@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { jobFailureCode } from '../../src/providers/tool-call-output.js'
 import { createPluginJobHarness, type PluginJobHarnessDeps } from '../../src/providers/plugin-job-harness.js'
 import { createPluginJobDoor } from '../../src/providers/plugin-job-door.js'
 
@@ -106,6 +107,24 @@ describe('walnut.ops', () => {
     expect(err!.code).toBe('not_found')
     expect(gw.seen.map((r) => r.sid)).toEqual([SID, SID])
     expect(gw.seen[0]).toMatchObject({ v: 1, op: 'tools.call', args: { name: 'task_list', args: { limit: 1 } } })
+  })
+
+  it('a refusal has the code Walnut gave it, never the catch-all while it knows more', async () => {
+    const said: Record<string, Record<string, unknown>> = {
+      task_create: { code: 'internal', message: 'Walnut API error (idempotency_conflict): another payload', api: { status: 409, code: 'idempotency_conflict' } },
+      task_send: { code: 'internal', message: 'Walnut API error (503): busy', api: { status: 503, code: 'host_busy' } },
+      task_start: { code: 'internal', message: 'Task t-1 was created, but it did not start', detail: { id: 't-1', execution: { state: 'not_started', code: 'needs_leader' }, next: 'call task_start' } },
+      task_get: { code: 'internal', message: 'it broke' },
+      task_list: { code: 'throttled', message: 'slow down' },
+    }
+    const gw = await gateway((req) => ({ ok: false, error: said[req.args.name] }))
+    const codes: Record<string, unknown> = {}
+    const h = createPluginJobHarness(deps({
+      jobs: { worker: async (walnut: any) => { for (const op of Object.keys(said)) { try { await walnut.ops.call(op, {}) } catch (e) { codes[op] = (e as { code?: string }).code } } } },
+    }, { failureCode: jobFailureCode }))
+    expect(await h.run(['/b.mjs', 'worker'])).toBe(0)
+    gw.server.close()
+    expect(codes).toEqual({ task_create: 'idempotency_conflict', task_send: 'host_busy', task_start: 'needs_leader', task_get: 'internal', task_list: 'throttled' })
   })
 
   it('with a host call entry: its answer first, the socket (same line) when it did not take it, and a lost answer is never sent again', async () => {

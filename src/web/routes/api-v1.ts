@@ -2797,7 +2797,9 @@ apiV1Router.get('/tasks', async (req: Request, res: Response, next: NextFunction
     const { withLiveActivityAll } = await import('../../core/sessions/live-activity-registry.js')
     // A test task shows to a test run's own phone, unmarked (core/test-run.ts).
     const { phoneListedTasks } = await import('../../core/test-run.js')
-    let tasks = withLiveActivityAll(phoneListedTasks(projection.tasks))
+    // A task a host this companion leads made by itself, until the primary has it (core/leader/host-started.ts).
+    const made = await (await import('./host-started-tasks-v1.js')).hostStartedRows(projection.tasks)
+    let tasks = withLiveActivityAll(phoneListedTasks([...projection.tasks, ...made]))
     const status = typeof req.query.status === 'string' ? req.query.status : undefined
     if (status) tasks = tasks.filter((t) => t.status === status)
     // Additive filters (Wave 1): project ('' or `Inbox` = the Inbox, which a row says
@@ -4132,7 +4134,7 @@ apiV1Router.get('/sessions', async (req: Request, res: Response, next: NextFunct
     // The sessions of a plugin's own tasks (Task.plugin_only) live in that plugin's view:
     // not the phone's list, not an agent's session_list.
     const { ambientTestRun } = await import('../../core/test-run.js')
-    const hiddenTasks = await (await import('../../core/task-manager.js')).pluginOnlyTaskIds({ testViewer: ambientTestRun() !== undefined })
+    const hiddenTasks = await (await import('../../core/leader/host-started.js')).pluginOnlyTaskIdsListed({ testViewer: ambientTestRun() !== undefined })
     let sessions = hiddenTasks.size > 0
       ? all.filter((s) => { const taskId = (s as { task_id?: unknown }).task_id; return !(typeof taskId === 'string' && hiddenTasks.has(taskId)) })
       : all

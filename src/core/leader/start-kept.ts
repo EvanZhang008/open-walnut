@@ -20,6 +20,7 @@
 
 import { askedStartArgs, askerHostLabel } from '../../lib/asked-start-args.js'
 import type { AppendResult } from '../../providers/offline-journal-core.js'
+import { hostStarted } from './host-started.js'
 import { markStart, ownStarted, startMarked, startsSessionsHere, taskStarted, type StartMark, type TaskStarted } from './own-started.js'
 import { sessionExistsWords } from '../sessions/one-session-per-task.js'
 
@@ -63,7 +64,10 @@ export function startedAlreadyOf(task: { id: string; title: string }, at: TaskSt
 
 /** Asked before a start of a task made here is kept: null, and only then, it may be. */
 export async function startedAlready(task: { id: string; title: string }): Promise<StartedAlready | null> {
-  return startedAlreadyOf(task, await taskStarted(task.id))
+  // A host this companion leads may have started it by itself (host-started.ts): asked now, no kept start beside it.
+  await hostStarted().now()
+  const there = hostStarted().seen(task.id)
+  return startedAlreadyOf(task, there ? { state: 'session', sid: there.claudeSessionId } : await taskStarted(task.id))
 }
 
 /**
@@ -137,7 +141,7 @@ export async function journalKeptStart(taskId: string, body: unknown, caller: Ke
  */
 export async function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): Promise<AppendResult | null> {
   const [{ appendForMac }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
-  if (startMarked(input.taskId) || ownStarted().seen(input.taskId).length > 0) return null
+  if (startMarked(input.taskId) || ownStarted().seen(input.taskId).length > 0 || hostStarted().seen(input.taskId)) return null
   if (input.taskId) keptHere.add(input.taskId)
   const r = appendForMac({
     kind: 'start-asked', taskId: input.taskId, args: input.args,
