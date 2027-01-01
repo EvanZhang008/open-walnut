@@ -3521,16 +3521,21 @@ function applyUpdateToSession(
 }
 
 /**
- * The row an update of this id goes to. An id its provider replaced stays readable for a moment as a redirect, and who
- * has not heard of the new id yet still writes to it: the write is about the session, so it goes to the session's row.
- * Left on the redirect it was gone with it, and a person's word that ended a Stop ended it on the old row only: their
- * message then waited as if the Stop still stood.
+ * The row an update of this id goes to. Who has not heard of a replaced session's new id yet still writes to the old
+ * one: the write is about the session, so it goes to the session's row. Left on the redirect it was gone with it, and
+ * a person's word that ended a Stop ended it on the old row only: their message then waited as if the Stop still stood.
  */
 function rowToUpdate(handle: Parameters<typeof prepared>[0], claudeSessionId: string): Record<string, any> | undefined {
   const select = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?');
-  const row = select.get(claudeSessionId) as Record<string, any> | undefined;
-  const to = row && getAcpIdentityReplacementTarget({ archived: !!row.archived, archive_reason: row.archive_reason ?? undefined });
-  return (to && select.get(to) as Record<string, any> | undefined) || row;
+  let row = select.get(claudeSessionId) as Record<string, any> | undefined;
+  const seen = new Set<string>();
+  for (;;) {
+    const to = row && getAcpIdentityReplacementTarget({ archived: !!row.archived, archive_reason: row.archive_reason ?? undefined });
+    const next = to && !seen.has(to) ? select.get(to) as Record<string, any> | undefined : undefined;
+    if (!next) return row;
+    seen.add(to as string);
+    row = next;
+  }
 }
 
 /**
@@ -3590,7 +3595,7 @@ export async function updateSessionRecord(
   if (searchContentChanged) {
     bus.emit(
       EventNames.SESSION_CONTENT_UPDATED,
-      { sessionId: claudeSessionId },
+      { sessionId: updated.claudeSessionId },
       ['*'],
       { source: 'session-tracker' },
     );
@@ -3751,7 +3756,7 @@ export async function updateSessionRecordConditionally(
     emitSessionStatusChanged(updated, {}, ['*'], { source: 'session-tracker', urgency: 'urgent' });
   }
   if (searchContentChanged) {
-    bus.emit(EventNames.SESSION_CONTENT_UPDATED, { sessionId: claudeSessionId }, ['*'], { source: 'session-tracker' });
+    bus.emit(EventNames.SESSION_CONTENT_UPDATED, { sessionId: updated?.claudeSessionId ?? claudeSessionId }, ['*'], { source: 'session-tracker' });
   }
   return updated;
 }

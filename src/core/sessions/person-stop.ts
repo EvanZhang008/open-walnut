@@ -57,10 +57,26 @@ export function heldByPersonStop(row: Pick<SessionRecord, 'claudeSessionId' | 'p
   return stop && ended.get(row!.claudeSessionId) !== stop.id ? stop : null;
 }
 
+/**
+ * The session's row: an id its provider replaced is kept a moment as a redirect, and the mark is written on the row
+ * it names (session-tracker.ts rowToUpdate), so it is read there too.
+ */
+async function rowNow(sessionId: string): Promise<SessionRecord | null> {
+  const tracker = await import('../session-tracker.js');
+  let row = await tracker.getSessionByClaudeId(sessionId);
+  const seen = new Set<string>();
+  for (;;) {
+    const to = row?.archived ? tracker.getAcpIdentityReplacementTarget(row) : null;
+    const next = to && !seen.has(to) ? await tracker.getSessionByClaudeId(to) : null;
+    if (!next) return row;
+    seen.add(to!);
+    row = next;
+  }
+}
+
 /** heldByPersonStop on the record as it is now; a record that cannot be read holds nothing. */
 export async function personStopNow(sessionId: string): Promise<PersonStop | null> {
-  const { getSessionByClaudeId } = await import('../session-tracker.js');
-  return heldByPersonStop(await getSessionByClaudeId(sessionId).catch(() => null));
+  return heldByPersonStop(await rowNow(sessionId).catch(() => null));
 }
 
 /**
@@ -123,11 +139,15 @@ export async function carryPersonStop(from: SessionRecord, to: string): Promise<
 
 /** A person spoke to it (or its stop did not happen): the mark goes. What it held goes out with the caller's send. */
 export async function endPersonStop(sessionId: string, why: string): Promise<boolean> {
-  const { getSessionByClaudeId, updateSessionRecordConditionally } = await import('../session-tracker.js');
-  const stop = heldByPersonStop(await getSessionByClaudeId(sessionId).catch(() => null));
+  const { updateSessionRecordConditionally } = await import('../session-tracker.js');
+  const row = await rowNow(sessionId).catch(() => null);
+  const stop = heldByPersonStop(row);
   if (!stop) return false;
-  if (ended.size >= ENDED_MAX) ended.delete(ended.keys().next().value!);
-  ended.set(sessionId, stop.id);
+  // Under the id it has now too, when its provider replaced the one it was spoken to by.
+  for (const id of new Set([sessionId, row!.claudeSessionId])) {
+    if (ended.size >= ENDED_MAX) ended.delete(ended.keys().next().value!);
+    ended.set(id, stop.id);
+  }
   const { judgeOf } = await import('./judge-of.js');
   if (judgeOf(sessionId) !== 'host') {
     // Only this stop: one pressed meanwhile is a new one and stands.
