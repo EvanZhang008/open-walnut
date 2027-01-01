@@ -925,7 +925,8 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   Request's in the decision's last row (`tests/web/light-every-message.cases.ts`, "grey or with a key"). "Acknowledge all before <day>"
   reads by the day, as it says. `tests/web/not-on-screen.test.ts`, `tests/web/reads-several-guard.test.ts` (each place that reads several),
   `tests/e2e/browser/thread-not-on-screen.spec.ts`, `tests/e2e/browser/thread-pick-greys-seen.spec.ts`. In the Card view a press while
-  words came on the card he is on goes by the record too (`newsUnseen`): it shows them, and counts once they have been on his screen.
+  words came on the card he is on goes by the record too (`newsUnseen`): one that closes the question or reads several shows them, and
+  counts once they have been on his screen. An option counts at once: it answers that one question, and the new words stay unread.
   "1 new on this" in its bar is of that same record, so it goes as the "1 new" in the card's head does, and words that come in his
   sight are called new by neither.
   In the chat each act is of the one card he does it on: a card is known by its row's message id (`chat-thread-card-model.ts` `pressKey`),
@@ -2934,11 +2935,12 @@ List.
   sight of it, its beginning is). His pick and his words leave it unread, so the card stays for it. Enter leads there first. Where the key Enter presses
   is out of sight, its cap is on the one of these that leads there. An Enter within
   1.5 seconds of the one that brought a question, or its end, lights its choices up instead of closing it, once: the next calm one closes it (`READ_MS`, our own number: a calm reader presses about once a second), and one of a fast row never does. Choices stay there only under their own question (`pinUnderWords`). Words that came on what is on show are
-  shown before an option of it, or a key that reads all of it, takes a press.
+  shown before a key that closes its question, or reads all of it, takes a press; an option of it counts at once, and they come in sight after
+  it, unread. Each press brings the next of his below where he pressed, a question among them, and only with none left there one above.
 - **Several questions on one thread**: a pick on one leaves the card where it is, also when it goes out later by itself. One he comes back
   to is drawn as its thread stands now, so a question he took back asks again with its numbers, and one he answered
-  keeps its mark. While one is open the card stays, and his press brings its choices in sight. Enter and 0 both take the topmost answer he
-  has not read. What he handled stays one line until he opens it.
+  keeps its mark. While one is open the card stays, and his press brings its choices in sight. Enter and 0 both take the first answer he
+  has not read of those in sight, else the topmost. What he handled stays one line until he opens it.
 - **His place** (`card-at`, kept per node with the view, `view-memory.ts`): he comes back to the card he was on from the List,
   another page and a reload, the keys the card's again; what he is through with on a card that is still his goes in its line after its minute, as in the List (`stay-minute.ts`); a card he came back to with nothing left on it keeps its grey till he steps on; to another thing of its thread where that one is done with, else to the first.
 - **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view. A whole thread

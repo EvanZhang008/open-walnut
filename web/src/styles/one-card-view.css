@@ -117,7 +117,7 @@
   /* On the lit key it would cover the arrow: it stands before it, where V stood, which keeps its room. */
   .one-card .wn-input-send[data-cap] { position: relative; }
   .one-card [data-cap='v'][data-cap-beside]::after { visibility: hidden; }
-  .one-card .wn-input-send[data-cap]::after { position: absolute; inset-inline-end: calc(100% + 4px); margin: 0; }
+  .one-card .wn-input-send[data-cap]::after { position: absolute; inset-inline-end: calc(100% + 4px); margin: 0; pointer-events: none; }
   .one-card [data-cap='z']::after { content: 'Z'; content: 'Z' / ''; }
   /* In the field itself, before its own keys, while it is empty; as he writes there, the key that brings him out. */
   .one-card :is(.reply-composer, .reply-open-plain.wn-input)[data-cap] { position: relative; }

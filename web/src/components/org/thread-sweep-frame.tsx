@@ -230,8 +230,10 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
 export function nextReadOf(frame: Element): { key: HTMLButtonElement; answer: Element } | null {
   const of = (ids: readonly string[]) => ids.map((id) => `button[data-testid="${id}"]`).join(', '), box = (b: Element) => b.closest('.org-request-response, .org-thread-box');
   const keys = [...frame.querySelectorAll<HTMLButtonElement>(of([...SWEEP_ANSWER_KEYS, ...SWEEP_BOX_KEYS]))].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b)), each = keys.filter((b) => b.matches(of(SWEEP_ANSWER_KEYS)));
-  // The topmost on the card, whichever kind of key it has; a box whose answers have keys of their own is read by those.
-  const key = keys.find((b) => each.includes(b) || !each.some((x) => box(b)?.contains(x)));
+  // Whichever kind of key it has; a box whose answers have keys of their own is read by those.
+  const his = keys.filter((b) => each.includes(b) || !each.some((x) => box(b)?.contains(x))), view = frame.getBoundingClientRect();
+  // The first he sees any of; with none in sight, the topmost.
+  const key = his.find((b) => { const a = (box(b) ?? b).getBoundingClientRect(); return a.bottom > view.top + 8 && a.top < view.bottom - 8; }) ?? his[0];
   return key ? { key, answer: box(key) ?? key } : null;
 }
 /** An answer of the card is left that he has not had on his screen: Enter reads it once he has been there. */

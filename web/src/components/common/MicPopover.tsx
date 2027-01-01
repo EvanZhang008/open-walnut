@@ -3,6 +3,25 @@ import { createPortal } from 'react-dom';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 
+interface Clear { el: HTMLElement; under: boolean }
+/** Room a bubble of a few lines takes (px). */
+const BUBBLE_PX = 96;
+
+/** Where a bubble of `field` lies on no key of `card`: under the card where the field stands near its end and the pane goes on, else over the rows of keys that stand right on the field. */
+function clearOf(card: HTMLElement, field: HTMLElement): Clear | null {
+  const pane = card.parentElement!.getBoundingClientRect();
+  const end = card.getBoundingClientRect().bottom, own = field.getBoundingClientRect();
+  if (pane.bottom - end >= BUBBLE_PX && end - own.bottom < BUBBLE_PX * 2) return { el: card, under: true };
+  const keys = [...card.querySelectorAll<HTMLElement>('button')].filter((b) => !field.contains(b) && b.getClientRects().length > 0).map((el) => ({ el, at: el.getBoundingClientRect() })).sort((a, b) => b.at.bottom - a.at.bottom);
+  let top: { el: HTMLElement; at: DOMRect } = { el: field, at: own };
+  for (const k of keys) if (k.at.bottom <= top.at.top + 1 && top.at.top - k.at.bottom < BUBBLE_PX) top = k;
+  if (top.at.top - pane.top < BUBBLE_PX) return null;
+  // The row of that key, which stays as the key goes.
+  let row = top.el;
+  for (let x = row.parentElement; x && !x.contains(field) && x.getClientRects().length > 0 && x.getBoundingClientRect().top >= top.at.top - 12; x = x.parentElement) row = x;
+  return { el: row, under: false };
+}
+
 /** Mic controls escape a scrolling field's clipping, but still belong to that mic. */
 export function MicPopover({ anchor, owner, className, role, aboveField, onClose, children }: {
   anchor: RefObject<HTMLElement | null>;
@@ -34,11 +53,16 @@ export function MicPopover({ anchor, owner, className, role, aboveField, onClose
     passOutsideClick: role !== undefined,
     trapFocus: false,
   });
-  // Over the field of a decision stand its choices, and he may want one of those instead: there it goes under the field.
-  const under = aboveField && !!anchor.current?.closest('[data-answers-ask]');
+  // Over the field of a decision stand its choices, and he may want one of those instead: there it goes under the field. One card
+  // on show by itself (`data-mic-bubble-clear`) has room of its own beside all its keys. Found once: it never changes sides as he reads it.
+  const clear = useRef<Clear | null | undefined>(undefined), card = aboveField ? field.current?.closest<HTMLElement>('[data-mic-bubble-clear]') : null;
+  if (clear.current === undefined && field.current) clear.current = card ? clearOf(card, field.current) : null;
+  const beside = useRef<HTMLElement | null>(null);
+  beside.current = clear.current?.el ?? field.current;
+  const under = clear.current ? clear.current.under : aboveField && !!anchor.current?.closest('[data-answers-ask]');
   // Only a bubble above its field names an anchor of its own; the retry list opens like any menu
   // from the composer, above the whole composer (menu-vertical-anchor.ts).
-  const placement = useMenuPlacement(true, anchor, popup, { preferSide: under ? 'down' : 'up', gap: 6, minHeight: 40, verticalAnchorRef: aboveField ? field : undefined });
+  const placement = useMenuPlacement(true, anchor, popup, { preferSide: under ? 'down' : 'up', gap: 6, minHeight: 40, verticalAnchorRef: aboveField ? beside : undefined });
   return createPortal(<div
     ref={popup}
     className={`${className} mic-popover wn-overlay`}

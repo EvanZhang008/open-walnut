@@ -69,4 +69,22 @@ describe('HeardYet', () => {
     sound(h, 2_000, 2_600, VOICE);
     expect(h.heard()).toBe(true);
   });
+  it('a short word right after the mic opened is said, though the mic records its first seconds five times too low', () => {
+    const h = new HeardYet();
+    sound(h, 0, 600, QUIET / 5);
+    sound(h, 600, 900, 0.03 / 5);
+    expect(h.heard()).toBe(true);
+    expect(h.silent(), 'and its recording is kept').toBe(false);
+    // The engine heard that much and made no words of it: nothing said, and still kept.
+    h.preview(900, false);
+    expect(h.heard()).toBe(false);
+    expect(h.silent()).toBe(false);
+  });
+  it('the sound of the room in those seconds is no word, still or with a fan', () => {
+    for (const rms of [QUIET, FAN / 5]) {
+      const h = new HeardYet();
+      for (let at = 0; at < 3_000; at += 50) h.sample(at, rms * (at % 100 ? 1.25 : 0.85));
+      expect([h.heard(), h.silent()]).toEqual([false, true]);
+    }
+  });
 });

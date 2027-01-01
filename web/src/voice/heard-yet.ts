@@ -10,6 +10,9 @@
 
 /** Sound under this is nobody's voice (0..1, the frame's own level). */
 const VOICE_RMS = 0.012;
+/** The built-in microphone of a laptop records about the first 3 seconds of a take some 14 dB (five times) lower: what is said into them
+ *  is a voice from here on, where it stands this much over the quietest of them. Taken wrongly, a press waits for the engine once. */
+const RAMP_MS = 3_200, RAMP_RMS = VOICE_RMS / 5, OVER_QUIET = 3;
 /** So many samples of it are more than a key's click. */
 const VOICED_TICKS = 3;
 /** A voice stands over the room by this much. */
@@ -28,11 +31,14 @@ export class HeardYet {
   private long = false;
   private ticks: { at: number; rms: number }[] = [];
   private loud = 0;
+  /** The samples of the first seconds, whatever a preview made of them. */
+  private first: { at: number; rms: number }[] = [];
 
   /** One sample of the level. */
   sample(at: number, rms: number): void {
     if (rms >= VOICE_RMS) this.loud += 1;
     this.ticks.push({ at, rms });
+    if (at - (this.first[0]?.at ?? at) < RAMP_MS) this.first.push({ at, rms });
     // No preview for minutes: what was said by now stays said.
     if (this.ticks.length > 3000) { this.long ||= this.heard(); this.ticks.splice(0, 1000); }
   }
@@ -47,14 +53,21 @@ export class HeardYet {
   }
 
   heard(): boolean {
-    return this.words || this.long || this.ticks.filter((t) => t.rms >= VOICE_RMS && t.rms > room * OVER_ROOM).length >= VOICED_TICKS;
+    const low = this.low();
+    return this.words || this.long || this.ticks.filter((t) => (t.rms >= VOICE_RMS && t.rms > room * OVER_ROOM) || low(t)).length >= VOICED_TICKS;
+  }
+
+  /** Whether a sample of the first seconds is a voice recorded too low. */
+  private low(): (t: { at: number; rms: number }) => boolean {
+    const end = (this.first[0]?.at ?? 0) + RAMP_MS, some = this.first.map((t) => t.rms).filter((x) => x > 0).sort((a, b) => a - b), quiet = some[Math.floor(some.length / 10)] ?? 0;
+    return (t) => t.at < end && t.rms >= RAMP_RMS && t.rms < VOICE_RMS && t.rms >= quiet * OVER_QUIET;
   }
 
   /** Words of it were shown: heard by more than its loudness. */
   sure(): boolean { return this.words; }
 
   /** No sound loud enough for a voice in all of it: there is nothing to keep. */
-  silent(): boolean { return !this.words && !this.long && this.loud < VOICED_TICKS; }
+  silent(): boolean { return !this.words && !this.long && this.loud + this.first.filter(this.low()).length < VOICED_TICKS; }
 }
 
 /** Tests: a page that knows nothing of its room. */
