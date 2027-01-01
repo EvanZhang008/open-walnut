@@ -101,7 +101,7 @@ describe('every drained record kind says whether it carries a person\'s message'
     const fields = hostKinds()
     for (const kind of Object.keys(CARRIES_NONE)) for (const f of ['person', 'words', 'messageId', 'toSessionId']) expect(fields.get(kind) ?? [], `${kind}.${f}`).not.toContain(f)
     for (const kind of ['delivery', 'resume']) expect(fields.get(kind), kind).toEqual(expect.arrayContaining(['person', 'messageId']))
-    expect(fields.get('op'), 'a new field of a session\'s call').toEqual(['seq', 'at', 'online', 'kind', 'op', 'args', 'callerSid', 'base', 'trigger', 'callId', 'armed', 'held', 'closes', 'since', 'forTask', 'newThread'])
+    expect(fields.get('op'), 'a new field of a session\'s call').toEqual(['seq', 'at', 'online', 'kind', 'op', 'args', 'callerSid', 'base', 'trigger', 'callId', 'armed', 'held', 'closes', 'since', 'forTask', 'newThread', 'offeredAt'])
     expect(fields.get('task-fields'), 'a new field of a task write').toEqual(['kind', 'op', 'taskId', 'fields'])
   })
 

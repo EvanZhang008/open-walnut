@@ -22,7 +22,8 @@ export interface CompanionBridge {
   close: () => Promise<void>
 }
 
-export async function startCompanionBridge(): Promise<CompanionBridge> {
+/** `onCall`: the fields of the companion's `gateway-result` to a call this machine hands it; null: it does not answer. */
+export async function startCompanionBridge(o: { onCall?: (frame: Record<string, any>) => Record<string, unknown> | null } = {}): Promise<CompanionBridge> {
   const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' })
   await new Promise<void>((r) => wss.on('listening', () => r()))
   let bridge: WebSocket | null = null
@@ -35,6 +36,11 @@ export async function startCompanionBridge(): Promise<CompanionBridge> {
       let f: Record<string, unknown>
       try { f = JSON.parse(String(d)) } catch { return }
       if (f.ev === 'hello') { bridge = ws; said = Array.isArray(f.capabilities) ? f.capabilities as string[] : []; return }
+      if (f.ev === 'gateway-request' && o.onCall) {
+        const answer = o.onCall(f)
+        if (answer) ws.send(JSON.stringify({ id: nextId++, cmd: 'gateway-result', relayId: f.relayId, ...answer }))
+        return
+      }
       if (f.ev === 'bridge-ping') { try { ws.send(JSON.stringify({ id: nextId++, cmd: 'ping', ackSeq: f.seq })) } catch { /* closed */ } return }
       if (typeof f.id === 'number' && replies.has(f.id)) { const r = replies.get(f.id)!; replies.delete(f.id); r(f) }
     })

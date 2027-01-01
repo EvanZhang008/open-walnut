@@ -364,11 +364,14 @@ export async function buildTaskProjection(): Promise<TaskProjection> {
   let fastBytes = 0
   // A turn stopped from here while the primary is away (the companion): its copy of the status is older.
   const { stoppedTurns, statusWithStoppedTurn } = await import('./leader/stopped-turns.js')
-  const stopped = await stoppedTurns()
+  const { statusFactsHere, statusShownHere } = await import('./leader/status-here.js')
+  const [stopped, here] = await Promise.all([stoppedTurns(), statusFactsHere()])
   for (const t of eligible) {
     const p = projectedRowOf(t)
     const sid = t.session_id ?? t.exec_session_id
-    rows.push(sid && stopped.has(sid) && p.row.user_status ? { ...p.row, user_status: statusWithStoppedTurn(p.row.user_status, sid, stopped) } : p.row)
+    const status = here ? statusShownHere(t, here) : t.user_status
+    const row = status !== t.user_status ? { ...p.row, user_status: status } : p.row
+    rows.push(sid && stopped.has(sid) && row.user_status ? { ...row, user_status: statusWithStoppedTurn(row.user_status, sid, stopped) } : row)
     fastBytes += p.bytes
   }
   if (fastBytes <= PROJECTION_BYTE_BUDGET) {

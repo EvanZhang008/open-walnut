@@ -499,7 +499,8 @@ its own), through its own routes, over its copies and its journal:
   only that the task never goes to an outside service;
 - its `leader.claim` says `ownServer`, and the process manager then asks it for tasks (`task_list`,
   `task_get`, `task_get_bulk`) and sessions (`session_list`) before its slice, with the fields its journal holds laid over the answer
-  (`offline-host-core.ts` withHeldHere); another read of the same data says what is held and not in it.
+  (`offline-host-core.ts` withHeldHere); another read of the same data says what is held and not in it, and so does a
+  read of a task whose note, memory folder or Board a held call changes (withHeldCalls, on every host).
   An older companion says nothing (the slice answers) and an older process manager reads nothing of it.
 - its `leader.claim` gives the machine's live session limit too (`liveLimit`: the user's number for that
   host less the companion's own live sessions), said again with each `leader.witness`, kept with the lead and gone with it. Its process manager
@@ -519,11 +520,46 @@ its own), through its own routes, over its copies and its journal:
   op ends as;
 - a task's `execution` reads the companion's copy of the Mac's sessions, the one the session list reads
   (`companion-sessions.ts` copiedSessionsOf), and a turn a person stopped from the phone is laid over that copy
-  and the task's stored status until something newer is known (`stopped-turns.ts`);
+  and the task's stored status until something newer is known (`stopped-turns.ts`). Every reader there of "which
+  sessions are there" takes `companionSessionRows` or `companionTaskSessionRows` (`companion-sessions.ts`), which join the
+  sessions the companion started to that copy, and never the copy alone (`tests/core/leader/companion-session-readers-guard.test.ts`);
+  a phase set there, or a session started there, gives the task its status line (`status-here.ts`);
 - the same two words say whether it reaches sessions of another engine there (`engineDirect`, experiment
   `engine_direct`, off by default). A change of the switch reaches the host with the next `leader.witness`: until
   then the older word holds. Off or never said: a message for one waits for the Mac, as before
-  (`docs/plan/walnut-control-plane.md`, "A session of any engine").
+  (`docs/plan/walnut-control-plane.md`, "A session of any engine");
+- **no call of a session there waits more than 10 s, 14 s with its answer** (`src/providers/unled-calls-core.ts`; an
+  approval's wait keeps its own time). The companion says it is that machine's server with `leader.witness` too, before any
+  lead, and once the Mac said nothing for 5 s the process manager asks it with `unled` in the frame: a read is
+  answered from the copy with `offline` and `as_of`, a write goes to the companion's journal. What acts on a host (a
+  message, a start, a stop) or asks for the user's yes still needs the lead: at the end of its wait it is held
+  where such a call is held, else answered "ask again in a moment" with `retryAfterMs` (a create that starts its task
+  waits whole: none is left made with nobody to start it). What no wait changes is said at once. A message held so
+  goes on once the companion leads, and again at its later rounds while it does not reach the target's host, always
+  under the message id it was held with (`src/providers/held-sends-core.ts`): one at a time for one target and in
+  order, a later message to that target behind it, another target's not. One that stays for the Mac (an answer to a
+  request, one the companion clearly refused) holds nobody. While an offer is out, a Mac that is back is not
+  handed that record (its drain answers `more`, and it is told to drain again when the offer ended). `offeredAt` is on the record
+  on disk before it goes and comes off only when the companion took nothing, so after a lost answer or a restart the Mac
+  asks the target's host for the message id before it writes it (`taken-on-host.ts`, as for a relayed phone message, once it has a link to ask over).
+  Such a row, or a phone message that did not go out at once, is never joined with another (`goesAlone` in `relay-fates.ts`): the host knows its line by the uuid of its id when it comes again,
+  after asks nobody answered and after a restart
+  (`tests/e2e/held-send-offered-once-e2e.test.ts`). A relay whose Mac went silent leaves it
+  after the same 10 s, counted again whenever the Mac is heard: a read is asked of the companion, a write "may have
+  run" and is asked of nobody else. A restart the Mac announced (`leader.stopping`) is no silence: nothing goes to the
+  companion for the time it named, and the 5 s and the 10 s count from its end; a call that ends meanwhile hears that the
+  Walnut server is restarting and when to ask again, and past that time, while nobody leads, that it is not back yet;
+- **a restarted companion leads that machine again at once** (`backup-leader.ts` resume): it stamps the lead in
+  `companion.json` every 10 s, and within 5 minutes takes it up at the same epoch, with no claim, when the machine's own
+  book still names it at exactly that epoch and the Mac was not heard since. The Mac's return always raises the epoch in
+  that book before the Mac acts there, so a companion that restarted is fenced as one that did not. Any other case waits
+  the takeover window. The sessions it started are kept beside the mark of its starts, so the phone lists them and
+  its words are kept in those seconds;
+- a setting belongs to whoever reads it (`src/core/settings-writes.ts`, one table of the routes): what the companion's own
+  page, sessions and hooks read from its own config.yaml it keeps, the Mac there or not; what it reads from the Mac's copy
+  alone (its switches to act in the Mac's place, the session limit of its machine, what the phone is given) answers
+  `needs_leader {why:'config_writes_need_mac'}`, as every setting does on a host's own server.
+E2E of the first minute and of a restart: `tests/e2e/companion-own-machine-first-minute-e2e.test.ts`.
 Starting a new session there waits for the Mac but for the next three paragraphs. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
 

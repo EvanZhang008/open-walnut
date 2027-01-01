@@ -34,11 +34,15 @@ const OWN = /offlineHost\.(handle|handleLocal)\(/g
 
 /** Each own answer the daemon may still give: where, how many, and the count that goes with it. */
 const SITES: Record<string, { handle: number; handleLocal: number }> = {
-  // The search after the companion, the away answer (A1), the same-host delivery (handleLocal).
-  sendGatewayRequest: { handle: 2, handleLocal: 1 },
+  // The search after the companion, the away answer (A1), the same-host delivery (handleLocal), and the look whether
+  // this host's copy has an answer while nobody leads (LOOK): it sets how long the companion is asked, and is given to nobody.
+  sendGatewayRequest: { handle: 3, handleLocal: 1 },
   // A read the leader did not answer in time.
   relayAttemptEnded: { handle: 1, handleLocal: 0 },
 }
+
+/** The look: its answer goes into the time of the ask alone. */
+const LOOK = 'offlineHost.handle(home, callerSid, capability, payload).then((own) => ask(own.ok ? LEAST_ASK_MS : undefined))'
 
 describe('a daemon answers a call itself while its host has a follower', () => {
   it('every own away answer of the daemon is at a known site', () => {
@@ -58,7 +62,7 @@ describe('a daemon answers a call itself while its host has a follower', () => {
     expect(handOff, 'the hand-off').toBeGreaterThan(0)
     expect(wait, 'the wait for a follower kept here').toBeGreaterThan(handOff)
     const own = [...body.matchAll(OWN)].map((m) => m.index!)
-    expect(own.length).toBe(3)
+    expect(own.length).toBe(4)
     for (const at of own) expect(at, 'an own answer before the follower check').toBeGreaterThan(wait)
     // The wait asks the fact, never "linked right now".
     expect(body).toMatch(/const waitForFollower = \(\): boolean => \{\n\s+if \(!home \|\| plan\.never \|\| plan\.ownServerAsked \|\| !followerHere\(home\)\.kept\) return false/)
@@ -70,7 +74,9 @@ describe('a daemon answers a call itself while its host has a follower', () => {
   it('every own answer is counted where it is given', () => {
     const { body } = fnBody('sendGatewayRequest')
     // handle(): each right after noteOwn() (followerGateway.noteOwnOffline: handed_back, follower_linked, follower_away).
+    expect(body.split(LOOK).length - 1, 'the look that answers nobody').toBe(1)
     for (const m of body.matchAll(/offlineHost\.handle\(/g)) {
+      if (body.startsWith(LOOK, m.index!)) continue
       const lead = body.slice(Math.max(0, m.index! - 200), m.index!)
       expect(lead, 'noteOwn() before offlineHost.handle').toContain('noteOwn()')
     }

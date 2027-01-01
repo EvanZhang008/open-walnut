@@ -10,7 +10,7 @@
  *
  * And a task whose project runs on another machine, started for the companion's: while the restarted companion
  * does not lead its own machine yet, a session of that other machine (a stand-in link, devbox) asks for its
- * start too. It keeps none, and the Mac, back and reading the companion's journal first, starts none.
+ * start too. It hears of the session there, and keeps no start, and the Mac, back and reading the companion's journal first, starts none.
  *
  * And tasks the Mac made itself, started there from the phone, one of them after the companion restarted: the Mac, back and not yet able to read that
  * machine's journal, starts none by itself; one the person starts here all the same keeps both sessions.
@@ -253,7 +253,8 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     const asks = () => waitFor(async () => { const r = await devbox.call('task_start', { id }); return r.code === 'hub_unreachable' ? null : r }, 60_000, 'an answer to the other machine')
     const early = await asks()
     expect(await leads()).toBe(false)
-    expect(early, JSON.stringify(early)).toMatchObject({ ok: false, api: { status: 503, code: 'start_not_known' } })
+    // It keeps on its own disk what it started there, so it knows it before that machine answers it again.
+    expect(early, JSON.stringify(early)).toMatchObject({ ok: false, api: { status: 409, code: 'session_exists' }, detail: { sessionId: sid } })
     expect(companionHolds(id)).toEqual(['task-create'])
     ownLinkLate = false
     await waitFor(leads, 120_000, 'the companion to lead its machine again')

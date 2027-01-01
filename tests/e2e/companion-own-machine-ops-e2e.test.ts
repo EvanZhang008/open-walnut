@@ -504,8 +504,9 @@ describe('the companion as its own machine\'s Walnut server', () => {
       }
       const { id: fern, sid } = await startOne('Fern shelf', { project: 'Slipway', local: true })
       const plain = await startOne('Hose rack', { project: 'Dock' })
-      const history = async (id: string) => JSON.stringify(await ask(box, 'task_history', { id })).replaceAll(id, 'ID')
-      expect(await history(fern)).toBe(await history(plain.id))
+      const history = async (one: { id: string; sid: string }) => JSON.stringify(await ask(box, 'task_history', { id: one.id }))
+        .replaceAll(one.id, 'ID').replaceAll(one.sid, 'SID').replace(/"exportedAt":"[^"]*"/, '"exportedAt":"NOW"')
+      expect(await history({ id: fern, sid })).toBe(await history(plain))
       const untold: string[] = []
       for (const [op, args, says] of [
         ['task_get', { id: fern }, 'Notes on the ferns'], ['task_get', { id: quiet }, 'Quiet plan'], ['task_list', { q: 'Fern' }, fern], ['session_list', {}, sid],

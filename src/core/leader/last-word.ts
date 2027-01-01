@@ -14,6 +14,8 @@
  *
  * A primary that came back and reached none of those hosts is as one whose link to this box alone was down meanwhile:
  * its own starts wait for this box's journal (offline-merge/companion-start-wait.ts).
+ *
+ * The same file holds the lead of its own machine as it was last stamped (`led`, backup-leader.ts resume).
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -28,6 +30,14 @@ interface Word { behind: TasksBehind; at: number; away?: { led: string[] } }
 
 export const behindOf = (v: unknown): TasksBehind | null => (v === 'many' ? 'many' : Array.isArray(v) && v.every((x) => typeof x === 'string') ? v as string[] : null)
 
+/** The lead of its own machine: which one, at which epoch, and when it was last held for sure. */
+export interface LedStamp { host: string; epoch: number; at: number }
+
+function ledOf(v: unknown): LedStamp | null {
+  const raw = v as Partial<LedStamp> | undefined
+  return typeof raw?.host === 'string' && typeof raw.epoch === 'number' && typeof raw.at === 'number' ? { host: raw.host, epoch: raw.epoch, at: raw.at } : null
+}
+
 function wordOf(v: unknown): Word | null {
   const raw = v as { behind?: unknown; at?: unknown; away?: { led?: unknown } } | undefined
   const behind = behindOf(raw?.behind)
@@ -38,6 +48,7 @@ function wordOf(v: unknown): Word | null {
 
 export function createLastWord(deps: { stateFile: string | null; bootAt: number }) {
   let word: Word | null = null
+  let led: LedStamp | null = null
   /** A beat was heard since this process began: what is on disk says nothing more. */
   let heardOne = false
   /** Hosts led before this process began whose book was not read yet. */
@@ -50,7 +61,8 @@ export function createLastWord(deps: { stateFile: string | null; bootAt: number 
     if (!deps.stateFile) return undefined
     try {
       written = await fsp.readFile(deps.stateFile, 'utf8')
-      const raw = JSON.parse(written) as { walnutId?: unknown; word?: unknown }
+      const raw = JSON.parse(written) as { walnutId?: unknown; word?: unknown; led?: unknown }
+      led = ledOf(raw.led)
       const kept = wordOf(raw.word)
       const down = kept ? deps.bootAt - kept.at : -1
       if (kept && !heardOne && down >= 0 && (kept.away || down < SHORT_BREAK_MS)) {
@@ -72,7 +84,7 @@ export function createLastWord(deps: { stateFile: string | null; bootAt: number 
     return (writing = writing.then(async () => {
       const id = walnutId ?? await load()
       await load()
-      const text = JSON.stringify({ ...(id ? { walnutId: id } : {}), ...(word ? { word } : {}) })
+      const text = JSON.stringify({ ...(id ? { walnutId: id } : {}), ...(word ? { word } : {}), ...(led ? { led } : {}) })
       if (text === written) return
       try {
         await fsp.mkdir(path.dirname(file), { recursive: true })
@@ -86,6 +98,13 @@ export function createLastWord(deps: { stateFile: string | null; bootAt: number 
 
   return {
     load, save,
+    /** The lead of its own machine as the file has it (after load). */
+    led: (): LedStamp | null => led,
+    async stamp(next: LedStamp | null, walnutId: string | undefined): Promise<void> {
+      await load()
+      led = next
+      await save(walnutId)
+    },
     /** What the primary last said of the copy; null: not known. */
     now: (): TasksBehind | null => word?.behind ?? null,
     /** A beat was heard. */

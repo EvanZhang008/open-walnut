@@ -31,6 +31,10 @@ export interface QueuedMessage {
    * may be on the session's host already (providers/taken-on-host.ts).
    */
   relayedAt?: number;
+  /** With relayedAt: a held send its host offered to the companion with no clear answer (relay-fates.ts asOffered). */
+  offered?: true;
+  /** It was handed out with a relayedAt, which is gone then: a line of its own all the same (relay-fates.ts goesAlone). */
+  ownLine?: true;
   /** When the row was parked (dead-lettered). Set only for status 'parked'. */
   parkedAt?: string;
   /** Why it was parked, shown to the human, e.g. the cwd pre-flight error. */

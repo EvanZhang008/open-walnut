@@ -389,3 +389,55 @@ describe('backup gateway: a message to another host', () => {
     expect(await answerOf(new Error('frame refused'))).toMatchObject({ errorCode: 'hub_unreachable' })
   })
 })
+
+describe('a call of this box\'s own machine before it leads there (unled)', () => {
+  const AS_OF = Date.parse('2026-12-31T10:00:00Z')
+  const rig = (own = true, over: Partial<BackupGatewayDeps> = {}) => {
+    const ran: string[] = []
+    const h = harness({
+      ownServerOf: async () => own, copyAsOf: async () => AS_OF, keptOffOwnMachine: async () => ({ sessions: new Set(), tasks: new Set(), projects: new Set() }) as never,
+      executeOp: async (name) => { ran.push(name); return { ok: true, result: { ran: name } } }, ...over,
+    }, {})
+    const ask = async (name: string, args: Record<string, unknown> = {}, extra: Partial<GatewayRequestFrame> = { unled: true }) => {
+      await h.gw.handle('devbox', h.frame({ name, args }, extra))
+      return h.answer()!
+    }
+    return { ran, ask }
+  }
+
+  it('a read is answered from the copy and says how old it is, a write is this box\'s journal\'s as it is', async () => {
+    await import('../../src/ops/index.js') // which ops read is what the registry says of each
+    const { ran, ask } = rig()
+    expect(await ask('task_get', { id: 'mtaskbbb' })).toMatchObject({ result: { ran: 'task_get', offline: true, as_of: '2026-12-31T10:00:00.000Z' } })
+    const wrote = await ask('task_update', { id: 'mtaskbbb', title: 'x' })
+    expect(wrote.result).toMatchObject({ ran: 'task_update' })
+    expect(wrote.result).not.toHaveProperty('as_of')
+    expect(ran).toEqual(['task_get', 'task_update'])
+  })
+
+  it('what acts on a host, and an ask for the user\'s yes, wait for the lead; so does every call of another machine and of an older process manager', async () => {
+    const own = rig()
+    for (const op of ['task_send', 'task_start', 'task_stop', 'approval_request']) expect(await own.ask(op, { to: 'x', id: 'x' }), op).toMatchObject({ errorCode: 'hub_unreachable', detail: { why: 'not_leading' } })
+    expect(await own.ask('task_get', { id: 'x' }, {})).toMatchObject({ detail: { why: 'not_leading' } })
+    const other = rig(false)
+    expect(await other.ask('task_get', { id: 'x' })).toMatchObject({ detail: { why: 'not_leading' } })
+    expect([...own.ran, ...other.ran]).toEqual([])
+  })
+
+  it('a create that starts its task waits for the lead whole, so none is left made and not started; a record of one is written', async () => {
+    const { ran, ask } = rig()
+    for (const args of [{ title: 'Tie the knots', message: 'Tie them' }, { title: 'Tie the knots' }, { title: 'Tie the knots', start_session: true }]) {
+      expect(await ask('task_create', args)).toMatchObject({ errorCode: 'hub_unreachable', detail: { why: 'not_leading' } })
+    }
+    expect(ran).toEqual([])
+    expect(await ask('task_create', { title: 'Tie the knots', record_only: true })).toMatchObject({ result: { ran: 'task_create' } })
+  })
+
+  it('a call that comes while a restarted box may take its lead up again waits for that round first', async () => {
+    let rounds = 0
+    const lead = { leadFor: () => (rounds ? { walnutId: W, epoch: 2 } : null), lostHost: () => {}, mayResume: async () => rounds === 0, tick: async () => { rounds++ } } as unknown as BackupLeader
+    const { ask } = rig(true, { leader: lead })
+    expect(await ask('task_get', { id: 'x' }, {})).toMatchObject({ result: { ran: 'task_get' } })
+    expect(rounds).toBe(1)
+  })
+})

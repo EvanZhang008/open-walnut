@@ -114,8 +114,8 @@ async function notesHere(sessionId: string): Promise<string[]> {
     ...companionJournalRecords().filter((r) => r.kind === 'session-meta' && r.sid === sessionId).map((r) => r.patch as Record<string, unknown> | undefined),
     ...(await queuedOpsOf(sessionId)).map((op) => op.patch),
   ].map((p) => p?.human_note).filter((n): n is string => typeof n === 'string').reverse();
-  const { readCompanionSessions } = await import('./replication/kinds/sessions.js');
-  const copy = (await readCompanionSessions()).find((s) => s.claudeSessionId === sessionId);
+  const { companionSessionRows } = await import('./companion-sessions.js');
+  const copy = (await companionSessionRows()).find((s) => s.claudeSessionId === sessionId);
   return [...kept, ...(copy ? [copy.human_note ?? ''] : [])];
 }
 

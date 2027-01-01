@@ -3,11 +3,17 @@
  * beside its journal (`cache/journal/starts-made.json`), written before the first start goes out and taken
  * back once that machine's process manager lists none (own-started.ts). So a companion that restarted with the
  * switch off still asks for what it started, and one that never started any asks nobody anything.
+ *
+ * The same file names those sessions as last listed, so a companion that restarted knows them before its
+ * machine's process manager answers it again: until then a session started here was missing in the phone's
+ * list, and opening it or writing to it was refused.
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { writeJsonFile } from '../../utils/fs.js'
 import { companionJournalDir } from '../companion-journal.js'
+import { writeJsonFile } from '../../utils/fs.js'
+import { readJsonFileKept } from '../../utils/json-kept.js'
+import type { SessionRecord } from '../types.js'
 
 const markFile = (): string => path.join(companionJournalDir(), 'starts-made.json')
 
@@ -43,10 +49,38 @@ export function forgetStartsMade(still: () => boolean): Promise<void> {
     if (!still()) return
     await fs.rm(markFile(), { force: true })
     made = false
+    keptNow = ''
+  })
+}
+
+/** The sessions as this process wrote them last: a list asked every second writes only a change. */
+let keptNow = ''
+
+/** The sessions started here that the process manager listed last. */
+export async function startsKept(): Promise<SessionRecord[]> {
+  if (!(await startsMade())) return []
+  const file = await readJsonFileKept<{ rows?: SessionRecord[] } | null>(markFile(), null)
+  return Array.isArray(file?.rows) ? file.rows.filter((r) => !!r && typeof r.claudeSessionId === 'string' && typeof r.taskId === 'string').map((r) => ({ ...r })) : []
+}
+
+/**
+ * Keeps them, while a start made here may be there at all, each with the state it was listed in last: a session
+ * goes on with its turn while the companion restarts, and one kept as idle read "its turn ended" meanwhile.
+ * The time and the words of its activity are not kept: they are other ones after a restart.
+ */
+export function keepStarts(rows: readonly SessionRecord[]): Promise<void> {
+  return inTurn(async () => {
+    if (!(await startsMade())) return
+    const kept = rows.map(({ activity: _now, lastActiveAt: _at, ...r }) => ({ ...r, lastActiveAt: r.startedAt }))
+    const text = JSON.stringify(kept)
+    if (text === keptNow) return
+    await writeJsonFile(markFile(), { v: 1, at: Date.now(), rows: kept }, { mode: 0o600, durable: true })
+    keptNow = text
   })
 }
 
 /** Tests only: as a new process, which reads the file again. */
 export function _resetStartsMarkForTesting(): void {
   made = null
+  keptNow = ''
 }

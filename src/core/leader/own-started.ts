@@ -28,7 +28,7 @@ import type { SessionRecord } from '../types.js'
 import { log } from '../../logging/index.js'
 import { answersAsOwnServer } from './companion-own-server.js'
 import { ASK_TIMEOUT_MS, NOT_REACHED_MS, createStartedReader, isStartedAnswer, type Asked, type StartedReader } from './started-reader.js'
-import { _resetStartsMarkForTesting, forgetStartsMade, startsMade } from './starts-mark.js'
+import { _resetStartsMarkForTesting, forgetStartsMade, keepStarts, startsKept, startsMade } from './starts-mark.js'
 
 export { NOT_REACHED_MS }
 
@@ -45,6 +45,9 @@ export interface OwnStartedDeps {
   /** Whether a start this companion made may still be there (starts-mark.ts), and the word that none is. */
   made(): Promise<boolean>
   forget(still: () => boolean): Promise<void>
+  /** The rows it listed last, as kept on disk, and the keeping of them. */
+  kept?(): Promise<SessionRecord[]>
+  keep?(rows: readonly SessionRecord[]): Promise<void>
   now(): number
   /** Tests only: another NOT_REACHED_MS. */
   notReachedMs?: number
@@ -130,19 +133,32 @@ export function createOwnStarted(deps: OwnStartedDeps): StartedReader {
     let r: Record<string, unknown>
     try { r = await deps.request('leader.sessions', { walnutId: lead.walnutId, epoch: lead.epoch }, ASK_TIMEOUT_MS) } catch { return null }
     if (!isStartedAnswer(r)) return null
-    return { answer: r, settle: () => settled(asked, made, r) }
+    return { answer: r, settle: (rows) => settled(asked, made, r, rows) }
   }
 
   /** What an answer asked at `asked` says of the starts sent from here, and of the mark on disk. */
-  async function settled(asked: number, made: boolean, r: Record<string, unknown>): Promise<void> {
+  async function settled(asked: number, made: boolean, r: Record<string, unknown>, rows: readonly SessionRecord[]): Promise<void> {
     settle(asked, new Set((r.starting as Array<Record<string, unknown>>).map((s) => s.taskId).filter((x): x is string => typeof x === 'string' && x !== '')))
+    if (rows.length) {
+      await deps.keep?.(rows).catch((err: unknown) => {
+        log.leader.warn('companion: could not keep the sessions it started on this machine; after a restart it asks for them first', { error: err instanceof Error ? err.message : String(err) })
+      })
+    }
     if (!made || (r.sessions as unknown[]).length > 0 || sent.size > 0) return
     await deps.forget(() => sent.size === 0 && lastSent < asked).catch((err: unknown) => {
       log.leader.warn('companion: could not take back its mark of starts on this machine; it asks for them again', { error: err instanceof Error ? err.message : String(err) })
     })
   }
 
-  return createStartedReader({ host: CLOUD_BOX_HOST_ALIAS, ask, now: deps.now, ...(deps.notReachedMs !== undefined ? { notReachedMs: deps.notReachedMs } : {}) })
+  /** What it listed before a restart, while a start of its own may still be there. */
+  async function kept(): Promise<SessionRecord[]> {
+    try { return await deps.made() ? await deps.kept?.() ?? [] : [] } catch (err) {
+      log.leader.warn('companion: the sessions it started on this machine could not be read back; it asks for them', { error: err instanceof Error ? err.message : String(err) })
+      return []
+    }
+  }
+
+  return createStartedReader({ host: CLOUD_BOX_HOST_ALIAS, ask, kept, now: deps.now, ...(deps.notReachedMs !== undefined ? { notReachedMs: deps.notReachedMs } : {}) })
 }
 
 export const STARTS_SESSIONS_EXPERIMENT = 'companion_starts_sessions' satisfies ExperimentalFeatureId
@@ -172,10 +188,16 @@ export function ownStarted(): StartedReader {
       return bridgeForHost(CLOUD_BOX_HOST_ALIAS).connected ? bridgeHasCapability(CLOUD_BOX_HOST_ALIAS, LEADER_START_CAPABILITY) : null
     },
     request: async (cmd, params, timeoutMs) => (await import('../../web/ws/bridge-registry.js')).bridgeRequest(CLOUD_BOX_HOST_ALIAS, cmd, params, timeoutMs),
-    hosts: hostsSessions, made: startsMade, forget: forgetStartsMade,
+    hosts: hostsSessions, made: startsMade, forget: forgetStartsMade, kept: startsKept, keep: keepStarts,
     now: () => Date.now(),
     ...(notReachedMs !== undefined ? { notReachedMs } : {}),
   })
+}
+
+/** Whether this companion started the session on its own machine, as far as it knows now. */
+export async function startedOnOwnMachine(sessionId: string): Promise<boolean> {
+  if (!(await import('../server-role.js')).isFollower()) return false
+  return (await ownStarted().rows(() => false)).some((r) => r.claudeSessionId === sessionId)
 }
 
 /** Tests only: as after a restart of the companion; what it keeps on disk stays. */

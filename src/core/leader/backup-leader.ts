@@ -16,7 +16,7 @@
 
 import path from 'node:path'
 import { log } from '../../logging/index.js'
-import { behindOf, createLastWord } from './last-word.js'
+import { behindOf, createLastWord, type LedStamp } from './last-word.js'
 import { decideTakeover, hostsSayAway, type WitnessEntry, type WitnessReport } from './takeover.js'
 
 /** The primary's own alias on the bridge registry: its daemon, never a host this leads. */
@@ -92,6 +92,16 @@ export interface BackupLeaderStatus {
   hostRunsSessions: boolean
 }
 
+/** How often the lead of its own machine is stamped in the state file. */
+const LED_STAMP_MS = 10_000
+/**
+ * How long after its last stamp a restarted companion may go on leading its own machine without the
+ * takeover window (resume below). A deploy or a crash is back well within it; past it this companion
+ * was away itself for long, and it looks for the primary as at any first start.
+ */
+const RESUME_WITHIN_MS = 5 * 60_000
+/** How often this machine's process manager hears that this box is its own Walnut server, led or not. */
+const OWN_SERVER_SAY_MS = 30_000
 const WITNESS_TIMEOUT_MS = 5_000
 const CLAIM_TIMEOUT_MS = 5_000
 /** A restart notice never holds the takeover off longer than this. */
@@ -112,6 +122,20 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   let ticking: Promise<void> | null = null
   /** What the primary's last heartbeat said of the task copy here, over a restart too where nothing can have been missed. */
   const word = createLastWord({ stateFile: deps.stateFile, bootAt })
+  /** The lead of its own machine as the companion before this restart stamped it, until the machine's book answered. */
+  let before: LedStamp | null = null
+  let loaded = false
+  /** What each machine was told of this box being its own server, and when. */
+  const toldOwnServer = new Map<string, { on: boolean; at: number }>()
+
+  async function load(): Promise<void> {
+    const onDisk = await word.load()
+    walnutId ??= onDisk
+    if (loaded) return
+    loaded = true
+    if (onDisk === walnutId) before = word.led()
+  }
+
 
   /** A heartbeat from the primary's own bridge (events-v1 trusts only that one). */
   function noteHeartbeat(hb: LeaderHeartbeat): void {
@@ -122,6 +146,59 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     restartingUntil = ms > 0 ? lastHeartbeatAt + ms : null
     if (typeof hb.walnutId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(hb.walnutId)) walnutId = hb.walnutId
     void word.heard(behindOf(hb.tasksBehind), lastHeartbeatAt, walnutId)
+  }
+
+  /** The lead of its own machine in the state file, for the companion after a restart (resume): its epoch, and that it was held a moment ago. */
+  async function stampLead(now: number): Promise<void> {
+    const own = [...leading].find(([, l]) => l.ownServer)
+    const stamped = word.led()
+    if (own ? stamped?.host === own[0] && stamped.epoch === own[1].epoch && now - stamped.at < LED_STAMP_MS : !stamped) return
+    await word.stamp(own ? { host: own[0], epoch: own[1].epoch, at: now } : null, walnutId)
+  }
+
+  /**
+   * Leads its own machine again after a restart of this box, at once and at the same epoch, with no claim.
+   *
+   * What makes it safe is the machine's own book (providers/leader-core.ts), which outlives both: it still
+   * names this companion at exactly the epoch it held. The primary's return always raises that epoch before
+   * the primary acts there, so a primary that came back in between is seen here, and one that comes back
+   * after fences this companion as it does one that never restarted. The takeover window finds out whether
+   * the primary is away; that was found out before the restart, and the book says nothing changed since.
+   */
+  async function resume(hosts: string[], now: number): Promise<void> {
+    if (!before) return
+    const led = before
+    if (lastHeartbeatAt !== null || !walnutId || now - led.at > RESUME_WITHIN_MS || leading.size > 0) { before = null; return }
+    if (!hosts.includes(led.host)) return
+    if (!(await deps.ownServerOf?.(led.host).catch(() => false))) { before = null; return }
+    const [report] = await witnesses([led.host])
+    if (!report || report.error) return
+    before = null
+    const e = report.walnuts?.find((w) => w.walnutId === walnutId)
+    if (!e || e.holder !== 'backup' || e.epoch !== led.epoch || e.primaryConnected || lastHeartbeatAt !== null) {
+      log.leader.info('backup leader: does not lead its own machine again after a restart; it waits as at a first start', { host: led.host, epoch: led.epoch, holder: e?.holder ?? null, now: e?.epoch ?? null })
+      return
+    }
+    leading.set(led.host, { epoch: led.epoch, since: deps.now(), ownServer: true })
+    log.leader.info('backup leader: leads its own machine again after a restart', { host: led.host, epoch: led.epoch, stampedAgoMs: now - led.at })
+  }
+
+  /**
+   * Its own machine's process manager hears that this box answers it as its own Walnut server before any
+   * lead: what its sessions ask in the takeover window then comes here at once (providers/unled-calls.ts).
+   */
+  async function sayOwnServer(hosts: string[], now: number): Promise<void> {
+    if (!deps.ownServerOf || !walnutId) return
+    for (const host of hosts) {
+      const told = toldOwnServer.get(host)
+      if (told && now - told.at < OWN_SERVER_SAY_MS && now >= told.at) continue
+      const on = await deps.ownServerOf(host).catch(() => false)
+      if (!on && !told?.on) continue
+      try {
+        const r = await deps.request(host, 'leader.witness', { walnutId, ownServer: on }, WITNESS_TIMEOUT_MS)
+        if (r.ok === true) toldOwnServer.set(host, { on, at: now })
+      } catch { /* the next round says it */ }
+    }
   }
 
   const modesOf = async (host: string): Promise<{ engineModes?: Record<string, string> }> => {
@@ -195,13 +272,16 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   }
 
   async function tickOnce(): Promise<void> {
-    walnutId ??= await word.load()
+    await load()
     const now = deps.now()
     const heardAt = lastHeartbeatAt
     const primaryLastSeenAt = heardAt ?? bootAt
     const quiet = now - primaryLastSeenAt
     const windowMs = Math.max(deps.takeoverMs, restartingUntil && restartingUntil > now ? restartingUntil - primaryLastSeenAt : 0)
     const hosts = deps.hosts().filter((h) => h !== PRIMARY_ALIAS)
+    for (const h of [...toldOwnServer.keys()]) if (!hosts.includes(h)) toldOwnServer.delete(h)
+    await resume(hosts, now)
+    await sayOwnServer(hosts, now)
     // Nothing to ask while the primary is heard and no led host is linked (one set aside that is
     // linked again is asked: its report says whether the lead is still ours).
     if (!hosts.some((h) => leading.has(h)) && quiet < windowMs) {
@@ -283,8 +363,14 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
 
   /** One decision round; overlapping calls join the running one. */
   function tick(): Promise<void> {
-    if (!ticking) ticking = tickOnce().finally(() => { ticking = null })
+    if (!ticking) ticking = tickOnce().then(() => stampLead(deps.now())).finally(() => { ticking = null })
     return ticking
+  }
+
+  /** A lead of before this box's restart may be taken up again by the next round (resume). */
+  async function mayResume(): Promise<boolean> {
+    await load()
+    return before !== null
   }
 
   /** The lead this companion holds on `host`, if any. */
@@ -321,7 +407,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
   }
 
-  return { noteHeartbeat, tasksBehind: word.now, tick, leadFor, claimSettled, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
+  return { noteHeartbeat, tasksBehind: word.now, tick, mayResume, leadFor, claimSettled, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
 }
 
 export type BackupLeader = ReturnType<typeof createBackupLeader>
@@ -330,6 +416,7 @@ export type BackupLeader = ReturnType<typeof createBackupLeader>
 
 let instance: BackupLeader | null = null
 let timer: ReturnType<typeof setInterval> | null = null
+const RESUME_LOOK_MS = 500
 
 export function takeoverMsFromEnv(): number {
   const n = Number(process.env.WALNUT_LEADER_TAKEOVER_MS)
@@ -370,6 +457,13 @@ export async function startBackupLeader(): Promise<{ stop: () => void } | null> 
   if (timer) clearInterval(timer)
   timer = setInterval(() => { void leader.tick().catch((err) => log.leader.warn('backup leader: tick failed', { error: err instanceof Error ? err.message : String(err) })) }, every)
   timer.unref?.()
+  // A lead of before a restart is taken up as soon as this machine's process manager is linked, not a whole round later.
+  void (async () => {
+    while (timer && instance === leader && await leader.mayResume()) {
+      await leader.tick().catch(() => {})
+      await new Promise((r) => { setTimeout(r, Math.min(every, RESUME_LOOK_MS)).unref?.() })
+    }
+  })().catch(() => {})
   log.leader.info('backup leader: watching the primary', { takeoverMs: takeoverMsFromEnv(), tickMs: every })
   return { stop: () => { if (timer) clearInterval(timer); timer = null } }
 }

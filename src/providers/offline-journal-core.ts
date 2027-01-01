@@ -1144,16 +1144,18 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
    * acked (persisted before the answer), so a redrain after a crash sees the same content.
    * `after`: only records past this seq, for a server that left the ones before it here (they wait
    * for something): a batch full of those never hides the rest. A change makes a new seq, so nothing
-   * new is ever before it.
+   * new is ever before it. `leave`: a record that is not handed out now and not frozen (one on its way
+   * to the companion); `more` says that one was left.
    */
-  function drain(home: string, opts: { kinds?: string[] | null; batch?: number; after?: number } = {}): { records: JournalRecord[]; more: boolean; now: number; error?: string; why?: string } {
+  function drain(home: string, opts: { kinds?: string[] | null; batch?: number; after?: number; leave?: (r: JournalRecord) => boolean } = {}): { records: JournalRecord[]; more: boolean; now: number; error?: string; why?: string } {
     const batchSize = opts.batch ?? 200
     const pick = (j: HomeJournal) => {
       const after = opts.after ?? 0
-      const all = after > 0 ? drainable(j, opts.kinds).filter((r) => r.seq > after) : drainable(j, opts.kinds)
-      return { all, batch: all.slice(0, batchSize) }
+      const past = after > 0 ? drainable(j, opts.kinds).filter((r) => r.seq > after) : drainable(j, opts.kinds)
+      const all = opts.leave ? past.filter((r) => !opts.leave!(r)) : past
+      return { all, batch: all.slice(0, batchSize), left: past.length - all.length }
     }
-    let out: { all: JournalRecord[]; batch: JournalRecord[] }
+    let out: { all: JournalRecord[]; batch: JournalRecord[]; left: number }
     const notOwner = ownerRefusal()
     if (notOwner) return { records: [], more: false, now: deps.now(), error: notOwner.message, why: notOwner.why }
     try {
@@ -1173,7 +1175,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       deps.log('warn', 'journal: drain refused, the journal could not be frozen', { home, error: no.message, why: no.why })
       return { records: [], more: false, now: deps.now(), error: no.message, why: no.why }
     }
-    return { records: out.batch.map((r) => JSON.parse(JSON.stringify({ ...r, keyed: undefined })) as JournalRecord), more: out.all.length > out.batch.length, now: deps.now() }
+    return { records: out.batch.map((r) => JSON.parse(JSON.stringify({ ...r, keyed: undefined })) as JournalRecord), more: out.left > 0 || out.all.length > out.batch.length, now: deps.now() }
   }
 
   /** A daemon whose dir daemon.pid no longer names refuses every write (a newer daemon runs there). */
@@ -1592,6 +1594,33 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       deps.log('warn', 'journal: the oldest words were not evicted; the bound is passed until a later write', { home, error: (err as Error).message })
       return []
     }
+  }
+
+  /**
+   * Say `fields` on a waiting record, in its place: the same seq, op id and rev, so the server's ledger knows it
+   * as the one it is (undefined takes a field off). Never on one a drain handed out: its copy is out already.
+   * False: nothing was written (no such record, one handed out, a journal that cannot be written now).
+   */
+  function restate(home: string, seq: number, fields: Record<string, unknown>): boolean {
+    if (ownerRefusal()) return false
+    try {
+      return locked(home, (j) => {
+        const r = j.pending.get(seq)
+        if (!r || j.frozen.has(seq)) return false
+        const line = JSON.parse(JSON.stringify({ ...r, ...fields })) as JournalRecord
+        foldRecord(j, line, writeLine(j, line as unknown as Record<string, unknown>))
+        compactQuietly(j)
+        return true
+      })
+    } catch (err) {
+      deps.log('warn', 'journal: a waiting record could not be restated', { home, seq, error: isRefusal(err) ? err.message : (err as Error).message })
+      return false
+    }
+  }
+
+  /** The waiting records a drain handed out that no ack took yet: they are the server's. */
+  function handedOut(home: string): ReadonlySet<number> {
+    return viewOf(home)?.frozen ?? new Set()
   }
 
   function records(home: string): JournalRecord[] {
@@ -2322,7 +2351,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     io: () => ({ ...io }),
     threadBlocks,
     threadCpuNs,
-    compact: on(compact), close, byOpId: on(byOpId), sweepBlobs: on(sweepBlobs), evictOldestWords: on(evictOldestWords),
+    compact: on(compact), close, byOpId: on(byOpId), sweepBlobs: on(sweepBlobs), evictOldestWords: on(evictOldestWords), restate: on(restate), handedOut: on(handedOut),
     /** A body stored on its own (no record names it yet: the hour-old orphan sweep may take it). */
     putBlob: on((home: string, body: Uint8Array): { ok: true; sha: string } | JournalRefusal => {
       try { return withBlobLock(() => putBlob(home, body)) } catch (err) { return isRefusal(err) ? err : unwritable(err) }

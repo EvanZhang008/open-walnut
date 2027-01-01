@@ -8,7 +8,7 @@
  *   host-started.ts   every other host it leads, whose own server started them
  *
  * The process manager's journal is the record, so a companion that restarted lists them again; nothing is kept
- * here but the last answer. A machine that gave no answer is "not known", never "none".
+ * here but the last answer, in memory, and what a reader gives back of it after a restart (`kept`). A machine that gave no answer is "not known", never "none".
  *
  * A list answers with what is known and asks in the background, so a machine that is connected and says nothing
  * costs it nothing; it waits, FIRST_WAIT_MS at most, only for a first word or one after a long rest (`look`).
@@ -52,13 +52,15 @@ export const NONE: Started = { rows: [], modes: {} }
  * `settle` runs once the rows of the answer are known here, never before: a start is in its mark or in a row at
  * every moment (own-started.ts).
  */
-export type Asked = { answer: Record<string, unknown>; settle?(): Promise<void> } | 'none' | 'hosts_none' | null
+export type Asked = { answer: Record<string, unknown>; settle?(rows: readonly SessionRecord[]): Promise<void> } | 'none' | 'hosts_none' | null
 
 export interface StartedReaderDeps {
   /** The machine, as the companion's copy names it on a session's row. */
   host: string
   /** One ask of its process manager. `known`: how many rows this reader holds. */
   ask(known: number): Promise<Asked>
+  /** The rows known before a restart: read once, before the first ask, for the seconds that one is not answered yet. */
+  kept?(): Promise<SessionRecord[]>
   /** Whether the companion still holds that machine's lead, reached or not: what it told last then stands. */
   leads?(): Promise<boolean>
   now(): number
@@ -102,9 +104,17 @@ export function createStartedReader(deps: StartedReaderDeps) {
   let unreachedSince: number | null = null
   /** The last ask found that this machine hosts no session of the primary. */
   let hostsNone = false
+  let recalled = false
+
+  async function recall(): Promise<void> {
+    if (recalled) return
+    recalled = true
+    for (const row of await deps.kept?.() ?? []) if (!known.has(row.claudeSessionId)) known.set(row.claudeSessionId, { row, at: deps.now() })
+  }
 
   /** Asked now. Null: not known (no link there, not leading there yet, no answer). */
   async function ask(): Promise<Started | null> {
+    await recall()
     const from = deps.now()
     const r = await deps.ask(known.size)
     silent = r === null && deps.now() - from >= FIRST_WAIT_MS
@@ -121,7 +131,7 @@ export function createStartedReader(deps: StartedReaderDeps) {
       known.set(row.claudeSessionId, { row, at: deps.now() })
       if (Array.isArray(s.made)) made.set(row.taskId, { task: { taskId: row.taskId, sid: row.claudeSessionId, records: s.made as Array<Record<string, unknown>>, row }, at: deps.now() })
     }
-    await r.settle?.()
+    await r.settle?.(rows)
     return { rows, modes: (r.answer.modes ?? {}) as Record<string, string> }
   }
 

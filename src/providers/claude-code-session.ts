@@ -17409,9 +17409,6 @@ export class SessionRunner {
     return true
   }
 
-  /** Sessions with a second question to their host already on its way (settledOnHost). */
-  private readonly hostAskedAgain = new Set<string>()
-
   /**
    * Did this take end here: some of its rows are on the session's host already (they are settled as
    * delivered), or the host did not say (taken-on-host.ts)? The other rows are pending again, untouched,
@@ -17420,20 +17417,18 @@ export class SessionRunner {
    */
   private async settledOnHost(sessionId: string, msgs: QueuedMessage[]): Promise<'ended' | 'asked' | 'not-asked'> {
     const ids = msgs.map((m) => m.id)
-    const { takenOnHost, mayBeOnHost, ASK_AGAIN_MS } = await import('./taken-on-host.js')
+    const { takenOnHost, mayBeOnHost, askAgainLater } = await import('./taken-on-host.js')
     if (mayBeOnHost(msgs).length === 0) { forgetRelayedHandOut(ids); return 'not-asked' }
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
     const record = await getSessionByClaudeId(sessionId).catch(() => null)
-    const there = await takenOnHost(sessionId, record ? execHostOf(record) : undefined, msgs)
+    const host = record ? execHostOf(record) : undefined
+    const there = await takenOnHost(sessionId, host, msgs)
     if (there !== null) forgetRelayedHandOut(ids)
     if (there?.length === 0) return 'asked'
     const gone = new Set(there ?? [])
     await unmarkUnwritten(msgs.filter((m) => !gone.has(m.id)).map((m) => ({ ...m, sessionId })))
     if (there === null) {
-      if (!this.hostAskedAgain.has(sessionId)) {
-        this.hostAskedAgain.add(sessionId)
-        setTimeout(() => { this.hostAskedAgain.delete(sessionId); this.deliverRest(sessionId) }, ASK_AGAIN_MS).unref?.()
-      }
+      askAgainLater(sessionId, host, async () => (await getQueue(sessionId)).some((m) => m.status === 'pending'), () => this.deliverRest(sessionId))
       return 'ended'
     }
     await removeProcessed(sessionId, there)

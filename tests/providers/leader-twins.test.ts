@@ -92,7 +92,8 @@ describe('leader protocol: the daemon', () => {
     expect(send).toMatch(/gatewayTargetFor\(home, (plan\.followerBy === undefined \? )?\{ callerSid(: callerSid)?, op: payload\.name \}/)
     // hub_unreachable here (unreachable) goes to the companion; its own hub_unreachable waits, then is held (holdWrite).
     expect(send).toMatch(/r\.error\.code === 'hub_unreachable' && !target/)
-    expect(send).toMatch(/if \(unreachable\(r( as GatewayResponse)?\)\)?\s*&& forwardToBackup\(home, capability, callerSid, payload, /)
+    expect(send).toMatch(/if \(unreachable\(r( as GatewayResponse)?\)\)?\s*&& askCompanion\(\(b\)/)
+    expect(send).toMatch(/const askCompanion = [^\n]*\n\s*!!home && forwardToBackup\(home, capability, callerSid, payload, answer, /)
     const fwd = fnBody(src, 'forwardToBackup')
     expect(fwd).toMatch(/leaderBook\.backupLead\(home\)/)
     expect(fwd).toMatch(/via: 'bridge'/)
@@ -203,10 +204,8 @@ describe('leader protocol: the daemon', () => {
     const send = fnBody(src, 'sendGatewayRequest')
     const guard = send.indexOf('askedElsewhereFirst(home, payload.name)')
     expect(fnBody(src, 'askedElsewhereFirst')).toMatch(/op === 'search'|name === 'search'/)
-    const forward = send.indexOf('forwardToBackup(home, capability, callerSid, payload, ', guard)
-    const general = send.indexOf('forwardToBackup(home, capability, callerSid, payload, (b)') > -1
-      ? send.indexOf('forwardToBackup(home, capability, callerSid, payload, (b)')
-      : send.indexOf('forwardToBackup(home, capability, callerSid, payload, function (b)')
+    const forward = send.indexOf('askCompanion(', guard)
+    const general = send.indexOf('askCompanion((b)')
     expect(guard).toBeGreaterThan(-1)
     expect(forward).toBeGreaterThan(guard)
     // Before the general path, and only with no server to ask.

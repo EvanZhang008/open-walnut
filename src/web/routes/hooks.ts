@@ -26,6 +26,7 @@ import { reloadSessionHooks } from '../../core/session-hooks/index.js'
 import { DAEMON_POLICIES } from '../../core/hooks/daemon-policies.js'
 import { buildSettingsPatch, mergeTopLevel } from '../../core/hooks/settings.js'
 import { emitConfigChanged } from '../../core/config-broadcast.js'
+import { refuseSettingsWriteHere } from '../../core/settings-writes.js'
 import { log } from '../../logging/index.js'
 
 export const hooksRouter = Router()
@@ -40,6 +41,7 @@ hooksRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =>
 
 hooksRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    refuseSettingsWriteHere('PATCH /api/hooks')
     const id = String(req.params.id)
     const { enabled, priority, timeoutMs, settings } = req.body as {
       enabled?: unknown; priority?: unknown; timeoutMs?: unknown; settings?: unknown;

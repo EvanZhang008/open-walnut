@@ -15,6 +15,7 @@ import { changedBy } from './changed-by.js'
 import { alarmDetail, healthView, runningHealthMonitor } from '../../core/health-monitor/index.js'
 import { builtinAlarm } from '../../core/health-monitor/alarms.js'
 import type { OverridePatch } from '../../core/health-monitor/overrides.js'
+import { refuseSettingsWriteHere } from '../../core/settings-writes.js'
 
 export const healthMonitorV1Router = Router()
 
@@ -51,6 +52,7 @@ healthMonitorV1Router.put('/health-monitor/settings', async (req: Request, res: 
     // A test run never changes the person's config (core/test-run.ts).
     const { ambientTestRun } = await import('../../core/test-run.js')
     if (ambientTestRun()) { res.status(409).json({ error: 'test_run', message: 'A test run does not change the health monitor settings.' }); return }
+    refuseSettingsWriteHere('PUT /api/v1/health-monitor/settings')
     const { getConfig, updateConfig } = await import('../../core/config-manager.js')
     const cur = (await getConfig()).health_monitor ?? {}
     await updateConfig({ health_monitor: { ...cur, fix_tasks: mode } })

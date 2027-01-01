@@ -38,6 +38,7 @@ import { withCardNote, type CardSent } from '../core/org/card-note.js'
 import type { BoardOffline, OfflineSliceBoard } from './offline-board-core.js'
 import type { StateFileWriter } from './state-file-writer-core.js'
 import type { StartPlaces } from './start-places.js'
+import type { HeldSend } from './held-sends-core.js'
 import type { HostReplica } from './host-replica-core.js'
 import type { OfflineSearch } from './offline-search-core.js'
 import type { OpenAsk, OpenItemsInput, OpenItemsText, OpenWait } from '../core/sessions/open-items-text.js'
@@ -299,7 +300,7 @@ export type OfflineRecord =
    * `forTask`, `newThread`: on a held thread op (threadMarks), the task it is for, and the id the thread
    * it opens gets. Beside `args`, never in them: no caller can name one.
    */
-  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true; closes?: string; since?: number; forTask?: string; newThread?: string }
+  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true; closes?: string; since?: number; forTask?: string; newThread?: string; offeredAt?: number }
   /**
    * A model, effort or permission mode the cloud companion applied to a live
    * session here while it led (leader.settings, leader.control): the server
@@ -725,6 +726,20 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** The reads the companion answers for its own machine that would show what is held here, by what they would show (withHeldHere). */
   const HELD_NOT_SHOWN: Readonly<Record<string, ReadonlyArray<'tasks' | 'letter' | 'agent-memory'>>> = {
     org_get: ['tasks'], api: ['tasks', 'letter', 'agent-memory'], human_inbox_list: ['letter'], agent_memory_read: ['agent-memory'],
+  }
+  /**
+   * The held calls (holdWrite) that change what a read of the same task shows, by op: the reads, and the words
+   * for one of them. A task's note added to while the server is away read back as it was, with no word of it.
+   */
+  const HELD_CALL_READ_BY: Readonly<Record<string, { reads: readonly string[]; what: string }>> = {
+    task_note_write: { reads: ['task_get', 'task_get_bulk'], what: 'an addition to the note' },
+    agent_memory_write: { reads: ['agent_memory_read'], what: 'a change of its MEMORY.md folder' },
+    agent_skill_write: { reads: ['agent_skill_read'], what: 'a change of its skills' },
+    brief_write: { reads: ['task_get', 'task_get_bulk'], what: 'a change of its brief' },
+    board_set: { reads: ['board_get'], what: 'a change of its Board' }, board_edit: { reads: ['board_get'], what: 'a change of its Board' },
+    board_post: { reads: ['board_get'], what: 'a post on its Board' }, board_post_delete: { reads: ['board_get'], what: 'a post taken off its Board' },
+    board_project_set: { reads: ['board_get'], what: 'a change of its Board' }, board_lanes_set: { reads: ['board_get'], what: 'a change of its Board\'s lanes' },
+    board_card_set: { reads: ['board_get'], what: 'a change of a card on its Board' },
   }
   /**
    * The ops held while nothing can take them (holdWrite), by when the hold is asked (HoldWhen) and the
@@ -1503,14 +1518,21 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return [...m.values()]
   }
   /**
+   * Every session of this Walnut on this host: the copy's, newest first, then the ones started here that it
+   * does not list yet. Whoever looks for a session of this host reads this, never the copy's list alone: a
+   * session started here is one of this host's to all who ask (tests/providers/started-here-is-a-session.test.ts).
+   */
+  function sessionsHere(home: string): OfflineSliceSession[] {
+    return (slices.get(home)?.sessions ?? []).concat(startedOf(home))
+  }
+  /**
    * Whether this Walnut's copy names the session, or a `session` record journaled here
    * does (pending, or acked and not yet in the Mac's next copy). Reads the journal, so it
    * holds across a daemon restart, unlike the in-memory overlay alone.
    */
   function knowsSession(home: string, sid: string): boolean {
     if (!sid) return false
-    if ((slices.get(home)?.sessions ?? []).some((s) => s.sid === sid)) return true
-    return startedOf(home).some((s) => s.sid === sid)
+    return sessionsHere(home).some((s) => s.sid === sid)
   }
 
   /** Who asked for a host-started session, or why its record could not be kept (`ahead`: checkSession). */
@@ -1554,7 +1576,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** The sessions of a task on this host: the copy's, and the ones started here that it does not list yet. */
   function sessionsOfTask(home: string, taskId: string): string[] {
-    return (slices.get(home)?.sessions ?? []).concat(startedOf(home)).filter((s) => s.taskId === taskId).map((s) => s.sid)
+    return sessionsHere(home).filter((s) => s.taskId === taskId).map((s) => s.sid)
   }
 
   /** The runs of tasks started here whose record the leader has not taken yet (`run: 'task'`). */
@@ -1686,10 +1708,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /**
    * The server's next batch. `kinds` (journal-v2): the v2 kinds it applies; absent (an old
    * Mac), only the v1 prefix before the first record it cannot take is handed out. `after`: the
-   * records past that seq alone (offline-journal-core.ts drain).
+   * records past that seq alone (offline-journal-core.ts drain). `leave`: the seqs that stay here for now
+   * (a message on its way to the companion, held-sends-core.ts); `more` then says that one comes later.
    */
-  function drain(home: string, kinds?: string[] | null, after?: number): { records: OfflineJournalRecord[]; more: boolean; now: number; error?: string; why?: string; fill: { records: number; max: number; peak: number; refused: number } } {
-    const out = journal.drain(home, { kinds: Array.isArray(kinds) ? kinds.filter((k) => typeof k === 'string') : null, batch: DRAIN_BATCH, ...(after !== undefined && after > 0 ? { after } : {}) })
+  function drain(home: string, kinds?: string[] | null, after?: number, leave?: ReadonlySet<number>): { records: OfflineJournalRecord[]; more: boolean; now: number; error?: string; why?: string; fill: { records: number; max: number; peak: number; refused: number } } {
+    const out = journal.drain(home, { kinds: Array.isArray(kinds) ? kinds.filter((k) => typeof k === 'string') : null, batch: DRAIN_BATCH, ...(after !== undefined && after > 0 ? { after } : {}), ...(leave?.size ? { leave: (r) => leave.has(r.seq) } : {}) })
     // The server may notice a row it just imported; this host stays quiet on it
     // meanwhile, or the asker could hear twice.
     for (const r of out.records) if (r.kind === 'row') handingOver.set((r as unknown as { row: OfflineRequestRow }).row.id, deps.now())
@@ -1890,7 +1913,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return !closes || (!!own && own !== x.taskId)
     }
     if (!holdsOwnCloses(home) || !recordsOf(home).some(mayGo)) return []
-    const out = journal.drain(home, { kinds: ['task-fields', 'task-create-keyed'], batch: DRAIN_BATCH }).records as unknown as OfflineJournalRecord[]
+    // A held message is not frozen by it: frozen, it would read as one the server was handed (heldSends).
+    const out = journal.drain(home, { kinds: ['task-fields', 'task-create-keyed'], batch: DRAIN_BATCH, leave: isHeldMessage }).records as unknown as OfflineJournalRecord[]
     // A task's writes go in their order: none past one that stays here.
     const stays = new Set<string>()
     return out.filter((r) => {
@@ -1919,6 +1943,53 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const stand = Object.entries(w.fields).filter(([k]) => !(Array.isArray(over) && over.indexOf(k) !== -1))
       if (gone.has(w.seq) && stand.length) noteTakenByOwnServer(home, 'task_update', { id: w.taskId, ...Object.fromEntries(stand.map(([k, f]) => [k, f.value])) })
     }
+  }
+
+  /** A message held here for the server (holdWrite). */
+  function isHeldMessage(r: { kind: string }): boolean {
+    const x = r as { kind: string; op?: unknown; args?: unknown; callerSid?: unknown; held?: unknown }
+    return x.kind === 'op' && x.held === true && isMessageOp(String(x.op)) && typeof x.callerSid === 'string' && !!x.args && typeof x.args === 'object'
+  }
+  /** Who a message goes to: the task it names, as this host's copy knows it, else the words it names it by. */
+  function messageTarget(home: string, name: string, args: Record<string, unknown>): string {
+    const said = asOpReads(name, args).to
+    const to = typeof said === 'string' ? said.trim() : ''
+    return (to && (resolveTask(home, to).task?.id ?? sessionOf(home, to)?.taskId)) || to
+  }
+  /**
+   * The messages held here (holdWrite) as the calls they were, in their order, for the companion that leads now and
+   * may deliver them (held-sends-core.ts). `mayGo` false: it stays for the server. An answer does (the request it
+   * closes is in the server's book), and one a drain handed out: the server may have it in line already.
+   */
+  function heldSends(home: string): HeldSend[] {
+    const handed = journal.handedOut(home)
+    return recordsOf(home).filter(isHeldMessage).map((r) => {
+      const x = r as unknown as { seq: number; op: string; args: Record<string, unknown>; callerSid: string; callId?: unknown; offeredAt?: unknown }
+      return {
+        seq: x.seq, callerSid: x.callerSid, to: messageTarget(home, x.op, x.args),
+        mayGo: asOpReads(x.op, x.args).in_reply_to === undefined && !handed.has(x.seq),
+        payload: { name: x.op, args: x.args, ...(typeof x.callId === 'string' ? { callId: x.callId } : {}) },
+        ...(typeof x.offeredAt === 'number' ? { offeredAt: x.offeredAt } : {}),
+      }
+    })
+  }
+  /** The target of a message a session here sends now; null: the call is no message to someone it names. */
+  function targetOfCall(home: string, payload: Record<string, unknown>): string | null {
+    if (!isMessageOp(String(payload.name)) || !payload.args || typeof payload.args !== 'object') return null
+    return messageTarget(home, String(payload.name), payload.args as Record<string, unknown>) || null
+  }
+  /**
+   * When a held message was offered to the companion (its record's `offeredAt`), written down before it goes; null
+   * takes it off. A record with it may have been delivered: the server asks the target's host before it writes it.
+   */
+  function heldSendOffered(home: string, seq: number, at: number | null): boolean {
+    return journal.restate(home, seq, { offeredAt: at ?? undefined })
+  }
+  /** The companion delivered it: nothing of it is left for the server to do. False: it is still in the journal (not writable now). */
+  function heldSendWent(home: string, seq: number): boolean {
+    // The journal lets go only of what it handed out: this one record, as a drain of the server's would take it.
+    journal.drain(home, { kinds: ['op'], after: seq - 1, batch: 1 })
+    return journal.ack(home, { seqs: [seq] }).acked.length === 1
   }
 
   function tasksWithOverlay(home: string): OfflineSliceTask[] {
@@ -1975,8 +2046,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** This Walnut's sessions whose CLI this host delivers into now (liveHere): a trigger fire's candidates for the host's own server. */
   function liveSessionsOf(home: string): string[] {
-    const all = (slices.get(home)?.sessions ?? []).concat(startedOf(home))
-    return [...new Set(all.filter((s) => !s.acp).map((s) => s.sid))].filter((sid) => liveHere(home, sid))
+    return [...new Set(sessionsHere(home).filter((s) => !s.acp).map((s) => s.sid))].filter((sid) => liveHere(home, sid))
   }
 
   /** The session a gateway caller sid names: an ACP session's runtime id becomes its record id. */
@@ -2183,7 +2253,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const { task, error } = resolveTask(home, ref)
     if (error) return error
     if (!task) return needsServer(`Task ${ref} is not in this host's offline copy; reading it`)
-    const running = (slices.get(home)?.sessions ?? []).some((s) => s.taskId === task.id && deps.isLive(s.sid))
+    const running = sessionsHere(home).some((s) => s.taskId === task.id && deps.isLive(s.sid))
     return ok({
       task: { ...task, execution: { state: running ? 'running' : 'unknown' } },
       offline: true, as_of: asOf(home),
@@ -2213,6 +2283,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    *   same data
    */
   function withHeldHere(home: string, payload: Record<string, unknown>, answer: Record<string, unknown>): Record<string, unknown> {
+    return withHeldCalls(home, String(payload.name ?? ''), withHeldFields(home, payload, answer))
+  }
+
+  function withHeldFields(home: string, payload: Record<string, unknown>, answer: Record<string, unknown>): Record<string, unknown> {
     const name = String(payload.name ?? '')
     const args = (payload.args && typeof payload.args === 'object' ? payload.args : {}) as Record<string, unknown>
     const said = HELD_NOT_SHOWN[name] && (name !== 'api' || String(args.method ?? '').toUpperCase() === 'GET') ? HELD_NOT_SHOWN[name] : null
@@ -2314,12 +2388,35 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return parts.length ? { ...answer, not_in_this_answer: `Written on this machine and kept here for the Walnut server, so not in this answer: ${parts.join('; ')}. It is saved: do not write it again.` } : answer
   }
 
+  /**
+   * A read of a task's own texts, by this host or by the companion for it, with a line naming the held calls
+   * that change what it shows (HELD_CALL_READ_BY): their words are the server's to apply, so they are not in it.
+   */
+  function withHeldCalls(home: string, name: string, answer: Record<string, unknown>): Record<string, unknown> {
+    if (!Object.values(HELD_CALL_READ_BY).some((h) => h.reads.includes(name))) return answer
+    const held = recordsOf(home).flatMap((r) => (r.kind === 'op' ? [r as OfflineJournalRecord & { op: string; args?: unknown; callerSid?: string; held?: boolean }] : [])).filter((r) => r.held === true && HELD_CALL_READ_BY[String(r.op)]?.reads.includes(name))
+    if (!held.length) return answer
+    const rows = [answer.task, answer, ...(Array.isArray(answer.tasks) ? answer.tasks : []), ...(Array.isArray(answer.items) ? answer.items : [])]
+    const shown = new Set(rows.flatMap((r) => { const o = r && typeof r === 'object' ? r as Record<string, unknown> : {}; return [o.id, o.task_id] }).filter((v): v is string => typeof v === 'string' && !!v))
+    const byTask = new Map<string, string[]>()
+    for (const r of held) {
+      const args = asOpReads(String(r.op), (r.args && typeof r.args === 'object' ? r.args : {}) as Record<string, unknown>)
+      const ref = [args.id, args.task, args.task_id].find((v): v is string => typeof v === 'string' && !!v) ?? sessionOf(home, String(r.callerSid ?? ''))?.taskId
+      const [id, another] = ref === undefined ? [] : matchIdRef([...shown], ref, (x) => x).filter((x) => x === ref || ref.length >= 8)
+      if (id && !another) byTask.set(id, [...(byTask.get(id) ?? []), HELD_CALL_READ_BY[String(r.op)]!.what])
+    }
+    if (!byTask.size) return answer
+    const parts = [...byTask].map(([id, what]) => `task ${id}: ${[...new Set(what)].map((w) => { const n = what.filter((x) => x === w).length; return n > 1 ? `${w} (${n} times)` : w }).join(', ')}`)
+    const said = `Written on this machine and kept here for the Walnut server, so not in this answer: ${parts.join('; ')}. It is saved: do not write it again.`
+    return { ...answer, not_in_this_answer: typeof answer.not_in_this_answer === 'string' ? `${answer.not_in_this_answer} ${said}` : said }
+  }
+
   /** `search` from this host's copy: its tasks (with the writes made here), its sessions, its memory copy. */
   function opSearch(home: string, args: Record<string, unknown>): GatewayResult {
     const slice = slices.get(home)
     const tasks = tasksWithOverlay(home) as Array<OfflineSliceTask & { note?: string; summary?: string }>
     const titleOf = new Map(tasks.map((t) => [t.id, t.title]))
-    const sessions = (slice?.sessions ?? []).filter((x) => !x.aside).map((x) => ({
+    const sessions = sessionsHere(home).filter((x) => !x.aside).map((x) => ({
       id: x.sid, title: x.title, taskId: x.taskId, taskTitle: x.taskId ? titleOf.get(x.taskId) : undefined,
     }))
     const memory = deps.replica ? deps.replica.memoryDocs(home) : []
@@ -2340,7 +2437,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   function opSessionList(home: string): GatewayResult {
     const slice = slices.get(home)
-    const sessions = (slice?.sessions ?? []).map((s) => ({
+    const sessions = sessionsHere(home).map((s) => ({
       id: s.sid, shortId: s.sid.slice(0, 8), title: s.title ?? null, taskId: s.taskId ?? null,
       host: slice?.host ?? null, status: deps.isLive(s.sid) ? 'running' : 'stopped',
     }))
@@ -2360,7 +2457,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return {
       host: slice.host,
       asOf: asOf(home),
-      sessions: slice.sessions.filter((s) => !s.aside).concat(startedOf(home)).map((s) => {
+      sessions: sessionsHere(home).filter((s) => !s.aside).map((s) => {
         const task = s.taskId ? tasks.get(s.taskId) : undefined
         return {
           sid: s.sid,
@@ -3200,20 +3297,31 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     })
   }
 
+  /** The session started here for the task `ref` names, whole or as resolveTask reads a short id. */
+  function startedTask(home: string, ref: string): OfflineSliceSession | undefined {
+    const byTask = [...new Map(startedOf(home).filter((s) => s.taskId).map((s) => [s.taskId!, s] as const)).values()]
+    const hits = ref.length >= 4 ? matchIdRef(byTask, ref, (s) => s.taskId!) : []
+    return hits.length === 1 ? hits[0] : undefined
+  }
+
   /** `error` with `stopped`: nothing of the target runs here, and what a message may start here instead (startForMessage). */
   function resolveSendTarget(home: string, to: string): { sid?: string; taskId?: string; title?: string; error?: GatewayResult; stopped?: { taskId?: string; sid?: string } } {
     const slice = slices.get(home)!
-    const { task, error } = resolveTask(home, to)
+    const here = sessionsHere(home)
+    const { error, ...found } = resolveTask(home, to)
     if (error) return { error }
+    // A task with a session started here that the copy does not name yet: the session says which task it is.
+    const madeSince = found.task ? undefined : startedTask(home, to.trim())
+    const task = found.task ?? (madeSince?.taskId ? { id: madeSince.taskId, title: madeSince.title ?? madeSince.taskId, session_id: undefined } : undefined)
     if (task) {
       if (task.session_id && sessionOf(home, task.session_id)?.acp && !engineHere(home, task.session_id)) {
         return { error: needsServer(`Task ${task.id} runs on an ACP engine; delivering to it`) }
       }
-      const live = slice.sessions.filter((s) => s.taskId === task.id && liveHere(home, s.sid))
+      const live = here.filter((s) => s.taskId === task.id && liveHere(home, s.sid))
       if (live.length === 0) {
-        // Its sessions listed here (or started here meanwhile) are stopped; a task with none here is not this host's to start.
-        const here = slice.sessions.concat(startedOf(home)).some((s) => s.taskId === task.id)
-        return { error: needsServer(`Task ${task.id} has no session running on this host; starting one`), ...(here ? { taskId: task.id, title: task.title, stopped: { taskId: task.id } } : {}) }
+        // Its sessions here are stopped; a task with none here is not this host's to start.
+        const one = here.some((s) => s.taskId === task.id)
+        return { error: needsServer(`Task ${task.id} has no session running on this host; starting one`), ...(one ? { taskId: task.id, title: task.title, stopped: { taskId: task.id } } : {}) }
       }
       // The session the server picks (session-send-core.ts): the task's current
       // one, else the most recently active (the copy lists sessions newest first).
@@ -3221,7 +3329,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return { sid: current.sid, taskId: task.id, title: current.title ?? task.title }
     }
     const ref = to.trim()
-    const byId = matchIdRef(slice.sessions, ref, (s) => s.sid).filter((s) => s.sid === ref || ref.length >= 8)
+    const byId = matchIdRef(here, ref, (s) => s.sid).filter((s) => s.sid === ref || ref.length >= 8)
     if (byId.length === 1) {
       if (!liveHere(home, byId[0].sid)) return { error: needsServer(`Session ${ref} is not running on this host; resuming it`), taskId: byId[0].taskId, title: byId[0].title, stopped: { sid: byId[0].sid } }
       return { sid: byId[0].sid, taskId: byId[0].taskId, title: byId[0].title }
@@ -5389,6 +5497,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** One gateway request for a Walnut that is away. Never throws. */
   async function handle(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): Promise<GatewayResult> {
+    const r = await answerHere(home, rawCallerSid, capability, payload)
+    return r.ok && capability === 'tools.call' ? { ...r, result: withHeldCalls(home, String(payload.name ?? ''), r.result) } : r
+  }
+
+  async function answerHere(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): Promise<GatewayResult> {
     const callerSid = callerSidOf(home, rawCallerSid)
     try {
       if (capability === 'tools.list') {
@@ -5579,7 +5692,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const task = taskId ? tasksWithOverlay(home).find((t) => t.id === taskId) : undefined
     const slot = task?.session_id
     // The copy's sessions, and the ones this host started that the copy does not list yet (as the host's own server lists them).
-    const all = taskId ? slice.sessions.concat(startedOf(home)) : only ? [only] : []
+    const all = taskId ? sessionsHere(home) : only ? [only] : []
     const here: HostTriggerSession[] = all
       .filter((s) => !taskId || s.taskId === taskId || (!!slot && s.sid === slot))
       .map((s) => ({ sid: s.sid, live: liveHere(home, s.sid), ...(s.aside ? { aside: true } : {}), ...(s.acp && message && engineHere(home, s.sid) ? {} : { ...(s.noResume ? { noResume: true } : {}), ...(s.acp ? { acp: true } : {}) }) }))
@@ -6262,7 +6375,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, engineOf, noteEngineStarted, sessionsOfTask, startedRuns, runsForLeader, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, pendingStopOf, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, heldSends, heldSendWent, heldSendOffered, targetOfCall, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, engineOf, noteEngineStarted, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, pendingStopOf, runsForLeader, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,
     /** The follower's trigger_test (follower.trigger.test): the check run once here, as this host's own trigger_test runs it. */
     followerTriggerTest: (home: string, req: { actor?: unknown; args?: unknown }): Promise<GatewayResult> => {

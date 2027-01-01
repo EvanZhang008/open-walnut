@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { noteLineCarries } from '../providers/batch-uuid.js';
 import { log } from '../logging/index.js';
-import { CANCELLED_UNRUN_REASON, fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, relayedAtOf, setFate, STOP_PARKED_REASON } from './relay-fates.js';
+import { CANCELLED_UNRUN_REASON, fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, relayMarksOf, setFate, STOP_PARKED_REASON } from './relay-fates.js';
 
 /** Parks a cancelled line sets its rows aside under (a Stop's, or a cancel that was no Stop): kept, never removed with the line. */
 const setAsideByCancel = (reason: string | undefined): boolean => reason === STOP_PARKED_REASON || reason === CANCELLED_UNRUN_REASON;
@@ -220,8 +220,7 @@ export async function unmarkUnwritten(messages: QueuedMessage[]): Promise<void> 
       const row = s.queues[m.sessionId]?.find((q) => q.id === m.id);
       if (row?.status !== 'processing') continue;
       row.status = 'pending';
-      const relayedAt = relayedAtOf(m.id);
-      if (relayedAt !== undefined) row.relayedAt = relayedAt;
+      Object.assign(row, relayMarksOf(m.id));
       const tries = (row.lineTries ?? 1) - 1;
       if (tries > 0) { row.lineTries = tries; continue; }
       delete row.lineTries;

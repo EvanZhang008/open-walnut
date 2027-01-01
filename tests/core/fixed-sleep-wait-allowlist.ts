@@ -1066,4 +1066,8 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/web/routes/sessions-history-held-before-click.test.ts", sleep: "await sleep(5)", reason: "time under test: the clock must move between the first read's answer and the second read's start, which is told from it by its time" },
   { file: "tests/providers/host-resume-acp-attach.test.ts", sleep: "await settle(200)", reason: "negative: the attach's own drain must give a session its person stopped no row" },
   { file: "tests/providers/host-resume-acp-attach.test.ts", sleep: "await settle(200)", reason: "negative: a kick that is no hand-over must bring up no worker" },
+  { file: "tests/integration/own-machine-unled-twins.test.ts", sleep: "await sleep(8_000)", reason: "time under test: a primary heard again works on the write past the 10 s a silent one gets, counted from when the call came" },
+  { file: "tests/integration/own-machine-unled-twins.test.ts", sleep: "await sleep(7_000)", reason: "time under test: the second call must come when the silence is longer than a 5 s blip, or it would not go to the companion even without the announcement" },
+  { file: "tests/integration/own-machine-unled-twins.test.ts", sleep: "await sleep(6_000)", reason: "negative: nothing is asked of the companion past the 10 s a call without an announcement gets; no event marks a call that is never asked" },
+  { file: "tests/integration/own-machine-unled-twins.test.ts", sleep: "await sleep(6_000)", reason: "negative: a held message that went is not offered again over more of the companion's rounds; no event marks an offer that is never made" },
 ]

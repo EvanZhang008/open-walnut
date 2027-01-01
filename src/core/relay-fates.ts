@@ -23,6 +23,8 @@
  * (gate r2, B1: a late frame used to become a second delivery).
  */
 
+import { MAC_PROBE_AFTER_MS } from './leader/mac-heard.js';
+
 export type RelayFate = 'taken' | 'removed' | 'withdrawn' | 'fenced';
 /** What became of an id and when; a third entry marks a 'removed' one a person gave up (their Discard, or a Stop that gave the words back). */
 export type RelayFates = Record<string, [RelayFate, number] | [RelayFate, number, 'discarded']>;
@@ -286,18 +288,66 @@ export function retakeIn(s: FateStore, id: string, now = Date.now()): 'open' | R
  * own, which proves nothing (providers/line-fate-core.ts), so a redelivery never asks. A row given back
  * unwritten and unasked gets it back (session-queue-lines.ts unmarkUnwritten).
  */
-const handedOut = new Map<string, number>();
+const handedOut = new Map<string, { at: number; offered?: true }>();
 
-export function noteRelayedHandOut(rows: ReadonlyArray<{ id: string; relayedAt?: number }>): void {
+export function noteRelayedHandOut(rows: ReadonlyArray<{ id: string; relayedAt?: number; offered?: true; ownLine?: true }>, now = Date.now()): void {
   for (const row of rows) {
     if (row.relayedAt === undefined) continue;
-    handedOut.set(row.id, row.relayedAt);
-    delete (row as { relayedAt?: number }).relayedAt;
+    if (goesAlone(row, now)) row.ownLine = true;
+    handedOut.set(row.id, { at: row.relayedAt, ...(row.offered ? { offered: true } : {}) });
+    delete row.relayedAt;
+    delete row.offered;
   }
 }
 
+/** Sent this long ago and not handed out yet: the companion may have taken another road with it meanwhile. */
+export function waitedForAnotherRoad(sentAt: number, now = Date.now()): boolean {
+  return now - sentAt > MAC_PROBE_AFTER_MS;
+}
+
+/**
+ * The row may have reached its session another way: a phone message the companion relayed that did not go out at once,
+ * or a held send its host offered to it (asOffered, whose time is 0). It is a line of its own for good. The other road
+ * writes that one message under the uuid of its id (providers/batch-uuid.ts lineUuidFor), so the host knows the line
+ * whenever it comes again: after an ask nobody answered, and after a restart between the hand-out and the answer. In
+ * one line with another row it has a uuid no host knows, and runs twice. A phone message handed out at once went no
+ * other way, and joins the rows beside it as any row does.
+ */
+export function goesAlone(row: { relayedAt?: number; ownLine?: true }, now = Date.now()): boolean {
+  return row.ownLine === true || (row.relayedAt !== undefined && waitedForAnotherRoad(row.relayedAt, now));
+}
+
 export function relayedAtOf(id: string): number | undefined {
-  return handedOut.get(id);
+  return handedOut.get(id)?.at;
+}
+
+/** The row is a held send its host offered to the companion (asOffered), not a phone message. */
+export function wasOffered(id: string): boolean {
+  return handedOut.get(id)?.offered === true;
+}
+
+/** What a row given back unwritten and unasked gets back (session-queue-lines.ts unmarkUnwritten). */
+export function relayMarksOf(id: string): { relayedAt?: number; offered?: true } {
+  const h = handedOut.get(id);
+  return h ? { relayedAt: h.at, ...(h.offered ? { offered: true as const } : {}) } : {};
+}
+
+/** The message ids of held sends being replayed now that may have reached their target already. */
+const offered = new Set<string>();
+
+/**
+ * Run `fn`, the drain's replay of a held send whose host offered it to the companion and got no clear answer
+ * (the record's `offeredAt`, providers/held-sends-core.ts): its row goes the way of a relayed message, so the
+ * target's host is asked for its id before this server's first write.
+ */
+export async function asOffered<T>(id: unknown, fn: () => Promise<T>): Promise<T> {
+  if (typeof id !== 'string' || !id || offered.has(id)) return fn();
+  offered.add(id);
+  try { return await fn(); } finally { offered.delete(id); }
+}
+
+export function offeredNow(id: string | undefined): boolean {
+  return id !== undefined && offered.has(id);
 }
 
 export function forgetRelayedHandOut(ids: readonly string[]): void {

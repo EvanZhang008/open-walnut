@@ -182,6 +182,13 @@ export function gatewayCall(d: Daemon, sid: string, name: string, args: Record<s
   })
 }
 
+/** One daemon this rig started stops (its own stop, as for an update), and what a next run in its dir would read as its own goes. */
+export async function stopFollowerTwin(d: Daemon): Promise<void> {
+  try { process.kill(d.pid, 'SIGTERM') } catch { /* gone */ }
+  await waitFor(() => !alive(d.pid), 20_000, 'the daemon to stop')
+  for (const f of ['daemon.port', 'daemon.pid', 'agent-gateway.sock']) fs.rmSync(path.join(d.dir, f), { force: true })
+}
+
 /** Ends what the suite started: the logged pids (host servers, mock sessions), then the daemons, then `base`. */
 export async function cleanupFollowerTwins(base: string, started: number[]): Promise<void> {
   for (const f of fs.existsSync(base) ? fs.readdirSync(base).filter((n) => n.endsWith('.jsonl')) : []) {

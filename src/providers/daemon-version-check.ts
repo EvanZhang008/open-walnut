@@ -663,6 +663,8 @@ export const DAEMON_SOURCE_FILES = [
   // What the Walnut server on a host asks its daemon (follower.*): same import-or-inline rule.
   'src/providers/follower-entry-core.ts',
   'src/providers/leader-start-core.ts',
+  'src/providers/unled-calls-core.ts',
+  'src/providers/held-sends-core.ts',
   // Registry writes, log appends and the trigger files (both twins: import or inline): same rule.
   'src/providers/file-pool-deadline.ts',
   'src/providers/registry-writer-core.ts',

@@ -10,6 +10,7 @@ import type { Config } from '../../core/types.js'
 import { bus, EventNames } from '../../core/event-bus.js'
 import { testRunPrefsRead, testRunPrefsWrite } from '../../core/test-run-prefs.js'
 import { INBOX_PROJECT, isInboxProject } from '../../core/inbox-project.js'
+import { refuseSettingsWriteHere } from '../../core/settings-writes.js'
 
 export const orderingRouter = Router()
 
@@ -121,9 +122,14 @@ export function withTestRunOrdering(o: Ordering): Ordering {
 }
 
 /** Set one part of the order: a test run's own copy, else config.yaml. */
-export async function writeOrdering<K extends keyof Ordering>(key: K, value: Ordering[K]): Promise<Ordering[K]> {
+export async function writeOrdering<K extends keyof Ordering>(
+  key: K, value: Ordering[K],
+  route: 'PUT /api/ordering' | 'PUT /api/v1/ordering/projects' = 'PUT /api/ordering',
+): Promise<Ordering[K]> {
   const own = testRunPrefsWrite<Partial<Ordering>>('ordering', () => ({}))
   if (own) { own[key] = value; return value }
+  // What a companion's own page saves it keeps; the order it gives the phone is the primary's (core/settings-writes.ts).
+  refuseSettingsWriteHere(route)
   const config = await getConfig()
   if (!config.ordering) config.ordering = {}
   config.ordering[key] = value

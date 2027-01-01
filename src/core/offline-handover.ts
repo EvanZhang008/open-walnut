@@ -526,6 +526,8 @@ async function drainRounds(
       if (changed) nextKinds = now;
       if (records.length === 0 && !ending && !named.includes('task-create')) { ending = true; batch.kinds = named; past = 0; continue; }
     }
+    // The host keeps one back for now (a message on its way to the companion): it says so, and when to drain again.
+    if (records.length === 0 && reply.more === true) { batch.leftOther = true; return false; }
     if (records.length === 0) return !onlyLeft;
     result.rounds++;
     result.records += records.length;
@@ -1717,7 +1719,9 @@ async function applyRecord(
         // Marked as this drain's replay (held-replay-mark.ts): a chat open then takes none of his messages.
         const { asHeldReplay } = await import('./offline-merge/held-replay-mark.js');
         const { callId } = recordCall(host, record);
-        const r = await asHeldReplay(callId, record.callerSid, () => executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...(callId ? { callId } : {}) }), { threadId: record.newThread });
+        const replay = () => asHeldReplay(callId, record.callerSid, () => executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...(callId ? { callId } : {}) }), { threadId: record.newThread });
+        // Its host offered it to the companion and never heard for sure: it may have arrived (relay-fates.ts asOffered).
+        const r = record.offeredAt === undefined ? await replay() : await (await import('./relay-fates.js')).asOffered(record.args.messageId, replay);
         // A held send the server refuses as the very message it took moments ago (the same caller, target
         // and message id: its earlier copy in this journal, held twice while the leader was away).
         // That copy was admitted, so this one is taken as done: never tried again or lettered

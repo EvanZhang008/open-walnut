@@ -200,6 +200,8 @@ export async function enrichTasksWithSessionStatus(tasks: Task[]): Promise<Task[
 
   if (sessionIds.size === 0) return tasks
   const stopped = isFollower() ? await (await import('../../core/leader/stopped-turns.js')).stoppedTurns() : null
+  const { statusFactsHere, statusShownHere } = await import('../../core/leader/status-here.js')
+  const here = await statusFactsHere()
 
   const sessionMap = new Map<string, SessionInfo>()
   for (const rec of allSessions) {
@@ -344,6 +346,9 @@ export async function enrichTasksWithSessionStatus(tasks: Task[]): Promise<Task[
       }
     }
 
+    // A phase set here, or a session started here, is newer than the copy's status of the task.
+    const shownStatus = here ? statusShownHere(t, here) : t.user_status
+    if (shownStatus !== t.user_status) enriched.user_status = shownStatus
     if (stopped?.size && enriched.user_status) enriched.user_status = statusWithStoppedTurn(enriched.user_status, enriched.session_id ?? enriched.exec_session_id, stopped)
     return enriched
   })

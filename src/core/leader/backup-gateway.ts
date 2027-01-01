@@ -79,6 +79,8 @@ export interface GatewayRequestFrame {
    * does not take held closes): taken as before.
    */
   holdsOwnCloses?: unknown
+  /** Its process manager asks before this box leads, as this machine's own Walnut server (providers/unled-calls-core.ts). */
+  unled?: unknown
   /** The thread ops held on this box's own machine, and how many more the frame had no room for (offline-host-core.ts threadWritesFor). */
   threadWrites?: unknown
   threadWritesCut?: unknown
@@ -88,8 +90,21 @@ type Outcome =
   | { ok: true; result: Record<string, unknown> }
   | { ok: false; code: string; message: string; detail?: unknown; api?: { status: number; code?: string }; readOnly?: true }
 
+/** The ops that act on a host or a session there: only the leader of that host does (answersUnled). */
+const ACTS_ON_A_HOST: ReadonlySet<string> = new Set(['task_send', 'session_send', 'task_start', 'task_stop', 'session_stop'])
+/**
+ * ...and a create that starts its task: made before the lead, the task was there with its start refused, and nobody
+ * started it later. Only a record of one (`record_only`) is a write alone.
+ */
+function actsOnAHost(name: string, args: Record<string, unknown>): boolean {
+  if (name !== 'task_create') return ACTS_ON_A_HOST.has(name)
+  return !(args.record_only === true || args.start_session === false)
+}
+
 export interface BackupGatewayDeps {
   leader: BackupLeader
+  /** When the primary's tasks were last copied to this box, ms; null: not known. */
+  copyAsOf?: () => Promise<number | null>
   request: (host: string, cmd: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown>>
   /** This box's sessions as the primary last pushed them. */
   sessions: () => Promise<Array<{ id: string; host: string; task_id?: string; title?: string; task_title?: string; process_status: string; last_active_at?: string }>>
@@ -535,14 +550,41 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       : raw
     // A claim of this host's lead on its way: the host hands over a wait right after it grants one (backup-leader.ts claimSettled).
     await deps.leader.claimSettled?.(host)
+    // This box restarted and may take its own machine's lead up again: this very call says that machine is linked.
+    if (await deps.leader.mayResume?.()) await deps.leader.tick()
     const lead = leadOf(host, frame)
+    const payload = asRecord(frame.payload)
+    const name = typeof payload.name === 'string' ? payload.name : ''
+    if ('ok' in lead && await answersUnled(host, frame, name)) {
+      const r = await answerLed(host, frame, null, raw)
+      if (!r.ok || !(await readsOnly(name, asRecord(payload.args)))) return r
+      // No lead yet: the reader hears that it is the copy's word, and how old that is.
+      const asOf = await deps.copyAsOf?.()
+      return { ok: true, result: { offline: true, ...(asOf ? { as_of: new Date(asOf).toISOString() } : {}), ...r.result } }
+    }
+    return answerLed(host, frame, lead, raw)
+  }
+
+  /**
+   * A call of this box's own machine that needs no lead: this box is that machine's Walnut server, so a read
+   * is answered from the copy and a write goes to the journal here, as a person's from the phone does. What
+   * acts on a host (a message, a start, a delivery) or is an ask for the user's yes waits for the lead.
+   * The frame says that its process manager asks so (`unled`, providers/unled-calls-core.ts).
+   */
+  async function answersUnled(host: string, frame: GatewayRequestFrame, name: string): Promise<boolean> {
+    return frame.unled === true && frame.capability === 'tools.call' && !isLedAskOp(name) && !actsOnAHost(name, asRecord(asRecord(frame.payload).args))
+      && !!deps.ownServerOf && await deps.ownServerOf(host)
+  }
+
+  /** `lead`: the lead this box holds of the host, the refusal without one, or null: the call needs none. `raw`: the frame as it came. */
+  async function answerLed(host: string, frame: GatewayRequestFrame, lead: { walnutId: string; epoch: number } | Outcome | null, raw: GatewayRequestFrame): Promise<Outcome> {
     const payload = asRecord(frame.payload)
     // A session that makes a call runs a turn (a trigger's check runs beside it).
     if (!payload.triggerCaller) noteTurnGoesOn(frame.callerSid)
     const ledAsk = deps.ledAsks && frame.capability === 'tools.call' && typeof payload.argsFile !== 'string' && isLedAskOp(payload.name) ? payload.name : null
     // A wait, consume or cancel of an ask this box made is answered whoever leads the host now: the
     // ask's owner never changes (led-asks-gateway.ts). Every other call needs the lead, as before.
-    if ('ok' in lead && !(ledAsk && await ownsLedAskCall(deps.ledAsks!, ledAsk, asRecord(payload.args)))) return lead
+    if (lead && 'ok' in lead && !(ledAsk && await ownsLedAskCall(deps.ledAsks!, ledAsk, asRecord(payload.args)))) return lead
     if (frame.capability === 'leader.deliverText') {
       const toHost = typeof payload.toHost === 'string' ? payload.toHost : ''
       if (!toHost || typeof payload.toSid !== 'string' || typeof payload.text !== 'string') {
@@ -590,7 +632,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       const plan = await planLedAsk(deps.ledAsks!, {
         host, name: ledAsk, args, payload, callerSid,
         ...(typeof named === 'string' && named ? { namedTaskId: named } : {}),
-        ...('ok' in lead ? {} : { leadEpoch: lead.epoch }),
+        ...(!lead || 'ok' in lead ? {} : { leadEpoch: lead.epoch }),
         ...(typeof frame.epoch === 'number' && Number.isInteger(frame.epoch) ? { frameEpoch: frame.epoch } : {}),
         sessions: deps.sessions, aliasOf: bridgeAliasOf, live: (status) => LIVE_STATUSES.has(status),
       })
@@ -763,6 +805,7 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
       return ids.some((id) => privacy.tasks.has(id))
     },
     ownServerOf: async (h) => (await import('./companion-own-server.js')).answersAsOwnServer(h),
+    copyAsOf: async () => (await (await import('../replication/kinds/gate.js')).copyKindAsOf('sessions')) || null,
     startsHere: async (ref) => !!ref && (await (await import('./start-here.js')).startsOnOwnMachine(ref)) !== null,
     startedAlready,
     startKeptWhy,

@@ -130,6 +130,6 @@ describe('the held write path stays wired end to end', () => {
     expect(src).toMatch(/offlineHost\.holdWrite\(home, callerSid, capability, payload\)/)
     // Its last answer and the companion's both go through it.
     expect(src).toMatch(/heldOr\(r as GatewayResponse, true\)/)
-    expect(src).toMatch(/forwardToBackup\(home, capability, callerSid, payload, \(b\) => \{ if \(unreachable\(b\) && waitOut\(b\)\) return; heldOr\(b\)/)
+    expect(src).toMatch(/askCompanion\(\(b\) => \{ if \(unreachable\(b\) && waitOut\(b\)\) return; heldOr\(b\)/)
   })
 })

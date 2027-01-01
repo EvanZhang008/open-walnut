@@ -67,10 +67,11 @@ export async function taskSessionsAnswer(
 ): Promise<Record<string, unknown>> {
   const getSessionsForTask = sessionsOf ?? (await import('../../core/session-tracker.js')).getSessionsForTask
   const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
-  const active = (await taskConversation(task.id))?.claudeSessionId ?? task.session_id
   const rows = (await getSessionsForTask(task.id))
     .filter((r) => !r.archive_reason?.startsWith('acp_identity_replaced:'))
     .sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''))
+  // A task started while the primary is away: its row names no session until the primary took it.
+  const active = (await taskConversation(task.id))?.claudeSessionId ?? task.session_id ?? (sessionsOf ? rows.filter((r) => !r.archived).at(-1)?.claudeSessionId : undefined)
   return {
     taskId: task.id,
     activeSessionId: active ?? null,
@@ -89,7 +90,7 @@ engineSwitchV1Router.get('/tasks/:id/sessions', async (req: Request, res: Respon
     const { fromOwnMachine } = await import('../../replica/companion-own-reads.js')
     if (await fromOwnMachine(req)) {
       // Every session of it the primary has, archived and long stopped ones too: a history with rows left out reads as whole.
-      res.json(await taskSessionsAnswer(task, (await import('../../core/replication/kinds/sessions.js')).readCompanionTaskSessions))
+      res.json(await taskSessionsAnswer(task, (await import('../../core/companion-sessions.js')).companionTaskSessionRows))
       return
     }
     res.json(await taskSessionsAnswer(task))

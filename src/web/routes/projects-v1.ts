@@ -341,7 +341,7 @@ projectsV1Router.put('/ordering/projects', async (req: Request, res: Response, n
       return
     }
     const { writeOrdering } = await import('./ordering.js')
-    res.json({ projects: await writeOrdering('projects', order as string[]) })
+    res.json({ projects: await writeOrdering('projects', order as string[], 'PUT /api/v1/ordering/projects') })
   } catch (err) {
     next(err)
   }

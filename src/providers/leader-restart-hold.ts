@@ -197,8 +197,15 @@ export function leaderLinksAtStart(text: string | null, now: number, windowMs: n
 export function createLeaderStopMarks(o: { windowMs: () => number; sameWalnut: (a: string | undefined, b: string | undefined) => boolean }) {
   // `whole`: held for the window by a notice or the last daemon's links, never only for a grace.
   const marks: Array<{ walnut: string; at: number; until: number; whole: boolean }> = []
+  /** The announced ones whose time is over with no leader back since: only words read them (announcedOver). */
+  const over: string[] = []
+  const notOver = (walnut: string) => { for (let i = over.length - 1; i >= 0; i--) if (o.sameWalnut(over[i], walnut)) over.splice(i, 1) }
   const prune = (now: number) => {
-    for (let i = marks.length - 1; i >= 0; i--) if (now >= marks[i].until) marks.splice(i, 1)
+    for (let i = marks.length - 1; i >= 0; i--) {
+      if (now < marks[i].until) continue
+      if (marks[i].whole) { notOver(marks[i].walnut); over.push(marks[i].walnut) }
+      marks.splice(i, 1)
+    }
   }
   return {
     /**
@@ -214,6 +221,7 @@ export function createLeaderStopMarks(o: { windowMs: () => number; sameWalnut: (
     },
     /** A leader of `walnut` takes calls again (leaderTakesCalls, its handover over too): its next drop is judged on its own. */
     clear(walnut: string): void {
+      notOver(walnut)
       for (let i = marks.length - 1; i >= 0; i--) if (o.sameWalnut(marks[i].walnut, walnut)) marks.splice(i, 1)
     },
     /** When the leader of the call's Walnut (`home`) last said it stops, while that is within the window. */
@@ -227,6 +235,20 @@ export function createLeaderStopMarks(o: { windowMs: () => number; sameWalnut: (
       prune(now)
       if (!home) return undefined
       return marks.find((m) => o.sameWalnut(m.walnut, home))?.until
+    },
+    /**
+     * Until when the run of `home`'s leader that was announced is waited for (a notice, or this daemon's own
+     * restart under a linked leader); undefined: none was. A drop nobody announced is no such word.
+     */
+    announcedUntil(home: string | undefined, now: number): number | undefined {
+      prune(now)
+      const m = home ? marks.find((x) => x.whole && o.sameWalnut(x.walnut, home)) : undefined
+      return m?.until
+    },
+    /** The leader of `home`'s Walnut announced a restart, its time is over, and none took calls since. */
+    announcedOver(home: string | undefined, now: number): boolean {
+      prune(now)
+      return !!home && !marks.some((m) => m.whole && o.sameWalnut(m.walnut, home)) && over.some((w) => o.sameWalnut(w, home))
     },
     /**
      * The Walnuts marked for the window now (a stopping daemon hands them on: leaderLinksText). One

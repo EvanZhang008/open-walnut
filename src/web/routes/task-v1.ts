@@ -161,6 +161,7 @@ taskV1Router.get('/tasks/:id', async (req: Request, res: Response, next: NextFun
         }
       } catch { /* serve the local row */ }
     }
+    task = await (await import('../../core/companion-sessions.js')).taskRowHere(task)
     // The store's own rows, read only (each open of a task copied every row here).
     const allTasks = await tm.taskStoreSnapshot()
     const detail: Record<string, unknown> = { ...task }
@@ -545,8 +546,7 @@ taskV1Router.put('/tasks/:id/report', async (req: Request, res: Response, next: 
 taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: NextFunction) => {
   try {
     // Class C on a REPLICA: a replica does not run the leader's session starts, so
-    // the SESSION_START emit would be a silent 200 no-op. POST /sessions reaches the
-    // leader (the companion relays it over the bridge): point callers there.
+    // the SESSION_START emit would be a silent 200 no-op.
     if (role() === 'replica') {
       // To run on the companion's own machine: started there now, or kept with why not (leader/start-here.ts).
       const { startOnOwnMachine } = await import('../../core/leader/start-here.js')
@@ -568,8 +568,10 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
       // Accepted, not started: the start runs later (as a queued start answers), never an error.
       if (kept && 'already' in kept) { sendError(res, kept.already.status, kept.already.code, kept.already.message); return }
       if (kept) { res.status(202).json(keptStartAnswer(kept.id, await startKeptWhy())); return }
-      sendError(res, 501, 'not_supported_cloud',
-        'Starting a session for a task runs on the primary box only — use POST /api/v1/sessions, which relays over the bridge')
+      // Any other start is the primary's, and nobody keeps it: said as every such answer on a page is.
+      const { startNeedsPrimary } = await import('../../core/leader/start-here.js')
+      const refused = startNeedsPrimary(!trust.callerSid)
+      res.status(refused.status).json(refused.body)
       return
     }
     const id = paramStr(req.params.id)

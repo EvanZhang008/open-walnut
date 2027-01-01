@@ -37,7 +37,9 @@ import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
   givenUpByPerson, fateOf, noteReworded, rewordedTo, settleAbsent, isPhoneMessageId, isTriggerFireMessageId, heldForNextSession, noteDelivered, setFate, retakeIn, withdrawIn, MOVE_HELD_REASON, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
+  goesAlone,
   noteRelayedHandOut,
+  offeredNow,
 } from './relay-fates.js';
 import { handedBack, parkRow } from './queue-held-spans.js';
 import {
@@ -211,7 +213,7 @@ export async function enqueueMessage(
     // Additive: absent ⇒ the key never lands on the row, so an old-shaped row and
     // a new-shaped one are byte-identical on disk.
     ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
-    ...(opts?.relayTaken ? { relayedAt: opts.sentAt ?? 0 } : {}),
+    ...(opts?.relayTaken ? { relayedAt: opts.sentAt ?? 0 } : offeredNow(opts?.id) ? { relayedAt: 0, offered: true as const } : {}),
     ...(inherited ? { lineUuid: inherited, lineTries: 1 } : {}),
     ...(inherited && typeof opts?.lineAt === 'number' ? { lineAt: opts.lineAt } : {}),
     ...(opts?.closesPrompt ? { closesPrompt: true as const } : {}),
@@ -911,7 +913,8 @@ async function spokeMeanwhile(sessionId: string): Promise<boolean> {
  *
  * A row carrying a pre-assigned `userUuid` (a question's head row) is never
  * batched: at the head it goes alone, otherwise the run stops before it
- * (splitBatchAtUuid), so every line carries at most one uuid. A uuid row is
+ * (splitBatchAtUuid), so every line carries at most one uuid. Nor is a row another
+ * road may have carried to the session already (relay-fates.ts goesAlone). A uuid row is
  * still delivered while a turn runs: holding it in Walnut's queue hid the user's
  * message from the CLI until the turn ended (2026-10-23, 8 minutes).
  *
@@ -978,10 +981,13 @@ export async function markProcessing(
     // too: only when nothing else waits, so it never holds up a row behind it).
     const waits = (m: QueuedMessage) => m.id !== liveQuietRow && ((isRidingQuietRowId(m.id) && isFreshRow(m)) || (heldNotesWait && isHeldNotesRowId(m.id)));
     if (pendingRows.length && pendingRows.every(waits)) return [];
-    const head = pendingRows[0];
+    // Before a row that goes alone they wait on: nothing rides in its line.
+    const next = pendingRows.find((m) => !waits(m));
+    const line = next && goesAlone(next) ? pendingRows.filter((m) => !waits(m)) : pendingRows;
+    const head = line[0];
     if (!head) return [];
     const run: QueuedMessage[] = [];
-    for (const m of pendingRows) {
+    for (const m of line) {
       if (m.lineUuid !== head.lineUuid) break;
       run.push(m);
     }

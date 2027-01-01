@@ -45,8 +45,8 @@ import { noteStartsMade } from './starts-mark.js'
 import { log } from '../../logging/index.js'
 import { timeHex } from '../../lib/time-ordered-id.js'
 
-/** The link to this machine's process manager, and the lead of it, come up seconds after the companion does: a start asked meanwhile waits for them. */
-const LINK_WAIT_MS = 8_000
+/** The link to this machine's process manager, and the lead of it, come up seconds after the companion does: a start asked meanwhile waits for them, within what a call of a session there has in all (providers/unled-calls-core.ts OWN_SERVER_ANSWER_MS). */
+const LINK_WAIT_MS = 5_000
 /** How the person and a session elsewhere read this machine. */
 const MACHINE = 'the cloud companion\'s machine'
 
@@ -223,8 +223,8 @@ const core = awayStartCore<CompanionWrite>({
   hostKey: CLOUD_BOX_HOST_ALIAS,
   machine: MACHINE,
   notKnown: (taskId) => refusalAnswer(START_NOT_KNOWN_CODE, startNotKnownWords(taskId)),
-  // The person pressed Start on a task that runs: its session is the answer. A session's start with no words is the core's.
-  startedAgain: async ({ sid, taskId, actor }) => (actor.kind === 'session' ? null : { answered: false, status: 409, body: await existsBody(taskId, sid) }),
+  // A start with no words of a task that has its session: that it has one and how to write to it, as online. A message starts one that stopped.
+  startedAgain: async ({ sid, taskId }) => ({ answered: false, status: 409, body: await existsBody(taskId, sid) }),
   // Asked of its link at the start itself (askStart).
   capabilities: () => [TASK_START_CAP],
   // Read by the core only to count live sessions, which the process manager counts itself here.
@@ -326,6 +326,12 @@ async function toCaller(answer: Said, task: TaskRow, person: boolean): Promise<S
   if (error?.code !== 'needs_leader') return answer
   // Kept is said so; any other start of the person's that needs the primary is kept by nobody.
   return say(`${sentence(String(error.message ?? ''))} ${error.why === 'kept_for_mac' ? 'Your Mac starts it when it is back.' : 'Nothing was started. Press Start again once your Mac is back.'}`)
+}
+
+/** A start that only the primary makes, asked here while it is away: nothing was started, and nothing is kept. */
+export function startNeedsPrimary(person: boolean): Said {
+  const told = person ? 'Press Start again once your Mac is back.' : 'Start it again once your Mac is back.'
+  return needsLeaderAnswer('start_needs_mac', `This task waits for your Mac, which starts it. Nothing was started. ${told}`) as Said
 }
 
 /** Words that may be a refusal's inner clause, as a sentence of their own. */

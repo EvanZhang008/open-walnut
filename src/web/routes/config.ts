@@ -13,7 +13,7 @@ import { notesRoot } from '../../core/notes/note-paths.js'
 import { isCompanion, isFollower, isHostReplicaProgram, placement, role } from '../../core/server-role.js'
 import { serverFacts } from '../server-facts.js'
 import { serverMachineFact } from '../server-machine.js'
-import { NeedsLeaderError } from '../../core/replication/needs-leader.js'
+import { refuseSettingsWriteHere } from '../../core/settings-writes.js'
 import { VALID_PRIORITIES } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { buildProviderMap, resolveProvider, type ProviderConfig } from '../../model/providers/index.js'
@@ -671,7 +671,7 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
   try {
     // A host replica holds an allowlisted copy of the Mac's config (core/replication/kinds/config.ts):
     // a settings save waits for the Mac, before any mask is paired against that copy.
-    if (isHostReplicaProgram()) throw new NeedsLeaderError('config_writes_need_mac')
+    refuseSettingsWriteHere('PUT /api/config')
     // A client saves back what it read, and GET masks secrets (core/config-broadcast.ts):
     // every mask in the write becomes the value stored at the same place again, so a
     // round trip never replaces a secret with its mask. Before any check below, which
@@ -682,6 +682,8 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
     const { push_tokens: ignoredPushTokens, ...sent } = req.body ?? {}
     const sections = { wholeSections: wholeSectionsOf(req), mergeEntries: !fromPage(req) }
     const storedConfig = await getConfig()
+    // And what the companion reads from the Mac's copy alone.
+    refuseSettingsWriteHere('PUT /api/config', { written: sent, stored: storedConfig })
     const body = restoreMaskedSecrets(sent, {
       ...storedConfig,
       ...(sent.backup === undefined ? {} : { backup: storedBackupLike(sent.backup, storedConfig.backup) }),

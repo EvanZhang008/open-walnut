@@ -107,6 +107,13 @@ describe('createLeaderStopMarks', () => {
     expect(m.latest('/w/a', 200)).toBeUndefined()
     expect(m.latest('/w/b', 200)).toBe(100)
   })
+  it('says until when an announced restart is waited for, and nothing of a drop nobody announced', () => {
+    const m = marks()
+    m.note('/w/a', 100, 300)
+    expect(m.announcedUntil('/w/a', 200)).toBeUndefined()
+    m.note('/w/b', 100)
+    expect([m.announcedUntil('/w/b/', 200), m.announcedUntil('/w/b', 1_100), m.announcedUntil(undefined, 200)]).toEqual([1_100, undefined, undefined])
+  })
 })
 
 /**
@@ -161,6 +168,19 @@ describe('a leader\'s link that drops with no notice', () => {
     expect(restartHoldUntil({ ...base, markAt: 1_000, markUntil: 31_000, deadline: 500_000 })).toBe(31_000)
     expect(restartHoldUntil({ ...base, markAt: 1_000, markUntil: 31_000, now: 31_000, deadline: 500_000 })).toBeNull()
     expect(restartHoldUntil({ ...base, markAt: 1_000, deadline: 500_000 })).toBe(91_000)
+  })
+})
+
+describe('an announced restart whose time is over', () => {
+  it('is known until a leader takes calls again or announces the next one; a drop nobody announced never is one', () => {
+    const m = createLeaderStopMarks({ windowMs: () => 90_000, sameWalnut: (a, b) => a === b })
+    m.note('/w/a', 1_000)
+    m.note('/w/b', 1_000, 30_000)
+    expect([m.announcedOver('/w/a', 90_999), m.announcedOver('/w/a', 91_000), m.announcedOver('/w/b', 91_000)]).toEqual([false, true, false])
+    m.note('/w/a', 100_000)
+    expect([m.announcedUntil('/w/a', 100_001), m.announcedOver('/w/a', 100_001), m.announcedOver('/w/a', 190_000)]).toEqual([190_000, false, true])
+    m.clear('/w/a')
+    expect(m.announcedOver('/w/a', 190_001)).toBe(false)
   })
 })
 

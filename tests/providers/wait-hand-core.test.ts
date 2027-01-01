@@ -116,7 +116,7 @@ describe('the process manager hands a wait over only by the table, only at a gra
     expect(claim.slice(claim.indexOf("if (typeof cmd.home !== 'string'"))).not.toContain('handWaitsToBackup')
   })
 
-  it('a relay that leaves its server is out of the book before its call goes anywhere, so a late answer finds nothing: one shape for both leavers', () => {
+  it('a relay that leaves its server is out of the book before its call goes anywhere, so a late answer finds nothing: one shape for all leavers', () => {
     // The three statements as they stand, in this order (a commented-out line does not count).
     expect(fnBody('relayRoutedAfresh')).toContain([
       '  if (!entry || !call) return',
@@ -124,8 +124,9 @@ describe('the process manager hands a wait over only by the table, only at a gra
       '  clearTimeout(entry.timer)',
       '  sendGatewayRequest(call.capability, call.callerSid, call.payload, entry.respond, { deadline: call.deadline, waits: true, home: call.home, ...plan })',
     ].join('\n'))
-    // The read that falls to the host's service and the wait handed to the companion, and nobody else.
-    expect(callersOf('relayRoutedAfresh')).toEqual(['handWaitsToBackup', 'relayFellToService'])
+    // The read that falls to the host's service, the read at a silent leader on the companion's own machine, and
+    // the wait handed to the companion, and nobody else.
+    expect(callersOf('relayRoutedAfresh')).toEqual(['handWaitsToBackup', 'relayFellToService', 'relayLeavesSilentLeader'])
     // The hand sends nothing to a server itself: its call takes the rules a new call meets.
     const hand = fnBody('handWaitsToBackup')
     for (const direct of ['sendRelayAttempt(', 'relayToPrimary(', 'forwardToBackup(', 'sendEvent(']) expect(hand, direct).not.toContain(direct)

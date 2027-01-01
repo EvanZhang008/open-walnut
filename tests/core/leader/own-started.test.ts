@@ -15,14 +15,14 @@ vi.mock('../../../src/constants.js', () => ({ ...createMockConstants('walnut-own
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { NOT_REACHED_MS, _resetOwnStartedForTesting, createOwnStarted, markStart, startMarked } from '../../../src/core/leader/own-started.js'
-import { forgetStartsMade, noteStartsMade, startsMade } from '../../../src/core/leader/starts-mark.js'
+import { forgetStartsMade, keepStarts, noteStartsMade, startsKept, startsMade } from '../../../src/core/leader/starts-mark.js'
 
 const TASK = 'mtaskrope-0001'
 const pm = { asked: 0, linked: true as boolean | null, on: false, hosts: true, now: 1_000_000, sessions: [] as Array<Record<string, unknown>>, starting: [] as Array<Record<string, unknown>> | undefined, during: null as null | (() => void) }
 const reader = () => createOwnStarted({
   starts: async () => pm.on, hosts: async () => pm.hosts, lists: async () => pm.linked,
   lead: async () => ({ walnutId: 'w', epoch: 1 }),
-  made: startsMade, forget: forgetStartsMade,
+  made: startsMade, forget: forgetStartsMade, kept: startsKept, keep: keepStarts,
   request: async () => {
     pm.asked++
     const said = { ok: true, sessions: pm.sessions, starting: pm.starting, modes: {} }
@@ -67,6 +67,28 @@ describe('whether anybody is asked', () => {
     pm.asked = 0
     await reader().now()
     expect([await startsMade(), pm.asked]).toEqual([false, 0])
+  })
+
+  it('a restarted companion lists what it started before that machine answers it again', async () => {
+    await noteStartsMade()
+    pm.sessions = [{ sid: 's-1', taskId: TASK, state: 'working', title: 'Tie the rope' }, { sid: 's-2', taskId: 'mtaskrope-0002', state: 'stopped' }]
+    await reader().now()
+    _resetOwnStartedForTesting()
+    pm.linked = null
+    const r = reader()
+    // As it was listed last: kept as idle, a turn that goes on read "its turn ended" until the first answer.
+    expect((await r.rows(() => false)).map((x) => [x.claudeSessionId, x.taskId, x.title, x.process_status])).toEqual([
+      ['s-1', TASK, 'Tie the rope', 'running'], ['s-2', 'mtaskrope-0002', undefined, 'stopped'],
+    ])
+    expect(await r.now()).toBeNull()
+    expect(r.seen(TASK)).toHaveLength(1)
+    // None there any more: nothing is told from the file after that.
+    pm.linked = true
+    pm.sessions = []
+    _resetOwnStartedForTesting()
+    await reader().now()
+    _resetOwnStartedForTesting()
+    expect(await reader().rows(() => false)).toEqual([])
   })
 
   it('a start that goes out while an empty list is on its way keeps the mark', async () => {

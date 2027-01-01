@@ -383,7 +383,7 @@ describe('a task the primary made itself', () => {
   it('with the switch off it is as before', async () => {
     const id = await primaryMade()
     await startsSwitch(false)
-    try { expect((await press(id)).status).toBe(501) } finally { await startsSwitch(true) }
+    try { expect(await press(id)).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', message: expect.stringContaining('This task waits for your Mac, which starts it. Nothing was started.') } } }) } finally { await startsSwitch(true) }
     expect(pm.asked).toHaveLength(0)
   })
 })

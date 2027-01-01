@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { goesAlone } from '../core/relay-fates.js';
 import { bringsReport, lineTaken, type LineTaken } from '../core/sessions/line-taken.js';
 
 /**
@@ -52,14 +53,14 @@ export function lineUuidFor(rows: ReadonlyArray<{ id: string; userUuid?: string 
  * rows, only one uuid would survive (pickBatchUuid) and the other question's
  * anchor would point at nothing; batched with a plain row, the head line would
  * carry someone else's text and the answer would cover both. So a uuid row at the
- * head goes alone, and a plain run stops before the first uuid row. Rows without
- * a uuid anywhere: the whole run, exactly today's batching.
+ * head goes alone, and a plain run stops before the first uuid row. So does a row
+ * another road may have carried already (relay-fates.ts goesAlone). Rows of neither
+ * kind: the whole run, exactly today's batching.
  */
-export function splitBatchAtUuid<T extends { userUuid?: string }>(rows: readonly T[]): T[] {
-  if (rows.length === 0) return [];
-  if (rows[0]?.userUuid) return [rows[0]];
-  const firstUuid = rows.findIndex((r) => !!r.userUuid);
-  return firstUuid < 0 ? [...rows] : rows.slice(0, firstUuid);
+export function splitBatchAtUuid<T extends { userUuid?: string; relayedAt?: number; ownLine?: true }>(rows: readonly T[]): T[] {
+  const alone = (r: T): boolean => !!r.userUuid || goesAlone(r);
+  const first = rows.findIndex(alone);
+  return first < 0 ? [...rows] : rows.slice(0, Math.max(first, 1));
 }
 
 /**

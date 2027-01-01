@@ -347,22 +347,26 @@ describe('where it may have started, nothing is kept and the caller hears so', (
 })
 
 describe('while this machine\'s process manager is not reached', () => {
-  it('right after a restart it is not known whether a task runs here: another machine\'s session and the person ask again, and nothing is kept', async () => {
-    const id = await record()
+  it('right after a restart: a task it started is known from its own disk, and of any other it is not known yet: another machine\'s session and the person ask again, and nothing is kept', async () => {
+    const id = await record(), other = await record()
     await start(id, { host: BOX })
     expect(pm.asked).toHaveLength(1)
+    const sid = String(pm.asked[0]!.sid)
     await unlink({ restarted: true })
     await linkFar()
-    const far = await ask(devbox, 'task_start', { id })
+    const there = { ok: false, api: { status: 409, code: 'session_exists' }, detail: { sessionId: sid } }
+    expect(await ask(devbox, 'task_start', { id })).toMatchObject(there)
+    expect((await user('GET', '/api/v1/sessions')).body.sessions.find((s: { id: string }) => s.id === sid)).toMatchObject({ task_id: id, host: BOX })
+    const far = await ask(devbox, 'task_start', { id: other })
     expect(far, JSON.stringify(far)).toMatchObject({ ok: false, api: { status: 503, code: 'start_not_known' } })
     expect(far.message).toContain('Nothing was started or kept: ask again in a moment')
-    const pressed = await user('POST', `/api/v1/tasks/${id}/start`, {})
+    const pressed = await user('POST', `/api/v1/tasks/${other}/start`, {})
     expect(pressed).toMatchObject({ status: 503, body: { error: { code: 'start_not_known' } } })
     expect(pressed.body.error.message).toContain('press Start again in a moment')
-    expect(kept(id)).toBe(0)
+    expect([kept(id), kept(other)]).toEqual([0, 0])
 
     await link([LEADER_START_CAPABILITY])
-    expect(await ask(devbox, 'task_start', { id })).toMatchObject({ ok: false, api: { status: 409, code: 'session_exists' }, detail: { sessionId: pm.asked[0]!.sid } })
+    expect(await ask(devbox, 'task_start', { id })).toMatchObject(there)
     expect([kept(id), pm.asked.length]).toEqual([0, 1])
   }, 90_000)
 
@@ -455,7 +459,7 @@ describe('as before', () => {
       const r = await start(id)
       expect(execution(r)).toMatchObject({ kept_for_mac: true })
       expect(String(r.result!.outcome)).toContain('the cloud companion that leads meanwhile runs no sessions')
-      expect((await user('POST', `/api/v1/tasks/${id}/start`, {})).status).toBe(501)
+      expect(await user('POST', `/api/v1/tasks/${id}/start`, {})).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'start_needs_mac', message: expect.stringContaining('waits for your Mac') } } })
       const more = await start(running, { message: 'One more' })
       expect(more.ok, JSON.stringify(more)).toBe(true)
       expect(pm.asked).toHaveLength(0)

@@ -20,7 +20,7 @@
  */
 
 import type { SessionProjection } from './session-projection.js'
-import type { SessionRecord } from './types.js'
+import type { SessionRecord, Task } from './types.js'
 
 export interface CompanionSessionList { projection: SessionProjection; asOf: number }
 
@@ -65,39 +65,75 @@ async function sessionsCopyAsOf(): Promise<number | null> {
   return (await copyKindAsOf('sessions')) || null
 }
 
+/**
+ * The primary's sessions as this companion knows them: its copy's rows, and the ones the copy does not name
+ * yet, started while it leads: on its own machine (leader/own-started.ts), and on each other host it leads by
+ * that host itself (leader/host-started.ts). Every reader of "which sessions are
+ * there" and "how does this one run" takes one of the two functions below, never the copy alone: a task
+ * started here read "Not started. Start when requested" to the lead that had just started it
+ * (tests/core/leader/companion-session-readers-guard.test.ts).
+ */
+export async function companionSessionRows(): Promise<SessionRecord[]> {
+  const [{ readCompanionSessions }, { ownStarted }, { hostStarted }] = await Promise.all([
+    import('./replication/kinds/sessions.js'), import('./leader/own-started.js'), import('./leader/host-started.js'),
+  ])
+  const copied = await readCompanionSessions()
+  const sids = new Set(copied.map((s) => s.claudeSessionId))
+  const inCopy = (sid: string): boolean => sids.has(sid)
+  return [...copied, ...(await Promise.all([ownStarted().rows(inCopy), hostStarted().sessions(inCopy)])).flat()]
+}
+
+/** Every session of one task, archived and long stopped ones too, oldest first. */
+export async function companionTaskSessionRows(taskId: string): Promise<SessionRecord[]> {
+  const [{ readCompanionTaskSessions }, rows] = await Promise.all([import('./replication/kinds/sessions.js'), companionSessionRows()])
+  const shown = rows.filter((s) => s.taskId === taskId)
+  const ids = new Set(shown.map((s) => s.claudeSessionId))
+  // Before the list's: the newest of a task is its last row.
+  return [...(await readCompanionTaskSessions(taskId)).filter((s) => !ids.has(s.claudeSessionId)), ...shown]
+}
+
+/**
+ * One task's row on a follower as it stands here: with the session of it that this companion started, which
+ * the row names only once the primary took it (what reads a conversation by the task asks the row for its
+ * session), and with the status that is newer here (leader/status-here.ts). As it is on every other server.
+ */
+export async function taskRowHere<T extends Task>(task: T): Promise<T> {
+  const { statusFactsHere, statusShownHere } = await import('./leader/status-here.js')
+  const facts = await statusFactsHere()
+  if (!facts) return task
+  const status = statusShownHere(task, facts)
+  const row = status === task.user_status ? task : { ...task, user_status: status }
+  if (row.session_id || row.exec_session_id || row.session_ids?.length) return row
+  const rows = await companionTaskSessionRows(task.id)
+  const active = rows.filter((r) => !r.archived).at(-1)
+  return active ? { ...row, session_id: active.claudeSessionId, session_ids: rows.map((r) => r.claudeSessionId) } : row
+}
+
 /** The view from the copy, or null while the copy is not held (or anywhere but the companion). */
 export async function companionSessionList(): Promise<CompanionSessionList | null> {
   const asOf = await sessionsCopyAsOf()
   if (!asOf) return null
-  const [{ readCompanionSessions }, { buildSessionProjection }, hostLabels, catalogs] = await Promise.all([
-    import('./replication/kinds/sessions.js'), import('./session-projection.js'), copiedHostLabels(), hostModelCatalogs(),
+  const [sessions, { buildSessionProjection }, hostLabels, catalogs] = await Promise.all([
+    companionSessionRows(), import('./session-projection.js'), copiedHostLabels(), hostModelCatalogs(),
   ])
-  const copied = await readCompanionSessions()
-  // And the ones started while it leads, until the copy names them: on this machine (leader/own-started.ts),
-  // and on each other host it leads, by that host itself (leader/host-started.ts).
-  const sids = new Set(copied.map((s) => s.claudeSessionId))
-  const inCopy = (sid: string): boolean => sids.has(sid)
-  const [{ ownStarted }, { hostStarted }] = await Promise.all([import('./leader/own-started.js'), import('./leader/host-started.js')])
-  const started = (await Promise.all([ownStarted().rows(inCopy), hostStarted().sessions(inCopy)])).flat()
-  const projection = await buildSessionProjection({ sessions: [...copied, ...started], ...(hostLabels ? { hostLabels } : {}) })
+  const projection = await buildSessionProjection({ sessions, ...(hostLabels ? { hostLabels } : {}) })
   // The view is as of the copy's round (the Mac's clock), not of this read.
   return { projection: { ...projection, exportedAt: new Date(asOf).toISOString(), ...(catalogs ? { host_model_catalogs: catalogs } : {}) }, asOf }
 }
 
 /**
- * The primary's sessions of these tasks (linked to one of `taskIds`, or named in `sessionIds`) from the
- * companion's copy, the rows its session list shows; [] anywhere else. The companion's own session store
- * holds none of them, so a task read only from there says "unknown" of a session the list says runs. One
- * task alone is read whole, its archived and long stopped sessions too. Behind companion_own_machine.
+ * The primary's sessions of these tasks (linked to one of `taskIds`, or named in `sessionIds`), the rows
+ * the companion's session list shows; [] anywhere else. The companion's own session store holds none of
+ * them, so a task read only from there says "unknown" of a session the list says runs. One task alone is
+ * read whole, its archived and long stopped sessions too. Behind companion_own_machine.
  */
 export async function copiedSessionsOf(taskIds: ReadonlySet<string>, sessionIds: ReadonlySet<string>): Promise<SessionRecord[]> {
   if (!(await (await import('./leader/companion-own-server.js')).ownMachineSwitchOn())) return []
-  const { readCompanionSessions, readCompanionTaskSessions } = await import('./replication/kinds/sessions.js')
-  const rows = (await readCompanionSessions()).filter((s) => (!!s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId))
+  const rows = (await companionSessionRows()).filter((s) => (!!s.taskId && taskIds.has(s.taskId)) || sessionIds.has(s.claudeSessionId))
   if (taskIds.size !== 1) return rows
-  const shown = new Set(rows.map((s) => s.claudeSessionId))
-  // Before the list's: the newest of a task is its last row.
-  return [...(await readCompanionTaskSessions([...taskIds][0]!)).filter((s) => !shown.has(s.claudeSessionId)), ...rows]
+  const whole = await companionTaskSessionRows([...taskIds][0]!)
+  const ids = new Set(whole.map((s) => s.claudeSessionId))
+  return [...whole, ...rows.filter((s) => !ids.has(s.claudeSessionId))]
 }
 
 /**

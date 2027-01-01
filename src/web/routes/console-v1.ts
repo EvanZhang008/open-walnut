@@ -34,6 +34,7 @@ import { experimentalConfigView } from '../../core/experimental-prefs.js'
 import { effectiveExperimentalFlags } from '../../core/experimental.js'
 import { processMemoryMb } from '../../core/observability/memory-ledger.js'
 import { nameAnswersHere } from '../middleware/answer-name.js'
+import { refuseSettingsWriteHere } from '../../core/settings-writes.js'
 
 export const consoleV1Router = Router()
 // A middleware below may answer before the route: real use names it as that route (answer-name.ts).
@@ -188,10 +189,7 @@ consoleV1Router.put('/config/ui', async (req: Request, res: Response, next: Next
       sendError(res, 400, 'invalid_body', `Send booleans for: ${PHONE_UI_SWITCHES.join(', ')}`)
       return
     }
-    if (isFollower()) {
-      const { NeedsLeaderError } = await import('../../core/replication/needs-leader.js')
-      throw new NeedsLeaderError('config_writes_need_mac')
-    }
+    refuseSettingsWriteHere('PUT /api/v1/config/ui')
     const { getConfig, updateConfig } = await import('../../core/config-manager.js')
     const { emitSettingsConfigChanged } = await import('../../core/config-broadcast.js')
     await updateConfig({ ui: body })
