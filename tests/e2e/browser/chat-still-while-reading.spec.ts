@@ -63,6 +63,18 @@ async function stood(page: Page, what: string, frames = 60) {
 
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => { let k = 60; const on = () => { if (k-- > 0) requestAnimationFrame(on); else done() }; on() }))
 
+/** The box stands where his last wheel took it, at the size it will have: a wheel is heard some frames after it is sent. */
+const still = (hist: Locator) => hist.evaluate((b) => new Promise<void>((done) => {
+  let was = '', same = 0
+  const look = () => {
+    const now = `${b.scrollTop} ${b.clientHeight} ${b.scrollHeight}`
+    same = now === was ? same + 1 : 0
+    was = now
+    if (same >= 20) done(); else requestAnimationFrame(look)
+  }
+  look()
+}))
+
 async function reading(page: Page) {
   test.setTimeout(240_000)
   await pinExperiment(page, true, { chat_render_window_bound: true })
@@ -77,7 +89,8 @@ async function reading(page: Page) {
   const b = (await hist.boundingBox())!
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
   const fromEnd = () => hist.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight)
-  await expect.poll(async () => { await page.mouse.wheel(0, -500); return fromEnd() }, { timeout: 30_000 }).toBeGreaterThan(2200)
+  await still(hist)
+  await expect.poll(async () => { await page.mouse.wheel(0, -500); await still(hist); return fromEnd() }, { timeout: 30_000 }).toBeGreaterThan(2200)
   // The middle of the chat stands on the fifth line of a message: what lands at that message's top lands above his line.
   await hist.evaluate((b) => {
     const mid = b.getBoundingClientRect().top + b.clientHeight / 2
@@ -86,6 +99,8 @@ async function reading(page: Page) {
     b.dispatchEvent(new Event('walnut:reader-scroll'))
     b.scrollTop += off(line)
   })
+  // Not at the very top of the chat, where what comes over it pushes the rows down: they are never covered.
+  expect(await hist.evaluate((b) => b.scrollTop), 'he reads mid chat').toBeGreaterThan(0)
   // His last input is over: from here on nothing on the page is his doing (still-watch.ts ACT_MS).
   await page.evaluate(() => new Promise((done) => setTimeout(done, 3800)))
   await watch(hist)
