@@ -766,7 +766,9 @@ export const sessionStops = new SessionStopCoordinator({
       stopRequest: request,
       // The session went on after this stop: whoever made it away spoke to it since, or it was started again over it.
       ...(since && row.stopRequest?.doneAt && Date.parse(row.personStop?.at ?? '') <= Date.parse(request.requestedAt) ? { personStop: undefined } : {}),
-      ...(since?.ended ? {
+      // Its host's own record already says stopped: the end is not said again. The tracker drops a write that says one over
+      // that record, whole (the gate of applyUpdateToSession), and the stop read as pending for good.
+      ...(since?.ended && row.process_status === 'stopped' && row.status_reason === 'snapshot_projection' ? {} : since?.ended ? {
         process_status: 'stopped' as const, pid: undefined, errorMessage: undefined, activity: undefined,
         status_reason: 'daemon_reported_exit' as const, status_changed_by: 'daemon' as const, endCause: undefined,
       } : since ? (since.pid !== undefined ? { pid: since.pid } : {}) : request.state === 'confirmed' ? {

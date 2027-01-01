@@ -142,6 +142,16 @@ describe('a stop made while this server was away, taken when it is back', () => 
     expect(await row()).toMatchObject({ process_status: 'stopped', status_changed_by: 'daemon', stopRequest: { id: STOP, state: 'confirmed' } })
   })
 
+  it('the same, where the host\'s own record of it was taken before its journal was read to the end: that stop is settled too', async () => {
+    const { markSnapshotCovered, unmarkSnapshotCovered } = await import('../../src/core/session-snapshot-gate.js')
+    await updateSessionRecord(S, { process_status: 'stopped', status_reason: 'snapshot_projection', status_changed_by: 'snapshot', pid: undefined })
+    markSnapshotCovered(S, 400)
+    try {
+      await makeHost({ fence: STOP, pid: null }).drain(stop(1), resume(2))
+      expect(await row()).toMatchObject({ process_status: 'stopped', status_changed_by: 'snapshot', stopRequest: { id: STOP, state: 'confirmed' } })
+    } finally { unmarkSnapshotCovered(S) }
+  })
+
   it.each([
     ['asked after the new work', () => [resume(1), stop(2)]],
     ['asked again after the new work', () => [stop(1), resume(2), stop(3, LATER)]],
