@@ -19,10 +19,14 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants())
 
 // The host's daemon: it serves `walnut mcp-server`, and runs this build (the one a new server starts from).
-const host = { version: 'walnut-daemon-0123456789ab' as string | null }
+/** `starts`: what the server started beside the session does (walnut-mount-probe.ts); null: the host cannot be asked. */
+const host = { version: 'walnut-daemon-0123456789ab' as string | null, starts: null as boolean | null }
 vi.mock('../../src/providers/daemon-connection.js', async (orig) => ({
   ...(await orig<typeof import('../../src/providers/daemon-connection.js')>()),
-  getConnectedDaemonConnection: () => ({ hasCapability: (cap: string) => cap === 'walnut-mcp-v1', daemonVersion: host.version }),
+  getConnectedDaemonConnection: () => ({
+    hasCapability: (cap: string) => cap === 'walnut-mcp-v1' || (cap === 'host-script-v1' && host.starts !== null), daemonVersion: host.version, daemonDir: '/daemon-dir',
+    send: async () => ({ ok: true, code: 0, stdout: `walnut-start-check\n${host.starts ? '{"jsonrpc":"2.0","id":1,"result":{}}\n' : ''}` }),
+  }),
 }))
 
 import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
@@ -292,19 +296,26 @@ describe('a Walnut MCP server of an older build in a process that sits idle (the
     expect(sent('mcp_status')).toBe(1)
     // Running only for a background command the last turn left: between turns, restarted.
     st._activity = 'Background command running'
-    expect(await session.restartStaleWalnutServer()).toBe(true)
+    // A new server does not start there now: the old one, which works, stays, and the next sweep asks again.
+    host.starts = false
+    expect(await session.restartStaleWalnutServer()).toBe(false)
     expect(sent('mcp_status')).toBe(2)
+    expect(sent('mcp_reconnect')).toBe(0)
+    host.starts = true
+    expect(await session.restartStaleWalnutServer()).toBe(true)
+    expect(sent('mcp_status')).toBe(3)
     expect(sent('mcp_reconnect')).toBe(1)
     // Judged against that build: the next sweeps send nothing, even while the mock still says the old build.
     expect(await session.restartStaleWalnutServer()).toBe(false)
-    expect(sent('mcp_status')).toBe(2)
+    expect(sent('mcp_status')).toBe(3)
     // A background agent that may be calling the server: left alone.
     host.version = 'walnut-daemon-111111111111'
     const bg = (session as unknown as { _bgTasks: Map<string, Record<string, unknown>> })._bgTasks
     bg.set('agent-1', { status: 'running', isBackgrounded: true, taskType: 'local_agent', startedAt: Date.now() })
     expect(await session.restartStaleWalnutServer()).toBe(false)
-    expect(sent('mcp_status')).toBe(2)
+    expect(sent('mcp_status')).toBe(3)
     expect(sent('mcp_reconnect')).toBe(1)
+    host.starts = null
     await session.gracefulStop(true).catch(() => {})
   }, 40_000)
 })

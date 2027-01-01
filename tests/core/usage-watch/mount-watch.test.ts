@@ -11,8 +11,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeUsageWatchStore, readToolErrors, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
-import { _resetUsageRecorderForTesting, flushUsage } from '../../../src/core/usage-watch/record.js'
-import { initMountReply, judgeTurnTools, judgeWalnutMount, walnutServerBehind, recordToolsGone, TOOLS_GONE_CODE, walnutMountStatus, type MountSeen } from '../../../src/core/usage-watch/mount-watch.js'
+import { _resetUsageRecorderForTesting, flushUsage, MOUNT_OP } from '../../../src/core/usage-watch/record.js'
+import { initMountReply, judgeTurnTools, judgeWalnutMount, walnutServerBehind, recordToolsGone, recordToolsNotBack, TOOLS_GONE_CODE, walnutMountStatus, type MountSeen } from '../../../src/core/usage-watch/mount-watch.js'
+import { addObserveTap } from '../../../src/core/observability/metrics.js'
 import { hostWalnutMcpServer } from '../../../src/core/sessions/walnut-mcp-mount.js'
 import { SHORT_LIST_OP } from '../../../src/core/usage-watch/gateway-record.js'
 
@@ -184,5 +185,25 @@ describe('the drop in usage_watch', () => {
       [sid, SHORT_LIST_OP, TOOLS_GONE_CODE, 'mcp', 'local'],
       [sid, SHORT_LIST_OP, TOOLS_GONE_CODE, 'mcp', 'local'],
     ])
+  })
+
+  it('tools that did not come back ring the mount alarm after a drop too, and once over a server restart', () => {
+    const rang: string[] = []
+    const off = addObserveTap((name, _v, labels) => { if (name === 'usage.op.mount_failed') rang.push(labels?.op ?? '') })
+    try {
+      const v = { sid: 's-rake', taskId: 'task-rake', host: '__local__', status: 'no_tools', ms: 120_000 }
+      // The drop's own row rings nothing, and does not stand for the tools not coming back.
+      recordToolsGone({ sid: v.sid, host: null, why: 'no_tools' })
+      flushUsage()
+      expect(rang).toEqual([])
+      expect(recordToolsNotBack({ ...v, attached: true })).toBe(true)
+      flushUsage()
+      expect(rang).toEqual([MOUNT_OP])
+      // The server restarted and its next runner tried in vain as well.
+      expect(recordToolsNotBack({ ...v, attached: true })).toBe(false)
+      // A process started since is another one.
+      expect(recordToolsNotBack({ ...v, attached: false })).toBe(true)
+      expect(rang).toHaveLength(2)
+    } finally { off() }
   })
 })

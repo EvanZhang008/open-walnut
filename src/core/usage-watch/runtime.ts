@@ -7,6 +7,7 @@ import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
 import { OWN_FAULT_CLASSES, type UsageKind } from './agg.js'
 import { badArgShareSince, flushEvents, flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
+import { withoutToolsLine } from './mount-watch.js'
 import { wrongCallersLine } from './wrong-callers.js'
 import { eventsLine, leadFor, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
@@ -92,7 +93,7 @@ export function alarmLine(input: Pick<RouteAlarmInput, 'def' | 'inst'>, target: 
   // The last minute's calls are in the count and not on disk yet.
   flushEvents()
   const detail = eventsLine(target.kind, target.name, PROBLEMS_OF[inst.defId] ?? [], read)
-  const callers = inst.defId === 'usage.bad_args' ? wrongCallersLine(target.name, read.since) : null
+  const callers = inst.defId === 'usage.bad_args' ? wrongCallersLine(target.name, read.since) : inst.defId === 'usage.mount' ? withoutToolsLine(read.since) : null
   return `${[counted, ...(detail ? [clause(detail)] : []), ...(callers ? [callers] : [])].join('; ')}.`
 }
 

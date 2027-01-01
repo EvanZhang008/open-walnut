@@ -38,6 +38,7 @@ import { unwritableSettingsFile } from './settings-file-access.js'
 import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
 import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
+import { WalnutMountRecovery } from './walnut-mount-recovery.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
 import { inputsTakenBack, personInputStamp } from '../core/sessions/person-input-stamp.js'
 import { turnEvidenceAt } from '../core/sessions/turn-evidence.js'
@@ -889,6 +890,8 @@ export { outputFileCheckResult, stripCliStartupNoise, isBenignSshStderr }
 
 /** The Walnut mount verdicts (core/sessions/walnut-mount-verdict.ts): one list, read by a session's "What it reads" too. */
 const MOUNT_STARTED = WALNUT_MOUNT_STARTED
+/** A Walnut mount verdict a restart of the server may mend (walnut-mount-recovery.ts). */
+const MOUNT_RECOVERS: ReadonlySet<string> = new Set(['failed', 'needs-auth'])
 const MOUNT_NOT_HAD = WALNUT_MOUNT_NOT_HAD
 
 /**
@@ -4150,6 +4153,7 @@ export class ClaudeCodeSession {
     if (this.claudeSessionId) this.handBackAnsweringLines(this.claudeSessionId, unansweredLines(this.claudeSessionId), 'replaced', true)
     this._startedMarks.clear()
     this._initSeenThisProcess = false
+    this._walnutMountRecovery.ended()
     this._mountCountedThisProcess = false
     this._initAnswerCount = null
     this._startDeathOffered = false
@@ -5045,6 +5049,11 @@ export class ClaudeCodeSession {
     ])]
     session._walnutMountVerdict = record.mcpMountStatus?.walnut
     session._processStatus = record.process_status ?? 'running'
+    // A server restart ends the following of a turn that runs without the tools: it goes on here, after
+    // a look (the process is not attached yet).
+    if (session.pid !== null && session._processStatus === 'running' && (MOUNT_RECOVERS.has(session._walnutMountVerdict ?? '') || session._walnutMountVerdict === 'pending')) {
+      session._walnutMountRecovery.begin(session.pid, { status: 'pending' })
+    }
     session._mode = record.mode ?? 'default'
     session._modeFromLaunch = record.modeFromLaunch === true && record.modeChosen !== true
     session._modeUnverified = true
@@ -5836,6 +5845,8 @@ export class ClaudeCodeSession {
       toolUseDedupHits: this._toolUseDedupHits,
     })
     this.stopMonitoring()
+    // The process lives on: whoever attaches next goes on with it.
+    this._walnutMountRecovery.stop()
     this._transport?.detach()
     this._active = false
     this.closeCatchUp()
@@ -9410,7 +9421,8 @@ export class ClaudeCodeSession {
           // Real use counts each process's mount once, on the first init that settled it: the CLI
           // announces itself at every turn's start, and a mount still starting is told by a later one.
           // Never an init read again after a restart, nor a process this server did not start.
-          if (status.walnut && status.walnut !== 'pending' && !this._isHistoryLine()) this.countMountStart(status.walnut)
+          // One that failed is restarted first, and counted only when that does not bring it back (walnutMountGone).
+          if (status.walnut && status.walnut !== 'pending' && !MOUNT_RECOVERS.has(status.walnut) && !this._isHistoryLine()) this.countMountStart(status.walnut)
           // This turn's own Walnut tools: a turn that starts without them is counted and mended now.
           if (status.walnut && status.walnut !== 'blocked' && !this._isHistoryLine()) this.checkTurnWalnutTools(sys)
           if (this.claudeSessionId) {
@@ -12966,6 +12978,81 @@ export class ClaudeCodeSession {
     return true
   }
 
+  /**
+   * A mount seen gone. One that was never up is no drop: it is being started again
+   * (walnut-mount-recovery.ts), and counts as a start that failed only when that does not work.
+   */
+  private walnutMountGone(gone: string, drop: { why: string; fresh: boolean }, record: typeof import('../core/usage-watch/mount-watch.js').recordToolsGone): void {
+    const sid = this.claudeSessionId
+    if (!sid || this.pid === null) return
+    if (!this._mountCountedThisProcess && this._spawnedAtMs > 0) this._walnutMountSeen = { pid: this.pid, told: true }
+    else if (this._walnutGaveUp === this.pid) return
+    else record({ sid, taskId: this.taskId, host: this._host, ...drop })
+  }
+
+  /** Brings the Walnut tools back while a turn runs without them (walnut-mount-recovery.ts). */
+  private readonly _walnutMountRecovery = new WalnutMountRecovery({
+    same: (pid) => this.pid === pid && !!this._transport && this._processStatus !== 'stopped',
+    state: async (pid) => {
+      const { walnutMountStatus } = await import('../core/usage-watch/mount-watch.js')
+      const starts = this._walnutStarts
+      const reply = await this.readControlPayload('mcp-status', 'mcp_status', 10_000).catch(() => null)
+      // An answer from before a restart that came meanwhile says nothing of the new server.
+      return this.pid === pid && this._walnutStarts === starts ? walnutMountStatus(reply) : null
+    },
+    restart: async (pid, tries) => {
+      // A server whose config names a program that is gone fails every restart: every second try gives
+      // it the mount this install has now (mcp_set_servers), as the next turn's line would.
+      if (tries % 2 === 0 && MOUNT_NOT_HAD.has(this._walnutMountVerdict ?? '')) {
+        // One already out (a message, a turn end) is this try.
+        if (!this._liveWalnutMount?.inFlight) this._liveWalnutMount = null
+        await this.ensureLiveWalnutMount()
+        return
+      }
+      await this.reconnectWalnutServer(pid, 'its server did not start', undefined, () => this._walnutMountRecovery.active)
+    },
+    callersRunning: () => this.mcpCallersRunning(Date.now(), Date.now() - ClaudeCodeSession.STALE_SERVER_CALLER_WAIT_MS),
+    failed: (pid, state) => { if (this.pid === pid && state.status !== 'connected') this.noteWalnutMountVerdict('failed') },
+    back: (pid, info) => {
+      if (this.pid !== pid) return
+      this.countMountStart('connected')
+      this._walnutMountSeen = { pid }
+      this._walnutGaveUp = null
+      this._requestedMcpServers = [...new Set([...this._requestedMcpServers, 'walnut'])]
+      this.noteWalnutMountVerdict('connected')
+      if (info.tries > 0) log.session.info('walnut tools are back in the running session', { sessionId: this.claudeSessionId, taskId: this.taskId, pid, ...info })
+    },
+    // Counted as its start (a process this server started): a server refused or absent is no fault to mend.
+    refused: (pid, status) => { if (this.pid === pid) this.countMountStart(status) },
+    gaveUp: (pid, info) => {
+      log.session.warn('walnut tools did not come back', { sessionId: this.claudeSessionId, taskId: this.taskId, pid, ...info })
+      const sid = this.claudeSessionId
+      if (!sid || this._walnutGaveUp === pid) return
+      // An attached process may have been told of before the server restarted: its row stands.
+      const attached = this._spawnedAtMs <= 0
+      this._walnutGaveUp = pid
+      this._mountCountedThisProcess = true
+      void import('../core/usage-watch/mount-watch.js').then(({ recordToolsNotBack }) =>
+        recordToolsNotBack({ sid, taskId: this.taskId, host: this._host, status: info.status, ms: info.ms, attached })).catch(() => {})
+    },
+  })
+
+  /** The process whose tools were told as not coming back: once each. */
+  private _walnutGaveUp: number | null = null
+
+  /** What the process's Walnut mount is now, kept as an init's own verdict is (the record too, for a server that attaches later). */
+  private noteWalnutMountVerdict(verdict: 'connected' | 'failed'): void {
+    if (this._walnutMountVerdict === verdict) return
+    this._walnutMountVerdict = verdict
+    const sid = this.claudeSessionId
+    if (!sid) return
+    void trackerLater(({ updateSessionRecordConditionally }) =>
+      updateSessionRecordConditionally(sid,
+        (record) => ({ mcpMountStatus: { ...(record.mcpMountStatus ?? {}), walnut: verdict } }),
+        (record) => record.mcpMountStatus?.walnut !== verdict, { judgeStub: true, preserveLastActiveAt: true }),
+    ).catch(() => {})
+  }
+
   /** What this runner last saw of its process's Walnut mount (usage-watch/mount-watch.ts). */
   private _walnutMountSeen: import('../core/usage-watch/mount-watch.js').MountSeen | undefined
   /** When this runner last asked a process for its mount, and which process (the turn-end gap). */
@@ -13007,8 +13094,8 @@ export class ClaudeCodeSession {
       const { seen, gone } = judgeWalnutMount(this._walnutMountSeen, pid, reply)
       this._walnutMountSeen = seen
       // A mount every init so far called still starting, gone now, never started: counted as its start.
-      if (gone && !this.countMountStart(gone)) recordToolsGone({ sid, taskId: this.taskId, host: this._host, why: gone, fresh })
-      else if (!gone && walnutMountStatus(reply)?.status === 'connected') this.countMountStart('connected')
+      if (gone) { this.walnutMountGone(gone, { why: gone, fresh }, recordToolsGone); this._walnutMountRecovery.begin(pid, walnutMountStatus(reply)!) }
+      else if (walnutMountStatus(reply)?.status === 'connected') { this.countMountStart('connected'); this._walnutMountRecovery.arrived(pid) }
       // A server started from an older build than its host runs now keeps that build's faults for the
       // session's whole life: restarted between turns, with no background work that may be calling it.
       if (!gone && !this._walnutReconnecting) await this.restartWalnutServerBehind(pid, reply)
@@ -13039,7 +13126,7 @@ export class ClaudeCodeSession {
       const { next, dropped } = judgeTurnTools(this._walnutTurnTools, pid, sys)
       this._walnutTurnTools = next
       // The drop is over when a turn starts with them: the next one counts, whenever it comes.
-      if (next.had) this._walnutReconnectDue = null
+      if (next.had) { this._walnutReconnectDue = null; this._walnutGaveUp = null }
       // Every turn start is judged, whether or not it asks for a restart: a turn that starts without
       // them is a turn without them even when they come back before it ends, a process's first turn
       // too (2026-11-28: a resumed process's first turn began with walnut connected and none of its
@@ -13052,8 +13139,12 @@ export class ClaudeCodeSession {
         const fresh = this._walnutMountSeen === undefined
         const { seen, gone } = judgeWalnutMount(this._walnutMountSeen, pid, reply)
         this._walnutMountSeen = seen
-        if (gone && !this.countMountStart(gone)) recordToolsGone({ sid, taskId: this.taskId, host: this._host, why: `turn_${gone}`, fresh })
+        if (gone) this.walnutMountGone(gone, { why: `turn_${gone}`, fresh }, recordToolsGone)
       }
+      // Without them the turn is followed until they are there; a drop's own restart (below) goes first.
+      const state = walnutMountStatus(reply)
+      if (next.had) this._walnutMountRecovery.arrived(pid)
+      else if (state) this._walnutMountRecovery.begin(pid, dropped ? { status: 'pending' } : state)
       // A restart still waiting (for background agents) is tried at each turn start without the tools too.
       if (!dropped) { if (this._walnutReconnectDue) void this.reconnectDueWalnutServer(); return }
       this._walnutReconnectDue = { pid, at: Date.now() }
@@ -13072,7 +13163,7 @@ export class ClaudeCodeSession {
     if (!due) return
     if (due.pid !== this.pid) { this._walnutReconnectDue = null; return }
     if (this.mcpCallersRunning(due.at) && Date.now() - due.at < ClaudeCodeSession.RECONNECT_WAIT_MS) return
-    await this.reconnectWalnutServer(due.pid, 'turn started without its tools')
+    await this.reconnectWalnutServer(due.pid, 'turn started without its tools', undefined, () => this._walnutReconnectDue === due)
   }
 
   /** How long a restart of the Walnut server waits for background agents that may be calling it. */
@@ -13100,15 +13191,16 @@ export class ClaudeCodeSession {
     const running = await this.hostWalnutBuild()
     const behind = walnutServerBehind(reply, running)
     // Judged for good against this host build (the idle sweep asks no more until it changes) only when
-    // the answer is final: the server is not behind, or its restart is tried now. A restart put off for a
+    // the answer is final: the server is not behind, or its restart goes out (or did). A restart put off for a
     // turn or a background agent is asked again by the next sweep.
     const judged = () => { if (running) this._walnutBuildJudged = { pid, running } }
-    if (!behind) { judged(); return false }
+    if (!behind || this._walnutReconnects.has(`${pid}:build:${behind}`)) { judged(); return false }
     // Between turns only, and with nothing in the background that may be calling it (a call in flight
     // is cut by the restart). The next turn end asks again (at most every TURN_END_MOUNT_GAP_MS).
-    if (!this.betweenTurns() || this.mcpCallersRunning(undefined, callersSince) || this.pid !== pid) return false
-    judged()
-    return this.reconnectWalnutServer(pid, `server build ${behind}, host runs ${running}`, `build:${behind}`)
+    const quiet = () => this.betweenTurns() && !this.mcpCallersRunning(undefined, callersSince)
+    if (!quiet() || this.pid !== pid) return false
+    return this.reconnectWalnutServer(pid, `server build ${behind}, host runs ${running}`, `build:${behind}`,
+      () => { if (!quiet()) return false; judged(); return true })
   }
 
   /** The build this session's host's Walnut server runs now (the one a new walnut MCP server there starts from), or null. */
@@ -13181,15 +13273,23 @@ export class ClaudeCodeSession {
   private _walnutReconnectDue: { pid: number; at: number } | null = null
   /** A restart is out: a turn starting meanwhile is judged as the new server's first. */
   private _walnutReconnecting = false
+  /** Restarts of the server asked of a process, by either request: one wanted before another came is not wanted after it. */
+  private _walnutStarts = 0
 
   /**
    * Restart this process's walnut MCP server (`mcp_reconnect`): a new one lists the tools (its kept list
    * at once) and runs the build its host runs now. One at a time; with `once`, one try per process and
-   * key. A CLI that does not know the request answers an error, and nothing changes.
+   * key. A CLI that does not know the request answers an error, and nothing changes. A server that does
+   * not start there now is not asked for (walnutServerStarts): whatever asked asks again later. `still`:
+   * whether the restart is still right once that is known, asked last before it goes out. Never beside
+   * a live mount, which restarts the same server.
    */
-  private async reconnectWalnutServer(pid: number, why: string, once?: string): Promise<boolean> {
+  private async reconnectWalnutServer(pid: number, why: string, once?: string, still: () => boolean = () => true): Promise<boolean> {
     const key = once === undefined ? undefined : `${pid}:${once}`
-    if (this._walnutReconnecting || (key && this._walnutReconnects.has(key)) || !this._transport || this.pid !== pid) return false
+    const free = () => !this._walnutReconnecting && !this._liveWalnutMount?.inFlight && !(key && this._walnutReconnects.has(key)) && !!this._transport && this.pid === pid
+    const starts = this._walnutStarts
+    if (!free() || !(await this.walnutServerStarts(why)) || !free() || this._walnutStarts !== starts || !still()) return false
+    this._walnutStarts++
     if (key) this._walnutReconnects.add(key)
     this._walnutReconnecting = true
     // Strict: Claude Code's success answer carries no payload, so only an error or a timeout is a failure
@@ -13209,8 +13309,27 @@ export class ClaudeCodeSession {
         if (this._walnutReconnectDue?.pid === pid) this._walnutReconnectDue = null
       }
     }
+    // Until its first answer, as a mount just given: a message sent now asks for no second restart of it.
+    if (error === undefined && this.pid === pid && MOUNT_RECOVERS.has(this._walnutMountVerdict ?? '')) this._walnutMountVerdict = 'pending'
     log.session.info('walnut MCP server restarted', { sessionId: this.claudeSessionId, taskId: this.taskId, pid, why, ok: error === undefined, ...(error ? { error } : {}) })
     return error === undefined
+  }
+
+  /** One start of the server at a time, shared by all who ask (walnut-mount-probe.ts). */
+  private _walnutProbe: Promise<boolean> | null = null
+
+  /** Whether the Walnut server starts on this session's host now; true too when the host cannot be asked. */
+  private walnutServerStarts(why: string): Promise<boolean> {
+    this._walnutProbe ??= (async () => {
+      const [{ liveWalnutMcpServers, hostWalnutMcpServer }, { walnutServerStarts }] = await Promise.all([
+        sessionPort().launch.loadWalnutMcpMount(), import('./walnut-mount-probe.js'),
+      ])
+      const server = liveWalnutMcpServers(await this.walnutMountInput(this._profile, this._host))?.walnut ?? hostWalnutMcpServer()
+      const starts = await walnutServerStarts(this._host, server, this.claudeSessionId ?? '')
+      if (starts === false) log.session.warn('walnut MCP server does not start on this host now: the session is not asked to restart it', { sessionId: this.claudeSessionId, taskId: this.taskId, host: this._host, why })
+      return starts !== false
+    })().catch(() => true).finally(() => { this._walnutProbe = null })
+    return this._walnutProbe
   }
 
   private ensureLiveWalnutMount(): Promise<void> {
@@ -13240,6 +13359,12 @@ export class ClaudeCodeSession {
         if (input.hostServesMcp) state.done = true
         return
       }
+      // One that did not start may hang again, and the session reads no line meanwhile. Not this process's
+      // one try: the next turn, or the recovery, asks again.
+      const starts = this._walnutStarts
+      const down = () => MOUNT_RECOVERS.has(this._walnutMountVerdict ?? '')
+      if (down() && (!(await this.walnutServerStarts('its mount did not start')) || this.pid !== state.pid || !down() || this._walnutStarts !== starts || this._walnutReconnecting)) return
+      this._walnutStarts++
       state.tries++
       if (state.tries >= 2) state.done = true
       const reply = await this.readControlPayloadWithRequest(

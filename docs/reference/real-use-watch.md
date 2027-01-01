@@ -45,8 +45,13 @@ On the leader only, in `WALNUT_HOME/local/usage-watch.sqlite` (this machine, nev
   end with none, and the turn-end ask may see the mount back by then). A process's first turn, and the
   first after its server (re)started, are left to the turn end: a new server's first list often comes
   within the turn. A restart waits, at most 10 minutes, for a background
-  agent that may be calling the server (never for a background shell command), and tools that never
-  come back are restarted once, not at every turn. The
+  agent that may be calling the server (never for a background shell command). Whatever turn runs
+  without the tools, a process's first too, is followed until they are there
+  (`src/providers/walnut-mount-recovery.ts`): Claude Code gives a server 60 s at a start and never
+  tries it again. Each try starts the same server once beside the session first
+  (`walnut-mount-probe.ts`), since Claude Code reads no line while a server that hangs starts. Only
+  tools that do not come back after three tries (about two minutes), or whose process ended after a
+  try that failed, ring `usage.mount`, which names the tasks. The
   host's server names its build in `serverInfo.version`; one older than its machine's daemon runs now
   is restarted between turns, once per build, with no background work running (`walnutServerBehind`;
   the hub's own mount is never judged). A report whose range starts before the first recorded failure

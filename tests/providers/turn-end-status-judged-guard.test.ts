@@ -592,8 +592,9 @@ const JUDGED_CLEAN = new Map<string, string>([
  *  106: what one input of his speaks to is noted on it, a patch and a predicate that always holds (inputSpeaksTo there).
  *  112: the loss of a machine is marked as told and as gone on with, and a stop is owed until what was done away is
  *  known, each a patch and a predicate (pods/sessions-back.ts, sessions/task-complete-stop.ts).
- *  107: the mode a start came to is saved, a patch and a predicate read, one site in JUDGED_CLEAN (settleLaunchMode). */
-const CHECKED = 112 + JUDGED_CLEAN.size
+ *  107: the mode a start came to is saved, a patch and a predicate read, one site in JUDGED_CLEAN (settleLaunchMode).
+ *  114: what a running process's Walnut mount is now, a patch and a predicate (noteWalnutMountVerdict). */
+const CHECKED = 114 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

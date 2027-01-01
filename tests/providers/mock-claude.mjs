@@ -201,10 +201,28 @@ let mcpStatusAnswered = false;
 // runtime exiting before it answers): init reports it `failed`. A path inside a compiled file
 // (`/$bunfs/...`) is the binary's own.
 const failedMcpServers = new Set();
+// MOCK_CLAUDE_MCP_FAIL_STARTS=N: a server's first N starts fail (the spawn's own, then each restart), as one
+// that does not answer in time; or a file path holding the number, read at each start.
+const mcpStarts = new Map();
+const startFails = (name) => {
+  const n = (mcpStarts.get(name) ?? 0) + 1;
+  mcpStarts.set(name, n);
+  let spec = process.env.MOCK_CLAUDE_MCP_FAIL_STARTS ?? '0';
+  try { if (spec.includes('/')) spec = fs.readFileSync(spec, 'utf8').trim(); } catch { spec = '0'; }
+  return n <= Number(spec);
+};
 // Each server's config as given, so a changed one restarts it (mcp_set_servers, below).
 const mcpConfigs = new Map();
 const mcpConfigOf = (srv) => { const { type: _type, ...rest } = srv ?? {}; return JSON.stringify(rest); };
 const fileGone = (p) => typeof p === 'string' && p.startsWith('/') && !p.startsWith('/$bunfs/') && !fs.existsSync(p);
+// What MOCK_CLAUDE_MCP_STATUS says of each server now (the mcp_status answer, below).
+const saidMcpStatus = () => {
+  let spec = process.env.MOCK_CLAUDE_MCP_STATUS ?? '';
+  try { if (spec && !spec.includes('=')) spec = fs.readFileSync(spec, 'utf8').trim(); } catch { spec = ''; }
+  return Object.fromEntries(spec.split(',').filter((p) => p.includes('=')).map((p) => p.split('=')));
+};
+/** A start of this server now ends in `failed`. */
+const doesNotStart = (name, srv) => startFails(name) || fileGone(srv?.command) || fileGone(srv?.args?.[0]) || saidMcpStatus()[name] === 'failed';
 // What the last mcp_status answer said of each server (MOCK_CLAUDE_MCP_STATUS): a server stays so into
 // the next turn's init, as one that failed stays failed in Claude Code's inits until it restarts.
 const answeredMcpStatus = new Map();
@@ -259,7 +277,7 @@ for (let i = 0; i < args.length; i++) {
         liveMcpServers = Object.keys(servers).filter((n) => !absent.includes(n));
         for (const [n, srv] of Object.entries(servers)) {
           mcpConfigs.set(n, mcpConfigOf(srv));
-          if (fileGone(srv?.command) || fileGone(srv?.args?.[0])) failedMcpServers.add(n);
+          if (fileGone(srv?.command) || fileGone(srv?.args?.[0]) || startFails(n)) failedMcpServers.add(n);
         }
       } catch { /* not JSON: none */ }
     }
@@ -538,15 +556,18 @@ if (inputFormat === 'stream-json') {
           }) + '\n');
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'mcp_set_servers') {
           const servers = parsed.request.servers ?? {};
-          // A server whose file is gone does not start: the real CLI names it in `errors`.
-          const errors = {};
-          for (const [n, srv] of Object.entries(servers)) if (fileGone(srv?.command) || fileGone(srv?.args?.[0])) errors[n] = 'ENOENT: no such file or directory';
-          const names = Object.keys(servers).filter((n) => !errors[n]);
-          // As Claude Code 2.1.322 answers (probed 2026-11-25): a server given a changed config is
-          // restarted and named in `added` (a failed one then connects); the same config is not.
-          const added = names.filter((n) => !liveMcpServers.includes(n) || mcpConfigs.get(n) !== mcpConfigOf(servers[n]));
+          const names = Object.keys(servers), errors = {};
+          // As Claude Code 2.1.356 answers (probed 2027-01-01): a new server, one given a changed config and
+          // one that had failed are started and named in `added`; one that does not start is named in `errors`
+          // too, and stays listed as failed.
+          const added = names.filter((n) => !liveMcpServers.includes(n) || failedMcpServers.has(n) || mcpConfigs.get(n) !== mcpConfigOf(servers[n]));
           for (const n of names) mcpConfigs.set(n, mcpConfigOf(servers[n]));
-          for (const n of added) { failedMcpServers.delete(n); answeredMcpStatus.delete(n); }
+          for (const n of added) {
+            const gone = fileGone(servers[n]?.command) || fileGone(servers[n]?.args?.[0]);
+            if (gone) errors[n] = 'ENOENT: no such file or directory';
+            if (doesNotStart(n, servers[n])) failedMcpServers.add(n); else failedMcpServers.delete(n);
+            answeredMcpStatus.delete(n);
+          }
           const removed = liveMcpServers.filter((n) => !names.includes(n));
           liveMcpServers = names;
           process.stdout.write(JSON.stringify({
@@ -555,9 +576,14 @@ if (inputFormat === 'stream-json') {
           }) + '\n');
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'mcp_reconnect') {
           // The real CLI restarts the named server and answers once it is connected (2.1.322).
-          failedMcpServers.delete(parsed.request.serverName);
-          answeredMcpStatus.delete(parsed.request.serverName);
-          process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: parsed.request_id } }) + '\n');
+          // One whose program is gone, or that does not answer in time, stays failed and the answer is an error.
+          const again = parsed.request.serverName, config = mcpConfigs.has(again) ? JSON.parse(mcpConfigs.get(again)) : null;
+          const stays = doesNotStart(again, config);
+          if (stays) failedMcpServers.add(again); else failedMcpServers.delete(again);
+          answeredMcpStatus.delete(again);
+          process.stdout.write(JSON.stringify({ type: 'control_response', response: stays
+            ? { subtype: 'error', request_id: parsed.request_id, error: `Server status: failed` }
+            : { subtype: 'success', request_id: parsed.request_id } }) + '\n');
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'list_models' && process.env.MOCK_LIST_MODELS) {
           // MOCK_LIST_MODELS="opus=Opus 5.5,gpt-6.2-sol=GPT-6.2 Sol": the CLI's model menu (2.1.322 list_models),
           // as a host whose Claude Code also routes another maker's models offers it. Unset: no answer, as before.
@@ -571,9 +597,7 @@ if (inputFormat === 'stream-json') {
           // and a connected server's tools by name and annotations. MOCK_CLAUDE_MCP_STATUS="walnut=failed" (or a file
           // path holding that text, read at each request) says what one is, "walnut=connected:0" a
           // connected one with no tool; the rest are connected with three tools.
-          let spec = process.env.MOCK_CLAUDE_MCP_STATUS ?? '';
-          try { if (spec && !spec.includes('=')) spec = fs.readFileSync(spec, 'utf8').trim(); } catch { spec = ''; }
-          const said = Object.fromEntries(spec.split(',').filter((p) => p.includes('=')).map((p) => p.split('=')));
+          const said = saidMcpStatus();
           const row = (name) => {
             const [status, count] = String(said[name] ?? (failedMcpServers.has(name) ? 'failed' : 'connected')).split(':');
             answeredMcpStatus.set(name, status);

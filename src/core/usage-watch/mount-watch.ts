@@ -19,8 +19,9 @@
  */
 import { log } from '../../logging/index.js'
 import { isHostWalnutMount } from '../sessions/walnut-mcp-mount.js'
+import { MOUNT_OP } from './counters.js'
 import { SHORT_LIST_OP } from './gateway-record.js'
-import { recordToolError } from './record.js'
+import { recordMountVerdict, recordToolError } from './record.js'
 import { readToolErrors } from './store.js'
 
 export const TOOLS_GONE_CODE = 'tools_gone'
@@ -118,6 +119,31 @@ export function judgeWalnutMount(prev: MountSeen | undefined, pid: number, reply
   const why = m.status === 'connected' ? 'no_tools' : m.status
   if (was.told) return { seen: was }
   return { seen: { pid, told: true }, gone: why }
+}
+
+/** A mount refused by a policy or the user's settings is by design (record.ts recordMountVerdict), not one that did not come up. */
+const isMountFault = (r: { op: string; code?: string }): boolean => r.op === MOUNT_OP && r.code !== 'mount_blocked' && r.code !== 'mount_disabled'
+
+/**
+ * A running session whose tools were tried for and did not come back (walnut-mount-recovery.ts): rings
+ * the alarm whether it never had them, lost them, or was attached after a server restart. `attached`:
+ * this server did not start the process, so a row of the last hours already stands for it.
+ */
+export function recordToolsNotBack(v: { sid: string; taskId?: string | null; host?: string | null; status: string; ms: number; attached: boolean }, now = Date.now()): boolean {
+  if (v.attached && readToolErrors({ since: now - TOLD_KEEP_MS, session: v.sid }).some((r) => r.sid === v.sid && isMountFault(r))) return false
+  recordMountVerdict({ sid: v.sid, ...(v.taskId ? { taskId: v.taskId } : {}), host: !v.host || v.host === '__local__' ? 'local' : v.host, status: v.status, ms: v.ms, now })
+  return true
+}
+
+/** Names told in one line; the rest are counted. */
+const TASKS_TOLD = 5
+
+/** Whose Walnut tools did not come up since `since`, for the alarm's line (health-monitor usage.mount): who is to act must know where. */
+export function withoutToolsLine(since: number): string | null {
+  const rows = readToolErrors({ since }).filter(isMountFault)
+  const who = [...new Map(rows.map((r) => [r.sid, `${r.taskId ? `task ${r.taskId}` : `session ${r.sid}`} on ${r.host ?? 'local'}`])).values()]
+  if (!who.length) return null
+  return `without them: ${who.slice(0, TASKS_TOLD).join(', ')}${who.length > TASKS_TOLD ? ` and ${who.length - TASKS_TOLD} more` : ''}`
 }
 
 /**

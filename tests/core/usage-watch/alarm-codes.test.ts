@@ -15,7 +15,7 @@ import { readAlive, closeUsageWatchStore, setUsageWatchFile } from '../../../src
 import { MOUNT_OP } from '../../../src/core/usage-watch/counters.js'
 import { OWN_FAULT_CLASSES } from '../../../src/core/usage-watch/agg.js'
 import { toolErrorCode } from '../../../src/core/usage-watch/normalize.js'
-import { _resetUsageRecorderForTesting, recordConfirmedCut, recordHttp, recordOpCall } from '../../../src/core/usage-watch/record.js'
+import { _resetUsageRecorderForTesting, recordConfirmedCut, recordHttp, recordOpCall, recordToolError } from '../../../src/core/usage-watch/record.js'
 import { alarmLine } from '../../../src/core/usage-watch/runtime.js'
 import { USAGE_ALARMS } from '../../../src/core/health-monitor/usage-alarms.js'
 import { namedOpFailure } from '../../../src/providers/tool-call-output.js'
@@ -93,6 +93,18 @@ describe('an alarm names the codes of what it counted', () => {
       const target = def.metric.includes('{route=') ? { kind: 'http' as const, name: 'GET /api/x' } : { kind: 'op' as const, name: def.id === 'usage.mount' ? MOUNT_OP : 'browser' }
       expect(line(def.id, 1, target), def.id).toContain('; ')
     }
+  })
+
+  it('an alarm of Walnut tools that did not come up names whose', () => {
+    call('error', 'mount_failed', NOW - 1_000, MOUNT_OP)
+    for (const [sid, taskId] of [['s-rake', 'task-rake'], ['s-hoe', undefined]] as const) recordToolError({ at: NOW - 1_000, sid, ...(taskId ? { taskId } : {}), host: 'local', op: MOUNT_OP, client: 'mcp', code: 'mount_failed' })
+    const words = line('usage.mount', 2, { kind: 'op', name: MOUNT_OP })
+    expect(words).toContain('task task-rake on local')
+    expect(words).toContain('session s-hoe on local')
+    // One the user's settings or a policy refused came up as it should: no name to look at.
+    recordToolError({ at: NOW - 1_000, sid: 's-off', host: 'local', op: MOUNT_OP, client: 'mcp', code: 'mount_disabled' })
+    recordToolError({ at: NOW - 1_000, sid: 's-barred', host: 'local', op: MOUNT_OP, client: 'mcp', code: 'mount_blocked' })
+    expect(line('usage.mount', 2, { kind: 'op', name: MOUNT_OP })).not.toMatch(/s-off|s-barred/)
   })
 
   it('a session reads the same code the alarm names, for an answer of a 5xx', () => {

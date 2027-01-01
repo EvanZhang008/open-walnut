@@ -116,7 +116,7 @@ export type TaskDirPlacePort = Pick<typeof import('./task-dir-place.js'), 'local
 export type OrgOwnFolderPort = Pick<typeof import('./org-own-folder.js'), 'moveToOwnFolderBeforeSpawn'>;
 export type ProfilesPort = Pick<typeof import('./profiles.js'), 'walnutMcpProfile'>;
 export type WalnutMcpMountPort = Pick<typeof import('./walnut-mcp-mount.js'),
-  'WALNUT_MCP_CAPABILITY' | 'currentHubMounts' | 'isHostWalnutMount' | 'liveWalnutMcpServers' | 'withWalnutMcpMount'>;
+  'WALNUT_MCP_CAPABILITY' | 'currentHubMounts' | 'hostWalnutMcpServer' | 'isHostWalnutMount' | 'liveWalnutMcpServers' | 'withWalnutMcpMount'>;
 export type ToolListingKeyPort = Pick<typeof import('./tool-listing-key.js'), 'WALNUT_MCP_LISTING_ENV' | 'toolListingNamesForSpawn'>;
 export type HostModelCatalogPort = Pick<typeof import('../host-model-catalog.js'),
   'getHostModelCatalog' | 'saveHostModelCatalog'>;

@@ -23,9 +23,19 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 
 // Which hosts' daemons serve `walnut mcp-server` (capability walnut-mcp-v1).
 const serving = { on: true }
+/** What starting the server beside the session gives (walnut-mount-probe.ts); null: a host that cannot be asked. */
+const beside: { starts: boolean | null; asked: number; gate: Promise<void> | null } = { starts: null, asked: 0, gate: null }
 vi.mock('../../src/providers/daemon-connection.js', async (orig) => ({
   ...(await orig<typeof import('../../src/providers/daemon-connection.js')>()),
-  getConnectedDaemonConnection: () => ({ hasCapability: (cap: string) => serving.on && cap === 'walnut-mcp-v1' }),
+  getConnectedDaemonConnection: () => ({
+    hasCapability: (cap: string) => serving.on && (cap === 'walnut-mcp-v1' || (cap === 'host-script-v1' && beside.starts !== null)),
+    daemonDir: '/daemon-dir',
+    send: async () => {
+      beside.asked++
+      await beside.gate
+      return beside.starts ? { ok: true, code: 0, stdout: 'walnut-start-check\n{"jsonrpc":"2.0","id":1,"result":{}}\n' } : { ok: true, code: null, stdout: 'walnut-start-check\n', timedOut: true }
+    },
+  }),
 }))
 
 // The hub's mount as this install builds it (profiles.ts walnutMcpProfile); null: the real one, which
@@ -37,6 +47,7 @@ vi.mock('../../src/core/sessions/profiles.js', async (orig) => {
 })
 
 import { ClaudeCodeSession, LIVE_MOUNT_LINE_WAIT_MS } from '../../src/providers/claude-code-session.js'
+import { WalnutMountRecovery } from '../../src/providers/walnut-mount-recovery.js'
 import { readFileSync } from 'node:fs'
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
@@ -374,6 +385,8 @@ describe('a process whose Walnut MCP server is gone is counted once per drop', (
       await fsp.writeFile(statusFile, 'walnut=connected')
       expect(await session.writeMessage('snapshot-clean-turn:three')).toBe(true)
       await waitUntil(() => results >= 3 && asked() >= 3, 15000, 'third turn end asked')
+      // Seen connected: the recovery (walnut-mount-recovery.ts) asks too, so the count alone is not this turn end's answer.
+      await waitUntil(() => (session as unknown as { _walnutMountSeen?: { told?: boolean } })._walnutMountSeen?.told !== true, 15000, 'the mount seen connected')
       expect(gone()).toHaveLength(1)
       await fsp.writeFile(statusFile, 'walnut=failed')
       expect(await session.writeMessage('snapshot-clean-turn:four')).toBe(true)
@@ -526,6 +539,11 @@ describe('a hub mount its record kept names this install at every spawn, and rea
     await fsp.rm(usageDir, { recursive: true, force: true })
   })
 
+  const waits = { LOOK_MS: WalnutMountRecovery.LOOK_MS, WAITS_MS: WalnutMountRecovery.WAITS_MS, AGAIN_MS: WalnutMountRecovery.AGAIN_MS }
+  afterEach(() => { Object.assign(WalnutMountRecovery, waits) })
+  /** The tries that bring a server back (walnut-mount-recovery.ts) come one after another, so one that stays down is told within the test. */
+  const quickTries = () => { WalnutMountRecovery.LOOK_MS = 50; WalnutMountRecovery.WAITS_MS = [50]; WalnutMountRecovery.AGAIN_MS = 50 }
+
   async function verdictOf(session: ClaudeCodeSession): Promise<string | undefined> {
     const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
     return (await getSessionByClaudeId(session.sessionId!))?.mcpMountStatus?.walnut
@@ -562,6 +580,7 @@ describe('a hub mount its record kept names this install at every spawn, and rea
   }, 60_000)
 
   it('a mount that does not start is Walnut\'s own fault: it rings once a process and is kept by session', async () => {
+    quickTries()
     // This install names no entry of its own (only the bare command on PATH): the record's is kept.
     const { addObserveTap } = await import('../../src/core/observability/metrics.js')
     const rang: string[] = []
@@ -573,6 +592,7 @@ describe('a hub mount its record kept names this install at every spawn, and rea
       await waitUntil(() => { void verdictOf(session).then((v) => { verdict = v }); return verdict !== undefined }, 8000, 'a mount verdict')
       const { flushUsage, MOUNT_OP } = await import('../../src/core/usage-watch/record.js')
       const { readToolErrors } = await import('../../src/core/usage-watch/store.js')
+      await waitUntil(() => rang.length > 0, 15_000, 'the failed start told after its tries')
       flushUsage()
       expect(rang).toEqual([MOUNT_OP])
       // One row: the turn end's check (mount-watch.ts) counts no drop of a mount that never started.
@@ -582,6 +602,7 @@ describe('a hub mount its record kept names this install at every spawn, and rea
   }, 60_000)
 
   it('a mount still starting at every init and gone at the turn end never started: counted as its start, not as a drop', async () => {
+    quickTries()
     const { addObserveTap } = await import('../../src/core/observability/metrics.js')
     const rang: string[] = []
     const off = addObserveTap((name, _v, labels) => { if (name === 'usage.op.mount_failed') rang.push(labels?.op ?? '') })
@@ -598,6 +619,123 @@ describe('a hub mount its record kept names this install at every spawn, and rea
     } finally {
       off()
       delete process.env.MOCK_CLAUDE_MCP_INIT_PENDING
+    }
+  }, 60_000)
+
+  it('a first turn whose server did not start gets its tools while it runs: no failed start is counted', async () => {
+    const { addObserveTap } = await import('../../src/core/observability/metrics.js')
+    const { flushUsage, MOUNT_OP } = await import('../../src/core/usage-watch/record.js')
+    const { readHours, readToolErrors } = await import('../../src/core/usage-watch/store.js')
+    hubNow.server = NOW
+    const end = path.join(usageDir, 'turn-may-end')
+    for (const pending of ['', '1']) {
+      await fsp.rm(end, { force: true })
+      daemon.clearCommandHistory()
+      const rang: string[] = []
+      const off = addObserveTap((name, _v, labels) => { if (name === 'usage.op.mount_failed') rang.push(labels?.op ?? '') })
+      process.env.MOCK_CLAUDE_MCP_FAIL_STARTS = '1'
+      if (pending) process.env.MOCK_CLAUDE_MCP_INIT_PENDING = pending
+      const look = WalnutMountRecovery.LOOK_MS
+      WalnutMountRecovery.LOOK_MS = 50
+      let results = 0
+      const sub = `turn-${pending}`
+      bus.subscribe(sub, (e: BusEvent) => { if (e.name === EventNames.SESSION_RESULT) results++ }, { global: true })
+      try {
+        const { session } = await spawnMcpConfig(`t-first-turn${pending}`, { profile: mainProfile(), resume: `11111111-2222-4333-8444-cccccccccc0${pending || '0'}`, message: `snapshot-long-turn:30000 until:${end}` })
+        const restarted = () => daemon.getCommandHistory().filter((e) => e.cmd === 'sendRaw' && JSON.stringify(e.payload).includes('mcp_reconnect')).length
+        let verdict: string | undefined
+        await waitUntil(() => { void verdictOf(session).then((v) => { verdict = v }); return restarted() > 0 && verdict === 'connected' }, 15_000, 'the tools back')
+        // The turn that began without them is the one still running.
+        expect(results).toBe(0)
+        expect(restarted()).toBe(1)
+        await fsp.writeFile(end, '')
+        await waitUntil(() => results >= 1, 15_000, 'the turn\'s end')
+        flushUsage()
+        expect(rang).toEqual([])
+        expect(readToolErrors({ since: 0 })).toEqual([])
+        await session.gracefulStop(true).catch(() => {})
+      } finally {
+        off()
+        bus.unsubscribe(sub)
+        WalnutMountRecovery.LOOK_MS = look
+        delete process.env.MOCK_CLAUDE_MCP_FAIL_STARTS
+        delete process.env.MOCK_CLAUDE_MCP_INIT_PENDING
+      }
+    }
+    // Each of the two starts counts once, as one that worked.
+    expect(readHours(0, { kind: 'op', name: MOUNT_OP }).reduce((n, r) => n + r.agg.calls, 0)).toBe(2)
+  }, 60_000)
+
+  it('a server that does not start beside the session is not asked of it, which would read no line meanwhile; once it does, the running turn gets its tools', async () => {
+    hubNow.server = NOW
+    quickTries()
+    const end = path.join(usageDir, 'probed-turn-may-end')
+    process.env.MOCK_CLAUDE_MCP_FAIL_STARTS = '1'
+    Object.assign(beside, { starts: false, asked: 0 })
+    let results = 0
+    bus.subscribe('test', (e: BusEvent) => { if (e.name === EventNames.SESSION_RESULT) results++ }, { global: true })
+    try {
+      const { session } = await spawnMcpConfig('t-probed', { profile: mainProfile(), resume: '11111111-2222-4333-8444-dddddddddddd', message: `snapshot-long-turn:30000 until:${end}` })
+      const restarts = () => daemon.getCommandHistory().filter((e) => e.cmd === 'sendRaw' && /mcp_reconnect|mcp_set_servers/.test(JSON.stringify(e.payload))).length
+      // Both ways of a restart (a reconnect, then the mount this install has now) came and were held back.
+      await waitUntil(() => beside.asked >= 2, 15_000, 'two tries')
+      expect(restarts()).toBe(0)
+      beside.starts = true
+      let verdict: string | undefined
+      await waitUntil(() => { void verdictOf(session).then((v) => { verdict = v }); return verdict === 'connected' }, 15_000, 'the tools back')
+      expect(restarts()).toBe(1)
+      expect(results).toBe(0)
+      await fsp.writeFile(end, '')
+      await waitUntil(() => results >= 1, 15_000, 'the turn\'s end')
+      await session.gracefulStop(true).catch(() => {})
+    } finally {
+      Object.assign(beside, { starts: null, asked: 0 })
+      delete process.env.MOCK_CLAUDE_MCP_FAIL_STARTS
+    }
+  }, 60_000)
+
+  it('a message sent while a failed server is tried beside the session asks for one restart of it, not two', async () => {
+    hubNow.server = NOW
+    quickTries()
+    process.env.MOCK_CLAUDE_MCP_FAIL_STARTS = '1'
+    Object.assign(beside, { starts: false, asked: 0 })
+    let results = 0
+    bus.subscribe('test', (e: BusEvent) => { if (e.name === EventNames.SESSION_RESULT) results++ }, { global: true })
+    try {
+      const { session } = await spawnMcpConfig('t-one-restart', { profile: mainProfile(), resume: '11111111-2222-4333-8444-dddddddddd01', message: 'big-context-turn:20000' })
+      await waitUntil(() => results >= 1 && beside.asked >= 1, 15_000, 'the first turn, with no tools')
+      // Every try from here waits at the same gate, then all go on at once.
+      let open = () => {}
+      beside.gate = new Promise<void>((resolve) => { open = resolve })
+      beside.asked = 0
+      await waitUntil(() => beside.asked >= 1, 15_000, 'a try out')
+      const wrote = session.writeMessage('big-context-turn:20000')
+      const priv = session as unknown as { reconnectWalnutServer(pid: number, why: string): Promise<boolean> }
+      const again = priv.reconnectWalnutServer(session.pid!, 'asked beside it')
+      beside.starts = true
+      open()
+      await Promise.all([wrote, again])
+      let verdict: string | undefined
+      await waitUntil(() => { void verdictOf(session).then((v) => { verdict = v }); return verdict === 'connected' }, 15_000, 'the tools back')
+      expect(daemon.getCommandHistory().filter((e) => e.cmd === 'sendRaw' && /mcp_reconnect|mcp_set_servers/.test(JSON.stringify(e.payload)))).toHaveLength(1)
+      await session.gracefulStop(true).catch(() => {})
+    } finally {
+      Object.assign(beside, { starts: null, asked: 0, gate: null })
+      delete process.env.MOCK_CLAUDE_MCP_FAIL_STARTS
+    }
+  }, 60_000)
+
+  it('a process attached after a server restart whose turn runs without its tools is followed again', async () => {
+    WalnutMountRecovery.LOOK_MS = 60_000
+    for (const [verdict, status, followed] of [['failed', 'running', true], ['pending', 'running', true], ['connected', 'running', false], ['failed', 'idle', false]] as const) {
+      const session = await ClaudeCodeSession.attachToExisting({
+        claudeSessionId: `11111111-2222-4333-8444-eeeeeeeeeee${verdict.length % 10}`, taskId: 't-attached', project: 'proj', pid: process.pid, process_status: status,
+        mcpMountStatus: { walnut: verdict },
+      } as unknown as import('../../src/core/types.js').SessionRecord, MOCK_CLI, `ws://127.0.0.1:${daemon.port}`)
+      const recovery = (session as unknown as { _walnutMountRecovery: WalnutMountRecovery })._walnutMountRecovery
+      expect(recovery.active, `${verdict} ${status}`).toBe(followed)
+      session.detach()
+      expect(recovery.active).toBe(false)
     }
   }, 60_000)
 

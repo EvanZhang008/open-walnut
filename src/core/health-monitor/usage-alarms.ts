@@ -32,8 +32,8 @@ export const USAGE_ALARMS: readonly AlarmDef[] = [
   },
   {
     id: 'usage.mount',
-    title: 'A session starts without its Walnut tools',
-    description: 'Claude Code could not start the Walnut MCP server of a session (it did not start, or closed before it answered), so the session runs with none of its Walnut tools. A server that a machine policy or the user\'s settings refuse is not counted.',
+    title: 'A session cannot get its Walnut tools',
+    description: 'Claude Code could not start the Walnut MCP server of a session, and starting it again did not work either (three tries over about two minutes, or the process ended first), so the session has none of its Walnut tools. One that came back is not counted, nor is a server that a machine policy or the user\'s settings refuse. Its line names the tasks.',
     metric: 'usage.op.mount_failed{op=*}', kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>=', threshold: 1,
     evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching', unit: 'failed starts', action: route,
   },
