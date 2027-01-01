@@ -875,7 +875,7 @@ A phone reads the switch as `threads_light_card_phone` (`GET /api/v1/config`, `s
   none of it should still wait to be acknowledged). Every message of the Request that box is in, as the card draws it,
   that stood there when he sent is read as his reply, and every decision waiting there ends with his words (one whose option
   they name holds that pick; the agent's line names each question that ended, by its id). Words at the foot of a Request name no
-  question, so where they ended two, or one that had waited beside a question he answered before, they are the answer of neither:
+  question, so where they ended two, or one that had waited beside a question he answered before with no word from the agent since, they are the answer of neither:
   the page draws them as a message of the Request and each of those questions as "No longer asked", never "Replied"
   (`ended-for-none.ts`, read by `decision-ended.ts` and `decision-answer.ts`). What came after stays his to read, and so does
   another Request. A press on an option, and words that are only the name of one, read the Request the same way but answer

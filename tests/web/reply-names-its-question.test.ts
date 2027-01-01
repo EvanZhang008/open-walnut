@@ -25,6 +25,11 @@ it('the Reply of a question he answered names it', () => {
   expect(boxReplyRef(t, { ...(b as object), onAsk: answeredAskOf(t, b) } as never)).toMatchObject({ re: 'tm-000000000001', reply: 'rp-000000000001' })
 })
 
+it('what came under it since he began to write takes nothing from it', () => {
+  const t = thread(asks(1, PICKED), asks(2)), b = box({ askOf: 'rp-000000000001', after: [{ key: 'z', text: 'Noted.', at: at(12) }] }) as unknown as object
+  expect(answeredAskOf(t, { ...b, upTo: at(1) } as never)).toBe('rp-000000000001')
+})
+
 it('one that waits is named by its own field alone, and a plain answer by nothing of a question', () => {
   const t = thread(asks(1, PICKED), asks(2, { undecided: true, keptOpen: at(3) }))
   expect(answeredAskOf(t, box({ askOf: 'rp-000000000002', asks: true }))).toBeUndefined()
@@ -54,14 +59,20 @@ describe('words at the foot of a Request', () => {
     expect([says(t, 1), says(t, 2)]).toEqual([NO_LONGER_ASKED, NO_LONGER_ASKED])
     expect(answered(t)).toEqual([])
   })
-  it('that ended one beside another he had picked on while both waited are no answer to it, and his pick stands', () => {
+  it('that ended one beside another he had just picked on are no answer to it, and his pick stands', () => {
     // The server writes the newest message there beside them as what they reply to: no press of his.
     const t = served(words({ onQuestion: { askId: 'ask-shelf2' }, replyTo: { thread: 'th-0000000b0001', id: 'rp-000000000002' } }), asks(1, EARLIER), asks(2, WORDS))
     expect([says(t, 1), says(t, 2)]).toEqual(['Replied (Chose Top)', NO_LONGER_ASKED])
     expect(answered(t)).toEqual([])
   })
+  it('that name one by its own field stay its answer where it stands under another message of the Request by now', () => {
+    const t = served(words({ re: 'tm-000000000003', reReplies: ['A2'] }), asks(1, WORDS), asks(2, WORDS)) as unknown as { messages: object[] }
+    t.messages.splice(1, 0, { id: 'tm-000000000003', at: at(3), text: 'And the low ones?', via: 'follow-up', req: 1, round: 'A', re: 'tm-000000000001' })
+    expect(says(t as never, 2)).toBe('Replied')
+  })
   it.each([
     ['it stood alone', served(words(), asks(2, WORDS))],
+    ['the agent wrote since his pick on the other, so it waited alone', served(words(), asks(1, EARLIER), asks(2, WORDS), { id: 'rp-000000000003', name: 'A3', kind: 'answer', from: 'answer', at: at(8), filedAt: at(8), text: 'Shelf 1 is up.' })],
     ['it was asked once the other was over', served(words(), asks(1, { acted: { at: at(1), how: 'choice', pick: { label: 'Top' } } }), asks(2, WORDS))],
     ['they name it by its own field', served(words({ reReplies: ['A2'] }), asks(1, EARLIER), asks(2, WORDS))],
     ['they name it by its Reply', served(words({ replyTo: { thread: 'th-0000000b0001', id: 'rp-000000000002' }, pressedReply: true }), asks(1, EARLIER), asks(2, WORDS))],

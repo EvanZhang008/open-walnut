@@ -55,10 +55,10 @@ export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefin
 
 /**
  * The question he is through with that box `b` of `t` draws right over its own Reply, by the id of the message that asked it: what he
- * writes there is a word more on that one and ends no other (request-replied.ts). None at the foot of a Request, whose Reply is the whole Request's. Pure.
+ * writes there is a word more on that one and ends no other (request-replied.ts); what came since he began to write (`upTo`) takes nothing from it. None at the foot of a Request, whose Reply is the whole Request's. Pure.
  */
-export function answeredAskOf(t: OrgThread, b: Box): string | undefined {
-  const { before, after } = besideOwn(b), over = [...before, ownWords(b), ...after].at(-1);
+export function answeredAskOf(t: OrgThread, b: Box & { upTo?: string | null }): string | undefined {
+  const { before, after } = besideOwn(b), { upTo } = b, over = [...before, ownWords(b), ...after].filter((x) => upTo === undefined || upTo === null || x.at <= upTo).at(-1);
   // As the thread has it: a card held at his press draws it as it asked him yet.
   return !over?.askOf || askedIn(t, b, over) ? undefined : asksOf(t).find((r) => questionNameOf(r) === over.askOf)?.id;
 }

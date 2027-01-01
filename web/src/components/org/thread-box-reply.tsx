@@ -202,7 +202,7 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
   // That box as it is where its send names that message; else the message alone, which reads nothing.
   const at = !wrote || (only && to?.request !== undefined) ? b : boxRefOf(wrote.box, t.messages).re === wrote.m ? wrote.box : { ...wrote.box, ackId: wrote.m, ack: null };
   // What his words are typed on as he sends them: the question over this Reply, where he answered it.
-  const typedOn = (): Box & AsBegun => { const onAsk = request === undefined && at === b && (!only || to?.request !== undefined) ? b.onAsk ?? answeredAskOf(t, b) : undefined; return { ...asBegun(draft, at, !!wrote), ...(onAsk ? { onAsk } : {}) }; };
+  const typedOn = (): Box & AsBegun => { const was = asBegun(draft, at, !!wrote), onAsk = request === undefined && at === b && (!only || to?.request !== undefined) ? b.onAsk ?? answeredAskOf(t, was) : undefined; return { ...was, ...(onAsk ? { onAsk } : {}) }; };
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null), [, taller] = useReducer((n: number) => n + 1, 0);
