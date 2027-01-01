@@ -776,7 +776,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
             waits > 0 ? <EmptyState size="section" testId="one-card-empty" title={waits + ' new'} action={{ label: 'Open', primary: true, testId: 'one-card-go-on', onClick: () => setQueue(goOn) }} />
               : <EmptyState size="section" testId="one-card-empty" title={guard.skipped.length ? 'Nothing else needs you' : 'Nothing needs you'} action={{ label: 'Back to List', testId: 'one-card-to-list', onClick: toList }} />
           )}
-        </div></div><HoldsHisField body={bodyRef} />
+        </div></div><HoldsHisField key={at ?? ''} body={bodyRef} />
       </GaveContext.Provider></MicSeatsContext.Provider></SendsVoiceNow.Provider></InCardView.Provider></NewsLaterOf.Provider></CardVisitContext.Provider>
       {/* His words were the answer, so its choices are off: said where he comes back to choose after all. */}
       {off && backTo?.id === at && (backTo.sent || backTo.word === REPLIED_WORD) && backTo.asked && !now1?.needs && <p className="one-card-note" data-testid="one-card-note">You answered this in words. To choose after all, name your choice in Reply.</p>}

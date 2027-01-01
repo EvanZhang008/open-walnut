@@ -138,7 +138,8 @@ it('the older question he answered keeps his choice behind the line that folds i
   await show()
   await press('Zinc')
   await show()
-  expect(looks(POTS)).toEqual(['dead:true', 'dead:', 'dead:'])
+  // His to change till the agent goes on with it.
+  expect(looks(POTS)).toEqual(['live:true', 'live:', 'live:'])
   const th = file.threads[0]
   file = { ...file, threads: [{ ...th, updatedAt: at(9), messages: th.messages.map((x: Loose) => (x.id !== m.id ? x : { ...x, replies: [...x.replies, said(5, 'A3', 10, 'The zinc one it is.')] })) }] }
   await show()

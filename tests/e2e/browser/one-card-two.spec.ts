@@ -9,6 +9,7 @@
  *  5. A pick under a long answer whose beginning was never on his screen leaves that answer unread, in both ways.
  *  6. A pick the server refused says why in the foot and on its card.
  *  7. Another pick on the first of two questions takes one line in the foot, with its Undo, and Z is that Undo.
+ *  8. Room made on a card for the field he writes in goes with that card.
  *
  * Stills: LOOK_SHOTS (thread-look-helpers.ts).
  */
@@ -66,7 +67,7 @@ test.beforeAll(async ({ request }) => {
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
       two(1, 'The yard'), two(17, 'The quay'), two(18, 'The weir'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), two(21, 'The sluice', OUT), two(22, 'The wharf', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
-      long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'), long(19, 'The dyke'), long(20, 'The lock'), twice(23, 'The gully'), twice(24, 'The gate'),
+      long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'), long(19, 'The dyke'), long(20, 'The lock'), twice(23, 'The gully'), twice(24, 'The gate'), one(25, 'The pump'), one(26, 'The tap'), one(27, 'The hose'),
       { id: idOf(w, 7), title: 'The long row', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: Array.from({ length: 5 }, (_, n) => req(7, n + 1, 90 - n * 5, `How is part ${n + 1}?`, [reply(7, n + 1, 60 - n * 5, { text: `Part ${n + 1} is dug.\n\n${LINES}\n\n${LINES}` })])) },
       { id: idOf(w, 8), title: 'The lawn', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: [req(8, 1, 90, 'How is the lawn?', [reply(8, 1, 60, { text: 'It was cut.' })])] },
     ] }))
@@ -286,6 +287,24 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await framesDrawn(page, 60)
     await expect(at(page, 'one-card-goes')).toHaveCount(0)
     await expect(field, 'his words are in their field again').toHaveValue('neither, they both leak')
+  })
+
+  for (const [title, way] of [['The pump', 'thread'], ['The tap', 'request'], ['The hose', 'thread']] as const) test(`words sent from the field of a short card: each next card begins at the top (${title}, ${way})`, async ({ page }) => {
+    await open(page, w, way)
+    await go(page, title, 'The small one')
+    const body = at(page, 'one-card-body'), pad = () => body.evaluate((el) => getComputedStyle(el).paddingTop), was = await pad()
+    await page.keyboard.press('0')
+    await page.keyboard.type('neither, they both leak', { delay: 20 })
+    // Less over his field, as an answer there folds: a short card keeps the field in its place by room at the top.
+    await thing(page).getByText('Nine are whole.').last().evaluate((el) => { el.closest<HTMLElement>('[data-testid="org-request-response"]')!.style.display = 'none' })
+    await expect.poll(pad, { message: 'room for the field he is in' }).not.toBe(was)
+    await page.keyboard.press('Enter')
+    for (let n = 0; n < 3; n++) {
+      await framesDrawn(page, 60)
+      await expect.poll(pad, { message: `card ${n} after it` }).toBe(was)
+      if (!n) await still(page, `t-top-${title.slice(4)}`, w)
+      await page.keyboard.press('ArrowRight')
+    }
   })
 
   for (const way of ['thread', 'request'] as const) test(`his typed answer stands under an older one he has not read, as it was said (${way})`, async ({ page }) => {
