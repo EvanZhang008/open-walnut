@@ -41,6 +41,7 @@ import { createDevice } from '../../src/core/device-auth.js'
 import { bridgeForHost, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js'
+import { endOwed, owedStarts } from '../../src/core/leader/starts-owed.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { companionJournalRecords } from '../../src/core/companion-journal.js'
 import { LEADER_START_CAPABILITY } from '../../src/providers/leader-core.js'
@@ -128,6 +129,9 @@ afterAll(async () => {
 }, 60_000)
 
 beforeEach(() => { pm.reset() })
+
+// What one test leaves owed is not paid in the next.
+beforeEach(async () => { for (const s of await owedStarts()) await endOwed(s.taskId, 'the next test') })
 
 describe('a task to run on the companion\'s own machine, the primary away', () => {
   it('a session makes one: it starts there at once, no looser than that session, and nothing is kept', async () => {
@@ -287,7 +291,7 @@ describe('where it may have started, nothing is kept and the caller hears so', (
       // The phone asks: its own answer does not ride the link that ends.
       const r = await user('POST', `/api/v1/tasks/${id}/start`, {})
       expect(r).toMatchObject({ status: 504, body: { error: { code: 'start_unconfirmed' } } })
-      expect(r.body.error.message).toContain('It may have started. Do not start it again')
+      expect(r.body.error.message).toContain('this may have started. Do not press Start again')
       expect(kept(id)).toBe(0)
       // Nor by another machine's session meanwhile.
       pm.start = 'ok'
@@ -300,14 +304,16 @@ describe('where it may have started, nothing is kept and the caller hears so', (
     }
   }, 90_000)
 
-  it('it ends once the process manager lists no such start: one that failed half way is asked for again as any other', async () => {
+  it('one that failed half way is owed to its asker: made once by the companion, and no start of anyone else of it is made or kept', async () => {
     pm.start = 'failed'
     const [again, elsewhere] = [await record(), await record()]
     for (const id of [again, elsewhere]) expect((await user('POST', `/api/v1/tasks/${id}/start`, {})).status).toBe(504)
     pm.start = 'ok'
-    expect(execution(await start(again))).toMatchObject({ state: 'running' })
-    expect(execution(await ask(devbox, 'task_start', { id: elsewhere }))).toMatchObject({ kept_for_mac: true })
-    expect([kept(again), kept(elsewhere)]).toEqual([0, 1])
+    await start(again)
+    await ask(devbox, 'task_start', { id: elsewhere })
+    const runs = (id: string) => [...pm.runs.values()].filter((x) => x.taskId === id).length
+    await waitFor(() => runs(again) > 0 && runs(elsewhere) > 0, 20_000, 'both starts to be made')
+    expect([runs(again), runs(elsewhere), kept(again), kept(elsewhere)]).toEqual([1, 1, 0, 0])
   })
 
   it('a start under way there while the companion restarts: it may have started, the switch on or off, until it is there or is not', async () => {
@@ -324,7 +330,10 @@ describe('where it may have started, nothing is kept and the caller hears so', (
     } finally { await startsSwitch(true) }
     expect(kept(id)).toBe(0)
     pm.starting.clear()
-    expect(execution(await ask(devbox, 'task_start', { id }))).toMatchObject({ kept_for_mac: true })
+    // No longer under way there, and owed to the person still: another machine's session keeps none beside it.
+    expect(await ask(devbox, 'task_start', { id })).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
+    expect(kept(id)).toBe(0)
+    pm.start = 'ok'
     await unlink()
     expect((await first).status).toBe(504)
     await link([LEADER_START_CAPABILITY])
@@ -339,9 +348,11 @@ describe('where it may have started, nothing is kept and the caller hears so', (
     expect((await first).status).toBe(504)
     await link([LEADER_START_CAPABILITY])
     pm.start = 'full'
-    const second = await start(id)
-    expect(pm.asked).toHaveLength(2)
-    expect(second, JSON.stringify(second)).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
+    // The person's own second press takes the place of the one owed; anyone else's is not even asked for.
+    expect(await start(id)).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
+    const second = await user('POST', `/api/v1/tasks/${id}/start`, {})
+    expect(pm.asked.length).toBeGreaterThanOrEqual(2)
+    expect(second, JSON.stringify(second)).toMatchObject({ status: 504, body: { error: { code: 'start_unconfirmed' } } })
     expect(kept(id)).toBe(0)
   }, 90_000)
 })
