@@ -7,7 +7,7 @@
  * Passwords locked, typing while Lock or Remove lock runs. The file on disk holds only the stub and
  * the ciphertext at every step. Fake text only. The Lock button is the `locked_notes` experiment's.
  */
-import { test, expect, type APIRequestContext, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { test, expect, type APIRequestContext, type BrowserContext, type Page, type Request, type Route } from '@playwright/test'
 import { VAULT_MASTER, vaultSession } from './vault-session-helper'
 import { API, boot, editorOf, lockMenu, nameIn, openNoteIn, putNotes, stamp, typeAtEnd } from './protected-notes-helper'
 import { holdVaultLock } from './vault-lock'
@@ -270,6 +270,9 @@ test('a quick note switch and a Passwords lock never lose what was typed', async
   // next one: the words were written aside before the save went, so they are kept, and sent again
   // until they are saved, with no one coming back to the note.
   saves = await holdRequests(page, '**/api/v1/vault/notes/save')
+  const quiet: boolean[] = []
+  const noteSave = (r: Request) => { if (r.url().endsWith('/vault/notes/save')) quiet.push(r.headers()['x-walnut-vault-quiet'] === '1') }
+  page.on('request', noteSave)
   await typeAtEnd(page, 'Monday', ' Flight words.')
   await expect.poll(() => saves.held.routes.length, { timeout: 15_000 }).toBe(1)
   await openNote(page, other)
@@ -277,6 +280,9 @@ test('a quick note switch and a Passwords lock never lose what was typed', async
   await saves.release('fail', 1)
   await expect.poll(() => sealedText(request, token), { timeout: 20_000 }).toContain('Flight words.')
   expect(saves.held.toFail).toBe(0)
+  // The save of what was typed is a use of Passwords; the two the page sent by itself are none.
+  page.off('request', noteSave)
+  expect(quiet).toEqual([false, true, true])
   await openNote(page, note)
   await page.getByTestId('locked-note-show').click()
   await expect(shown).toContainText('Flight words.', { timeout: 15_000 })
@@ -329,8 +335,9 @@ test('a failed save, then Hide: the change is kept and saved on the next Show', 
   await unlockWindows(context, token)
   await boot(page)
   await openAndShow(page)
-  const failing = (route: Route) => route.fulfill({ status: 500, json: { error: 'Disk full' } })
-  await page.route('**/api/v1/vault/notes/save', failing)
+  // The page sends the kept change again by itself, so the route stays when saves pass again (holdRequests).
+  let failing = true
+  await page.route('**/api/v1/vault/notes/save', (route) => (failing ? route.fulfill({ status: 500, json: { error: 'Disk full' } }) : route.continue()))
   await typeAtEnd(page, 'Tuesday', ' Hidden words.')
   await expect(page.locator('.notes-save-status.error')).toHaveCount(1, { timeout: 15_000 })
   await page.getByTestId('locked-note-hide').click()
@@ -341,7 +348,7 @@ test('a failed save, then Hide: the change is kept and saved on the next Show', 
   await expect(page.locator('body')).not.toContainText(SECRET)
   expect(await sealedText(request, token)).not.toContain('Hidden words.')
 
-  await page.unroute('**/api/v1/vault/notes/save', failing)
+  failing = false
   await page.getByTestId('locked-note-show').click()
   await expect(editorOf(page)).toContainText('Hidden words.', { timeout: 15_000 })
   await expect.poll(() => sealedText(request, token), { timeout: 20_000 }).toContain('Hidden words.')

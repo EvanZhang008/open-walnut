@@ -65,7 +65,7 @@ describe('locked-note edits no editor holds', () => {
 
     unlock()
     await settle()
-    expect(h.save).toHaveBeenCalledWith('n.md', `${BASE}More.\n`, 'h0')
+    expect(h.save).toHaveBeenCalledWith('n.md', `${BASE}More.\n`, 'h0', { quiet: true })
     expect(saves.takeUnsavedEdit('n.md')).toBeNull()
     expect(heldNow()).toEqual([])
   })
@@ -110,7 +110,7 @@ describe('locked-note edits no editor holds', () => {
       expect(h.save).toHaveBeenCalledTimes(1)
       expect(heldNow()).toHaveLength(1)
       await vi.advanceTimersByTimeAsync(10_000)
-      expect(h.save.mock.calls).toEqual(Array(4).fill(['n.md', `${BASE}Away.\n`, 'h0']))
+      expect(h.save.mock.calls).toEqual(Array(4).fill(['n.md', `${BASE}Away.\n`, 'h0', { quiet: true }]))
       expect(heldNow()).toEqual([])
       // Saved: nothing more goes out.
       await vi.advanceTimersByTimeAsync(60_000)
@@ -161,7 +161,7 @@ describe('locked-note edits no editor holds', () => {
     h.read.mockResolvedValueOnce({ content: theirs, contentHash: 'h2', updatedAt: 'now', path: 'n.md' })
     saves.keepUnsavedEdit('n.md', edit(BASE.replace('Monday: one.', 'Monday: one, and a walk.')))
     await vi.waitFor(() => expect(h.save).toHaveBeenCalledTimes(2))
-    expect(h.save.mock.calls[1]).toEqual(['n.md', theirs.replace('Monday: one.', 'Monday: one, and a walk.'), 'h2'])
+    expect(h.save.mock.calls[1]).toEqual(['n.md', theirs.replace('Monday: one.', 'Monday: one, and a walk.'), 'h2', { quiet: true }])
     await settle()
     expect(saves.takeUnsavedEdit('n.md')).toBeNull()
 

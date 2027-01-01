@@ -186,6 +186,23 @@ describe('locked notes', () => {
     hash = r.body.contentHash
   })
 
+  it('a save or a read the page makes by itself (marked quiet) does not keep Passwords unlocked', async () => {
+    const { sessionList } = await import('../../src/core/vault/sessions.js')
+    const used = () => Math.max(...sessionList().map((s) => s.lastUsedAt))
+    const quiet = { 'x-walnut-vault-quiet': '1' }
+    const cur = (await v1('POST', '/vault/notes/read', { path: NOTE })).body
+    const before = used()
+    await waitFor(async () => Date.now(), (now) => now > before)
+    expect((await v1('POST', '/vault/notes/read', { path: NOTE }, quiet)).status).toBe(200)
+    expect((await v1('POST', '/vault/notes/save', { path: NOTE, content: 'stale', expectedHash: 'old' }, quiet)).status).toBe(409)
+    const saved = await v1('POST', '/vault/notes/save', { path: NOTE, content: cur.content, expectedHash: cur.contentHash }, quiet)
+    expect(saved.status).toBe(200)
+    hash = saved.body.contentHash // sealed anew
+    expect(used()).toBe(before)
+    expect((await v1('POST', '/vault/notes/read', { path: NOTE })).status).toBe(200)
+    expect(used()).toBeGreaterThan(before)
+  })
+
   it('search, the list and the tags see the stub only', async () => {
     const list = await waitFor(() => http('GET', '/api/notes-v2/list'), (r) => (r.body.notes ?? []).some((n: { path: string; locked?: boolean }) => n.path === NOTE && n.locked))
     expect(list.body.notes.find((n: { path: string }) => n.path === NOTE)).toMatchObject({ locked: true })

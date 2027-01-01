@@ -120,8 +120,9 @@ two, so a shorter one may lock them at once, and a longer one applies from the n
 answers `unlockFor`, `lockAfterIdleMinutes` (null when no window counts its own idle time; 48
 hours is ended by the server's own idle clock, so one tab left untouched while another is used
 never locks both) and `autoLockMinutes`, a number for older clients (2880 for 48 hours, until
-restart and forever). The one-time code refreshing by itself and a status read marked
-`x-walnut-vault-quiet: 1` (a page checking it is still unlocked) do not count as use.
+restart and forever). The one-time code refreshing by itself and a call marked
+`x-walnut-vault-quiet: 1` (one a page makes by itself: checking it is still unlocked, sending a
+locked note's kept edit again) do not count as use.
 
 **A Walnut restart keeps the windows** (`src/core/vault/session-store.ts`), every choice but until
 restart: `sessions.json` (0600) beside `vault.json` holds each open session as the sha256 of its

@@ -174,6 +174,12 @@ function keepBrowserKey(r: { browserKey?: unknown }): void {
 }
 
 /**
+ * The header of a call the page makes by itself (a check, a resend by timer, a read after an event).
+ * It is no use of the vault: it does not restart the idle clock, so it never keeps Passwords unlocked.
+ */
+export const quietHeader = (quiet?: boolean): Record<string, string> => (quiet ? { 'x-walnut-vault-quiet': '1' } : {})
+
+/**
  * One vault request with this window's unlock (api/locked-notes.ts uses it too). `used` learns the
  * unlock the request went with, so a dead one is dropped and never a newer one.
  */
@@ -251,7 +257,7 @@ export const vaultApi = {
    */
   async status(opts: { quiet?: boolean; join?: boolean } = {}): Promise<VaultStatus> {
     const used = { token: null as string | null }
-    const quiet: Record<string, string> = opts.quiet ? { 'x-walnut-vault-quiet': '1' } : {}
+    const quiet = quietHeader(opts.quiet)
     const st = await vaultCall<VaultStatus>('GET', '/vault/status', undefined, 20_000, quiet, used)
     if (!st.unlocked && used.token) dropSession(used.token)
     if (st.unlocked || !st.canJoin || opts.join === false) return st

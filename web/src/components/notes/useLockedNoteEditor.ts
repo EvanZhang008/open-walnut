@@ -122,7 +122,7 @@ export function useLockedNoteEditor(notePath: string) {
 
   const keep = (edit: LockedEdit | null) => {
     const path = pathRef.current;
-    if (edit && path != null) keepUnsavedEdit(path, edit);
+    if (edit && path != null) keepUnsavedEdit(path, edit, { typed: true });
   };
 
   const enterConflict = (c: LockedConflict) => {
@@ -200,7 +200,7 @@ export function useLockedNoteEditor(notePath: string) {
       if (mergesRef.current >= 3) {
         dirtyRef.current = true; // hidden during the pause, the text is unsaved, and hide keeps it
         await pauseBeforeRead(mergesRef.current);
-        try { if (live(epoch)) theirs = await lockedNotesApi.read(path); }
+        try { if (live(epoch)) theirs = await lockedNotesApi.read(path, { quiet: true }); }
         catch (err) {
           if (!live(epoch)) return false;
           setSaveStatus('error');
@@ -340,9 +340,9 @@ export function useLockedNoteEditor(notePath: string) {
     if (busy()) return; // the next save merges
     const epoch = epochRef.current;
     void (async () => {
-      let r = await lockedNotesApi.read(path);
+      let r = await lockedNotesApi.read(path, { quiet: true }); // the page's own read: no use of the vault
       // Nothing goes in under a word being composed; what is typed by then is unsaved, and its save merges.
-      for (let composing = untilComposed(); composing; composing = untilComposed()) { await composing; if (!live(epoch)) return; r = await lockedNotesApi.read(path); }
+      for (let composing = untilComposed(); composing; composing = untilComposed()) { await composing; if (!live(epoch)) return; r = await lockedNotesApi.read(path, { quiet: true }); }
       if (!live(epoch) || pathRef.current !== path || busy() || r.contentHash === diskRef.current!.hash) return;
       const editor = editorRef.current;
       if (!editor || editor.isDestroyed) { mount(r.content, r); return; }
