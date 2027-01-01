@@ -18,6 +18,7 @@ import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { choiceOptions, reportAskOptions } from '../helpers/choice-card.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-ask-card-leaves-e2e'))
@@ -31,6 +32,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { syncUserStatuses, settleUserStatusSync, _dropNodeThreadsForTesting } from '../../src/core/user-status-sync.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { requestResponseNow } from '../../src/core/org/request-response-switch.js'
 import { snoozedNow } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
@@ -323,7 +325,7 @@ describe("the task's card merged into the lead's card that waits on him", () => 
 })
 
 describe('a card the task replaced, and presses that are not his', () => {
-  it('the task replaces the card with a new one of its own (supersedes): the new card asks, the old question never comes back beside it', async () => {
+  it('the task replaces the card with a new one of its own (supersedes): the new card asks, and the old question comes back only when nothing asks the new one any more', async () => {
     const sid = 'askback-replaced-13'
     const id = await taskWithSession('Leek beds 13', sid)
     const { askId, ask } = await questionOnHisRequest('13', id, sid, 'chard')
@@ -339,7 +341,7 @@ describe('a card the task replaced, and presses that are not his', () => {
     expect(old?.closed, JSON.stringify(old)).toMatchObject({ how: 'dropped', told: true })
     await expectNotAskedAgain(id, 'replaced')
     expect(await waiting(id)).toEqual([next])
-    // When the new card leaves needs without his answer, the old decision is asked again: two words at worst, never none.
+    // Without threads_request_response a write that only says waiting takes the new question from him: the old one is asked again then, two words at worst, never none.
     const off = await call(`/tasks/${id}/threads/${next}`, 'PATCH', { state: 'pending', reply: 'Waiting for the frost to pass first.' }, sid)
     expect(off.status, message(off)).toBe(200)
     await deriveSettled(id)
@@ -625,4 +627,46 @@ describe('his own word, and a card still waiting, never bring it back', () => {
     expect((await getTask(id)).status_report).toEqual(before)
     expect(await waiting(id)).toEqual([card])
   })
+})
+
+// With the switches of a Walnut in daily use: what a write leaves open of a question (undecided.ts) stands only with them.
+describe('a card the task replaced with a new one of its own (supersedes)', () => {
+  beforeAll(async () => {
+    await setSwitches(LIVE_THREADS_FLAGS)
+    await vi.waitFor(() => expect(requestResponseNow()).toBe(true), { timeout: 5000 })
+  })
+  const SAYS: Record<string, string> = { pending: 'Waiting for the frost to pass first.', working: 'Checking the glass of the frame.', answered: 'The glass of the frame is clean.' }
+  for (const [n, [state, reply]] of Object.entries(SAYS).entries()) {
+    it(`the new card asks, also once the task only says ${state} on it: no write like that takes a question from him, and the old one never comes back`, async () => {
+      const k = `${n + 16}`
+      const sid = `askback-replaced-${k}`
+      const id = await taskWithSession(`Leek beds ${k}`, sid)
+      const { askId, ask } = await questionOnHisRequest(k, id, sid, 'chard')
+      const card = await cardTakesIt(id, sid, k, 'chard', ask, askId)
+      const question = `Shall the chard of row ${k} wait in the cold frame for a fortnight first?`
+      const open = await call(`/tasks/${id}/threads/open`, 'POST', {
+        title: 'Chard in the cold frame', text: `The chard of row ${k} could wait in the cold frame.`, from: 'node', state: 'needs',
+        reply: question, options: [{ label: 'Keep them in the cold frame', recommended: true }, { label: 'Plant them out now' }],
+        user_kind: 'user_own', user_kind_why: 'It is his own garden', supersedes: [card],
+      }, sid)
+      expect(open.status, message(open)).toBe(201)
+      const next = open.body.thread.id as string
+      /** The cards that ask him to choose, as the page is served them, and what the task's row says. */
+      const asks = async () => {
+        await expectNotAskedAgain(id, state)
+        const cards = (await listed(id)) as Array<Listed & { status5?: { thread: string } }>
+        return { cards: cards.filter((t) => t.status5?.thread === 'decide').map((t) => t.id), row: (await getTask(id)).user_status?.ask }
+      }
+      const old = await stored(id, card)
+      expect(old?.closed, JSON.stringify(old)).toMatchObject({ how: 'dropped', told: true })
+      await vi.waitFor(async () => expect(await asks()).toEqual({ cards: [next], row: question }), { timeout: 8000 })
+      const said = await call(`/tasks/${id}/threads/${next}`, 'PATCH', { state, reply }, sid)
+      expect(said.status, message(said)).toBe(200)
+      expect(await asks(), 'after the write').toEqual({ cards: [next], row: question })
+      // His pick there, as his phone sends it, is taken: then nothing asks him.
+      const pick = await call(`/sessions/${sid}/messages`, 'POST', { text: 'Plant them out now', messageId: `qm-u-0000000${n}-2222-4333-8444-555555555555`, threadId: next, threadAsk: open.body.thread.askId, threadPick: 'Plant them out now' })
+      expect(pick.status, message(pick)).toBeLessThan(300)
+      await vi.waitFor(async () => expect((await asks()).cards).toEqual([]), { timeout: 8000 })
+    })
+  }
 })

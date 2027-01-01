@@ -40,6 +40,7 @@ import { choiceShapes } from './ask-card.js';
 import { askedExactly, declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { withApart } from './ask-apart.js';
+import { eachMessageRead } from './reads-nothing.js';
 import { endedUnanswered, repliesOn } from './thread-return.js';
 import { asksBack } from './his-answers.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
@@ -296,8 +297,11 @@ const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
  */
 const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => endedByHisAct(threads, [ask.id], ask.reported);
 
-/** The card on which the question of the report ended: by his act, or as its task put a newer one in its place by its id (`supersedes`, undecided-write.ts endReplaced) after the report asked it. Pure. */
-const overThere = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => overByHisAct(threads, ask) ?? (!ask.reported ? undefined
+/** The card on which the question of the report ended: by his act, or as its task put a newer one in its place by its id (`supersedes`, undecided-write.ts endReplaced) after the report asked it.
+ * The newer one counts only where a question stays till he answers it or the task takes it back (undecided.ts, each message read by itself): elsewhere a write that only says waiting
+ * takes it from him, and with the older one over too nothing asked him; there the older one comes back (ask-taken.ts replacedBy).
+ * With threads_request_response always on, the check of eachMessageRead here goes, and with it the case without that switch in task-ask-card-leaves-needs.test.ts. Pure but for the switch. */
+const overThere = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => overByHisAct(threads, ask) ?? (!ask.reported || !eachMessageRead() ? undefined
   : threads.find((t) => !t.movedTo && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && !!r.replacedBy && (r.acted?.at ?? '') > ask.reported!)));
 
 /**
