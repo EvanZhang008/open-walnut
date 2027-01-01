@@ -18,7 +18,9 @@ extension ChatThreadCardsUITests {
 
     /// A part of the card of thread `id`, whose name goes on with the answer it is: two cards of one thread have their own.
     private func part(_ app: XCUIApplication, _ name: String, of id: String, _ end: String = "") -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "chat.card.\(name).\(id).", end)).firstMatch
+        // No text ends with an empty one, by NSPredicate.
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.card.\(name).\(id)."))
+        return (end.isEmpty ? all : all.matching(NSPredicate(format: "identifier ENDSWITH %@", end))).firstMatch
     }
 
     private func holds(_ app: XCUIApplication, _ words: String) -> Bool {
@@ -112,7 +114,7 @@ extension ChatThreadCardsUITests {
         waitStill(option)
         let own = part(app, "reply", of: Self.hoseID)
         XCTAssertEqual(own.frame.minY, option.frame.maxY, accuracy: 1.5, "his own answer is not the list's last row")
-        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.card.reply.\(Self.hoseID).")).count, 1, "a second box stands on the card")
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND NOT identifier ENDSWITH '.mic'", "chat.card.reply.\(Self.hoseID).")).count, 1, "a second box stands on the card")
         shot(app, "27-new-look-question")
         let place = option.frame.minY
         option.tap()
@@ -126,6 +128,7 @@ extension ChatThreadCardsUITests {
         option.tap()
         XCTAssertTrue(pollUntil(timeout: 25) { self.state.sends.count == 1 }, "the choice was not sent")
         XCTAssertEqual(state.sends.first?["threadPick"] as? String, "Thirty metres")
+        XCTAssertTrue((state.sends.first?["threadSaw"] as? String)?.contains("\nThirty metres") == true, "the choice does not say which question it was pressed under")
         XCTAssertTrue(part(app, "did", of: Self.hoseID).waitForExistence(timeout: 15), "the card does not say that he is through with it")
         XCTAssertEqual(option.frame.minY, place, accuracy: 0.5, "his choice moved the list")
         shot(app, "28-new-look-chosen")
