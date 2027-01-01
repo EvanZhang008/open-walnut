@@ -15,7 +15,8 @@ export interface Chat {
   lines: HTMLElement[][];
   /** Px drawn late into each row, above its lines. */
   above: number[];
-  state: { scrollTop: number; writes: number; view: number; width: number };
+  /** `edge`: where the box's top stands on the screen (a strip over the box pushes it down). */
+  state: { scrollTop: number; writes: number; view: number; width: number; edge: number };
   /** The reader's own scroll: the box moves, then the page tells of it. */
   scrollBy(px: number): void;
   /** The row drawn again as another element that wears the same id, its lines moved into it. */
@@ -35,7 +36,7 @@ export const rect = (top: number, height: number) => ({ top, bottom: top + heigh
  */
 export function chat(paragraphs: string[][], scrollTop: number): Chat {
   const box = document.createElement('div');
-  const state = { scrollTop, writes: 0, view: 800, width: 500 };
+  const state = { scrollTop, writes: 0, view: 800, width: 500, edge: 0 };
   const above = paragraphs.map(() => 0);
   const rows: HTMLElement[] = [];
   const lines: HTMLElement[][] = [];
@@ -48,7 +49,7 @@ export function chat(paragraphs: string[][], scrollTop: number): Chat {
   const full = () => pad() + rows.reduce((sum, _r, k) => sum + heightOf(k), 0);
   // The browser's own clamp: read like the real property, never past the end.
   const top = () => Math.max(0, Math.min(state.scrollTop, full() - state.view));
-  const topOf = (i: number) => pad() + rows.slice(0, i).reduce((sum, _r, k) => sum + heightOf(k), 0) - top();
+  const topOf = (i: number) => state.edge + pad() + rows.slice(0, i).reduce((sum, _r, k) => sum + heightOf(k), 0) - top();
   const rowRect = (row: HTMLElement) => () => (row.isConnected ? rect(topOf(rows.indexOf(row)), heightOf(rows.indexOf(row))) : rect(0, 0));
   const addLine = (i: number, words: string): HTMLElement => {
     const p = document.createElement('p');
@@ -73,7 +74,7 @@ export function chat(paragraphs: string[][], scrollTop: number): Chat {
     for (const w of words) addLine(i, w);
     box.appendChild(row);
   });
-  box.getBoundingClientRect = () => rect(0, state.view);
+  box.getBoundingClientRect = () => rect(state.edge, state.view);
   Object.defineProperty(box, 'scrollHeight', { get: full });
   Object.defineProperty(box, 'clientHeight', { get: () => state.view });
   Object.defineProperty(box, 'clientWidth', { get: () => state.width });

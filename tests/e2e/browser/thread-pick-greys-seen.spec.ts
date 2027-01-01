@@ -3,7 +3,8 @@
  * at 1568 and 390 px, on today's card and the lighter one. Three cards of one thread: an answer far up, never on his screen; an answer
  * right over the question; the question, with words over its options. He picks an option:
  *  1. At once the question's card and the answer over it are grey, and the one far up keeps its Acknowledge: grey or with a key, never neither.
- *     The question's card says its own word at its head, never that the one far up needs him, and nothing moves at his press.
+ *     The question's card says its own word at its head, never that the one far up needs him, and nothing moves at his press, nor as an error bar comes
+ *     over the chat and leaves.
  *  2. The send names that one as not on his screen, so the server leaves it unread too (tests/web/not-on-screen.test.ts has its half).
  * And words of another Request over the options he picks keep their Acknowledge on that card. Invented garden data; the chat's rows are
  * mocked over a real lead task's threads.
@@ -111,6 +112,12 @@ for (const look of Object.keys(LOOKS) as Array<keyof typeof LOOKS>) for (const w
       expect(was.filter((x, k) => !(Math.abs(x - are[k]!) <= 1)), 'its name and its options stand where they stood').toEqual([])
       await expect(asked.or(card(ASK[A]!)).last().getByText('Needs you', { exact: true }).filter({ visible: true }), 'a greyed card says its own status alone').toHaveCount(0)
       await expect.poll(async () => [await stands(card(FAR)), await stands(card(NEAR)), await stands(asked.or(card(ASK[A]!)).last())]).toEqual(['key', 'grey', 'grey'])
+      // The answer does not reach this session: an error bar comes over the chat and leaves as his words land at its end. Neither moves the card (reader-anchor.ts clampedByRoom).
+      await expect(hist.getByText('Larch', { exact: true }).filter({ visible: true }), 'his words at the end').toHaveCount(2)
+      await expect(page.getByRole('button', { name: 'Recheck' })).toHaveCount(0)
+      await framesDrawn(page, 12)
+      const then = await places()
+      expect(was.filter((x, k) => !(Math.abs(x - then[k]!) <= 1)), 'and they stand there once the error bar has left').toEqual([])
     } else {
       await expect.poll(() => stands(card(OTHER))).toBe('key')
       // In the decision's last row, and it takes his press though the decision is grey.

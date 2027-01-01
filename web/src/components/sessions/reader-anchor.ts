@@ -209,6 +209,10 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       const full = box.scrollHeight;
       return top < p.scrollTop && full < p.scrollHeight && top >= full - box.clientHeight - 1;
     };
+    /** The browser brought a box that got taller up to its end (a strip over the chat left): no higher than the end its rows had
+     *  then. Judged by those rows, not by what is there now: a row drawn in the same frame hides that the box stood at its end, and
+     *  the clamp was taken for another writer's move (2027-01-01: the card he had just picked on went up 70 px as an error bar left). */
+    const clampedByRoom = (p: ReaderPlace, top: number) => box.clientHeight > h && top < p.scrollTop && top >= p.scrollHeight - box.clientHeight - 1;
     /** `placeShift` as he sees it: with how far the box itself went on the screen. As useLineAnchor: what comes in over a chat at its very top pushes it down. */
     const offPlace = (p: ReaderPlace) => {
       const shift = placeShift(box, p), down = box.getBoundingClientRect().top - edge;
@@ -245,7 +249,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       // WebKit took this hold's last write back: it stands again before anything is measured.
       if (chase && box.scrollTop === chase.before) box.scrollTop = chase.wrote;
       const top = box.scrollTop;
-      const kept = top === p.scrollTop || clampedSince(p, top) || top === theirs;
+      const kept = top === p.scrollTop || clampedSince(p, top) || clampedByRoom(p, top) || top === theirs;
       const wider = box.clientWidth !== w, resized = wider || box.clientHeight !== h;
       // In a commit: what the box's own observer will see (`resize`) is that observer's to judge.
       const clamped = resized && why === 'commit' && clampedSince(p, top);
@@ -290,7 +294,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       if (by === 0) return;
       // The browser's own clamp after rows got shorter (WebKit tells of it before the observer
       // runs): the rows did not move with it, the place goes back now.
-      if (p && clampedSince(p, top)) { settle('resize'); return; }
+      if (p && (clampedSince(p, top) || clampedByRoom(p, top))) { settle('resize'); return; }
       if (p) scrolledAt = now();
       // The jump's time runs from the box's last scroll: its own scroll may take long on a busy page.
       if (jump) { clearTimeout(pressTimer); pressTimer = setTimeout(toMiddle, JUMP_MS); }

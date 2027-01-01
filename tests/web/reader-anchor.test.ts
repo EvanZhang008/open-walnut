@@ -422,6 +422,39 @@ describe('useReaderAnchor', () => {
     expect(c.box.scrollTop).toBe(1300);
   });
 
+  /** The reader 10 px off the chat's end, a strip over the box. It leaves: the box gets 84 px taller and the browser brings it up to its end. */
+  const underStrip = () => { const c = chat([...[0, 1, 2, 3].map(six), ['the last line']], 0); Object.assign(c.state, { edge: 200, view: 600, scrollTop: 1890 }); return c; };
+  const stripLeaves = (c: Chat) => { Object.assign(c.state, { edge: 116, view: 684 }); c.state.scrollTop = c.box.scrollTop; };
+
+  it('a strip over the box leaves near the chat\'s end and the browser clamps the taller box: the line stays where it was on the screen', async () => {
+    const c = underStrip();
+    const { put } = await mount(c);
+    const line = c.lines[3]![3]!, was = line.getBoundingClientRect().top;
+    stripLeaves(c);
+    expect(c.box.scrollTop, 'the browser\'s own clamp').toBe(1816);
+    page.resized(c.box);
+    expect(put).toEqual([[-10, 'resize']]);
+    expect(line.getBoundingClientRect().top).toBe(was);
+  });
+
+  it('the same when his own words are drawn at the end in that frame, so the box stands at its end no more', async () => {
+    const c = underStrip();
+    const { put, draw } = await mount(c);
+    const line = c.lines[3]![3]!, was = line.getBoundingClientRect().top;
+    await draw(() => { stripLeaves(c); c.above[4] = 140; });
+    expect(put).toEqual([[-10, 'commit']]);
+    expect(line.getBoundingClientRect().top).toBe(was);
+  });
+
+  it('a box that got taller and stands further up than its end then was is another writer\'s: its place stands', async () => {
+    const c = underStrip();
+    const { put } = await mount(c);
+    Object.assign(c.state, { edge: 116, view: 684, scrollTop: 1500 });
+    page.resized(c.box);
+    expect(put).toEqual([]);
+    expect(c.box.scrollTop).toBe(1500);
+  });
+
   it('a reader\'s small scroll up from the box\'s end is no clamp: it is theirs', async () => {
     // The reading pane never follows its end: a reader at the end of it is reading.
     const c = chat([0, 1, 2, 3].map(six), 1600);
