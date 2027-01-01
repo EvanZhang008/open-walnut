@@ -13,6 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createMockConstants } from '../../../helpers/mock-constants.js'
 
 vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-copy-scheduler', { CLOUD_MODE: false }))
+// Which hosts hold copies of local tasks is read once from a file of its own (local-held.ts): no
+// fake clock waits for its read, and a round still open when `tick` returns takes the next change a round later.
+vi.mock('../../../../src/core/hosts/local-held.js', () => ({ localCopyBegins: async () => async () => {}, localCopyGone: async () => {} }))
 
 import { _resetServerRoleForTesting } from '../../../../src/core/server-role.js'
 import { COPY_DEBOUNCE_MS, COPY_FIRST_ROUND_MS, COPY_SWEEP_MS, confirmCopyKindRemoval, copyChoiceChanged, copyKindNow, startCopyKindsSync, type CopyKind, type CopyTarget } from '../../../../src/core/replication/kinds/copy-kind.js'
