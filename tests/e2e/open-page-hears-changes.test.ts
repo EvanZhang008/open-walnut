@@ -145,6 +145,8 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     await page.sees('asked', () => report(w), only, waits)
     if (back) {
       await page.sees('his question', () => page.say('Which one needs less water?', { threadId: page.rows[0]!.id }), only, { state: expect.any(String) })
+      // Its words are told to the task once, and nothing is asked by that report.
+      await expect(report(w, { ask_more: 'The pear needs less.' })).rejects.toThrow('same_ask')
       await page.sees('asked again', () => report(w, { ask_more: 'The pear needs less.' }), only, waits)
     }
     /** One snooze, read by both: what the card says, and the row of its task. */
