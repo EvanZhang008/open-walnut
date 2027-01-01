@@ -97,7 +97,6 @@
   "src/core/inbox-migration.ts": 1,
   "src/core/instance-lock.ts": 2,
   "src/core/integration-loader.ts": 1,
-  "src/core/leader/backup-leader.ts": 1,
   "src/core/leader/permit/instance-lock.ts": 2,
   "src/core/leader/permit/store.ts": 3,
   "src/core/leader/switch/final-stop.ts": 1,
