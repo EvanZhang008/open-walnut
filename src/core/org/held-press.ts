@@ -9,6 +9,7 @@
  *    names what it reads (ack_answers, ack_replies) is judged by the store, as every such press is.
  * Refused, nothing is written: the page says so on the card, and his words are in their box again.
  */
+import { waitingOnCard } from './asked-answer.js';
 import { pressedQuestion } from './pressed-question.js';
 import { summaryAt } from './thread-reply-standing.js';
 import type { PressRef } from './box-ref.js';
@@ -30,6 +31,9 @@ export function answersAnother(t: OrgThread, at: string, text: string, press?: P
   const q = press ? pressedQuestion(t, text, press) : undefined;
   // The node asked again on the card after he pressed, under the same id: the terms he pressed on may be others.
   if (q?.waits) return (!q.id || q.id === t.askId) && ownAskedAt(t) > at;
+  // One left open beside the one the card asks: named by its id, his answer is to it alone, whatever was asked since.
+  const left = press && waitingOnCard(t).find((w) => w.id?.toLowerCase() === press.ask.toLowerCase());
+  if (left) return left.at > at;
   if (press?.pick !== undefined) return true;
   return askedAt(t) > at;
 }

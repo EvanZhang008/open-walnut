@@ -6,6 +6,7 @@
  * Mocked: constants and the Claude CLI (no turn runs). Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { WebSocket } from 'ws'
@@ -21,7 +22,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { pressWire, QUESTION_REWORDED } from '../../src/core/org/box-ref.js'
+import { pressWire, QUESTION_CHANGED, QUESTION_REWORDED } from '../../src/core/org/box-ref.js'
 import { waitingOnCard } from '../../src/core/org/asked-answer.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import { fileMessage } from '../../src/core/org/threads-model.js'
@@ -149,6 +150,25 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     await sends(w, id, 'In April', pressWire({ ask: monthId, pick: 'In April' }))
     expect(await picked(w, id)).toEqual({ [month!]: 'In April', ...(answered ? { [door!]: 'Blue door' } : {}) })
     expect(await waits(w)).toEqual(answered ? [] : said(DOOR))
+  })
+
+  it.each([['a pick', 'In April', 'In April'], ['words of his own', 'Once the frost is over', undefined]] as const)('%s on a question left open, kept by the page while Walnut was away, goes to it though another was asked since', async (_what, text, pick) => {
+    const w = await garden(), id = await card(w, 'The carrots', false, MONTH), pressed = Date.now()
+    await new Promise((r) => setTimeout(r, 20))
+    await asks(w, id, DOOR)
+    const askId = waitingOnCard((await stored(w)).find((t) => t.id === id)).find((k) => k.ask === MONTH.ask)!.id!
+    await sends(w, id, text, { ...pressWire({ ask: askId, ...(pick ? { pick } : {}) }), userUuid: randomUUID(), pressed_ago: Date.now() - pressed })
+    expect(await waits(w)).toEqual(said(DOOR))
+  })
+
+  it('a question left open and asked again since he pressed: the press he made before is refused', async () => {
+    const w = await garden(), id = await card(w, 'The carrots', false, MONTH), pressed = Date.now()
+    const askId = waitingOnCard((await stored(w)).find((t) => t.id === id))[0]!.id!
+    await new Promise((r) => setTimeout(r, 20))
+    await asks(w, id, { ...MONTH, picks: ['In March', 'In June'] }, { decision: askId })
+    await asks(w, id, DOOR)
+    await sends(w, id, 'In March', { ...pressWire({ ask: askId, pick: 'In March' }), userUuid: randomUUID(), pressed_ago: Date.now() - pressed }, QUESTION_CHANGED)
+    expect(await waits(w)).toEqual(said({ ...MONTH, picks: ['In March', 'In June'] }, DOOR))
   })
 
   it('a door that cannot refuse it files his words beside what waits: no pick is replaced, no question ends', async () => {
