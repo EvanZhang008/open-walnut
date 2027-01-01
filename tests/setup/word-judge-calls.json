@@ -213,6 +213,7 @@
     "src/core/org/which-message-name.ts#byOldRules saysHead",
     "src/core/org/which-message-name.ts#namesOf holdsSummary",
     "src/core/org/which-message-name.ts#oneStoredSaysSummary saysHead",
+    "src/core/org/which-message-words.ts#holdsSummary isCutShortOf",
     "src/core/org/which-message-words.ts#keepersOf saysKept",
     "src/core/org/which-message-words.ts#sayParts standsIn",
     "src/core/org/which-message-words.ts#says isCutShortOf",

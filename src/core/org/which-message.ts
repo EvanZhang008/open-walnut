@@ -146,3 +146,19 @@ export function summaryPutOtherwise<T extends NamingCard>(was: NamingCard, now: 
     ...now, ...(now.whichMessage?.of === from ? { whichMessage: { ...now.whichMessage, of: to } } : {}), ...(post !== now.opener ? { opener: post } : {}), ...(messages.some((m, i) => m !== now.messages[i]) ? { messages } : {}),
   };
 }
+/**
+ * `now`, a card put together from two readings, its summary that of `was`: the record of that summary comes with it, and how each place that says
+ * the same words as there is it. Without this a reader of one row's summary beside the other row's record takes the two for strangers. Pure.
+ */
+export function summaryAsIn<T extends NamingCard>(now: T, was: NamingCard): T {
+  const asIn = <S extends Named & { text?: string }>(slot: S, then: (Named & { text?: string }) | undefined): S => {
+    const sums = then?.whichMessage?.sums, its = slot.whichMessage;
+    if (!its || slot.text !== then?.text || (its.sums?.of === sums?.of && its.sums?.part === sums?.part)) return slot;
+    const { sums: _now, ...rest } = its;
+    return { ...slot, whichMessage: { ...rest, ...(sums ? { sums } : {}) } };
+  };
+  const answerOn = (m: object | undefined) => (m as { answer?: Named & { text?: string } } | undefined)?.answer;
+  const post = now.opener && asIn(now.opener, was.opener), messages = now.messages.map((m) => { const a = answerOn(m), b = a && asIn(a, answerOn(messageAt(was, (m as { id?: string }).id ?? ''))); return b === a ? m : { ...m, answer: b }; });
+  const { whichMessage: _now, ...rest } = now;
+  return { ...rest, ...(was.whichMessage ? { whichMessage: was.whichMessage } : {}), ...(post ? { opener: post } : {}), messages: messages.some((m, i) => m !== now.messages[i]) ? messages : now.messages } as unknown as T;
+}

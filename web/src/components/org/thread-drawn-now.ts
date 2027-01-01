@@ -88,7 +88,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   const { heldAsk, ...own } = t;
   // The question is over, and its words with it: the summary was joined to them as it stood (held-ask-view.ts heldOn). Kept, they read as
   // one more message he has not read, so his answer greyed its box alone and never the card.
-  const rest = heldAsk ? summaryPutOtherwise(t, { ...own, reply: heldAsk.reply }) : own;
+  const under = heldAsk ? { ...own, reply: heldAsk.reply } : own, rest = heldAsk ? summaryPutOtherwise(t, under) : own;
   // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
   // So does an answer to the decision the thread waits on, as the server files it (threads-model.ts fileMessage `chose`):
   // reading the whole card here would grey an older unread answer and take its thread off the top of the chat until the

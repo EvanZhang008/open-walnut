@@ -11,17 +11,19 @@
 import type { OrgThread } from '@/api/org-threads';
 import { hisOwnAct, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { markedAnswer, withAnswer, withSays } from '../../../../src/core/org/thread-said';
+import { summaryAsIn } from '../../../../src/core/org/which-message';
 import { messageStatus, needsHim5, status5Of, statusItemsOf, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 
 type Answer = OrgThread['messages'][number]['answer'];
 type Holder = { id?: string; replies?: readonly ThreadReply[]; answer?: Answer; readAt?: string };
 type Served = OrgThread & { status5?: Status5 };
-type Slot = { text?: string; whichMessage?: { sums?: unknown } };
 export const POST = 'opener';
 const keyOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? `${r.name} ${r.at}`;
 
+/** The card's summary, with what goes by it. */
+const SUMMED = ['reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'whichMessage', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid'] as const;
 /** What the agent says of the whole thread as it answers: with an answer that waits, as it was before it. How far the card goes (`drawn_to`) too, or his press read what still waits behind the key. */
-export const SAID = ['reply', 'replyAt', 'doneAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'whichMessage', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid', 'latest', 'latest_at', 'latestSaid', 'by', 'drawn_to'] as const;
+export const SAID = [...SUMMED, 'doneAt', 'latest', 'latest_at', 'latestSaid', 'by', 'drawn_to'] as const;
 /** What it asks him: as it was too, but for a change that came with no answer (his pick, his words). */
 const ASKS = ['state', 'ask', 'needsAt', 'options', 'askId', 'letter', 'choice'] as const;
 type Fields = Partial<Record<(typeof SAID)[number] | (typeof ASKS)[number], unknown>>;
@@ -39,8 +41,8 @@ export interface Known {
   waits: Map<string, Waits>;
   /** SAID and ASKS as he knows them, and each message's own answer. */
   as: Fields; answers: Map<string, Answer>;
-  /** The first post, as he knows its words. */
-  post?: Slot;
+  /** The thread whose summary `as` is. */
+  said: OrgThread;
   /** The questions that stood before him as something else came, as they stood: a new asking makes history of the one it replaces. */
   asked: Map<string, ThreadReply>;
   made?: { of: OrgThread; n: number; drawn: OrgThread };
@@ -53,18 +55,10 @@ const holdersOf = (t: OrgThread): Array<[string, Holder]> => [...(t.opener ? [[P
 const pick = (t: OrgThread, keys: readonly string[]): Fields => Object.fromEntries(keys.map((k) => [k, (t as unknown as Record<string, unknown>)[k]]));
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-/** `now` as it was to the summary he knows: the server's record of a place's words (which-message.ts `sums`) is of the newer summary, and the card draws the older one. Other words than `was`: as they are. */
-const asKnown = <S,>(now: S, was: Slot | undefined): S => {
-  const slot = now as Slot | undefined;
-  if (!was || !slot?.whichMessage || slot.text !== was.text || same(slot.whichMessage.sums, was.whichMessage?.sums)) return now;
-  const { sums: _newer, ...rest } = slot.whichMessage, sums = was.whichMessage?.sums;
-  return { ...now, whichMessage: { ...rest, ...(sums ? { sums } : {}) } };
-};
-
 /** `t` as he has it now: all of it. */
 export function knownOf(t: OrgThread): Known {
   const all = holdersOf(t);
-  return { row: t, seen: new Set(all.flatMap(([, h]) => (h.replies ?? []).map(keyOf))), waits: new Map(), as: pick(t, [...SAID, ...ASKS]), answers: new Map(all.map(([on, h]) => [on, markedAnswer(h)])), post: t.opener as Slot | undefined, asked: new Map(), over: NONE };
+  return { row: t, seen: new Set(all.flatMap(([, h]) => (h.replies ?? []).map(keyOf))), waits: new Map(), as: pick(t, [...SAID, ...ASKS]), answers: new Map(all.map(([on, h]) => [on, markedAnswer(h)])), said: t, asked: new Map(), over: NONE };
 }
 
 /** The questions of `t` that wait on him: by the reply's key, or by the ask of a thread that keeps no reply for it. */
@@ -78,7 +72,7 @@ export const waitingOf = (t: OrgThread, now: number): Set<string> => new Set(sta
 /** Those questions themselves. */
 const standingIn = (t: OrgThread, now: number): Map<string, ThreadReply> => { const asks = askingOf(t, now); return new Map(asks.size ? holdersOf(t).flatMap(([, h]) => (h.replies ?? []).filter((r) => asks.has(keyOf(r))).map((r) => [keyOf(r), r] as const)) : []); };
 /** Nothing waits: he knows `t` as it is. */
-const letAll = (had: Known, t: OrgThread): void => { const { as, answers, post, asked, over } = knownOf(t); Object.assign(had, { as, answers, post, asked, over }); };
+const letAll = (had: Known, t: OrgThread): void => { const { as, answers, said, asked, over } = knownOf(t); Object.assign(had, { as, answers, said, asked, over }); };
 
 /** The next reading of a thread: what came is his at once where he does not see it (`sees`: the place under message `on`, as an answer stored at `filedAt` came), else it waits. Changes `had`. */
 export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: string) => boolean, now: number = Date.now()): void {
@@ -110,7 +104,7 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
     for (const [on, a] of holdersOf(t).map(([k, h]) => [k, markedAnswer(h)] as const)) {
       // An answer that waits is not drawn from its message either: that keeps the one he knows, or none (a message that came with it, as a merge brings).
       const waits = !!a && later.some((r) => r.at === a.at || r.text === a.text);
-      if (!waits || !had.answers.has(on)) had.answers.set(on, waits ? undefined : asKnown(a, had.answers.get(on) as Slot | undefined));
+      if (!waits || !had.answers.has(on)) had.answers.set(on, waits ? undefined : a);
     }
   }
   had.row = t;
@@ -127,6 +121,9 @@ export function showWaits(had: Known, those: (w: Waits) => boolean = () => true)
   return true;
 }
 
+/** The summary he knows, for a card that draws no question of the newer row. */
+export const summaryKnown = (had: Known): Partial<OrgThread> => pick(had.said, SUMMED) as Partial<OrgThread>;
+
 /** The thread as its card draws it; the row itself with nothing waiting, and the same object till something of it changes. */
 export function drawnOf(had: Known, now: number = Date.now()): OrgThread {
   const { row, waits } = had;
@@ -139,7 +136,8 @@ export function drawnOf(had: Known, now: number = Date.now()): OrgThread {
     if (!mine && same(answer, markedAnswer(h))) return h;
     return { ...withAnswer(h, answer), ...(h.replies ? { replies: h.replies.filter((r) => !waits.has(keyOf(r))).map(stood) } : {}) } as H;
   };
-  const drawn = { ...row, ...had.as, ...(row.opener ? { opener: asKnown(less(POST, row.opener as Holder), had.post) } : {}), messages: (row.messages as readonly Holder[]).map((m) => less(m.id ?? '', m)) } as Served;
+  // The task's question is drawn from the row as it is, with the words that stand under it (heldAsk), and where the card had none the summary too: its words lead with that question.
+  const drawn = summaryAsIn({ ...row, ...had.as, ...(row.heldAsk && !had.said.heldAsk ? pick(row, SUMMED) : {}), ...(row.opener ? { opener: less(POST, row.opener as Holder) } : {}), messages: (row.messages as readonly Holder[]).map((m) => less(m.id ?? '', m)) } as Served, row.heldAsk ? row : had.said);
   for (const k of [...SAID, ...ASKS]) if (drawn[k] === undefined) delete drawn[k];
   // Each message's own status, by the one rule, of what is drawn; the thread's own stays the server's: what waits is his to read.
   const served = (row as Served).status5;

@@ -6,7 +6,9 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { drawnOf, knownOf, newsWords, readOn, showWaits, waitsUnread } from '../../web/src/components/org/news-later'
+import { readShown } from '../../web/src/components/org/top-stays'
 import { asksOn } from '../../web/src/components/org/thread-light-count'
+import { heldOn } from '../../src/core/org/held-ask-view'
 import { cardView } from '../../src/core/org/thread-view'
 import { named } from '../../src/core/org/which-message-name'
 
@@ -56,6 +58,18 @@ describe('an answer that comes', () => {
     expect(had.waits.size).toBe(1)
     expect([told(drawn(had)), asksOn(drawn(had), undefined, NOW).read]).toEqual(before)
     expect(before[1]).toBe(0)
+  })
+  it.each([true, false])('with the task\'s question, on a card that held none: each text once, the question with what stands under it (an answer kept on his message: %s)', (kept) => {
+    const ask = { id: 'wood', ask: 'Larch or oak?', more: 'Larch is cheaper.', options: [{ id: 'a', label: 'Larch' }] }, read = reply(1, 'The hinge is on.', { acted: { how: 'ack', at: at(1) } })
+    const row = (rs: Row[], text: string, when: number) => thread([his(1, rs, kept ? { answer: { text, at: at(when) } } : {})], { reply: text, replyAt: at(when), reply_by: 'agent' })
+    const had = knownOf(row([read], 'The hinge is on.', 1)), came = row([read, reply(2, 'It holds in the wind.')], 'It holds in the wind.', 2)
+    readOn(had, heldOn(came as never, ask as never, at(3)) as never, IN_SIGHT, NOW)
+    const t = drawn(had), texts = (cardView(t as never, new Set(), { reply: true }).entries ?? []).map((e) => (e as { text?: string }).text ?? '')
+    expect(texts.filter((x) => x.includes('The hinge is on.'))).toHaveLength(kept ? 1 : 0)
+    expect(texts.filter((x) => x.startsWith('Larch or oak?'))).toHaveLength(1)
+    // Above a chat the card goes on as it was: no question of the newer row, nothing of it to read.
+    const was = row([read], 'The hinge is on.', 1), top = knownOf(was)
+    expect(asksOn(readShown(top, was, heldOn(came as never, ask as never, at(3)) as never, { writes: true }), undefined, NOW)).toMatchObject({ decide: 0, read: 0 })
   })
   it('on a message that came with it, as a merge brings: not drawn from that message either, till he has it', () => {
     const old = { reply: 'The hinge is on.', replyAt: at(1), reply_by: 'agent' }, had = knownOf(thread([his(1, [reply(1, 'The hinge is on.')])], old))
