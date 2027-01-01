@@ -407,7 +407,7 @@ export function askedOver(t: RequestThread): WaitingSaid | null {
 }
 
 /** What the agent is told once its words are filed (WaitingSaid), noted on the replies that say them: a Request that waits is told of once, but words that answer none each time. */
-export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; unheard?: boolean; named?: boolean; apart?: boolean; state?: string | undefined }, at: string, began: string | undefined): WaitingSaid | null | undefined {
+export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; unheard?: boolean; named?: boolean; apart?: boolean; cardIs?: string | undefined }, at: string, began: string | undefined): WaitingSaid | null | undefined {
   if (!was || (!filed.length && !is.again && !is.unheard) || e.t.closed) return undefined;
   const now = e.t as unknown as RequestThread, which = stillWaiting(now, '', is.apart);
   if (!which.length) return null;
@@ -421,7 +421,7 @@ export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: Read
   if (is.unheard) return askedOver(now);
   if (is.none) return { which, how: 'none' };
   if (is.again) return { which, how: 'again' };
-  return fresh.length ? { which: fresh, how: { on: [...on].map(Number), state: is.state ?? e.t.state } } : undefined;
+  return fresh.length ? { which: fresh, how: { on: [...on].map(Number), cardIs: is.cardIs ?? e.t.state } } : undefined;
 }
 
 /**

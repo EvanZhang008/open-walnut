@@ -127,7 +127,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
   namedAlone(e, was as unknown as RequestThread, filed, w.filedAt);
   const byLine = filed.some((f) => f.byLine);
   keepAsWaited(e, was as unknown as RequestThread, w.filedAt, w.readTo, byLine);
-  const waits = read.late || (none && also.length) ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false, apart: byLine, state: own?.state }, w.filedAt, undefined) : null;
+  const waits = read.late || (none && also.length) ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false, apart: byLine, cardIs: own?.state }, w.filedAt, undefined) : null;
   if (waits) refused.push(waitsSaid(t.id, waits));
   // What he wrote after goes back where it was.
   const now = new Map(e.t.messages.map((m) => [m.id, m]));

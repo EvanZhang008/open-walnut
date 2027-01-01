@@ -216,7 +216,7 @@ export function stillWaiting(t: RequestThread, told = '', apart = false): Waitin
 }
 
 /** What a write says of the Requests that wait: its words answer none of them (`none`), ask him again over them (`asked`), went under those (`on`), or stood there before and were not filed again (`again`). */
-export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 'again' | { on: number[]; /** How the card stands: a line that says more of them says the same. */ state?: string | undefined } }
+export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 'again' | { on: number[]; /** How the card stands: a line that says more of them says the same. */ cardIs?: string | undefined } }
 
 /** The most Requests a line names; the rest are counted. */
 const NAMED_MAX = 3;
@@ -240,7 +240,7 @@ export function whichText(thread: string, { which, how }: WaitingSaid): string {
   // Of one number, only the message's id tells which waits: the words are said over it.
   if (which.some((w) => w.req !== undefined && !w.node && how.on.includes(w.req))) return `${thread}: these words answer what he asked before; ${wait} for an answer. If they answer it too, ${name}`;
   const [w] = which, too = which.length > 1 ? '<its number>' : w!.node || w!.req === undefined ? w!.id : `#${w!.req}`;
-  return `${thread}: these words went to ${all(how.on.map((req) => ({ req })))}; ${wait} for an answer. If they answer ${which.length > 1 ? 'one' : 'it'} too, end with a line there of no words: state="${stateWord(how.state)}" request="#${how.on[0]} ${too}".`;
+  return `${thread}: these words went to ${all(how.on.map((req) => ({ req })))}; ${wait} for an answer. If they answer ${which.length > 1 ? 'one' : 'it'} too, end with a line there of no words: state="${stateWord(how.cardIs)}" request="#${how.on[0]} ${too}".`;
 }
 
 /** The same as the turn's end tells it (thread-requests-said.ts SaidRefusal). */

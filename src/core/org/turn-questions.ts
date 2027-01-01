@@ -6,10 +6,9 @@
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { closesNow } from '../../lib/card-turn.js';
-import { decisionsAsked, threadWords } from './ask-alike.js';
+import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js';
 import type { LineRefusal } from './reply-card-told.js';
 import { refusal } from './reply-card-told.js';
-import { norm } from './thread-text-stands.js';
 import type { OrgThread } from './threads-model.js';
 
 const asks = (c: CardTag): boolean => c.state === 'needs' && !c.noAsk && !!c.ask?.trim();
@@ -29,7 +28,7 @@ export const askedBefore = (reads: ReadonlyArray<{ cards: readonly CardTag[] }>)
 export function questionsGone(asked: readonly CardTag[], threads: readonly OrgThread[]): LineRefusal[] {
   const gone = asked.filter((c) => {
     const t = threads.find((x) => x.id === c.thread || x.was?.includes(c.thread));
-    return !!t && !t.closed && !decisionsAsked(t).some((d) => norm(threadWords(d).ask ?? '') === norm(c.ask!));
+    return !!t && !t.closed && !decisionsAsked(t).some((d) => sameDecisionExactly({ ask: threadWords(d).ask }, { ask: c.ask }));
   });
-  return [...new Map(gone.map((c) => [`${c.thread} ${norm(c.ask!)}`, refusal.askGone(c)])).values()];
+  return [...new Map(gone.map((c) => [`${c.thread} ${c.ask!}`, refusal.askGone(c)])).values()];
 }
