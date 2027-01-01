@@ -163,6 +163,7 @@ describe('both walls of the Threads list read the one rule', () => {
   // card (the feed, the scroll keeper, the list's hold that gives them the kept order) without taking
   // the rule from its one file. The kept order itself (kept-order.ts) decides nothing by where the user is
   // and reads no rule: the case above holds it to that.
+  // Nor does the Card view's keeper (HoldsHisField.tsx): it shows one card, where none enters, and keeps the field in it in its place.
   // It does not see a view outside components/org, nor one that draws entering cards with code of
   // its own that uses none of these parts.
   it('every file under components/org that decides to draw or hold an entering card imports the rule', () => {
@@ -172,7 +173,7 @@ describe('both walls of the Threads list read the one rule', () => {
     const files: string[] = []
     const walk = (dir: string) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) walk(f); else if (/\.tsx?$/.test(e.name)) files.push(f) } }
     walk(ORG)
-    const without = files.filter((f) => path.basename(f) !== 'kept-order.ts').filter((f) => {
+    const without = files.filter((f) => !['kept-order.ts', 'HoldsHisField.tsx'].includes(path.basename(f))).filter((f) => {
       const code = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
       return DECIDES.test(code) && !RULE.test(code)
     }).map((f) => path.relative(ORG, f))

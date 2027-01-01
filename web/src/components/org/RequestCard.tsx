@@ -8,7 +8,7 @@
  * Which boxes it holds is request-runs.ts; each is still a box of the card, its words drawn by the boxes' own renderer
  * (`words`). While he looks nothing joins a card or leaves it (drawn-open.ts firstDrawn).
  */
-import { Fragment, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -238,7 +238,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const decisions = useRef(false), ownDraft = light ? boxReplyDraftKey(t.id, (at ?? last).key) : undefined;
   if (fields.size) decisions.current = true;
   // What stands right over its own field, as drawn last: what the words he begins there are written on.
-  const overNow = useRef<readonly string[]>([]), writesOn = useCallback(() => overNow.current, []);
+  const overNow = useRef<readonly string[]>([]), writesOn = useLeanCallback(() => overNow.current, []);
   const boxes = run.map(({ b }) => b), reply = useBoxReply(t, at ?? last, at && (!light || decisions.current) ? to : null, boxes, id, ownDraft, writesOn);
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
