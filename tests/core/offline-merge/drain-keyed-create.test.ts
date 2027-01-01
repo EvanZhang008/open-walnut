@@ -368,15 +368,67 @@ describe('the same call sent to this server again, under its own op id', () => {
     })
   })
 
-  it('one made here: a keyed one says it was there already, any other gets its first answer', async () => {
+  it('one made here: a keyed one says it was there already once it has its session, any other gets its first answer', async () => {
     await route(async (ask) => {
       const keyed = item('bed-23')
       const a = op()
-      expect(await ask(a, keyed.body)).toMatchObject({ status: 201, body: { task: { id: keyed.id } } })
+      const made = await ask(a, keyed.body)
+      expect(made).toMatchObject({ status: 201, body: { task: { id: keyed.id } } })
+      // No session yet: its start is still to come, so the caller is not told to leave it.
+      expect(await ask(a, keyed.body)).toEqual(made)
+      await ranHere(keyed.id)
       expect(await ask(a, keyed.body)).toMatchObject(again(keyed.id))
+      // One whose start is known to have failed is no session: it is started again.
+      const failed = item('bed-32')
+      const c = op()
+      const first32 = await ask(c, failed.body)
+      const { updateSessionRecord } = await import('../../../src/core/session-tracker.js')
+      await updateSessionRecord(await ranHere(failed.id), { process_status: 'error', status_reason: 'orphan_no_pid' })
+      expect(await ask(c, failed.body)).toEqual(first32)
       const b = op()
       const first = await ask(b, { title: 'Water bed-24' })
       expect(await ask(b, { title: 'Water bed-24' })).toEqual(first)
     })
+  })
+
+  it('one made here whose first answer was too large to keep: its task, not as one there already until it has a session', async () => {
+    await route(async (ask) => {
+      const long = item('bed-25', { title: `Water bed-25 ${'x'.repeat(70_000)}` })
+      const a = op()
+      const made = await ask(a, long.body)
+      expect(JSON.stringify(made.body).length).toBeGreaterThan(64 * 1024)
+      const same = await ask(a, long.body)
+      expect(same).toMatchObject({ status: 201, body: { task: { id: long.id } } })
+      expect(same.body).not.toHaveProperty('reused')
+      await ranHere(long.id)
+      expect(await ask(a, long.body)).toMatchObject(again(long.id))
+    })
+  })
+
+  it('the same op id with another key is another create: refused, never answered with a task of either', async () => {
+    const other = item('bed-26')
+    await online(other)
+    const refused = { status: 409, body: { error: { code: 'op_id_reused' } } }
+    const drained = item('bed-27')
+    const rec = createRec(drained)
+    const plain = createRec(item('bed-28'), { taskId: 'mjsplain-0000000028', createdByKey: undefined, createKey: undefined })
+    await drain([rec, plain])
+    await route(async (ask) => {
+      const a = op()
+      const mine = item('bed-29')
+      await ask(a, mine.body)
+      const b = op()
+      await ask(b, { title: 'Water bed-30' })
+      for (const [how, id] of [['made here', a], ['made here with no key', b], ['made by a host', rec.opId], ['made by a host with no key', plain.opId]]) {
+        const said = await ask(id!, other.body)
+        expect(said, how).toMatchObject(refused)
+        expect(said.body, how).not.toHaveProperty('task')
+        // One whose key made nothing yet makes nothing under this id either.
+        expect(await ask(id!, item('bed-31').body), how).toMatchObject(refused)
+      }
+      // Its own key is still answered.
+      expect(await ask(rec.opId, drained.body)).toMatchObject(again(drained.id))
+    })
+    expect((await listTasks()).some((t) => t.id === item('bed-31').id)).toBe(false)
   })
 })

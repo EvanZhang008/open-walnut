@@ -1220,7 +1220,7 @@ async function applyTaken(
     batch.conflicts.flush();
     if (key) {
       const created = (record.kind as string) === 'task-create' ? recordTask(batch, record) : undefined;
-      recordApplied(key, { outcome: 'applied', source: 'drain', ...(created ? { taskId: created } : {}) });
+      recordApplied(key, { outcome: 'applied', source: 'drain', ...(created ? { taskId: created } : {}), ...(provenCreateMark(record) ? { keyTaskId: String((record as { taskId?: unknown }).taskId) } : {}) });
       // A coalesced record carries the op ids of every save folded into it: a client
       // retry of any of them is the same write, answered as applied.
       const saves = (record as { saveOpIds?: unknown }).saveOpIds;

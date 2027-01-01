@@ -124,6 +124,15 @@ export function startVerdictOf(rec: SessionRecord | null, errorText?: string): S
   return { kind: 'pending' };
 }
 
+/**
+ * Whether a task has a session. Only a record whose start is known to have failed is none: one that ran,
+ * runs, or may still come up (spawn outcome unknown) is its session.
+ */
+export async function taskHasSession(taskId: string): Promise<boolean> {
+  const { getSessionsForTask } = await import('../session-tracker.js');
+  return (await getSessionsForTask(taskId)).some((s) => startVerdictOf(s).kind !== 'failed');
+}
+
 /** How a trigger fire's own session id stands on a later delivery of the fire (RoutineRunInput.onceKey, the session executor). */
 export type OnceSessionState = 'started' | 'pending' | 'failed' | 'unsure';
 

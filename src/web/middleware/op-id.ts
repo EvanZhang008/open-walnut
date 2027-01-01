@@ -20,7 +20,7 @@
  *     that host it is never refused on age (the ledger still dedupes). The ledger is read
  *     first: a late copy of a write already applied answers its first answer;
  *     A create is answered with its task where the row cannot say it (op-id-create.ts): one a
- *     drain made, and a keyed one, which then says the task was there already;
+ *     drain made, and a keyed one whose task has its session, which then says it was there already;
  *   - the same id on another route answers `409 op_id_reused` and runs nothing there;
  *   - an id whose request was still running when the server that took it stopped (a restart, a
  *     handover that cut it past its settle) answers `409 op_cut_by_restart` and runs nothing: that
@@ -47,7 +47,7 @@ import { answerErrorCode, unconfirmedWrite } from '../../lib/unconfirmed-write.j
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { LOCAL_HOST, lookupApplied, lookupDrained, opInFlight, recordApplied, reserveOp, type LedgerEntry, type LedgerKey, type LedgerOutcome } from '../../core/offline-merge/ledger.js';
-import { answerOfCreateAgain, taskOfCreateAgain } from './op-id-create.js';
+import { answerOfCreateAgain, keyTaskIdOf, taskOfCreateAgain } from './op-id-create.js';
 import { hostClockOffset } from '../../core/offline-merge/host-clock.js';
 import { forwardHostOfPeer } from '../../lib/forward-lane-ports.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
@@ -141,13 +141,17 @@ function replay(res: Response, entry: LedgerOutcome | LedgerEntry, opId: string)
 
 /** `replay`, but for a create the ledger's row cannot answer by itself (op-id-create.ts). */
 function answerAgain(req: Request, res: Response, entry: LedgerOutcome | LedgerEntry, opId: string, route: string): void {
-  const taskId = taskOfCreateAgain(entry, route, req.body);
-  if (!taskId) return replay(res, entry, opId);
-  void answerOfCreateAgain(entry, route, taskId).catch(() => null).then((body) => {
+  const made = taskOfCreateAgain(entry, route, req.body);
+  if (!made) return replay(res, entry, opId);
+  if (made === 'other-key') {
+    log.web.warn('op id: the same id arrived for a create with another idempotency_key; not applied', { opId, route });
+    return refuse(res, 409, 'op_id_reused', `${OP_ID_HEADER} ${opId} was already used for a create with another idempotency_key; send a new id for this one`);
+  }
+  void answerOfCreateAgain(entry, route, made.id).catch(() => null).then((again) => {
     if (res.writableEnded || res.destroyed) return;
-    if (!body) return replay(res, entry, opId);
+    if (!again) return replay(res, entry, opId);
     res.setHeader('x-walnut-op-replayed', '1');
-    res.status(200).json({ ...body, duplicate: true, opId });
+    res.status(again.status).json({ ...again.body, duplicate: true, opId });
   });
 }
 
@@ -294,7 +298,8 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       const status = answer.status ?? 0;
       // Its client had gone, and the handler stopped for that: nothing to keep, and a copy may run.
       if (status === CLIENT_GONE_STATUS) return held.finish(null);
-      const recorded: LedgerOutcome = { ...answer, source: 'http', route };
+      const keyTaskId = answer.outcome === 'applied' ? keyTaskIdOf(route, req.body) : undefined;
+      const recorded: LedgerOutcome = { ...answer, source: 'http', route, ...(keyTaskId ? { keyTaskId } : {}) };
       if (settles(status, answer.body)) recordApplied(key, recorded, now());
       // A waiter gets this answer either way; only a settled one is kept for later retries.
       held.finish(recorded);

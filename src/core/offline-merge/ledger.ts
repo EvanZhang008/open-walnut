@@ -75,6 +75,8 @@ export interface LedgerOutcome {
   route?: string;
   /** The task a drained create made, or met under its key: a client's retry of it here is answered with it (web/middleware/op-id-create.ts). */
   taskId?: string;
+  /** A keyed create's: the id its key gives (core/task-create-key.ts), so the same op id sent with another key is told apart. */
+  keyTaskId?: string;
 }
 
 export interface LedgerEntry extends LedgerOutcome {

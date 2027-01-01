@@ -353,10 +353,8 @@ function realDeps(): RunPlacementDeps {
     },
     takesMintedId: async (engine) => (await import('../agents/engine-registry.js')).engineCaps(engine).idProvisioning !== 'provider-issued',
     async hasSession(taskId) {
-      // Only a record whose start is known to have failed (it never ran, run-start.ts) frees it:
-      // one that ran, runs, or may still come up (spawn outcome unknown) keeps the host.
-      const [{ getSessionsForTask }, { startVerdictOf }] = await Promise.all([import('../session-tracker.js'), import('./run-start.js')]);
-      return (await getSessionsForTask(taskId)).some((s) => startVerdictOf(s).kind !== 'failed');
+      // A start known to have failed frees the host (run-start.ts taskHasSession).
+      return (await import('./run-start.js')).taskHasSession(taskId);
     },
     async ensureDir(dir, host) {
       // The one thing sent on its link here: asked first, so a link that died out of sight is
