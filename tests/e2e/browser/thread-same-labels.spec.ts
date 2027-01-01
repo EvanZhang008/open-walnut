@@ -1,6 +1,6 @@
 /**
- * Two questions on one card whose options read the same (Yes, No) are two questions: each takes his press and keeps its own pick.
- * Above a chat, the question asked right after his pick takes a press at once; a question asked once more in the same words does too.
+ * Two questions on one card whose options read the same (Yes, No) are two questions: each takes his press, keeps its own pick
+ * and is drawn once. In the List, whichever he answers first. Above a chat, the question asked right after his pick takes a press at once; a question asked once more in the same words does too.
  * Real server and real clicks; the CLI is the mock. Invented garden threads.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -91,4 +91,28 @@ for (const [i, [w, h]] of SIZES.entries()) test(`above a chat, the question aske
   for (const o of OPTIONS) await expect(option(card, o)).toBeEnabled({ timeout: 30_000 })
   await option(card, 'No').click()
   await expect.poll(async () => (await kept(request, task, n)).at(-1), { timeout: 30_000 }).toBe(`${LEAVES} No`)
+})
+
+for (const [i, [w, h]] of SIZES.entries()) for (const [j, order] of (['the first one first', 'the later one first'] as const).entries()) test(`in the List, two questions with options that read the same each keep his own pick, ${order}, ${w}`, async ({ page, request }) => {
+  const n = `2${i * 2 + j}`, { task, sid } = await leadOf(request, n)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const pane = (await panelOf(page, sid, [w, h], PAGE_ON)).getByTestId('threads-only-view')
+  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${idOf(n)}"]:not([data-copy])`).first()
+  await expect(card).toBeVisible({ timeout: 60_000 })
+  await pane.getByTestId('org-threads-view-list').click()
+  await expect(option(card, 'No')).toBeVisible()
+  // The second question comes to the open page.
+  await leavesAsk(request, task, n)
+  for (const q of [HEDGE, LEAVES]) await expect(card.getByText(q).filter({ visible: true })).toHaveCount(1)
+  await page.screenshot({ path: `${STILLS}/list-${j}-${w}-asks.png`, animations: 'disabled' })
+  // The options stand in the order the questions do.
+  const hedgeFirst = await card.evaluate((el, [a, b]) => (el as HTMLElement).innerText.indexOf(a!) < (el as HTMLElement).innerText.indexOf(b!), [HEDGE, LEAVES])
+  const his = async (q: string, label: string) => { await option(card, label).nth((q === HEDGE) === hedgeFirst ? 0 : 1).click(); await expect.poll(() => kept(request, task, n), { timeout: 30_000 }).toContain(`${q} ${label}`) }
+  for (const [q, label] of j ? [[LEAVES, 'Yes'], [HEDGE, 'No']] as const : [[HEDGE, 'No'], [LEAVES, 'Yes']] as const) await his(q, label)
+  await page.screenshot({ path: `${STILLS}/list-${j}-${w}-answered.png`, animations: 'disabled' })
+  // The line under the title may say his last act too: the questions are in the Request.
+  const request1 = card.locator('[data-request]').first(), says = (words: string | RegExp) => request1.getByText(words).filter({ visible: true })
+  for (const q of [HEDGE, LEAVES]) await expect(says(q), 'each question once').toHaveCount(1)
+  await expect(says(/Chose No/), 'his No is said of the hedge alone').toHaveCount(1)
+  await expect(says(/Chose Yes/), 'his Yes of the leaves').toHaveCount(1)
 })

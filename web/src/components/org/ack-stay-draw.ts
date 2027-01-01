@@ -467,12 +467,15 @@ function withLeft(picture: OrgThread, live: OrgThread): OrgThread {
  * the task below a card came from (`owner`: a press the server files as no longer popped up here drops
  * it, and the card drew "You asked this task" and a title row of its own, 2026-12-11 r14: +23 px), and the
  * result it carries for his thread (`carries`: his Follow up on it is filed as no longer carrying one, and the
- * card dropped its Acknowledge, its answer row wrapping Snooze onto a line of its own, 2026-12-12: +36 px).
+ * card dropped its Acknowledge, its answer row wrapping Snooze onto a line of its own, 2026-12-12: +36 px), and whether its
+ * questions stand in their Requests with none in the decision's box (`noBox`: question-seats.ts). That goes with `state`: a card held as
+ * asking him without it drew the question he had just answered in its Request once more in that box, under what he chose on the one before it (2027-01-01).
  */
-export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'owner', 'carries'] as const satisfies readonly (keyof OrgThread)[];
+type RowField = keyof AskedRow;
+export const PLACE_FIELDS = ['state', 'noBox', 'snoozed', 'ackedAt', 'ackPlaced', 'owner', 'carries'] as const satisfies readonly RowField[];
 
 /** The same on a card whose parts alone are greyed, once it asks him a question: that it asks is said by its state, and held as at his press the question was drawn nowhere. */
-const ASKED_FIELDS = PLACE_FIELDS.filter((k) => k !== 'state');
+const ASKED_FIELDS = PLACE_FIELDS.filter((k) => k !== 'state' && k !== 'noBox');
 
 /**
  * Beside PLACE_FIELDS, the fields his own choice changes on the decision (threads-model.ts: a thread that
@@ -483,8 +486,7 @@ const ASKED_FIELDS = PLACE_FIELDS.filter((k) => k !== 'state');
  * order kept), and the question it kept open (`asked`: kept-question.ts heldAsAsked). News on it ends the stay (`said`), so nothing
  * the node wrote is hidden by them.
  */
-type RowField = keyof AskedRow;
-export const CHOICE_FIELDS = [...PLACE_FIELDS, 'updatedAt', 'ask', 'options', 'needsAt', 'ask_id', 'askId', 'askedIn', 'heldAsk', 'reportAsk', 'letter', 'choice', 'known', 'reactedAt', 'asked', 'noBox'] as const satisfies readonly RowField[];
+export const CHOICE_FIELDS = [...PLACE_FIELDS, 'updatedAt', 'ask', 'options', 'needsAt', 'ask_id', 'askId', 'askedIn', 'heldAsk', 'reportAsk', 'letter', 'choice', 'known', 'reactedAt', 'asked'] as const satisfies readonly RowField[];
 
 /** `drawn` in the group and list `was` (the row at his press) had: its `fields` as they were then. Pure. */
 export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly RowField[] = PLACE_FIELDS): OrgThread {

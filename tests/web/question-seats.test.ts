@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { asAsked, askedNow, asksHim, besideBox, isBoxless } from '../../web/src/components/org/kept-question'
 import { seatRows, seated, seatsIn } from '../../web/src/components/org/question-seats'
+import { ACK_STAY_MS, NO_STAYS, NO_BOXES, greyedAgain, placeOf, readBase, type Stay } from '../../web/src/components/org/ack-stay'
+import { drawStays } from '../../web/src/components/org/ack-stay-draw'
 import { decisionKindOf } from '../../web/src/components/org/thread-card-decision'
 
 const at = (min: number) => `2026-01-05T10:${String(min).padStart(2, '0')}:00.000Z`
@@ -71,6 +73,18 @@ describe('the seat of a question that waits', () => {
     expect(seatsOf(both)).toEqual({ dig: 'box', bark: 'request' })
     expect(seatRows([both], new Map())).toEqual([both])
     expect(seatRows([both], new Map())![0]).toBe(both)
+  })
+  it('is the one of its Request still once he answered it there, on a card greyed again after news: it stands there once', () => {
+    const his = { how: 'choice', ended: true, pick: { label: 'No' }, at: at(3) }, first = put('bark', 1), second = put('dig', 2)
+    const asked = seatsIn(seated(seatsIn(row(1, 'bark', [first])), row(2, 'dig', [first, second])))
+    // He answered the first one, in the box: the second waits on in its Request, with no question in the box. News then left the card its place alone.
+    const one = seated(asked, row(3, 'dig', [{ ...first, acted: his }, second]))
+    expect([isBoxless(one), seatsOf(one)]).toEqual([true, { dig: 'request' }])
+    const press: Stay = { row: one, base: readBase(one), filed: false, done: false, whole: true, boxes: NO_BOXES, word: 'Chose No' }
+    // He answers the second: nothing on the card needs him, so it is grey again, as it stood.
+    const now = row(4, null, [{ ...first, acted: his }, { ...second, acted: { ...his, pick: { label: 'Yes' }, at: at(4) } }])
+    const drawn = drawStays([now], { ...NO_STAYS, deadline: ACK_STAY_MS, stays: new Map([[one.id, greyedAgain(one, placeOf(one, press))]]) })![0]!
+    expect(seatsOf(drawn)).toEqual({ dig: 'request' })
   })
   it('makes no new row where nothing moves, and one row once', () => {
     const first = row(1, 'bark', [put('bark', 1)]), both = row(5, 'dig', [put('bark', 1), put('dig', 5)]), rows = [both]
