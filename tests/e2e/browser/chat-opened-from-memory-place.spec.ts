@@ -41,22 +41,14 @@ function gate() {
   return { shut, release: open }
 }
 
-/** `value` without what it keeps under `key`, at any depth. */
-function without(value: unknown, key: string): unknown {
-  if (Array.isArray(value)) return value.map((v) => without(v, key))
-  if (!value || typeof value !== 'object') return value
-  return Object.fromEntries(Object.entries(value).filter(([k]) => k !== key).map(([k, v]) => [k, without(v, key)]))
-}
-
 /** The chat's server: `rows` is its transcript now; `held` keeps back the answers of the open's own reads, `wholeHeld` those of the whole history. */
 async function serveChat(page: Page, rows: Row[], status: 'idle' | 'running' = 'idle') {
   const chat = { rows, held: null as Promise<void> | null, wholeHeld: null as Promise<void> | null, whole: 0 }
   await page.route(`**/api/sessions/${SID}`, (r) => r.fulfill({ json: {
-    session: { claudeSessionId: SID, taskId: TASK, project: 'Walnut', process_status: status, mode: 'bypass', startedAt: iso(1e7), lastActiveAt: iso(5_000), messageCount: rows.length, title: TITLE },
+    // A revision above any the real server counts to: what it says of this chat, which runs nothing there, is older news.
+    session: { claudeSessionId: SID, taskId: TASK, project: 'Walnut', process_status: status, work_status: status === 'running' ? 'in_progress' : 'agent_complete', mode: 'bypass', activity: null, planCompleted: false, archived: false, errorMessage: null, provider: 'cli', engine: 'claude', statusRevision: 1_000_000, statusUpdatedAt: iso(5_000), startedAt: iso(1e7), lastActiveAt: iso(5_000), messageCount: rows.length, title: TITLE },
     pendingPermissions: [],
   } }))
-  // The server's own list of what runs does not know this record.
-  if (status === 'running') await page.route('**/api/sessions/status**', async (r) => r.fulfill({ json: without(await (await r.fetch()).json(), SID) }))
   await page.route(`**/api/sessions/${SID}/history**`, async (r) => {
     const asked = new URL(r.request().url()).searchParams
     const all = [...chat.rows]

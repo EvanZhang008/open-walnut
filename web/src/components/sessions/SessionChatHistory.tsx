@@ -1863,13 +1863,16 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     console.warn(`[scroll-jump:${sid8}] ${why} top=${Math.round(el.scrollTop)} sh=${Math.round(el.scrollHeight)} ch=${Math.round(el.clientHeight)} msgs=${f.msgs} blocks=${f.blocks} hidden=${f.hidden} trunc=${f.trunc} streaming=${f.streaming} atBot=${isAtBottom.current}${extra}`);
   }, [sid8]);
 
-  // Reset on session switch
-  const resetSidRef = useRef<string | null>(null);
-  useEffect(() => {
-    // Always-on mount marker: lets forensics tell N mounts of the same session
-    // apart (SessionPanel vs FocusDock vs popout vs second tab). One line per
-    // mount/session-switch — negligible volume.
-    console.log(`[scroll-mount:${sid8}] mounted path=${window.location.pathname}`);
+  // Always-on mount marker: lets forensics tell N mounts of the same session
+  // apart (SessionPanel vs FocusDock vs popout vs second tab). One line per
+  // mount/session-switch — negligible volume.
+  useEffect(() => { console.log(`[scroll-mount:${sid8}] mounted path=${window.location.pathname}`); }, [sessionId]);
+  // A chat moved to another session starts over. Never at a mount: each of these starts at its own
+  // first value, and the first draw, with the rows and the reply the page holds, has written to them
+  // by the time an effect runs: the row its turn starts at, the rows its window shows, where a bubble
+  // stands among the live blocks, the place the box was put back at. Cleared then, the chat went on
+  // as if it had drawn nothing (tests/web/chat-mount-marks.test.ts).
+  useResetOnChange(sessionId, () => {
     // A bump the last session asked for is not this one's.
     bumps.cancel();
     setHistoryVersion(0);
@@ -1889,15 +1892,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     consumedQueueIds.current.clear();
     consumedRowKeys.current.clear();
     notifiedConsumedIds.current.clear();
-    // A mount starts there already (its refs' first values); writing them again
-    // here, after the layout effects, would undo the place the box was put back
-    // at and count bubbles already shown as a send (useReadingPlace).
-    if (resetSidRef.current !== null && resetSidRef.current !== sessionId) {
-      isAtBottom.current = true;
-      prevOptimisticLen.current = 0;
-      initialLoadDone.current = false;
-    }
-    resetSidRef.current = sessionId;
+    isAtBottom.current = true;
+    prevOptimisticLen.current = 0;
+    initialLoadDone.current = false;
     firstScrollDone.current = false;
     readerTookOver.current = false;
     ignoreScrollUntil.current = 0;
@@ -1906,7 +1903,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (resizeTimerRef.current) { clearTimeout(resizeTimerRef.current); resizeTimerRef.current = null; }
     if (shrinkChaseRaf.current !== null) { cancelAnimationFrame(shrinkChaseRaf.current); shrinkChaseRaf.current = null; }
     shrinkOwed.current = 0;
-  }, [sessionId]);
+  });
 
   // Cleanup on unmount
   useEffect(() => () => {
@@ -4701,10 +4698,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       turnSegments.current = next;
     }
   }
-  useEffect(() => {
+  // At a mount the first draw has taken its look already: a running turn and whose it is.
+  useResetOnChange(sessionId, () => {
     turnSegments.current = [];
     turnBook.current = newTurnBook();
-  }, [sessionId]);
+  });
 
   /** The page a live block renders on: the line Claude Code took before it (its
    *  marker, stream/chat-order.ts; a question taken mid-turn only through its

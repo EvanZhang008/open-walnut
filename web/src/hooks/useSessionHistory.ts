@@ -11,6 +11,7 @@ import { keepEqual } from '@/utils/keep-equal';
 import { useHeldState } from './held-state';
 import { useLeanCallback } from './useLeanCallback';
 import { useSetOnChange } from './useSetOnChange';
+import { useResetOnChange } from './useResetOnChange';
 import type { SessionHistoryMessage } from '@/types/session';
 import {
   trackSession,
@@ -1506,7 +1507,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // Only the gaps still inside the rows, with their sides read from them.
   const shownGaps = useMemo(() => liveGaps(messages, gaps), [messages, gaps]);
 
-  useEffect(() => { olderQueuedRef.current = false; setOlderLoading(false); }, [sessionId]);
+  // Another session's press is not this one's. Not at a mount: what the first draw's landing asked waits here.
+  useResetOnChange(sessionId, () => { olderQueuedRef.current = false; setOlderLoading(false); });
   useEffect(() => {
     if (phase2Pending || !olderQueuedRef.current) return;
     olderQueuedRef.current = false;
