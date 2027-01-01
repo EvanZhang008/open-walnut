@@ -15,6 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
+import { outlastsNextWrite, seesOf } from '../../../src/core/org/thread-step-check.js'
 import { status5Of, summaryUnsaid, statusItemsOf, unansweredOf } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
@@ -22,6 +23,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { mergeThread, patchThread, readThreads, setThreadAnswers, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}` as const
@@ -93,14 +95,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await unread()).filter((b) => b !== 'opener').length).toBeLessThanOrEqual(1)
   })
 
-  it('one he has read gets a read message, one on a closed card is counted apart, his own words get none', async () => {
+  it('one he has read gets a read message, one he would find unread on a closed card waits, his own words get none', async () => {
     await put(card('a', [msg(1, 10, [reply(12, NOTE, read)])], { ackedAt: at(45), known: { through: 'tm-000000000001', at: at(45), by: 'human' } }), card('b', [msg(2, 10, [reply(13, NOTE, read)])], { closed: { how: 'acked', at: at(50), by: BY } }),
       card('c', [msg(3, 10, [reply(14, NOTE, read)])], { reply_by: 'human' }), card('d', [msg(4, 10, [reply(15, SAID, read)])]))
     const items = await unread()
     const { plan } = await run()
-    expect(plan.summaries).toMatchObject({ put: { count: 2 }, open: 1, closed: 1, unread_closed: 1 })
+    expect(plan.summaries).toMatchObject({ put: { count: 1 }, open: 1, closed: 0, unread_closed: 0, left: { first: [{ thread: id('b'), why: 'would_change_more' }] } })
     expect(said(await stored('a'))[0]!.r.acted ? 0 : 1).toBe(items.length)
-    expect(said(await stored('b'))).toHaveLength(1)
+    expect(said(await stored('b')), 'a closed card that asks nothing asks nothing after it').toHaveLength(0)
     expect(said(await stored('c'))).toHaveLength(0)
     expect(said(await stored('d'))).toHaveLength(1)
   })
@@ -176,6 +178,29 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect(Object.keys(was.drawn).filter((b) => !(b in is.drawn)), t.id).toEqual([])
       expect(is.messages, t.id).toMatchObject(was.messages)
     }
+  })
+
+  it('on older cards of every shape: what he sees stays, now and after the next write of their task', async () => {
+    const random = seeded(77), cards = [...new Map(Array.from({ length: 400 }, (_, i) => JSON.parse(JSON.stringify(madeUpThread(random, i, i % 2 > 0))) as Raw).map((t) => [t.id, t])).values()]
+    await put(...cards)
+    const asks = await runOneShape({ dryRun: true, step: 'asks_filed' })
+    await runOneShape({ dryRunAt: asks.at, step: 'asks_filed' })
+    const now = Date.now(), all = async () => new Map((await readThreads(N)).threads.map((t) => [t.id, t])), before = await all(), { wrote } = await run(), after = await all()
+    for (const t of after.values()) if (t.closed && summaryUnsaid(t as never)) expect(seesOf(t, now), t.id).toEqual(seesOf(before.get(t.id)!, now))
+    expect(wrote.summaries!.put.count).toBeGreaterThan(40)
+    let under = 0
+    for (const { thread, reply: mine } of wrote.summaries!.put.first) {
+      const t = before.get(thread)!, is = after.get(thread)!, { waits, ...was } = seesOf(t, now), { waits: waitsNow, ...sees } = seesOf(is, now)
+      expect({ ...sees, words: Object.fromEntries(Object.entries(sees.words).filter(([k]) => k !== mine)) }, thread).toEqual(was)
+      expect(outlastsNextWrite(t, is, now), thread).toBe(true)
+      // Under a question nobody answered yet: that one reads Needs you while the summary is unread, and is owed an answer all the same, also once he has read it.
+      expect(unansweredOf(is as never), thread).toEqual(unansweredOf(t as never))
+      if (waits.join() === waitsNow.join()) continue
+      under++
+      await patchThread(N, thread, { ack_answers: [{ id: mine, at: now }] } as never, 'human')
+      expect(unansweredOf((await all()).get(thread) as never), thread).toEqual(expect.arrayContaining([...unansweredOf(t as never)]))
+    }
+    expect(under).toBeGreaterThan(0)
   })
 
   it('taken back once the card says something newer: the message stays, for nothing else says its words', async () => {
