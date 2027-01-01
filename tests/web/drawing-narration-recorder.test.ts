@@ -190,6 +190,22 @@ describe('NarrationRecorder', () => {
     expect(deps.save).toHaveBeenCalledTimes(2)
   })
 
+  it('has something to lose from the press until its take is saved, or let go', async () => {
+    const save = vi.fn(async () => {})
+    const { recorder, speak } = setup({ save })
+    expect(recorder.unsaved).toBe(false)
+    const starting = recorder.start('inbox/A.excalidraw')
+    expect(recorder.unsaved, 'the microphone is still opening').toBe(true)
+    await starting
+    speak(500, false); speak(1_200, true); speak(1_000, false)
+    await vi.advanceTimersByTimeAsync(0)
+    save.mockRejectedValueOnce(new Error('offline'))
+    await recorder.stop()
+    expect(recorder.unsaved, 'its save failed').toBe(true)
+    await recorder.retrySave()
+    expect(recorder.unsaved).toBe(false)
+  })
+
   it('saves one at a time: an autosave still on its way never lands after the final save', async () => {
     const landed: number[] = []
     let release!: () => void

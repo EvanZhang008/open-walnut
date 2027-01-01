@@ -431,6 +431,8 @@ export interface WalnutWebApiHost {
   readonly http: {
     fetch(url: string, init?: PluginFetchInit): Promise<PluginFetchResponse>
   }
+  /** The page waits with a load of its own while `read` says so (utils/page-hold.ts). */
+  readonly holdPage: (read: () => boolean) => Disposable
   /** Talk to CEO and New task for one piece of content (utils/content-actions.ts). */
   readonly content: {
     actions(item: ContentItem): ContentAction[]

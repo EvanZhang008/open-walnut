@@ -12,6 +12,7 @@ import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { fullscreenPlace } from '@/hooks/fullscreen-owner';
 import { captureRunning } from './dictation-live';
 import { insideAwayHome } from './home-away';
+import { pageHeld } from './page-hold';
 import { STAND_IN } from '@/components/org/thread-list-read';
 import type { PlacedView, ViewPlace } from '@/components/org/thread-cards-tree-model';
 import { partStands, partsRead, rowOffset, rowRead } from '@/components/org/thread-row-read';
@@ -173,6 +174,7 @@ export function losesAt(doc: Document = document): string | null {
   if (hasUnsentWords(doc) || listUnsavedWork(doc, doc.activeElement, 'reload').length > 0) return 'words not sent or not saved';
   if (captureRunning()) return 'voice or a recording';
   if (playing(doc)) return 'something is playing';
+  if (pageHeld()) return 'a plugin records or plays';
   if (hasActiveModalOverlay() || all(doc, POPUP).length > 0) return 'a dialog or a menu is open';
   // What was typed, plays or is scrolled inside a frame cannot be asked from here, shown now or kept behind another view.
   if (doc.querySelector('iframe')) return 'a page inside this one';

@@ -17,6 +17,7 @@ import { createPluginViews } from './views'
 import { createPluginUseView } from './use-view'
 import { createPluginUseDraft } from './use-draft'
 import { prefixedStorage } from '@/focus-spaces/app-space'
+import { holdPage } from '@/utils/page-hold'
 import type {
   PluginEvent,
   PluginFetchInit,
@@ -296,6 +297,7 @@ export function createWebPluginApi(
     ai: createWebAi(pluginId, context.signal),
     passwords: createWebPasswords(pluginId, pluginName),
     stt: createWebStt(pluginId, context.signal),
+    holdPage: (read) => own(disposable(holdPage(read))),
     // The same two choices Walnut's own surfaces offer; the item is checked there (normalizeContentItem).
     content: {
       actions: (item) => contentActions(item),

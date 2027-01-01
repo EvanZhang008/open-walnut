@@ -421,6 +421,9 @@ export function createMusicPlayer(walnut: WalnutWebApi, store: RhythmStore): Mus
     if (view.paused && !view.playing && !view.starting) play()
   })
 
+  // Both players are no elements of the page, so nothing there says that they play.
+  walnut.holdPage?.(() => view.playing || view.starting || heldForVoice || view.previewing?.kind === 'track')
+
   // The block owns music started with it: when it ends, stops or turns into its break, so does the music.
   const offStore = store.subscribe(() => {
     const state = store.get()

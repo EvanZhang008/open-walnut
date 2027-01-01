@@ -816,6 +816,14 @@ export interface WalnutWebApi {
   readonly passwords?: PasswordsService
   /** Speech to text (see SttService). Optional: a host older than it does not have it, so feature-detect. */
   readonly stt?: SttService
+  /**
+   * Keep the page while your App does something a load of it would end and the page cannot see: a
+   * microphone you opened yourself, sound from an `Audio` that is no element of the page. A window
+   * nobody uses loads a newer Walnut by itself; it asks `read` right before, and waits while it is
+   * true. Answer from your own state, and dispose it (or let your plugin be turned off) to release.
+   * Optional: a host older than it does not have it: `walnut.holdPage?.(() => recorder.recording)`.
+   */
+  readonly holdPage?: (read: () => boolean) => Disposable
   readonly unsafe: {
     readonly react: unknown
     readonly host: unknown

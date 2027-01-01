@@ -1,6 +1,7 @@
 /**
  * Rhythm's focus music in the page pauses for voice input (Walnut's `stt:media-hold`) and
- * plays again after, only when it was Rhythm's music that the hold paused.
+ * plays again after, only when it was Rhythm's music that the hold paused. And it keeps the page
+ * from a load of its own while it plays: its players are no elements of the page.
  * The audio element is a stub: no sound anywhere.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -27,8 +28,10 @@ type Handler = (event: { name: string; data: unknown }) => void
 function setup(hostname = 'localhost') {
   const handlers: Handler[] = []
   const controller = new AbortController()
+  const holds: Array<() => boolean> = []
   const walnut = {
     signal: controller.signal,
+    holdPage: (read: () => boolean) => { holds.push(read); return { dispose() {} } },
     events: { on: (_prefix: string, handler: Handler) => { handlers.push(handler); return { dispose() {} } } },
   }
   const store = {
@@ -38,7 +41,7 @@ function setup(hostname = 'localhost') {
   }
   vi.stubGlobal('location', { hostname })
   const emit = (active: boolean) => { for (const h of handlers) h({ name: 'stt:media-hold', data: { active } }) }
-  return { walnut, store, emit, handlers, abort: () => controller.abort() }
+  return { walnut, store, emit, handlers, held: () => holds.some((read) => read()), abort: () => controller.abort() }
 }
 
 beforeEach(() => {
@@ -106,6 +109,35 @@ describe('Rhythm music and voice input', () => {
     stopped.emit(false); await settle()
     expect(stopped.p.get().playing).toBe(false)
     stopped.abort()
+  })
+
+  it('playing, or paused for voice input, it holds the page; stopped or paused by the person, it does not', async () => {
+    const { p, emit, held, abort } = await player()
+    expect(held()).toBe(false)
+    p.play()
+    expect(held(), 'starting').toBe(true)
+    await settle()
+    expect(held()).toBe(true)
+    emit(true)
+    expect(held(), 'it plays again by itself').toBe(true)
+    emit(false); await settle()
+    p.pause()
+    expect(held()).toBe(false)
+    p.play(); await settle()
+    p.stop()
+    expect(held()).toBe(false)
+    abort()
+  })
+
+  it('an older Walnut without the hold plays as before', async () => {
+    const { createMusicPlayer } = await import('../../../plugin-store/walnut-rhythm/src/web/music.js')
+    const s = setup()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const p = createMusicPlayer({ ...s.walnut, holdPage: undefined } as any, s.store as any)
+    await p.refresh()
+    p.play(); await settle()
+    expect(p.get().playing).toBe(true)
+    s.abort()
   })
 
   it('a window on another computer does not listen', async () => {

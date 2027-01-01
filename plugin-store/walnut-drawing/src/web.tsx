@@ -41,6 +41,8 @@ export function activate(walnut: WalnutWebApi): void {
   function Editor(props: DrawingViewProps) {
     const narrationOn = useExperimental('drawing_narration') && !!walnut.stt
     const recorder = useMemo(newRecorder, [])
+    // The microphone is this plugin's own, and a take is in this page alone until it is saved.
+    useEffect(() => { const hold = walnut.holdPage?.(() => recorder.unsaved); return () => { void hold?.dispose() } }, [recorder])
     // The drawing file shown (from the editor's state): a take is kept beside it.
     const [shownPath, setShownPath] = useState<string | null>(null)
     useEffect(() => () => recorder.dispose(), [recorder])

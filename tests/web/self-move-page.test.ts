@@ -8,6 +8,7 @@ import { parseHTML } from 'linkedom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { holdCapture, holdDictationMic, holdLiveTake } from '../../web/src/utils/dictation-live'
+import { holdPage } from '../../web/src/utils/page-hold'
 import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
 
 /** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-y stands there. */
@@ -133,6 +134,15 @@ describe('what keeps a hidden page from moving itself', () => {
     expect(holdsAt(pageOf(QUIET))).toMatch(/voice or a recording|words not sent/)
     release()
     expect(holdsAt(pageOf(QUIET))).toBeNull()
+  })
+
+  it.each<[string, () => boolean]>([['a plugin that records or plays', () => true], ['a plugin that cannot say', () => { throw new Error('gone') }]])('%s, until it lets go', (_name, read) => {
+    const release = holdPage(read)
+    expect(holdsAt(pageOf(QUIET))).toBe('a plugin records or plays')
+    release()
+    const idle = holdPage(() => false)
+    expect(holdsAt(pageOf(QUIET))).toBeNull()
+    idle()
   })
 
   it('voice mode says it is open for as long as it is, and the camera for as long as its panel is up', () => {

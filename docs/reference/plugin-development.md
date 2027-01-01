@@ -1463,6 +1463,10 @@ export function activate(walnut: WalnutWebApi) {
 
 `walnut.ui.useExperimental(id)` reads one of Walnut's experiments (Settings → Experimental) as a hook, so a feature of yours can ship switched off behind one; an id Walnut does not know reads false. Optional too.
 
+### Keeping the page while you record or play: `walnut.holdPage`
+
+A window nobody uses loads a newer Walnut by itself. It sees a dialog, unsent words and a `<video>` that plays, but not a microphone your App opened itself or an `Audio` that is no element of the page, so say so: `walnut.holdPage?.(() => recorder.recording)`. `read` is asked right before such a load, and the page waits while it is true. Answer from your own state and keep it cheap; one that throws counts as true. It is released when you dispose it or your plugin is turned off, and a reload the person asks for goes on either way. Optional: feature-detect it on an older host.
+
 ### Drawing activity
 
 `DrawingView` takes three optional props for a feature built beside the canvas: `onActivity(activity)` reports the person's own steps as they happen (`add`, `edit`, `delete`, `select` with the whole selection, `point` with the element now under the pointer), each with element ids, their words and `at`; a scene that arrives from outside (an agent's edit) is never reported. `barExtra` puts a small control of yours in the drawing's top bar: keep it one size in every state, so nothing beside it moves. `canvasExtra` lays something of yours over the canvas (the canvas box is `position: relative`; stay clear of the editor's top and bottom toolbars), the place for words that change as you go, such as a caption. Leave them out and the editor is unchanged.

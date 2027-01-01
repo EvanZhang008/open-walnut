@@ -104,6 +104,9 @@ export class NarrationRecorder {
     for (const fn of this.listeners) fn(this.state)
   }
 
+  /** A take is being recorded or saved, or its save failed and can be tried again: a load of the page would lose it. */
+  get unsaved(): boolean { return this.recording || this.state.phase === 'saving' || !!this.failedTake }
+
   get recording(): boolean { return this.state.phase === 'recording' || this.state.phase === 'starting' }
 
   /** Start a take of the drawing at `path`. */

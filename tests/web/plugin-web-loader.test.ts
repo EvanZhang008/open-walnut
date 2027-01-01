@@ -51,6 +51,7 @@ import {
 } from '../../web/src/plugins/loader.js'
 import { pluginUiRegistry } from '../../web/src/plugins/registry.js'
 import type { PluginRuntimeResponse, WalnutWebApiHost } from '../../web/src/plugins/types.js'
+import { pageHeld } from '../../web/src/utils/page-hold.js'
 
 const Component = () => null
 
@@ -111,6 +112,22 @@ describe('native Web Plugin loader', () => {
     expect(appRegistry.getSnapshot().apps).toEqual([])
     expect(pluginUiRegistry.getSnapshot().pages).toEqual([])
     expect(pluginUiRegistry.getSnapshot().settings).toEqual([])
+  })
+
+  it('a plugin holds the page while it says so, and no longer once it is gone', async () => {
+    let recording = false
+    vi.mocked(apiGet).mockResolvedValue(response('hold-hash'))
+    setWebPluginImporterForTesting(async () => ({
+      activate(api: WalnutWebApiHost) { api.holdPage(() => recording) },
+    }))
+    await refreshWebPlugins()
+    expect(pageHeld()).toBe(false)
+    recording = true
+    expect(pageHeld()).toBe(true)
+
+    vi.mocked(apiGet).mockResolvedValue(response(null))
+    await refreshWebPlugins()
+    expect(pageHeld()).toBe(false)
   })
 
   it('carries a declared App placement into the registry and takes the row away with the owner', async () => {
