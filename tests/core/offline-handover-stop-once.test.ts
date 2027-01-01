@@ -253,11 +253,12 @@ describe('a stop made while this server was away, taken when it is back', () => 
     // The other session's stop is sent; this one never is, which a host of an older build would end the new work by.
     expect(host.asked.filter((cmd) => cmd === 'stop')).toHaveLength(1)
     host.silent = null
-    await vi.waitFor(async () => expect((await row()).stopRequest?.state).toBe('confirmed'))
+    // Each look that gets no word doubles the wait for the next: on a busy machine several pass before this line.
+    await vi.waitFor(async () => expect((await row()).stopRequest?.state).toBe('confirmed'), { timeout: 15_000 })
     expect(host.asked.filter((cmd) => cmd === 'stop')).toHaveLength(1)
     expect(await row()).toMatchObject({ process_status: 'running', pid: NEW_PID, stopRequest: { id: STOP } })
     expect(host.pid).toBe(NEW_PID)
-  })
+  }, 30_000)
 
   it('a session of another engine started again after it is asked for by its worker, and goes on running', async () => {
     await updateSessionRecord(S, { engine: 'codex', acpRuntimeId: 'acp-orchard', pid: undefined })
