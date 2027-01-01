@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  AWAY_MS, CHECK_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_OFF_KEY, SELF_MOVE_ON_KEY, SETTLE_MS, WOKE_MS,
-  checkSelfMove, createSelfMove, selfMoveOff, type CheckDeps, type SelfMove, type SelfMoveDeps,
+  AWAY_MS, CHECK_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_DEFAULT, SELF_MOVE_OFF_KEY, SELF_MOVE_SWITCH_KEY, SETTLE_MS, WOKE_MS,
+  checkSelfMove, createSelfMove, selfMoveOff, switchSays, turnedOffHere, type CheckDeps, type SelfMove, type SelfMoveDeps,
 } from '../../web/src/utils/self-move'
 
 function storage(refuses = false) {
@@ -26,11 +26,9 @@ function page(before?: Page): Page {
   const at = {
     t: before?.at.t ?? 1_700_000_000_000, hidden: before?.at.hidden ?? false, served: 'NEW' as string | null | Error, holds: null as string | null,
     look: 'card 7' as string, budget: 'reload' as 'reload' | 'give-up' | 'uncounted', reloads: 0,
-    asked: 0, whileAsked: () => {}, running: 'NEW', gone: false,
+    asked: 0, whileAsked: () => {}, running: 'NEW', gone: false, switched: 'on' as string | null | Error, askedSwitch: 0,
   }
   const session = before?.session ?? storage(), local = before?.local ?? storage()
-  // The move is held back for every browser but one that carries the mark: these pages are of one that does.
-  if (!before?.local) local.held.set(SELF_MOVE_ON_KEY, '1')
   const lines: Array<{ level: string; line: string; data?: Record<string, unknown> }> = []
   const timers = new Map<number, { fn: () => void; due: number }>()
   const visibility = new Set<() => void>(), inputs = new Set<() => void>()
@@ -45,6 +43,7 @@ function page(before?: Page): Page {
     clearTimeout: (id: unknown) => { timers.delete(id as number) },
     session: () => session, local: () => local,
     served: async () => { at.asked++; at.whileAsked(); if (at.served instanceof Error) throw at.served; return at.served },
+    switched: async () => { at.askedSwitch++; if (at.switched instanceof Error) throw at.switched; return at.switched },
     page: { holds: () => at.holds, look: () => at.look, moved: (was: unknown): { part: string; lost: boolean; px?: number } | null => (was === at.look ? null : { part: 'thread card', lost: !at.gone }) },
     running: () => at.running,
     count: () => at.budget,
@@ -73,7 +72,7 @@ function page(before?: Page): Page {
 interface Page {
   at: {
     t: number; hidden: boolean; served: string | null | Error; holds: string | null; look: string
-    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean
+    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: string | null | Error; askedSwitch: number
   }
   session: ReturnType<typeof storage>; local: ReturnType<typeof storage>
   lines: Array<{ level: string; line: string; data?: Record<string, unknown> }>
@@ -271,28 +270,49 @@ describe('a hidden page moves itself to the build served', () => {
     expect(p.at.reloads).toBe(1)
   })
 
-  it('held back: a browser without the mark never moves, asks the server nothing and reports the move as off', async () => {
-    const p = leaving((x) => { x.local.held.delete(SELF_MOVE_ON_KEY) })
-    expect(selfMoveOff(p.deps.local, 'OLD')).toBe('held back')
+  // The one switch, asked of the server right before the move: 'off', a word nobody knows, and no answer.
+  it.each<[string, string | Error]>([['turned off', 'off'], ['a word that says neither', 'yes'], ['a switch that cannot be read', new Error('offline')]])('%s: no window moves, and the server is asked nothing more', async (_name, switched) => {
+    const p = leaving((x) => { x.at.switched = switched })
     await p.pass(AWAY_MS + 3 * 60 * 60_000)
     expect(p.at.reloads).toBe(0)
-    expect(p.at.asked, 'no question to the server either: nothing it answers would move this page').toBe(0)
+    expect(p.at.askedSwitch, 'once each time it is hidden').toBe(1)
+    expect(p.at.asked).toBe(0)
     expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
-    expect(p.lines.filter((l) => l.line.includes('does not move to it yet')).map((l) => l.data?.why)).toEqual(['turned off'])
-    // Any other value is no mark; with the mark the same page moves.
-    p.local.held.set(SELF_MOVE_ON_KEY, 'yes')
-    expect(selfMoveOff(p.deps.local, 'OLD')).toBe('held back')
-    p.local.held.set(SELF_MOVE_ON_KEY, '1')
-    expect(selfMoveOff(p.deps.local, 'OLD')).toBeNull()
+    expect(p.lines.filter((l) => l.line.includes('does not move to it yet')).map((l) => l.data?.why)).toEqual(['switched off'])
+    // On again, with no reload: the next time he is away.
+    p.at.switched = 'on'
     p.show(false)
     p.show(true)
     await p.pass(AWAY_MS)
     expect(p.at.reloads).toBe(1)
   })
 
+  it('turned off after a window was opened and before it moves, it stops every window there is', async () => {
+    const open = [leaving(), leaving(), leaving()]
+    for (const p of open) { await p.pass(AWAY_MS - 1); p.at.switched = 'off'; await p.pass(DAY) }
+    expect(open.map((p) => p.at.reloads)).toEqual([0, 0, 0])
+  })
+
+  it('never set, the one line of the default decides', async () => {
+    const p = leaving((x) => { x.at.switched = null })
+    await p.pass(AWAY_MS)
+    expect(p.at.reloads).toBe(SELF_MOVE_DEFAULT ? 1 : 0)
+    expect([switchSays(null, true), switchSays(null, false), switchSays('off', true), switchSays('on', false), switchSays('', true)]).toEqual([true, false, false, true, false])
+  })
+
+  it('the report says off where the switch is off as this browser last heard it, or where a check failed', () => {
+    const p = page()
+    p.local.held.set(SELF_MOVE_SWITCH_KEY, 'off')
+    expect(selfMoveOff(p.deps.local, 'NEW')).toBe('switched off')
+    p.local.held.set(SELF_MOVE_SWITCH_KEY, 'on')
+    expect(selfMoveOff(p.deps.local, 'NEW')).toBeNull()
+    p.local.held.set(SELF_MOVE_OFF_KEY, JSON.stringify({ why: 'thread card', build: 'NEW' }))
+    expect(selfMoveOff(p.deps.local, 'NEW')).toBe('thread card')
+  })
+
   it('turned off in this browser it never moves; the key removed, it does', async () => {
     const p = leaving((x) => { x.local.held.set(SELF_MOVE_OFF_KEY, JSON.stringify({ at: '2026-12-28T00:00:00.000Z', why: 'thread card', build: 'OLD' })) })
-    expect(selfMoveOff(p.deps.local, 'OLD')).toBe('thread card')
+    expect(turnedOffHere(p.deps.local, 'OLD')).toBe('thread card')
     await p.pass(AWAY_MS + 60 * 60_000)
     expect(p.at.reloads).toBe(0)
     p.local.removeItem(SELF_MOVE_OFF_KEY)
@@ -340,7 +360,7 @@ describe('a hidden page moves itself to the build served', () => {
     await spent.pass(AWAY_MS)
     expect(spent.at.reloads).toBe(0)
     expect(spent.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
-    expect(selfMoveOff(() => { throw new Error('storage is off') }, 'OLD'), 'a browser that cannot be turned off counts as off').toBe('storage')
+    expect(turnedOffHere(() => { throw new Error('storage is off') }, 'OLD'), 'a browser that cannot be turned off counts as off').toBe('storage')
   })
 
   it('a reload that never happened leaves no note to be checked', async () => {
@@ -401,7 +421,7 @@ describe('once it is looked at again, it checks that everything stands where it 
     await p.pass(1_000)
     expect(p.lines.map((l) => l.level)).toEqual(['info'])
     expect(p.lines[0]!.line).toContain('everything stands where it stood')
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBeNull()
+    expect(turnedOffHere(p.deps.local, 'NEW')).toBeNull()
     expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
   })
 
@@ -414,7 +434,7 @@ describe('once it is looked at again, it checks that everything stands where it 
     p.at.look = 'pushed down by the cards above it'
     await p.pass(CHECK_MS)
     expect(p.lines.map((l) => l.data?.moved)).toEqual(['thread card'])
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBe('thread card')
+    expect(turnedOffHere(p.deps.local, 'NEW')).toBe('thread card')
   })
 
   it('elsewhere when its time is up: turned off in this browser, with what moved, and one line that says which', async () => {
@@ -448,8 +468,8 @@ describe('once it is looked at again, it checks that everything stands where it 
     const p = await arrived('the top of the list')
     p.show(false)
     await p.pass(CHECK_MS)
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBe('thread card')
-    expect(selfMoveOff(p.deps.local, 'NEWER')).toBeNull()
+    expect(turnedOffHere(p.deps.local, 'NEW')).toBe('thread card')
+    expect(turnedOffHere(p.deps.local, 'NEWER')).toBeNull()
     p.at.served = 'NEWEST'
     createSelfMove(p.deps).behind('NEWER')
     p.show(true)
@@ -473,7 +493,7 @@ describe('once it is looked at again, it checks that everything stands where it 
     await p.pass(SETTLE_MS - 1)
     p.input()
     expect(p.lines.map((l) => [l.level, l.data?.moved])).toEqual([['info', 'thread card']])
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBeNull()
+    expect(turnedOffHere(p.deps.local, 'NEW')).toBeNull()
     await p.pass(CHECK_MS)
     expect(p.lines).toHaveLength(1)
   })
@@ -483,7 +503,7 @@ describe('once it is looked at again, it checks that everything stands where it 
     p.show(false)
     await p.pass(SETTLE_MS)
     p.input()
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBe('thread card')
+    expect(turnedOffHere(p.deps.local, 'NEW')).toBe('thread card')
   })
 
   it('a page no self-move loaded checks nothing', async () => {
@@ -520,7 +540,7 @@ describe('moved again before anyone looked, it is judged by what the reader saw 
     expect(third.lines).toHaveLength(1)
     expect(third.lines[0]).toMatchObject({ level: 'info', data: { from: 'OLD', to: 'NEWER' } })
     expect(third.lines[0]!.line).toContain('everything stands where it stood')
-    expect(selfMoveOff(third.deps.local, 'NEWER')).toBeNull()
+    expect(turnedOffHere(third.deps.local, 'NEWER')).toBeNull()
   })
 
   it('where the page in between stood: lost, and turned off for the build it runs', async () => {
@@ -528,7 +548,7 @@ describe('moved again before anyone looked, it is judged by what the reader saw 
     third.show(false)
     await third.pass(CHECK_MS)
     expect(third.lines.map((l) => [l.level, l.data?.moved])).toEqual([['error', 'thread card']])
-    expect(selfMoveOff(third.deps.local, 'NEWER')).toBe('thread card')
+    expect(turnedOffHere(third.deps.local, 'NEWER')).toBe('thread card')
   })
 
   it('once it was checked, the next move writes down what is on screen then', async () => {

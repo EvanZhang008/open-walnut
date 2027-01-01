@@ -20,11 +20,13 @@
  *    a newer build. What only changed meanwhile (the row is gone, another window left the full screen) is
  *    no fault of the move and turns nothing off.
  *
- * Held back since 2026-12-30 (`SELF_MOVE_ON_KEY`): both of the first two moves in real use came back with a
- * chat's row away from where it was read for the first seconds, and a page that jumps under its reader costs
- * him more than one a few builds old. Until a page that moved shows every chat at its row in its first frame,
- * only a browser that carries the mark moves itself (the walks set it); every other one keeps the notice and
- * the reader's own reload, and reports the move as off.
+ * One switch for every window (`SELF_MOVE_SWITCH_KEY`), an entry of the prefs the server keeps, so it is one
+ * place for every browser and device. The server is asked for it right before each move, never a copy in the
+ * browser: turned off, no window that is open moves from then on, whether or not a push reached it, and with
+ * no reload. An answer that does not come counts as off. Where nobody set it, SELF_MOVE_DEFAULT holds:
+ * off since 2026-12-30, when both of the first two moves in real use came back with a chat's row away from
+ * where it was read for the first seconds. Off, the notice and the reader's own reload are all there is.
+ *   off: curl -X PUT <server>/api/ui-prefs -H 'Content-Type: application/json' -d '{"prefs":{"open-walnut-self-move":{"v":"off","ts":<now, ms>}}}'
  *
  * To turn it on again by hand after a failed check: `localStorage.removeItem('walnut.selfMove.off')`.
  *
@@ -51,8 +53,10 @@ export const NEVER_LEFT_MS = 30_000;
 
 /** localStorage: `{ at, why, build }` once the check failed on `build`. It holds while a page runs that build. */
 export const SELF_MOVE_OFF_KEY = 'walnut.selfMove.off';
-/** localStorage: `1` lets this browser move itself while the move is held back for every other one (the header says why). */
-export const SELF_MOVE_ON_KEY = 'walnut.selfMove.on';
+/** The switch's entry in the server's prefs (/api/ui-prefs): `on` or `off`. ui-prefs-sync.ts brings a copy to localStorage at a page's start, read for the report alone. */
+export const SELF_MOVE_SWITCH_KEY = 'open-walnut-self-move';
+/** Whether windows move themselves while the switch was never set. This one line turns it on, or off, for everyone. */
+export const SELF_MOVE_DEFAULT = false;
 /** sessionStorage: `{ from, to }`, the builds of this tab's last move, until a page of it runs another than `from`. */
 export const SELF_MOVE_LAST_KEY = 'walnut.selfMove.last';
 /**
@@ -85,6 +89,8 @@ export interface SelfMoveDeps {
   local: () => Store;
   /** The build served now, asked of the server; null: no answer. */
   served: () => Promise<string | null>;
+  /** What the server keeps for the switch now; null: nothing. Throws when it does not answer. */
+  switched: () => Promise<string | null>;
   page: SelfMovePage;
   /** The tab's own budget of automatic reloads, shared with the lost-file recovery. */
   count: () => 'reload' | 'give-up' | 'uncounted';
@@ -92,13 +98,19 @@ export interface SelfMoveDeps {
   say: (level: 'info' | 'warn' | 'error', line: string, data?: Record<string, unknown>) => void;
 }
 
-/** Whether the move is off in this browser for a page that runs `running`, and why. Storage that cannot be read counts: it could not be turned off. */
+/** What the switch says: `v` as the server keeps it (null: never set, or taken back). Only `on` is on: a word nobody knows is no yes. */
+export const switchSays = (v: string | null, byDefault: boolean = SELF_MOVE_DEFAULT): boolean => (v === null ? byDefault : v === 'on');
+
+/** For the report (window-report.ts): whether this window moves itself, as far as the page knows without asking. */
 export function selfMoveOff(local: () => Store, running: string | null): string | null {
+  try { if (!switchSays(local().getItem(SELF_MOVE_SWITCH_KEY))) return 'switched off'; } catch { return 'storage'; }
+  return turnedOffHere(local, running);
+}
+
+/** Whether a failed check turned the move off in this browser for a page that runs `running`, and why. Storage that cannot be read counts: it could not be turned off. */
+export function turnedOffHere(local: () => Store, running: string | null): string | null {
   let raw: string | null;
-  try {
-    if (local().getItem(SELF_MOVE_ON_KEY) !== '1') return 'held back';
-    raw = local().getItem(SELF_MOVE_OFF_KEY);
-  } catch { return 'storage'; }
+  try { raw = local().getItem(SELF_MOVE_OFF_KEY); } catch { return 'storage'; }
   if (raw === null) return null;
   try {
     const off = JSON.parse(raw) as { why?: unknown; build?: unknown };
@@ -171,7 +183,7 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
     if (stopped || running === null) return 'no newer build';
     if (!d.hidden() || hiddenSince === null) return 'in view';
     if (d.now() - hiddenSince < AWAY_MS) return 'hidden too short';
-    if (selfMoveOff(d.local, running) !== null) return 'turned off';
+    if (turnedOffHere(d.local, running) !== null) return 'turned off';
     let last: string | null;
     try { last = d.session().getItem(SELF_MOVE_LAST_KEY); } catch { return 'storage'; }
     const { from, to: tried } = parsed(last);
@@ -182,7 +194,7 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
     if (why !== said) { said = why; d.say('info', 'a newer build is served; this hidden page does not move to it yet', { why, running }); }
     // Shown again, or off: nothing to look for until it is hidden, or loaded, again. The build served tried
     // already: only another one changes that, and `behind` tells of it, so the server is not asked each minute.
-    if (d.hidden() && !['turned off', 'no newer build', 'the last move to it changed nothing'].includes(why)) arm(RETRY_MS);
+    if (d.hidden() && !['turned off', 'switched off', 'no newer build', 'the last move to it changed nothing'].includes(why)) arm(RETRY_MS);
   };
 
   const attempt = async () => {
@@ -194,6 +206,9 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       why = whyNot();
       if (why) return;
       const from = running!;
+      // First, and alone: while it is off this is all a window asks for.
+      const on = await d.switched().then((v) => switchSays(v), () => false);
+      if (!on) { why = 'switched off'; return; }
       const served = await d.served().catch(() => null);
       if (!served) { why = 'the server does not answer'; return; }
       if (served === from) { why = 'no newer build'; return; }

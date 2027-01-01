@@ -35,16 +35,16 @@ function before({ sids, flags, visitor }: { sids: string[]; flags: string[]; vis
     if (!sessionStorage.getItem('pw-seeded')) {
       sessionStorage.setItem('pw-seeded', '1')
       for (const { name, value } of visitor) localStorage.setItem(name, value)
-      // The move is held back for every browser but one that carries this mark (web/src/utils/self-move.ts SELF_MOVE_ON_KEY).
-      localStorage.setItem('walnut.selfMove.on', '1')
       sessionStorage.setItem('open-walnut-home-session-columns', JSON.stringify(sids.map((id) => ({ id, locked: false }))))
     }
   } catch { return }
   const now = Date.now.bind(Date), fetched = window.fetch.bind(window)
   Date.now = () => now() + Number(sessionStorage.getItem('pw-skew') ?? 0)
   window.fetch = async (input, init) => {
-    const res = await fetched(input, init)
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+    // The switch every window asks for before it moves (web/src/utils/self-move.ts SELF_MOVE_SWITCH_KEY), on for this browser alone.
+    if (url.pathname === '/api/ui-prefs' && url.searchParams.get('key') === 'open-walnut-self-move') return Response.json({ prefs: { 'open-walnut-self-move': { v: 'on', ts: 1 } } })
+    const res = await fetched(input, init)
     if (url.pathname !== '/api/config' || (init?.method ?? 'GET') !== 'GET') return res
     const body = await res.json()
     const experimental = { ...body.config?.experimental, ...Object.fromEntries(flags.map((f) => [f, true])) }

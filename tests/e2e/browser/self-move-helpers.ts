@@ -6,13 +6,14 @@
 import { expect, type Page } from '@playwright/test'
 
 export const MIN = 60_000
+export const SWITCH_KEY = 'open-walnut-self-move'
 
 /** The clock is the walk's, and the page is hidden as `setHidden` says, on every load of this tab. */
 export async function hidesOnDemand(page: Page): Promise<void> {
   await page.clock.install()
+  // The switch every window asks for before it moves (web/src/utils/self-move.ts SELF_MOVE_SWITCH_KEY), on for this page alone: the server's own is every walk's.
+  await page.route(`**/api/ui-prefs?key=${SWITCH_KEY}`, (route) => route.fulfill({ json: { prefs: { [SWITCH_KEY]: { v: 'on', ts: 1 } } } }))
   await page.addInitScript(() => {
-    // The move is held back for every browser but one that carries this mark (web/src/utils/self-move.ts SELF_MOVE_ON_KEY).
-    try { localStorage.setItem('walnut.selfMove.on', '1') } catch { /* storage off: the walk fails where it expects a move */ }
     const hidden = () => { try { return sessionStorage.getItem('pw-hidden') === '1' } catch { return false } }
     Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden() ? 'hidden' : 'visible') })
     Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: hidden })

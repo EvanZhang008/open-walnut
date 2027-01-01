@@ -54,7 +54,7 @@ import { bootGuard } from './boot-guard';
 import { log } from '@/utils/log';
 import { beaconFlush } from '@/utils/browser-logger';
 import { listUnsavedWork, type UnsavedScope } from '@/utils/unsaved-work';
-import { checkSelfMove, createSelfMove, type CheckDeps, type SelfMove, type SelfMoveDeps } from './self-move';
+import { SELF_MOVE_SWITCH_KEY, checkSelfMove, createSelfMove, type CheckDeps, type SelfMove, type SelfMoveDeps } from './self-move';
 import { selfMovePage } from './self-move-page';
 
 const RELOAD_LOG_KEY = 'open-walnut-stale-asset-reloads';
@@ -430,6 +430,7 @@ function pageMoveDeps(): SelfMoveDeps & CheckDeps {
     session: () => window.sessionStorage,
     local: () => window.localStorage,
     served: fetchServedBundle,
+    switched: fetchSelfMoveSwitch,
     page: selfMovePage as SelfMoveDeps['page'],
     running: () => runningBundleId(),
     count: () => recordStaleReload(),
@@ -447,6 +448,13 @@ async function fetchServedBundle(): Promise<string | null> {
   const { apiGet } = await import('@/api/client');
   const res = await apiGet<{ webAssets?: { bundle?: string | null } | null }>('/api/config', undefined, { timeoutMs: 8_000 });
   return res?.webAssets?.bundle ?? null;
+}
+
+/** The switch as the server keeps it now, asked for alone. An answer without prefs is no answer. */
+async function fetchSelfMoveSwitch(): Promise<string | null> {
+  const { apiGet } = await import('@/api/client');
+  const res = await apiGet<{ prefs: Record<string, { v: string | null }> }>('/api/ui-prefs', { key: SELF_MOVE_SWITCH_KEY }, { timeoutMs: 8_000 });
+  return res.prefs[SELF_MOVE_SWITCH_KEY]?.v ?? null;
 }
 
 // A reconnect (a restart, a dropped link) and the server's `web:bundle` push (a deploy that

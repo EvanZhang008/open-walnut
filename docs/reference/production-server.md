@@ -64,10 +64,12 @@ moves. Two seconds after it is looked at again it checks that each chat's row an
 card stand where the reader last saw them, however many moves ago; a row put back elsewhere turns this
 off in that browser for that build, with one error line that names it, and the next build tries again.
 To turn it on by hand: `localStorage.removeItem('walnut.selfMove.off')`.
-**Held back since 2026-12-30**: both of the first two moves in real use came back with a chat's row away
-from where it was read for the first seconds. Until a moved page shows every chat at its row in its first
-frame, only a browser whose localStorage holds `walnut.selfMove.on` = `1` moves itself (the browser walks
-set it); every other window reports `selfMoveOff: true` and keeps the notice and the reader's own reload.
+**One switch for every window**: the entry `open-walnut-self-move` of the server's prefs, `on` or `off`. Each
+window asks the server for it right before it moves, so `off` stops every open window at once, with no
+reload; an answer that does not come counts as off, and where it was never set `SELF_MOVE_DEFAULT` in
+`web/src/utils/self-move.ts` decides (off since 2026-12-30). To turn it off:
+`curl -X PUT <server>/api/ui-prefs -H 'Content-Type: application/json' -d "{\"prefs\":{\"open-walnut-self-move\":{\"v\":\"off\",\"ts\":$(date +%s)000}}}"`.
+While it is off a window reports `selfMoveOff: true` and keeps the notice and the reader's own reload.
 
 **Which commit is live: `build.webCommit`, not `build.commit` alone.** `build.commit` is the
 running server's own build. A deploy that changes only the web app swaps the bundle under that

@@ -57,8 +57,6 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
       // The first window of a walk: nothing kept from the walk before.
       if (visitor.length) for (const k of Object.keys(localStorage)) if (k.startsWith('walnut:reading-place') || k === 'walnut.selfMove.off') localStorage.removeItem(k)
       for (const { name, value } of visitor) localStorage.setItem(name, value)
-      // The move is held back for every browser but one that carries this mark (web/src/utils/self-move.ts SELF_MOVE_ON_KEY).
-      localStorage.setItem('walnut.selfMove.on', '1')
       sessionStorage.setItem('open-walnut-home-session-columns', JSON.stringify(sids.map((id) => ({ id, locked: false }))))
     }
   } catch { return }
@@ -66,6 +64,8 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
   Date.now = () => now() + Number(sessionStorage.getItem('pw-skew') ?? 0)
   window.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+    // The switch every window asks for before it moves (web/src/utils/self-move.ts SELF_MOVE_SWITCH_KEY), on for this browser alone.
+    if (url.pathname === '/api/ui-prefs' && url.searchParams.get('key') === 'open-walnut-self-move') return Response.json({ prefs: { 'open-walnut-self-move': { v: 'on', ts: 1 } } })
     // The rows this device keeps are drawn before the server answers, as they are when it is not busy: an answer that
     // comes first brings 40 rows and none above them, and no place over those can be reached until the rest comes.
     const sid = sessionStorage.getItem('pw-copy-first') && url.pathname.match(/^\/api\/sessions\/(pw-place-chat-\d-session)\/history$/)?.[1]
