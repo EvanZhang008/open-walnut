@@ -39,7 +39,9 @@ export async function checkFixesHost(name: string, by: Asker): Promise<string> {
   if (LOCAL_NAMES.has(host)) return LOCAL_HOST;
   const row = config.hosts?.[host];
   if (!row || row.enabled === false) {
-    throw new QuickStartError(`Unknown host in fixes_host: ${host}. Name one of: ${[LOCAL_HOST, ...Object.keys(config.hosts ?? {})].join(', ')}.`, 400);
+    const { pickableHosts } = await import('../hosts/joined-twins.js');
+    const known = pickableHosts(config.hosts ?? {}, config.net, config).map(([alias]) => alias);
+    throw new QuickStartError(`Unknown host in fixes_host: ${host}. Name one of: ${[LOCAL_HOST, ...known].join(', ')}.`, 400);
   }
   return startHostOf(config, host) ?? LOCAL_HOST;
 }
