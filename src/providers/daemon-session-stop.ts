@@ -260,14 +260,18 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
    * What became of `sid` since `stop` was carried out here, or null when that stop may
    * still have to end something (its first try failed, or what runs is not in the registry).
    * `running`: a process started since is at work now, `startedMsAgo` ago when that can be told.
+   * `ranSince`: nothing runs, and a process started since ended by itself: it ended the session, not the stop.
    */
-  async function sinceThatStop(sid: string, stop: StopDone): Promise<{ running: boolean; pid?: number; startedMsAgo?: number } | null> {
+  async function sinceThatStop(sid: string, stop: StopDone): Promise<{ running: boolean; pid?: number; startedMsAgo?: number; ranSince?: true } | null> {
     const session = sessions.get(sid)
-    if (session?.state !== 'running' && !holdsLiveProcess(sid)) return { running: false }
-    if (!session?.pid) return null
+    const gone = session?.state !== 'running' && !holdsLiveProcess(sid)
+    if (!session?.pid) return gone ? { running: false } : null
     const exact = typeof session.spawnTs === 'number'
     const startedAt = cliStartMs(session.spawnTs, session.startTime, exact ? null : await hostBootTimeSec())
-    if (!startedAfterStop(stop, { pid: session.pid, startTime: session.startTime, bootId: session.bootId, startedAt, exact })) return null
+    const after = startedAfterStop(stop, { pid: session.pid, startTime: session.startTime, bootId: session.bootId, startedAt, exact })
+    // A stop that found nothing tells no process by its identity: one that had ended before it is known by its time alone.
+    if (gone) return { running: false, ...(after && (stop.found || (exact && stop.at !== undefined && session.spawnTs! > stop.at)) ? { ranSince: true } : {}) }
+    if (!after) return null
     const running = session.state === 'running' && holdsLiveProcess(sid)
     return running ? { running, pid: session.pid, ...startedAgo(startedAt) } : { running }
   }

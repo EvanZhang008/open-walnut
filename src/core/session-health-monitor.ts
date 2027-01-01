@@ -2179,12 +2179,12 @@ export class SessionHealthMonitor {
         try {
           const { queryTasksSlim } = await import('./task-manager.js')
           const { listSessionsForTaskHandback } = await import('./session-tracker.js')
-          const { settledPhaseCutoff } = await import('./session-snapshot-apply.js')
+          const { settledPhaseCutoff, stopWaits } = await import('./session-snapshot-apply.js')
           const tasks = await queryTasksSlim({ phases: ['IN_PROGRESS'] }, { minimal: true })
           const taskById = new Map(tasks.map(task => [task.id, task]))
           const candidates = await listSessionsForTaskHandback([...taskById.keys()])
           pendingSessions = candidates.filter(session => {
-            if (session.status_reason !== 'snapshot_projection' || session.stopRequest) return false
+            if (session.status_reason !== 'snapshot_projection' || stopWaits(session)) return false
             const task = taskById.get(session.taskId)
             // Main stays In Progress between turns: only an error is handed back (org/main-stays-active.ts).
             if (isMainAgentTask(task) && session.process_status !== 'error') return false

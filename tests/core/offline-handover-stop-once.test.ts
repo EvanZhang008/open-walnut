@@ -129,10 +129,10 @@ describe('a stop made while this server was away, taken when it is back', () => 
     found.mockRestore()
   })
 
-  it('started again and ended by itself since: the record says stopped', async () => {
+  it('started again and ended by itself since: the record says stopped, and not by that stop', async () => {
     const host = makeHost({ fence: STOP, pid: null })
     await host.drain(stop(1), resume(2))
-    expect(await row()).toMatchObject({ process_status: 'stopped', stopRequest: { id: STOP, state: 'confirmed' } })
+    expect(await row()).toMatchObject({ process_status: 'stopped', status_changed_by: 'daemon', stopRequest: { id: STOP, state: 'confirmed' } })
   })
 
   it.each([

@@ -47,8 +47,11 @@ export interface SessionStopConnection {
   hasCapability?(cap: string): boolean
 }
 
-/** The process that works now, started after the stop its host answers for was carried out there. */
-export interface WorksSince { pid?: number }
+/**
+ * The process that works now, started after the stop its host answers for was carried out there. `ended`: it has
+ * ended since, by itself, so the session stopped and that older stop is not how.
+ */
+export interface WorksSince { pid?: number; ended?: true }
 
 export interface SessionStopDeps {
   get(sid: string): Promise<SessionRecord | null>
@@ -250,7 +253,9 @@ export class SessionStopCoordinator {
     const sid = record.claudeSessionId
     const request = record.stopRequest!
     if (now.alive === null) return this.stillPending(sid, request, STOP_HOST_SILENT)
-    const since: WorksSince | undefined = now.alive ? { ...(now.pid !== undefined ? { pid: now.pid } : {}) } : undefined
+    const since: WorksSince | undefined = now.alive ? { ...(now.pid !== undefined ? { pid: now.pid } : {}) }
+      // Carried out there, then given work that is over too.
+      : about === 'over' && request.doneAt ? { ended: true } : undefined
     const { log } = await import('../../logging/index.js')
     log.session.info('session stop: not sent, the session was given new work since it was asked', { sessionId: sid, stopRequestId: request.id, about, carriedOut: request.doneAt, works: now.alive })
     // Over on its host, or nothing runs any more: done, and what waited here from before it stays aside.
@@ -589,8 +594,10 @@ export class SessionStopCoordinator {
             if (about === 'sent') return await this.stopWhatRunsNow(sid, latest, connection ?? undefined)
             if (about === 'unclear') return await this.notStopped(sid, latest, about, since, says)
           }
-          const updated = await this.confirmed(sid, request, since)
-          if (updated) says.since = since
+          const endedSince = when === 'late' && !request.again && reply.noop === true && reply.running === false && reply.ranSince === true
+          const after: WorksSince | undefined = since ?? (endedSince ? { ended: true } : undefined)
+          const updated = await this.confirmed(sid, request, after)
+          if (updated) says.since = after
           return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
         }
         const refusal = stopRefusalOf(reply)
@@ -723,7 +730,10 @@ export const sessionStops = new SessionStopCoordinator({
     if (since?.pid !== undefined) (await import('../../providers/claude-code-session.js')).sessionRunner.findSessionByClaudeId(sid)?.runsAs(since.pid)
     return updateSessionRecordConditionally(sid, (row) => ({
       stopRequest: request,
-      ...(since ? (since.pid !== undefined ? { pid: since.pid } : {}) : request.state === 'confirmed' ? {
+      ...(since?.ended ? {
+        process_status: 'stopped' as const, pid: undefined, errorMessage: undefined, activity: undefined,
+        status_reason: 'daemon_reported_exit' as const, status_changed_by: 'daemon' as const, endCause: undefined,
+      } : since ? (since.pid !== undefined ? { pid: since.pid } : {}) : request.state === 'confirmed' ? {
         process_status: 'stopped' as const, pid: undefined,
         errorMessage: undefined, activity: undefined,
         ...endStamp(row, causeOf(request)),

@@ -393,6 +393,35 @@ describe('SessionStopCoordinator with a stop its host carried out before', () =>
   })
 })
 
+describe('SessionStopCoordinator with a stop whose session was given work since, which is over too', () => {
+  const ended = { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: false, ranSince: true }
+  const at = '2026-10-10T10:00:00.000Z'
+  const looksAt = (h: ReturnType<typeof makeHarness>) => { const worksOn = vi.fn(); h.deps.worksOn = worksOn; return worksOn }
+
+  it.each([
+    ['the host says so', {}, ended],
+    ['a journal of the time away says so', { doneAt: at, work: { at } }, { ok: true, exists: true, alive: false }],
+  ] as const)('is done and says nothing of how the session ended: %s', async (_name, over, auto) => {
+    const h = makeHarness([makeRecord('s1', { stopRequest: { ...newRequest('away-stop'), ...over } })])
+    const worksOn = looksAt(h)
+    h.setConnection('devbox', makeConnection(h.log, { auto }).conn)
+    await h.build().flush('devbox')
+    expect(h.confirm.mock.calls.map((c) => [c[1].state, c[2]])).toEqual([['confirmed', { ended: true }]])
+    expect(h.read('s1').status_changed_by).not.toBe('user')
+    // Its host says how it stands.
+    expect(worksOn).toHaveBeenCalledTimes(1)
+  })
+
+  it('is the person\'s all the same when they pressed Stop again', async () => {
+    const h = makeHarness([makeRecord('s1', { stopRequest: { ...newRequest('away-stop'), again: { at, by: 'human', why: 'asked' } } })])
+    const worksOn = looksAt(h)
+    h.setConnection('devbox', makeConnection(h.log, { auto: ended }).conn)
+    await h.build().flush('devbox')
+    expect(h.read('s1')).toMatchObject({ process_status: 'stopped', stopRequest: { state: 'confirmed' } })
+    expect(worksOn).not.toHaveBeenCalled()
+  })
+})
+
 describe('SessionStopCoordinator with a stop asked for again while it waited', () => {
   /** What works there was started an hour ago: after the stop was carried out, before it was asked again. */
   const doneBefore = { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true, pid: 5151, startedMsAgo: 3_600_000 }

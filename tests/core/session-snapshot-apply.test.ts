@@ -1956,11 +1956,31 @@ describe('applySnapshot settled task handback', () => {
     expect((await getTask(taskId)).phase).toBe('IN_PROGRESS')
   })
 
-  it.each(['pending', 'confirmed'] as const)('preserves a %s stop request', async (state) => {
+  it('a stop that still waits for its host holds the hand-back', async () => {
     const { taskId, sid } = await seed()
-    await updateSessionRecord(sid, { stopRequest: { id: 'stop-intent', requestedAt: new Date().toISOString(), state } })
+    await updateSessionRecord(sid, { stopRequest: { id: 'stop-intent', requestedAt: new Date().toISOString(), state: 'pending' } })
     await applySnapshot(sid, settled(), 'pull-30s')
     expect((await getTask(taskId)).phase).toBe('IN_PROGRESS')
+  })
+
+  // A stop that was carried out stays on the record as a fence, and it ended its process: a live one was given words since.
+  it.each(['running', 'idle'] as const)('a turn after a stop that was carried out is a finished turn: a %s record', async (status) => {
+    const { taskId, sid } = await seed(status)
+    await updateSessionRecord(sid, { stopRequest: { id: 'stop-done', requestedAt: new Date().toISOString(), state: 'confirmed' } })
+    await applySnapshot(sid, settled(), 'pull-30s')
+    expect((await getTask(taskId)).phase).toBe('NEED_ACTION')
+  })
+
+  // A session taken over from a host that ran it alone: its record says stopped from the start, so no status changes.
+  it.each([
+    ['its result was its last line: the turn is over', 600, 'NEED_ACTION'],
+    ['lines came after its last result: it ended inside a turn', 580, 'IN_PROGRESS'],
+  ] as const)('a process that ended and never said it was idle, %s', async (_name, endOffset, phase) => {
+    const { taskId, sid } = await seed()
+    await updateSessionRecord(sid, { process_status: 'stopped' })
+    await applySnapshot(sid, { ...settled(), cliState: 'dead', turnActive: true, exitCode: 0, lastResult: { isError: false, endOffset } }, 'pull-30s')
+    expect((await getSessionByClaudeId(sid))).toMatchObject({ process_status: 'stopped', status_reason: 'snapshot_projection' })
+    expect((await getTask(taskId)).phase).toBe(phase)
   })
 
   it.each([false, true])('reads undelivered input even when another process wrote it: %s', async (externalWrite) => {

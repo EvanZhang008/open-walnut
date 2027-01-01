@@ -121,6 +121,19 @@ describe.each([['a service', true], ['no service', false]] as const)('a stop ask
     expect(h.alive.has(NEW_PID)).toBe(true)
   })
 
+  it('says that something started since it has ended by itself, and never so of what had ended before it', async () => {
+    h.runs(OLD_PID)
+    await h.stop(STOP)
+    const at = h.hostResume.stopOf(SID)!.at
+    h.runs(NEW_PID, { spawnTs: at + 5_000, state: 'dead' })
+    h.alive.delete(NEW_PID)
+    expect(await h.stop(STOP)).toEqual({ ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: false, ranSince: true })
+    h.runs(OLD_PID, { spawnTs: at - 5_000, state: 'dead' })
+    h.alive.delete(OLD_PID)
+    await h.stop(LATER_STOP)
+    expect(await h.stop(LATER_STOP)).toEqual({ ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: false })
+  })
+
   it('a stop of another id, or of none, asked after the new work ends it', async () => {
     h.runs(OLD_PID)
     await h.stop(STOP)

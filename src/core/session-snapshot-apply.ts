@@ -104,6 +104,12 @@ export function projectProcessStatus(s: SessionSnapshot, nowMs?: number): Proces
   return 'idle'
 }
 
+/**
+ * The last turn ran to its end. A process that ends right behind its turn writes the result as its last line
+ * and never says that it is idle, so the fold of its stream still holds the turn open: that turn is over too.
+ */
+const turnOver = (s: SessionSnapshot): boolean => !s.turnActive || (s.cliState === 'dead' && s.lastResult?.endOffset === s.v)
+
 const TERMINAL: ReadonlySet<ProcessStatus> = new Set<ProcessStatus>(['stopped', 'error'])
 
 /**
@@ -279,6 +285,12 @@ function shouldWarnDivergence(
   prev.sinceLastWarn++
   return { warn: false, count: prev.total, suppressed: prev.sinceLastWarn }
 }
+
+/**
+ * A stop that still waits for its host holds the session's hand-back: what it ends is not over yet. One that
+ * was carried out stays on the record as the fence of later messages, and says nothing of the turns since.
+ */
+export const stopWaits = (record: Pick<SessionRecord, 'stopRequest'>): boolean => record.stopRequest?.state === 'pending'
 
 export function settledPhaseCutoff(record: SessionRecord): string {
   let cutoff = record.last_status_change ?? ''
@@ -604,7 +616,7 @@ export async function applySnapshot(
 
   const settledTurn = ((projected === 'idle' && snapshot.cliState === 'idle' && !snapshot.lastResult?.isError)
     || (TERMINAL.has(projected) && snapshot.cliState === 'dead'))
-    && !snapshot.turnActive && !!snapshot.lastResult
+    && turnOver(snapshot) && !!snapshot.lastResult
     && !snapshot.pendingPermission && snapshot.gatingBgCount === 0
     && (snapshot.detachedBgCount ?? 0) === 0 && !snapshot.teamActive
     && !isWakeupArmed(snapshot.wakeupAt)
@@ -630,7 +642,7 @@ export async function applySnapshot(
       || !Number.isFinite(Date.parse(phaseAt)) || !Number.isFinite(Date.parse(handbackCutoff))
       || Date.parse(phaseAt) > Date.parse(handbackCutoff)
       || settled.process_status !== projected || settled.status_reason !== 'snapshot_projection'
-      || settled.pendingPermission || settled.stopRequest || settled.consumedOffset !== snapshot.v
+      || settled.pendingPermission || stopWaits(settled) || settled.consumedOffset !== snapshot.v
       || (duplicate && canRecoverConnection && !canRecoverConnection(settled))) return
     const { withUndeliveredMessageGuard } = await import('./session-message-queue.js')
     const { getSessionsForTaskSync } = await import('./session-tracker.js')
@@ -647,7 +659,7 @@ export async function applySnapshot(
               && sameStreamEpoch(latest.streamEpoch, settled.streamEpoch) && latest.process_status === projected
               && (!duplicate || !canRecoverConnection || canRecoverConnection(latest))
               && latest.consumedOffset === snapshot.v
-              && !latest.pendingPermission && !latest.stopRequest
+              && !latest.pendingPermission && !stopWaits(latest)
               && !getSessionsForTaskSync(handbackTask.id).some(member =>
                 !member.archived && hasUndelivered(member.claudeSessionId))
               && current.phase === handbackTask.phase
