@@ -827,6 +827,13 @@ const placedElsewhere = (e: Edit, live: readonly Edit[], over: WithRequestsOpts[
 function fileAskOver(e: Edit, before: OrgThread | undefined, over: { id: string } & AskOver, node: string, at: string): void {
   const held = before?.reportAsk;
   if (!held?.ask || held.id !== over.id || e.t.reportAsk || e.t.closed || over.why === ASK_OVER.card || over.why === ASK_OVER.elsewhere || wasAnsweredThere(before!, held.id)) return;
+  // The task ended it with its own reason, by its id: so does the message that asks it here, which then says that reason itself.
+  if (!(Object.values(ASK_OVER) as string[]).includes(over.why)) {
+    const asksIt = (r: ThreadReply): boolean => r.kind === 'ask' && r.askId === over.id && !decisionSettled(r);
+    const on = e.keys().map((k) => e.head(k)!).filter((h) => h.replies()?.some(asksIt));
+    for (const h of on) h.set({ replies: h.replies()!.map((r) => (asksIt(r) ? { ...wasAsked(r, at), voidWhy: over.why } : r)) });
+    if (on.length) return;
+  }
   const key = e.latestRead() ?? e.latest(), head = key ? e.head(key) : null;
   const text = `${held.ask}\n\n${/[\u4e00-\u9fff]/.test(held.ask) ? '\u8fd9\u4ef6\u4e8b\u4e0d\u518d\u95ee\u4f60\uff1a' : 'No longer asked: '}${over.why}`;
   if (key && head) fileCarried(head, e.round(key, FIRST_ROUND), { at, filedAt: at, kind: 'update', text, from: 'ask', by: (over.by ?? `task:${node}`) as ThreadWriter, placed: true, acted: { at, how: 'done' } });

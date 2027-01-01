@@ -117,6 +117,20 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
       expect([last.waits, last.ask, last.report], 'once he answered the new one').toEqual([[], undefined, undefined])
     })
 
+    it('another question on that card, then the report ends the older one by its id: the task is told the one write that ends it there, and with it the new one waits alone', async () => {
+      const { w, card, id, puts, now } = await asked(own)
+      await puts(DEPTH, DEEP)
+      expect((await now()).waits).toEqual([line(DEPTH, DEEP), line(OLD, PICKS)].sort())
+      const told = JSON.stringify(await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', now: 'Raking.', ask_id: id, close_why: 'The gravel went to the yard.' }, w.sid))
+      const write = JSON.parse(JSON.parse(`"${/thread_update (\{.*?\]\})/.exec(told)?.[1]}"`)) as Any
+      expect(write).toEqual({ id: card, decision: expect.stringMatching(/^ask-/), supersedes: [id] })
+      const { id: _card, ...ends } = write
+      await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, ends, w.sid)
+      expect((await now()).waits).toEqual([line(DEPTH, DEEP)])
+      await sends(w, card, 'A hand', pressWire({ ask: ends.decision, pick: 'A hand' }))
+      expect((await now()).waits).toEqual([])
+    })
+
     it('another question on that card, with the older one not named: both wait, and each ends by his own answer to it', async () => {
       const { w, card, id, puts, now } = await asked(own)
       await puts(DEPTH, DEEP)

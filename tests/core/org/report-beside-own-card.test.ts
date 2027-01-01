@@ -14,6 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-report-be
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { keepAskOnThread } from '../../../src/core/org/thread-report-ask.js'
+import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { fileThreadMessage, openNodeThread, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
@@ -183,8 +184,23 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await report(AGAIN); await derive()
     await patchThread(id, T, { state: 'needs', ask: CARD, reply: 'Larch is cheaper, oak lasts. Once you pick, I order the posts.', options: OPTIONS.map((label) => ({ label })), ...KIND } as Any, `task:${id}` as Any, undefined, { line: true })
     expect(await turnEnds(answerOf(AGAIN))).toHaveLength(1)
-    expect((await task()).status_report.ask).toBe(AGAIN)
-    // One thread of his holds both here: the card's own question, and the place of the report's.
-    expect((await threads()).find((t) => t.id === T)).toMatchObject({ state: 'needs', ask: CARD, reportAsk: { ask: AGAIN } })
+    // One thread of his holds both here, each as a message of it, so the report says the card took its question.
+    expect((await task()).status_report).toMatchObject({ ask_taken: { thread: T } })
+    expect(waitingOnCard((await threads()).find((t) => t.id === T)!).map((w) => w.ask).sort()).toEqual([AGAIN, CARD].sort())
+    expect(await asking(), 'on no other card').toEqual([T])
+  })
+
+  it('the report ends its question by its id with its reason, once another one was put on the same card: its message ends with that reason, and the card asks the other alone', async () => {
+    await patchThread(id, T, { state: 'answered', reply: 'Both woods are in stock.' } as Any, `task:${id}` as Any)
+    await report(AGAIN); await derive()
+    const was = (await task()).status_report.ask_id, on = (await threads()).find((t) => t.reportAsk?.id === was)!.id
+    const on1 = async () => (await threads()).find((t) => t.id === on)!, its = async () => [(await on1()).opener, ...(await on1()).messages].flatMap((m: Any) => m?.replies ?? []).filter((r: Any) => r.askId === was)
+    await patchThread(id, on, { state: 'needs', ask: OTHER, reply: 'The beds are wet.', options: [{ label: 'Yes' }, { label: 'No' }], ...KIND } as Any, `task:${id}` as Any)
+    expect(waitingOnCard(await on1()).map((w) => w.ask).sort(), 'both wait').toEqual([OTHER, AGAIN].sort())
+    const WHY = 'The fence is not built this year.'
+    await setTaskReport(id, { state: 'working', now: 'Measuring.', ask_id: was, close_why: WHY } as Any, { taskId: id, title: 'Fence', sessionId: SID }); await derive()
+    expect(waitingOnCard(await on1()).map((w) => w.ask)).toEqual([OTHER])
+    expect((await its()).map((r: Any) => r.voidWhy)).toEqual([WHY])
+    expect((await its()).every((r: Any) => r.acted), 'it is no unread message').toBe(true)
   })
 })
