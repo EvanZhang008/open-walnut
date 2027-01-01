@@ -121,6 +121,7 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/engine-switch.ts updateTaskRaw',
   ],
   engine_fallback: [
+    'src/core/offline-merge/apply-session.ts updateTaskRaw',
     'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
     'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
     'src/core/sessions/engine-switch.ts updateTaskRaw',

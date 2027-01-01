@@ -24,6 +24,7 @@ import { projectOrInbox } from '../core/inbox-project.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import type { ReplicaWrite, ReplicaWriteResult } from './dispatch.js'
 import type { FreshClaudeStart } from '../core/sessions/fresh-claude-start.js'
+import type { EngineFallbackNote } from '../core/types.js'
 import type { StartCaller } from '../core/sessions/delegated-mode.js'
 import type { SessionMode } from '../core/types.js'
 import type { VouchedJob } from '../core/plugin-jobs/job-caller.js'
@@ -404,6 +405,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
       run: 'task', sid, taskId, title: str(task.title) || taskId, cwd, mode, modeNamed: at.mode !== undefined || fresh.modeNamed,
       ...(model ? { model } : {}), ...(effort ? { effort } : {}),
       // The first words framed with their source (deps.frame: a job's App or automation, a session's peer note).
+      ...(fresh.insteadOf ? { insteadOf: fresh.insteadOf } : {}),
       context: fresh.context, taskToken: START_TASK_TOKEN, firstMessage: await deps.frame(first, actor, at.job),
       host, actor, ...(at.primaryTask ? { primaryTask: true } : {}), ...(at.check ? { check: true } : {}),
     }, { timeoutMs: START_TIMEOUT_MS })
@@ -418,7 +420,9 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
     const startedSid = typeof r.reply.sid === 'string' ? r.reply.sid : sid
     deps.started({ sid: startedSid, taskId, cwd, mode, title: str(task.title) || taskId, project: str(task.project) })
     deps.log('info', 'replica: a task\'s session started on this host while the Mac is away', { taskId, sessionId: startedSid, opId: w.opId })
-    return { answered: false, status: 200, body: { taskId, sessionId: startedSid, started: true, offline: true } }
+    // As a start on the fallback engine says it online (ops/task-execution.ts fallbackNote).
+    const fallback: EngineFallbackNote | null = fresh.insteadOf ? { from: fresh.insteadOf, to: 'claude', why: 'mac_away', host, at: new Date().toISOString() } : null
+    return { answered: false, status: 200, body: { taskId, sessionId: startedSid, started: true, offline: true, ...(fallback ? { fallback } : {}) } }
   }
 
   return { start, check }

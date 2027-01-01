@@ -444,15 +444,16 @@ sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next
       const pressId = opIdOf(req)
       const press = pressId ? { id: pressId, asked: pressAsked(LAUNCH_ROUTE, req.body) } : undefined
       const own = await launchOnOwnMachine(req, {
-        ...input, source: startRouteSource('mobile-launch', req), taskMeta: draftTaskMeta(input),
+        ...input, ...(typeof req.body?.engine === 'string' && req.body.engine ? { engine: req.body.engine } : {}), source: startRouteSource('mobile-launch', req), taskMeta: draftTaskMeta(input),
         needsPrimary: [input.walnutAgent && 'a new chat', input.fromProject && 'a start from a project', input.voice && 'a start by voice'],
       })
       if (own?.kind === 'answer') {
-        const { sessionId, taskId, title, started } = own.body
+        const { sessionId, taskId, title, started, fallback } = own.body
         if (started !== true) { res.status(own.status).json(own.body); return }
         const { seedLaunchedSession } = await import('../../core/sessions/launch-seed.js')
         seedLaunchedSession(String(sessionId), { host: String(input.host), cwd: input.cwd, ...(input.model ? { model: input.model } : {}) })
-        res.status(201).json({ sessionId, taskId, title })
+        // `fallback`: it runs on another engine than the default here, and why.
+        res.status(201).json({ sessionId, taskId, title, ...(fallback ? { fallback } : {}) })
         return
       }
       if (own?.kind === 'made') req.body = { ...req.body, taskId: own.taskId }

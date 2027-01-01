@@ -65,15 +65,19 @@ async function clash(id: string): Promise<Task> {
   const here = sid(), s = sid()
   await createSessionRecord(here, id, 'Quay', '/srv/quay', { host: '__local__', initialProcessStatus: 'running' })
   await linkSession(id, here)
+  await takeOver(id, s)
+  return getTask((await getSessionByClaudeId(s))!.taskId!)
+}
+/** The companion's `session` record of the task is read by this machine. */
+async function takeOver(id: string, s: string, more: Record<string, unknown> = {}): Promise<void> {
   const pending = [{
     v: 2, seq: ++n, at: Date.now() - 100_000, kind: 'session', opId: `op-kept-${n}-session`, rev: 1, actor: { kind: 'session', sid: ASKER },
-    sid: s, taskId: id, host: BOX, cwd: '/srv/quay', mode: 'default', title: 'Quay work', startedAt: Date.now() - 100_000, firstMessage: 'Quay work', run: 'task', primaryTask: true,
+    sid: s, taskId: id, host: BOX, cwd: '/srv/quay', mode: 'default', title: 'Quay work', startedAt: Date.now() - 100_000, firstMessage: 'Quay work', run: 'task', primaryTask: true, ...more,
   }]
   await runOfflineHandover({
     hostKey: BOX, journalV2: true, alive: () => false, rescue: async () => {},
     send: async (cmd: string) => (cmd === 'offline.drain' ? { ok: true, records: pending.splice(0), more: false, now: Date.now() } : { ok: true }),
   } as never)
-  return getTask((await getSessionByClaudeId(s))!.taskId!)
 }
 /** What each write of the second task said, as its first event has it. */
 const born = new Map<string, Task>()
@@ -89,6 +93,15 @@ beforeAll(async () => {
 })
 const offDevbox = async () => hostPrivacyOf(await taskStoreSnapshot() as never, await listSessions() as never).forHost!(['devbox']).tasks
 const task = async (title: string, over: Record<string, unknown> = {}) => (await addTask({ title, project: 'Quay', description: 'Two coats', ...over } as never)).task.id
+
+it('a start that ran Claude Code in place of the default engine: the task says so once it is taken over', async () => {
+  const id = await task('Quay rope'), s = sid()
+  await takeOver(id, s, { insteadOf: 'codex' })
+  expect((await getTask(id)).engine_fallback).toMatchObject({ from: 'codex', to: 'claude', why: 'mac_away', host: BOX })
+  const other = await task('Quay chain')
+  await takeOver(other, sid())
+  expect((await getTask(other)).engine_fallback).toBeUndefined()
+})
 
 describe('the second task of a real clash', () => {
   it('is local from its first write when its task was made private', async () => {

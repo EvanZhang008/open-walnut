@@ -827,8 +827,10 @@ export interface FallbackEngineSetting {
 
 /** Why a task's session runs on the fallback engine (Task.engine_fallback). */
 export interface EngineFallbackNote {
-  /** The default engine that was out of usage. */
+  /** The default engine that was out of usage, or (`why: 'mac_away'`) that could not run there. */
   from: SessionEngine;
+  /** Not a limit: the host started the task itself while the Mac was away, where nothing said that `from` runs. */
+  why?: 'mac_away';
   /** The engine the task started on instead, and its model when the setting names one. */
   to: SessionEngine;
   model?: string;

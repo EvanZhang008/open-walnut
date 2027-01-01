@@ -11,7 +11,7 @@
  * The engine: the project's when it set one, through the same availability and host check
  * every launch takes (inheritedEnginePick); else the inherited default as a host start takes
  * it, deterministic (default-engine.ts hostStartDefaultEngine). Anything but Claude Code is no
- * start (null). The model only with the project's own engine.
+ * start (null). A default that check takes off, as online, is named (`insteadOf`), so the start says it. The model only with the project's own engine.
  * The mode: the project's when it names one (`modeNamed`), else what the engine's own settings
  * on that host choose (resolveClaudeLaunchMode). The model and effort: the launch defaults every
  * spawn takes (claude-launch-defaults.ts: the project's effort, Walnut's default model and effort).
@@ -24,7 +24,7 @@
  */
 
 import { START_TASK_TOKEN } from '../../providers/trigger-clock-core.js';
-import type { SessionEffort, SessionMode, Task } from '../types.js';
+import type { SessionEffort, SessionEngine, SessionMode, Task } from '../types.js';
 import type { ProjectLaunchDefaults } from './project-launch-defaults.js';
 
 export interface FreshClaudeStart {
@@ -34,20 +34,25 @@ export interface FreshClaudeStart {
   model?: string;
   effort?: SessionEffort;
   context: string;
+  /** The default engine that is not known to run there: Claude Code runs in its place. */
+  insteadOf?: SessionEngine;
 }
 
 type EngineConfig = { defaults?: { engine?: unknown }; launch_defaults?: { model?: unknown; effort?: unknown } | null; agent?: { session_effort?: unknown } } | null | undefined;
 
 /** A fresh session of these defaults on `host` runs on Claude Code (with the project's model, when its engine is the one): else null. */
-export async function freshClaudeEngine(config: EngineConfig, host: string, defaults: ProjectLaunchDefaults = {}): Promise<{ model?: string } | null> {
-  const { normalizeEngine } = await import('../agents/engine-registry.js');
+export async function freshClaudeEngine(config: EngineConfig, host: string, defaults: ProjectLaunchDefaults = {}): Promise<{ model?: string; insteadOf?: SessionEngine } | null> {
+  const { isKnownEngine, normalizeEngine } = await import('../agents/engine-registry.js');
   if (!defaults.engine) {
     const { hostStartDefaultEngine } = await import('../agents/default-engine.js');
-    return normalizeEngine(hostStartDefaultEngine(config, host)) === undefined ? {} : null;
+    if (normalizeEngine(hostStartDefaultEngine(config, host)) !== undefined) return null;
+    const wanted = (config as { defaults?: { engine?: unknown } } | null | undefined)?.defaults?.engine;
+    return isKnownEngine(wanted) && normalizeEngine(wanted) !== undefined ? { insteadOf: wanted } : {};
   }
   const pick = await (await import('./project-launch-defaults.js')).inheritedEnginePick(config, defaults, host);
   if (normalizeEngine(pick.engine) !== undefined) return null;
-  return pick.model ? { model: pick.model } : {};
+  const insteadOf = normalizeEngine(defaults.engine) !== undefined ? { insteadOf: defaults.engine } : {};
+  return pick.model ? { model: pick.model, ...insteadOf } : insteadOf;
 }
 
 /**
@@ -78,5 +83,5 @@ export async function freshClaudeStart(o: {
   });
   const named = o.defaults?.mode;
   const mode = named ?? (await (await import('../../providers/claude-launch-mode.js')).resolveClaudeLaunchMode(o.host, o.cwd, model)).mode;
-  return { mode, modeNamed: named !== undefined, ...(model ? { model } : {}), ...(effort ? { effort } : {}), context };
+  return { mode, modeNamed: named !== undefined, ...(model ? { model } : {}), ...(effort ? { effort } : {}), context, ...(engine.insteadOf ? { insteadOf: engine.insteadOf } : {}) };
 }

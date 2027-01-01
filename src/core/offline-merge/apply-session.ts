@@ -323,9 +323,21 @@ async function adoptRun(
   }
   rescueAfterBatch(ctx.hostKey, sid);
   await linkAdopted(taskId, sid, mode === 'plan' ? 'plan' : 'exec');
+  await noteStandInEngine(taskId, record, ctx);
   ctx.result.replayed++;
   if (routine) log.session.info('offline handover: adopted a routine run the host started while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, jobId: routine.id, slotMs: routine.slotMs, mode, model });
   else log.session.info('offline handover: adopted the session of a task a plugin job created while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, mode, model });
+}
+
+/** The host ran Claude Code in place of the default engine (start-core.ts): the task says so, as one on the fallback engine does. */
+async function noteStandInEngine(taskId: string, record: V2Record, ctx: V2Context): Promise<void> {
+  const { isKnownEngine } = await import('../agents/engine-registry.js');
+  const from = record.insteadOf;
+  if (!isKnownEngine(from)) return;
+  const at = new Date(Number.isFinite(ctx.at) ? ctx.at : Date.now()).toISOString();
+  const { updateTaskRaw } = await import('../task-manager.js');
+  await updateTaskRaw(taskId, { engine_fallback: { from, to: 'claude', why: 'mac_away', host: ctx.hostKey, at } }, { source: 'offline-handover' })
+    .catch((err: unknown) => log.session.warn('offline handover: a task could not say which engine ran it in place of its default', { taskId, from, error: err instanceof Error ? err.message : String(err) }));
 }
 
 /**

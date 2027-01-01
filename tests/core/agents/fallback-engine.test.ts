@@ -270,6 +270,15 @@ describe('fallback words', () => {
     expect(w.detail).toMatch(/with its conversation; it goes on there after the reset at .+\.$/);
   });
 
+  it('a start made while the other machine was away says that, and speaks of no limit', () => {
+    const away = { from: 'codex', to: 'claude', why: 'mac_away', host: '__cloudbox__', at: iso(NOW) } as const;
+    const w = fallbackBannerWords(away, NOW);
+    expect(w.why).toBe('Codex could not be started while your Mac was away');
+    expect(w.action).toBe('Switch to Codex');
+    for (const said of [w.head, w.why, w.detail, fallbackStartWords(away, NOW)]) expect(said).not.toMatch(/limit|usage|reset/);
+    expect(fallbackStartWords(away, NOW)).toContain('task_switch_engine with engine "codex"');
+  });
+
   it('past the reset it says the limit has reset', () => {
     const w = fallbackBannerWords(note, NOW + 3 * HOUR);
     expect(w.why).toBe('Claude 5-hour limit has reset');

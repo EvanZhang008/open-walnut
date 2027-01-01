@@ -47,6 +47,14 @@ export function fallbackBannerWords(note: EngineFallbackNote, now: number): {
   const from = fallbackEngineName(note.from);
   const limit = limitName({ engine: note.from, window: note.window });
   const when = limitTimeWords(note.resets_at, now);
+  if (note.why === 'mac_away') {
+    return {
+      head: `Started on ${to}`,
+      why: `${from} could not be started while your Mac was away`,
+      detail: `${from} is the default here, and nothing said that it runs on that machine, so this task started on ${to}. Switching moves it to ${from} with its conversation.`,
+      action: `Switch to ${from}`,
+    };
+  }
   const reset = fallbackLimitReset(note, now);
   const model = fallbackModelName(note);
   // A reset read from the limit's own words ("try again in 2 hours") is an estimate.
@@ -81,6 +89,10 @@ export function fallbackBannerWords(note: EngineFallbackNote, now: number): {
 export function fallbackStartWords(note: EngineFallbackNote, now: number): string {
   const to = fallbackEngineName(note.to);
   const from = fallbackEngineName(note.from);
+  if (note.why === 'mac_away') {
+    return `It started on ${to}, not ${from}, the default here: while the user's Mac is away nothing says that ${from} runs on that machine. `
+      + `task_switch_engine with engine "${note.from}" moves it once the Mac is back.`;
+  }
   const when = limitTimeWords(note.resets_at, now).replace(/\u00a0/g, ' ');
   const model = fallbackModelName(note);
   const limit = `the ${limitName({ engine: note.from, window: note.window })} is reached${when ? ` until ${when}` : ''}${note.host ? ` on ${note.host}` : ''}`;

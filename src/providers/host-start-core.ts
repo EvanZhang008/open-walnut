@@ -171,6 +171,8 @@ export interface TaskStartFields {
   taskToken?: string
   titleToken?: string
   firstMessage: string
+  /** The default engine this session runs in place of (start-core.ts): its record says so. */
+  insteadOf?: string
 }
 
 export interface HostStartPlan {
@@ -193,7 +195,7 @@ export interface HostStartPlan {
     /** A routine's run (clock-host-start-v1): not an ask, so the Mac adopts it as the routine's session. */
     routine?: { id: string; slotMs: number }
     /** A plain session of a task made here while the Mac was away: not an ask, not a routine's run. */
-    run?: 'task'; primaryTask?: true }
+    run?: 'task'; primaryTask?: true; insteadOf?: string }
 }
 
 export type HostStartRefusal = { ok: false; code: string; message: string; detail?: Record<string, unknown>; retryAfterMs?: number }
@@ -697,13 +699,16 @@ export function createHostStart(deps: HostStartDeps): HostStart {
    * routine's run).
    */
   function planTask(home: string, raw: TaskStartFields, hostKey: string, o: TaskStartHow = {}): { ok: true; plan: HostStartPlan } | HostStartRefusal {
-    return planPlain(home, raw, hostKey, 'task start', { run: 'task', ...(o.primaryTask ? { primaryTask: true as const } : {}) }, o.check)
+    return planPlain(home, raw, hostKey, 'task start', {
+      run: 'task', ...(o.primaryTask ? { primaryTask: true as const } : {}),
+      ...(typeof raw?.insteadOf === 'string' && /^[a-z0-9-]{1,40}$/.test(raw.insteadOf) ? { insteadOf: raw.insteadOf } : {}),
+    }, o.check)
   }
 
   /** The plain-session fill both share; `marks` is what the record says it is (null: refused as bad). */
   function planPlain(
     home: string, raw: RoutineStartFields | TaskStartFields, hostKey: string, what: string,
-    marks: { routine: { id: string; slotMs: number } } | { run: 'task'; primaryTask?: true } | null, check?: boolean,
+    marks: { routine: { id: string; slotMs: number } } | { run: 'task'; primaryTask?: true; insteadOf?: string } | null, check?: boolean,
   ): { ok: true; plan: HostStartPlan } | HostStartRefusal {
     try {
       const t = templateOf(home, 'routine')

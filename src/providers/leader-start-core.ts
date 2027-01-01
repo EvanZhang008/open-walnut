@@ -99,6 +99,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
     const fields = {
       run: 'task', sid, taskId, title: cmd.title, cwd: cmd.cwd, mode: cmd.mode, modeNamed: cmd.modeNamed, model: cmd.model, effort: cmd.effort,
       context: cmd.context, taskToken: cmd.taskToken, firstMessage: cmd.firstMessage, messageId: cmd.messageId,
+      ...(cmd.insteadOf !== undefined ? { insteadOf: cmd.insteadOf } : {}),
       host: deps.offline.hostOf(home), ...(cmd.actor !== undefined ? { actor: cmd.actor } : {}),
     }
     const by = { person: cmd.person === true, ...(primaryTask ? { primaryTask } : {}) }
