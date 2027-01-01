@@ -190,7 +190,7 @@
     "src/providers/ssh-upload-route.ts#sshDialFailed words",
     "src/providers/start-arg-refs.ts#isLong floor",
     "src/providers/task-dir-inspect.ts#isNoHead words",
-    "src/providers/trigger-check-core.ts#inputForNewItems floor",
+    "src/providers/trigger-check-core.ts#readInputLines floor",
     "src/providers/trigger-sign-in-core.ts#validateSignIns floor",
     "src/providers/turn-snapshot-core.ts#createTurnSnapshots floor",
     "src/providers/usage-limit-text.ts#USAGE_LIMIT_PATTERNS words",

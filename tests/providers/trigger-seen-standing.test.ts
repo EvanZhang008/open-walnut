@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
-  parseCheckStdout, decideCheck, applyCheckOutcome, emptyHostState, inputForNewItems, pruneSeen,
+  parseCheckStdout, decideCheck, applyCheckOutcome, emptyHostState, inputForNewItems, inputLinesWarning, shortItemId, pruneSeen,
   SEEN_TTL_MS, SEEN_MAX, MAX_FIRES_PER_DAY_DEFAULT, CHECK_ITEMS_CAP,
   type TriggerDef, type TriggerHostState, type CheckDecision,
 } from '../../src/providers/trigger-check-core.js';
@@ -152,12 +152,97 @@ describe('a line about a seen item leaves the input, by its id alone', () => {
 
   it('a new item worded like a seen one keeps its line', () => {
     const line = 'south bed has weeds by the path';
-    expect(inputForNewItems(line, [{ id: 'bed|south|weeds|2', title: '[weeds] south bed has weeds by the path' }], seen)).toBe(line);
+    expect(inputForNewItems(line, [{ id: 'bed|south|weeds|2', title: '[weeds] south bed has weeds by the path' }], seen)).toContain(line);
   });
 
   it('a line naming a new id stays beside a seen one; a short seen id proves nothing', () => {
-    expect(inputForNewItems(`${water.id} after ${seen[0]!.id}`, [water], seen)).toBe(`${water.id} after ${seen[0]!.id}`);
-    expect(inputForNewItems('12 beds in all', [water], [{ id: '12' }])).toBe('12 beds in all');
+    expect(inputForNewItems(`${water.id} after ${seen[0]!.id}`, [water], seen)?.split('\n')[0]).toBe(`${water.id} after ${seen[0]!.id}`);
+    expect(inputForNewItems('12 beds in all', [water], [{ id: '12' }])).toContain('12 beds in all');
     expect(inputForNewItems(seen[0]!.id, [water], seen)).toBeUndefined();
+  });
+});
+
+// The class: a script whose lines carry a title, a short number or a part of the id. Nothing in such a
+// line tells an old item from a new one, so the fire says which items are old, and a test run warns.
+describe('a line that may be about an old item never reaches the AI without the old items named', () => {
+  const old = { id: 'note:tulips-r1', title: 'The tulips are planted' };
+  const fresh = { id: 'note:roses-r1', title: 'The roses need a stake' };
+  const short = (id: string) => id.slice(5, -3);
+  const TEXTS: Record<string, string[]> = {
+    'titles alone': [old.title, fresh.title],
+    'a part of the id': [`${short(old.id)}: ${old.title}`, `${short(fresh.id)}: ${fresh.title}`],
+    'row numbers': [`#12 ${old.title}`, `#13 ${fresh.title}`],
+    'the id on the new line only': [old.title, `${fresh.id} ${fresh.title}`],
+    'both on one line': [`${old.id} ${old.title}; ${fresh.id} ${fresh.title}`],
+  };
+
+  it.each(Object.keys(TEXTS))('%s: every line stays in its place, and the old item is named under them', (name) => {
+    const input = TEXTS[name]!.join('\n');
+    const state = emptyHostState(NOW);
+    run(state, { fire: true, items: [old], input: 'the first run' }, NOW);
+    const { fire } = run(state, { fire: true, items: [old, fresh], input }, NOW + DAY);
+    expect(fire?.items.map((i) => i.id)).toEqual([fresh.id]);
+    const [body, note] = fire!.input!.split('\n\n');
+    expect(body).toBe(input);
+    expect(note).toContain(`reported again in this one: ${old.id} (${old.title}).`);
+    expect(note).toContain('whole id on its line');
+    expect(note).not.toContain(fresh.id);
+  });
+
+  it('fires read for the first time in one message: the note says an earlier fire, never that it was read', () => {
+    const state = emptyHostState(NOW);
+    run(state, { fire: true, items: [old], input: old.title }, NOW);
+    const { fire } = run(state, { fire: true, items: [old, fresh], input: TEXTS['titles alone']!.join('\n') }, NOW + DAY);
+    expect(fire?.input).toContain('already in an earlier fire');
+    expect(fire?.input).not.toMatch(/told to you|not news|is old/);
+  });
+
+  it('whole ids on the lines: nothing is added, with a heading or a told item left out of the text too', () => {
+    const line = (it: typeof old) => `${it.id} ${it.title}`;
+    const head = 'Two notes on the beds:';
+    expect(inputForNewItems(`${head}\n${line(old)}\n${line(fresh)}`, [fresh], [old])).toBe(`${head}\n${line(fresh)}`);
+    expect(inputForNewItems(line(fresh), [fresh], [old])).toBe(line(fresh));
+    expect(inputForNewItems(`${line(fresh)}\n  by the wall`, [fresh], [{ id: '12' }])).toBe(`${line(fresh)}\n  by the wall`);
+  });
+
+  it('a long list of old items is named in part, with the count of the rest', () => {
+    const many = Array.from({ length: 300 }, (_, i) => ({ id: `note:${1000 + i}`, title: 'x'.repeat(500) }));
+    const got = inputForNewItems('a heading', [fresh], many)!;
+    expect(got).toContain('and 295 more');
+    expect(got.length).toBeLessThan(1000);
+  });
+
+  it('an id Walnut shortened is known by the whole one; any other fullId is no name', () => {
+    const whole = `note:${'tulips/'.repeat(40)}end`;
+    const long = { id: shortItemId(whole), fullId: whole };
+    expect(inputForNewItems(`${whole} planted\n${fresh.id} stake`, [fresh], [long])).toBe(`${fresh.id} stake`);
+    for (const fullId of ['12', [], {}, '']) {
+      expect(inputForNewItems('12 beds need water', [fresh], [{ ...old, fullId } as typeof old])).toContain('12 beds need water\n');
+    }
+  });
+
+  it('a test run warns of items with no id on a line, before any was told, and never of a right or a cut text', () => {
+    const warn = (out: unknown) => { const p = parseCheckStdout(JSON.stringify(out)); if (!p.ok) throw new Error(p.error); return inputLinesWarning(p); };
+    for (const name of ['titles alone', 'a part of the id', 'row numbers']) {
+      expect(warn({ fire: true, items: [old, fresh], input: TEXTS[name]!.join('\n') }), name).toContain('2 of its 2 item(s)');
+    }
+    expect(warn({ fire: true, items: [{ id: '12' }], input: '12 tulips' })).toContain('6 characters');
+    expect(warn({ fire: true, items: [old, fresh], input: `${fresh.id} ${fresh.title}` })).toBeUndefined();
+    expect(warn({ fire: true, items: [old] })).toBeUndefined();
+    const many = Array.from({ length: 150 }, (_, i) => ({ id: `note:${1000 + i}` }));
+    expect(warn({ fire: true, items: many, input: many.map((m) => `${m.id} ${'x'.repeat(70)}`).join('\n') })).toBeUndefined();
+  });
+
+  it('what a script\'s author reads asks for the id on the line, and offers the title nowhere', () => {
+    const root = path.resolve(__dirname, '../..');
+    const flat = (f: string) => fs.readFileSync(path.join(root, f), 'utf8').replace(/\s+/g, ' ');
+    const skill = flat('src/data/skills/walnut-trigger/SKILL.md'), plan = flat('docs/plan/walnut-trigger.md');
+    expect(skill).toContain("never by its title, so write each item's line with its whole id in it");
+    expect(plan).toContain('never by its title');
+    // An example that prints items as text shows their ids there: scripts are written from it.
+    const printed = fs.readFileSync(path.join(root, 'src/data/skills/walnut-trigger/SKILL.md'), 'utf8').split('\n').filter((l) => /"input":.*join\(/.test(l));
+    expect(printed.length).toBeGreaterThan(0);
+    for (const l of printed) expect(l).toMatch(/\["id"\]/);
+    for (const doc of [skill, plan]) expect(doc).not.toMatch(/\bid\b[^.]{0,60}\bor (by )?(its|the) title/);
   });
 });

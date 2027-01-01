@@ -365,6 +365,8 @@ export interface TriggersTestResult {
   newItemCount: number;
   /** Armed, this run would report it could not read (unreadableOfRun): the error it would show. */
   unreadable?: string;
+  /** Items whose id is on no line of `input` (inputLinesWarning). */
+  inputWarning?: string;
 }
 
 /** daemon → server after a run that did not fire. */
@@ -855,31 +857,74 @@ function namesId(line: string, id: string): boolean {
   return false;
 }
 
+/** Does `line` name the item, by its id or by the longer one Walnut shortened (shortItemId)? */
+function namesItem(line: string, it: TriggerItem): boolean {
+  return namesId(line, it.id) || (typeof it.fullId === 'string' && namesId(line, it.fullId) && shortItemId(it.fullId) === it.id);
+}
+
 /**
- * A fire's `input` without the lines an earlier fire already told: one that names a seen item by its
- * id and no new item's is dropped, with the indented lines under it. Every other line stays, a seen
- * item's title in it or not: a new item may be worded like an old one, and only `items` says which
- * are new. Nothing left: no input.
+ * The lines of a run's `input` read by the ids on them. `told` are the items an earlier fire delivered,
+ * `fresh` the others. `kept` leaves out each line that names a told item and no fresh one, with the
+ * indented lines under it. `unclear`: told items the lines kept may still be about, as nothing says
+ * otherwise: no line of theirs was left out, and a line kept names no item (a title alone, an id too
+ * short to go by) or names one of them beside a fresh one.
+ */
+function readInputLines(input: string, fresh: readonly TriggerItem[], told: readonly TriggerItem[]): { kept: string[]; unclear: TriggerItem[] } {
+  // A fresh item claims its line by any id; a told one only by a longer one ("12" is too likely to be
+  // some other number in the text).
+  const sure = told.filter((it) => it.id.length >= SEEN_ID_MATCH_MIN);
+  const out = new Set<TriggerItem>();
+  const kept: string[] = [];
+  let free = false, under: 'out' | 'fresh' | undefined;
+  for (const line of input.split('\n')) {
+    const isFresh = fresh.some((it) => namesItem(line, it));
+    const named = sure.filter((it) => namesItem(line, it));
+    if (!isFresh && named.length > 0) { under = 'out'; for (const it of named) out.add(it); continue; }
+    // An indented line belongs to the one over it ("  read it: ..."), unless it names a fresh item.
+    const below = !isFresh && !!under && /^\s+\S/.test(line);
+    if (below && under === 'out') continue;
+    if (isFresh) under = 'fresh'; else if (!below) under = undefined;
+    kept.push(line);
+    if (named.length > 0 || (!isFresh && !below && !!line.trim())) free = true;
+  }
+  return { kept, unclear: free ? told.filter((it) => !out.has(it)) : [] };
+}
+
+/** What trigger_test says of a run whose items stand on no line by id (readInputLines). Nothing when every line names one, or the text was cut (the ids may stand in the rest). */
+export function inputLinesWarning(parsed: Extract<ParsedCheck, { ok: true }>): string | undefined {
+  const { items = [], input } = parsed.output;
+  if (!input || parsed.inputTruncated) return undefined;
+  const n = readInputLines(input, [], items).unclear.length;
+  return n > 0 ? `${n} of its ${items.length} item(s) have no line of \`input\` with their whole id (${SEEN_ID_MATCH_MIN} characters or more). `
+    + 'If a line is about one of them, write the id on it: a later fire may bring that line back beside something new, as Walnut knows a told item\'s line by its id alone' : undefined;
+}
+
+const TOLD_SHOWN = 5;
+/** The line under a fire's `input` that names the told items its lines may be about: which are old is a record, which line is about one is for the reader to see. */
+function toldLine(unclear: readonly TriggerItem[]): string {
+  const shown = unclear.slice(0, TOLD_SHOWN).map((it) => {
+    const title = typeof it.title === 'string' ? it.title.replace(/\s+/g, ' ').trim() : '';
+    return title ? `${headChars(it.id, 80)} (${headChars(title, 80)})` : headChars(it.id, 80);
+  });
+  const more = unclear.length - shown.length;
+  return `[Walnut: already in an earlier fire, and reported again in this one: ${shown.join('; ')}${more > 0 ? `; and ${more} more` : ''}. `
+    + 'A line above about one of them repeats that fire. With each item\'s whole id on its line, the check script lets Walnut leave such lines out.]';
+}
+
+/**
+ * A fire's `input` without the lines an earlier fire already told (readInputLines). Every other line
+ * stays where it is, a told item's title in it or not: a new item may be worded like an old one. Where
+ * such a line may be about a told item, toldLine under the text names those items, so the reader does
+ * not take it for news and hears how the script is put right. Nothing left: no input.
  */
 export function inputForNewItems(input: string, newItems: readonly TriggerItem[], seenItems: readonly TriggerItem[]): string | undefined {
   const freshIds = new Set(newItems.map((it) => it.id));
-  // A new item claims its line by any id; a seen one only by a longer one ("12" is too likely to be
-  // some other number in the text).
-  const seenIds = seenItems.map((it) => it.id).filter((id) => id && id.length >= SEEN_ID_MATCH_MIN && !freshIds.has(id));
-  if (seenIds.length === 0) return input;
-  const kept: string[] = [];
-  let dropping = false;
-  for (const line of input.split('\n')) {
-    const isNew = [...freshIds].some((id) => namesId(line, id));
-    const isOld = !isNew && seenIds.some((id) => namesId(line, id));
-    if (isOld) { dropping = true; continue; }
-    // An indented line under a dropped one belongs to it ("  read it: ..."), unless it names a new item.
-    if (dropping && !isNew && /^\s+\S/.test(line)) continue;
-    dropping = false;
-    kept.push(line);
-  }
-  const out = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  return out ? out : undefined;
+  const told = seenItems.filter((it) => it.id && !freshIds.has(it.id));
+  if (told.length === 0) return input;
+  const { kept, unclear } = readInputLines(input, newItems, told);
+  const text = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!text) return undefined;
+  return unclear.length > 0 ? `${text}\n\n${toldLine(unclear)}` : text;
 }
 
 export function newItemsOf(items: TriggerItem[] | undefined, state: TriggerHostState): TriggerItem[] {

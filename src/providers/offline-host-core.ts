@@ -5117,10 +5117,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const parsed = result.parsed as { warnings?: unknown } | null | undefined
     const warnings = Array.isArray(parsed?.warnings) ? parsed!.warnings.map(String) : []
     const repaired = warnings.length ? ` Walnut had to repair its output, so it still counts, but fix the script: ${warnings.join('; ')}.` : ''
+    const lines = typeof result.inputWarning === 'string' && result.inputWarning ? ` WARNING: ${result.inputWarning}.` : ''
     const outcome = parsed
       ? result.wouldFire
-        ? `The script parsed and WOULD fire now (${Number(result.newItemCount ?? 0)} new item(s)).${repaired}`
-        : `The script parsed and would NOT fire right now: that is a working check with nothing to report.${repaired}`
+        ? `The script parsed and WOULD fire now (${Number(result.newItemCount ?? 0)} new item(s)).${repaired}${lines}`
+        : `The script parsed and would NOT fire right now: that is a working check with nothing to report.${repaired}${lines}`
       : `The script did not produce a usable answer: ${String(result.error ?? 'no JSON on the last line of stdout')}`
     return ok({
       result, offline: true, outcome,

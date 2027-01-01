@@ -29,7 +29,8 @@ const CHECK_CONTRACT =
   'The check reads ONE JSON object on stdin ({state, lastFireAt, now}) and prints ONE JSON object as the LAST line of '
   + 'stdout: {"fire":true|false, "items":[{"id":"..."}]?, "input":"text for the AI this run"?, "state":{cursor}?}; log '
   + 'freely above it. `items[].id` is the DEDUP key: ids already delivered are dropped, so fire:true with only known ids '
-  + 'is quiet, and fire:true with NO items fires every time (the script judged). `input` goes to the AI this run; `state` '
+  + 'is quiet, and fire:true with NO items fires every time (the script judged). `input` goes to the AI this run: put each item\'s whole id (6+ characters) on its line, or an '
+  + 'item told before cannot be told from news; `state` '
   + 'comes back verbatim on the next run\'s stdin. A non-zero exit, a timeout, no JSON last line or over 64KB of stdout is a '
   + 'check error: the first is reported into this session, five in a row stop the trigger and tell this session (or its '
   + 'lead); trigger_update fixes it in place. An id over 200 chars is shortened (the original kept as fullId) and an item '
@@ -530,7 +531,7 @@ defineOp({
     }
     const result = (body?.result ?? {}) as {
       parsed?: { warnings?: unknown } | null; wouldFire?: boolean; newItemCount?: number; error?: string | null
-      unreadable?: string
+      unreadable?: string; inputWarning?: unknown
     }
     // A test of an armed trigger (id) is fixed on that trigger, never armed a second time.
     const armed = typeof id === 'string' && id.trim() ? id.trim() : ''
@@ -551,6 +552,8 @@ defineOp({
     const limit = body?.timeLimit
     const time = limit?.line ? ` It ${limit.line}.` : ''
     const timeWarning = limit?.warning ? ` WARNING: ${limit.warning}` : ''
+    // Its items' lines in `input` carry no id (trigger-check-core.ts inputLinesWarning).
+    const linesWarning = typeof result.inputWarning === 'string' && result.inputWarning ? ` WARNING: ${result.inputWarning}.` : ''
     // A walnut call of the check refused as written never runs: an answer read from it is wrong.
     const refused = (body?.callsRefused ?? []).filter((c) => c && typeof c.op === 'string')
     const many = refused.length > 1
@@ -561,7 +564,7 @@ defineOp({
       : ''
     return withOutcome(
       framedTestRun({ ...(body ?? {}) }),
-      `${outcome}${podCheckWords(body?.podCheck)}${time}${timeWarning}${refusedWarning}`,
+      `${outcome}${podCheckWords(body?.podCheck)}${time}${timeWarning}${linesWarning}${refusedWarning}`,
       refused.length
         ? `Fix the refused call in the script (the op's name, and its arguments as the op takes them), test again, and let the script fail (non-zero exit) when a walnut call fails, so it never reads as "nothing yet".`
       : !result.parsed

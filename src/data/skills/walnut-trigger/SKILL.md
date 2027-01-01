@@ -66,7 +66,7 @@ bad = [r for r in rows if r["heavy_zone_pct"] > 60 or r["restarts"] > 0]
 items = [{"id": f'{r["cell"]}:{r["heavy_zone_pct"] > 60}:{r["restarts"]}',
           "title": f'{r["cell"]}: heavier zone {r["heavy_zone_pct"]}%, {r["restarts"]} restarts'} for r in bad]
 print(f"{len(rows)} rows read, {len(bad)} over the line")
-print(json.dumps({"fire": bool(items), "items": items, "input": "\n".join(i["title"] for i in items)}))
+print(json.dumps({"fire": bool(items), "items": items, "input": "\n".join(f'{i["id"]} {i["title"]}' for i in items)}))
 ```
 
 ## A pull request linked to the task needs no trigger
@@ -263,7 +263,9 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   Report an item every run while it stands: an id the script keeps reporting
   (among its first 2,000 items) is never delivered twice, and one it stopped
   reporting is forgotten after 30 days. Something that changed gets a new id. In `input`, a line about an already-delivered item is dropped only when it
-  holds the item's `id` (6+ characters), so write each item's line with its id in it.
+  holds the item's `id` (6+ characters), never by its title, so write each item's
+  line with its whole id in it, one item to a line. Without it Walnut cannot tell an old
+  line from news: the line stays, a note under the text lists the items told before, and `trigger_test` warns you.
 - **`idle` (optional).** `"idle": true` says nothing of what the trigger watches
   is in flight now: no build, run or request of the task's own is still going,
   and nothing waits to be read. A `watches:"own"` trigger reads as your work

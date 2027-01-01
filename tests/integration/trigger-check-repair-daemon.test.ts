@@ -179,4 +179,24 @@ describe.skipIf(!BUN)('a check with one bad item on the real standalone daemon',
     expect(String(last.error)).toContain('no usable item: items[0].id must be a non-empty string')
     expect(state().state).toEqual({ cursor: 43 })
   })
+
+  it('lines without an id: the test warns, and a fire beside an old item names the old one', async () => {
+    const box = { id: 'box-0001', title: 'The first box is full' }, shelf = { id: 'shelf-0002', title: 'The new shelf has no label' }
+    print({ fire: true, items: [box], input: `${box.id} ${box.title}` })
+    const tested = async () => ((r) => ((r.data ?? r) as { result: Record<string, any> }).result.inputWarning)(await server.cmd({ cmd: 'triggers.test', check: { run: `cat ${outFile}` } }))
+    expect(await tested()).toBeUndefined()
+    const fired = server.of('trigger.fired').length
+    expect((await server.cmd({ cmd: 'triggers.run', triggerId: TRIGGER })).ok).toBe(true)
+    await waitFor(() => server.of('trigger.fired').length > fired, 20_000, 'the first fire')
+    expect(server.of('trigger.fired').at(-1)!.input).toBe(`${box.id} ${box.title}`)
+    await server.cmd({ cmd: 'triggers.ack', triggerId: TRIGGER, seq: server.of('trigger.fired').at(-1)!.seq })
+    print({ fire: true, items: [box, shelf], input: `${box.title}\n${shelf.title}` })
+    expect(await tested()).toContain('2 of its 2 item(s)')
+    expect((await server.cmd({ cmd: 'triggers.run', triggerId: TRIGGER })).ok).toBe(true)
+    await waitFor(() => server.of('trigger.fired').length > fired + 1, 20_000, 'the second fire')
+    const fire = server.of('trigger.fired').at(-1)!
+    expect((fire.items as Array<{ id: string }>).map((i) => i.id)).toEqual([shelf.id])
+    expect(String(fire.input).startsWith(`${box.title}\n${shelf.title}\n\n[Walnut: `)).toBe(true)
+    expect(fire.input).toContain(`reported again in this one: ${box.id} (${box.title})`)
+  })
 })
