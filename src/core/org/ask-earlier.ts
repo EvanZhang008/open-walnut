@@ -62,7 +62,7 @@ const putBefore = (now: ThreadReply, asks: readonly ThreadReply[], gone: (r: Thr
   asks.slice(0, asks.indexOf(now)).filter((r) => gone(r) || (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
 
 /** One he decided by a choice ends the versions before it. */
-const sinceChoice = (rs: ThreadReply[]): ThreadReply[] => rs.slice(rs.map((x) => x.acted?.how).lastIndexOf('choice') + 1);
+const sinceChoice = (rs: ThreadReply[], not: (r: ThreadReply) => boolean = () => false): ThreadReply[] => rs.slice(rs.map((x) => (not(x) ? undefined : x.acted?.how)).lastIndexOf('choice') + 1);
 
 type HisWords = Parameters<typeof answeredAsk>[0] & { at: string; text?: string; replyTo?: { id: string }; delivery?: { withdrawn?: boolean }; replies?: ThreadReply[] };
 /** The questions of a card by questionNameOf: those only taken over by a newer wording, each with the newest one, and those he answered or wrote on. */
@@ -116,13 +116,15 @@ export function earlierAsksOf(t: object, of?: string): EarlierAsk[] {
   const same = putBefore(now, asks, gone);
   const before = done ? same.filter(gone) : same;
   const unread = (r: ThreadReply): boolean => neverRead(r) || (untouched(r) && one(r) && !wrote.has(questionNameOf(r)));
+  // His one act on the newest is stored on those before it too: it read the newest, and says nothing of whether he saw them.
+  const withNow = (r: ThreadReply): boolean => done && gone(r) && !!r.acted && r.acted.how !== 'legacy' && r.acted.at > now.at;
   const his = messages.filter((m) => m && hisOwnMessage(m) && m.text?.trim()).map((m) => String(m.at));
   const out: EarlierAsk[] = [];
-  for (const r of sinceChoice(before).reverse()) {
+  for (const r of sinceChoice(before, withNow).reverse()) {
     const saidIn = (text: string): boolean => standsIn(r.text, text);
     const next = [...same, now].find((x) => x !== r && x.at > r.at);
     const spokeBetween = !!next && his.some((at) => at > r.at && at < next.at);
-    if (!spokeBetween && !unread(r)) continue;
+    if (!spokeBetween && !unread(r) && !withNow(r)) continue;
     if (!r.text.trim() || saidIn(now.text) || saidIn(now.ask ?? '') || out.some((v) => saidIn(v.text))) continue;
     out.push({ ...(r.id ? { id: r.id } : {}), at: r.at, text: r.text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(!done && unread(r) ? { unread: true as const } : {}) });
   }

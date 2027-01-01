@@ -9,6 +9,7 @@ import { earlierAsksOf } from '../../src/core/org/ask-earlier.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { OrgThread as Page } from '../../web/src/api/org-threads'
 import { askedIn } from '../../web/src/components/org/request-each'
+import { asAsked } from '../../web/src/components/org/kept-question'
 import { answerOf, piecesOf } from '../../web/src/components/org/request-pieces'
 import { requestPageBoxes, requestSwitches } from '../helpers/request-page'
 
@@ -189,6 +190,18 @@ describe('one question written again', () => {
       const raw = beans({ last: 'pick', more: untouched(which) })
       expect(stand(raw)).toEqual(['rp-000000000004'])
       expect(behind(raw, 4)).toEqual([[`rp-00000000000${which.includes(2) ? 3 : 1}`, undefined]])
+    })
+    // The store writes his one act on every wording of the question (real store, 2027-01-01): what he had not read was then on no line.
+    it.each([['pick', 'choice'], ['words', 'reply'], ['words', 'ack']] as const)('each, once he answered by %s and the store wrote that act, a %s, on all of them: behind the line of the newest still', (last, how) => {
+      const raw = beans({ last, more: (i) => (i < 3 ? { acted: { at: at(22), how, ended: true } } : {}) })
+      expect(stand(raw)).toEqual(['rp-000000000004'])
+      expect(behind(raw, 4)).toEqual([['rp-000000000003', undefined]])
+    })
+    it.each(['answered', 'working'])('with the card %s and the question only kept open on it: the decision has the line, its dot too', (state) => {
+      const raw = beans({ more: (i) => (i < 3 ? { acted: undefined } : { undecided: true, keptOpen: put(4) }) }) as unknown as Record<string, unknown>
+      for (const k of ['ask', 'askId', 'needsAt', 'options']) delete raw[k]
+      raw.state = state
+      expect(open(asAsked(raw as never) as never)).toEqual([[W2, true]])
     })
     it('asked again under his next message, with nothing he wrote between: behind the line too', () => {
       const raw = beans({ words: [W1, W3], more: untouched([0]) }) as unknown as { messages: Array<{ replies?: object[] }> }, [first, newest] = raw.messages[0]!.replies!

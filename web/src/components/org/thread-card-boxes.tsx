@@ -214,7 +214,7 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   // Its own words the answer being written (card-live-thread.ts): the stream's, through the one words component.
   const said = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
   // What it said before it was put again, one press behind its words, with them wherever they are drawn.
-  const versions = useMemo(() => earlierAsksOf(t), [t]);
+  const versions = useMemo(() => earlierAsksOf(asAsked(t)), [t]);
   const description = versions.length ? <>{said}<EarlierVersions versions={versions} now={now} /></> : said;
   // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
   const leads = bubblesOf(standingIn(b), t, !!parts.question || !!description);
