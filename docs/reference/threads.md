@@ -1020,15 +1020,25 @@ With it off the page is as before.
 - **An answer being written** grows at the end of its Request (`OrgLightLive.swift`), with the keys' room empty. Saved, it stands where it grew:
   the page does not hold it back as new, and cuts neither it nor the message over it.
 - **What counts as seen**: the last line of an answer on the screen (`OrgHadOnScreen`, marked at the end of `OrgLightBox`'s answer). One cut to
-  its start ("N more lines") has no last line, so "Acknowledge all" leaves it out.
+  its start ("N more lines") has no last line, so "Acknowledge all" leaves it out. The list, the Card view and the chat's cards ask it the
+  same two things: `reads` for an Acknowledge (one not had to its end is not read; the press shows the rest, and in the chat the card says so),
+  and `ref` for words, which then name the reply's place and no reply (`OrgThreadBoxes.Ref.unread`, server NO_REPLY). Words to the thread as a
+  whole name `Ref.wholeThread` (server WHOLE_THREAD).
 - **What comes while the reader looks** (`OrgLightPage.comes`): one that would move something on the screen waits behind the "New" key and is
   drawn once its place is off the screen, or on a press of that key.
 - **Where words are written**: one box under each Request (`OrgLightField.swift`), the last row of a question's choices
   (`OrgLightOptions.swift`, the Card view's too), and a box for a new Request at the card's foot. Each keeps its own draft. A choice the reader
-  presses takes what stands in that last row with it (`AnswerFields`).
+  presses takes what stands in that last row with it (`AnswerFields`). What the words are for is fixed with the first of them, or as the mic
+  starts, and kept beside them (`OrgLightWriting.swift`), so a draft opened again answers what it was written for. A box that is in use
+  (`OrgLightCard.usedKey`) stays mounted in its place, and its Request does not fold, whatever comes to the card.
 - **The chat's cards** (`Timeline/TimelineCardLight*.swift`) draw the same parts: the choices, the outlined box, the row of time and keys, the ring,
   the line of handled ones. Another question of a thread than its one says what it asks there, with "Open thread". A card being written has the
-  room of a Request's title from its first word on.
+  room of a Request's title from its first word on. They fold one at a time, each looked at on the screen as it is then, and never one the
+  server has as unread. While a box is open the chat's list holds still for that box (`TimelineCollectionController.cardBox`). Whether a row of
+  the chat is a message that stands on a card is one rule with "Show in chat" (`OrgLightChat.off`): by the send where both know theirs, else by
+  the words and the time.
+- **At the largest letters** the keys of an answer leave the line of its time, and stand under each other where "Undo" and "Acknowledged" do not
+  fit beside each other (`OrgLightKeysFit`, which the chat's layout measures with too).
 - Tests: `ios-native/WalnutTests/OrgLight*Tests.swift`; the walk with pictures is `ios-native/WalnutUITests/ThreadsLightUITests.swift`.
 
 ## A leader hears of his answers below it

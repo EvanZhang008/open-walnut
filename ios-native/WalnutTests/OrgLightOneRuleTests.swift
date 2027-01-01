@@ -1,0 +1,185 @@
+import XCTest
+@testable import Walnut
+
+/// What the lighter Threads page, the Card view and the chat's cards decide the same way (`threads_light_card`): what a press and his
+/// words read, what they are written for, which box stays his, and what folds.
+@MainActor
+final class OrgLightOneRuleTests: XCTestCase {
+    private static let now = WalnutTask.parseISO("2026-01-01T10:00:00.000Z")!
+    private let first = "rp-000000000003", late = "rp-000000000004", draft = "one-rule-draft"
+
+    override func setUp() async throws { clears() }
+    override func tearDown() async throws { clears() }
+    private func clears() {
+        OrgHadOnScreen.shared.eraseAll()
+        KeptWrites.eraseAll()
+        ComposerDrafts.shared.clear(draft)
+        OrgThreadFollowUpDraft.setLock(nil, card: draft)
+    }
+
+    /// Two answers to one message of his, in one Request.
+    private func thread(title: String = "The workshop") throws -> OrgThread {
+        func reply(_ id: String, _ name: String, _ at: String, _ text: String) -> String {
+            #"{"id":"\#(id)","name":"\#(name)","at":"2026-01-01T\#(at):00.000Z","filedAt":"2026-01-01T\#(at):00.000Z","text":"\#(text)","kind":"update","from":"summary"}"#
+        }
+        return try JSONDecoder().decode(OrgThread.self, from: Data(#"""
+        {"id":"th-1","title":"\#(title)","state":"answered","createdAt":"2026-01-01T09:00:00.000Z","updatedAt":"2026-01-01T09:36:00.000Z","drawn_to":"2026-01-01T09:36:00.000Z",
+         "messages":[{"id":"tm-aaaa01","at":"2026-01-01T09:00:00.000Z","text":"Which list holds more?","via":"chat","req":1,"replies":[
+           \#(reply(first, "A1", "09:10", "The first one.")),\#(reply(late, "A2", "09:20", "With a third column, both do."))]}],
+         "status5":{"thread":"read","boxes":{},"messages":{"\#(first)":"read","\#(late)":"read"}}}
+        """#.utf8))
+    }
+    private func box(_ id: String, _ t: OrgThread) throws -> OrgThreadBoxes.Box {
+        try XCTUnwrap(OrgThreadBoxes.of(t, shared: [], decision: false, now: Self.now, byReply: true).open.first { $0.named?.id == id })
+    }
+
+    // MARK: - What is read
+
+    func testOnlyAnAnswerHeHadToItsEndIsReadByAPressOrByHisWords() throws {
+        let t = try thread(), judge = OrgHadOnScreen.shared, had = try box(first, t), not = try box(late, t)
+        XCTAssertTrue(judge.reads(not, on: t.id), "no card of it marks its answers: it cannot be told")
+        judge.draws(t.id)
+        judge.saw(try XCTUnwrap(.init(had, on: t.id)))
+        XCTAssertTrue(judge.reads(had, on: t.id))
+        XCTAssertFalse(judge.reads(not, on: t.id))
+
+        XCTAssertNotNil(judge.ref(had, on: t.id, waits: true).seen)
+        let ref = judge.ref(not, on: t.id, waits: true)
+        XCTAssertEqual(ref.re, "tm-aaaa01", "his words lost their place")
+        XCTAssertEqual(ref.reply, "A0", "the server reads the reply a send names")
+        XCTAssertNil(ref.at)
+        XCTAssertNil(ref.seen)
+        XCTAssertEqual(judge.names(judge.ref(had, on: t.id, waits: true), not, on: t.id, waits: true, card: "2026-01-01T09:21:00.000Z"),
+                       .unread("tm-aaaa01", card: "2026-01-01T09:21:00.000Z"), "the chat says which card he wrote on")
+    }
+
+    func testWordsToTheWholeThreadNameNoMessageOfIt() {
+        XCTAssertEqual(OrgThreadBoxes.Ref.wholeThread, .init(re: "tm-000000000000", at: nil))
+        XCTAssertNil(OrgThreadBoxes.Ref.wholeThread.seen)
+    }
+
+    // MARK: - What his words are for
+
+    private func writing(_ what: OrgLightWriting.What, asked: String? = nil) -> OrgLightWriting {
+        .init(what: what, card: "th-1", box: "tm-aaaa01", reply: "tm-aaaa01\nA1", asked: asked, names: asked.map { _ in OrgThreadAsked(id: "ask-1") }, draftKey: draft)
+    }
+
+    func testASavedDraftKeepsWhatItWasWrittenFor() {
+        let drafts = ComposerDrafts.shared, w = writing(.answer, asked: "First or last?"), lock = OrgKeysBelow.decisionLock("First or last?")
+        w.keep(lock)
+        XCTAssertNil(OrgLightWriting.kept(draft), "nothing is written yet")
+        drafts.setDraft("First, with a third", key: draft)
+        XCTAssertEqual(OrgLightWriting.kept(draft), w)
+        XCTAssertEqual(OrgThreadFollowUpDraft.lock(card: draft), lock)
+        // Words of another field came in here, with their own word for what they are for.
+        OrgThreadFollowUpDraft.setLock("tm-other", card: draft)
+        XCTAssertNil(OrgLightWriting.kept(draft))
+        writing(.reply).keep("tm-aaaa01")
+        XCTAssertEqual(OrgLightWriting.kept(draft)?.what, .reply)
+    }
+
+    // MARK: - Which box is his
+
+    func testTheBoxHeIsInStays() throws {
+        func row(_ id: String, _ own: Bool) throws -> OrgLightCard.Row {
+            let b = OrgThreadBoxes.Box(key: id, kind: .answer, messages: [], text: "The first one.", at: "2026-01-01T09:10:00.000Z")
+            return .init(box: b, state: .plain, titled: OrgThreadRequestTitle.of(b), name: id, own: own)
+        }
+        func at(_ rows: [OrgLightCard.Row], used: (String, Bool)? = nil, words: Set<String> = []) -> String? {
+            OrgLightCard.Request(id: "rq-1", name: "x", rows: rows).box(used: { used?.0 == $0 && used?.1 == $1 }, holds: words.contains)?.box.key
+        }
+        let a = try row("a", false), b = try row("b", false), asks = try row("q", true)
+        XCTAssertEqual(at([a, b]), "a")
+        XCTAssertEqual(at([a, b], words: ["b"]), "b")
+        XCTAssertEqual(at([a, b], used: ("a", false), words: ["b"]), "a", "words elsewhere took the box he is in")
+        XCTAssertNil(at([a, asks]), "the question's last row is the box")
+        XCTAssertEqual(at([a, asks], used: ("a", false)), "a", "a question that came took the box he is in")
+        XCTAssertEqual(at([try row("a", true)], used: ("a", false)), "a", "its own answer came as a question")
+        XCTAssertNil(at([a, try row("q", false)], used: ("q", true)), "he is in the question's row still, though it is over")
+        // The server names the Request later: its box is no other for that.
+        XCTAssertEqual(OrgLightCard.Request(id: "#0", name: "x", rows: [a]).writeKey, OrgLightCard.Request(id: "rq-1", name: "x", rows: [a, b]).writeKey)
+    }
+
+    // MARK: - A press taken back while its pictures are made ready
+
+    func testWordsTakenBackInTimeNeverCountAsGone() async {
+        let acks = OrgDecisionAcks()
+        func press(_ key: String, _ ready: AsyncStream<Void>) -> Bool {
+            acks.press(key, .init(on: nil, words: { _ in nil }, send: { _ in }, made: {
+                for await _ in ready { break }
+                return .init(words: .init(sessionId: "s", messageId: "m-\(key)", text: "First"))
+            }))
+        }
+        let (one, ends) = AsyncStream.makeStream(of: Void.self)
+        XCTAssertTrue(press("one", one))
+        async let went = acks.made("one")
+        await Task.yield()
+        XCTAssertTrue(acks.undo("one"))
+        ends.yield()
+        let gone = await went
+        XCTAssertFalse(gone, "the box lets go of words that never went")
+
+        let (two, comes) = AsyncStream.makeStream(of: Void.self)
+        XCTAssertTrue(press("two", two))
+        comes.yield()
+        let kept = await acks.made("two")
+        XCTAssertTrue(kept)
+        acks.undo("two")
+        XCTAssertEqual(KeptWrites.all(), [])
+    }
+
+    // MARK: - The chat's cards
+
+    private func facts(_ t: OrgThread) throws -> ChatCardFact {
+        try XCTUnwrap(ChatCardsModel.facts([t.id], in: [t], byReply: true, now: Self.now, sent: [:])[t.id])
+    }
+
+    func testASecondAnswerSaysWhatItAnswers() throws {
+        let f = try facts(try thread())
+        XCTAssertEqual(f.answers.filter { $0.reply == first || $0.reply == late }.map { $0.asked.map(\.id) }, [["tm-aaaa01"], ["tm-aaaa01"]])
+    }
+
+    func testWhatTheServerHasAsUnreadNeverFolds() throws {
+        var t = try thread()
+        var a = try XCTUnwrap(try facts(t).answers.first { $0.reply == first })
+        XCTAssertTrue(a.unread)
+        a.acknowledged = true
+        XCTAssertTrue(a.ends, "its minute runs from his press")
+        XCTAssertFalse(a.folds)
+        t.status5?.messages?[first] = "acknowledged"
+        let read = try XCTUnwrap(try facts(t).answers.first { $0.reply == first })
+        XCTAssertTrue(read.folds)
+    }
+
+    /// As one goes the rows come closer together: the next is looked at on the screen as it is then.
+    func testOneFoldsAtATime() {
+        let now = Date(), due = [("a", "1"), ("b", "2"), ("c", "3")].map { key, row in TimelineCardFold.Due(key: key, at: now.addingTimeInterval(-1), rows: [row], card: "card-\(key)") }
+        XCTAssertEqual(TimelineCardFold.next(due, now: now, shown: [], writes: { _ in false }), "a")
+        XCTAssertEqual(TimelineCardFold.next(due, now: now, shown: ["1"], writes: { _ in false }), "b", "it stands on the screen")
+        XCTAssertEqual(TimelineCardFold.next(due, now: now, shown: ["1"], writes: { $0 == "card-b" }), "c", "he writes on it")
+        XCTAssertNil(TimelineCardFold.next(due, now: now.addingTimeInterval(-5), shown: [], writes: { _ in false }))
+    }
+
+    func testTwoMessagesOfTheSameWordsAreTold() {
+        func row(_ at: String, sent: String? = nil) -> ChatMessage {
+            var m = ChatMessage(id: "u1", role: "user", text: "ok", createdAt: at, kind: nil)
+            m.thread = ReplyThread(id: "th-1", title: "The workshop")
+            m.walnutMessageId = sent
+            return m
+        }
+        func said(_ key: String) -> ChatCardFact.Said { .init(id: "tm-1", key: key, words: "ok", at: "2026-01-01T09:00:00.000Z") }
+        XCTAssertTrue(said("send-1").isSame(as: row("2026-01-01T09:30:00.000Z", sent: "send-1"), on: "th-1"))
+        XCTAssertFalse(said("send-1").isSame(as: row("2026-01-01T09:00:00.000Z", sent: "send-2"), on: "th-1"), "another send of the same words")
+        XCTAssertTrue(said("").isSame(as: row("2026-01-01T09:00:20.000Z", sent: "send-2"), on: "th-1"), "older data has no send to go by")
+        XCTAssertFalse(said("").isSame(as: row("2026-01-01T09:20:00.000Z", sent: "send-2"), on: "th-1"), "the same words later")
+    }
+
+    /// At the largest letters each key has its own line, in the height as in the drawing.
+    func testTheKeysStandUnderEachOtherWhereTheLettersLeaveNoRoom() {
+        let small = UIFont.systemFont(ofSize: 15), large = UIFont.systemFont(ofSize: 49)
+        XCTAssertEqual(OrgLightKeysFit.lines(room: 320, font: small, ring: 11), 1)
+        XCTAssertEqual(OrgLightKeysFit.lines(room: 320, font: large, ring: 30), 2)
+        let one = TimelineCardLook.lightHeight(.init(keys: true, lines: 1)), two = TimelineCardLook.lightHeight(.init(keys: true, lines: 2))
+        XCTAssertEqual(two - one, TimelineCardLook.keyLine())
+    }
+}

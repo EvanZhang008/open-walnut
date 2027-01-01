@@ -9,13 +9,13 @@ extension TimelineRowBuilder {
         let keys = cards ?? TimelineCards(), key = TimelineCards.foldKey(fact.threadId, answer?.key)
         let done = answer?.folds == true && keys.folded.contains(key)
         let since = done || note != nil ? nil : keys.since[key]
-        let place = TimelineCardPlace(id: id, greyed: false, light: .init(key: key, done: done, since: since, waits: answer?.waits == true))
+        let place = TimelineCardPlace(id: id, greyed: false, light: .init(key: key, done: done, since: answer?.folds == true ? since : nil, waits: answer?.waits == true))
         // With no key it is grey: he is through with it, or it only tells.
         let ink = TimelineCardPlace(id: id, greyed: answer.map { !$0.waits } == true, light: place.light)
         let inner = TimelineCardLook.lightWidth(width)
 
         var rows = [lightHead(place, fact: fact, answer: answer, at: message.createdAt, width: width)]
-        rows += (answer?.asked ?? []).map { saidRow(place, $0, fact: fact, asked: true, width: inner, expanded: expanded) }
+        rows += (answer?.asked ?? []).map { saidRow(place, $0, fact: fact, answer: answer, asked: true, width: inner, expanded: expanded) }
 
         fillsText = true
         var body = wordRows(words, width: inner, namespace: namespace, from: next)
@@ -28,6 +28,7 @@ extension TimelineRowBuilder {
         guard closed else { return rows }
 
         var foot = foot(place, fact: fact, answer: answer, message: message, words: words, note: note)
+        foot.request = answer?.request
         if done, foot.key != .openThread { foot.key = .none }
         if answer?.snoozed != nil { foot.key = .undo }
         if answer?.asksToo == true { foot.key = .openThread }
@@ -35,14 +36,15 @@ extension TimelineRowBuilder {
             let why = answer?.snoozed.map { OrgStatusWords.snoozedUntil($0, now: AppClock.now()) } ?? answer?.over
             foot.line = [Self.clock(message.createdAt), why ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
         }
-        var light = TimelineCardLight(keys: true, since: since, copies: words)
+        var light = TimelineCardLight(keys: true, lines: TimelineCardLook.keyLines(stacked: foot.stacked, room: inner - TimelineMetrics.hMargin * 2), since: since, copies: words)
         light.did = answer?.handled == true && answer?.over == nil && answer?.snoozed == nil && !done && note == nil
+        light.folds = answer?.folds == true
         light.snoozes = answer?.waits == true || answer?.snoozed != nil ? answer?.reply : nil
         if let choice = answer?.choice, !choice.options.isEmpty {
             light.list = choice
             light.heights = choice.options.map { optionHeight($0, width: inner) }
         }
-        let after = (answer?.after ?? []).map { saidRow(place, $0, fact: fact, asked: false, width: inner, expanded: expanded) }
+        let after = (answer?.after ?? []).map { saidRow(place, $0, fact: fact, answer: answer, asked: false, width: inner, expanded: expanded) }
         light.own = light.list != nil && foot.takesWords && after.isEmpty
         if light.own { return rows + [endRow(place, foot, light, fact: fact, box: true)] }
         rows.append(endRow(place, foot, light, fact: fact, box: false))
@@ -63,7 +65,7 @@ extension TimelineRowBuilder {
     /// is. Such a card has the second line's room from its first word on, and keeps it: saved, its words stay where they are.
     func lightHead(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, at: String?, width: CGFloat) -> TimelineRow {
         let request = at == nil ? fact.writing : answer?.request
-        let row = TimelineCardRow(part: .name(request: request, waits: answer?.waits == true), threadId: fact.threadId, title: fact.title, word: "")
+        let row = TimelineCardRow(part: .name(request: request, waits: answer?.waits == true), threadId: fact.threadId, title: fact.title, word: "", answer: answer?.key)
         let bold = OrgOptionLook.name, small = TimelineTextStyler.footnoteFont
         let room = TimelineCardLook.lightWidth(width) - TimelineMetrics.hMargin * 2
         func tall(_ words: String, _ font: UIFont) -> CGFloat {
@@ -75,16 +77,16 @@ extension TimelineRowBuilder {
     }
 
     /// Words of his: the emoji under them hangs in room that is always there.
-    private func saidRow(_ place: TimelineCardPlace, _ said: ChatCardFact.Said, fact: ChatCardFact, asked: Bool, width: CGFloat, expanded: Set<String>) -> TimelineRow {
+    private func saidRow(_ place: TimelineCardPlace, _ said: ChatCardFact.Said, fact: ChatCardFact, answer: ChatCardFact.Answer?, asked: Bool, width: CGFloat, expanded: Set<String>) -> TimelineRow {
         let id = "\(place.id)\(asked ? "asked" : "after")-\(said.id)", look = TimelineCardLook.self, font = TimelineTextStyler.bodyFont
-        let room = width - TimelineMetrics.hMargin * 2, gap = ceil(room * 0.18)
-        let lines = wrappedLineCount(said.words, font: font, width: room - gap - look.bubblePad.side * 2)
+        let pad = OrgLightBubble.pad
+        let lines = wrappedLineCount(said.words, font: font, width: OrgLightBubble.widest(width - TimelineMetrics.hMargin * 2) - pad.side * 2)
         let cut = asked && lines > 1, open = expanded.contains(id)
         let line = [Self.clock(said.at), said.stage ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
-        let height = look.bubbleMargin.top + look.bubblePad.top + TimelineMetrics.hostedTextHeight(lines: cut && !open ? 1 : max(1, lines), font: font)
-            + TimelineMetrics.hostedLineHeight(TimelineTextStyler.captionFont) + look.bubblePad.bottom + look.bubbleMargin.bottom
-        let part = TimelineCardSaid(said: said, line: line, asked: asked, cut: cut, open: open, gap: gap)
-        return TimelineRow(id: id, revision: open ? 1 : 0, content: .threadCard(TimelineCardRow(part: .said(part), threadId: fact.threadId, title: fact.title, word: "")),
+        let height = look.bubbleMargin.top + pad.top + TimelineMetrics.hostedTextHeight(lines: cut && !open ? 1 : max(1, lines), font: font)
+            + TimelineMetrics.hostedLineHeight(TimelineTextStyler.captionFont) + pad.bottom + look.bubbleMargin.bottom
+        let part = TimelineCardSaid(said: said, line: line, asked: asked, cut: cut, open: open)
+        return TimelineRow(id: id, revision: open ? 1 : 0, content: .threadCard(TimelineCardRow(part: .said(part), threadId: fact.threadId, title: fact.title, word: "", answer: answer?.key)),
                            height: ceil(height), card: place)
     }
 

@@ -25,7 +25,7 @@ struct ChatCardField: View {
     /// The field, on the ground its card gives a box.
     private func field(_ edge: MessageBoxEdge) -> some View {
         ReplyBox(
-            placeholder: target.light != nil && target.asks == nil ? "" : target.resting, draftKey: target.draftKey, idPrefix: "chat.card.box.\(target.threadId)",
+            placeholder: target.light != nil && target.asks == nil ? "" : target.resting, draftKey: target.draftKey, idPrefix: "chat.card.box.\(target.spot)",
             scope: .init(selfTaskId: model.taskId, commands: true),
             fieldLabel: target.fieldLabel, voiceBox: "thread-box-follow-up",
             draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
@@ -48,7 +48,7 @@ struct ChatCardField: View {
     var body: some View {
         Group {
             if drawn.light != nil {
-                TimelineCardLightFoot(foot: drawn, act: model.act) { field($0) }
+                TimelineCardLightFoot(foot: drawn, open: true, act: model.act) { field($0) }
             } else {
                 OrgBoxFieldRow(writing: true) {
                     TimelineCardFootWords(foot: drawn, writing: true)

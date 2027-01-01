@@ -240,12 +240,26 @@ extension TimelineCollectionController: UIGestureRecognizerDelegate {
         }
     }
 
-    /// The row of the open box while it is on screen, and its top.
+    /// What the list holds still for is the box itself, whose row can come to begin with the choices of a question, or lose them.
+    static let cardBox = "the open box"
+
+    /// The open box while its row is on screen, and its top.
     func cardFieldInSight() -> (id: String, minY: CGFloat)? {
         guard let field = openField, let i = rows.firstIndex(where: { $0.id == field.rowID }), let frame = layout.rowFrame(i),
-              frame.intersects(collectionView.bounds) else { return nil }
-        return (field.rowID, frame.minY)
+              frame.intersects(collectionView.bounds), let top = rowTop(Self.cardBox) else { return nil }
+        return (Self.cardBox, top)
     }
+
+    /// Where row `id` begins as the rows are laid out now; the open box (`cardBox`), not its row. Nil: it is not there.
+    func rowTop(_ id: String) -> CGFloat? {
+        guard let at = id == Self.cardBox ? openField?.rowID : id, let i = rows.firstIndex(where: { $0.id == at }), let top = layout.rowMinY(i) else { return nil }
+        return id == Self.cardBox ? top + (rows[i].cardFoot?.boxTop ?? 0) : top
+    }
+}
+
+extension TimelineCardFoot {
+    /// How far down its row the box stands: under the choices of the list it ends.
+    var boxTop: CGFloat { light.map { $0.own ? $0.heights.reduce(0, +) : 0 } ?? 0 }
 }
 
 extension TimelineRow {

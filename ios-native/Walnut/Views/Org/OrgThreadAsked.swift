@@ -2,7 +2,7 @@ import Foundation
 
 /// The question his press, or his own words, answer: as the card drew it, never the one that may have taken its place since
 /// (server pressed-question.ts). It travels from his tap to the server's receipt.
-struct OrgThreadAsked: Equatable {
+struct OrgThreadAsked: Codable, Equatable {
     var id: String?
     /// The reply that asks one beside the card's own: his answer goes to it (server thread-requests-write.ts boxAsk).
     var to: OrgThreadBoxes.Ref? = nil

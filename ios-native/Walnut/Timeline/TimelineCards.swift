@@ -30,6 +30,8 @@ struct ChatCardFact: Hashable, Sendable {
         var ackAt: String?
         /// He is through with it.
         var acknowledged = false
+        /// The server has it as his to read or to decide still, whatever he pressed here.
+        var unread = false
         /// The last of a Request that is worked on (`OrgThreadBoxes.Box.wip`).
         var wip = false
         /// What it says where it asks him no more and he did nothing on it (`OrgThreadBoxes.Box.asksNoMore`).
@@ -203,6 +205,10 @@ struct TimelineCardRow: Hashable {
     let word: String
     /// The word asks something of him: coloured, as on the Threads page.
     var asks = false
+    /// The answer its card is, in the new look.
+    var answer: String? = nil
+    /// What tells its card from another of the same thread.
+    var spot: String { answer.map { "\(threadId).\($0)" } ?? threadId }
 }
 
 /// The options under a decision's words.
@@ -254,10 +260,15 @@ struct TimelineCardFoot: Hashable {
     /// It says the words he left unsent: of the cards that share a draft, the last.
     var tellsDraft = true
     var light: TimelineCardLight?
+    /// The title of the Request it is of, in the new look.
+    var request: String?
+    /// What tells its card from another of the same thread: for what looks for its keys, and in words for who hears them.
+    var spot: String { light == nil ? threadId : answer.map { "\(threadId).\($0)" } ?? threadId }
+    var name: String { request ?? title }
 
     /// The words of its box at rest.
     var resting: String { asks == nil ? "Reply\u{2026}" : OrgThreadBoxRow.ownAnswerLabel }
-    var fieldLabel: String { asks == nil ? "Reply to \(title)" : "Write your own answer to \(title)" }
+    var fieldLabel: String { asks == nil ? "Reply to \(name)" : "Write your own answer to \(name)" }
 
     static func said(_ words: String) -> String { String(OrgThreadEntries.flat(String(words.prefix(400))).prefix(200)) }
 
@@ -291,7 +302,7 @@ enum TimelineCardLook {
     }
     static func statusHeight() -> CGFloat { max(line, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.footnoteFont))) }
     static func footHeight(_ foot: TimelineCardFoot) -> CGFloat {
-        if let light = foot.light { return lightHeight(light, stacked: foot.stacked) }
+        if let light = foot.light { return lightHeight(light) }
         let box = foot.takesWords ? boxHeight() : 0, key = foot.key == .none && !foot.keepsKeyRoom ? 0 : keyHeight
         let below = foot.stacked && box > 0 && key > 0 ? box + rowGap + key : max(box, key)
         return statusHeight() + (below > 0 ? rowGap + below : 0)

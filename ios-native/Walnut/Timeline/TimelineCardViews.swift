@@ -47,7 +47,7 @@ struct TimelineCardRowView: View {
         case .head(let folds): head(folds: folds)
         case .line: line
         case .name(let request, let waits): TimelineCardName(row: row, request: request, waits: waits, act: act)
-        case .said(let said): TimelineCardBubble(row: said, thread: row.threadId, onOpen: onFold)
+        case .said(let said): TimelineCardBubble(row: said, spot: row.spot, onOpen: onFold)
         case .end(let foot): TimelineCardFootView(foot: foot, act: act)
         case .acks(let open):
             OrgLightHandled(open: open, id: "chat.acks", action: onFold)
@@ -215,8 +215,8 @@ struct TimelineCardKey: View {
         case .light:
             Button(words, action: press)
                 .buttonStyle(.orgLight(words == OrgAckStay.undoWord ? .tinted : .key))
-                .accessibilityLabel("\(words): \(foot.title)")
-                .accessibilityIdentifier("\(id).\(foot.threadId)")
+                .accessibilityLabel("\(words): \(foot.name)")
+                .accessibilityIdentifier("\(id).\(foot.spot)")
         case .row:
             Button(action: press) { Text(words).lineLimit(1) }
                 .buttonStyle(.walnut(.secondary, size: .small))

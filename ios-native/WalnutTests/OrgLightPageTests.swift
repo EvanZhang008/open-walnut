@@ -274,6 +274,12 @@ final class OrgLightPageTests: XCTestCase {
         XCTAssertNotNil(page.doneAt("tm-1", on: "g"))
         page.folds("rq-2", on: "g")
         XCTAssertEqual(draw(page, try steps(done: [1]), drawn).live.count, 3, "what waits never folds")
+        for own in [true, false] {
+            page.visit.card("g").set([OrgLightCard.usedKey("tm-1", own: own)], open: true)
+            page.folds("rq-1", on: "g")
+            XCTAssertEqual(draw(page, try steps(done: [1]), drawn).live.count, 3, "he is in its box")
+            page.visit.card("g").set([OrgLightCard.usedKey("tm-1", own: own)], open: false)
+        }
         page.folds("rq-1", on: "g")
         XCTAssertEqual(draw(page, try steps(done: [1]), drawn).live.map(\.id), ["rq-2", "rq-3"])
         XCTAssertEqual(draw(page, try steps(), drawn).live.count, 3)

@@ -250,7 +250,7 @@ final class TimelineCollectionController: UIViewController {
         let holdsRow = toggled != nil
         // While a finger or its momentum owns the scroll: the row at the top of the
         // screen and where it sits in the content, pinned or not (see followOrRestore).
-        let gestureRow = userScrollActive ? topVisibleRow() : nil
+        let gestureRow = userScrollActive ? cardFieldInSight() ?? topVisibleRow() : nil
 
         // Never in slices while the reader scrolls: an older page landing mid-flick would
         // first leave only its own rows on screen (the reader's rows come in a later
@@ -359,8 +359,7 @@ final class TimelineCollectionController: UIViewController {
         // top or a pull to refresh is left alone (nothing above moved: no shift). A
         // reader still pinned is no longer at the bottom once a page lands above them.
         if userScrollActive {
-            if let gestureRow, let i = rows.firstIndex(where: { $0.id == gestureRow.id }),
-               let minY = layout.rowMinY(i), abs(minY - gestureRow.minY) > 0.5 {
+            if let gestureRow, let minY = rowTop(gestureRow.id), abs(minY - gestureRow.minY) > 0.5 {
                 let cv = collectionView!
                 cv.contentOffset = CGPoint(x: cv.contentOffset.x, y: cv.contentOffset.y + minY - gestureRow.minY)
                 // Still at the end (the page's older rows landed under a resting finger): pinned.
@@ -464,7 +463,7 @@ final class TimelineCollectionController: UIViewController {
     private func captureAnchor() -> ViewportAnchor? {
         guard let cv = collectionView, !rows.isEmpty else { return nil }
         // The card he types in stays where it is, whatever comes above it.
-        if let row = cardFieldInSight() { return ViewportAnchor(candidates: [.init(rowID: row.id, offsetDelta: cv.contentOffset.y - row.minY)]) }
+        if let box = cardFieldInSight() { return ViewportAnchor(candidates: [.init(rowID: box.id, offsetDelta: cv.contentOffset.y - box.minY)]) }
         let y = cv.contentOffset.y + cv.adjustedContentInset.top
         guard var i = layout.rowIndex(at: max(0, y)), i < rows.count else { return nil }
         // Never the Load earlier row: it is at the top before AND after the page
@@ -501,8 +500,7 @@ final class TimelineCollectionController: UIViewController {
     private func anchorTarget(_ anchor: ViewportAnchor) -> CGFloat? {
         guard let cv = collectionView else { return nil }
         for candidate in anchor.candidates {
-            guard let i = rows.firstIndex(where: { $0.id == candidate.rowID }),
-                  let minY = layout.rowMinY(i) else { continue }
+            guard let minY = rowTop(candidate.rowID) else { continue }
             let minOffset = -cv.adjustedContentInset.top
             let maxOffset = max(minOffset, cv.contentSize.height - cv.bounds.height
                                 + cv.adjustedContentInset.bottom)

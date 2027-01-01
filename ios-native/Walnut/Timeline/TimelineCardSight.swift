@@ -37,17 +37,21 @@ extension TimelineCollectionController {
         foldTimer?.cancel()
         foldTimer = nil
         guard !folds.due.isEmpty else { return }
-        if !userScrollActive, view.window != nil {
-            let shown = Set(collectionView.indexPathsForVisibleItems.compactMap { rows.indices.contains($0.item) ? rows[$0.item].id : nil })
-            let go = folds.due.filter { $0.at <= now && $0.rows.isDisjoint(with: shown) && !writes(on: $0.card) }
-            // After this pass: rows land while the page is drawn.
-            if !go.isEmpty { Task { [weak self] in self?.onAction(.card(.fold(go.map(\.key)))) } }
+        if nextFold(now) != nil {
+            // After this pass: rows land while the page is drawn. The rows that come of it ask for the next one.
+            Task { [weak self] in if let self, let key = nextFold(now) { onAction(.card(.fold([key]))) } }
         }
         guard let next = folds.due.map(\.at).filter({ $0 > now }).min() else { return }
         foldTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0.1, next.timeIntervalSince(now))))
             if !Task.isCancelled { self?.foldDue() }
         }
+    }
+
+    private func nextFold(_ now: Date) -> String? {
+        guard !userScrollActive, view.window != nil else { return nil }
+        let shown = Set(collectionView.indexPathsForVisibleItems.compactMap { rows.indices.contains($0.item) ? rows[$0.item].id : nil })
+        return TimelineCardFold.next(folds.due, now: now, shown: shown, writes: writes)
     }
 
     private func writes(on card: String?) -> Bool {

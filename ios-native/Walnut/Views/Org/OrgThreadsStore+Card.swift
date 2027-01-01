@@ -52,7 +52,7 @@ extension OrgThreadsStore {
     /// he pressed, with his `words`; `typed`: what stood in the field `draftKey`; `visit`: his look at the page.
     func cardWords(_ to: OrgCardTarget, _ option: OrgThread.Option?, _ words: String, typed: String, pictures: [ImagePayload], draftKey: String?, sessionId: String, visit: UUID) -> KeptWrites.Words {
         let t = to.thread, asked = to.asks?.asked, change = to.change.flatMap { id in threads?.first { $0.id == t.id }.flatMap { OrgThreadRepick.place(id, on: $0) } }
-        let box = change ?? (asked == nil ? OrgKeysBelow.replyRef(to.row.box, reads: true) : asked?.to), press = asked?.press(option?.label)
+        let box = change ?? (asked == nil ? to.words : asked?.to), press = asked?.press(option?.label)
         let text = (option.map { AnswerFields.optionWithWords($0.label, words) } ?? words).trimmingCharacters(in: .whitespacesAndNewlines)
         var out = sendWords(t.id, sessionId: sessionId, text, pictures: pictures, box: box, press: press, question: box == nil ? press?.ask : asked?.id,
                             typedIn: draftKey, typed: typed, asMessage: option == nil, drew: cardDrew(t, draftKey, picked: option != nil, acts: (box?.names ?? []) + [asked?.id, to.change]))

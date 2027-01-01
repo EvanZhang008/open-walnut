@@ -5,7 +5,9 @@ import UIKit
 /// Card view and the cards in the chat (web had-on-screen.ts, whose rule this is). A reply counts once a line of its words stood in what
 /// he sees for a moment. One the list holds a place for but has not drawn, by the height it works out, was on no screen.
 ///  - what draws a reply marks its words (`OrgSightMark`); a chat marks the rows of its cards (`TimelineCollectionController`);
-///  - a key that reads several asks `had` and leaves the others out, in what it counts too; a reply's own Acknowledge reads it anyway;
+///  - a key that reads several asks `had` and leaves the others out, in what it counts too;
+///  - on the lighter page, in the Card view and on the chat's cards in the new look, a reply is had with its last line, and every press goes
+///    by that (`reads`, `ref`): its own Acknowledge, a choice, and words on it;
 ///  - his words and his choice say which of the thread had not been there (`notHad`, `OrgDrew`), so these stay unread here and on the server;
 ///  - `OrgNewsKey` in a card's head says how many of them came since the card was drawn, and goes to them.
 @MainActor
@@ -59,6 +61,21 @@ final class OrgHadOnScreen {
     /// Nothing of it is his to read: it is in no one's way.
     func had(_ b: OrgThreadBoxes.Box, on thread: String) -> Bool { Reply(b, on: thread).map(had) ?? true }
 
+    /// A press of his on `b` reads it: he has had it to its last line. Of a thread no card of which marks its replies, it cannot be told.
+    func reads(_ b: OrgThreadBoxes.Box, on thread: String) -> Bool {
+        look(pressed: true)
+        return !card(thread).isDrawn || had(b, on: thread)
+    }
+    /// What his words on `b` name. One that waits and that he has not had stays his to read: they name its place and no reply (`Ref.unread`),
+    /// for the server reads what a send names. `waits`: it is his to read still.
+    func ref(_ b: OrgThreadBoxes.Box, on thread: String, waits: Bool) -> OrgThreadBoxes.Ref {
+        names(OrgLight.ref(b, reads: waits), b, on: thread, waits: waits)
+    }
+    /// The same of `ref`, which `b` goes by. `card`: when the chat's card he writes on was written.
+    func names(_ ref: OrgThreadBoxes.Ref, _ b: OrgThreadBoxes.Box, on thread: String, waits: Bool, card: String? = nil) -> OrgThreadBoxes.Ref {
+        !waits || reads(b, on: thread) ? ref : .unread(ref.re, card: card)
+    }
+
     func draws(_ thread: String) { card(thread).isDrawn = true }
     func saw(_ r: Reply) {
         guard r.ids.contains(where: { !has(r.thread, $0, r.at) }) else { return }
@@ -81,12 +98,10 @@ final class OrgHadOnScreen {
         }.flatMap { i in [i.id] + i.copies.map(\.id) }.filter(OrgDrew.names)
     }
 
-    /// What the Acknowledge of `p` in the Card view reads: the replies of it that ask to be read, each as he saw it, and of several those he has had.
+    /// What the Acknowledge of `p` in the Card view reads: the replies of it that ask to be read, each as he saw it, that he has had.
     func seen(of p: OrgCardFlow.Part) -> [OrgThreadAckSeen] {
         let all = p.rows.compactMap { r in if case .reads(let s) = r.state { (box: r.box, seen: s) } else { nil } }
-        guard all.count > 1 else { return all.map(\.seen) }
-        look(pressed: true)
-        return all.filter { had($0.box, on: p.thread.id) }.map(\.seen)
+        return all.filter { reads($0.box, on: p.thread.id) }.map(\.seen)
     }
 
     /// The card's one key for all it draws reads, of several, those he has had; nil: none of them.

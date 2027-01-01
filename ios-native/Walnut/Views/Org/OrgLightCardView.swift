@@ -66,7 +66,7 @@ extension OrgThreadCard {
     }
 
     private func requests(_ list: [OrgLightCard.Request], _ acts: OrgLightActs, after: Bool = false, live: OrgCardStreamLive.BoxLive? = nil, in writing: String? = nil) -> some View {
-        ForEach(list) { q in
+        ForEach(list, id: \.place) { q in
             OrgLightRequestView(thread: t, request: q, now: now, busy: busy, canReply: canFollowUp && !closed, taskOf: handedTask, acts: acts, lined: after || q.id != list.first?.id,
                                 live: q.id == writing ? live : nil)
         }

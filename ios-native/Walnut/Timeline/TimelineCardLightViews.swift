@@ -42,28 +42,28 @@ struct TimelineCardName: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityLabel([waits ? "Not read" : "", request ?? "", row.title].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityHint("Opens the thread")
-        .accessibilityIdentifier("chat.card.title.\(row.threadId)")
+        .accessibilityIdentifier("chat.card.title.\(row.spot)")
     }
 }
 
 /// His words at the right, their time under them. What the answer replies to is one line till he taps it.
 struct TimelineCardBubble: View {
     let row: TimelineCardSaid
-    let thread: String
+    /// `TimelineCardRow.spot`.
+    let spot: String
     let onOpen: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: row.gap)
+        OrgLightAtRight {
             if row.cut {
                 Button(action: onOpen) { bubble }
                     .buttonStyle(.plain)
                     .accessibilityHint(row.open ? "Shows one line of it" : "Shows all of it")
-                    .accessibilityIdentifier("chat.card.asked.\(thread)")
+                    .accessibilityIdentifier("chat.card.asked.\(spot)")
             } else {
                 bubble
                     .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("chat.card.\(row.asked ? "asked" : "said").\(thread)")
+                    .accessibilityIdentifier("chat.card.\(row.asked ? "asked" : "said").\(spot)")
             }
         }
         .padding(.top, TimelineCardLook.bubbleMargin.top)
@@ -72,20 +72,8 @@ struct TimelineCardBubble: View {
     }
 
     private var bubble: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(row.cut && !row.open ? OrgThreadEntries.flat(row.said.words) : row.said.words)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-                .lineLimit(row.cut && !row.open ? 1 : nil)
-            Text(row.line).font(.caption).foregroundStyle(Theme.secondaryOnCard).lineLimit(1)
-        }
-        .padding(.top, TimelineCardLook.bubblePad.top)
-        .padding(.horizontal, TimelineCardLook.bubblePad.side)
-        .padding(.bottom, TimelineCardLook.bubblePad.bottom)
-        .background(Theme.Chat.userBubble, in: Theme.Radius.shape(Theme.Radius.chatBubble))
-        .contentShape(Rectangle())
-        .wearing(row.said.reactions.isEmpty ? nil : MessageReactions(row.said.reactions))
+        OrgLightBubble(words: row.said.words, line: row.line, short: row.cut && !row.open, reactions: row.said.reactions.isEmpty ? nil : MessageReactions(row.said.reactions))
+            .contentShape(Rectangle())
     }
 }
 
@@ -94,6 +82,8 @@ struct TimelineCardBubble: View {
 /// this row, which keeps its place in here whatever the card turns into.
 struct TimelineCardLightFoot<Field: View>: View {
     let foot: TimelineCardFoot
+    /// The real field stands in it.
+    var open = false
     let act: (TimelineCardAct) -> Void
     @ViewBuilder let box: (MessageBoxEdge) -> Field
 
@@ -104,14 +94,14 @@ struct TimelineCardLightFoot<Field: View>: View {
         VStack(alignment: .leading, spacing: TimelineCardLook.keysGap) {
             if !options.isEmpty || light.box {
                 OrgLightOptions(choices: options, answered: word != nil, taken: word == nil ? nil : light.list?.picked, ownTaken: word == OrgStatusWords.replied,
-                                disabled: OrgThreadFollowUpSends.shared.inFlight.contains(foot.cardKey), idPrefix: "chat.card.option.\(foot.threadId)",
+                                disabled: OrgThreadFollowUpSends.shared.inFlight.contains(foot.cardKey), idPrefix: "chat.card.option.\(foot.spot)",
                                 measured: .init(heights: light.heights, number: OrgOptionLook.number()), owns: light.own || light.box, framed: !options.isEmpty) { o in
                     if let row = foot.options { OrgThreadsPerf.tapped(); act(.choose(row, o)) }
                 } own: {
                     box(light.own ? .bare : .outlined)
                 }
             }
-            if light.keys { TimelineCardKeys(foot: foot, light: light, act: act) }
+            if light.keys { TimelineCardKeys(foot: foot, light: light, open: open, act: act) }
         }
     }
 }
@@ -123,7 +113,7 @@ struct TimelineCardStand: View {
     let act: (TimelineCardAct) -> Void
 
     var body: some View {
-        OrgLightStand(draft: foot.draftKey, words: foot.asks != nil ? foot.resting : "", label: foot.fieldLabel, id: "chat.card.reply.\(foot.threadId)", edge: edge, tells: foot.tellsDraft) {
+        OrgLightStand(draft: foot.draftKey, words: foot.asks != nil ? foot.resting : "", label: foot.fieldLabel, id: "chat.card.reply.\(foot.spot)", edge: edge, tells: foot.tellsDraft) {
             act(.write(foot, speaks: false))
         } speak: {
             act(.write(foot, speaks: true))
@@ -136,16 +126,22 @@ struct TimelineCardStand: View {
 struct TimelineCardKeys: View {
     let foot: TimelineCardFoot
     let light: TimelineCardLight
+    var open = false
     let act: (TimelineCardAct) -> Void
 
     var body: some View {
-        OrgLightAnswerRow(stacks: foot.stacked, line: TimelineCardLook.keyLine()) {
-            Text(foot.line).lineLimit(2).minimumScaleFactor(0.6).accessibilityIdentifier("chat.card.line.\(foot.threadId)")
+        OrgLightAnswerRow(stacks: foot.stacked, line: TimelineCardLook.keyLine(), lines: light.lines) {
+            Text(foot.line).lineLimit(2).minimumScaleFactor(0.6).accessibilityIdentifier("chat.card.line.\(foot.spot)")
         } dots: {
             if TimelineCardTap.shared.card == foot.card || UIAccessibility.isVoiceOverRunning { dots }
         } keys: {
             TimelineCardKey(foot: foot, look: .light, act: act)
-            if light.did { OrgLightDone(from: light.since.map(AppClock.onDeviceClock), id: "chat.card.did.\(foot.threadId)") { act(.fold([foot.foldKey])) } }
+            // One he writes on stays.
+            if light.did {
+                OrgLightDone(from: light.since.map(AppClock.onDeviceClock), id: "chat.card.did.\(foot.spot)",
+                             onFold: light.folds && !open && !OrgLight.hasWords(foot.draftKey) ? { act(.fold([foot.foldKey])) } : nil)
+                    .accessibilityLabel("\(OrgStatusWords.acknowledged): \(foot.name)")
+            }
         }
     }
 
@@ -160,7 +156,7 @@ struct TimelineCardKeys: View {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = light.copies }
         } label: { OrgLightDots() }
         .walnutMenuTouch()
-        .accessibilityLabel("More for this message")
-        .accessibilityIdentifier("chat.card.more.\(foot.threadId)")
+        .accessibilityLabel("More for this message: \(foot.name)")
+        .accessibilityIdentifier("chat.card.more.\(foot.spot)")
     }
 }

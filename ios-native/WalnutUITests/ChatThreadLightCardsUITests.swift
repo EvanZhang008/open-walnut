@@ -10,10 +10,15 @@ extension ChatThreadCardsUITests {
         let app = try openChat()
         XCTAssertTrue(words(app, Self.hoseWords).waitForExistence(timeout: 30), "the reply is not in the chat")
         pickCards(app)
-        let hose = element(app, "chat.card.title.\(Self.hoseID)"), bulbs = element(app, "chat.card.title.\(Self.bulbsID)")
+        let hose = part(app, "title", of: Self.hoseID), bulbs = part(app, "title", of: Self.bulbsID)
         XCTAssertTrue(hose.waitForExistence(timeout: 20), "the hose's part is no card")
         XCTAssertTrue(bulbs.isThere(within: 20), "the bulbs' part is no card")
         return (app, hose, bulbs)
+    }
+
+    /// A part of the card of thread `id`, whose name goes on with the answer it is: two cards of one thread have their own.
+    private func part(_ app: XCUIApplication, _ name: String, of id: String, _ end: String = "") -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "chat.card.\(name).\(id).", end)).firstMatch
     }
 
     private func holds(_ app: XCUIApplication, _ words: String) -> Bool {
@@ -29,9 +34,9 @@ extension ChatThreadCardsUITests {
         XCTAssertEqual(settledLabel(hose, "Not read, The longer of the two, Garden hose"), "Not read, The longer of the two, Garden hose")
         for word in ["Needs you", "Choose one", "Update"] { XCTAssertFalse(holds(app, word), "a card says \(word)") }
         // His question stands on the card: the message above the reply says another.
-        XCTAssertTrue(element(app, "chat.card.asked.\(Self.hoseID)").exists, "the card does not show what it answers")
-        let ack = element(app, "chat.card.ack.\(Self.bulbsID)"), undo = element(app, "chat.card.undo.\(Self.bulbsID)")
-        let did = element(app, "chat.card.did.\(Self.bulbsID)")
+        XCTAssertTrue(part(app, "asked", of: Self.hoseID).exists, "the card does not show what it answers")
+        let ack = part(app, "ack", of: Self.bulbsID), undo = part(app, "undo", of: Self.bulbsID)
+        let did = part(app, "did", of: Self.bulbsID)
         XCTAssertTrue(ack.isThere(within: 10), "the bulbs card has no Acknowledge")
         XCTAssertTrue(bringIntoSight(app, ack), "the bulbs card's Acknowledge is not in sight")
         waitStill(ack)
@@ -63,7 +68,7 @@ extension ChatThreadCardsUITests {
         shot(app, "23-new-look-opened")
 
         // The other too, then he comes back: both are one line.
-        let other = element(app, "chat.card.ack.\(Self.hoseID)")
+        let other = part(app, "ack", of: Self.hoseID)
         XCTAssertTrue(bringIntoSight(app, other), "the hose card's Acknowledge is not in sight")
         other.tap()
         XCTAssertTrue(poll { self.state.read["tm-c50101"] == Self.answered }, "Acknowledge did not read the answer the card draws")
@@ -78,14 +83,14 @@ extension ChatThreadCardsUITests {
 
     func testInTheNewLookHisWordsStandOnTheCardHeWroteThemOn() throws {
         let (app, _, _) = try startLight()
-        let stand = element(app, "chat.card.reply.\(Self.hoseID)")
+        let stand = part(app, "reply", of: Self.hoseID)
         XCTAssertTrue(bringIntoSight(app, stand), "the hose card's box is not in sight")
         stand.tap()
-        let input = element(app, "chat.card.box.\(Self.hoseID).input")
+        let input = part(app, "box", of: Self.hoseID, "input")
         XCTAssertTrue(input.waitForExistence(timeout: 10), "the box did not open")
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 10), "no keyboard for the card's box")
         input.typeWhole("Is it the longer of the two?")
-        let send = element(app, "chat.card.box.\(Self.hoseID).send")
+        let send = part(app, "box", of: Self.hoseID, "send")
         XCTAssertTrue(send.waitForExistence(timeout: 5), "the card's box has no Send")
         XCTAssertTrue(bringIntoSight(app, send, avoiding: input), "Send is not in sight above the keyboard (top \(keyboardTop(app) ?? -1))")
         shot(app, "25-new-look-writing")
@@ -93,7 +98,7 @@ extension ChatThreadCardsUITests {
         XCTAssertTrue(poll { self.state.sends.count == 1 }, "the card's words were not sent")
         XCTAssertEqual(state.sends.first?["threadRe"] as? String, "tm-c50101")
         XCTAssertTrue(input.waitForNonExistence(timeout: 15), "the box stayed open after his words went")
-        let said = element(app, "chat.card.said.\(Self.hoseID)")
+        let said = part(app, "said", of: Self.hoseID)
         XCTAssertTrue(said.waitForExistence(timeout: 15), "his words do not stand on the card")
         XCTAssertTrue(said.label.contains("Is it the longer of the two?"), said.label)
         shot(app, "26-new-look-written")
@@ -101,18 +106,18 @@ extension ChatThreadCardsUITests {
 
     func testInTheNewLookAQuestionIsOneListAndAChoiceMovesNothing() throws {
         let (app, _, _) = try startLight(asks: true)
-        let option = element(app, "chat.card.option.\(Self.hoseID).o2")
+        let option = part(app, "option", of: Self.hoseID, "o2")
         XCTAssertTrue(option.waitForExistence(timeout: 15), "the question's choices are not on its card")
         XCTAssertTrue(bringIntoSight(app, option), "the choice is not in sight")
         waitStill(option)
-        let own = element(app, "chat.card.reply.\(Self.hoseID)")
+        let own = part(app, "reply", of: Self.hoseID)
         XCTAssertEqual(own.frame.minY, option.frame.maxY, accuracy: 1.5, "his own answer is not the list's last row")
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "chat.card.reply.\(Self.hoseID)").count, 1, "a second box stands on the card")
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.card.reply.\(Self.hoseID).")).count, 1, "a second box stands on the card")
         shot(app, "27-new-look-question")
         let place = option.frame.minY
         option.tap()
         // It can be taken back for ten seconds, and goes then.
-        let undo = element(app, "chat.card.undo.\(Self.hoseID)")
+        let undo = part(app, "undo", of: Self.hoseID)
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "his choice has no Undo")
         XCTAssertEqual(option.frame.minY, place, accuracy: 0.5, "his choice moved the list")
         undo.tap()
@@ -121,7 +126,7 @@ extension ChatThreadCardsUITests {
         option.tap()
         XCTAssertTrue(pollUntil(timeout: 25) { self.state.sends.count == 1 }, "the choice was not sent")
         XCTAssertEqual(state.sends.first?["threadPick"] as? String, "Thirty metres")
-        XCTAssertTrue(element(app, "chat.card.did.\(Self.hoseID)").waitForExistence(timeout: 15), "the card does not say that he is through with it")
+        XCTAssertTrue(part(app, "did", of: Self.hoseID).waitForExistence(timeout: 15), "the card does not say that he is through with it")
         XCTAssertEqual(option.frame.minY, place, accuracy: 0.5, "his choice moved the list")
         shot(app, "28-new-look-chosen")
     }

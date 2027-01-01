@@ -72,7 +72,7 @@ final class ChatCardsModel {
             }
         }
         let held = OrgDecisionAcks.shared.picks, writing = light ? writes(names.of(live: liveText).compactMap { facts!.cards[$0]?.threadId }, liveText) : [:]
-        let acks = OrgDecisionAcks.shared.stages, waiting = OrgDecisionAcks.shared.waiting, takesAck = settings.takesDecisionAck
+        let acks = light ? OrgDecisionAcks.shared.shown : OrgDecisionAcks.shared.stages, waiting = OrgDecisionAcks.shared.waiting, takesAck = settings.takesDecisionAck
         var notes = notes
         // One that waits here says so, also one pressed on another page or before Walnut ended.
         if !waiting.isEmpty {
@@ -103,16 +103,6 @@ final class ChatCardsModel {
                                   light: light, since: since, opened: opened, writing: writing)
         made = (cards, Set(presses.keys), picks, acks, folds, held, writing)
         return cards
-    }
-
-    /// `fact` with his choice standing on the answer that asked it, also once the thread has moved on; never on
-    /// another question it asks now. Pure.
-    static func picked(_ pick: ChatCardFact.Choice, on fact: ChatCardFact) -> ChatCardFact {
-        var fact = fact
-        for i in fact.answers.indices where fact.answers[i].words == pick.words && (fact.answers[i].choice.map { $0.ask == pick.ask } ?? true) {
-            fact.answers[i].choice = pick
-        }
-        return fact
     }
 
     /// What the chat needs of each thread named, under every id it goes by.
@@ -179,7 +169,7 @@ final class ChatCardsModel {
         case .choose(let row, let option): choose(row, option)
         case .ackDecision(let foot): ackDecision(foot)
         case .saw(let foot):
-            if let answer = foot.answer, let t = thread(foot.threadId), let box = Self.box(answer, on: t, in: threads.threads ?? []), let r = OrgHadOnScreen.Reply(box, on: t.id) { OrgHadOnScreen.shared.saw(r) }
+            if let answer = foot.answer, let t = thread(foot.threadId), let box = Self.box(answer, on: t, in: threads.threads ?? []), let r = OrgHadOnScreen.Reply(box, on: t.id) { saw(r, over: foot) }
         case .write: break // the timeline's own (`TimelineCardField`)
         }
     }
@@ -187,7 +177,7 @@ final class ChatCardsModel {
     /// The Acknowledge of the very answer the card draws: that box's own write, none when newer words took its place.
     func acknowledge(_ foot: TimelineCardFoot, at: String) async {
         guard let t = thread(foot.threadId), let answer = foot.answer, let box = Self.box(answer, on: t, in: threads.threads ?? []),
-              box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box) else { return }
+              box.ack?.at == at, let edit = OrgThreadBoxes.ackEdit(box), hadToEnd(foot, box, on: t) else { return }
         notes[foot.foldKey] = nil
         var wrote: OrgThreadWriteAnswer?
         guard await threads.edit(t.id, edit, tells: false, waits: keptHere(foot.foldKey), filed: { wrote = $0 }) else { return notes[foot.foldKey] = Self.ackRefused }
@@ -208,7 +198,8 @@ final class ChatCardsModel {
 
     /// Acknowledge on the question `foot` asks: it goes as his words for it go, with nothing he typed there.
     private func ackDecision(_ foot: TimelineCardFoot) {
-        guard let choice = foot.asks, let (t, asked, _) = asking(foot.threadId, choice.ask), let key = ackKey(foot.threadId)?.key else { return }
+        guard let choice = foot.asks, let (t, asked, _) = asking(foot.threadId, choice.ask), let key = ackKey(foot.threadId)?.key,
+              hadToEnd(foot, foot.answer.flatMap { Self.box($0, on: t, in: threads.threads ?? []) }, on: t) else { return }
         notes[foot.foldKey] = nil
         var said = choice
         said.word = OrgStatusWords.acknowledged
@@ -230,6 +221,7 @@ final class ChatCardsModel {
     /// question has not left the phone yet.
     func undo(_ foot: TimelineCardFoot) async {
         if presses[foot.foldKey] == nil, let key = ackKey(foot.threadId)?.key {
+            if picks[foot.threadId]?.choice.word == OrgStatusWords.acknowledged { picks[foot.threadId] = nil }
             return OrgDecisionAcks.shared.takesBack(key)
         }
         guard let press = presses[foot.foldKey], let t = thread(foot.threadId), undoing.insert(foot.foldKey).inserted else { return }
@@ -306,8 +298,9 @@ final class ChatCardsModel {
                                                    cardAt: cardAt, staysInPlace: true, asMessage: pick == nil && !OrgDecisionAck.reads(text), drew: drew,
                                                    later: { [weak self] in self?.keptSettled($0, text, from: draft, here) })
         }
-        // An Acknowledge kept for his Mac closes nothing yet: the question waits, and its card says that it goes later.
-        if !outcome.went || (outcome == .queued && OrgDecisionAck.reads(text)), picks[threadId]?.choice == said { picks[threadId] = was }
+        // An Acknowledge kept for his Mac closes nothing yet, and its card says that it goes later: the new look shows it, the old one
+        // the question.
+        if !outcome.went || (outcome == .queued && OrgDecisionAck.reads(text) && !isLight), picks[threadId]?.choice == said { picks[threadId] = was }
         if outcome == .queued { waits(text, from: draft, here) }
         followPicks()
         return outcome
@@ -334,7 +327,9 @@ final class ChatCardsModel {
         case .elsewhere:
             waitsNoMore(one.card)
             if let choice = one.choice, picks[one.threadId]?.choice == choice { picks[one.threadId] = nil }
-        case .notSent(let why) where OrgDecisionAck.reads(text): notes[one.card] = why ?? OrgDecisionAck.notSent
+        case .notSent(let why) where OrgDecisionAck.reads(text):
+            if let choice = one.choice, picks[one.threadId]?.choice == choice { picks[one.threadId] = nil }
+            notes[one.card] = why ?? OrgDecisionAck.notSent
         case .taken, .notSent: settled(one, delivered: outcome.went)
         }
     }
@@ -457,7 +452,7 @@ final class ChatCardsModel {
             return settles(outcome, aim, key)
         }
         let here = ChatCardHeld(card: key, threadId: aim.foot.threadId, choice: nil)
-        let outcome = await threads.sendFromCard(t, to: Self.ref(t, aim, in: threads.threads ?? []), sessionId: sessionId, draftKey: aim.foot.draftKey,
+        let outcome = await threads.sendFromCard(t, to: names(t, aim), sessionId: sessionId, draftKey: aim.foot.draftKey,
                                                  text: text, images: images, cardAt: aim.cardAt, staysInPlace: true,
                                                  later: { [weak self] in self?.keptSettled($0, text, from: aim.foot.draftKey, here) })
         if outcome == .queued { waits(text, from: aim.foot.draftKey, here) }

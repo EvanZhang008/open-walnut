@@ -32,15 +32,17 @@ struct OrgLightKeyStyle: ButtonStyle { // ui-standard-ok: the page's approved ke
     let look: Look
     @Environment(\.isEnabled) private var enabled
     @Environment(\.walnutPalette) private var palette
+    @Environment(\.orgLightKeyLine) private var line
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = OrgLightLook.key
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(look == .key ? .semibold : .regular))
             .lineLimit(1)
+            .minimumScaleFactor(OrgLightKeysFit.least)
             .foregroundStyle(look == .key ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.tint))
-            .padding(.horizontal, look == .key ? 13 : 6)
-            .frame(minHeight: height)
+            .padding(.horizontal, look == .key ? 13 : OrgLightKeysFit.side)
+            .frame(minHeight: line ?? height)
             .background { if look == .key { Theme.Radius.shape(12).fill(OrgLightLook.press) } }
             .opacity(!enabled ? 0.5 : configuration.isPressed ? 0.6 : 1)
             .walnutTouchTarget()
@@ -91,8 +93,9 @@ struct OrgLightFold: View {
 struct OrgLightKeyRoom: ViewModifier {
     /// Its height is given: nothing is added.
     var line: CGFloat? = nil
+    @Environment(\.orgLightKeyLine) private var own
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = OrgLightLook.key
-    func body(content: Content) -> some View { content.frame(minHeight: line == nil ? height : nil) }
+    func body(content: Content) -> some View { content.frame(minHeight: line == nil ? own ?? height : nil) }
 }
 
 /// What is left of the minute an answer he handled stands: a ring that empties. Gone once the minute is over.
@@ -100,7 +103,7 @@ struct OrgLightRing: View {
     let from: Date
     @State private var left: Double = 0
     @State private var over = false
-    @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 11
+    @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = OrgLightKeysFit.ring
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {

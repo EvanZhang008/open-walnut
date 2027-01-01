@@ -18,11 +18,11 @@ extension ChatCardFact {
         /// How far a send of it got, while it is not there yet.
         var stage: String?
 
-        /// It is the chat's own message `m`: by its send, else by its very words on this thread or at the very same time. Pure.
+        /// It is the chat's own message `m` (`OrgLightChat.off`): by its send, else by its words, at the very same time or on this thread
+        /// within a minute, which is what filing it takes at most. Pure.
         func isSame(as m: ChatMessage, on thread: String) -> Bool {
-            if !key.isEmpty, [m.walnutMessageId, m.clientMessageId, m.messageId].contains(key) { return true }
-            guard m.thread?.id == thread || ChatCardFact.milliseconds(m.createdAt).map({ $0 == ChatCardFact.milliseconds(at) }) == true else { return false }
-            return OrgThreadEntries.flat(m.text) == OrgThreadEntries.flat(words)
+            guard let off = OrgLightChat.off(m, from: words, at: at, key: key) else { return false }
+            return off == 0 || (m.thread?.id == thread && off <= 60)
         }
     }
 }
@@ -32,8 +32,10 @@ extension ChatCardFact.Answer {
     var handled: Bool { acknowledged || over != nil || choice?.word != nil }
     /// It has a key: he has to read or to decide it.
     var waits: Bool { !handled && snoozed == nil && (ackAt != nil || decides || asksToo) }
-    /// It may go into the one line of what he is through with.
-    var folds: Bool { snoozed == nil && (handled || (tells && !wip)) }
+    /// It has nothing left for him here: its minute runs.
+    var ends: Bool { snoozed == nil && (handled || (tells && !wip)) }
+    /// It may go into the one line of what he is through with: never one the server has as unread, not even after his press.
+    var folds: Bool { ends && !unread }
 }
 
 /// Of a card in the new look, on each of its rows.
@@ -57,8 +59,6 @@ struct TimelineCardSaid: Hashable {
     /// It takes more than one line: one line is drawn till he taps it.
     let cut: Bool
     let open: Bool
-    /// The least room left of the bubble.
-    let gap: CGFloat
 }
 
 /// What a card's last rows hold in the new look, any part of it: the list of a question, the line of the time and the
@@ -70,11 +70,15 @@ struct TimelineCardLight: Hashable {
     /// The list ends with his own answer: that row is the card's box.
     var own = false
     var keys = false
+    /// The lines of its keys under the line of its time (`TimelineCardLook.keyLines`).
+    var lines = 0
     /// The box under the card, with no list around it.
     var box = false
     /// It says that he is through with it, with the rest of its minute from `since`.
     var did = false
     var since: Date?
+    /// A press on "Acknowledged" folds it.
+    var folds = false
     /// The message a Snooze puts aside; nil: it cannot be.
     var snoozes: String?
     /// What Copy takes.
@@ -109,18 +113,22 @@ extension TimelineCardLook {
     static let dot: CGFloat = 7
     /// From the dot's left edge to the words.
     static let dotOut: CGFloat = 13
-    static let bubblePad = (top: CGFloat(9), side: CGFloat(15), bottom: CGFloat(8))
     static let bubbleMargin = (top: CGFloat(4), bottom: CGFloat(4) + MessageReactionLook.hangs)
     static let keysGap: CGFloat = 4
 
     static func lightWidth(_ page: CGFloat) -> CGFloat { max(80, page - lightInset * 2 - lightLead) }
 
     static func keyLine() -> CGFloat { max(keyHeight, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.subheadlineFont)) + 8) }
-    static func keysHeight(stacked: Bool) -> CGFloat { stacked ? keyLine() * 2 : keyLine() }
+    /// On how many lines the keys stand under the line of the time; 0: on that one. `room`: of a card's words.
+    static func keyLines(stacked: Bool, room: CGFloat) -> Int {
+        guard stacked else { return 0 }
+        let size = UITraitCollection(preferredContentSizeCategory: TimelineTextStyler.adoptedCategory)
+        return OrgLightKeysFit.lines(room: room, font: TimelineTextStyler.subheadlineFont, ring: UIFontMetrics(forTextStyle: .footnote).scaledValue(for: OrgLightKeysFit.ring, compatibleWith: size))
+    }
 
-    static func lightHeight(_ light: TimelineCardLight, stacked: Bool) -> CGFloat {
+    static func lightHeight(_ light: TimelineCardLight) -> CGFloat {
         let list = light.heights.reduce(0, +) + (light.own || light.box ? boxHeight() : 0)
-        let keys = light.keys ? keysHeight(stacked: stacked) : 0
+        let keys = light.keys ? keyLine() * CGFloat(1 + light.lines) : 0
         return list + keys + (list > 0 && keys > 0 ? keysGap : 0)
     }
 }

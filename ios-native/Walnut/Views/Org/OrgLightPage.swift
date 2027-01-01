@@ -1,21 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// What words he began in a box of a card go to, kept till they are sent: a reply, or his own answer to a question.
-struct OrgLightWriting: Equatable {
-    enum What: Equatable { case reply, answer }
-    let what: What
-    let card: String
-    /// The reply they are written on.
-    let box: String
-    /// Which reply that box drew as he began (`OrgLightCard.drawn`).
-    let reply: String
-    /// The question he answers, as the thread has it, and what his answer names.
-    var asked: String? = nil
-    var names: OrgThreadAsked? = nil
-    let draftKey: String
-}
-
 /// Where he is on the lighter Threads page and what it shows of that (`OrgLight` holds the rules). Its views tell it their
 /// frames and the list its scroll; what comes of it goes to `look`, which only the few small views over the list read and which
 /// is written after a layout and only when it changed: nothing here draws a card again.
@@ -174,8 +159,18 @@ final class OrgLightPage {
 
     /// What he handled of `q` on card `id` goes behind its line now: he pressed the word beside it.
     func folds(_ q: String, on id: String) {
-        guard let done = made[id]?.card.requests.first(where: { $0.id == q })?.standing.filter(\.settled), !done.isEmpty else { return }
-        fold(done, on: id)
+        guard let m = made[id], let q = m.card.requests.first(where: { $0.id == q }) else { return }
+        let done = goes(q, m, on: id)
+        if !done.isEmpty { fold(done, on: id) }
+    }
+    /// What of `q` may go behind its line: nothing where he is in a box of it or left words in one, nor what the server has as unread.
+    private func goes(_ q: OrgLightCard.Request, _ m: Made, on id: String) -> [OrgLightCard.Row] {
+        let card = visit.card(id)
+        guard !q.rows.contains(where: { m.holdsWords($0.box.key) || card.isOpen([OrgLightCard.usedKey($0.box.key, own: true), OrgLightCard.usedKey($0.box.key, own: false)]) }) else { return [] }
+        let served = (m.input?.live ?? m.input?.thread)?.status5?.messages ?? [:]
+        return q.standing.filter { r in
+            r.settled && !(r.box.named?.id.flatMap { served[$0] }.map { [OrgKeysBelow.Status.read.rawValue, OrgKeysBelow.Status.decide.rawValue].contains($0) } ?? false)
+        }
     }
     private func fold(_ rows: [OrgLightCard.Row], on id: String) {
         visits[id, default: .init()].folded.formUnion(rows.map(\.box.key))
@@ -206,17 +201,16 @@ final class OrgLightPage {
             guard let m = made[id], !m.done.isEmpty else { continue }
             func inSight(_ key: String) -> Bool { window?.frame(of: OrgLight.id(id, key)).map { $0.maxY > v.top && $0.minY < bottom } ?? false }
             for q in m.card.live {
-                let done = q.standing.filter(\.settled)
+                let done = goes(q, m, on: id)
                 guard !done.isEmpty, let last = done.compactMap({ m.done[$0.box.key] }).max() else { continue }
                 let due = last.addingTimeInterval(minute)
                 guard due <= now else { soon = min(soon ?? due, due); continue }
                 let whole = done.count == q.standing.count, live = m.card.live.count
-                guard !q.rows.contains(where: { m.holdsWords($0.box.key) }) else { continue }
                 var parts = done.map(\.box.key)
                 if whole { parts += [q.headKey, q.writeKey] } else if !q.folds { parts.append(q.headKey) }
                 // Its first line of handled Requests comes under the card's head; its foot is another with fewer Requests.
                 if whole, m.card.past.isEmpty { parts.append(OrgLightCard.headKey) }
-                let rest = q.standing.filter { !$0.settled }
+                let rest = q.standing.filter { r in !done.contains { $0.id == r.id } }
                 // Its own box comes where the row for his answer goes, and his words over the answer they still wait for.
                 if q.hasOwnRow, !rest.contains(where: \.own) { parts += rest.suffix(1).map(\.box.key) }
                 if done.contains(where: { !$0.box.messages.isEmpty }) { parts += rest.filter(\.box.messages.isEmpty).map(\.box.key) }

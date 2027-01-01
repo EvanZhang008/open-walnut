@@ -103,6 +103,7 @@ final class TimelineCardLightTests: XCTestCase {
         XCTAssertEqual(foot.light?.list?.options, options)
         XCTAssertEqual(foot.light?.own, true)
         XCTAssertEqual(foot.light?.keys, true, "its list, its box and its keys are one row")
+        XCTAssertEqual(foot.boxTop, foot.light?.heights.reduce(0, +), "the list holds still for the box, not for its row")
         XCTAssertEqual(foot.key, .acknowledgeDecision)
         XCTAssertEqual(before.filter { $0.card?.id.hasSuffix("#card0") == true && $0.cardEnd != nil }.count, 1, "a second box stands under the list")
         XCTAssertTrue(words(before).contains("Which theme?"))
@@ -194,8 +195,9 @@ final class TimelineCardLightTests: XCTestCase {
         XCTAssertTrue(said("How long is sample A?").isSame(as: m, on: tiles), "the same time and words")
         XCTAssertFalse(said("How long is sample A?", at: at).isSame(as: m, on: tiles))
         m.thread = ReplyThread(id: tiles, title: "Sample file A")
-        XCTAssertTrue(said("How long is sample A?", at: at).isSame(as: m, on: tiles))
-        XCTAssertFalse(said("When?", at: at).isSame(as: m, on: tiles))
+        XCTAssertFalse(said("How long is sample A?", at: at).isSame(as: m, on: tiles), "the same words two minutes later")
+        XCTAssertTrue(said("How long is sample A?", at: "2026-12-29T08:58:20.000Z").isSame(as: m, on: tiles))
+        XCTAssertFalse(said("How long?").isSame(as: m, on: tiles))
         m.clientMessageId = "send-2"
         XCTAssertTrue(said("Said otherwise", key: "send-2", at: at).isSame(as: m, on: hinge))
     }
@@ -281,7 +283,7 @@ final class TimelineCardLightTests: XCTestCase {
             let view: AnyView
             switch c.part {
             case .name(let request, let waits): view = AnyView(TimelineCardName(row: c, request: request, waits: waits) { _ in })
-            case .said(let said): view = AnyView(TimelineCardBubble(row: said, thread: c.threadId) {})
+            case .said(let said): view = AnyView(TimelineCardBubble(row: said, spot: c.spot) {})
             case .end(let foot), .foot(let foot):
                 view = AnyView(TimelineCardLightFoot(foot: foot, act: { _ in }) { TimelineCardStand(foot: foot, edge: $0) { _ in } }.padding(.horizontal, TimelineMetrics.hMargin))
             default: continue

@@ -47,7 +47,7 @@ struct OrgLightRequestView: View {
                 OrgLightHandled(open: open) { list?.hold(card: row); his.set([request.foldKey], open: !open) }
             }
             ForEach(request.shown(open: open)) { r in
-                OrgWindowed(window: window, key: "\(windowKey)\n\(r.box.key)", thread: thread.id, shows: r, held: r.own, identifier: "org.thread.box.\(r.box.kind.rawValue)", card: windowKey) {
+                OrgWindowed(window: window, key: "\(windowKey)\n\(r.box.key)", thread: thread.id, shows: r, held: r.own || his.isOpen([OrgLightCard.usedKey(r.box.key, own: true)]), identifier: "org.thread.box.\(r.box.kind.rawValue)", card: windowKey) {
                     OrgLightBox(thread: thread, row: r, now: now, busy: busy, canSnooze: ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID),
                                 taskOf: taskOf, acts: acts, whole: whole && !r.state.waits, request: request)
                 }
@@ -88,27 +88,28 @@ struct OrgLightFoot: View {
     /// He asked for the box in the card's three dots.
     let asked: Bool
     @OrgOpened private var his
+    private static let used = OrgLightCard.usedKey("", own: false)
 
     var body: some View {
-        let live = card.live.count, holds = OrgLight.hasWords(acts.card)
-        if live == 0 {
-            // Its one Request stands open, with a box of its own.
-            if holds || !(card.past.count == 1 && his.isOpen([OrgLightCard.pastKey])) { field("Write in this thread", label: "Write in this thread") }
-        } else if live > 1 || asked || holds {
-            OrgLightFootRow { field("New request", label: "New request in this thread") } key: { if live > 1 { ackAll } }
+        let live = card.live.count, his = OrgLight.hasWords(acts.card) || self.his.isOpen([Self.used])
+        // With none that stands its one Request, open, has a box of its own. It is the one field, whatever comes to the card meanwhile.
+        if his || (live == 0 ? !(card.past.count == 1 && self.his.isOpen([OrgLightCard.pastKey])) : live > 1 || asked) {
+            OrgLightFootRow {
+                field(live == 0 ? "Write in this thread" : "New request", label: live == 0 ? "Write in this thread" : "New request in this thread")
+            } key: { if live > 1 { ackAll } }
         }
     }
 
     private func field(_ words: String, label: String) -> some View {
-        OrgLightField(draft: acts.card, words: words, label: label, id: "org.thread.new", row: nil, acts: acts)
+        OrgLightField(draft: acts.card, words: words, label: label, id: "org.thread.new", row: nil, acts: acts, used: Self.used)
     }
 
     @ViewBuilder
     private var ackAll: some View {
-        let all = card.rows.compactMap { r in if case .reads(let seen) = r.state { (box: r.box, seen: seen) } else { nil } }
-        let had = all.filter { OrgHadOnScreen.shared.had($0.box, on: thread) }.prefix(OrgKeysBelow.ackAllMax)
+        let all = card.rows.filter { if case .reads = $0.state { true } else { false } }
+        let had = Array(all.filter { OrgHadOnScreen.shared.had($0.box, on: thread) }.prefix(OrgKeysBelow.ackAllMax))
         if had.count >= OrgKeysBelow.ackAllMin {
-            Button("Acknowledge \(had.count == all.count ? "all " : "")\(had.count)") { OrgThreadsPerf.tapped(); acts.ack(had.map(\.seen), had[had.startIndex].box.key) }
+            Button("Acknowledge \(had.count == all.count ? "all " : "")\(had.count)") { OrgThreadsPerf.tapped(); _ = acts.ack(had) }
                 .buttonStyle(.orgLight(.key))
                 .fixedSize()
                 .allowsHitTesting(!busy)

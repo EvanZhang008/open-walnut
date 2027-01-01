@@ -210,7 +210,7 @@ final class OrgDecisionAcks: LifecycleSuspendable {
     /// The writes of those whose time to take back is over, by their message id.
     @ObservationIgnored private var out: [String: KeptWrites.Write] = [:]
     /// Those whose words are still being made.
-    @ObservationIgnored private var making: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var making: [String: Task<Bool, Never>] = [:]
     @ObservationIgnored private var timers: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let wait: Double
     /// How one goes and how its decision is read, for a letter's page and a task's card. Seams for WalnutTests.
@@ -239,15 +239,17 @@ final class OrgDecisionAcks: LifecycleSuspendable {
             let run = KeptWrites.run
             making[key] = Task {
                 let its = await made()
-                guard presses[key]?.one == one else { return }
+                guard presses[key]?.one == one else { return false }
                 guard let its else {
                     // Nothing goes: he can press again at once.
                     making[key] = nil
                     timers.removeValue(forKey: key)?.cancel()
-                    return ends(key, one)
+                    ends(key, one)
+                    return false
                 }
-                guard run == KeptWrites.run else { return }
+                guard run == KeptWrites.run else { return false }
                 keeps(key, one, KeptWrites.keep(node: press.node, thread: press.thread, .words(its.words), id: its.id, whole: its.whole, held: true))
+                return KeptWrites.isKept(its.id)
             }
         }
         stages[key] = .undoable
@@ -279,8 +281,15 @@ final class OrgDecisionAcks: LifecycleSuspendable {
 
     /// The choice the press under `key` makes, while that is on its way.
     func option(_ key: String) -> OrgThread.Option? { stages[key] == nil ? nil : presses[key]?.press.option }
-    /// The words and pictures of the press under `key` are on disk, or there are none to wait for.
-    func made(_ key: String) async { await making[key]?.value }
+    /// The words and pictures of the press under `key` are on disk, asked right after it: they may leave their box. False: he took it
+    /// back while they were made, or nothing of them could be kept.
+    func made(_ key: String) async -> Bool {
+        if let task = making[key] { return await task.value }
+        return presses[key]?.write.map { KeptWrites.isKept($0.id) } ?? false
+    }
+    /// How his Acknowledge on each question stands on a card: one the server has not answered yet is as good as done, and he can take
+    /// it back.
+    var shown: [String: Stage] { stages.merging(waiting.mapValues { _ in .undoable }) { $1 } }
 
     /// The question `t` asks now was acknowledged, from any screen, and that press waits here.
     func waits(on t: OrgThread) -> Bool { !waiting.isEmpty && waiting[OrgDecisionAck.key(.init(id: t.askId), on: t)] != nil }

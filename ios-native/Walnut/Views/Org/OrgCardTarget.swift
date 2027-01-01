@@ -9,6 +9,9 @@ struct OrgCardTarget {
     var change: String? = nil
     /// Its question waits for him; else what he sends is a reply on it.
     var answers = true
+    /// What a reply on it names, as he had it at his press (`OrgHadOnScreen.ref`).
+    var ref: OrgThreadBoxes.Ref? = nil
+    var words: OrgThreadBoxes.Ref { ref ?? OrgKeysBelow.replyRef(row.box, reads: true) }
 
     static func gone(wrote: Bool) -> String { "Not sent: it is not there to answer any more." + (wrote ? " What you wrote is still here." : "") }
 

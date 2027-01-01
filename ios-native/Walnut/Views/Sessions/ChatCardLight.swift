@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// What the new look of the chat's cards (`TimelineCards.light`) needs of a thread beside what every card needs: the
 /// Request an answer is in, his messages it answers and those he wrote on it, a Snooze, and a question he answered with
@@ -52,12 +52,13 @@ struct ChatCardLighter {
         let reply = b.named?.id.flatMap { replies[$0] }
         if let i = requests.answer(b) ?? b.messages.lazy.compactMap({ requests.place($0.id) }).last, let title = requests.list[i].title,
            !OrgThreadRequestTitle.same(title, thread.title) { a.request = title }
-        a.asked = b.drawn.messages.map { Self.said($0, sending[$0.id]) }
+        a.asked = (b.drawn.messages.isEmpty ? question(of: b).map { [$0] } ?? [] : b.drawn.messages).map { Self.said($0, sending[$0.id]) }
         a.after = after[b.key] ?? []
         a.tells = reply?.onlyTells == true || b.answer?.interim == true
         a.over = b.asksNoMore ?? (b.did == nil ? b.over : nil)
         a.reply = b.named?.reply == nil ? nil : b.named?.id
         if b.status == "wait", let until = b.snoozedUntil { a.snoozed = until }
+        a.unread = [OrgKeysBelow.Status.read.rawValue, OrgKeysBelow.Status.decide.rawValue].contains(b.status)
         if let status = b.status { a.acknowledged = status == "acknowledged" && !a.decides && a.over == nil }
         if a.tells { a.acknowledged = false }
         a.asksToo = b.status == "decide" && !a.decides
@@ -65,6 +66,17 @@ struct ChatCardLighter {
         if a.asksToo { a.question = OrgThreadBoxes.ownQuestion(reply?.ask, title: thread.title, text: b.text) }
         if a.choice == nil, !a.asksToo, let r = reply, r.kind == "ask" { a.choice = Self.record(r, a, title: thread.title) }
         return a
+    }
+
+    /// What he asked that `b` answers too, where an answer before it has those words: the message the server links it to, else his last one
+    /// before it in its Request. Each answer is a card of its own here, and says what it answers.
+    private func question(of b: OrgThreadBoxes.Box) -> OrgThreadMessage? {
+        guard b.answer != nil || b.named != nil else { return nil }
+        let his = thread.messages.filter(OrgThreadBoxes.asksAnswer)
+        if let re = b.named?.re, let m = his.first(where: { $0.id == re }) { return m }
+        guard let i = requests.answer(b) else { return nil }
+        let at = b.answer?.at ?? b.at
+        return his.filter { requests.place($0.id) == i && $0.at <= at }.max { $0.at < $1.at }
     }
 
     /// The question `r` as he left it: its choices, the one he took marked.
@@ -81,6 +93,28 @@ struct ChatCardLighter {
 
 /// What he is through with on this visit, and what of it stands in one line.
 extension ChatCardsModel {
+    var isLight: Bool { ServerClientSettings.shared.isOn(TimelineCards.lightExperiment) }
+    static let notToEnd = "Scroll to its end first"
+
+    /// Whether his Acknowledge on `box` reads it: once its last line was on the screen (`OrgHadOnScreen.reads`). Else its card says so.
+    func hadToEnd(_ foot: TimelineCardFoot, _ box: OrgThreadBoxes.Box?, on t: OrgThread) -> Bool {
+        guard foot.light != nil, let box, !OrgHadOnScreen.shared.reads(box, on: t.id) else { return true }
+        notes[foot.foldKey] = Self.notToEnd
+        AccessibilityNotification.Announcement(Self.notToEnd).post()
+        return false
+    }
+    /// Its last line stands on the screen: the card says no more that it did not.
+    func saw(_ r: OrgHadOnScreen.Reply, over foot: TimelineCardFoot) {
+        OrgHadOnScreen.shared.saw(r)
+        if notes[foot.foldKey] == Self.notToEnd { notes[foot.foldKey] = nil }
+    }
+    /// What his words from a card's box name: in the new look they read only an answer he has had to its end.
+    func names(_ t: OrgThread, _ aim: Aim) -> OrgThreadBoxes.Ref? {
+        let all = threads.threads ?? [], ref = Self.ref(t, aim, in: all)
+        guard aim.foot.light != nil, let ref, !ref.readsNone, let box = aim.answer.flatMap({ Self.box($0, on: t, in: all) }) else { return ref }
+        return OrgHadOnScreen.shared.names(ref, box, on: t.id, waits: box.ack != nil, card: aim.cardAt)
+    }
+
     /// `OrgThreadSent` of the threads named, for the new look: his words stand on the card from his press on.
     func sending(_ named: Set<String>, in list: [OrgThread]) -> [String: [OrgThreadSent]] {
         list.reduce(into: [:]) { out, t in
@@ -100,13 +134,13 @@ extension ChatCardsModel {
             OrgHadOnScreen.shared.draws(f.threadId)
             for a in f.answers {
                 let key = TimelineCards.foldKey(f.threadId, a.key)
-                guard a.folds else {
-                    folded.remove(key)
+                if !a.folds { folded.remove(key) }
+                guard a.ends else {
                     since[key] = nil
                     continue
                 }
                 guard !folded.contains(key), since[key] == nil else { continue }
-                if first, notes[key] == nil, !ComposerDrafts.shared.holds(drafts.draftKey(f.threadId, a.key)) {
+                if first, a.folds, notes[key] == nil, !ComposerDrafts.shared.holds(drafts.draftKey(f.threadId, a.key)) {
                     folded.insert(key)
                 } else if a.handled {
                     since[key] = first ? .distantPast : now

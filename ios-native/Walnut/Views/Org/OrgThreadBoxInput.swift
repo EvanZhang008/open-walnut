@@ -21,6 +21,9 @@ extension OrgThreadBoxes {
 
         /// The name no reply holds (server box-ref.ts NO_REPLY): his words are on words the thread does not hold as a reply.
         static let noReply = "A0"
+        /// His words to the thread as a whole (server box-ref.ts WHOLE_THREAD): the id of a message no thread holds, so they are about no
+        /// answer of it and read none.
+        static let wholeThread = Ref(re: "tm-000000000000", at: nil)
         /// They name a place alone: nothing there is read by them.
         var readsNone: Bool { reply == Self.noReply }
         /// The web's boxUnread: box `re`, and no reply of it. `card`: when the chat's card he wrote on was written.

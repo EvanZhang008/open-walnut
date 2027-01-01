@@ -16,6 +16,12 @@ enum TimelineCardFold {
         var card: String?
     }
 
+    /// The one that goes in now: its time is over, nothing that would go with it is on screen (`shown`), and he writes nothing on it. One
+    /// at a time, for the rows come closer together as it goes, and then others stand on the screen. Pure.
+    static func next(_ due: [Due], now: Date, shown: Set<String>, writes: (String?) -> Bool) -> String? {
+        due.first { $0.at <= now && $0.rows.isDisjoint(with: shown) && !writes($0.card) }?.key
+    }
+
     struct Kept: Equatable {
         /// The rows that stand in a closed line, each with that line's row.
         var hid: [String: String] = [:]

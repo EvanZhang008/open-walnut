@@ -10,17 +10,25 @@ enum OrgLightChat {
     /// The chat row that is message `m`.
     static func row(of m: OrgThreadMessage, in rows: [ChatMessage]) -> String? {
         let his = rows.filter { $0.isUser && $0.kind == nil }
-        if let key = m.key, let row = his.last(where: { [$0.walnutMessageId, $0.clientMessageId, $0.messageId].contains(key) }) { return row.id }
-        guard let at = WalnutTask.parseISO(m.at) else { return nil }
-        let words = squashed(MessageAboutTag.strip(CardTagLines.strip(m.text)))
-        guard !words.isEmpty else { return nil }
-        return his.compactMap { row -> (id: String, off: TimeInterval)? in
-            guard squashed(MessageAboutTag.strip(CardTagLines.strip(row.textWithoutContext ?? row.text))) == words, let its = WalnutTask.parseISO(row.createdAt) else { return nil }
-            let off = abs(its.timeIntervalSince(at))
-            return off <= near ? (row.id, off) : nil
-        }
-        .min { $0.off < $1.off }?.id
+        if let row = his.last(where: { sends($0, m.key) == true }) { return row.id }
+        return his.compactMap { row in off(row, from: m.text, at: m.at, key: m.key).flatMap { $0 <= near ? (id: row.id, off: $0) : nil } }.min { $0.off < $1.off }?.id
     }
+
+    /// THE rule for whether a row of the chat is a message of a thread, for a jump to it and for what stands on a card already: by the send
+    /// where both know theirs, else by the words, and then how far apart they were written. Nil: it is another message.
+    static func off(_ row: ChatMessage, from words: String, at: String, key: String?) -> TimeInterval? {
+        if let same = sends(row, key) { return same ? 0 : nil }
+        let words = said(words)
+        guard !words.isEmpty, said(row.textWithoutContext ?? row.text) == words, let its = WalnutTask.parseISO(row.createdAt), let at = WalnutTask.parseISO(at) else { return nil }
+        return abs(its.timeIntervalSince(at))
+    }
+    /// Whether both are send `key`. Nil: one of them does not know its send.
+    private static func sends(_ row: ChatMessage, _ key: String?) -> Bool? {
+        guard let key, !key.isEmpty else { return nil }
+        if [row.walnutMessageId, row.clientMessageId, row.messageId].contains(key) { return true }
+        return row.walnutMessageId == nil && row.clientMessageId == nil ? nil : false
+    }
+    private static func said(_ s: String) -> String { squashed(MessageAboutTag.strip(CardTagLines.strip(s))) }
 
     /// A page of the chat older than `rows` can hold message `m`.
     static func canBeOlder(_ m: OrgThreadMessage, than rows: [ChatMessage]) -> Bool {

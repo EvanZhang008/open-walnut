@@ -23,7 +23,7 @@ extension ChatCardsModel {
             became: { [self] in chose($0, row.foldKey) })) else { return false }
         notes[row.foldKey] = nil
         // With pictures it is on disk a moment later: they leave their box then.
-        await acks.made(key)
+        guard await acks.made(key) else { return false }
         if let draft { went[draft, default: 0] += 1 }
         return true
     }
@@ -35,6 +35,16 @@ extension ChatCardsModel {
         case .queued: notes[card] = Self.queued
         case .taken, .elsewhere: break
         }
+    }
+
+    /// `fact` with his choice standing on the answer that asked it, also once the thread has moved on; never on
+    /// another question it asks now. Pure.
+    static func picked(_ pick: ChatCardFact.Choice, on fact: ChatCardFact) -> ChatCardFact {
+        var fact = fact
+        for i in fact.answers.indices where fact.answers[i].words == pick.words && (fact.answers[i].choice.map { $0.ask == pick.ask } ?? true) {
+            fact.answers[i].choice = pick
+        }
+        return fact
     }
 
     /// `f` with the choice he can still take back, or that is going, on its question. `asks`: what that question waits under.

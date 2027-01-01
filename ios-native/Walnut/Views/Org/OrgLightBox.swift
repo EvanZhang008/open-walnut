@@ -2,14 +2,15 @@ import SwiftUI
 
 /// What the user does on a card of the lighter page; the list gives them (`OrgThreadsView.lightActs`).
 struct OrgLightActs {
-    var ack: ([OrgThreadAckSeen], _ at: String) -> Void = { _, _ in }
+    /// Reads those of the replies he has had to their last line; false: none of them, and nothing was pressed.
+    var ack: ([OrgLightCard.Row]) -> Bool = { _ in false }
     /// The card's own Acknowledge.
     var ackCard: () -> Void = {}
     var undo: (_ box: String, OrgLightCard.Undo) -> Void = { _, _ in }
     /// A choice, with what he typed for the question and the draft it is in; false: not sent, his words stay.
     var pick: (OrgLightCard.Row, OrgThread.Option, String, [SelectedImage], _ draft: String?) async -> Bool = { _, _, _, _, _ in false }
-    /// Closes its question with nothing chosen.
-    var ackDecision: (OrgLightCard.Row) -> Void = { _ in }
+    /// Closes its question with nothing chosen; false: he has not had all of it.
+    var ackDecision: (OrgLightCard.Row) -> Bool = { _ in false }
     /// Folds what he handled of a Request.
     var hide: (_ request: String) -> Void = { _ in }
     var snooze: (OrgLightCard.Row, Date) -> Void = { _, _ in }
@@ -23,8 +24,10 @@ struct OrgLightActs {
     var scope = ComposerSuggestController.Scope()
     /// How far the card is drawn, kept with his words.
     var drew: () -> String? = { nil }
-    /// He begins words for a reply in a draft.
-    var begins: (OrgLightCard.Row?, _ draft: String) -> OrgLightWriting? = { _, _ in nil }
+    /// He goes into the box that answers a reply.
+    var enters: (OrgLightCard.Row?) -> Void = { _ in }
+    /// What his words in a draft are for, with the reply they would answer now. `anew`: the first of them came in just now.
+    var begins: (OrgLightCard.Row?, _ draft: String, _ anew: Bool) -> OrgLightWriting? = { _, _, _ in nil }
     var send: (OrgLightWriting?, _ draft: String, String, [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome = { _, _, _, _ in .notSent(nil) }
 }
 
@@ -54,6 +57,8 @@ struct OrgLightBox: View {
 
     @OrgOpened private var his
     @State private var fields = AnswerFields()
+    /// The question it drew last: its last row stays while he is in that, whatever became of the question.
+    @State private var kept: OrgLightCard.Decision?
     @Environment(\.orgLightPage) private var page
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var reader
@@ -108,7 +113,14 @@ struct OrgLightBox: View {
             if whole || bare, let to = row.replyTo[m.id] { note("Reply to: \(to)", id: "org.thread.box.replyTo").lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing) }
             // Over an answer that waits they are one line, and whole on a tap.
             let cut = waits && !bare && !his.isOpen([key])
-            let bubble = OrgThreadBubble(message: m, time: orgBoxClock(m.at, now: now), wordless: OrgThreadRequestTitle.isTitle(m, later?.title ?? (bare ? row.name : request?.title)), short: cut)
+            let time = orgBoxClock(m.at, now: now)
+            let bubble = Group {
+                if OrgThreadRequestTitle.isTitle(m, later?.title ?? (bare ? row.name : request?.title)) { OrgThreadBubble(message: m, time: time, wordless: true) } else {
+                    OrgLightAtRight {
+                        OrgLightBubble(words: m.text.isEmpty ? "A picture" : m.text, line: time, short: cut, reactions: m.reactions, selects: !cut, ids: ("org.thread.box.bubble", "org.thread.box.said"))
+                    }
+                }
+            }
                 .opacity(row.settled && !bare ? 0.75 : 1)
                 .contentShape(Rectangle())
             if cut {
@@ -153,11 +165,15 @@ struct OrgLightBox: View {
         if let over = box.over { note(over, id: "org.thread.box.over") }
         if let ids = box.handedTo, !ids.isEmpty { note("Handed to \(ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", "))", id: "org.thread.box.handed") }
         if box.shared { note("One reply to this and another thread", id: "org.thread.box.shared") }
-        if !bare, let d = row.decision, row.state == .decides || ended != nil {
-            OrgLightOptions(choices: d.options, answered: ended != nil, taken: ended?.chosen, changes: row.change != nil, disabled: busy, owns: row.own, onPick: pick) {
+        let used = !bare && his.isOpen([OrgLightCard.usedKey(box.key, own: true)])
+        if !bare, let d = row.decision ?? (used ? kept : nil), row.state == .decides || ended != nil || used {
+            OrgLightOptions(choices: d.options, answered: row.state != .decides, taken: ended?.chosen, changes: row.change != nil, disabled: busy,
+                            // Its words have one box: the one he is in.
+                            owns: used || (row.own && !his.isOpen([OrgLightCard.usedKey(box.key, own: false)])), onPick: pick) {
                 OrgLightField(draft: acts.draft(box.key), words: ended == nil ? OrgLight.ownAnswer : "", label: ended == nil ? OrgLight.ownAnswer : "Reply to \(row.name)",
-                              id: "org.thread.option.own", edge: .bare, row: row, acts: acts, answers: fields)
+                              id: "org.thread.option.own", edge: .bare, row: row, acts: acts, answers: fields, used: OrgLightCard.usedKey(box.key, own: true))
             }
+            .onChange(of: d, initial: true) { _, d in kept = d }
             if ended?.refused == true { note(OrgLight.changeRefused, id: "org.thread.option.refused") }
         }
     }
@@ -189,15 +205,15 @@ struct OrgLightBox: View {
     @ViewBuilder
     private var keys: some View {
         switch row.state {
-        case .reads(let seen):
-            Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ack([seen], box.key) }
+        case .reads:
+            Button("Acknowledge") { press { acts.ack([row]) } }
                 .buttonStyle(.orgLight(.key))
                 .allowsHitTesting(!busy)
                 .accessibilityLabel("Acknowledge this message")
                 .accessibilityIdentifier("org.thread.box.ack")
         case .decides:
             if ServerClientSettings.shared.takesDecisionAck {
-                Button("Acknowledge") { OrgThreadsPerf.tapped(); acts.ackDecision(row) }
+                Button("Acknowledge") { press { acts.ackDecision(row) } }
                     .buttonStyle(.orgLight(.key))
                     .allowsHitTesting(!busy)
                     .accessibilityHint(OrgDecisionAckKey.hint)
@@ -211,6 +227,13 @@ struct OrgLightBox: View {
         case .over(let why): word(why)
         case .words, .plain: EmptyView()
         }
+    }
+
+    /// One whose end he has not had is not acknowledged by it: the press shows him the rest.
+    private func press(_ ack: () -> Bool) {
+        OrgThreadsPerf.tapped()
+        guard !ack() else { return }
+        if long != nil { his.set([fullKey], open: true) } else { page?.go(to: OrgLight.id(thread.id, box.key)) }
     }
 
     private func word(_ words: String) -> some View {

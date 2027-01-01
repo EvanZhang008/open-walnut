@@ -388,10 +388,10 @@ final class OrgLightCardTests: XCTestCase {
     func testAQuestionHasTheRowForHisOwnAnswer() throws {
         let t = try questions(), c = OrgLightCard.of(input(t))
         XCTAssertEqual(c.requests.map(\.hasOwnRow), [true, true])
-        XCTAssertEqual(c.requests.map { $0.field?.box.key }, [nil, nil])
+        XCTAssertEqual(c.requests.map { $0.box(used: { _, _ in false }, holds: { _ in false })?.box.key }, [nil, nil])
         let read = OrgLightCard.of(input(try two()))
         XCTAssertEqual(read.requests.map(\.hasOwnRow), [false, false])
-        XCTAssertEqual(read.requests.map { $0.field?.box.key }, ["tm-1", "tm-2"])
+        XCTAssertEqual(read.requests.map { $0.box(used: { _, _ in false }, holds: { _ in false })?.box.key }, ["tm-1", "tm-2"])
         let chose = OrgLightCard.of(input(t) { $0.stay.chose = "Chose Sample one" })
         XCTAssertEqual(chose.requests.map(\.hasOwnRow), [true, true], "he can still write under what he chose")
     }
