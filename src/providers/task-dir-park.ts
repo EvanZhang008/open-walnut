@@ -114,11 +114,20 @@ async function lastingLenders(gitDir: string, root: string, git: GitRunner): Pro
   try { return await walk(path.join(gitDir, 'objects')) ? heads : null } catch { return null }
 }
 
-/** Everything HEAD and the index need beyond `lenders`, in a pack of the clone's own. False: it cannot stand on its own. */
+/**
+ * What HEAD and the index need beyond `lenders`, in a pack of the clone's own: the objects of the
+ * commits only it has, and the staged blobs. False: it cannot stand on its own. (Named one by one:
+ * `pack-objects --indexed-objects` packs the whole index, whatever the lenders hold.)
+ */
 async function ownItsObjects(repo: string, gitDir: string, lenders: string[], git: GitRunner): Promise<boolean> {
+  const own = (await git(repo, ['rev-list', '--objects', '--no-object-names', 'HEAD', '--not', ...lenders])).split('\n').filter(Boolean)
+  // `:<mode> <mode> <blob in HEAD> <blob in the index> <letter>`, then the path.
+  const staged = nul(await git(repo, [...QUIET, 'diff-index', '--cached', '--no-renames', '--raw', '--no-abbrev', '-z', 'HEAD']))
+    .flatMap((e) => /^:\d{6} 100\d{3} [0-9a-f]+ ([0-9a-f]+) /.exec(e)?.[1] ?? []).filter((id) => !/^0+$/.test(id))
+  const ids = [...new Set([...own, ...staged])]
+  if (ids.length === 0) return true
   const base = path.join(gitDir, 'objects', 'pack', 'pack')
-  const hash = (await git(repo, ['pack-objects', '--revs', '--indexed-objects', '--non-empty', '-q', base], ['HEAD', '--not', ...lenders, ''].join('\n'))).trim()
-  if (!hash) return true
+  const hash = (await git(repo, ['pack-objects', '-q', base], ids.map((id) => `${id}\n`).join(''))).trim()
   const size = await fsp.stat(`${base}-${hash}.pack`).then((s) => s.size)
   if (size <= MAX_OWN_PACK_BYTES) return true
   for (const ext of ['idx', 'rev', 'pack']) await fsp.unlink(`${base}-${hash}.${ext}`).catch(() => { /* not written */ })

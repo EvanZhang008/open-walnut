@@ -172,8 +172,13 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
     const second = path.join(dir, 'second')
     git(dir, 'clone', '-q', '--shared', first, second)
     const was = snapshot(second)
+    const packs = path.join(second, '.git/objects/pack')
     const res = await parkCheckout(second, { git: defaultGitRunner, writeGit: defaultGitRunner, root, unused: () => true })
     expect(res.parked).toBe(true)
+    // Its own pack holds what the main checkout lacks, not the whole tree.
+    const pack = fs.readdirSync(packs).find((f) => f.endsWith('.pack'))!
+    const held = git(second, 'verify-pack', '-v', path.join(packs, pack.replace('.pack', '.idx'))).split('\n').filter((l) => / blob /.test(l))
+    expect(held.map((l) => l.split(' ')[0])).toEqual([git(second, 'rev-parse', 'HEAD:src/new.txt').trim()])
     // The clone beside it loses every object of its own; what the main checkout lends stays.
     fs.writeFileSync(path.join(second, '.git/objects/info/alternates'), `${path.join(remote, '.git/objects')}\n`)
     fs.rmSync(first, { recursive: true })
