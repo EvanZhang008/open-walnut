@@ -1167,6 +1167,8 @@
   font-size: var(--font-size-xs);
   line-height: 1.45;
   color: var(--fg-muted);
+  /* A provider's reason gives way to the key beside it: a word of any length breaks inside the note. */
+  overflow-wrap: anywhere;
 }
 
 /* The mark on a folder lifted out of the tail because mail arrived in it this session: a

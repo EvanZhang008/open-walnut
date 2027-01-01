@@ -829,7 +829,10 @@ One rule for every list row, tree row, card and header (`web/src/styles/text-fit
   in the box it stands in. A flex or grid child, or a table cell, that must also shrink below its
   longest word says `overflow-wrap: anywhere`; a count in a fixed-width column says
   `overflow-wrap: normal`, so it is never split; a row that keeps one line still cuts as the lines
-  above say; a framed document says it for itself.
+  above say; a framed document says it for itself. A row that shows an error beside a key lets
+  the words give way to the key: `min-width: 0` on the part that holds them, or
+  `overflow-wrap: anywhere` on the row when the words stand in it
+  (`tests/web/error-row-words-guard.test.ts`).
 
 Why: a cut title in the task panel or search results loses the part that tells tasks apart while
 the small icons and time beside it keep their room; an Org name cut at a tree level loses its

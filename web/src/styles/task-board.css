@@ -53,17 +53,6 @@
   flex-shrink: 0;
 }
 
-.task-board-error {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--border);
-  color: var(--error);
-  font-size: var(--font-size-sm);
-  flex-shrink: 0;
-}
-
 .task-board-body {
   position: relative;
   flex: 1 1 auto;

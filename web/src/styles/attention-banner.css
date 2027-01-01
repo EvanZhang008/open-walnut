@@ -177,6 +177,8 @@
 .host-gate-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .session-host-error { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .session-host-error-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+/* What the host answered takes a line of its own when it is long, and breaks inside it. */
+.session-host-error-actions > .hpb-receipt { min-width: 0; }
 /* The notification panel's System host list (NotificationHostRow): one list, each host once.
    A plain line is the host's dot and name, the status sentence under it; a problem host is
    the Home card's own row (li.hpb-row, dense, no x). */

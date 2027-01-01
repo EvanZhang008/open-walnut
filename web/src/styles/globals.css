@@ -808,6 +808,7 @@ textarea::placeholder { max-width: 100%; }
 .notification-detail-row {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   color: var(--fg-muted);
   padding: 2px 0;
 }
@@ -825,6 +826,9 @@ textarea::placeholder { max-width: 100%; }
 }
 
 .notification-detail-value {
+  /* A reason a server wrote: it gives way to its label and breaks inside the row. */
+  min-width: 0;
+  text-align: right;
   font-weight: 500;
   color: var(--fg);
 }
@@ -2641,7 +2645,8 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   color: var(--fg-notice);
 }
 .session-system-icon { font-size: var(--font-size-sm); line-height: 1; }
-.session-system-text { font-weight: 500; }
+/* The words give way to the key and the time beside them, and a word of any length breaks in the line. */
+.session-system-text { min-width: 0; font-weight: 500; }
 .session-system-detail { font-size: var(--font-size-sm); opacity: 0.85; }
 /* A narrow panel wraps the words, never the clock ("02:42 / PM"). */
 .session-system-time { white-space: nowrap; flex-shrink: 0; }
@@ -17163,6 +17168,8 @@ a.tag-chip:hover .tag-chip-value,
   justify-content: center;
   gap: 16px;
   padding: 32px 24px;
+  /* Centred parts are as wide as their longest word: a host's error of any length breaks inside the pane. */
+  overflow-wrap: anywhere;
 }
 
 /* The launch message, where the real panel's timeline will show it (same gutter
@@ -19025,6 +19032,8 @@ a.file-link:hover {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Its words stand in the box itself: a sheet's name or a tool's reason of any length breaks inside it. */
+  overflow-wrap: anywhere;
   height: 100%;
   font-size: var(--font-size-md);
   color: var(--fg-muted);
@@ -19885,6 +19894,8 @@ a.file-link:hover {
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
+  /* The error's words stand in the row itself: a word of any length breaks, and Retry stays in the pane. */
+  overflow-wrap: anywhere;
   font-size: var(--font-size-sm);
   color: var(--error);
   background: color-mix(in srgb, var(--error) 10%, transparent);
@@ -19903,6 +19914,8 @@ a.file-link:hover {
   text-align: center;
   color: var(--fg);
   background: var(--bg);
+  /* Centred parts are as wide as their longest word: a host's hint of any length breaks inside the card. */
+  overflow-wrap: anywhere;
 }
 .session-terminal-error-icon { color: var(--warning); }
 .session-terminal-error-icon > svg { display: block; width: 32px; height: 32px; }
@@ -20823,6 +20836,8 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--error) 6%, transparent);
   flex: 0 0 auto;
+  /* The reason gives way to Retry: a word of any length breaks inside the strip. */
+  overflow-wrap: anywhere;
 }
 
 .session-diff-toolbar {
