@@ -216,8 +216,8 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
     // start: destructured off the command and normalised (empty string = absent).
     expect(standaloneSrc).toMatch(/const \{ sid, args, cwd, message, resume, mode, uuid, markers \} = cmd/)
     expect(standaloneSrc).toMatch(/const initialUuid = typeof uuid === 'string' && uuid \? uuid : (undefined|null)/)
-    // Initial delivery now shares the final guarded FIFO serializer, carrying the same uuid.
-    expect(standaloneSrc).toMatch(/(?:core\.)?handleSendCommand\(sid, message, initialUuid\)/)
+    // Initial delivery now shares the final guarded FIFO serializer, carrying the same uuid and the words of its line.
+    expect(standaloneSrc).toMatch(/(?:core\.)?handleSendCommand\(sid, message, initialUuid, markers\)/)
     // send: the standalone delegates to core with the uuid.
     expect(standaloneSrc).toMatch(/const \{ sid, message, uuid \} = cmd/)
     expect(standaloneSrc).toMatch(/core\.handleSendCommand\(sid, message, /)

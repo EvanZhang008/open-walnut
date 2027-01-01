@@ -9,14 +9,15 @@
  */
 import { log } from '../../logging/index.js';
 import type { SessionSnapshot } from '../../providers/daemon-fold.js';
+import { sessionCommandTarget } from '../sessions/session-command-gate.js';
 
 const STATE_TIMEOUT_MS = 5_000;
 
 type Conn = { send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> };
 
-/** The host's record of the session, or null: it gave none (an older process manager, no answer in time). The look after the batch asks again. */
+/** The host's record of the session, or null: it gave none (an older process manager, no answer in time), or that host judges the session itself and says so on its own. The look after the batch asks again. */
 export async function hostStateOf(conn: Conn | undefined, sid: string): Promise<SessionSnapshot | null> {
-  if (!conn) return null;
+  if (!conn || sessionCommandTarget(sid, 'getState').to === 'host') return null;
   try {
     const r = await conn.send('getState', { sid }, STATE_TIMEOUT_MS);
     return r.ok === true && r.snapshot && typeof r.snapshot === 'object' ? r.snapshot as SessionSnapshot : null;
