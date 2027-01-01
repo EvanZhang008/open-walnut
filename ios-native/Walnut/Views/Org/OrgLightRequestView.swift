@@ -94,7 +94,7 @@ struct OrgLightFoot: View {
         let live = card.live.count, his = OrgLight.hasWords(acts.card) || self.his.isOpen([Self.used])
         // With none that stands its one Request, open, has a box of its own. It is the one field, whatever comes to the card meanwhile.
         if his || (live == 0 ? !(card.past.count == 1 && self.his.isOpen([OrgLightCard.pastKey])) : live > 1 || asked) {
-            OrgLightFootRow {
+            OrgLightFootRow(writes: his) {
                 field(live == 0 ? "Write in this thread" : "New request", label: live == 0 ? "Write in this thread" : "New request in this thread")
             } key: { if live > 1 { ackAll } }
         }
@@ -119,13 +119,15 @@ struct OrgLightFoot: View {
     }
 }
 
-/// The box and the key beside it, or under it where the letters leave no room.
+/// The box and the key beside it, or under it where the letters leave no room, and while he writes: beside the key, the picture, the
+/// mic and the send left his words a column one word wide.
 private struct OrgLightFootRow<Field: View, Key: View>: View {
+    let writes: Bool
     @ViewBuilder let field: Field
     @ViewBuilder let key: Key
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        let layout = OrgThreadCardLayout.actionsStack(typeSize) ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+        let layout = writes || OrgThreadCardLayout.actionsStack(typeSize) ? AnyLayout(VStackLayout(alignment: writes ? .trailing : .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
         layout { field; key }
     }
 }
