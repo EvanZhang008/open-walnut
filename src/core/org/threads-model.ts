@@ -60,7 +60,7 @@ import type { AskOption } from '../user-status.js';
 import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
 import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
-import { pressedQuestion, repickedBy } from './pressed-question.js';
+import { offersNoSuchPick, pressedQuestion, repickedBy } from './pressed-question.js';
 import { homeOf } from './thread-home.js';
 import { asStored, changedFields } from './thread-kept-fields.js';
 import { mergeMarks, validTaken, type BranchBefore, type TakenFrom } from './thread-undoable.js';
@@ -1139,9 +1139,11 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const taskAsks = !!named && named.state !== 'needs' && taskAskWaits(named);
   // The question he answers, when the send says it: by its id, or by quoting it. `other`: not the one that waits on him now, which
   // he may never have seen, so nothing of that one is answered, read or taken off by these words (pressed-question.ts).
-  const said = target && !inBox ? pressedQuestion(target, text, input.press) : undefined, other = !!said && !said.waits;
+  // An option that question never offered is no answer to it (a door that could not refuse it: held-send.ts notForThatQuestion): his words, beside what waits.
+  const stray = !!target && !inBox && !notHis && offersNoSuchPick(target, input.press);
+  const said = target && !inBox && !stray ? pressedQuestion(target, text, input.press) : undefined, other = !!said && !said.waits;
   if (other) { message.notLive = true; message.readsNothing = true; }
-  const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !!named && named === target && isOpen(named) && !reopened && !other && (named.state === 'needs' || taskAsks);
+  const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !stray && !!named && named === target && isOpen(named) && !reopened && !other && (named.state === 'needs' || taskAsks);
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
   // What he types in the chat reads no answer by itself, on a thread that waits on his decision as on any other: the decision's own box alone
   // (2026-12-26: his words there marked every answer of the card read in the old marks, and the agent's word could read none of them after).
@@ -1154,7 +1156,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const agentWords = notHis || (!!input.writer && input.writer !== 'human');
   // A question left open on a card at work or answered still asks him (undecided.ts asksDecision), as the route reads it.
   const besideAgent = agentWords && !!named && isOpen(named) && (asksDecision(named) || taskAsks);
-  const ruled = besideAgent ? besideAsWritten(message, (notHis ? input.delivery!.by! : input.writer!) as ThreadWriter)
+  const ruled = stray ? besideAsWritten(message) : besideAgent ? besideAsWritten(message, (notHis ? input.delivery!.by! : input.writer!) as ThreadWriter)
     : !notHis && !inBox && !!named && named === target && isOpen(named) && !input.onCard && !said ? judged(named, message) : message, beside = !!ruled.beside;
   if (ruled !== message) Object.assign(message, ruled);
   if (!beside && answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && (said ? said.pick !== undefined : (asksThere(named) || (taskAsks && !inBox)) && picksChoice(named, text))) message.picked = true;

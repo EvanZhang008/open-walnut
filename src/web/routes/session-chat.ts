@@ -312,7 +312,7 @@ export function registerSessionChatRpc(): void {
         taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: ownId!, at: late, press: namedPress,
       })) throw new Error(QUESTION_CHANGED)
     }
-    if (namedPress?.saw && person && await (await import('../../core/org/held-send.js')).acksUnreadThere({ taskId: record?.taskId, threadId: namedThread, text: data.message as string, press: namedPress, key: ownId })) throw refusal('question_changed', QUESTION_REWORDED, 409)
+    if (namedPress && (namedPress.saw ?? namedPress.pick) !== undefined && person && await (await import('../../core/org/held-send.js')).notForThatQuestion({ taskId: record?.taskId, threadId: namedThread, text: data.message as string, press: namedPress, key: ownId })) throw refusal('question_changed', QUESTION_REWORDED, 409)
     // Named with no thread: the box of a thing a close left him, which no card holds (core/sessions/hold-box.ts).
     const holdBox = !namedThread && person ? pressOfWire(data) : undefined
     const answer = record?.taskId

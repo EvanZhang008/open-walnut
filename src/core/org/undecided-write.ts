@@ -143,7 +143,7 @@ const repliesOn = (t: OrgThread, asks?: ReadonlySet<string>): ThreadReply[] => [
   return Array.isArray(raw) && (!asks || raw.some((r) => !!r?.acted && typeof r.askId === 'string' && asks.has(r.askId.toLowerCase()))) ? validReplies(raw) : [];
 });
 /** He answered it himself: a choice of his, or words of his own (thread-picked.ts choseOn; another task's answer has neither). */
-const hisAnswer = (r: ThreadReply): ThreadReply['acted'] => (r.kind === 'ask' && (r.acted?.pick || r.acted?.ended) ? r.acted : undefined);
+export const hisAnswer = (r: ThreadReply): ThreadReply['acted'] => (r.kind === 'ask' && (r.acted?.pick || r.acted?.ended) ? r.acted : undefined);
 
 /** What he wrote as that answer ends as a question: he asked back, which answers no other card. */
 const askedBack = (t: OrgThread, act: NonNullable<ThreadReply['acted']>): boolean => { const m = t.messages.find((x) => x.at === act.at); return !!m && asksBack(m.text, act.pick?.label); };

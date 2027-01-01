@@ -8,6 +8,7 @@
 import { optionNamedBy } from '../ask-options.js';
 import { cardAnswerReadings } from '../user-status.js';
 import type { PressRef } from './box-ref.js';
+import { choicesOf } from './thread-ask-choices.js';
 import { isDecisionAck } from './decision-ack.js';
 import { taskAskWaits } from './thread-decision-waits.js';
 import { optionWithin, pickOf, type RepickThread } from './thread-repick.js';
@@ -34,6 +35,17 @@ function questionsOf(t: OrgThread): Question[] {
   const asks = [t.opener, ...t.messages].flatMap((h) => (h?.replies?.length ? validReplies(h.replies) : [])).filter((r) => r.kind === 'ask' && !!r.askId).sort((a, b) => b.at.localeCompare(a.at));
   const waits = taskAskWaits(t), its = t.reportAsk ? [place(t.reportAsk, waits)] : [];
   return [...own, ...(waits ? its : []), ...asks.map((r): Question => ({ id: r.askId!, ...(r.ask ? { ask: r.ask } : {}), options: r.options ?? [], waits: false, asked: r })), ...(waits ? [] : its), ...(t.reportAsk?.was ?? []).map((p) => place(p, false))];
+}
+
+/**
+ * The press names a question of `t` by its id and an option that question never offered: a page drawn before the card changed, or one
+ * that took the question for another. It answers nothing, and no pick that stands there gives way to it. Told from what is stored: an id
+ * the card does not know, a question with no options, and the task's own question, whose words its status cuts, are judged by nobody here. Pure.
+ */
+export function offersNoSuchPick(t: OrgThread, press: PressRef | undefined): boolean {
+  if (press?.pick === undefined || (t.reportAsk && sameId(t.reportAsk.id, press.ask))) return false;
+  const named = questionsOf(t).filter((x) => sameId(x.id, press.ask)), labels = named.flatMap((x) => [...x.options, ...(x.asked ? choicesOf(x.asked).map((c) => c.label) : [])]);
+  return labels.length > 0 && optionNamedBy(press.pick, labels.map((label) => ({ value: label, label }))) === undefined;
 }
 
 /** The question of `t` that the words `text` answer; undefined: neither the send nor its words name one. */

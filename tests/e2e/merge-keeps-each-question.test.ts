@@ -24,6 +24,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { pressWire } from '../../src/core/org/box-ref.js'
 import { waitingOnCard } from '../../src/core/org/asked-answer.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
@@ -63,13 +64,13 @@ const stored = async (w: Node): Promise<Any[]> => (await readThreads(w.id)).thre
 const waits = async (...ws: Node[]): Promise<string[]> => (await Promise.all(ws.map(stored))).flat().flatMap((t) => waitingOnCard(t)).map((w) => `${w.ask} ${w.labels.join(' / ')}`).sort()
 const said = (...qs: Q[]): string[] => qs.map((q) => `${q.ask} ${q.picks.join(' / ')}`).sort()
 
-async function sends(w: Node, threadId: string, message: string): Promise<void> {
+async function sends(w: Node, threadId: string, message: string, wire: object = {}): Promise<void> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`)
   try {
     const got = await new Promise<Any>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('session:send timed out')), 20_000)
       ws.once('error', reject)
-      ws.once('open', () => ws.send(JSON.stringify({ type: 'req', id: 'r-1', method: 'session:send', payload: { sessionId: w.sid, message, threadId } })))
+      ws.once('open', () => ws.send(JSON.stringify({ type: 'req', id: 'r-1', method: 'session:send', payload: { sessionId: w.sid, message, threadId, ...wire } })))
       ws.on('message', (raw) => { const f = JSON.parse(raw.toString()); if (f.type === 'res' && f.id === 'r-1') { clearTimeout(timer); resolve(f) } })
     })
     expect(got.ok, got.error).toBe(true)
@@ -171,6 +172,16 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     const up = await garden(), w = await garden(up.id), above = await card(up, 'The carrots', his, MONTH), here = await card(w, 'The beds', his, DOOR, AGAIN)
     await merge(w, here, above)
     expect(await waits(up, w)).toEqual(said(MONTH, DOOR, AGAIN))
+  })
+
+  it.each([false, true])('a question he answered before the merge still says what he chose (his words on both: %s)', async (his) => {
+    const w = await garden(), older = await card(w, 'The carrots', his, MONTH), newer = await card(w, 'The beds', his, DOOR, AGAIN)
+    const door = waitingOnCard((await stored(w)).find((t) => t.id === newer)).find((k) => k.ask === DOOR.ask)!.id!
+    await sends(w, newer, 'Blue door', pressWire({ ask: door, pick: 'Blue door' }))
+    expect((await merge(w, newer, older)).status).toBe(200)
+    expect(await waits(w)).toEqual(said(MONTH, AGAIN))
+    const kept = (await stored(w)).find((t) => !t.closed && !t.mergedInto)!
+    expect([kept.opener, ...kept.messages].flatMap((m: Any) => m?.replies ?? []).filter((r: Any) => r.askId === door).map((r: Any) => [r.kind, r.ask, r.acted?.pick?.label])).toEqual([['ask', DOOR.ask, 'Blue door']])
   })
 
   it('a message split off into another card takes no question with it into silence', async () => {

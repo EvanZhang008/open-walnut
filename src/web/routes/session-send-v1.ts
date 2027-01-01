@@ -247,8 +247,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const rawMid = req.body?.messageId
     const clientMessageId = typeof rawMid === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(rawMid)
       ? rawMid : undefined
-    // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`, additive) closes nothing: refused, as the console's.
-    if (namedPress?.saw && asker.person && await (await import('../../core/org/held-send.js')).acksUnreadThere({ taskId: record.taskId, threadId: namedThread, text, press: namedPress, key: clientMessageId })) {
+    // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`, additive) closes nothing, and an option that question never offered picks nothing: refused, as the console's.
+    if (namedPress && (namedPress.saw ?? namedPress.pick) !== undefined && asker.person && await (await import('../../core/org/held-send.js')).notForThatQuestion({ taskId: record.taskId, threadId: namedThread, text, press: namedPress, key: clientMessageId })) {
       sendError(res, 409, 'question_changed', QUESTION_REWORDED)
       return
     }

@@ -808,8 +808,8 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     const now = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === thread), key = str(b, 'key'), ask = str(b, 'ask_id'), pick = str(b, 'threadPick')
     if (now && !(key && now.messages.some((m) => m.key === key)) && answersAnother(now, late, text, ask ? { ask, ...(pick !== undefined ? { pick } : {}) } : undefined)) throw new ThreadError('thread_changed', 409, QUESTION_CHANGED)
   }
-  // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`) closes nothing.
-  if (thread && b.threadSaw !== undefined && await (await import('../../core/org/held-send.js')).acksUnreadThere({ taskId: there?.node ?? task.id, threadId: thread, text, press: pressRefOf(b.ask_id, undefined, undefined, b.threadSaw), key: str(b, 'key') })) throw new ThreadError('thread_changed', 409, QUESTION_REWORDED)
+  // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`) closes nothing, and an option that question never offered picks nothing.
+  if (thread && (b.threadSaw ?? b.threadPick) !== undefined && await (await import('../../core/org/held-send.js')).notForThatQuestion({ taskId: there?.node ?? task.id, threadId: thread, text, press: pressRefOf(b.ask_id, b.threadPick, undefined, b.threadSaw), key: str(b, 'key') })) throw new ThreadError('thread_changed', 409, QUESTION_REWORDED)
   if (there) {
     const { replyOnThread } = await import('../../core/org/thread-reply.js')
     const by = await writerOf(req)

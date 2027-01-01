@@ -5,6 +5,7 @@
 import { answerFollowUp } from './follow-up-answer.js';
 import { answersAnother } from './held-press.js';
 import { isDecisionAck } from './decision-ack.js';
+import { offersNoSuchPick } from './pressed-question.js';
 import { holdsChoice } from './choice-thread-model.js';
 import { keepsItem } from './kept-served.js';
 import { holdsLetter } from './letter-thread-model.js';
@@ -39,14 +40,10 @@ function askedNow(task: Task | undefined, t: OrgThread & { heldAsk?: { id: strin
   return [...drawn, wordsOf(form.summary, form.options), wordsOf(r.ask, r.ask_options)];
 }
 
-/**
- * His Acknowledge is of a question the thread asks in other words now than his card drew (box-ref.ts PressRef.saw): the doors
- * that can answer him refuse it, and one that cannot files none of it (thread-capture.ts ackedNothing). `key`: the send's own
- * id; one filed already stands, for its receipt was lost on the way.
- */
-export async function acksUnreadThere(send: { taskId: string | undefined; threadId: string | undefined; text: string; press: PressRef | undefined; key?: string | undefined }): Promise<boolean> {
-  const { taskId, threadId, text, press, key } = send;
-  if (!taskId || !threadId || press?.saw === undefined || !isDecisionAck(text)) return false;
+type NamedSend = { taskId: string | undefined; threadId: string | undefined; text: string; press: PressRef | undefined; key?: string | undefined };
+/** The thread such a send names, where it lives, with its task; undefined: none, or the send is filed there already, for its receipt was lost on the way (`key`: its own id). */
+async function namedThread({ taskId, threadId, key }: NamedSend): Promise<{ task: Task | undefined; t: OrgThread & { heldAsk?: { id: string } } } | undefined> {
+  if (!taskId || !threadId) return undefined;
   const { getTask } = await import('../task-manager.js');
   const read = async (id: string) => {
     const task = await getTask(id).catch(() => undefined);
@@ -55,9 +52,24 @@ export async function acksUnreadThere(send: { taskId: string | undefined; thread
   };
   const below = async () => { const at = await (await import('./thread-popup.js')).elsewhereThread(taskId, threadId).catch(() => null); return at ? read(at.node) : undefined; };
   const at = (await read(taskId)) ?? (await below());
-  if (!at || (key && at.t.messages.some((m) => m.key === key))) return false;
-  const now = askedNow(at.task, at.t, press.ask);
-  return now.length > 0 && !now.includes(press.saw);
+  return at && !(key && at.t.messages.some((m) => m.key === key)) ? at : undefined;
+}
+
+/**
+ * His Acknowledge is of a question the thread asks in other words now than his card drew it (box-ref.ts PressRef.saw): the doors
+ * that can answer him refuse it, and one that cannot files none of it (thread-capture.ts ackedNothing).
+ */
+export async function acksUnreadThere(send: NamedSend): Promise<boolean> {
+  if (send.press?.saw === undefined || !isDecisionAck(send.text)) return false;
+  const at = await namedThread(send), now = at ? askedNow(at.task, at.t, send.press.ask) : [];
+  return now.length > 0 && !now.includes(send.press.saw);
+}
+
+/** What he sends is for another question than the one it names, as the card has it now: an Acknowledge of other words (acksUnreadThere), or an option that question never offered (offersNoSuchPick). Refused by every door that can answer him, and nothing is written. */
+export async function notForThatQuestion(send: NamedSend): Promise<boolean> {
+  if (send.press?.pick === undefined) return acksUnreadThere(send);
+  const at = await namedThread(send);
+  return !!at && offersNoSuchPick(at.t, send.press);
 }
 
 /** For how long after its start this server waits for a host's link before it answers for that host: the page's socket is back first. */
