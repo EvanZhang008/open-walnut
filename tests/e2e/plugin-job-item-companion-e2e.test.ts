@@ -121,7 +121,8 @@ describe('people talk with the session of an item taken while the primary is awa
   }, 400_000)
 
   it('a session that ends while the primary is away: the phone shows it stopped, still one, and it is the task\'s when the primary is back', async () => {
-    const other = await call('task_create', { ...item(), title: 'Water bed 2', message: 'water bed 2', idempotency_key: 'garden:bed-2' })
+    // A call of its own: the step's id is the first item's.
+    const other = await raw('task_create', { ...item(), title: 'Water bed 2', message: 'water bed 2', idempotency_key: 'garden:bed-2' })
     expect(other.ok, JSON.stringify(other).slice(0, 1500)).toBe(true)
     endedTask = String(other.result.id ?? other.result.task?.id)
     endedSid = String(other.result.sessionId ?? other.result.execution?.sessionId ?? '')
