@@ -118,7 +118,7 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     const { result, acks } = await replay([stop(1)])
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
     expect(updateSessionRecord).toHaveBeenCalledWith(SID, { stopRequest: { id: STOP, requestedAt: '2026-10-10T10:00:00.000Z', state: 'pending' } })
-    expect(flush).toHaveBeenCalledWith('devbox')
+    expect(flush.mock.calls.map((c: unknown[]) => c[0])).toEqual(['devbox'])
     expect(acks).toEqual([1])
   })
 

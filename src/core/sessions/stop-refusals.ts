@@ -9,7 +9,7 @@
  * restart of a running session for six minutes behind "Stop pending host confirmation" (2026-12-22).
  *
  * STOP_REFUSALS and STOP_ERRORS name every answer of the process manager's stop command
- * (daemon-session-stop.ts, daemon-session-owner.ts); tests/core/sessions/stop-refusals.test.ts reads
+ * (daemon-session-stop.ts, daemon-session-owner.ts, and engine-direct.ts for another engine's); tests/core/sessions/stop-refusals.test.ts reads
  * those files and fails on an answer that is not here.
  */
 
@@ -50,6 +50,8 @@ export const STOP_ERRORS: Readonly<Record<string, 'refused' | 'again'>> = {
   'stop: process identity changed; no further signals sent': 'again',
   'stop: process did not exit after SIGTERM; automatic recovery remains disabled': 'again',
   'stop: registry persistence failed: ': 'again',
+  'stop: the engine is still being taken over': 'again',
+  'stop: the engine has not ended yet': 'again',
   // An error of the system's own, in its words.
   'stop: ': 'again',
 }

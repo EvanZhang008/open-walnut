@@ -23,7 +23,7 @@ import type { SessionRecord } from '../../../src/core/types.js'
 import { log } from '../../../src/logging/index.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
-const STOP_FILES = ['src/providers/daemon-session-stop.ts', 'src/providers/daemon-session-owner.ts']
+const STOP_FILES = ['src/providers/daemon-session-stop.ts', 'src/providers/daemon-session-owner.ts', 'src/providers/engine-direct.ts']
 
 interface Answers { refusals: Set<string>; errors: Set<string>; unread: string[] }
 
@@ -53,6 +53,11 @@ function answersIn(file: string, text: string): Answers {
         }
         return null
       }
+      // An engine's stop hands its error on as a value (engine-direct.ts): `{ ok: false, error: 'stop: ...' }`.
+      const failed = prop('ok')?.kind === ts.SyntaxKind.FalseKeyword ? prop('error') : null
+      if (failed) for (const s of strings(failed)) if (s?.startsWith('stop: ')) out.errors.add(s)
+      // The other answers of that file are a delivery's.
+      if (file.endsWith('/engine-direct.ts')) return
       const reason = prop('reason')
       const done = prop('stopped')?.kind === ts.SyntaxKind.TrueKeyword || prop('noop')?.kind === ts.SyntaxKind.TrueKeyword
       if (!reason || done) return

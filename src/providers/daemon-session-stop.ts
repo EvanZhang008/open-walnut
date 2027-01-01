@@ -201,7 +201,9 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         return sendOk(ws, id, { stopped: false, reason: 'not_owned', detail: 'other_walnut' })
       }
       const r = await engines.stop(engine, stopId)
-      return r.ok ? sendOk(ws, id, r.fields) : sendError(ws, id, r.error, { errorKind: r.errorKind })
+      if (r.ok) return sendOk(ws, id, r.fields)
+      const { error, errorKind } = r
+      return sendError(ws, id, error, { errorKind })
     }
     // A stop this host recorded before, asked again (the server that was away sends the one its companion
     // made here): it ends what ran when it was asked, once. Judged inside the gate, so a start queued
