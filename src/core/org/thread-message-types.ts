@@ -13,6 +13,7 @@ import type { ThreadSnoozed } from './thread-types.js';
 import type { ThreadState } from './threads-model-facts.js';
 import type { ThreadVia } from './thread-row-words.js';
 import type { UserKind } from './user-kind.js';
+import type { WhichMessage } from './which-message.js';
 
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
@@ -296,6 +297,8 @@ export interface ThreadDelivery {
 }
 
 export interface ThreadAnswer {
+  /** Which stored message its words are, by id (which-message.ts). Added 2027-01-01; an older release keeps it unread, or leaves it out: the next write names it again. */
+  whichMessage?: WhichMessage;
   /** The node's reply as its chat shows it (Markdown, its rich markup kept for the chat renderer). */
   text: string;
   at: string;

@@ -205,6 +205,8 @@ export interface ThreadReply extends ReplyItemFields {
   stoodUnder?: string;
   /** Only while a write runs: the words it puts on the card went into this message, which names it once it has its id (thread-message-numbers.ts). Never stored. */
   onCard?: true;
+  /** Only while a write runs: the places outside a message where it puts these words too, his message's id, `opener` or `description`; each names this message once it has its id (which-message-name.ts). Never stored. */
+  putOn?: string[];
 }
 
 /**

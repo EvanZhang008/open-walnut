@@ -14,7 +14,8 @@ import { type ReadBy } from './thread-one-shape-once.js';
 import { Edit } from './thread-requests-edit.js';
 import { fileSummary, hisOwnWords } from './thread-requests-replies.js';
 import { isPointerThread } from './thread-requests.js';
-import { summaryUnsaid, unansweredOf, type Status5Thread } from './thread-status5.js';
+import { unansweredOf, type Status5Thread } from './thread-status5.js';
+import { summaryNaming, unsaidNow } from './which-message-name.js';
 import { opened, outlastsNextWrite, seenAlike, seesOf, type Sees } from './thread-step-check.js';
 import { newReplyId } from './thread-reply-id.js';
 import type { OrgThread } from './threads-model.js';
@@ -35,7 +36,7 @@ const seesOwed = (t: OrgThread, now: number): Sees => ({ ...seesOf(t, now), wait
 export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
   const t = read(kept);
   // The user's own words, such as a reply to a letter, are no message of the node.
-  if (!t || t.reply_by === 'human' || isPointerThread(t) || !summaryUnsaid(t as unknown as Status5Thread)) return { made: kept };
+  if (!t || t.reply_by === 'human' || isPointerThread(t) || !unsaidNow(t)) return { made: kept };
   const to = place(kept, t);
   if (!to) return { made: kept, left: 'no_message' };
   const is = read(to.made);
@@ -51,7 +52,7 @@ export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
  */
 export function hisWordsSaid(kept: Raw, read: ReadBy, now: number): Omit<SummarySaid, 'left'> & { left?: SummarySaid['left'] | 'decision'; length?: number } {
   const t = read(kept), words = t && !isPointerThread(t) ? hisOwnWords(t) : undefined;
-  if (!t || !words || !summaryUnsaid(t as unknown as Status5Thread)) return { made: kept };
+  if (!t || !words || !unsaidNow(t)) return { made: kept };
   const length = words.length;
   if (t.state === 'needs') return { made: kept, left: 'decision', length };
   const to = place(kept, t), is = to && read(to.made);
@@ -70,5 +71,5 @@ function place(kept: Raw, t: OrgThread): { made: Raw; reply: Raw } | null {
   const reply: Raw = { ...filed, id: newReplyId(`${t.id}|summary|${filed.at}`), ...(n === undefined ? {} : { n }) };
   let put = false;
   const made = withHeads(kept, (h) => { if (put || !at || h.id !== at.id) return h; put = true; return { ...h, replies: [...(Array.isArray(h.replies) ? h.replies as unknown[] : []), reply] }; });
-  return put && isRaw(made) ? { made: { ...made, ...(n === undefined ? {} : { nextN: n + 1 }) }, reply } : null;
+  return put && isRaw(made) ? { made: summaryNaming({ ...made, ...(n === undefined ? {} : { nextN: n + 1 }) }, String(reply.id)), reply } : null;
 }

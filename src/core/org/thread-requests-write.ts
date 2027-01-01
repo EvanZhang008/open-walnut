@@ -25,7 +25,9 @@
  */
 import { mergeWrote, saidUnder } from './merge-wrote.js';
 import { answeredAsk, joinsAfter, namesAnother, placeOf, typedAt } from './same-question.js';
-import { askInWords, summaryUnsaid } from './thread-status5.js';
+import { askInWords } from './thread-status5.js';
+import { asNamed, namedFirst, summaryNames, unsaidNow, withoutPutOn } from './which-message-name.js';
+import { SUMMARY_PLACE } from './which-message.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { cardView, exchangesOf, heldForHisAct, sharedAnswers, summaryUnread } from './thread-view.js';
 import { says, standsIn } from './thread-text-stands.js';
@@ -140,6 +142,8 @@ export interface WithRequestsOpts {
 
 /** `next` with its numbers, replies and acts (see the header), the marks it leaves, the places of the lines' words it refused, and the threads it put an answer of the agent's on (`answered`: what `refused` says of those that wait there takes the place of what was told before), and the ids of the replies its turn's words are, by thread (`filed`). Pure. */
 export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks; refused: SaidRefusal[]; answered: string[]; filed: ReadonlyMap<string, FiledIds> } {
+  // A card whose words name no message yet (written by an older version since the last start) is named first: all below reads it.
+  ({ cur, next } = namedFirst(cur, next));
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
   // Where each message was before the write, and where it is after, among the live threads (a closed
   // moved-away copy may share ids with a live thread: R3-5): a message that changed threads was moved
@@ -296,6 +300,9 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // Each message's number in its thread and each reply's id, on everything the write left (a move too; a merge's closed record says where its first post went).
   numberItems(edits, cur, { node: o.node, at: o.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o.items ?? null, filed: () => summariesSaid(live, curThreads, o.move?.back), ...(o.move?.outOf ? { outOf: o.move.outOf } : {}), ...(o.move?.back ? { back: true as const } : {}), ...(o.move?.sameDecision ? { sameDecision: true as const } : {}) });
 
+  // Which message the words kept outside one are, by the ids just given.
+  const names = o.move ? summaryNames(cur.threads) : undefined;
+  for (const e of edits) { const was = curThreads.get(e.t.id); if (e.t !== was && !isPointerThread(e.t)) e.name(asNamed(e.t as never, was as never, names)); }
   // The Requests of each card this write left another, kept beside the older fields.
   const lineOf = (id: string): RecordsWrite['line'] => { const line = saidFor(o.said, id); return line && !line.ruled ? { kind: line.kind, ...(line.done ? { done: true } : {}), ...(placedLines.has(id) ? { reqs: line.reqs } : {}) } : null; };
   const earlier = recordsOf(cur.threads), seen = seenIn(cur.threads), goesOn = recordsGoOn(cur.threads, edits.map((e) => e.t)), kept = edits.map(({ t }) => { const was = curThreads.get(t.id); return was === t ? t : withRecords(t, { was, at: o.at, moves: !!o.move || !!o.acts, line: lineOf(t.id), ...(o.turn && !o.turn.op ? { turnEnd: o.turn.at } : {}), earlier, seen, goesOn }); });
@@ -334,7 +341,7 @@ export function withNumbers(threads: readonly OrgThread[], o: Pick<WithRequestsO
   const edits = threads.map((t) => new Edit(t)), live = edits.filter((e) => !isPointerThread(e.t)), those = live.filter((e) => !o.leave?.(e.t.id));
   const marks = threadNumbers(live, those, o), was = new Map(threads.map((t) => [t.id, t]));
   placeReactions(numberRequests(those, marks, was, () => true), new Set(), () => false, () => new Set(), () => false);
-  return { threads: edits.map((e) => e.t), marks };
+  return { threads: edits.map((e) => withoutPutOn(e.t)), marks };
 }
 
 /**
@@ -345,12 +352,13 @@ export function withNumbers(threads: readonly OrgThread[], o: Pick<WithRequestsO
  */
 function summariesSaid(live: readonly Edit[], curThreads: ReadonlyMap<string, OrgThread>, back = false): void {
   if (back) return;
+  const names = summaryNames([...curThreads.values()]);
   for (const e of live) {
     const before = curThreads.get(e.t.id);
-    if (!before || before.movedTo || before.mergedInto || before === e.t || e.t.reply_by === 'human' || e.t.state === 'needs' || !summaryUnsaid(e.t as never)) continue;
-    if (before.reply === e.t.reply && summaryUnsaid(before as never)) continue;
+    if (!before || before.movedTo || before.mergedInto || before === e.t || e.t.reply_by === 'human' || e.t.state === 'needs' || !unsaidNow(e.t, before, names)) continue;
+    if (before.reply === e.t.reply && unsaidNow(before)) continue;
     // By its own id: an Undo that gives the words their message back takes this one off (withoutCarried).
-    fileSummary(e, { carried: e.t.id, onCard: true });
+    fileSummary(e, { carried: e.t.id, onCard: true, putOn: [SUMMARY_PLACE] });
   }
 }
 
@@ -694,7 +702,7 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && heldBefore(g.e, m) && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: answerMark(m.answer) } : {}) }); return; }
       // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it.
       const x = xs.byMsg.get(m.id);
-      const replies = m.answer && heldBefore(g.e, m) ? [answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt)] : [];
+      const replies = m.answer && heldBefore(g.e, m) ? [{ ...answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt), putOn: [m.id] }] : [];
       g.e.setMessage(i, { req: no, round, ...askedIn(g.e, m), ...(replies.length ? { replies, answerFiled: answerMark(m.answer!) } : {}) });
     });
   }

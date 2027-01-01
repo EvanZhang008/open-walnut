@@ -16,7 +16,7 @@ import { asideNow } from './thread-message-fields.js';
 import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { NO_LINE_REPLY } from './thread-known.js';
 import { fileCarried, fileSummary, hisOwnWords, tellWaiting } from './thread-requests-replies.js';
-import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
+import { unsaidNow } from './which-message-name.js';
 import { keptDecisions } from './undecided.js';
 import { requestAt } from './thread-requests-said.js';
 import { keepAsWaited, namedAlone, noteLeft, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
@@ -78,7 +78,7 @@ const headOf = (t: OrgThread): string => splitEarlier(descriptionOf(t) ?? '').he
 /** The earlier notes the card keeps under or beside its own words. */
 const notesOf = (t: OrgThread): string[] => [...new Set([...notesIn(descriptionOf(t) ?? ''), ...(t.replyEarlier?.trim() ? [t.replyEarlier.trim()] : [])])];
 /** No message says the card's own words: his own (thread-requests-replies.ts hisOwnWords) or the agent's. */
-const headUnsaid = (t: OrgThread): boolean => summaryUnsaid(t as unknown as Status5Thread) && (t.reply_by !== 'human' || !!hisOwnWords(t));
+const headUnsaid = (t: OrgThread): boolean => unsaidNow(t) && (t.reply_by !== 'human' || !!hisOwnWords(t));
 /** Every word of the card's own stands in a message, each note too. */
 const allSaid = (t: OrgThread): boolean => notesOf(t).every((n) => numberedHolds(t as unknown as RequestThread, n)) && !headUnsaid(t);
 

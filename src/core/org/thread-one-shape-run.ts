@@ -104,6 +104,7 @@ import type { LeftWhy } from './thread-questions-back.js';
 import { questionsLost, type QuestionsOf, type QuestionsReport } from './thread-questions-lost.js';
 import type { OrgThread } from './threads-model.js';
 import { rewriteThreads, storedThreads, threadTaskIds } from './threads-store.js';
+import { keptNamed, named } from './which-message-name.js';
 import type { Rewritten, StoredThreads } from './threads-sync.js';
 
 /** What a caller did wrong, or what stopped a run before it wrote anything. */
@@ -348,13 +349,21 @@ async function work(node: string, now: number, steps: readonly string[], given?:
     // An empty place in the list is nobody's: it stays.
     if (!isRaw(kept)) { threads.push(kept); return; }
     if (inList(skip, idOf(kept))) { threads.push(kept); out.passed++; return; }
-    const at = { node, thread: idOf(kept) }, x = inShape(kept, (t) => readBy(is.read, t), now, steps, on);
+    // A step asks for one stored card many times over, before its change and after.
+    const cards = new WeakMap<object, { is: OrgThread | undefined }>(), read: ReadBy = (t) => {
+      let card = cards.get(t as Raw);
+      if (!card) { const c = readBy(is.read, t); cards.set(t as Raw, card = { is: c && named(c, undefined, true) }); }
+      return card.is;
+    };
+    const at = { node, thread: idOf(kept) }, x = inShape(kept, read, now, steps, on);
     out.made.push({ at, is: x });
     if (x.changes) ids.add(at.thread);
-    const not = x.changes ? holds?.(kept, x.made, (t) => readBy(is.read, t), now) : undefined;
+    const not = x.changes ? holds?.(kept, x.made, read, now) : undefined;
     out.faults.push(...x.faults.map((f) => ({ ...at, ...f })), ...(not ? [{ ...at, what: not }] : []));
     out.before = added(out.before, x.before); out.after = added(out.after, x.after);
-    threads.push(x.made);
+    // A message put on the card, or taken into another, may be the words it keeps outside one (which-message.ts).
+    const stands = x.changes ? read(x.made) : undefined;
+    threads.push(stands ? keptNamed(x.made, stands) : x.made);
   });
   await yieldLoopTurn();
   return out;
@@ -972,6 +981,9 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
         let thread = t, stays = 0;
         for (const u of undos.flatMap((of) => of(key))) { const r = takenBack(thread, u.was, u.made, u.joined); if (r.back) { thread = u.step === 'one_request' ? newStayKept(r.thread, thread, u.was, u.made) : r.thread; ids.add(idOf(t)); } moved.back += r.back; stays = Math.max(stays, r.kept); }
         moved.kept += stays;
+        // A message the change put there is gone again, or one is back: which of them the card's own words are is told anew.
+        const stands = thread === t ? undefined : readBy(read, thread);
+        if (stands) thread = keptNamed(thread, stands);
         const before = countThread(t, readBy(read, t), t0);
         counts = { before: added(counts.before, before), after: added(counts.after, thread === t ? before : countThread(thread, readBy(read, thread), t0)) };
         return thread;

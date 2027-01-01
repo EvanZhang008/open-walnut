@@ -8,8 +8,8 @@ import { readsNothing, stoodThen } from './reads-nothing.js';
 import { broughtAt, type HisAct } from './request-replied.js';
 import { asideNow } from './thread-message-fields.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
-import { saidBy } from './thread-unrecorded.js';
 import { readsWhatCameBefore, seenFrom } from './thread-view.js';
+import { isOfMessage, type WhichMessage } from './which-message.js';
 
 /** The newest of the user's messages to this node, any thread (every one he sends is filed). */
 export function lastUserAt(file: ThreadsFile): string | null {
@@ -19,7 +19,7 @@ export function lastUserAt(file: ThreadsFile): string | null {
 }
 
 /** A word of the node: an answer kept on his message, a first post, a summary, or a stored reply. */
-interface Word { id?: string; at: string; text: string; filedAt?: string }
+interface Word { id?: string; at: string; text: string; filedAt?: string; whichMessage?: WhichMessage }
 /**
  * Which words of the node card `t` had before him when he did `by`: filed by then (reads-nothing.ts stoodThen), brought there by a merge
  * by then (`joined`), on his screen as far as his page says (box-ref.ts drewLess), and not put aside until later. The one rule of the marks his words on the card write (threads-model.ts
@@ -29,7 +29,7 @@ export function hadOn(t: Pick<OrgThread, 'opener' | 'messages'>, by: HisAct): (w
   let later: ThreadReply[] | undefined;
   const not = drewNot(by.drewTo);
   const aside = (): ThreadReply[] => (later ??= [t.opener, ...t.messages].flatMap((h) => validReplies(h?.replies)).filter((r) => (!!r.id && not.has(r.id)) || asideNow(r, t.opener, Date.parse(by.at))));
-  return (word, joined = broughtAt(t, word)) => stoodThen(seenFrom(word), by) && stoodThen(joined, by) && !aside().some((r) => saidBy(word, r));
+  return (word, joined = broughtAt(t, word)) => stoodThen(seenFrom(word), by) && stoodThen(joined, by) && !aside().some((r) => (word.id ? word.id === r.id : isOfMessage(word, r)));
 }
 
 /**

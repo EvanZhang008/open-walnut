@@ -16,6 +16,7 @@ import { replyOfBox } from '../../../src/core/org/thread-requests';
 import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
 import type { UndoableChange } from '../../../src/core/org/thread-undoable';
 import type { OnQuestion } from '../../../src/core/org/thread-message-types';
+import type { WhichMessage } from '../../../src/core/org/which-message';
 import type { WentWords } from '../../../src/core/org/thread-went-words';
 
 /** An Org node's Threads: the user's own requests to it (src/core/org/threads-model.ts, the shape the route returns). */
@@ -44,6 +45,8 @@ export interface OrgThreadMessage {
     handedTo?: string[]
     /** When the leader filed it (src/core/org/thread-answer-write.ts ThreadAnswer.filedAt): the later of it and `at` counts (thread-view.ts seenFrom). */
     filedAt?: string
+    /** Which message of the node these words are (src/core/org/which-message.ts). */
+    whichMessage?: WhichMessage
   };
   readAt?: string;
   /** Filed as reading nothing before it: a follow-up is no receipt for the answers above it (src/core/org/thread-view.ts readsWhatCameBefore). */
@@ -129,6 +132,8 @@ export interface OrgThread {
   reply_host?: string;
   /** The id of the message `reply` is the words of (core/org/thread-types.ts). */
   last?: string;
+  /** Which messages of the node the summary is (core/org/which-message.ts). */
+  whichMessage?: WhichMessage;
   /** `reply` is the node's chat reply itself, not a summary written apart (experiment threads_reply_is_card). */
   replyIs?: 'reply';
   /** One line under the subject of what is newest, and when it was written (threads_reply_is_card; components/org/thread-reply-card-model.ts). */
@@ -177,7 +182,7 @@ export interface OrgThread {
   /** A node entry he acknowledged on its own (a boxed card's box): the opener's or the description's time (core threads-model.ts). */
   entriesRead?: { opener?: string; description?: string };
   /** The node opened the thread itself: its first post and where it came from. */
-  opener?: { text: string; at: string; from: string; ref?: string; by: string; sid?: string; host?: string };
+  opener?: { text: string; at: string; from: string; ref?: string; by: string; sid?: string; host?: string; whichMessage?: WhichMessage };
   /** Put aside until `until` (core/org/thread-view.ts snoozedNow says whether it still is). */
   snoozed?: { until: string; at: string; by: string };
   /** On his Watching list, whatever its state, and in its own group too (core/org/thread-view.ts watchingOf). */

@@ -21,6 +21,7 @@ import type { ThreadWordsOver } from './thread-words-over.js';
 import type { ThreadState } from './threads-model-facts.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import type { UserKind } from './user-kind.js';
+import type { WhichMessage } from './which-message.js';
 
 /** How the id of a thread looks. */
 export const THREAD_ID_RE = /^th-[a-f0-9]{6,32}$/;
@@ -50,6 +51,8 @@ export interface ThreadOpener extends RequestFields, Pick<ReplyItemFields, 'id' 
   text: string;
   at: string;
   from: ThreadSource;
+  /** Which stored message its words are (which-message.ts). */
+  whichMessage?: WhichMessage;
   /** What it points at: a task id, a letter id (lt-...), a mail's subject. */
   ref?: string;
   by: ThreadWriter;
@@ -271,6 +274,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
    * a card from before 2026-12-29, or words no message of the agent holds. An Undo reads it: that message is not taken off with the merge.
    */
   last?: string;
+  /** Which stored messages `reply` is, by id (which-message.ts): more than one where a write joined several for the card, and none for words of its own. `last` is another fact: whose turn put the words here, whatever became of them since. Added 2027-01-01; an older release keeps it unread. */
+  whichMessage?: WhichMessage;
   /** Its Requests, each a short record (request-records.ts), in the order the card draws them. Which one a message is in is its `in`. Added 2026-12-30; an older release keeps it unread. */
   reqs?: RequestRecord[];
   /**

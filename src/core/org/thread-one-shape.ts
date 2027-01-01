@@ -76,12 +76,13 @@ export function shaped(kept: unknown): { made: Raw; changes: boolean } {
   return { made, changes };
 }
 
-const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted((x as Raw)[k])])) : x);
+/** Which message words kept outside one are (which-message.ts) is said anew at the end of every write: no change of a step, and never a field of its own here. */
+const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).filter((k) => k !== 'whichMessage').sort().map((k) => [k, sorted((x as Raw)[k])])) : x);
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
 const headsBy = (x: Raw): Map<unknown, Raw> => { const out = new Map<unknown, Raw>(); withHeads(x, (h) => { out.set(h.id ?? null, h); return h; }); return out; };
 /** What holds the messages, each put back by itself, and the number the next one gets, which never goes back. */
-const NOT_FIELDS: ReadonlySet<string> = new Set(['opener', 'messages', 'replies', 'nextN']);
+const NOT_FIELDS: ReadonlySet<string> = new Set(['opener', 'messages', 'replies', 'nextN', 'whichMessage']);
 /** What the replies under his message hang on: the Request's number, and the mark that its answer is one of them. Without these the next write files that message anew and drops the replies. */
 const HELD_BY = ['req', 'reqNode', 'round', 'answerFiled'];
 /** The fields of a thread or of a message that are otherwise in `to` than in `from`. */

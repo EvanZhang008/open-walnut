@@ -34,7 +34,7 @@ const OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'b
 
 /** The fields that are one summary: its words, their time and writer, its parts, its note, its latest line. They go back together or not at all. */
 export const SUMMARY_FIELDS: ReadonlySet<string> = new Set([
-  'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote', 'replyJoined', 'reportSaid',
+  'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'whichMessage', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'seenNote', 'replyJoined', 'reportSaid',
   'latest', 'latest_at', 'latestSaid', 'latestCut', 'wordsOver', 'lineReplyAt', 'compact',
 ]);
 
@@ -261,8 +261,8 @@ export function takeStepOff(t: OrgThread, steps: readonly KeptStep[], key: strin
   const keys = Object.keys(step.fields).filter((k) => !o.stays?.includes(k));
   const summary = keys.filter((k) => SUMMARY_FIELDS.has(k));
   const asLeft = (k: string): boolean => keptSig(view[k]) === step.fields[k]!.left;
-  // The id of the message that says the summary goes with its words: one named since (thread-last-id.ts) is no change of them.
-  const stands = (k: string): boolean => (k === 'last' ? summary.every((x) => x === 'last' || asLeft(x)) : asLeft(k));
+  // The ids of the messages the summary is go with its words: one named since (thread-last-id.ts, which-message-name.ts) is no change of them.
+  const ids = (k: string): boolean => k === 'last' || k === 'whichMessage', stands = (k: string): boolean => (ids(k) ? summary.every((x) => ids(x) || asLeft(x)) : asLeft(k));
   const summaryBack = summary.every(stands) && !(t.replyAt && t.replyAt > step.at);
   const broughtLater = (m: ThreadMessage): boolean => later.some((s) => s.brought(m));
   const since = t.messages.some((m) => (m.at > step.at && !broughtLater(m)) || (m.answer?.at ?? '') > step.at);

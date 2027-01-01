@@ -17,7 +17,9 @@ import { readBefore } from './reply-turn-read.js';
 import { withOneBody } from './thread-one-body.js';
 import { oneCardOn } from './one-card.js';
 import { filingsSettled } from './thread-filings.js';
-import { giveOldReads, oldReadsGiven, withOldReads, type OldReadsStore } from './thread-old-reads.js';
+import { giveOldReads, oldReadsGiven } from './thread-old-reads.js';
+import type { StepStore } from './thread-node-steps.js';
+import { yieldLoopTurn } from '../task-store-load.js';
 import { answeredEmpty, nothingToReadText } from './thread-answered-readable.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
@@ -95,6 +97,7 @@ import { chatOnlyAfterWrite } from './thread-chat-only-write.js';
 import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
+import { isNamed, named, namedFile } from './which-message-name.js';
 import { closedUpdate, opensForNews } from './thread-closed-by.js';
 import { withLinesWaiting } from './thread-requests-edit.js';
 import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnQueuedNow, turnWritingNow, withFiledIds, withTurnWrites, writerNow } from './turn-wrote.js';
@@ -155,7 +158,7 @@ export async function readThreads(taskId: string): Promise<ThreadsFile> {
   if (isFollower()) {
     // A host's copy, only inside a read that asked for it (threads-copy-scope.ts); a node it lacks reads as before.
     const copied = await threadsCopyNow()?.file(taskId);
-    return copied ? askThreadsView(handedOut(copied)) : emptyThreads(taskId);
+    return copied ? askThreadsView(await handedOut(copied)) : emptyThreads(taskId);
   }
   return askThreadsView(await readStoredThreads(taskId));
 }
@@ -220,13 +223,14 @@ async function readStoredThreads(taskId: string, readErrors?: 'throw'): Promise<
   // A message a send filed after it answered (thread-filings.ts) is part of what every reader sees.
   await filingsSettled(taskId);
   await oldReadsFirst(taskId);
-  return threadsAsKept(taskId, readErrors);
+  return handedOut(await threadsAsKept(taskId, readErrors));
 }
+/** As they are stored, for the steps over older cards too: they look for a card that is not named yet. */
 async function threadsAsKept(taskId: string, readErrors?: 'throw'): Promise<ThreadsFile> {
   const named = threadsNamed();
-  if (await useThreadsDb()) { const seen = sharedShown(await dbReadThreads(taskId)); return handedOut(withNamed(seen, named, () => dbPastWeek(taskId, named, seen.threads))); }
+  if (await useThreadsDb()) { const seen = sharedShown(await dbReadThreads(taskId)); return withNamed(seen, named, () => dbPastWeek(taskId, named, seen.threads)); }
   const stored = await wholeFile(taskId, readErrors), seen = sharedShown(stored);
-  return handedOut(withNamed(seen, named, () => stored.threads.filter((t) => namesIt(t, named) && !seen.threads.includes(t))));
+  return withNamed(seen, named, () => stored.threads.filter((t) => namesIt(t, named) && !seen.threads.includes(t)));
 }
 
 /** A node's file whole, the closed cards out of sight too, as every reader of this version shares it. */
@@ -260,18 +264,18 @@ export async function threadsPastWeek(taskId: string): Promise<{ ids: readonly s
 }
 
 /**
- * How the one change of older cards (thread-old-reads.ts) reads and writes a node: beside the doors here, which wait for it. The write
- * puts marks alone, on what is stored at that moment: no number, act, push or event is made of it, for nothing was said.
+ * How the changes of older cards (thread-old-reads.ts) read and write a node: beside the doors here, which wait for them. The write
+ * puts marks and names alone, on what is stored at that moment: no number, act, push or event is made of it, for nothing was said.
  */
-const OLD_READS: OldReadsStore = {
+const OLD_READS: StepStore = {
   // What cannot be listed or read now is not "none": the change stays to do (its next start).
   nodes: async () => ((await useThreadsDb()) ? dbThreadNodes({ sure: true }) : jsonNodes({ sure: true })),
   read: async (taskId) => (await threadsAsKept(taskId, 'throw')).threads,
-  write: async (taskId, marks) => {
-    if ((await useThreadsDb()) && (await dbPutOnThreads(taskId, [...marks.keys()], (t) => withOldReads([t], marks)[0]!, threadsDbOnNow))) return;
+  write: async (taskId, ids, put) => {
+    if ((await useThreadsDb()) && (await dbPutOnThreads(taskId, ids, put, threadsDbOnNow))) return;
     await jsonReady(taskId);
-    const file = threadsFile(taskId), lang = await letterLang();
-    await updateJsonFile<unknown>(file, null, (raw) => { const cur = normalizeThreads(raw, taskId, lang); return { ...cur, threads: withOldReads(cur.threads, marks) }; });
+    const file = threadsFile(taskId), lang = await letterLang(), its = new Set(ids);
+    await updateJsonFile<unknown>(file, null, (raw) => { const cur = normalizeThreads(raw, taskId, lang); return { ...cur, threads: cur.threads.map((t) => (its.has(t.id) ? put(t) : t)) }; });
     noteThreadsWrite();
     forgetKeptJson(file);
   },
@@ -281,9 +285,41 @@ const oldReadsFirst = (taskId: string): Promise<void> | undefined => (threadsOnN
 export const giveOldReadsEverywhere = async (): Promise<void> => { if (threadsOnNow() && !isFollower()) await giveOldReads(OLD_READS); };
 
 /** The shared parse as readers get it: read only, one object per stored version, so a thread's pure readings are kept with it (thread-kept.ts). */
-function handedOut(file: ThreadsFile): ThreadsFile {
-  markThreadsReadOnly(file.threads);
-  return file;
+async function handedOut(file: ThreadsFile): Promise<ThreadsFile> {
+  // A node of many cards is gone through once per stored card, and the loop is let go in between.
+  if (!namedCopies.has(file)) {
+    for (const t of file.threads) { if (heldLong()) await yieldLoopTurn(); namedCard(t); }
+  }
+  const its = freezeReadForTests(namedCopy(file));
+  markThreadsReadOnly(its.threads);
+  return its;
+}
+const NAME_SLICE_MS = 8;
+/** Since when the loop has had no turn, as far as the naming knows: many small nodes read one after another add up. */
+let heldSince: number | undefined;
+function heldLong(): boolean {
+  if (heldSince === undefined) { heldSince = performance.now(); void yieldLoopTurn().then(() => { heldSince = undefined; }); }
+  return performance.now() - heldSince > NAME_SLICE_MS;
+}
+/**
+ * A file with a card that names no message for its words yet (which-message-name.ts) as every reader and every write gets it: named, one copy per stored card, and
+ * nothing is stored by a read. A start has named a server's own cards (OLD_READS), so this is for what an older version wrote beside this one, and for the
+ * companion of an older server.
+ */
+function namedCopy(file: ThreadsFile): ThreadsFile {
+  const hit = namedCopies.get(file);
+  if (hit) return hit;
+  const threads = file.threads.map(namedCard), made = threads.every((t, i) => t === file.threads[i]) ? file : { ...file, threads };
+  namedCopies.set(file, made);
+  return made;
+}
+const namedCopies = new WeakMap<ThreadsFile, ThreadsFile>();
+/** Each card as named, told once: a card read is never changed in place, and most stand in many versions of their file. */
+const namedCards = new WeakMap<OrgThread, OrgThread>();
+function namedCard(t: OrgThread): OrgThread {
+  let now = namedCards.get(t);
+  if (!now) { now = isNamed(t) ? t : named(t); namedCards.set(t, now); namedCards.set(now, now); }
+  return now;
 }
 
 /**
@@ -302,11 +338,13 @@ export async function listThreadNodes(): Promise<string[]> {
 export async function storedThreads(taskId: string): Promise<StoredThreads> {
   await filingsSettled(taskId);
   await oldReadsFirst(taskId);
-  if (await useThreadsDb()) return dbStoredNode(taskId);
+  // As every reader gets it: naming the messages its words are (namedCopy).
+  const asRead = (t: OrgThread | undefined): OrgThread | undefined => t && named(t);
+  if (await useThreadsDb()) { const node = await dbStoredNode(taskId); return { ...node, read: (t) => asRead(node.read(t)) }; }
   await jsonReady(taskId);
   const raw = await readJsonFile<unknown>(threadsFile(taskId), null, { readErrors: 'throw' });
   const lang = await letterLang();
-  return { stored: raw, read: (t) => normalizeThreads({ version: 1, taskId, threads: [structuredClone(t)] }, taskId, lang).threads[0] };
+  return { stored: raw, read: (t) => asRead(normalizeThreads({ version: 1, taskId, threads: [structuredClone(t)] }, taskId, lang).threads[0]) };
 }
 
 /**
@@ -479,9 +517,12 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // A status report's question is no turn's write, and says its session itself (`reader`).
   const waitingOn = await (await import('./reply-queued.js')).waitingForWrite(writerNow() ?? opts.reader, turnQueuedNow());
   const stepAll = (raw: ThreadsFile): ThreadsFile => {
+    // The rules of a write go by the messages a card's words are, as every reader does (namedCopy).
     // A card's question and the message that asks it say one thing before any rule reads them (ask-words.ts); a write that only moves things leaves them.
-    const read = opts.move ? raw : oneQuestions(raw), waiting = waitingOn(read.threads);
-    return untouchedAsStored(raw, read, waiting.size ? withLinesWaiting(waiting, () => stepOne(read)) : stepOne(read));
+    const had = namedCopy(raw), read = opts.move ? had : oneQuestions(had), waiting = waitingOn(read.threads);
+    const made = waiting.size ? withLinesWaiting(waiting, () => stepOne(read)) : stepOne(read), named = namedFile(raw, read, made);
+    if (named !== made) out = freshOut(out, named);
+    return untouchedAsStored(raw, read, named);
   };
   const stepOne = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).

@@ -88,6 +88,8 @@ import { liveHeld } from './held-marks.js';
 import { normalizeThreadLetter } from './letter-thread-model.js';
 import { normalizeThreadChoice } from './choice-thread-model.js';
 import { normalizeWordsOver, wordsOverMark } from './thread-words-over.js';
+import { summaryKept } from './which-message.js';
+import { named as namedIn, summaryNames } from './which-message-name.js';
 import { carriedSummaryOf, leftReplyStands, mergeCarryOf, type CarriedSummary, type MergeCarry } from './thread-merge-carry.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { inReplyTurn, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
@@ -1191,7 +1193,7 @@ function recordReaction(t: OrgThread, by: HisAct): OrgThread {
   // The known mark covers the answers before the first one he had not before him.
   const firstUnread = messages.findIndex((m) => m.answer && !(m.readAt && m.readAt >= seenFrom(m.answer)) && seenFrom(m.answer) <= by.at);
   const last = [...(firstUnread < 0 ? messages : messages.slice(0, firstUnread))].reverse().find((m) => m.answer && m.readAt);
-  const o = t.opener, summary = summaryAt(t), says = descriptionOf(t)?.trim() ?? '', saw = !!summary && !!says && had({ at: summary, text: says }, summaryReachedAt(t));
+  const o = t.opener, summary = summaryAt(t), says = descriptionOf(t)?.trim() ?? '', saw = !!summary && !!says && had({ at: summary, ...summaryKept(t) }, summaryReachedAt(t));
   const entries = { ...(o && !hisOpener(o) && had(o) && !asideNow({ from: 'opener' }, o, now) ? { opener: o.at } : {}), ...(saw ? { description: summary } : {}) };
   return { ...t, reactedAt, messages, ...(Object.keys(entries).length ? { entriesRead: { ...t.entriesRead, ...entries } } : {}),
     // A human known mark reads the summary of its time too: none over one he put aside, and of no later time than he read to, or marked himself.
@@ -2075,6 +2077,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...turn,
   };
   if (carry && carried) applyCarry(next, from, into, carry.top === 'opener', carried);
+  // Which messages its words are now, those that came over with it too: what is read of it from here on asks that (which-message-name.ts).
+  Object.assign(next, namedIn(next, into, false, summaryNames([from])));
   // Unread words of the moving card on top are read by nothing he did on this card before they came (the summary's own time stays).
   if (carry?.raises) next.replyJoined = { key: replyKeyOf(next.reply), at };
   // The kept card's combined replies (thread-compact.ts) stand only while their parts do: one that

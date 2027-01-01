@@ -69,6 +69,8 @@ export class Edit {
   get msgs(): Msg[] { return this.t.messages as Msg[]; }
   get opener(): (RequestFields & NonNullable<OrgThread['opener']>) | undefined { return this.t.opener as never; }
   setThread(patch: Partial<OrgThread>): void { this.copy(); this.t = { ...this.t, ...patch }; }
+  /** The card with the fields that name its own messages put on it (which-message-name.ts). */
+  name(t: OrgThread): void { if (t === this.t) return; this.copied = true; this.t = t; this.idx = null; }
   setMessage(i: number, patch: Partial<Msg>): void {
     this.copy();
     this.t.messages[i] = { ...this.t.messages[i]!, ...patch } as ThreadMessage;

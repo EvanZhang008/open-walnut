@@ -16,6 +16,7 @@ import { choicesOf } from './thread-ask-choices.js';
 import type { ThreadReply } from './thread-requests.js';
 import { bare, norm, sameQuestionText, saysOnlyAsk, standsIn, withoutAsk } from './thread-text-stands.js';
 import { asksDecision } from './undecided.js';
+import { named } from './which-message-name.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -77,7 +78,8 @@ export function oneQuestion(t: OrgThread): OrgThread {
 
 /** Every card of `file` so (oneQuestion); `file` itself where none changes. */
 export function oneQuestions(file: ThreadsFile): ThreadsFile {
-  const threads = file.threads.map(oneQuestion);
+  // A question that took in the words over it may be the message the card's summary is (which-message.ts).
+  const threads = file.threads.map((t) => { const now = oneQuestion(t); return now === t ? t : named(now, t); });
   return threads.some((t, i) => t !== file.threads[i]) ? { ...file, threads } : file;
 }
 

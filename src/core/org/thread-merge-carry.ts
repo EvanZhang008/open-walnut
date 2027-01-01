@@ -36,7 +36,7 @@ import { heldResult } from './thread-words-over.js';
 import { cardSummaryOf } from './thread-one-matter.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { replyHead } from './thread-latest-write.js';
-import { saysSummary, type Status5Thread } from './thread-status5.js';
+import { isOfMessage, summaryKept } from './which-message.js';
 import { validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { cardSays } from './thread-said.js';
 
@@ -87,7 +87,7 @@ const leftSaid = (t: Card): ThreadReply[] => [t.opener, ...t.messages].flatMap((
 
 /** The card's summary is what an earlier merge left open, and he has not read it. Pure. */
 function leftUnread(t: Card): boolean {
-  return summaryUnread(t) && leftSaid(t).some((r) => saysSummary(t as unknown as Status5Thread, r.text));
+  return summaryUnread(t) && leftSaid(t).some((r) => isOfMessage(summaryKept(t), r));
 }
 
 /** What an earlier merge left open is a reply of its own on the card, and he has not acted on it: it keeps the card in his sight by itself (hasUnreadReply), whatever the state. Pure. */

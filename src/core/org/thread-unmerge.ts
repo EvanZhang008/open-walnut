@@ -42,7 +42,7 @@ import { mergedAway, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
 import { filedOf, isFiled, postInAsk, postInReply, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
-import { saysSummary, type Status5Thread } from './thread-status5.js';
+import { named as namedIn, saysSummary } from './which-message-name.js';
 import { fallbackTitle, moveStands, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { actedOn, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
@@ -169,7 +169,7 @@ function keptWordsStay(file: ThreadsFile, intoId: string, fromId: string, kept: 
   const said = new Set(paragraphs(kept?.from.reply));
   const filedSince = (r: Reply & { filedAt?: string }): boolean => !!r.text && r.from === 'summary' && !!mergedAt && (r.filedAt ?? '') >= mergedAt && !others.has(r.id ?? '') && !itsLast(r) && paragraphs(r.text).every((p) => said.has(p));
   // The kept thread's summary as it reads now, written into a message the merge had filed, and none of what the merged one said: it stays with that summary.
-  const says = (of: unknown, r: Reply): boolean => !!of && saysSummary(of as Status5Thread, r.text!);
+  const says = (of: unknown, r: Reply): boolean => !!of && saysSummary(of, r.text!);
   const itsNow = (r: Reply): boolean => r.from === 'summary' && !!r.text && says(t, r) && !says(kept?.from, r);
   const stays = (r: Reply & { filedAt?: string }): boolean => !!r.id && !filedSince(r) && !itsLast(r) && !mine.some((f) => isFiled(r, f)) && (others.has(r.id) || ((r.from === 'summary' || r.from === 'ask') && !!mergedAt && (r.filedAt ?? '') >= mergedAt) || itsNow(r));
   const repliesAt = (m: ThreadMessage): Reply[] => (m as unknown as WithReplies).replies ?? [];
@@ -353,7 +353,8 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   const askStays = answeredThere ? ASK_PLACE : [];
   const settled = kept ? settledSince(built, into, asks, mergedAt ?? at) : answeredEmpty(built) ? { ...built, state: 'working' as const } : built;
   const unasked: OrgThread = answeredThere ? (({ reportAsk: _r, askThread: _a, ...rest }) => rest)(settled) : settled;
-  const thread = kept && mergedAt ? ackedSince(own.summaryRead ? { ...unasked, entriesRead: { ...unasked.entriesRead, ...own.summaryRead } } : unasked, mergedAt, sharedAnswers(cur.threads)) : unasked;
+  // Messages filed while it was merged went home with it: which of them its words are is told anew before it is asked what he has read.
+  const thread = kept && mergedAt ? ackedSince(namedIn(own.summaryRead ? { ...unasked, entriesRead: { ...unasked.entriesRead, ...own.summaryRead } } : unasked, undefined, true), mergedAt, sharedAnswers(cur.threads)) : unasked;
 
   // Its id, and the ids that went back with it, name the kept thread no longer (threadIdNow).
   const was = (next.was ?? []).filter((id) => id !== fromId && !ownIds.has(id));

@@ -18,7 +18,7 @@ export function fileUnrecorded(e: Edit): void {
     if (!slot || slot.at !== u.at || on?.req === undefined) continue;
     const key = requestKey(on.req, on.reqNode), head = e.head(key), round = e.round(key, FIRST_ROUND);
     if (!head) continue;
-    fileCarried(head, round, post ? openerReply(slot, round, false) : answerReply(slot, round, false), i);
+    fileCarried(head, round, { ...(post ? openerReply(slot, round, false) : answerReply(slot, round, false)), putOn: [u.under] }, i);
     if (!post) e.setMessage(i, { answerFiled: answerMark(slot) });
   }
 }

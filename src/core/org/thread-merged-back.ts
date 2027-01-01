@@ -21,7 +21,8 @@ import { REPLY_ID_RE } from './thread-message-fields.js';
 import { countThread, isRaw, refOf, repliesIn, storedReplies, withHeads, type Raw, type ShapeCounts } from './thread-one-shape.js';
 import { norm } from './thread-text-stands.js';
 import type { ReadBy } from './thread-one-shape-once.js';
-import { saysSummary, statusItemsOf, type Status5Thread } from './thread-status5.js';
+import { statusItemsOf, type Status5Thread } from './thread-status5.js';
+import { isOfMessage, summaryKept } from './which-message.js';
 import { newReplyId } from './thread-reply-id.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -68,7 +69,7 @@ export function putBack(kept: Raw, lost: Lost, read: ReadBy, now: number, there:
   const t = read(kept), waits = waitsOn(kept, read);
   const was = asks(kept, read, now), changes = (b: PutBack): string[] => {
     const is = asks(b.made, read, now), unread = new Set(b.put.filter((x) => x.mark === 'unread').map((x) => x.reply));
-    if (t && unread.size && summaryAlone(kept, read) && !summaryAlone(b.made, read) && storedReplies(b.made).some((r) => unread.has(String(r.id)) && saysSummary(t as unknown as Status5Thread, String(r.text)))) b.summary = true;
+    if (t && unread.size && summaryAlone(kept, read) && !summaryAlone(b.made, read) && [...unread].some((id) => isOfMessage(summaryKept(read(b.made)!), { id }))) b.summary = true;
     return [...(was.decisions === is.decisions ? [] : ['decisions']), ...(was.unanswered === is.unanswered ? [] : ['unanswered']), ...(is.unread === was.unread + unread.size - b.acts.length - (b.summary ? 1 : 0) ? [] : ['unread'])];
   };
   const [plain, news] = [false, true].map((asNews) => build(kept, lost, there, waits, asNews)) as [PutBack, PutBack];

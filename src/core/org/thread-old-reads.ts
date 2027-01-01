@@ -8,23 +8,10 @@
  *  - The mark is the one a reply on the card writes: on an answer the time of the message of his that read it, on a first post or a summary
  *    its own time. Every release reads it. A decision that waits for him and words he put aside get none: they stay his. All others keep what
  *    every reader said of them, also where the reply that records them is not acted on: the page goes on saying that of the message.
- *  - No node is read or written before its change is made: each door of the store waits for it (threads-store.ts oldReadsFirst), so nothing
- *    is unread on the way, and no write settles or reopens a card by what is not marked yet. The server goes through the other nodes itself.
- *  - The nodes' changes run one after another, each from a new turn of the loop, one somebody asks for before those nobody did.
- *  - STATE is kept before the first card is changed, with `since` and the nodes to do, and again at the end with those that failed: cut
- *    short, the next start goes on, and finds nothing to do on a node that was done. A node made later is in no list. Where the nodes
- *    cannot be listed, `since` alone is kept, and the next start lists them.
+ *  - How it goes over the nodes, each before its first reader and once per home: thread-node-steps.ts.
  *  - No copy of a node is kept: marks are only added, and the release before reads the same cards the same. Going back to it and updating
  *    again, words read only by the guess in between are unread again: the change is made once.
- *
- * Ids and counts in the log, never a word.
  */
-import path from 'node:path';
-import { WALNUT_HOME } from '../../constants.js';
-import { log } from '../../logging/index.js';
-import { homeWritesStopped } from '../../lib/leader-clocks.js';
-import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
-import { yieldLoopTurn } from '../task-store-load.js';
 import { joinedCardAt } from './choice-card-at.js';
 import { readsNothing, readsOneBox, sentLive, typedOnItsCard } from './reads-nothing.js';
 import { heldForHisAct } from './thread-answer-facts.js';
@@ -32,13 +19,14 @@ import { storedReplies } from './thread-one-shape.js';
 import { carriedNote, earlierNoteOf, joinedNote, noteSeen, summaryHost } from './thread-reply-view.js';
 import { isPointerThread } from './thread-requests.js';
 import { cardSays, markedAnswer } from './thread-said.js';
-import { DECISION_KEY, messageStatus, OPENER_KEY, saysSummary, statusItemsOf, SUMMARY_KEY, type Status5Thread } from './thread-status5.js';
+import { DECISION_KEY, messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, type Status5Thread } from './thread-status5.js';
+import { overNodes, type StepStore } from './thread-node-steps.js';
 import { opened } from './thread-step-check.js';
-import { standsIn } from './thread-text-stands.js';
-import { saidBy } from './thread-unrecorded.js';
+import { summaryKept } from './which-message.js';
+import { isNamed, named } from './which-message-name.js';
+import { saysHead, saysKept, standsIn } from './which-message-words.js';
 import { carriedNoteText, exchangesOf, joinedNoteUnread, onSummarySince, readsAsReaction, seenFrom, summaryAt, summaryUnread, type ThreadExchange } from './thread-view.js';
 import { knownAsReceipts, type OrgThread, type ThreadMessage } from './threads-model.js';
-import { oldReadsStart } from './threads-boot-arm.js';
 
 type Exchange = ThreadExchange<ThreadMessage>;
 /** The marks one card gets: when he read the answer kept on each message, and the first post and summary he read. */
@@ -92,13 +80,14 @@ function keptForHim(t: OrgThread, xs: readonly Exchange[], keys: readonly string
     const x = xs.find((e) => keyOf(e) === key), said = x?.answer ?? x?.opener;
     // A summary that is one of those is told by it; then the note under it is what is left.
     const note = !x && summaryHost(t, xs, undefined, true) ? carriedNoteText(t) ?? '' : undefined, own = new Set([DECISION_KEY, ...(x?.opener ? [OPENER_KEY] : x?.messages.map((m) => m.id) ?? [])]);
-    const replies = items.filter(({ reply }) => { const r = reply!.r; return said ? saidBy(said, r) : note === undefined ? saysSummary(its, r.text) : standsIn(note, r.text); });
+    const replies = items.filter(({ reply }) => { const r = reply!.r; return said ? saysKept(said, r) : note === undefined ? saysHead(summaryKept(t).text, r) : standsIn(note, r.text); });
     const here = replies.filter((i) => i.boxes?.some((b) => own.has(b)));
     return (here.length ? here : replies).some((i) => { const s = messageStatus(i.item, now); return s === 'decide' || s === 'wait'; });
   }));
 }
 
-const withReads = (t: OrgThread, { readAt, entries }: OldReads): OrgThread => ({
+/** `t` with those marks. Pure. */
+export const withReads = (t: OrgThread, { readAt, entries }: OldReads): OrgThread => ({
   ...t, messages: t.messages.map((m) => { const at = readAt.get(m.id); return at && m.answer && !(m.readAt && m.readAt >= at) ? { ...m, readAt: at } : m; }),
   ...(Object.keys(entries).length ? { entriesRead: { ...t.entriesRead, ...entries } } : {}),
 });
@@ -106,7 +95,7 @@ const withReads = (t: OrgThread, { readAt, entries }: OldReads): OrgThread => ({
 /** The marks `t` is to get, judged as it would stand open, for his reopen or news opens it again; null for none. Pure. */
 export function oldReadsOf(t: OrgThread, since: string, now: number): OldReads | null {
   if (isPointerThread(t)) return null;
-  const was = opened(t), done = new Set<string>();
+  const was = named(opened(t)), done = new Set<string>();
   let is = was, entries: OldReads['entries'] = {};
   // One mark may show another is needed: the note under a summary, then the answer that summary is.
   for (;;) {
@@ -122,85 +111,15 @@ export function oldReadsOf(t: OrgThread, since: string, now: number): OldReads |
   const had = new Map(was.messages.map((m) => [m.id, m.readAt]));
   return { readAt: new Map(is.messages.flatMap((m): Array<[string, string]> => (m.readAt && m.readAt !== had.get(m.id) ? [[m.id, m.readAt]] : []))), entries };
 }
-/** `threads` with their marks put, each on the card as it is now. */
-export const withOldReads = (threads: readonly OrgThread[], marks: ReadonlyMap<string, OldReads>): OrgThread[] => threads.map((t) => { const m = marks.get(t.id); return m ? withReads(t, m) : t; });
+/** Each card of before with its marks, on the card as it is stored then. */
+const OLD_READS = overNodes({ keptIn: 'org/threads-old-reads.json', what: 'marked read by what he had read', changeOf: (t, since, now) => { const m = oldReadsOf(t, since, now); return m ? (is) => withReads(is, m) : null; } });
+/** Each card of before, and each an older version wrote since, naming the messages its words are (which-message-name.ts): what every reader goes by. */
+const NAMES = overNodes({ what: 'named the messages their words are', changeOf: (t) => (isNamed(t) || named(t) === t ? null : (is) => named(is)) });
 
-/** How the store reads and writes a node beside its own doors, which wait for this change. */
-export interface OldReadsStore { nodes: () => Promise<string[]>; read: (node: string) => Promise<readonly OrgThread[]>; write: (node: string, marks: ReadonlyMap<string, OldReads>) => Promise<void> }
-interface State { since: string; left?: string[] }
-const STATE = 'org/threads-old-reads.json', stateFile = (): string => path.join(WALNUT_HOME, STATE);
-/** The loop is let go after this long, between two cards. */
-const SLICE_MS = 10;
-
-let begun: Promise<{ since: string; left: Set<string> } | null> | null = null, start = 0, over = 0;
-const runs = new Map<string, Promise<void>>();
-/** The end of the last change asked for: many nodes asked for at once never add their slices up in one turn of the loop. */
-let line: Promise<void> = Promise.resolve();
-/** A server's start asked for the change (threads-boot-arm.ts armOldReads), and it is not over. No other process makes it. */
-function armed(): boolean {
-  const s = oldReadsStart();
-  if (!s || s === over) return false;
-  if (s !== start) { start = s; begun = null; runs.clear(); }
-  return true;
+/** The steps of `node`, each on what the one before left, made or waited for; undefined (nothing to wait for) once every node has them, or where no start asked for them. It never throws. */
+export function oldReadsGiven(node: string, store: StepStore): Promise<void> | undefined {
+  const first = NAMES.given(node, store);
+  return first ? first.then(() => OLD_READS.given(node, store)) : OLD_READS.given(node, store);
 }
-
-async function begin(store: OldReadsStore): Promise<{ since: string; left: Set<string> } | null> {
-  try {
-    const kept = await readJsonFile<State | null>(stateFile(), null, { readErrors: 'throw' }), since = kept?.since ?? new Date().toISOString();
-    let left = kept?.left;
-    if (!left) try { left = await store.nodes(); } finally { await writeJsonFile(stateFile(), { since, left } satisfies State, { durable: true }); }
-    if (!left.length) over = start;
-    return { since, left: new Set(left) };
-  } catch (err) {
-    over = start;
-    log.task.warn('org threads: the read marks of older cards wait for the next start', { error: err instanceof Error ? err.message : String(err) });
-    return null;
-  }
-}
-
-async function change(node: string, since: string, store: OldReadsStore): Promise<boolean> {
-  try {
-    await yieldLoopTurn();
-    const marks = new Map<string, OldReads>(), now = Date.now();
-    let from = performance.now();
-    for (const t of await store.read(node)) {
-      if (performance.now() - from > SLICE_MS) { await yieldLoopTurn(); from = performance.now(); }
-      const m = oldReadsOf(t, since, now);
-      if (m) marks.set(t.id, m);
-    }
-    if (homeWritesStopped()) throw new Error('this server is stopping');
-    if (marks.size) await store.write(node, marks);
-    if (marks.size) log.task.info('org threads: older cards marked read by what he had read', { node, cards: marks.size });
-    return true;
-  } catch (err) {
-    log.task.warn('org threads: a node keeps its older cards as they are until the next start', { node, error: err instanceof Error ? err.message : String(err) });
-    return false;
-  }
-}
-
-/** The change of `node`, made after the one before it in line or waited for; undefined for a node that has it. */
-function given(node: string, s: { since: string; left: Set<string> }, store: OldReadsStore): Promise<void> | undefined {
-  if (!s.left.has(node)) return undefined;
-  let run = runs.get(node);
-  if (!run) runs.set(node, line = run = line.then(() => change(node, s.since, store)).then((ok) => { if (ok) s.left.delete(node); }));
-  return run;
-}
-/** The change of `node`, made or waited for; undefined (nothing to wait for) once every node has it, or where no start asked for it. It never throws. */
-export function oldReadsGiven(node: string, store: OldReadsStore): Promise<void> | undefined {
-  return armed() ? (begun ??= begin(store)).then((s) => (s ? given(node, s, store) : undefined)) : undefined;
-}
-
-/** Every node that has it still to come, one after another, and what is left of them kept. */
-export async function giveOldReads(store: OldReadsStore): Promise<void> {
-  if (!armed()) return;
-  const s = await (begun ??= begin(store));
-  // None left here may be the readers' doing: that it is done is still to be kept.
-  if (!s || over === start) return;
-  for (const node of [...s.left]) {
-    // Only once nobody waits for another, so one asked for has at most the change under way before it.
-    for (let last; last !== line;) await (last = line);
-    await given(node, s, store);
-  }
-  await writeJsonFile(stateFile(), { since: s.since, left: [...s.left] } satisfies State, { durable: true });
-  if (!s.left.size) over = start;
-}
+/** The steps for every node that has one still to come, one after another. */
+export async function giveOldReads(store: StepStore): Promise<void> { await NAMES.all(store); await OLD_READS.all(store); }

@@ -207,7 +207,7 @@ function fileOldSlot(e: Edit, key: string, before: OrgThread | undefined): strin
   const { i, a, stands } = slot, replies = head.replies();
   const r = answerReply(a, e.round(key, FIRST_ROUND), !!slot.read, slot.read, replies.reduce((n, x) => Math.max(n, replyPlace(x.name)), 0) + 1);
   if (isTold(r)) return null;
-  head.set({ replies: [...replies, r] }, new Map([[r.name, i]]));
+  head.set({ replies: [...replies, stands ? { ...r, putOn: [e.msgs[i]!.id] } : r] }, new Map([[r.name, i]]));
   if (stands) e.setMessage(i, { answerFiled: answerMark(a) });
   return r.name;
 }
