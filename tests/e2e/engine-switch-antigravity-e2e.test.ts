@@ -269,7 +269,7 @@ describe('a switch to Antigravity that fails leaves the task working', () => {
       const r = await switchTo(taskId, 'antigravity', 'are you there?')
       expect(r.status, JSON.stringify(r.json)).toBe(409)
       expect(r.json.code).toBe('engine_off')
-      expect(r.json.error).toMatch(/^Antigravity: Off in Settings > Experimental/)
+      expect(r.json.error).toMatch(/^Antigravity is turned off in Settings > Experimental\./)
       expect((await getSessionsForTask(taskId)).length).toBe(sessionsBefore)
       expect(prompts().length).toBe(promptsBefore)
       await stillOnClaude(taskId, sid, 'still on Claude Code?')
