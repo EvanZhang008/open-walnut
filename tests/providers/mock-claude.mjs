@@ -595,10 +595,15 @@ if (inputFormat === 'stream-json') {
           // side_question: the answer as a real model writes it (mock-claude-side-answer.mjs).
           // Mirror the real CLI's 3-level nesting: response.response.response.
           const response = sideQuestionAnswer(String(parsed.request.question ?? ''));
-          process.stdout.write(JSON.stringify({
+          const answer = () => process.stdout.write(JSON.stringify({
             type: 'control_response',
             response: { subtype: 'success', request_id: parsed.request_id, response: { response } },
           }) + '\n');
+          // MOCK_SIDE_ANSWER_HOLD_FILE: while that file is there the answer is still being written, as a long
+          // conversation's summary is for minutes (a minute at most, so a test that fails leaves nothing waiting).
+          const holdFile = process.env.MOCK_SIDE_ANSWER_HOLD_FILE, heldUntil = Date.now() + 60_000;
+          const answerWhenLet = () => (holdFile && fs.existsSync(holdFile) && Date.now() < heldUntil ? setTimeout(answerWhenLet, 50) : answer());
+          answerWhenLet();
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'generate_session_title') {
           // The auto-title caller wraps the message in a context envelope
           // ("Current session title: …\nUser's first message: <msg>") — unwrap

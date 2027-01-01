@@ -24,6 +24,7 @@ import { parseSessionEnvelopes, type SessionEnvelopeKind } from '../../src/lib/h
 import { isHistoryUserTurn } from '../../src/lib/history-turn-window.js'
 import { RIDER_NOTICE_OUTCOMES, splitLeadingRiders } from '../../src/lib/history-walnut-riders.js'
 import { SessionEnvelopeSegments } from '@/components/sessions/SessionProvenanceCard'
+import { frameAsWalnut } from '../../src/core/sessions/send-frame.js'
 import { _clearOpenedFolds } from '@/components/sessions/message-fold'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
@@ -76,10 +77,10 @@ const NO_HEAD: Partial<Record<SessionEnvelopeKind, string>> = {
   'reply-request': 'a bare reply trailer: one instruction line, no sender, no words',
 }
 
-function render(text: string): string {
+function render(text: string, props: { opening?: boolean } = {}): string {
   const segments = parseSessionEnvelopes(text)
   expect(segments, 'the sample parses').toBeTruthy()
-  return renderToStaticMarkup(createElement(SessionEnvelopeSegments, { segments: segments! }))
+  return renderToStaticMarkup(createElement(SessionEnvelopeSegments, { segments: segments!, ...props }))
 }
 
 beforeEach(() => _clearOpenedFolds())
@@ -122,6 +123,15 @@ describe('every incoming kind reads Who, Title, Summary, Details, folded', () =>
     const html = render(env('kind="notification" from="Walnut" about="Lead" about-task="mw0abcde-4444" outcome="org-update"', 'Org update since 2 h ago:\n- Walnut: 2 done, 3 new\n- Inbox: 1 done'))
     expect(html).toMatch(/class="op-card-summary"[^>]*><span>Walnut: 2 done, 3 new Inbox: 1 done</)
   })
+})
+
+it('the message that started a session shows its words, but not Walnut\'s own note to the engine that takes a task over', () => {
+  expect(render(SAMPLES['peer-note'], { opening: true })).toContain('opening-message-words')
+  for (const source of ['engine-switch', 'task-move']) {
+    const html = render(frameAsWalnut('Go on with the work from where it stood.', source), { opening: true })
+    expect(html, source).toContain('data-folded="true"')
+    expect(html, source).not.toContain('opening-message-words')
+  }
 })
 
 describe('every incoming row folds into the turn', () => {
