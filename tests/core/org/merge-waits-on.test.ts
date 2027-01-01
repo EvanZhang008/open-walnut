@@ -17,6 +17,7 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { noteLeft } from '../../../src/core/org/thread-merge-left.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -101,5 +102,19 @@ describe.each([['the files', false], ['the database', true]])('on %s', (_name, d
     expect(await now(waits)).toEqual({ stored: 'working', waits: 1 })
     await turn(`The birch is nine years old.\n\n${line(waits, 'done')}`)
     expect((await now(waits)).waits).toBe(0)
+  })
+
+  it.each([['the card he waits on into the done one', 'waits', false], ['the done one into the card he waits on', 'done', false], ['the card he waits on into one that waits on his decision', 'waits', true]] as const)('a line on what is left open answers none of his messages: %s', async (_what, from, decides) => {
+    const c = await two(), into = from === 'done' ? c.waits : c.done
+    if (decides) await turn(`<walnut-card thread="${into}" needs="you" ask="Cut the ash again?" options="Yes; No" kind="decision" why="it is his tree" latest="Looked at"/>`)
+    const was = [await now(c.waits), await now(c.done)], moving = (await file()).threads.find((x) => x.id === c[from])!
+    await store.mergeThread(writer, c[from], into, `task:${writer}` as never, {} as never)
+    const { unsaid } = await noteLeft({ node: writer, into, from: moving, left: 'How old the birch is waits on an answer.', by: `task:${writer}` })
+    expect(unsaid).toBeUndefined()
+    const held = (await file()).threads.find((x) => x.id === into)!
+    expect(JSON.stringify(held)).toContain('How old the birch is waits on an answer.')
+    expect((await now(into)).waits).toBe(1)
+    await undo(into)
+    expect([await now(c.waits), await now(c.done)]).toEqual(was)
   })
 })

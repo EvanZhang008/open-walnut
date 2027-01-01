@@ -57,7 +57,7 @@ describe('where what is left is written on the kept card', () => {
     for (const state of ['working', 'answered'] as const) {
       const w = leftWrite(card('th-b00001', { state }), from, 'Which supplier is not decided.');
       expect(w?.patch).toEqual({ state: 'working', reply: 'Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)' });
-      expect(w?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true }]);
+      expect(w?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true, owed: true }]);
     }
   });
 
@@ -68,7 +68,7 @@ describe('where what is left is written on the kept card', () => {
   it('a card that waits on his decision: one more message, its own words not written again and its state not touched', () => {
     const w = leftWrite(card('th-b00001', { state: 'needs', ask: 'Which bed first?', reply: 'Start with the north bed.' }), from, 'Which supplier is not decided.');
     expect(w?.patch.state).toBeUndefined();
-    expect(w?.said).toBeUndefined();
+    expect(w?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true, owed: true }]);
     expect(w?.patch.reply).toBe('Which supplier is not decided.\n\nMerged in: [Order the seeds](thread:th-a00001)');
   });
 
@@ -76,7 +76,7 @@ describe('where what is left is written on the kept card', () => {
     const t = card('th-b00001');
     const his = { ...t.messages[0]!, req: 4 };
     const came = { ...his, id: 'tm-a0000101', req: 7, mergedFrom: 'th-a00001' };
-    expect(leftWrite({ ...t, messages: [came, his] } as OrgThread, from, 'Which supplier is not decided.')?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true, reqs: [7] }]);
+    expect(leftWrite({ ...t, messages: [came, his] } as OrgThread, from, 'Which supplier is not decided.')?.said).toEqual([{ thread: 'th-b00001', kind: 'update', left: true, owed: true, reqs: [7] }]);
   });
 
   it('copies no result of the card under it: each is a message of its own there; one he has not read keeps the card in his sight', () => {
