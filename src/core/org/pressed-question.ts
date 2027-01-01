@@ -38,13 +38,23 @@ function questionsOf(t: OrgThread): Question[] {
 }
 
 /**
+ * The question the id `ask` stands for now. Drawn before its agent put those very words under the id of another question here
+ * (undecided.ts leftOutFrom), it is one question with that one, which waits by its own id. The one reading of it for a press.
+ */
+function standsFor(all: readonly Question[], ask: string): Question | undefined {
+  const named = all.find((x) => sameId(x.id, ask));
+  return named?.asked?.acted?.how === 'legacy' ? all.find((x) => x.waits && sameWords(x.ask, named.ask)) ?? named : named;
+}
+
+/**
  * The press names a question of `t` by its id and an option that question never offered: a page drawn before the card changed, or one
  * that took the question for another. It answers nothing, and no pick that stands there gives way to it. Told from what is stored: an id
  * the card does not know, a question with no options, and the task's own question, whose words its status cuts, are judged by nobody here. Pure.
  */
 export function offersNoSuchPick(t: OrgThread, press: PressRef | undefined): boolean {
   if (press?.pick === undefined || (t.reportAsk && sameId(t.reportAsk.id, press.ask))) return false;
-  const named = questionsOf(t).filter((x) => sameId(x.id, press.ask)), labels = [...new Set(named.flatMap((x) => [...x.options, ...(x.asked ? choicesOf(x.asked).map((c) => c.label) : [])]))];
+  // The options of every asking of that question, under the id it was pressed by and the one it waits by.
+  const all = questionsOf(t), now = standsFor(all, press.ask), its = all.filter((x) => sameId(x.id, press.ask) || x === now || (!!now?.id && sameId(x.id, now.id))), labels = [...new Set(its.flatMap((x) => [...x.options, ...(x.asked ? choicesOf(x.asked).map((c) => c.label) : [])]))];
   // Ticked together they are one pick of several: good while each is an option of that question.
   return labels.length > 0 && pickWithin(press.pick, labels) === undefined;
 }
@@ -55,9 +65,7 @@ export const pickBy = (press: PressRef | undefined): PickBy | undefined => (pres
 /** The question of `t` that the words `text` answer; undefined: neither the send nor its words name one. */
 export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): PressedQuestion | undefined {
   const all = questionsOf(t), frames = cardAnswerReadings(text);
-  const named = press && all.find((x) => sameId(x.id, press.ask));
-  // Drawn before its agent put those very words under the id of another question here (undecided.ts leftOutFrom): one question, which waits by that id.
-  const byId = named?.asked?.acted?.how === 'legacy' ? all.find((x) => x.waits && sameWords(x.ask, named.ask)) ?? named : named;
+  const ask = press?.ask, byId = ask === undefined ? undefined : standsFor(all, ask);
   const quoted = frames.flatMap((f) => { const x = all.find((y) => sameWords(y.ask, f.ask)); return x ? [{ x, words: f.words }] : []; })[0];
   const q = byId ?? quoted?.x;
   // An id and quoted words that are both none of the card's: another question, whatever waits here now.
