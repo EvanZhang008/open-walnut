@@ -155,6 +155,21 @@ describe('a decision that was not written', () => {
     expect(sent.notes).toHaveLength(NOTES_IN_A_ROW + 2)
   })
 
+  it('what he sends the session ends the row: a decision refused after it gets its note, and no more than a row of them', async () => {
+    const { taskId, sid } = await node()
+    const r = refusal.needs(needsLine(BED), new Error('name its user_kind'))
+    const ends = (ms: number) => tellRefusals({ taskId, sessionId: sid, refusals: [r], turnEnd: at(ms), now: NOW + ms })
+    for (let i = 0; i < NOTES_IN_A_ROW; i++) await ends(i * 60_000)
+    const his = NOTES_IN_A_ROW * 60_000
+    await updateSessionRecord(sid, { humanInputAt: at(his) })
+    for (let i = 0; i < NOTES_IN_A_ROW; i++) await ends(his + (i + 1) * 30_000)
+    expect(sent.notes).toHaveLength(NOTES_IN_A_ROW * 2)
+    // He wrote nothing since: the session runs on by itself no further.
+    await ends(his + (NOTES_IN_A_ROW + 1) * 30_000)
+    expect(sent.notes).toHaveLength(NOTES_IN_A_ROW * 2)
+    expect(ridingLine(sid, `card-line:${BED}:needs`)).toBeDefined()
+  })
+
   it('the same refused decision again: its note says it in one short line; after a compaction, whole again', async () => {
     const { taskId, sid } = await node()
     const r = refusal.needs(needsLine(BED), new Error('name its user_kind'))

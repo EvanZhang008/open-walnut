@@ -17,7 +17,7 @@
  * A decision for him that was not written (`decision`) is told at once instead, as ONE note into the
  * session, in place of both: he does not see that decision, and the session, which believes it asked him, may wait idle
  * on his answer, so the question would stay lost until the user writes again. Only to the task's delivery session, never to a
- * finished task or a session he stopped himself, and NOTES_IN_A_ROW per thread while the same decision keeps failing;
+ * finished task or a session he stopped himself, and NOTES_IN_A_ROW per thread while the decision keeps failing with no word of his in between;
  * otherwise, or when the send fails, it is told as above. So is a decision that went up over words of his with
  * no answer yet (unnamed-answer.ts `asked`, `up`): the session waits on him while he waits on it (2026-12-28), NOTES_PER_MESSAGE
  * for each message of his that waits, whatever the time between them: a session that never answers is not run on and on.
@@ -432,7 +432,8 @@ const rideText = (text: string, via?: 'status answer'): string => `- On the ${vi
 /**
  * Per session and thread (or message of his), the notes sent in a row for its refused decisions. A note starts a turn, whose own
  * line may be refused again: NOTES_IN_A_ROW, each within NOTE_ROW_MS of the one before, then it is told as
- * any refusal, so a session that repeats a bad line never runs on by itself.
+ * any refusal, so a session that repeats a bad line never runs on by itself. What he sends the session ends the row: the
+ * turn after it is his, no note's (2026-12-31: notes of three of his messages used it up, and his fourth got none).
  */
 const notesSent = new Map<string, { n: number; at: number }>();
 export const NOTES_IN_A_ROW = 3;
@@ -447,9 +448,6 @@ const NOTES_KEPT = 500;
  */
 async function tellNow(taskId: string, sessionId: string, items: readonly DecisionItem[], now: number): Promise<DecisionItem[]> {
   const keys = (i: DecisionItem) => (i.up ?? [i.thread]).map((id) => `${sessionId}:${id}`);
-  const row = (i: DecisionItem, key: string) => { const at = notesSent.get(key); return at && (i.up || now - at.at <= NOTE_ROW_MS) ? at.n : 0; };
-  const due = items.filter((i) => keys(i).some((k) => row(i, k) < (i.up ? NOTES_PER_MESSAGE : NOTES_IN_A_ROW)));
-  if (!due.length) return [...items];
   const { noteLineTold, rideLine, unrideLine } = await import('../sessions/status-riding.js');
   let told: DecisionItem[] = [];
   try {
@@ -459,6 +457,9 @@ async function tellNow(taskId: string, sessionId: string, items: readonly Decisi
     if ((await getTask(taskId).catch(() => null))?.phase === 'COMPLETE') return [...items];
     const target = pickDeliverySession(await getSessionsForTask(taskId));
     if (!target || target.claudeSessionId !== sessionId || personStopped(target)) return [...items];
+    const hisLast = Date.parse(target.humanInputAt ?? '') || 0;
+    const row = (i: DecisionItem, key: string) => { const at = notesSent.get(key); return at && (i.up || (now - at.at <= NOTE_ROW_MS && at.at >= hisLast)) ? at.n : 0; };
+    const due = items.filter((i) => keys(i).some((k) => row(i, k) < (i.up ? NOTES_PER_MESSAGE : NOTES_IN_A_ROW)));
     // The note says them, so their riding items come off; one that rides no more, a message told meanwhile.
     told = due.filter((i) => unrideLine(sessionId, i.ride));
     if (told.length) {
