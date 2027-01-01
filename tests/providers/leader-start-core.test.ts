@@ -61,6 +61,12 @@ describe('the sessions the primary started itself right before it fell silent', 
     expect(r.result.sessions).toEqual([expect.objectContaining({ sid: 'run-1', title: 'Count the ropes' }), { sid: 'own-1', taskId: 'mtaskrope-0002', cwd: '/srv/dock', mode: 'plan', startedAt: 3, state: 'working', primary: true }])
     expect(r.result.modes).toEqual({ 'own-1': 'plan' })
     expect(Math.round(asked[0]! / 1_000)).toBe(80)
+    // The companion's copy is older than that (this process manager started a moment ago): back to a minute before the copy.
+    core.sessions({ walnutId: 'w', epoch: 2, since: Date.now() - 300_000 }, () => true)
+    // A newer copy, or no time at all, leaves nothing out.
+    core.sessions({ walnutId: 'w', epoch: 2, since: Date.now() }, () => true)
+    core.sessions({ walnutId: 'w', epoch: 2, since: 'soon' }, () => true)
+    expect(asked.slice(1).map((ms) => Math.round(ms / 1_000))).toEqual([360, 80, 80])
   })
 })
 

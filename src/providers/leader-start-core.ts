@@ -51,7 +51,7 @@ export interface LeaderStartDeps {
   log(level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>): void
 }
 
-/** A session this process manager runs or ran, by its own record of the spawn. */
+/** A session started here, by this machine's own record of the spawn, which outlives a process manager. */
 export interface StartedHere { sid: string; taskId: string; cwd?: string; mode?: string; startedAt: number; state: 'working' | 'idle' | 'stopped' }
 
 /** How long before the primary fell silent a session of its own may be in no copy yet: a copy takes a few seconds. */
@@ -142,7 +142,9 @@ export function createLeaderStart(deps: LeaderStartDeps) {
    * that lost its answer, or restarted meanwhile, knows it by that.
    * `made`: the records of a run's task, when this journal made it: no copy the companion holds has it.
    * On that machine also each session the primary itself started right before it fell silent (`primary: true`):
-   * its name may be in no copy, and its task's. The companion names one only when it knows its task.
+   * its name may be in no copy, and its task's. The companion names one only when it knows its task. `since` (this
+   * machine's clock): what was started later may be in no copy it holds. This process manager knows when it heard the
+   * primary last only since its own start, so after a restart that alone left out a session still at work here.
    */
   function sessions(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): FollowerAnswer {
     const led = ledHome(cmd, speaksFor)
@@ -158,7 +160,8 @@ export function createLeaderStart(deps: LeaderStartDeps) {
       if (mode) modes[sid] = mode
     }
     const listed = new Set(runs.map((r) => r.run.sid))
-    const fresh = own ? (deps.startedSince?.(home, Date.now() - deps.leaderBook.primaryAgeMs(home) - NOT_COPIED_MS) ?? []).filter((s) => !listed.has(s.sid)) : []
+    const since = (): number => Math.min(Date.now() - deps.leaderBook.primaryAgeMs(home), typeof cmd.since === 'number' && cmd.since > 0 ? cmd.since : Infinity) - NOT_COPIED_MS
+    const fresh = own ? (deps.startedSince?.(home, since()) ?? []).filter((s) => !listed.has(s.sid)) : []
     for (const s of fresh) if (s.state !== 'stopped' && s.mode) modes[s.sid] = s.mode
     return {
       ok: true,

@@ -32,6 +32,9 @@ import { _resetStartsMarkForTesting, forgetStartsMade, keepStarts, startsKept, s
 
 export { NOT_REACHED_MS }
 
+/** How far the primary's clock and this machine's may be apart, for a copy's age by the one to be read by the other. */
+const CLOCKS_APART_MS = 10 * 60_000
+
 export interface OwnStartedDeps {
   /** Whether this companion starts sessions there now: with the switch off nobody is asked, unless one it started may be there. */
   starts(): Promise<boolean>
@@ -49,6 +52,10 @@ export interface OwnStartedDeps {
   kept?(): Promise<SessionRecord[]>
   /** The title of a task this companion holds, null for one it does not: a session of the primary's own is named only of a task that is known here. */
   titleOf?(taskId: string): Promise<string | null>
+  /** When the copy of the primary's sessions was the primary's, by the primary's clock; null: none is held, or not a whole one. */
+  copiedAt?(): Promise<number | null>
+  /** Every session that copy names, the archived and long stopped ones no list shows too: of these the copy alone speaks. */
+  copied?(): Promise<ReadonlySet<string>>
   keep?(rows: readonly SessionRecord[]): Promise<void>
   now(): number
   /** Tests only: another NOT_REACHED_MS. */
@@ -120,6 +127,10 @@ async function takenOver(taskId: string): Promise<SessionRecord | undefined> {
   return (await readCompanionTaskSessions(taskId)).find((r) => r.host === CLOUD_BOX_HOST_ALIAS)
 }
 
+/** The listed sessions the primary started itself, before its copy could name them: it knows of them, unlike of the ones started here. */
+const byPrimary = new Set<string>()
+export const startedByPrimary = (sid: string): boolean => byPrimary.has(sid)
+
 export function createOwnStarted(deps: OwnStartedDeps): StartedReader {
   async function ask(known: number): Promise<Asked> {
     const asked = ++step
@@ -133,18 +144,24 @@ export function createOwnStarted(deps: OwnStartedDeps): StartedReader {
     const lead = await deps.lead()
     if (!lead || !lists) return null
     let r: Record<string, unknown>
-    try { r = await deps.request('leader.sessions', { walnutId: lead.walnutId, epoch: lead.epoch }, ASK_TIMEOUT_MS) } catch { return null }
+    const copiedAt = await deps.copiedAt?.().catch(() => null)
+    const since = copiedAt ? { since: copiedAt - CLOCKS_APART_MS } : {}
+    try { r = await deps.request('leader.sessions', { walnutId: lead.walnutId, epoch: lead.epoch, ...since }, ASK_TIMEOUT_MS) } catch { return null }
     if (!isStartedAnswer(r)) return null
     return { answer: { ...r, sessions: await knownHere(r.sessions as Array<Record<string, unknown>>) }, settle: (rows) => settled(asked, made, r, rows) }
   }
 
-  /** Every run, and of the sessions the primary started itself a moment before it fell silent (`primary`) those of a task known here. */
+  /** Every run, and of the sessions the primary started itself a moment before it fell silent (`primary`) those no copy names, of a task known here. */
   async function knownHere(listed: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
     const out: Array<Record<string, unknown>> = []
+    const copied = listed.some((s) => s.primary === true) ? await deps.copied?.() : undefined
     for (const s of listed) {
       if (s.primary !== true) { out.push(s); continue }
+      if (copied?.has(String(s.sid))) continue
       const title = await deps.titleOf?.(String(s.taskId)).catch(() => null)
-      if (typeof title === 'string') out.push({ ...s, title })
+      if (typeof title !== 'string') continue
+      byPrimary.add(String(s.sid))
+      out.push({ ...s, title })
     }
     return out
   }
@@ -152,8 +169,9 @@ export function createOwnStarted(deps: OwnStartedDeps): StartedReader {
   /** What an answer asked at `asked` says of the starts sent from here, and of the mark on disk. */
   async function settled(asked: number, made: boolean, r: Record<string, unknown>, rows: readonly SessionRecord[]): Promise<void> {
     settle(asked, new Set((r.starting as Array<Record<string, unknown>>).map((s) => s.taskId).filter((x): x is string => typeof x === 'string' && x !== '')))
-    if (rows.length) {
-      await deps.keep?.(rows).catch((err: unknown) => {
+    const mine = rows.filter((r) => !byPrimary.has(r.claudeSessionId))
+    if (mine.length) {
+      await deps.keep?.(mine).catch((err: unknown) => {
         log.leader.warn('companion: could not keep the sessions it started on this machine; after a restart it asks for them first', { error: err instanceof Error ? err.message : String(err) })
       })
     }
@@ -202,6 +220,8 @@ export function ownStarted(): StartedReader {
     },
     request: async (cmd, params, timeoutMs) => (await import('../../web/ws/bridge-registry.js')).bridgeRequest(CLOUD_BOX_HOST_ALIAS, cmd, params, timeoutMs),
     titleOf: async (taskId) => (await import('../task-manager.js')).getTask(taskId).then((t) => t.title, () => null),
+    copiedAt: async () => (await import('../replication/kinds/gate.js')).copyKindAsOf('sessions'),
+    copied: async () => new Set((await (await import('../replication/kinds/sessions.js')).readCompanionSessionPlaces()).map((s) => s.claudeSessionId)),
     hosts: hostsSessions, made: startsMade, forget: forgetStartsMade, kept: startsKept, keep: keepStarts,
     now: () => Date.now(),
     ...(notReachedMs !== undefined ? { notReachedMs } : {}),
@@ -219,5 +239,6 @@ export function _resetOwnStartedForTesting(o: { notReachedMs?: number } = {}): v
   instance = null
   notReachedMs = o.notReachedMs
   sent.clear()
+  byPrimary.clear()
   _resetStartsMarkForTesting()
 }

@@ -93,7 +93,8 @@ async function startedSince(copied: readonly SessionRecord[]): Promise<SessionRe
 export async function primaryNeverHeardOf(sid: string): Promise<boolean> {
   if (!(await sessionsCopyAsOf())) return false
   const copied = await (await import('./replication/kinds/sessions.js')).readCompanionSessions()
-  return (await startedSince(copied)).some((s) => s.claudeSessionId === sid)
+  const started = await startedSince(copied)
+  return started.some((s) => s.claudeSessionId === sid) && !(await import('./leader/own-started.js')).startedByPrimary(sid)
 }
 
 /** Every session of one task, archived and long stopped ones too, oldest first. */

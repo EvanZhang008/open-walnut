@@ -14,18 +14,20 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => ({ ...createMockConstants('walnut-own-started'), CLOUD_MODE: true }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { NOT_REACHED_MS, _resetOwnStartedForTesting, createOwnStarted, markStart, startMarked } from '../../../src/core/leader/own-started.js'
+import { NOT_REACHED_MS, _resetOwnStartedForTesting, createOwnStarted, markStart, startMarked, startedByPrimary } from '../../../src/core/leader/own-started.js'
 import { forgetStartsMade, keepStarts, noteStartsMade, startsKept, startsMade } from '../../../src/core/leader/starts-mark.js'
 
 const TASK = 'mtaskrope-0001'
-const pm = { asked: 0, linked: true as boolean | null, on: false, hosts: true, now: 1_000_000, sessions: [] as Array<Record<string, unknown>>, starting: [] as Array<Record<string, unknown>> | undefined, during: null as null | (() => void) }
+const pm = { copiedAt: null as number | null, copied: [] as string[], since: undefined as unknown, asked: 0, linked: true as boolean | null, on: false, hosts: true, now: 1_000_000, sessions: [] as Array<Record<string, unknown>>, starting: [] as Array<Record<string, unknown>> | undefined, during: null as null | (() => void) }
 const reader = () => createOwnStarted({
   starts: async () => pm.on, hosts: async () => pm.hosts, lists: async () => pm.linked,
   lead: async () => ({ walnutId: 'w', epoch: 1 }),
   made: startsMade, forget: forgetStartsMade, kept: startsKept, keep: keepStarts,
   titleOf: async (taskId) => (taskId === TASK ? 'Count the ropes' : null),
-  request: async () => {
+  copiedAt: async () => pm.copiedAt, copied: async () => new Set(pm.copied),
+  request: async (_cmd, params) => {
     pm.asked++
+    pm.since = params.since
     const said = { ok: true, sessions: pm.sessions, starting: pm.starting, modes: {} }
     pm.during?.()
     return said
@@ -36,7 +38,7 @@ const reader = () => createOwnStarted({
 beforeEach(() => {
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
   _resetOwnStartedForTesting()
-  Object.assign(pm, { asked: 0, linked: true, on: false, hosts: true, sessions: [], starting: [], during: null })
+  Object.assign(pm, { copiedAt: null, copied: [], since: undefined, asked: 0, linked: true, on: false, hosts: true, sessions: [], starting: [], during: null })
 })
 
 describe('a session the primary started itself right before it fell silent', () => {
@@ -49,6 +51,20 @@ describe('a session the primary started itself right before it fell silent', () 
     ]
     const rows = await reader().rows(() => false)
     expect(rows.map((r) => [r.claudeSessionId, r.title, r.cwd])).toEqual([['own-1', 'Count the ropes', '/srv/dock'], ['run-1', 'Tie the rope', undefined]])
+    // The primary knows of its own, and of no run: what waits in its session may be in its queue.
+    expect(['own-1', 'run-1'].map(startedByPrimary)).toEqual([true, false])
+  })
+
+  it('is asked for from before the copy held here on, and is not named again where the copy has it, archived or not', async () => {
+    pm.on = true
+    pm.sessions = [{ sid: 'own-1', taskId: TASK, state: 'stopped', primary: true }, { sid: 'own-2', taskId: TASK, state: 'idle', primary: true }]
+    await reader().now()
+    expect(pm.since).toBeUndefined()
+    _resetOwnStartedForTesting()
+    Object.assign(pm, { copiedAt: 5_000_000, copied: ['own-1'] })
+    expect((await reader().rows(() => false)).map((r) => r.claudeSessionId)).toEqual(['own-2'])
+    // The two machines' clocks may be minutes apart.
+    expect(pm.since).toBe(5_000_000 - 10 * 60_000)
   })
 })
 

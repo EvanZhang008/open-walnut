@@ -4998,10 +4998,9 @@ const leaderStart = createLeaderStart({
   modeOf: (sid) => sessions.get(sid)?.mode,
   // Told with nothing left too: a start that came to nothing leaves no record, and the primary waits to hear that.
   ended: (home) => { tellJournal(home); if (!offlineHost.hasRecords(home)) drainAgain(home) },
-  startedSince: (home, since) => [...sessions].flatMap(([sid, s]) => {
-    const taskId = s.spawnInfo?.task
-    if (!taskId || !(s.spawnTs && s.spawnTs >= since) || sessionHomeOf(sid) !== home) return []
-    return [{ sid, taskId, cwd: s.cwd, mode: s.mode, startedAt: s.spawnTs, state: s.state !== 'running' ? 'stopped' as const : s.foldState?.turnActive ? 'working' as const : 'idle' as const }]
+  startedSince: (home, since) => spawnJournal.startedSince(home, since).map(({ sid, taskId, at, cwd }) => {
+    const s = sessions.get(sid)
+    return { sid, taskId, cwd: s?.cwd || cwd, mode: s?.mode, startedAt: at, state: s?.state !== 'running' ? 'stopped' as const : s.foldState?.turnActive ? 'working' as const : 'idle' as const }
   }),
   log: (level, msg, data) => logMsg(level, msg, data),
 })

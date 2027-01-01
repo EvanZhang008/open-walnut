@@ -1,7 +1,8 @@
 /**
  * The starts a leader made here, by task, as the spawn journal keeps them (daemon-spawn-journal.ts
  * startedForTask): never this host's own, never one that failed, the same after the process manager starts
- * again, and with the first line of a session still the one every other reader goes by.
+ * again, and with the first line of a session still the one every other reader goes by. And all of them since a time
+ * (startedSince): what the companion is told of its machine's sessions after both of them restarted.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -28,6 +29,24 @@ function rig() {
 }
 type Journal = { startedForTask: (home: string, taskId: string, held: (sid: string) => boolean) => Array<{ sid: string }> }
 const sids = (j: Journal, held = (_sid: string) => true) => j.startedForTask(HOME, 'bed-1', held).map((s) => s.sid)
+
+describe('the starts a leader made here since a time', () => {
+  it('each with its task, folder and time, a fork too, from the disk alone after a restart; not one before, failed, this host\'s own or another Walnut\'s', () => {
+    const began = Date.now()
+    const r = rig(); const j = r.open()
+    r.start(j, 'led-1')
+    j.appendSpawnJournal('led-2', { ...j.spawnInfoFor(['cli'], '/srv/garden', false, { home: HOME, task: 'bed-2' }), kind: 'fork' }, true)
+    r.start(j, 'led-3', { task: 'bed-3' }); j.noteFailedStart('led-3')
+    r.start(j, 'own-1', { own: true })
+    r.start(j, 'led-4', { home: '/fixture/other-home' })
+    for (const x of [j, r.open()]) {
+      const all = x.startedSince(HOME, began - 1_000)
+      expect(all.map((s) => [s.sid, s.taskId, s.cwd])).toEqual([['led-1', 'bed-1', path.dirname(r.file)], ['led-2', 'bed-2', '/srv/garden']])
+      expect(all[0]!.at).toBeGreaterThanOrEqual(began)
+      expect(x.startedSince(HOME, Date.now() + 1_000)).toEqual([])
+    }
+  })
+})
 
 describe('the starts a leader made here for a task', () => {
   it('holds the leader\'s, with their time; not this host\'s own, another task\'s, or another Walnut\'s', () => {

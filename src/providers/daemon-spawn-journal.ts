@@ -72,10 +72,15 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
   // task -> the sessions whose first line names it (a start's origin.task) and when each started, in that
   // order: the starts a leader asked for alone, never this host's own (`own`, kept by their session record).
   const journaledTasks = new Map<string, Map<string, number>>()
-  function noteTaskOf(sid: string, rec: { task?: unknown; kind?: unknown; own?: unknown; at?: unknown }): void {
-    if (typeof rec.task !== 'string' || !rec.task || rec.kind !== 'new' || rec.own === true) return
+  // Each of these by session, and the forks of one too, with its folder (startedSince).
+  const journaledStarts = new Map<string, { taskId: string; at: number; cwd?: string }>()
+  function noteTaskOf(sid: string, rec: { task?: unknown; kind?: unknown; own?: unknown; at?: unknown; cwd?: unknown }): void {
+    if (typeof rec.task !== 'string' || !rec.task || (rec.kind !== 'new' && rec.kind !== 'fork') || rec.own === true) return
+    const at = Date.parse(String(rec.at)) || 0
+    journaledStarts.set(sid, { taskId: rec.task, at, ...(typeof rec.cwd === 'string' && rec.cwd ? { cwd: rec.cwd } : {}) })
+    if (rec.kind !== 'new') return
     const sids = journaledTasks.get(rec.task) ?? new Map<string, number>()
-    sids.set(sid, Date.parse(String(rec.at)) || 0)
+    sids.set(sid, at)
     journaledTasks.set(rec.task, sids)
   }
   // The starts whose process never came up, or ended before it took its message: a later line of the session
@@ -143,6 +148,15 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
     const wrote = (sid: string): boolean => (fs.statSync(path.join(STREAMS_DIR, sid + '.jsonl'), { throwIfNoEntry: false })?.size ?? 0) > 0
     return [...(journaledTasks.get(taskId) ?? [])]
       .filter(([sid]) => !failedStarts.has(sid) && journaledHome(sid) === walnutOfHome(home) && (held(sid) || wrote(sid))).map(([sid, at]) => ({ sid, at }))
+  }
+
+  /**
+   * The tasks' sessions the leader of the Walnut of `home` started here at `since` or later, but the starts that failed:
+   * read from the lines on disk, so the same after this process manager restarted, which keeps no spawn of an adopted session.
+   */
+  function startedSince(home: string, since: number): Array<{ sid: string; taskId: string; at: number; cwd?: string }> {
+    journaledIds()
+    return [...journaledStarts].flatMap(([sid, s]) => (s.at < since || failedStarts.has(sid) || journaledHome(sid) !== walnutOfHome(home) ? [] : [{ sid, ...s }]))
   }
 
   /** The start of `sid` failed: no process of it runs. */
@@ -348,5 +362,5 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
     }
   }
 
-  return { SPAWN_JOURNAL, journaledHomes, journaledWalnuts, isJournalSid, journaledIds, forgetJournaledSids, journaledHome, startedForTask, noteFailedStart, servedWalnutOf, serverDataHomes, walnutOfHome, livedHere, appendSpawnJournal, spawnInfoFor, namedSessionId, backfillSpawnJournal, acpRuntimeOwner, recordAcpRuntime }
+  return { SPAWN_JOURNAL, journaledHomes, journaledWalnuts, isJournalSid, journaledIds, forgetJournaledSids, journaledHome, startedForTask, startedSince, noteFailedStart, servedWalnutOf, serverDataHomes, walnutOfHome, livedHere, appendSpawnJournal, spawnInfoFor, namedSessionId, backfillSpawnJournal, acpRuntimeOwner, recordAcpRuntime }
 }
