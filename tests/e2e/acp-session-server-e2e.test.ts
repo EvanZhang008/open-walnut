@@ -59,12 +59,13 @@ import { getSessionsForTask } from '../../src/core/session-tracker.js'
 import { addTask, getTask, listTasks } from '../../src/core/task-manager.js'
 import { getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { acpEngineIds } from '../../src/core/agents/engine-registry.js'
-import type { SessionEngine } from '../../src/core/types.js'
+import type { SessionEngine, SessionMode } from '../../src/core/types.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { HOST_DAEMON_BINARY } from './fixtures/budget-artifacts.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '../..')
-const DAEMON_BIN = path.join(REPO_ROOT, `dist/daemon-binaries/daemon-${process.platform}-${process.arch}`)
+const DAEMON_BIN = path.join(REPO_ROOT, 'dist/daemon-binaries', HOST_DAEMON_BINARY)
 const WORKER_BUNDLE = path.join(REPO_ROOT, 'dist/daemon-binaries/acp-worker.js')
 const MOCK_AGENT = path.join(REPO_ROOT, 'tests/providers/mock-acp-agent.mjs')
 const MOCK_CLI = path.join(REPO_ROOT, 'tests/providers/mock-claude.mjs')
@@ -131,11 +132,11 @@ async function waitForAsync<T>(
 
 function apiUrl(p: string): string { return `http://localhost:${port}${p}` }
 
-async function quickStart(message: string, engine: SessionEngine): Promise<{ taskId: string }> {
+async function quickStart(message: string, engine: SessionEngine, mode?: SessionMode): Promise<{ taskId: string }> {
   const res = await fetch(apiUrl('/api/sessions/quick-start'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cwd: os.tmpdir(), message, engine }),
+    body: JSON.stringify({ cwd: os.tmpdir(), message, engine, mode }),
   })
   expect(res.status).toBe(200)
   return await res.json() as { taskId: string }
@@ -229,7 +230,7 @@ beforeAll(async () => {
       EventNames.SESSION_TOOL_USE, EventNames.SESSION_TOOL_RESULT,
       EventNames.SESSION_RESULT, EventNames.SESSION_ERROR,
       EventNames.SESSION_PERMISSION_REQUEST, EventNames.SESSION_PERMISSION_RESOLVED,
-      EventNames.SESSION_SYSTEM_EVENT, EventNames.SESSION_START,
+      EventNames.SESSION_SYSTEM_EVENT, EventNames.SESSION_START, EventNames.SESSION_REPLY_HELD,
       EventNames.SESSION_STATUS_CHANGED, EventNames.SESSION_BATCH_COMPLETED,
     ],
   })
@@ -292,7 +293,8 @@ describe.runIf(HAVE_BIN)('ACP codex session through the real server', () => {
     expect(facts).toHaveLength(1)
     expect(facts[0].event).toEqual(expect.objectContaining({
       commandId: `acp-prompt:${facts[0].event.walnutMessageId}`,
-      text: 'hello codex e2e',
+      // The person's words; what Walnut adds to a first message stands beside them.
+      text: expect.stringContaining('hello codex e2e'),
     }))
     expect(facts[0].event.walnutMessageId).toMatch(/^qm-/)
 
@@ -451,7 +453,7 @@ rl.on('line', line => {
     expect(afterRecord.messageCount).toBe(2)
     expect(afterRecord.process_status).toBe('idle')
     expect(promptFacts(runtimeId).map((fact) => fact.event.text))
-      .toEqual(['hello codex e2e', 'follow-up message'])
+      .toEqual([expect.stringContaining('hello codex e2e'), expect.stringContaining('follow-up message')])
     // Warm path: the journal must NOT contain a session-loaded meta (no cold resume).
     const journal = fs.readFileSync(path.join(streamsDir, runtimeId + '.acp.jsonl'), 'utf-8')
     expect(journal).not.toContain('"session-loaded"')
@@ -925,18 +927,9 @@ rl.on('line', line => {
     expect(historyText).toContain('user:after load fallback')
     expect(historyText).toContain('assistant:hello from mock-acp (you said: after load fallback)')
 
-    const identityWarnings = captured.filter((event) =>
-      event.name === EventNames.SESSION_SYSTEM_EVENT
-        && event.data.previousSessionId === previousSessionId
-        && event.data.newSessionId === newSessionId)
-    expect(identityWarnings).toHaveLength(1)
-    expect(identityWarnings[0].data).toEqual(expect.objectContaining({
-      sessionId: previousSessionId,
-      previousSessionId,
-      newSessionId,
-    }))
-    expect(String(identityWarnings[0].data.message))
-      .toMatch(/earlier history remains visible/i)
+    // The transcript says it once, in the place where the thread changed.
+    expect(history.filter((message) => message.role === 'system'
+      && message.text.startsWith('Could not resume the earlier conversation'))).toHaveLength(1)
     expect(eventsFor(previousSessionId, EventNames.SESSION_ERROR)).toHaveLength(errorsBefore)
 
     await waitForAsync(async () => (await getQueue(previousSessionId)).length === 0
@@ -997,13 +990,15 @@ rl.on('line', line => {
       spy.mockRestore()
     }
     expect((await response).status).toBe(200)
-    const replacement = (await getSessionsForTask(taskId)).find((record) => record.acpRuntimeId === session.runtimeId)!
-    expect(replacement.claudeSessionId).not.toBe(previousSessionId)
+    // The old id's own row still answers reads for a moment: the session is the other one.
+    const replacement = (await getSessionsForTask(taskId))
+      .find((record) => record.acpRuntimeId === session.runtimeId && record.claudeSessionId !== previousSessionId)!
+    expect(replacement).toBeDefined()
     sessionId = replacement.claudeSessionId
     expect((await getTask(taskId)).session_id).toBe(sessionId)
     await waitFor(() => textFor(sessionId).includes('you said: after restart identity change'), 20_000, 'queued message follows restart identity change')
     await waitForAsync(async () => (await getQueue(previousSessionId)).length === 0 && (await getQueue(sessionId)).length === 0, 10_000, 'identity queues drained')
-    expect(promptFacts(session.runtimeId).filter((fact) => fact.event.text === 'after restart identity change')).toHaveLength(1)
+    expect(promptFacts(session.runtimeId).filter((fact) => fact.event.text.includes('after restart identity change'))).toHaveLength(1)
     expect(sessionRunner.findSessionByClaudeId(sessionId)).toBeUndefined()
   }, 40_000)
 
@@ -1200,7 +1195,8 @@ describe.runIf(HAVE_BIN)('ACP engine conformance through the real server', () =>
     let sessionId: string
 
     beforeAll(async () => {
-      const resp = await quickStart(`hello ${engine} conformance`, engine)
+      // Every engine but Codex runs without asking unless a mode is chosen: this suite answers a request.
+      const resp = await quickStart(`hello ${engine} conformance`, engine, 'default')
       taskId = resp.taskId
       sessionId = await sessionIdForTask(taskId, engine)
       await waitFor(() => eventsFor(sessionId, EventNames.SESSION_RESULT).length > 0,

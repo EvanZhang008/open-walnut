@@ -27,15 +27,16 @@ import os from 'node:os'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { WebSocket } from 'ws'
 import { onDaemonEarlyExit } from '../../helpers/daemon-early-exit.js'
+import { HOST_DAEMON_BINARY } from '../fixtures/budget-artifacts.js'
 
 export const PROD_DAEMON_DIR = '/tmp/open-walnut'
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-export const DAEMON_BIN = path.join(REPO_ROOT, 'dist/daemon-binaries/daemon-darwin-arm64')
+export const DAEMON_BIN = path.join(REPO_ROOT, 'dist/daemon-binaries', HOST_DAEMON_BINARY)
 export const MOCK_CLI = path.join(REPO_ROOT, 'tests/providers/mock-claude.mjs')
 
-/** The real macOS daemon binary is required — the point is the REAL fold + push. */
+/** This machine's built binary is required — the point is the REAL fold + push. */
 export function haveDaemonBinary(): boolean {
-  return fs.existsSync(DAEMON_BIN) && process.platform === 'darwin' && process.arch === 'arm64'
+  return fs.existsSync(DAEMON_BIN)
 }
 
 /** The daemon derives its streams dir from the daemon dir (WALNUT_STREAMS_DIR unset). */

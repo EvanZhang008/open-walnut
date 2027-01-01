@@ -29,9 +29,10 @@ import os from 'node:os'
 import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { HOST_DAEMON_BINARY } from '../e2e/fixtures/budget-artifacts.js'
 
 const ROOT = path.resolve(__dirname, '../..')
-const BINARY = path.join(ROOT, 'dist', 'daemon-binaries', 'daemon-darwin-arm64')
+const BINARY = path.join(ROOT, 'dist', 'daemon-binaries', HOST_DAEMON_BINARY)
 
 const DAEMON_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-bulk-real-'))
 const PORT_FILE = path.join(DAEMON_DIR, 'daemon.port')
@@ -42,8 +43,7 @@ const BIG = path.join(DATA_DIR, 'big.jsonl')       // ~6MB — HOL payload
 const MED = path.join(DATA_DIR, 'medium.jsonl')    // ~2MB — stress payload
 const SMALL = path.join(DATA_DIR, 'small.jsonl')
 
-// A darwin-arm64 binary runs only there: a Linux build compiles it too (bun cross-compiles).
-const hasBinary = process.platform === 'darwin' && process.arch === 'arm64' && fs.existsSync(BINARY)
+const hasBinary = fs.existsSync(BINARY)
 const d = hasBinary ? describe : describe.skip
 
 const TARGET = { hostname: '127.0.0.1', user: undefined, port: undefined }

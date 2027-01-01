@@ -80,14 +80,15 @@ import {
 import { log } from '../../src/logging/index.js'
 import type { SessionRecord } from '../../src/core/types.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { HOST_DAEMON_BINARY } from './fixtures/budget-artifacts.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const DAEMON_BIN = path.join(REPO_ROOT, 'dist/daemon-binaries/daemon-darwin-arm64')
+const DAEMON_BIN = path.join(REPO_ROOT, 'dist/daemon-binaries', HOST_DAEMON_BINARY)
 const MOCK_CLI = path.join(REPO_ROOT, 'tests/providers/mock-claude.mjs')
 const PROD_DAEMON_DIR = '/tmp/open-walnut'
 
-// Real macOS daemon binary required (the whole point is the REAL fold + push).
-const HAVE_BIN = fs.existsSync(DAEMON_BIN) && process.platform === 'darwin' && process.arch === 'arm64'
+// This machine's built binary is required (the whole point is the REAL fold + push).
+const HAVE_BIN = fs.existsSync(DAEMON_BIN)
 
 // Substituting the mock CLI is subtler than it looks. Daemon-backed sessions
 // ALWAYS send args[0]='claude' (remote-session-manager.ts startPayload), and the

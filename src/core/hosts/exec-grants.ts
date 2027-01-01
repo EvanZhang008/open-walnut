@@ -25,7 +25,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import type { LetterRecord } from '../human-inbox/types.js'
@@ -319,7 +319,7 @@ function mutate<T>(fn: (s: Store) => T, opts: { repair?: boolean } = {}): Promis
       if (g) applyRuns(g, p)
     }
     // The name the data repo's .gitignore leaves out (utils/fs.ts writeTextFile): a commit never meets it half written.
-    const tmp = path.join(path.dirname(target), `.open-walnut-${randomUUID().replace(/-/g, '').slice(0, 16)}.tmp`)
+    const tmp = path.join(path.dirname(target), `.open-walnut-${randomBytes(8).toString('hex')}.tmp`)
     try {
       await fs.promises.mkdir(path.dirname(target), { recursive: true })
       // Over 1 MB on a server with many grants, written about once a minute: only its changed blocks go to

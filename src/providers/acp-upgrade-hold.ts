@@ -109,6 +109,7 @@ const CLOCKS = 'clocks'
 const writes = createSpacedWrites<typeof CLOCKS>({
   gapMs: HOLD_WRITE_GAP_MS,
   settleMs: 1_000,
+  // A start writes this small file once at once: held back as well, it would lag two gaps behind what was seen.
   lastWrittenAt: null,
   write: async () => { await writeTextFile(file(), `${JSON.stringify(store ?? {})}\n`) },
 })

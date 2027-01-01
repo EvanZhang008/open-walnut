@@ -8,7 +8,7 @@
  * and marks it `symlink: true` so walkers list it without descending.
  *
  * Two layers:
- *   1. real binary: spawn dist/daemon-binaries/daemon-darwin-arm64 against an
+ *   1. real binary: spawn this machine's dist/daemon-binaries file against an
  *      isolated dir and call fs.ls over a direct WS (skips when not built);
  *   2. source check: the daemon lists through fs-ls-core.ts, whose
  *      isSymbolicLink() branch follows the link once.
@@ -20,10 +20,11 @@ import os from 'node:os'
 import { spawn } from 'node:child_process'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { HOST_DAEMON_BINARY } from '../e2e/fixtures/budget-artifacts.js'
 
 const ROOT = path.resolve(__dirname, '../..')
-const BINARY = path.join(ROOT, 'dist', 'daemon-binaries', 'daemon-darwin-arm64')
-const hasBinary = process.platform === 'darwin' && process.arch === 'arm64' && fs.existsSync(BINARY)
+const BINARY = path.join(ROOT, 'dist', 'daemon-binaries', HOST_DAEMON_BINARY)
+const hasBinary = fs.existsSync(BINARY)
 const d = hasBinary ? describe : describe.skip
 
 const DAEMON_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-fsls-real-'))
