@@ -106,7 +106,7 @@ import { MessagesOver, RequestAsked, type Heads } from './RequestCard';
 import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
-import { boxComes } from './waits-on';
+import { atWorkOn, boxComes } from './waits-on';
 import { boxHoldsUnread, didIn, putOff } from './request-pieces';
 import { asksNamed, boxStands, boxWants, linedWhole, sentStands, standsHere, useLinedEnd } from './request-stands';
 import { acksOf, requestBoxes } from './request-one-answer';
@@ -629,7 +629,8 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   /** The same, noted as drawn in a line: what waits in it stays there while he looks. */
   const restsInLine = (all: Line[]): boolean => { const is = drawnDone(all); if (is) linedWhole(turns, all.map((x) => x.b)); return is; };
   /** Its result is still to come: nobody answered him, or it is at work, here or with whom it was handed to. */
-  const comes = (all: Line[]): boolean => !t.closed && all.some(({ b, earlier }) => b.kind !== 'decision' && (boxComes(t, tasks)(b) || (!b.messages.length && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'wip')));
+  const comes = (all: Line[]): boolean => !t.closed && (all.some(({ b, earlier }) => b.kind !== 'decision' && (boxComes(t, tasks)(b) || (!b.messages.length && !!conv && cardBoxStatus(conv, boxes, b, { earlier, below })?.status === 'wip')))
+    || all.some(({ b }) => { const h = headOfBox(heads, b); return !!h?.n && atWorkOn(t, tasks)(h.id); }));
   const request = (all: Line[], shown = false, atEnd = false) => {
     // His answer to a decision in it is his part on that.
     const asks = all.filter((x) => x.b.kind === 'decision'), run = asks.length ? all.filter((x) => x.b.kind !== 'decision') : all;

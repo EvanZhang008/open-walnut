@@ -24,6 +24,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { requestsWithFacts } = await import('../../src/core/org/requests-served')
 const { lostIn, requestsName } = await import('../../web/src/components/org/request-folds')
 const { noteCleared, noteReleased } = await import('../../web/src/components/org/ack-stay-release')
 const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
@@ -79,9 +80,9 @@ const row = (n: number, { loose = false, untitled = 0, last = undefined as objec
   const t = { id: 'th-0a1b2c3d4f08', title: 'Beds', titled: true, state: last ? 'working' : 'answered', createdAt: at(110), updatedAt: at(5), messages, ...(opener ? { opener } : {}) }
   return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
 }
-async function draw(t: object): Promise<void> {
+async function draw(t: object, tasks: object[] = []): Promise<void> {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
-  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never))) })
+  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks, state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never))) })
 }
 /** Each line, and how many stand behind it. */
 const lines = () => [...host.querySelectorAll('[data-testid="org-request-read"]')].map((x) => `${x.textContent!.trim()} (${x.parentElement!.getAttribute('data-holds')})`)
@@ -155,6 +156,30 @@ it('one he asked again in and got no answer stands by itself and says WIP, never
   expect(lines()).toEqual(['Acknowledged (3)', 'Acknowledged (2)'])
   // It was asked last, so it stands after them, by itself, and what he asked is in sight: over it, what he is through with is a line.
   expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted\s*WIP.*And who waters bed 3\?/)])
+})
+
+/** `t` as the server serves it: its Requests kept as records, each with what it says. */
+const served = (t: { messages: Array<Record<string, unknown>> }, over: object = {}) => {
+  const reqs = t.messages.map((m, i) => ({ id: `rq-0a1b2c3d4f0${i}`, n: i + 1, title: m.asks, at: m.at, ...(i === 1 ? over : {}) }))
+  const kept = { ...t, state: 'answered', reqs, messages: t.messages.map((m, i) => ({ ...m, in: reqs[i].id, replies: (m.replies as object[]).map((r) => ({ ...r, in: reqs[i].id })) })) }
+  const status5 = status5Of(kept as never, NOW)
+  return { ...kept, status5, requests: requestsWithFacts(kept as never, status5, NOW).requests }
+}
+/** What the line of each Request says after its name. */
+const says = () => [...host.textContent!.matchAll(/Request \d Bed \d planted(Acknowledged|WIP|Needs you)/g)].map((x) => x[1])
+it('one the agent says it works on says WIP in its line, as the card does, though no sentence of his waits there; one he is through with says so', async () => {
+  const wip = served(row(3) as never, { said: 'wip' })
+  expect(wip.requests.map((r) => r.says), 'what the phone is told').toEqual(['done', 'wip', 'read'])
+  await draw(wip)
+  expect(says(), host.textContent!).toEqual(['Acknowledged', 'WIP', 'Needs you'])
+})
+it('one handed to a task that is done says no WIP', async () => {
+  const t = served(row(3) as never, { said: 'wip', with: ['garden-helper'] }), helper = (phase: string) => [{ id: 'garden-helper', title: 'Cut the boards', phase }]
+  await draw(t, helper('IN_PROGRESS'))
+  expect(says(), 'while it works').toEqual(['Acknowledged', 'WIP', 'Needs you'])
+  await act(async () => { root!.render(null) })
+  await draw(t, helper('COMPLETE'))
+  expect(host.textContent, 'once it is done').not.toContain('WIP')
 })
 
 it('his "ok, thanks" after the answer to what he asked again asks nothing: the Request is in the line of the handled ones', async () => {
