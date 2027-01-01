@@ -7,84 +7,15 @@
  * The real stop command over the real resume record, supervision store and gate; only the processes are
  * made up. A process manager that is no service keeps no supervision: the rule is the same there.
  */
-import nodeFs from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CronSupervisionController, DaemonSessionGate } from '../../src/providers/daemon-cron-controller.js'
-import { CronSupervisionStore } from '../../src/providers/daemon-cron-store.js'
-import { createDaemonSessionStop, startedAfterStop, type StopDone } from '../../src/providers/daemon-session-stop.js'
-import { createHostResume } from '../../src/providers/host-resume-core.js'
+import { startedAfterStop, type StopDone } from '../../src/providers/daemon-session-stop.js'
+import { BOOT, NEW_PID, NOW, OLD_PID, SID, stopHost as host } from '../helpers/stop-host.js'
 
-const SID = '11111111-2222-4333-8444-555555555555'
 const STOP = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 const LATER_STOP = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee'
-const BOOT = 'boot-1'
-/** Above any real pid limit: nothing real answers to them. */
-const OLD_PID = 2 ** 22 + 101
-const NEW_PID = 2 ** 22 + 202
-/** The clock the fence is recorded by. */
-const NOW = Date.parse('2026-12-01T10:00:00.000Z')
-
-interface Session { pid: number; state: string; startTime: string | null; bootId?: string; spawnTs?: number; args: string[]; jsonlPath: string; pgidPath: string }
-
-async function host(dir: string, service: boolean) {
-  const store = new CronSupervisionStore(path.join(dir, 'supervision'))
-  await store.load()
-  const gate = new DaemonSessionGate()
-  let now = NOW
-  const hostResume = createHostResume({ fs: nodeFs, path, dir: path.join(dir, 'resume-records'), now: () => now, log: () => {}, modeCli: {}, live: () => true })
-  const controller = new CronSupervisionController({ store, gate, observe: async () => ({ process: 'unknown', cron: 'unknown' }), ensureRunning: async () => null, changed: () => {}, clock: () => now })
-  const sessions = new Map<string, Session>()
-  /** Live processes, and those that outlive every signal. */
-  const alive = new Set<number>()
-  const stubborn = new Set<number>()
-  const signals: Array<[number, string]> = []
-  const versions = new Map<string, number>()
-  const answers: Array<Record<string, unknown>> = []
-  /** What the OS says of a process (unread: undefined is the session's own start), and a worker the registry does not hold. */
-  const os_: { start?: string | null; line: string | null; outside: boolean } = { line: null, outside: false }
-  const disables: Array<string | undefined> = []
-  const cron = {
-    get: (sid: string) => store.get(sid),
-    disable: (sid: string, id?: string) => { disables.push(id); return controller.disable(sid, id) },
-  }
-  vi.spyOn(process, 'kill').mockImplementation(((pid: number, sig?: string | number) => {
-    if (sig !== 0) throw new Error(`no real signal here (${String(sig)} to ${pid})`)
-    if (!alive.has(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' })
-    return true
-  }) as typeof process.kill)
-  const stop = createDaemonSessionStop({
-    SERVICE_MODE: false, sessions, cronRuntime: () => (service ? cron : null), hostResume, daemonBootId: () => BOOT, sessionStartGate: gate, sessionStopVersions: versions,
-    acp: { heldBy: () => (os_.outside ? { pid: null } : null) }, engines: { engineOf: () => null }, servedStopRefusal: () => null,
-    isProcessGroupAlive: (pid: number) => alive.has(pid),
-    killProcessGroup: (pid: number, sig: string) => { signals.push([pid, sig]); if (!stubborn.has(pid)) alive.delete(pid) },
-    commandLineOf: async () => os_.line, cliArgvFiles: { spawnedForms: (a: string[]) => ({ forms: [a.slice(1)], files: [] }) },
-    readStartTimeAsync: async (pid: number) => os_.start !== undefined ? os_.start : [...sessions.values()].find((s) => s.pid === pid)?.startTime ?? null,
-    reapSession: (sid: string) => { const s = sessions.get(sid); if (s) s.state = 'dead' },
-    persistRegistry: () => {}, persistRegistryDurable: async () => {}, cancelTurnRetry: () => {}, wsId: () => 1,
-    setTimeout: (fn: () => void) => setImmediate(fn), logMsg: () => {},
-    sendOk: (_ws: unknown, _id: unknown, data: Record<string, unknown>) => { answers.push({ ok: true, ...data }) },
-    sendError: (_ws: unknown, _id: unknown, error: string) => { answers.push({ ok: false, error }) },
-  } as never)
-  return {
-    store, hostResume, sessions, alive, stubborn, signals, versions, gate, os: os_, disables,
-    disable: cron.disable,
-    at: (ms: number) => { now = ms },
-    /** A CLI of the session runs as `pid` now, in place of the one before. */
-    runs: (pid: number, over: Partial<Session> = {}) => {
-      alive.add(pid)
-      // Every start writes the session's record anew.
-      hostResume.remember(SID, { args: ['claude'], cwd: '/w' })
-      sessions.set(SID, { pid, state: 'running', startTime: String(pid), bootId: BOOT, args: [], jsonlPath: '/none', pgidPath: '/none', ...over })
-    },
-    stop: async (id: string | undefined, more: Record<string, unknown> = {}) => {
-      await stop.cmdStop({} as never, 1, { sid: SID, reason: 'user', ...(id ? { stopRequestId: id } : {}), ...more })
-      return answers.at(-1)!
-    },
-  }
-}
 
 describe.each([['a service', true], ['no service', false]] as const)('a stop asked again of the host that carried it out (%s)', (_name, service) => {
   let dir: string
@@ -100,11 +31,14 @@ describe.each([['a service', true], ['no service', false]] as const)('a stop ask
     h.runs(OLD_PID)
     expect(await h.stop(STOP)).toMatchObject({ ok: true, stopped: true })
     expect(h.alive.has(OLD_PID)).toBe(false)
-    h.runs(NEW_PID)
+    h.runs(NEW_PID, { spawnTs: Date.now() - 90_000 })
     h.at(NOW + 60_000)
     const [fence, mark, version] = [h.store.get(SID), h.hostResume.stopOf(SID), h.versions.get(SID)]
     h.signals.length = 0
-    expect(await h.stop(STOP)).toEqual({ ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true, pid: NEW_PID })
+    const again = await h.stop(STOP)
+    // And since when it runs, by no clock: the server that asks tells its own later press from it.
+    expect(again).toEqual({ ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true, pid: NEW_PID, startedMsAgo: expect.any(Number) })
+    expect(Math.round((again.startedMsAgo as number) / 30_000)).toBe(3)
     expect(h.signals).toEqual([])
     expect(h.sessions.get(SID)!.state).toBe('running')
     expect(h.store.get(SID)).toEqual(fence)

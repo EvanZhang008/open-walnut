@@ -14,7 +14,8 @@
  * journal is also what the server reads when it is back, so the turn shows there as one it asked for itself.
  */
 import { ACP_STEER_PREFIX, ACP_PROMPT_PREFIX } from './marker-find-core.js'
-import { startedAfterStop } from './daemon-session-stop.js'
+import { startedAfterStop, startedAgo } from './daemon-session-stop.js'
+import { cliStartMs, hostBootTimeSec } from './daemon-leftover-group.js'
 import type { StopMark } from './host-resume-core.js'
 import type { TurnNow } from './session-act-core.js'
 import type { PendingPermissionSnapshot, WorkerError, WorkerStateSnapshot } from './acp-worker/protocol.js'
@@ -229,7 +230,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
    */
   function stop(row: EngineRow, stopRequestId: string): Promise<EngineAnswer> {
     const mark = deps.marks.stopOf(row.sid)
-    if (mark?.id === stopRequestId) return deps.gate(row.runtimeId, async () => sinceThatStop(row, mark) ?? await endWorker(row))
+    if (mark?.id === stopRequestId) return deps.gate(row.runtimeId, async () => await sinceThatStop(row, mark) ?? await endWorker(row))
     supersede(row)
     return deps.gate(row.runtimeId, async () => {
       const held = deps.heldBy(row.runtimeId)
@@ -248,7 +249,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
   }
 
   /** The answer of a stop carried out here before, or null when what runs was there then (its first try failed). */
-  function sinceThatStop(row: EngineRow, mark: StopMark): EngineAnswer | null {
+  async function sinceThatStop(row: EngineRow, mark: StopMark): Promise<EngineAnswer | null> {
     const held = deps.heldBy(row.runtimeId)
     if (!held) return { ok: true, fields: { stopped: true, noop: true, reason: 'stop_already_done', running: false } }
     if (held.pid === null) return { ok: false, errorKind: 'not_confirmed', error: 'stop: the engine is still being taken over' }
@@ -257,7 +258,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
       return null
     }
     deps.log('info', 'engine direct: this stop was carried out here before; what was started since is left alone', { sid: row.sid, runtimeId: row.runtimeId, stopRequestId: mark.id, pid: held.pid })
-    return { ok: true, fields: { stopped: true, noop: true, reason: 'stop_already_done', running: true } }
+    return { ok: true, fields: { stopped: true, noop: true, reason: 'stop_already_done', running: true, ...startedAgo(cliStartMs(undefined, deps.startOf(row.runtimeId), await hostBootTimeSec())) } }
   }
 
   /** The gate held. */

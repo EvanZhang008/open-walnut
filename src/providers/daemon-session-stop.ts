@@ -102,6 +102,11 @@ export function startedAfterStop(stop: StopDone, now: ProcessNow): boolean {
   return now.exact ? now.startedAt > stop.at : now.startedAt + OS_START_SLACK_MS >= stop.at
 }
 
+/** How long ago a process was started, for a server that was asked for its stop again since: no clock of this host to compare. Empty: not told. */
+export function startedAgo(startedAt: number | null, now = Date.now()): { startedMsAgo?: number } {
+  return startedAt === null ? {} : { startedMsAgo: Math.max(0, now - startedAt) }
+}
+
 export function createDaemonSessionStop<W extends object>(deps: DaemonSessionStopDeps<W>) {
   const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, hostResume, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, engines, servedStopRefusal, isProcessGroupAlive, killProcessGroup, leftoverGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk: sendOkFrame, sendError: sendErrorFrame } = deps
 
@@ -254,9 +259,9 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
   /**
    * What became of `sid` since `stop` was carried out here, or null when that stop may
    * still have to end something (its first try failed, or what runs is not in the registry).
-   * `running`: a process started since is at work now.
+   * `running`: a process started since is at work now, `startedMsAgo` ago when that can be told.
    */
-  async function sinceThatStop(sid: string, stop: StopDone): Promise<{ running: boolean; pid?: number } | null> {
+  async function sinceThatStop(sid: string, stop: StopDone): Promise<{ running: boolean; pid?: number; startedMsAgo?: number } | null> {
     const session = sessions.get(sid)
     if (session?.state !== 'running' && !holdsLiveProcess(sid)) return { running: false }
     if (!session?.pid) return null
@@ -264,7 +269,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     const startedAt = cliStartMs(session.spawnTs, session.startTime, exact ? null : await hostBootTimeSec())
     if (!startedAfterStop(stop, { pid: session.pid, startTime: session.startTime, bootId: session.bootId, startedAt, exact })) return null
     const running = session.state === 'running' && holdsLiveProcess(sid)
-    return running ? { running, pid: session.pid } : { running }
+    return running ? { running, pid: session.pid, ...startedAgo(startedAt) } : { running }
   }
 
   /**

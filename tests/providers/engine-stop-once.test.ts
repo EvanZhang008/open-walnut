@@ -58,9 +58,12 @@ it('a worker started after the companion\'s stop works on when the server sends 
   expect(await m.byCompanion(STOP)).toEqual({ ok: true, fields: { stopped: true } })
   expect(await m.byServer(STOP)).toEqual({ ok: true, ...DONE, running: false })
   m.worker = { pid: 22 }
-  expect(await m.byServer(STOP)).toEqual({ ok: true, ...DONE, running: true })
+  expect(await m.byServer(STOP)).toMatchObject({ ok: true, ...DONE, running: true })
   const later = machine({ pid: 22, start: '200' })
-  expect(await later.byServer(STOP)).toEqual({ ok: true, ...DONE, running: true })
+  expect(await later.byServer(STOP)).toMatchObject({ ok: true, ...DONE, running: true })
+  // Since when it runs is told where its start can be read (here ps's own text).
+  later.worker = { pid: 33, start: new Date(Date.now() - 3_600_000).toString().replace(/^(\w{3} \w{3}) (\d\d) (\d{4}) ([\d:]{8}).*/, '$1 $2 $4 $3') }
+  expect(Math.round(((await later.byServer(STOP)).startedMsAgo as number) / 60_000)).toBe(60)
   // A pid given again.
   later.worker = { pid: 11, start: '300' }
   expect(await later.byServer(STOP)).toMatchObject({ running: true })
