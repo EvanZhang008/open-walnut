@@ -384,6 +384,8 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
   const history = answerBeforeAskNow() && leftNeeds && (his || !wroteSinceNeeds(before));
   // The words of his that ended it are his answer to it, whichever door they came through; his act on it is none, so it ends as history.
   const answer = history && his ? answerOf(e, before) : undefined;
+  const waiting = history && !his ? requestsOf(before as unknown as RequestThread).flatMap((v) => standingAsk(v.replies, before) ?? []) : [];
+  const waitedThere = (r: ThreadReply): boolean => waiting.some((w) => (w.id && r.id ? w.id === r.id : w.name === r.name && w.at === r.at));
   for (const key of e.keys()) {
     const head = e.head(key);
     const replies = head?.replies();
@@ -398,7 +400,11 @@ function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void
         // gone, must not still read "Need you to read" above the words that took it back.
         // Its task's report asks it on this card from now on (ask-named-again.ts): the message stays the one that does.
         if (!his && !!r.askId && r.askId === e.t.reportAsk?.id) return r;
-        if (history && !r.acted && !r.keptOpen && askStands(r, before)) { changed = true; return wasAsked(r, at); }
+        if (history && !r.acted && !r.keptOpen && askStands(r, before)) {
+          // Only the question that waited is over. An older wording of it that no store ever marked says words he may not have read, and a state says nothing of those.
+          if (!his && !waitedThere(r)) return r;
+          changed = true; return wasAsked(r, at);
+        }
         if (!r.keptOpen) return r;
         changed = true;
         // His words were for another question or message, and nothing here answered this one: it waits on by its own mark (undecided.ts).
