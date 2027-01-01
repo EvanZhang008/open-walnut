@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { applyWebkitPaintEnv, WEBKIT_LINUX_PAINT_ENV } from '../e2e/browser/pw-webkit-paint';
+import { applyShaderCacheEnv, applyWebkitPaintEnv, shaderCacheDir, WEBKIT_LINUX_PAINT_ENV } from '../e2e/browser/pw-webkit-paint';
 
 const ROOT = path.resolve(__dirname, '../..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -60,5 +60,33 @@ describe('Linux WebKit paints on the CPU', () => {
     const env: NodeJS.ProcessEnv = { WEBKIT_SKIA_ENABLE_CPU_RENDERING: '0' };
     applyWebkitPaintEnv(env, 'linux');
     expect(env.WEBKIT_SKIA_ENABLE_CPU_RENDERING).toBe('0');
+  });
+});
+
+describe('Mesa\'s shader cache is one processor\'s own', () => {
+  const cpu = (flags: string) => `processor\t: 0\nmodel name\t: Example\nflags\t\t: ${flags}\n\nprocessor\t: 1\nflags\t\t: ${flags}\n`;
+
+  it('two instruction sets never share compiled shaders, one always finds its own again', () => {
+    const newer = shaderCacheDir(cpu('sse avx512f avx512_fp16'), '/home/x/.cache');
+    const older = shaderCacheDir(cpu('sse avx512f'), '/home/x/.cache');
+    expect(newer).toMatch(/^\/home\/x\/\.cache\/mesa-shaders-[0-9a-f]{12}$/);
+    expect(older).not.toBe(newer);
+    expect(shaderCacheDir(cpu('sse avx512f'), '/home/x/.cache')).toBe(older);
+    expect(shaderCacheDir('processor : 0\n', '/home/x/.cache')).toBeNull();
+  });
+
+  it('is set on Linux alone, and a value someone set stays', () => {
+    const mac: NodeJS.ProcessEnv = {};
+    applyShaderCacheEnv(mac, 'darwin');
+    expect(mac).toEqual({});
+    const own: NodeJS.ProcessEnv = { MESA_SHADER_CACHE_DIR: '/elsewhere' };
+    applyShaderCacheEnv(own, 'linux');
+    expect(own).toEqual({ MESA_SHADER_CACHE_DIR: '/elsewhere' });
+  });
+
+  it.runIf(process.platform === 'linux')('a config that loads it has set it', async () => {
+    const env: NodeJS.ProcessEnv = { XDG_CACHE_HOME: '/home/x/.cache' };
+    applyShaderCacheEnv(env, 'linux');
+    expect(env.MESA_SHADER_CACHE_DIR).toBe(shaderCacheDir(fs.readFileSync('/proc/cpuinfo', 'utf8'), '/home/x/.cache'));
   });
 });
