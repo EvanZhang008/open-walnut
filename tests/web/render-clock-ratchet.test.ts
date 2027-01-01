@@ -53,7 +53,7 @@ const PINNED: Record<string, { n: number; why: string }> = {
   'web/src/components/org/card-stream.ts': { n: 1, why: OWN_CLOCK },
   'web/src/components/org/request-folds.tsx': { n: 1, why: STAMP },
   'web/src/components/org/useThreadLists.ts': { n: 1, why: OWN_CLOCK },
-  'web/src/components/org/useAckStay.tsx': { n: 1, why: 'stamps when the list first read a card another\'s write took out of it, as the start of that card\'s stay (gone-stay.ts): it judges no window' },
+  'web/src/components/org/useAckStay.tsx': { n: 2, why: 'stamps when the list first read a card another\'s write took out of it, as the start of that card\'s stay (gone-stay.ts): it judges no window; and the lists\' own clock (useThreadLists.ts): a snooze over within the minute ends the grey at the re-read its end asks for, never later than the page\'s minute' },
   'web/src/components/org/TopThread.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/passwords/LockScreens.tsx': { n: 2, why: OWN_CLOCK },
   'web/src/components/sessions/DraftFallbackNotice.tsx': { n: 1, why: OWN_CLOCK },

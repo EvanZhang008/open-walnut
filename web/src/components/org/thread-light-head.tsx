@@ -15,6 +15,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { copyTextRobust } from '@/utils/clipboard';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { STATUS5_WORDS } from '../../../../src/core/org/status-words';
+import { snoozeHeld } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { useCardIds } from './card-ids';
 import { useSnoozePicker } from './OrgThreadSnooze';
@@ -64,7 +65,7 @@ export function LightHead({ t, state, line, needs, word, ago, open, onOpen, cont
   const inBar = useWatchBar(), says = useCardIds()(line ?? '').trim(), [rename, setRename] = useState(0);
   const held = useAckStaysOf((m) => m.stays.has(t.id));
   // Put aside, or taken by another's write: no answer's row says that, nor has its Undo.
-  const aside = useAckStaysOf((m) => { const s = m.stays.get(t.id); return !!s && (!!s.snoozed || !!s.gone); });
+  const aside = useAckStaysOf((m) => snoozeHeld(m, t.id) || !!m.stays.get(t.id)?.gone);
   const late = useWaiting(t.id), news = late.n > 0;
   const { decide, read } = useAsksOn(t), n = Math.max(0, decide - late.over), through = held && !decide && !read;
   // Nothing on it is his after his press: the word it has when it is drawn anew, at once; that its press left him something, only its messages say.

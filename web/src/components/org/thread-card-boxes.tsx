@@ -536,8 +536,9 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);
   const headSays = useContext(CardHeadStatus), choiceSaid = useContext(CardChoiceSaid);
-  // Put aside whole, from his press on, till its time (the lighter card says it by its own words).
-  const aside = !lighter && (snoozedNow(t, now) || !!stay?.snoozed);
+  // Put aside whole, from his press on, till its time (the lighter card says it by its own words). Once news or that time ended the
+  // grey only the thread says it: the press alone left "Snoozed" on each message of a card that needs him again.
+  const aside = !lighter && (snoozedNow(t, now) || (!!stay?.whole && !!stay.snoozed));
   // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
   const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? pressTook(stay) : null), [stay]);

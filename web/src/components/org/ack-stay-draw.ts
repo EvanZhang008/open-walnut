@@ -109,10 +109,12 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base || cameForHim(row, s.row, s.base);
     // Listed again after his choice was filed is no reopen: his words did it (news only by `changed`, above).
     const back = s.kept ? listed.has(id) && changed : !s.said && s.filed && listed.has(id);
+    // The time he snoozed it to is over (the list holds it again, by the snooze he set here and no older one): it needs him, whatever came on it.
+    const due = !!s.snoozed && s.filed && listed.has(id) && !!row.snoozed && row.snoozed.until !== s.snoozed.was;
     // His answer closed it and his words, filed a moment later, open it again (a letter he wrote back on): his doing, no news.
     // Nor is his own press, taken off the list by the page's guess and back in it with the server's answer: what came stands beside what he read.
     const beside = changed && every && !!needs && needs(row) && keepsAsSeen(s, row);
-    const news = !beside && (((s.whole || !!s.said) && changed) || back || (!s.said && s.done && !ackedNow(row)));
+    const news = !beside && (((s.whole || !!s.said) && changed) || back || due || (!s.said && s.done && !ackedNow(row)));
     if (news) { gone(); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));

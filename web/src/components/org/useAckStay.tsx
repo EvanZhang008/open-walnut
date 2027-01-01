@@ -193,7 +193,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // The node's rows, with a held card's own row read on its own when the list holds it no more (stay-row-read.ts).
   const { rows: live, away } = useStayRows(opts?.node ?? key, given.threads, base);
   // The page's minute, only while a card is greyed (minute-clock.ts): what his view lists is read at it.
-  const minute = useMinuteNow(base.stays.size > 0);
+  const tick = useMinuteNow(base.stays.size > 0);
   // The list as last served: a card another's write took out of it since stays greyed in its place (gone-stay.ts). As served, never with a
   // held card's own read beside it (`live`): that row goes with its stay, which is no leaving of the card's.
   const lastRead = useRef<{ key: string; rows: OrgThread[] | null }>({ key, rows: null });
@@ -211,14 +211,15 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const follows = picksFollowed(left || !answeredAs ? base : answeredAs(base, was, given.threads), given.threads), at = there.length || gone.length ? Date.now() : 0, own = there.length ? stayThere(follows, there, at, (id) => drawnAcks.current.get(id)) : follows;
     const b = gone.length ? stayGone(own, gone, at) : own;
     if (!b.stays.size || !live || (rests && live.every((t) => !b.stays.has(t.id) || rests(t)))) return b;
-    const listed = new Set(listedForHim(live, minute).map((t) => t.id));
+    // As the lists read the clock (useThreadLists): the re-read at a snooze's end must not wait for the page's next minute.
+    const minute = Math.max(tick, Date.now()), listed = new Set(listedForHim(live, minute).map((t) => t.id));
     // Without the Clear all key nothing would end a grey the one stay keeps: the old ways out hold (settleStays `needs` null).
     const settle = (of: AckStays) => settleStays(of, live, listed, every, away, clearOn ? (row) => FOR_HIM_GROUPS.includes(threadGroupOf(row, listed.has(row.id), minute)) : null);
     // Until it rests: what one news leaves may be judged once more.
     let next = settle(b);
     for (let more = 0; more < SETTLE_ROUNDS; more++) { const again = next.stays.size ? settle(next) : next; if (again === next) break; next = again; }
     return next;
-  }, [base, left, given.threads, live, away, minute, every, clearOn, rests, answeredAs]);
+  }, [base, left, given.threads, live, away, tick, every, clearOn, rests, answeredAs]);
   // Drawn once more only where the draw above read less than `m` asks for: a card to read on its own (useStayRows), the minute (useMinuteNow), a card answered on another (asSeenTill).
   // The last grey ended asks for none: the draw above is without it already, and the minute is let go at the next one.
   useLayoutEffect(() => {
