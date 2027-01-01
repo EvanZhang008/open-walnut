@@ -64,7 +64,8 @@ import { writeMarksWhenHere } from './held-session-marks.js';
 import { rowsInCli, takeUnreadLines } from './unread-lines.js';
 import { pushHostSliceForSession, takeSessionFromHostCopy } from '../host-slice-sync.js';
 import { carryPersonStop, heldByPersonStop } from './person-stop.js';
-import { briefOf, hostPath, keepSwitchContext, landHeldRows, lastConversationBefore, putBackStopped, deliverableThere, releaseToOldSession, stashSwitchContext, takeBackHeldRows, takeQueuedRows, unreadContextOf, untilRowHere, withoutGivenContext, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
+import { idsOfRow, withoutWentOnRows } from '../../lib/went-on-rows.js';
+import { briefOf, hostPath, keepSwitchContext, lineIdsOf, noteWentOn, landHeldRows, lastConversationBefore, putBackStopped, deliverableThere, releaseToOldSession, stashSwitchContext, takeBackHeldRows, takeQueuedRows, unreadContextOf, untilRowHere, withoutGivenContext, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
@@ -86,7 +87,7 @@ import { FIRST_STEP_LINK_WAIT_MS, MOVE_LINK_WAIT_MS, noLinkWait, SWITCH_READ_WAI
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
-  carriedTurnsIn, carryBudget, ENGINE_SWITCH_HINT, holdsConversation, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
+  carriedTurnsIn, carryBudget, ENGINE_SWITCH_HINT, holdsConversation, turnCount, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
   owedLine, owedNote, owedWords, unansweredPersonWords,
 } from './engine-switch-context.js';
 import { estimateTokens } from './token-estimate.js';
@@ -1465,7 +1466,16 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   if (!state.from_host_lost && normalizeHost(host) === normalizeHost(old.host)) await jobWaitsForHost(old.host);
   // From the start on, no step waits out a dropped link: the new session holds the task, and
   // a message for it, or a deploy, must never wait 10 minutes on a cleanup (link-wait.ts).
+  // A message the old session never answered is shown where it goes on, and counts as no turn of the old one's.
+  const gone = [...held.flatMap(lineIdsOf), ...prepared.askedAgain];
+  const cut = turnCount(prepared.said) - turnCount(withoutWentOnRows(prepared.said, gone));
+  if (cut > 0 && prepared.fromTurns) {
+    prepared.fromTurns = Math.max(0, prepared.fromTurns - cut);
+    if (prepared.resume) prepared.resume.fromTurns = prepared.fromTurns;
+  }
   return noLinkWait(async () => {
+    // On record first: the new session's chat reads the old one's part the moment it opens, and reads it once.
+    await noteWentOn(old.claudeSessionId, prepared.askedAgain);
     const done = await handOver(taskId, state, old, prepared, held, host, engine, progress);
     // It went on without the message it came with, whose context the old session never read: kept there for a switch back.
     if (prepared.unread) await keepSwitchContext(old.claudeSessionId, prepared.unread);
@@ -2070,7 +2080,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const carriedAs = fork ? 'transcript' as const : brief ? 'brief' as const : 'text' as const;
   const newestOnly = !!brief && 'byModel' in brief && brief.byModel === false;
   return {
-    unread: waiting, carriedAs, newestOnly, fromTurns, carry: { as: carried.partial || newestOnly ? 'part' as const : brief ? 'summary' as const : 'whole' as const, ...(brief ? { by: brief.by } : {}) }, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
+    unread: waiting, said: ctx.messages, askedAgain: owed && !own ? owed.rows.flatMap(idsOfRow) : [], carriedAs, newestOnly, fromTurns, carry: { as: carried.partial || newestOnly ? 'part' as const : brief ? 'summary' as const : 'whole' as const, ...(brief ? { by: brief.by } : {}) }, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, fromTurns, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };
@@ -2187,7 +2197,7 @@ async function restore(taskId: string, old: SessionRecord, newSid: string | unde
   await detachFailedStart(taskId, old, newSid, since);
   if (interruptedByShutdown(err)) return;
   const tracker = await import('../session-tracker.js');
-  await tracker.updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined }).catch((err: unknown) => log.session.warn('engine switch: restoring the old session failed', {
+  await tracker.updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined, wentOn: undefined }).catch((err: unknown) => log.session.warn('engine switch: restoring the old session failed', {
     taskId, sessionId: old.claudeSessionId, error: err instanceof Error ? err.message : String(err),
   }));
   const tm = await import('../task-manager.js');

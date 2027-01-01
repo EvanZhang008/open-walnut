@@ -1002,9 +1002,10 @@ async function buildSessionTranscriptNow(
     const reached = opts.reach === undefined ? undefined : (await import('./session-history-pages.js')).holdsTurnStartBy(history, opts.reach)
     opts.onHistory({ messages: history.length, tail: TRANSCRIPT_TAIL, ...(bounds ? { start: bounds.start } : {}), ...(reached !== undefined ? { reached } : {}) })
   }
-  const window = opts?.full
+  const { withoutWentOnRows } = await import('../lib/went-on-rows.js')
+  const window = withoutWentOnRows(opts?.full
     ? history
-    : bounds ? history.slice(bounds.start, bounds.end) : history.slice(-TRANSCRIPT_TAIL)
+    : bounds ? history.slice(bounds.start, bounds.end) : history.slice(-TRANSCRIPT_TAIL), record?.wentOn)
   // The thread each row belongs to, in a chat that keeps Threads (experiment reply_thread_line).
   const { replyThreadChat, withReplyThreads } = await import('./org/reply-thread-index.js')
   const replyChat = await replyThreadChat(record)

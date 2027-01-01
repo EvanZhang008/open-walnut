@@ -3145,6 +3145,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     onDeleteQueued: handleDelete,
     onRetryFailed: handleRetry,
     folderGoneHistory: session?.cwdGone?.history,
+    wentOn: session?.wentOn,
     folderGoneBanner: !!session?.cwdGone && !session.archived,
     onDismissFailed: dismissFailed,
     onSessionClick,
@@ -3152,7 +3153,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     onQuoteInChat: quoteInChat,
     readTimeline: timelineShare,
   }), [sessionId, session?.engine, taskPhase, initialPromptText, session?.cwd, session?.host, session?.lane, session?.forkedFromSessionId, optimisticMsgs, queueSyncProp,
-    handleEdit, handleDelete, handleRetry, session?.cwdGone?.history, session?.archived, dismissFailed, onSessionClick,
+    handleEdit, handleDelete, handleRetry, session?.cwdGone?.history, session?.wentOn, session?.archived, dismissFailed, onSessionClick,
     handleFileOpen, quoteInChat, timelineShare]);
 
   // Shift+Tab in a composer: the session's next mode.
@@ -4812,6 +4813,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             onRetryFailed={handleRetry}
             onFolderMoved={handleFolderMoved}
             folderGoneHistory={session?.cwdGone?.history}
+            wentOn={session?.wentOn}
             folderGoneBanner={!!session?.cwdGone && !session.archived}
             onDismissFailed={dismissFailed}
             onSessionClick={onSessionClick}

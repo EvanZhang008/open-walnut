@@ -163,6 +163,7 @@ export type HeldRow = import('../session-queue-store.js').QueuedMessage;
 import { CANCELLED_UNRUN_REASON, CHANGE_WAITS_REASON, EDIT_HELD_REASON, heldForNextSession, MOVE_HELD_REASON } from '../relay-fates.js';
 import { asEdited, isEditHold } from './edit-hold.js';
 import { heldByPersonStop } from './person-stop.js';
+import { log } from '../../logging/index.js';
 import { overtakenByStop } from './switch-stop.js';
 export { MOVE_HELD_REASON };
 
@@ -296,10 +297,26 @@ export async function takeQueuedRows(sessionId: string, switchId: string, to?: s
   // Out of any queue from now until putQueuedRows: that wait is the move's (queue-held-spans.ts).
   const now = Date.now();
   const rec = await recordOf(sessionId);
-  return takeIntoTransit(switchId, 'switch', sessionId, (r) => r.status !== 'processing' && !r.lineInDoubt, (r) => {
+  const taken = await takeIntoTransit(switchId, 'switch', sessionId, (r) => r.status !== 'processing' && !r.lineInDoubt, (r) => {
     releaseCut(r, rec, now);
     stampTaken(r, now);
   }, to);
+  await noteWentOn(sessionId, taken.flatMap(lineIdsOf));
+  return taken;
+}
+
+/** The most ids a session keeps of messages that went on. */
+const WENT_ON_MAX = 200;
+/** Every id a transcript row of `r` can carry; none for a row that was in no line yet. */
+export const lineIdsOf = (r: HeldRow): string[] => (r.lineUuid || r.cancelledLine ? [r.id, r.lineUuid, r.cancelledLine, r.userUuid].filter((id): id is string => !!id) : []);
+
+/** The session keeps which of its messages went on (SessionRecord.wentOn). Only what its chat shows hangs on it: a write that fails stops no switch. */
+export async function noteWentOn(sessionId: string, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  const all = [...new Set([...((await recordOf(sessionId))?.wentOn ?? []), ...ids])].slice(-WENT_ON_MAX);
+  await (await import('../session-tracker.js')).updateSessionRecord(sessionId, { wentOn: all }).catch((err: unknown) => {
+    log.session.warn('engine switch: which messages went on could not be kept; the chat shows them twice', { sessionId, error: err instanceof Error ? err.message : String(err) });
+  });
 }
 
 /**
@@ -493,7 +510,6 @@ export async function lastConversationBefore(old: SessionRecord, rows: readonly 
       const ctx = await readActiveContext(at);
       if (holdsConversation(ctx.messages) || at.switchContext?.text) return { from: at, ctx, ...(at.switchContext?.text ? { unread: at.switchContext.text } : {}) };
     } catch (err) {
-      const { log } = await import('../../logging/index.js');
       log.session.warn('engine switch: an earlier session of the task could not be read', { sessionId: id, error: err instanceof Error ? err.message : String(err) });
     }
   }

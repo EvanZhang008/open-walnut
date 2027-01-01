@@ -118,7 +118,9 @@ Read the split rows (tagged-reply-split.ts) or pageKeyOfBlock (live), never "the
     const history = read('web/src/components/sessions/SessionChatHistory.tsx');
     // The split rows, less a reply the reply-language check holds or sent back (stream/sent-back.ts).
     // The rows as they are, with the running turn's emoji on his (live-reaction.ts: no row added, taken off or moved).
-    expect(history).toMatch(/const \{ rows: messages, sent: optimisticMessages \} = useLiveReaction\(shownRows, /);
+    expect(history).toMatch(/const \{ rows: messages, sent: optimisticMessages \} = useLiveReaction\(keptRows, /);
+    // Less a question a switch took on unanswered, which left no answer here (src/lib/went-on-rows.ts).
+    expect(history).toMatch(/const keptRows = useMemo\(\(\) => withoutWentOnRows\(shownRows, wentOn\), \[shownRows, wentOn\]\)/);
     expect(history).toMatch(/const shownRows = useMemo\(\(\) => withoutSentBackRows\(splitTaggedReplies\(loadedMessages\), \w+(?:, \w+)?\), \[loadedMessages(?:, \w+)+\]\)/);
     expect(history).toMatch(/withPendingUserRows<ThreadTreeMessage>\(messages, optimisticMessages\)/);
     expect(history).toMatch(/buildThreadTree\(threadRows, tagAnchors\)/);

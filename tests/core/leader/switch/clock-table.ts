@@ -431,6 +431,7 @@ export const REARMING: Record<string, Clock[]> = {
     ['none', 'Gives the CLI its auto-compact back 30 s after a lost link swallowed that line, once (switchAutoCompact); one control line to the CLI, writes no file.'],
     ['stopped', 'Safety timer re-arms while a turn runs; sessionRunner.destroy() clears activeProcessing and its timers and fire() returns when the entry is gone.', 'sessionRunner.destroy()'],
     ['stopped', 'Retry of a delivery that threw (queue writes via processNext), 8 tries; arming is refused once acpDestroyed, set by sessionRunner.destroy().', 'sessionRunner.destroy()'],
+    ['gated', 'the settings read of a CLI started with no message, 4 tries at most: session-tracker writes what it answers, and refuses once the switch stop began'],
     ['stopped', 'Held-send retry (re-delivers queue rows); sessionRunner.destroy() cancels every held retry and sets acpDestroyed, which retryHeldSend checks.', 'sessionRunner.destroy()'],
   ],
   'src/providers/stream-relay-core.ts': [['none', 'One-shot connect deadline of a relayed port stream (network); not a repeat and writes no file.']],

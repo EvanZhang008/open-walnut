@@ -615,7 +615,7 @@ export function registerSessionChatRpc(): void {
       throw new Error('session:queue-editor requires messageId (string) and open (boolean)')
     }
     const { endEditHold, noteBeingEdited } = await import('../../core/sessions/edit-hold.js')
-    if (data.open) noteBeingEdited(data.messageId)
+    if (data.open) noteBeingEdited(data.messageId, undefined, typeof data.changed === 'boolean' ? data.changed : undefined)
     else await endEditHold(data.messageId)
     return { ok: true }
   })

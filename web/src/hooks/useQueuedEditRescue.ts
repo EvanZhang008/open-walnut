@@ -11,7 +11,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useEvent } from '@/hooks/useWebSocket';
 import { leadStoredDraft, sessionDraftKey } from '@/utils/composer-insert';
-import { discardDraft, draftKey, draftKeysWith, saveOwedWords, shownDraft } from '@/utils/drafts';
+import { discardDraft, draftHash, draftKey, draftKeysWith, saveOwedWords, shownDraft } from '@/utils/drafts';
 import { catchKeys, whenBoxOpens, type CaughtKeys } from '@/utils/followed-draft';
 import { log } from '@/utils/log';
 import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
@@ -125,6 +125,15 @@ export function withOpenEdits(d: QueuedCancelledWire): QueuedCancelledWire {
 export function editLeftOpen(messageId: string): { caret: number | null } | null {
   const keys = caught.get(messageId);
   return keys === undefined ? null : { caret: keys?.free() ? keys.beforeEnd : null };
+}
+
+/**
+ * Whether the message `text` waits with changed words that were kept and not saved (the page was closed or loaded again):
+ * the server holds it for them (core/sessions/edit-hold.ts), so its editor opens on them again.
+ */
+export function editKept(messageId: string, text: string): boolean {
+  const words = shownDraft(draftKey('queued-edit', messageId, draftHash(text)));
+  return !!words.trim() && words !== text;
 }
 
 /**

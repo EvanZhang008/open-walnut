@@ -11,6 +11,7 @@ import { endKeptWork } from '../../helpers/end-kept-work.js';
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
 vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin'; });
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 
 const edges = vi.hoisted(() => ({
@@ -417,6 +418,39 @@ describe('a send to a task while it changes engine in place is answered at once'
       _resetEditHoldsForTesting();
       expect(await resumeEditHolds(20)).toBe(1);
       await vi.waitFor(async () => expect(await rowsWith(sid, 'HERON')).toMatchObject([{ id, status: 'pending' }]));
+    }, loadScaled(60_000));
+
+    it('whose words are changed and not saved waits through a page that fell silent, and through a restart; Cancel lets it go', async () => {
+      const { _resetEditHoldsForTesting, endEditHold, isBeingEdited, noteBeingEdited, resumeEditHolds } = await hold();
+      const { markProcessing } = await import('../../../src/core/session-message-queue.js');
+      const { WALNUT_HOME } = await import('../../../src/constants.js');
+      const drafts = path.join(WALNUT_HOME, 'local', 'drafts.json');
+      const keep = async (id: string, v: string | null) => { await fsp.mkdir(path.dirname(drafts), { recursive: true }); await fsp.writeFile(drafts, JSON.stringify({ [`draft:queued-edit:${id}:k3`]: { v, ts: 1 } })); };
+      const { taskId, sid } = await taskOn('claude');
+      const id = await say(sid, taskId, 'Count the HERON nests.');
+      // The page said that the words are changed, then nothing more, for many leases.
+      noteBeingEdited(id, 20, true);
+      expect(await markProcessing(sid)).toEqual([]);
+      await new Promise((r) => setTimeout(r, 200));
+      expect([isBeingEdited(id), (await rowsWith(sid, 'HERON')).map((r) => r.status)]).toEqual([true, ['parked']]);
+      // A restart knows it from the draft alone, held or still in line.
+      for (const status of ['parked', 'pending']) {
+        await keep(id, 'Count the HERON eggs.');
+        if (status === 'pending') { await endEditHold(id); expect((await rowsWith(sid, 'HERON')).map((r) => r.status)).toEqual(['pending']); }
+        _resetEditHoldsForTesting();
+        expect(await resumeEditHolds(20)).toBe(1);
+        expect(await markProcessing(sid)).toEqual([]);
+        await new Promise((r) => setTimeout(r, 200));
+        expect([isBeingEdited(id), (await rowsWith(sid, 'HERON')).map((r) => r.status)]).toEqual([true, ['parked']]);
+      }
+      // Called off in the page: the draft is gone with it.
+      await keep(id, null);
+      await endEditHold(id);
+      expect((await markProcessing(sid)).map((r) => r.id)).toEqual([id]);
+      // One that left every queue is spoken for no more.
+      await mutateStore((s) => { delete s.queues[sid]; }, false, true);
+      noteBeingEdited(id, 20, true);
+      await vi.waitFor(() => expect(isBeingEdited(id)).toBe(false));
     }, loadScaled(60_000));
   });
 
@@ -2151,7 +2185,7 @@ describe('engine switch inside a task', () => {
   it('a person\'s pick over a turn the switch cuts answers the question that turn never answered', async () => {
     const { taskId, sid } = await taskOn('claude', { status: 'running' });
     edges.history[sid] = [...HISTORY,
-      { role: 'user', text: 'is the shed painted', timestamp: '2026-10-20T12:00:00Z' },
+      { role: 'user', text: 'is the shed painted', msgId: 'line-shed', timestamp: '2026-10-20T12:00:00Z' },
       { role: 'assistant', text: '', timestamp: '2026-10-20T12:00:05Z', tools: [{ name: 'Bash', input: { command: 'git log -1' }, result: 'abc' }] },
     ];
     await mutateStore((st) => {
@@ -2164,14 +2198,44 @@ describe('engine switch inside a task', () => {
       await mutateStore((st) => { delete st.queues[id]; }, false, true);
     }, { global: true });
     try {
-      const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      // On record before the new session stands: its chat reads the old one's part as it opens, once.
+      let open = () => {};
+      const before = edges.starts.length;
+      edges.gate = new Promise<void>((resolve) => { open = resolve; });
+      const going = requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      await vi.waitFor(() => expect(edges.starts.length).toBe(before + 1), { timeout: 10_000 });
+      expect((await getSessionByClaudeId(sid))!.wentOn).toEqual(['line-shed']);
+      open();
+      const res = await going;
       expect(res.state).toBe('done');
       const start = edges.starts.at(-1)!;
       expect(parseHinted(String(start.message)).text.trim()).toBe('is the shed painted');
       expect(start.idle).toBeUndefined();
+      // It is shown where it is answered, and the old session's part leaves it out (lib/went-on-rows.ts).
+      expect((await getSessionByClaudeId(sid))!.wentOn).toEqual(['line-shed']);
     } finally {
       bus.unsubscribe('test-interrupt-owed');
     }
+  }, 20_000);
+
+  // The transcript of the cut turn keeps the message, which the next session answers: the chat showed it twice.
+  it('a message the cut turn never answered goes on, and the old session names it, so its part neither shows nor counts it', async () => {
+    const { withoutWentOnRows } = await import('../../../src/lib/went-on-rows.js');
+    const { CANCELLED_UNRUN_REASON } = await import('../../../src/core/relay-fates.js');
+    const { taskId, sid } = await taskOn('claude');
+    const cut = [{ role: 'user', text: 'Name a lake, HERON.', msgId: 'line-9', timestamp: '2026-10-20T12:00:00Z' }, { role: 'user', text: '[Request interrupted by user]', timestamp: '2026-10-20T12:00:01Z' }];
+    const answered = [{ role: 'user', text: 'Name a boat.', timestamp: '2026-10-20T10:00:00Z' }, { role: 'assistant', text: 'Alder.', timestamp: '2026-10-20T10:01:00Z' }];
+    edges.history[sid] = [...answered, ...cut] as never;
+    await mutateStore((st) => {
+      st.queues[sid] = [{ id: 'qm-cut', sessionId: sid, message: 'Name a lake, HERON.', status: 'parked', parkedReason: CANCELLED_UNRUN_REASON, lineUuid: 'line-9', lineTries: 1, sentBy: 'person', enqueuedAt: new Date().toISOString() } as never,
+        { id: 'qm-next', sessionId: sid, message: 'Never in a line, HERON.', status: 'pending', sentBy: 'person', enqueuedAt: new Date().toISOString() } as never];
+    }, false, true);
+    const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+    expect(((await readQueueFileFresh()).queues[res.sessionId!] ?? []).filter((r) => r.message.includes('HERON')).map((r) => r.id)).toEqual(['qm-cut', 'qm-next']);
+    const old = (await getSessionByClaudeId(sid))!;
+    expect(old.wentOn).toEqual(['qm-cut', 'line-9']);
+    expect(withoutWentOnRows(edges.history[sid] as never[], old.wentOn)).toEqual(answered);
+    expect((await getSessionByClaudeId(res.sessionId!))!.engineSwitch!.fromTurns).toBe(1);
   }, 20_000);
 
   // The second of two switches back to back stops the turn that was answering the first one's message:
@@ -2227,7 +2291,7 @@ describe('engine switch inside a task', () => {
     // Half an answer counts as none only beside the user's own next message, and only for the turn that was cut.
     const half = { role: 'assistant', text: 'It was', timestamp: 'z' };
     expect(await unansweredPersonWords([user('one'), half] as never, { turnCut: true })).toBeUndefined();
-    expect(await owedWords([user('zero'), half, user('one'), half] as never, { turnCut: true, cutHalf: true })).toEqual({ words: 'one', half: true });
+    expect(await owedWords([user('zero'), half, user('one'), half] as never, { turnCut: true, cutHalf: true })).toMatchObject({ words: 'one', half: true, rows: [{ text: 'one' }] });
     const notice = user('<walnut-message kind="notification" from="Walnut" note="n">\nthreads due\n</walnut-message>');
     expect(await owedWords([user('one'), half, notice, half] as never, { turnCut: true, cutHalf: true })).toBeUndefined();
   });

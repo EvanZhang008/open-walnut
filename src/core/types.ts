@@ -4541,6 +4541,9 @@ export interface SessionRecord {
    *  then. A later switch back resumes it only while that context is unchanged
    *  (sessions/engine-switch-resume.ts). */
   leftContext?: { fingerprint: string; messages: number; at: string };
+  /** The messages a switch or a move took from this session unanswered, by every id a row of them can carry: the chat
+   *  shows them in the session they went on to, and not here too (lib/went-on-rows.ts). */
+  wentOn?: string[];
   /** Set when a switch back to this session's engine resumed it (the latest such resume):
    *  the session it took over from, and how many turns it was given that it had missed. */
   resumedBySwitch?: SwitchResume & {

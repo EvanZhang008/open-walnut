@@ -37,7 +37,7 @@ export const TAKEOVER = {
   title: O, description: O, pid: O, outputFile: O, planFile: O, planCompleted: O, planContent: O, fromPlanSessionId: O, forkedFromSessionId: O,
   startedIdle: O, lane: O, judge: O, archived: O, archive_reason: O, cwdGone: O, cwdByPerson: O, ownFolderMove: O, folderMoved: O, workspaceTold: O,
   // The switch's own marks on both rows.
-  engineSwitch: O, 'supersededBy': O /* quoted: the replaced-session guard reads an unquoted key as a write of the mark */, leftContext: O, resumedBySwitch: O, switchContext: O, leaderSwitch: O,
+  engineSwitch: O, 'supersededBy': O /* quoted: the replaced-session guard reads an unquoted key as a write of the mark */, leftContext: O, wentOn: O, resumedBySwitch: O, switchContext: O, leaderSwitch: O,
   // Points and cuts of its own transcript, its compactions and its window.
   rewoundAtMessageUuid: O, rewoundAtRowId: O, inPlaceRewinds: O, pendingResumeSessionAt: O, lastCompactUuid: O, lastCompactAt: O,
   idleCompaction: O, idleCompactionLog: O, contextRecovery: O, contextStopsAt: O, autoCompactAt: O, contextTokens: O, modelMaxWindow: O,

@@ -4659,6 +4659,7 @@ export class ClaudeCodeSession {
           } finally {
             this._resolveSessionReady(preassignedId)
           }
+          if (initOnly) this.readBeforeFirstTurn()
         })())
       }
 
@@ -14296,6 +14297,34 @@ export class ClaudeCodeSession {
     }, ['web-ui'], { source: 'session-runner' })
     return { effort: next ?? null, model: appliedModel ?? null }
   }
+
+  /**
+   * A CLI started with no message sends its init only with its first turn, so until the person wrote the chat could not
+   * say what it runs on: after a move to a host whose menu Walnut had never read, the model read "Auto", as if it had
+   * changed. Such a CLI answers questions all the same, so it is asked here for what the init would bring.
+   */
+  private readBeforeFirstTurn(tries: readonly number[] = ClaudeCodeSession.BEFORE_FIRST_TURN_READS_MS): void {
+    if (!tries.length) return
+    const generation = this._transportGeneration
+    const timer = setTimeout(() => {
+      if (homeWritesStopped()) return
+      void (async () => {
+        // Its init came meanwhile and asks by itself, or another process took its place.
+        if (this._initEffortRead || generation !== this._transportGeneration) return
+        const read = await this.refreshAppliedSettings('before-first-turn')
+        if (generation !== this._transportGeneration) return
+        if (!read) { this.readBeforeFirstTurn(tries.slice(1)); return }
+        this._initEffortRead = true
+        await this.getModelCatalog()
+      })().catch((err: unknown) => log.session.debug('settings read before the first turn failed', {
+        sessionId: this.claudeSessionId, taskId: this.taskId, error: err instanceof Error ? err.message : String(err),
+      }))
+    }, tries[0])
+    timer.unref?.()
+  }
+
+  /** The waits before each try: a CLI whose start hooks run answers only after them. */
+  static BEFORE_FIRST_TURN_READS_MS: readonly number[] = [100, 1_500, 5_000, 15_000]
 
   /** Back-compat wrapper — effort-only view of refreshAppliedSettings. */
   async refreshEffectiveEffort(reason: string): Promise<import('../core/types.js').SessionEffort | null> {

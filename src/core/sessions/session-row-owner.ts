@@ -62,7 +62,7 @@ export const SESSION_FIELD_OWNER = {
   restartToldByLeader: L, ownFolderMoveToldByLeader: L,
   // An engine switch is the leader's (sessions/engine-switch*.ts write these on the leader, and the
   // host only reads them, from its copy): the switch's marks on the old and the new session.
-  engineSwitch: L, 'supersededBy': L /* quoted, so the replaced-session guard does not read this key as a write of the mark */, leftContext: L,
+  engineSwitch: L, 'supersededBy': L /* quoted, so the replaced-session guard does not read this key as a write of the mark */, leftContext: L, wentOn: L,
   resumedBySwitch: L, workLeft: L, memoryFolder: L,
   // A leader switch's plan for a session in the data home (core/leader/switch/home-sessions.ts): the leader's own.
   leaderSwitch: L,

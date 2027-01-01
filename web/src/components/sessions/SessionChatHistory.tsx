@@ -206,8 +206,9 @@ import type {
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { fitRows } from '@/components/common/fit-rows';
 import { waitsForNextSession, wokenFor } from './queued-wait';
+import { withoutWentOnRows } from '../../../../src/lib/went-on-rows';
 import { endEditHold, useEditHold } from '@/hooks/queued-edit-hold';
-import { editLeftOpen, useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
+import { editKept, editLeftOpen, useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
 import { engineCaps } from '@/utils/engine-capabilities';
 import type { ImageAttachment } from '@/api/chat';
 import { useSelectionScrollGuard, useSelectionFrozenWith, useSelectionAnchoredScroll } from '@/utils/selection-guard';
@@ -481,6 +482,8 @@ interface SessionChatHistoryProps {
   onFolderMoved?: (result: ContinueInNewFolderResult) => void;
   /** Whether the gone folder's session still has its history (the button's words follow it). */
   folderGoneHistory?: 'found' | 'missing' | 'unknown';
+  /** The messages a switch took on from this session unanswered (SessionRecord.wentOn): shown where they went. */
+  wentOn?: string[];
   /** The panel shows the folder-gone notice with its button (FolderGoneBanner): a row that
    *  failed for the same reason says so in one line and keeps only Discard, so one
    *  condition is one notice (2026-11-21, the UI audit: the VP chat drew it twice). */
@@ -577,9 +580,11 @@ function isMergeableStreamItem(
 }
 
 /** Inline edit component for queued messages */
-function EditableQueuedMessage({ queueId, message, onSave, onCancel }: {
+function EditableQueuedMessage({ queueId, message, kept, onSave, onCancel }: {
   queueId: string;
   message: string;
+  /** Opened again by itself on words an earlier page kept. */
+  kept: boolean;
   onSave: (text: string) => void;
   onCancel: () => void;
 }) {
@@ -598,7 +603,7 @@ function EditableQueuedMessage({ queueId, message, onSave, onCancel }: {
   const cancel = () => { settled.current = true; draft.clear(); endEditHold(queueId); onCancel(); };
   // Opened by a click it takes the keys; one that goes on after its panel changed session takes them only where they were.
   const [left] = useState(() => editLeftOpen(queueId));
-  useEditHold(queueId);
+  useEditHold(queueId, !!value.trim() && value.trim() !== message);
   useQueuedEditGoesOn(queueId, textareaRef, settled);
   // Save (button or Enter) while the mic records waits for its last words.
   const gate = useSendAfterDictation([mic], save);
@@ -614,10 +619,13 @@ function EditableQueuedMessage({ queueId, message, onSave, onCancel }: {
 
   useEffect(() => {
     const box = textareaRef.current;
-    if (!box || left?.caret === null) return;
+    if (!box || kept || left?.caret === null) return;
     box.focus();
     if (left) box.setSelectionRange(box.value.length - left.caret, box.value.length - left.caret);
   }, [left]);
+  // Saved or called off in another window: this one, which nobody opened, would hold the message with nothing to save.
+  const over = kept && value === message;
+  useEffect(() => { if (over && document.activeElement !== textareaRef.current) cancel(); }, [over]);
 
   return (
     <div className="session-msg-edit">
@@ -893,7 +901,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onReadingUpChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, earlierSessionsAt, leaving, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, wentOn, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onReadingUpChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, earlierSessionsAt, leaving, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -1160,10 +1168,24 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const held = useMemo(() => heldReplies(blocks, isStreaming, holdScript), [blocks, isStreaming, holdScript]);
   const unshownReplyIds = useMemo(() => withHeldTailId(sentBackMsgIds, held), [sentBackMsgIds, held]);
   const shownRows = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript, stepVersion]);
-  const { rows: messages, sent: optimisticMessages } = useLiveReaction(shownRows, sentMessages, streamBlocks, completedLen, () => turnWatermark.current);
+  const keptRows = useMemo(() => withoutWentOnRows(shownRows, wentOn), [shownRows, wentOn]);
+  const { rows: messages, sent: optimisticMessages } = useLiveReaction(keptRows, sentMessages, streamBlocks, completedLen, () => turnWatermark.current);
   // A message whose editor was open as the panel went on to the task's new session waits here now: its editor goes on, in the same commit.
   const editGoesOn = editingId ? undefined : optimisticMessages?.find((m) => m.status === 'received' && editLeftOpen(m.queueId))?.queueId;
   useLayoutEffect(() => { if (editGoesOn) setEditingId(editGoesOn); }, [editGoesOn]);
+  // One left with changed words by a page that is gone is held for them: its editor opens on them again. Looked at once, as
+  // the row comes: words typed in another window later open nothing here.
+  const lookedForEdit = useRef(new Set<string>());
+  const [keptEditId, setKeptEditId] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (editingId || editGoesOn) return;
+    const kept = optimisticMessages?.find((m) => {
+      if (m.status !== 'received' || lookedForEdit.current.has(m.queueId)) return false;
+      lookedForEdit.current.add(m.queueId);
+      return editKept(m.queueId, m.text);
+    })?.queueId;
+    if (kept) { setKeptEditId(kept); setEditingId(kept); }
+  }, [optimisticMessages, editingId, editGoesOn]);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;
@@ -7102,11 +7124,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           <EditableQueuedMessage
             queueId={m.queueId}
             message={m.text}
+            kept={keptEditId === m.queueId}
             onSave={(newText) => {
+              setKeptEditId(null);
               setEditingId(null);
               if (newText !== m.text) onEditQueued?.(m.queueId, newText);
             }}
-            onCancel={() => setEditingId(null)}
+            onCancel={() => { setKeptEditId(null); setEditingId(null); }}
           />
         </div>
       );

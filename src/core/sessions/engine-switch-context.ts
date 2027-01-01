@@ -694,12 +694,13 @@ export async function unansweredPersonWords(messages: readonly SessionHistoryMes
 }
 
 /**
- * The same, with `half` when the newest turn had begun its answer as the switch cut it. Asked for (`cutHalf`) only
+ * The same, with the `rows` that said them, and `half` when the newest turn had begun its answer as the switch cut it. Asked for (`cutHalf`) only
  * beside a message of the user's own, which alone would be answered; with none the panel asks for the next message.
  */
-export async function owedWords(messages: readonly SessionHistoryMessage[], opts: { turnCut?: boolean; cutHalf?: boolean } = {}): Promise<{ words: string; half: boolean } | undefined> {
+export async function owedWords(messages: readonly SessionHistoryMessage[], opts: { turnCut?: boolean; cutHalf?: boolean } = {}): Promise<{ words: string; half: boolean; rows: SessionHistoryMessage[] } | undefined> {
   const { personTextOf } = await import('./transcript-sent-by.js');
   const owed: string[] = [];
+  const rows: SessionHistoryMessage[] = [];
   // How the turn now looked at ended without an answer: it failed, or (the newest one only) the switch cut it.
   let unanswered = !!opts.turnCut;
   let inCutTurn = unanswered && !!opts.cutHalf;
@@ -725,11 +726,12 @@ export async function owedWords(messages: readonly SessionHistoryMessage[], opts
     }
     if (!unanswered) break;
     owed.unshift([again, own].filter(Boolean).join('\n\n'));
+    rows.unshift(m);
     // Each turn before it is owed only for a failure of its own: one the user stopped is not.
     unanswered = false;
     inCutTurn = false;
   }
-  return owed.length ? { words: owed.join('\n\n'), half } : undefined;
+  return owed.length ? { words: owed.join('\n\n'), half, rows } : undefined;
 }
 
 /** The words an owed line quotes, or undefined when `text` is not one. */

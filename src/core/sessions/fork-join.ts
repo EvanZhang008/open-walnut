@@ -82,6 +82,7 @@
  * what their source wrote weeks after they were made (5,086 rows).
  */
 import { joinedRun } from '../drained-sends.js'
+import { isMadeUpReply } from '../../lib/went-on-rows.js'
 
 /** A history row as the join reads it. */
 export interface ForkRow {
@@ -147,15 +148,13 @@ const queueLine = (m: ForkRow): boolean => m.role === 'user' && !!m.msgId?.start
  */
 const sendLine = (m: ForkRow): boolean => m.role === 'user' && !m.injected
 const timeOf = (m: ForkRow | undefined): number => (m?.timestamp ? Date.parse(m.timestamp) : NaN)
-/** A reply the CLI made up itself, no model's: its line names `<synthetic>` as the model. */
-const madeUp = (m: ForkRow | undefined): boolean => m?.role === 'assistant' && m.model === '<synthetic>'
 /**
  * A line the CLI adds by itself when it starts on a conversation whose last turn was cut: the
  * reply it makes up ("No response requested."), and the line of its own that reply answers. It
  * writes them after the copy, as the fork starts.
  */
 const startLine = (own: readonly ForkRow[], i: number): boolean =>
-  madeUp(own[i]) || (own[i]?.role === 'user' && own[i]!.injected === true && madeUp(own[i + 1]))
+  isMadeUpReply(own[i]) || (own[i]?.role === 'user' && own[i]!.injected === true && isMadeUpReply(own[i + 1]))
 const wordsOf = (m: ForkRow): string | undefined => (m.role === 'user' && m.text ? m.text.trim() : undefined)
 
 /**

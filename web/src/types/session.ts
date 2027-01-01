@@ -233,6 +233,8 @@ export interface SessionRecord {
   };
   /** Replaced by an engine switch: the task's session that took over. */
   supersededBy?: string;
+  /** The messages a switch took on from this session unanswered: shown where they went (src/lib/went-on-rows.ts). */
+  wentOn?: string[];
   /** A switch back to this session's engine resumed it (the latest such resume). */
   resumedBySwitch?: { fromSessionId: string; fromEngine?: string; at: string; carriedTurns: number };
   /** Error message when process_status is 'error' — for clear error display. */

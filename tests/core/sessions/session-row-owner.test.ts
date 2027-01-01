@@ -35,7 +35,7 @@ describe('every field of SessionRecord has an owner', () => {
   it('the leader fields are the ones a person, the leader\'s hooks, its send path or its engine switch write', () => {
     expect([...LEADER_SESSION_FIELDS].sort()).toEqual([
       'archive_reason', 'archived', 'engineSwitch', 'hintState', 'human_note', 'leaderSwitch', 'leftContext', 'mcpToolsCalled', 'memoryFolder', 'openEnds', 'output_mode', 'output_mode_injected', 'outputModeHookAtByLeader', 'ownFolderMoveToldByLeader', 'overview', 'overviewAt', 'passageComments', 'pinnedMessages',
-      'placeNotedByLeader', 'recap', 'recapAt', 'restartToldByLeader', 'resumedBySwitch', 'summary', 'summaryGeneratedAt', 'supersededBy', 'taskRoutingNotedByLeader', 'threadAnchors', 'threadMeta', 'threadsReadAt', 'title', 'triggerPromptsTold', 'turnEnds', 'workLeft', 'workspaceToldByLeader',
+      'placeNotedByLeader', 'recap', 'recapAt', 'restartToldByLeader', 'resumedBySwitch', 'summary', 'summaryGeneratedAt', 'supersededBy', 'taskRoutingNotedByLeader', 'threadAnchors', 'threadMeta', 'threadsReadAt', 'title', 'triggerPromptsTold', 'turnEnds', 'wentOn', 'workLeft', 'workspaceToldByLeader',
     ].sort())
   })
 
@@ -43,9 +43,9 @@ describe('every field of SessionRecord has an owner', () => {
     const fields = new Set<string>()
     for (const f of ['src/core/sessions/engine-switch.ts', 'src/core/sessions/engine-switch-resume.ts', 'src/core/sessions/engine-switch-watch.ts']) {
       const src = fs.readFileSync(path.join(ROOT, f), 'utf8')
-      for (const m of src.matchAll(/updateSessionRecord\([^,]+,\s*\{([^}]*)/g)) for (const k of ['supersededBy', 'leftContext', 'engineSwitch', 'resumedBySwitch']) if (m[1].includes(k)) fields.add(k)
+      for (const m of src.matchAll(/updateSessionRecord\([^,]+,\s*\{([^}]*)/g)) for (const k of ['supersededBy', 'leftContext', 'wentOn', 'engineSwitch', 'resumedBySwitch']) if (m[1].includes(k)) fields.add(k)
     }
-    expect([...fields].sort()).toEqual(['engineSwitch', 'leftContext', 'resumedBySwitch', 'supersededBy'])
+    expect([...fields].sort()).toEqual(['engineSwitch', 'leftContext', 'resumedBySwitch', 'supersededBy', 'wentOn'])
     for (const k of fields) expect(SESSION_FIELD_OWNER[k as keyof SessionRecord], k).toBe('leader')
   })
 

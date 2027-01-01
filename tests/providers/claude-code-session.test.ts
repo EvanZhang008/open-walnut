@@ -3562,6 +3562,33 @@ describe('ClaudeCodeSession.getSettings (effort read-back)', () => {
     });
   });
 
+  // A CLI started with no message (the session a move to another host makes) sends no init until its first turn.
+  it('a CLI started with no message is asked for its model and menu before its first turn, again when it did not answer', async () => {
+    const { session, writes } = makeSessionWithStubTransport();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const inner = session as any;
+    inner.claudeSessionId = 'sid-idle';
+    const pushed: BusEvent[] = [];
+    bus.subscribe('web-ui', (event: BusEvent) => {
+      if (event.name === EventNames.SESSION_SETTINGS_APPLIED) pushed.push(event);
+    });
+    const asked = (subtype: string) => writes.map(w => JSON.parse(w)).filter(e => e.request?.subtype === subtype);
+    const answer = (id: string, response: unknown) => feed(session, { type: 'control_response', response: { request_id: id, ...(response as object) } });
+    inner.readBeforeFirstTurn([0, 0, 0]);
+    await vi.waitFor(() => expect(asked('get_settings')).toHaveLength(1));
+    answer(asked('get_settings')[0].request_id, { subtype: 'error', error: 'not yet' });
+    await vi.waitFor(() => expect(asked('get_settings')).toHaveLength(2));
+    answer(asked('get_settings')[1].request_id, { subtype: 'success', response: { applied: { model: 'claude-opus-5-6', effort: 'high' } } });
+    await vi.waitFor(() => expect(asked('list_models')).toHaveLength(1));
+    expect(pushed.map((e) => (e.data as { model?: string }).model)).toEqual(['claude-opus-5-6']);
+    // A process that took its place is not asked on behalf of the old one.
+    inner._initEffortRead = false;
+    inner.readBeforeFirstTurn([5]);
+    inner._transportGeneration++;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(asked('get_settings')).toHaveLength(2);
+  });
+
   // An UNTRUSTED read (old CLI / timeout / error) must not emit: pushing a null
   // here would clobber a known-good badge with "unknown" on every hiccup.
   it('does not emit session:settings-applied when the read is untrusted', async () => {

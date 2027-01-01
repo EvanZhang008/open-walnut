@@ -5,14 +5,20 @@
  * the person was changing: they were answered, and the edit came too late.
  *
  * The page with the editor says so again and again (web/src/hooks/queued-edit-hold.ts); here each such message has a
- * lease that ends EDIT_LEASE_MS after the last word of it, so a closed tab never holds one for good. A take that
+ * lease that ends EDIT_LEASE_MS after the last word of it, so a tab closed on unchanged words never holds one for good.
+ * Changed words hold it on through the silence: a computer that sleeps says nothing either, and the message then went
+ * out in the words its person had already changed. They are known from the page's own word and, after a restart too,
+ * from the draft it keeps here (routes/drafts.ts); the editor opens on them again with the page. A take that
  * meets a leased row sets it aside in its queue under EDIT_HELD_REASON (the switch that lands it, engine-switch-io.ts
  * deliverableThere; the hand-outs of this server, session-message-queue.ts) and the rows behind it go on. The saved
  * edit, a Cancel or the end of the lease puts it back in line. The lease is in memory, the hold in the queue file: after a
- * restart each row held there gets one lease, in which an editor still open says so again.
+ * restart each row held there, or still in line with changed words, gets one lease, in which an editor still open says so again.
  */
+import path from 'node:path';
+import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { readJsonFile } from '../../utils/fs.js';
 import { EDIT_HELD_REASON } from '../relay-fates.js';
 import { leaveParked, leftParked, parkRow } from '../queue-held-spans.js';
 import type { QueuedMessage } from '../session-queue-store.js';
@@ -26,20 +32,50 @@ const LAND_WAIT_MS = 90_000;
 
 /** Message id -> the end of its lease. */
 const leases = new Map<string, ReturnType<typeof setTimeout>>();
+/** The leased messages whose page said that their words are changed and not saved. */
+const changed = new Set<string>();
+
+/** The messages with changed words, not saved yet, among the drafts every page keeps here (`draft:queued-edit:<message id>:…`). */
+async function unsavedEdits(): Promise<Set<string>> {
+  const drafts = await readJsonFile<Record<string, { v?: unknown } | null>>(path.join(WALNUT_HOME, 'local', 'drafts.json'), {});
+  const of = Object.entries(drafts ?? {}).filter(([key, d]) => key.startsWith('draft:queued-edit:') && typeof d?.v === 'string' && d.v.trim());
+  return new Set(of.map(([key]) => key.split(':')[2]!));
+}
 
 export function isBeingEdited(messageId: string): boolean {
   return leases.has(messageId);
 }
 
-/** The editor of `messageId` is open: nothing sends it before its lease ends. */
-export function noteBeingEdited(messageId: string, ms = EDIT_LEASE_MS): void {
+/** The editor of `messageId` is open: nothing sends it before its lease ends. `isChanged`: its words are changed (not told: as before). */
+export function noteBeingEdited(messageId: string, ms = EDIT_LEASE_MS, isChanged?: boolean): void {
   clearTimeout(leases.get(messageId));
-  const end = setTimeout(() => {
-    log.session.info('edit hold: no editor speaks for the message any more; it goes as it is', { messageId });
-    void endEditHold(messageId);
-  }, ms);
+  if (isChanged !== undefined) changed[isChanged ? 'add' : 'delete'](messageId);
+  const end = setTimeout(() => { void leaseOver(messageId, ms, end); }, ms);
   end.unref?.();
   leases.set(messageId, end);
+}
+
+/** No page spoke for the message in its lease: it goes as it is, unless its person left it with changed words. */
+async function leaseOver(messageId: string, ms: number, lease: ReturnType<typeof setTimeout>): Promise<void> {
+  let wait: boolean;
+  try {
+    wait = (changed.has(messageId) || (await unsavedEdits()).has(messageId)) && await stillWaits(messageId);
+  } catch (err) {
+    log.session.warn('edit hold: the drafts could not be read; the message waits on', { messageId, error: err instanceof Error ? err.message : String(err) });
+    wait = true;
+  }
+  // Its editor spoke again, or the edit ended, meanwhile.
+  if (leases.get(messageId) !== lease) return;
+  if (wait) { noteBeingEdited(messageId, ms); return; }
+  log.session.info('edit hold: no editor speaks for the message any more; it goes as it is', { messageId });
+  await endEditHold(messageId);
+}
+
+/** Whether the message is in a queue, or on its way to one. */
+async function stillWaits(messageId: string): Promise<boolean> {
+  const { getStore } = await import('../session-queue-store.js');
+  const { rowOnTheWay } = await import('../session-queue-transit.js');
+  return Object.values((await getStore()).queues).some((rows) => rows.some((r) => r.id === messageId)) || !!(await rowOnTheWay(messageId));
 }
 
 export function isEditHold(row: Pick<QueuedMessage, 'status' | 'parkedReason'>): boolean {
@@ -65,6 +101,7 @@ export function setAsideEdited(queue: readonly QueuedMessage[]): void {
 export async function endEditHold(messageId: string): Promise<void> {
   clearTimeout(leases.get(messageId));
   leases.delete(messageId);
+  changed.delete(messageId);
   // This server hands over: the next one finds the row in the queue file.
   if (homeWritesStopped()) return;
   try {
@@ -97,10 +134,13 @@ export async function endEditHold(messageId: string): Promise<void> {
   }
 }
 
-/** At boot: every message an earlier server held for its editor gets one lease to be spoken for again. */
+/** At boot: every message an earlier server held for its editor, and every waiting one whose changed words are not saved, gets one lease to be spoken for again. */
 export async function resumeEditHolds(ms = EDIT_LEASE_MS): Promise<number> {
   const { readQueueFileFresh } = await import('../session-queue-store.js');
-  const held = Object.values((await readQueueFileFresh()).queues).flat().filter(isEditHold);
+  const waiting = Object.values((await readQueueFileFresh()).queues).flat().filter((r) => r.status === 'pending' || isEditHold(r));
+  if (!waiting.length) return 0;
+  const unsaved = await unsavedEdits().catch(() => new Set<string>());
+  const held = waiting.filter((r) => isEditHold(r) || unsaved.has(r.id));
   for (const r of held) if (!isBeingEdited(r.id)) noteBeingEdited(r.id, ms);
   return held.length;
 }
@@ -127,4 +167,5 @@ export async function queueOfEdited(sessionId: string, messageId: string, maxMs 
 export function _resetEditHoldsForTesting(): void {
   for (const t of leases.values()) clearTimeout(t);
   leases.clear();
+  changed.clear();
 }
