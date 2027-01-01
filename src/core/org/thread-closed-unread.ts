@@ -9,7 +9,7 @@
  * thread-close-handled.ts), so none of its cards is here. The user's press on Close gives no reason.
  *
  * Beside them, the open cards of completed tasks that the same close would take and that nothing asked it for, and the questions answered on a
- * merged card whose task was never told (thread-merged-untold.ts), and those a merge itself ended (thread-merge-questions.ts).
+ * merged card whose task was never told (thread-merged-untold.ts).
  *
  * Ids and numbers only, of every task alike, kept local or not. Whether the user opened such a card after the close is stored nowhere, so
  * it is said to be not recorded.
@@ -27,7 +27,6 @@ import { endedAskThread } from './ask-threads.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { closedBy } from './thread-closed-by.js';
-import { questionsOfMerges, type MergeQuestions } from './thread-merge-questions.js';
 import { countMerged, nothingMerged, type MergedUntold, type UntoldAnswer } from './thread-merged-untold.js';
 import { repliesOn } from './thread-return.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
@@ -66,8 +65,6 @@ export interface ClosedUnreadCount {
   stuck_open: { last_7_days: number; older: number };
   /** Questions of other tasks a merge brought under a card, and whether their task was told his answer there (thread-merged-untold.ts); `merged_untold`: each answer it is not known to have been told. */
   merged: MergedUntold; merged_untold: UntoldAnswer[];
-  /** What merges did to the questions of the cards that went (thread-merge-questions.ts). */
-  merge_questions: MergeQuestions;
 }
 
 const nothingRead = (): CardsRead => ({ nodes: 0, cards: 0, closed: 0, for_a_question: 0, for_a_question_closed: { its_question: 0, user: 0, session: 0, rule: 0, moved_or_merged: 0 }, answered_after_the_user: 0, acts: {} });
@@ -126,12 +123,11 @@ function add(to: ClosedUnread, x: ClosedUnread): void { for (const k of Object.k
 export async function countClosedUnread(now = Date.now()): Promise<ClosedUnreadCount> {
   const [{ listThreadNodes, readThreads }, { taskStoreSnapshot }] = await Promise.all([import('./threads-store.js'), import('../task-manager.js')]);
   const byId = tasksByIdOf(await taskStoreSnapshot());
-  const merges = questionsOfMerges(now), out: Omit<ClosedUnreadCount, 'merge_questions'> = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], stuck_open: { last_7_days: 0, older: 0 }, merged: nothingMerged(), merged_untold: [] };
+  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], stuck_open: { last_7_days: 0, older: 0 }, merged: nothingMerged(), merged_untold: [] };
   for (const node of (await listThreadNodes()).sort()) {
     const { threads } = await readThreads(node), task = byId.get(node);
     out.read.nodes += 1;
     for (const t of threads) countedIn(out.read, t);
-    merges.seen(node, threads);
     for (const t of threads) countMerged(t, node, threads, byId, now, () => out.merged, (_asker, one) => { out.merged_untold.push(one); });
     if (task?.phase === 'COMPLETE') {
       const n = threads.filter((t) => stuckOpen(t, task.completed_at, now)).length;
@@ -146,5 +142,5 @@ export async function countClosedUnread(now = Date.now()): Promise<ClosedUnreadC
       out.threads.push({ task: node, thread: t.id, closed_at: at, replies: one.replies });
     }
   }
-  return { ...out, merge_questions: await merges.counted(async (task) => (await readThreads(task)).threads) };
+  return out;
 }
