@@ -244,9 +244,7 @@ export async function mayPassMac(sessionId: string, host: string): Promise<boole
   if (host === '__local__') return false;
   const { hostJudgedAlias } = await import('./session-channel/host-judged-direct.js');
   if (await hostJudgedAlias(sessionId)) return false;
-  const { readSessionProjection } = await import('./session-projection.js');
-  if (!(await readSessionProjection())?.sessions.find((s) => s.id === sessionId)?.engine) return true;
-  return (await import('./leader/companion-own-server.js')).engineDirectOn(host);
+  return !(await (await import('./leader/companion-own-server.js')).onlyPrimaryReaches(sessionId, host));
 }
 
 /**

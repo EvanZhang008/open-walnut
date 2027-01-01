@@ -64,12 +64,26 @@ export async function sendStopNotDone(res: Response, sessionId: string, result: 
   return false
 }
 
+/**
+ * Says what a stop of a session only the Mac reaches waits for, the Mac away: nobody is asked and nothing is
+ * noted. False: the session is not one, or the Mac is there.
+ */
+export async function refuseOnlyMacStops(res: Response, sessionId: string): Promise<boolean> {
+  const { onlyPrimaryReaches } = await import('../../core/leader/companion-own-server.js')
+  if (!(await onlyPrimaryReaches(sessionId))) return false
+  if (!(await (await import('../../core/session-channel/companion-host-ops.js')).macAway())) return false
+  sendError(res, 503, 'bridge_offline', ONLY_MAC_STOPS, { notSent: true })
+  return true
+}
+const ONLY_MAC_STOPS = "Only your Mac can stop this session, and it isn't connected right now. Nothing was sent: stop it again when your Mac is back."
+
 /** CLOUD: relay the stop to the primary and answer the phone. */
 export async function cloudTerminate(res: Response, sessionId: string, force: boolean, person: boolean): Promise<void> {
   // A session its host judges, the Mac away and its host not linked: refused, never a direct path.
   const ops = await import('../../core/session-channel/companion-host-ops.js')
   const route = await ops.hostRoute(sessionId)
   if (route.kind === 'refuse') { sendError(res, route.status, route.code, route.message); return }
+  if (route.kind === 'none' && await refuseOnlyMacStops(res, sessionId)) return
   // Noted BEFORE the relay: a phone message this companion holds from
   // before this stop must not run by the host's direct path, though the
   // primary's list may not show the stop for a while (cloud-stop-fence.ts).

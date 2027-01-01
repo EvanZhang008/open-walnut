@@ -563,6 +563,7 @@ sessionLifecycleV1Router.post('/sessions/:id/interrupt', async (req: Request, re
         res.status(a.status).json(a.body)
         return
       }
+      if (await (await import('./session-stop-v1.js')).refuseOnlyMacStops(res, sessionId)) return
       await relayControlAction(res, 'interrupt', sessionId, { person: keepsStopped(stopper), ...asked }, 200)
       return
     }

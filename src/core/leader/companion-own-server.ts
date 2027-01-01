@@ -47,12 +47,23 @@ export async function startsStoppedSessions(host: string, linkHas: (host: string
 /**
  * Whether a session of any engine on `host` is reached there without the primary: the switch is on, and that
  * host's process manager says it can (providers/engine-direct.ts). The one reader of both: the phone's messages
- * (send-direct-gate.ts mayPassMac, sessions/direct-host-send.ts), its controls (host-session-control.ts target)
+ * (onlyPrimaryReaches, sessions/direct-host-send.ts), its controls (host-session-control.ts target)
  * and what this companion's lead tells that process manager (backup-leader.ts) ask here.
  */
 export async function engineDirectOn(host: string): Promise<boolean> {
   if (!(await (await import('../replica-takeover.js')).leaderExperimentOn('engine_direct'))) return false
   return (await import('../../web/ws/bridge-registry.js')).bridgeHasCapability(host, ENGINE_DIRECT_CAPABILITY)
+}
+
+/**
+ * A session of another engine on `host` that only the primary reaches: engineDirectOn says no. Its words are kept
+ * for the primary, and a stop of it says that it waits for it; its host is asked for neither, since what it would
+ * answer ("session not found") is true of its Claude Code sessions alone. Read from the copy's row, which names
+ * the engine; a session no copy names is not known to be one.
+ */
+export async function onlyPrimaryReaches(sessionId: string, host?: string): Promise<boolean> {
+  const row = (await (await import('../session-projection.js')).readSessionProjection())?.sessions.find((s) => s.id === sessionId)
+  return !!row?.engine && !(await engineDirectOn(host ?? (row.host || '__local__')))
 }
 
 /**

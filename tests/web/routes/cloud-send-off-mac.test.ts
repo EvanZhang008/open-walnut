@@ -229,12 +229,31 @@ describe('the Mac leaves a ping unanswered', () => {
     k.engine = 'codex'; k.direct = false
     expect(await mayPassMac(SID, ROW.host)).toBe(false)
     const { deliverDirectToHost } = await import('../../../src/core/sessions/direct-host-send.js')
-    await deliverDirectToHost({ host: ROW.host, sessionId: SID, text: 'hello', card: undefined, messageId: 'qm-mobile-e7', stopFence: null })
-    expect(k.asked).toEqual([])
+    // Running or stopped, its machine is asked nothing: it would say "session not found", which is not so.
+    for (const alive of [true, false]) {
+      k.alive = alive
+      const out = await deliverDirectToHost({ host: ROW.host, sessionId: SID, text: 'hello', card: undefined, messageId: 'qm-mobile-e7', stopFence: null })
+      expect(out).toMatchObject({ ok: false, kind: 'transport', ambiguous: false, notSent: true, sessionOnly: true })
+    }
+    expect([k.asked, k.took]).toEqual([[], []])
+    k.alive = true
     k.direct = true
     await deliverDirectToHost({ host: ROW.host, sessionId: SID, text: 'hello', card: undefined, messageId: 'qm-mobile-e8', stopFence: null })
     expect(k.asked).toEqual(['status', 'send'])
   })
+
+  it('the switch off, its machine with no Mac behind it: the words are kept for the Mac, and the phone is told so', async () => {
+    k.engine = 'codex'; k.direct = false; k.alive = false; k.relay = { ok: false, error: 'no primary server connected' } as never; k.linked = false
+    k.resume = { ok: false, error: `bridgeResume: session not found: ${SID}` }
+    const r = await send('qm-mobile-e9')
+    expect(r.status, JSON.stringify(r.body)).toBe(202)
+    expect(r.body).toMatchObject({ queued: true, waitingForName: 'your Mac', heldNote: "Your Mac isn't connected right now." })
+    expect((await listBankedSends()).map((op) => op.messageId)).toEqual(['qm-mobile-e9'])
+    expect(k.took).toEqual([])
+    // Kept, not lost: it goes in as soon as somebody may give it.
+    k.direct = true; k.resume = { pid: 7 }
+    await vi.waitFor(async () => { await flushOnce(); expect(k.took).toEqual(['qm-mobile-e9']) }, { timeout: 15_000 })
+  }, 30_000)
 
   it('an older process manager there cannot give another engine its words: not sent past the Mac', async () => {
     const { mayPassMac } = await import('../../../src/core/send-direct-gate.js')

@@ -351,7 +351,13 @@ describe('a session of another engine, its host\'s process manager saying it con
     direct.on = false
     hostAnswers({ status: () => ({ ok: true, exists: false }) })
     const app = createApp()
-    expect((await request(app).post(`/api/v1/sessions/${X}/interrupt`).send({})).status).toBe(503)
+    for (const act of ['interrupt', 'terminate']) {
+      const r = await request(app).post(`/api/v1/sessions/${X}/${act}`).send({})
+      expect(r, act).toMatchObject({ status: 503, body: { notSent: true, error: { code: 'bridge_offline', message: expect.stringMatching(/^Only your Mac can stop this session.*Nothing was sent/) } } })
+    }
+    // Nobody was asked, and no stop is noted that a later message would be held for.
+    expect(bridgeRequestMock).not.toHaveBeenCalled()
+    expect(await stopAskUnconfirmed(X)).toBe(false)
     expect((await request(app).post(`/api/v1/sessions/${X}/permission`).send({ requestId: 'perm-1', allow: true })).status).toBe(503)
     expect((await request(app).get(`/api/v1/sessions/${X}`)).body).toMatchObject({ session: { process_status: 'idle' }, pendingPermissions: [] })
     expect(hostCalls('devbox').map((c) => [c[1], (c[2] as { engineDirect?: unknown }).engineDirect])).toEqual([['status', undefined]])

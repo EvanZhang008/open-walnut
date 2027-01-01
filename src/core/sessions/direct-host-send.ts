@@ -141,6 +141,10 @@ export async function deliverDirectToHost(input: DirectSendInput): Promise<Direc
   if (await sessionReplaced(input.sessionId)) {
     return { ok: false, kind: 'transport', offline: true, ambiguous: false, sessionOnly: true, message: 'its task is moving to another session: the Mac delivers it there' };
   }
+  // A session of another engine only the Mac reaches: kept for it. Its host would say "session not found", and the words would be gone.
+  if (await (await import('../leader/companion-own-server.js')).onlyPrimaryReaches(input.sessionId, input.host)) {
+    return { ok: false, kind: 'transport', offline: false, ambiguous: false, notSent: true, sessionOnly: true, message: 'only the Mac reaches a session of its engine' };
+  }
   running.add(input.messageId);
   try {
     // No leader words this message: where the reading of the last answer was cut goes with it from here.
