@@ -1,4 +1,6 @@
 /**
+ * Which askings are one question and when one is over: the rules at the top of ask-id-words.ts.
+ *
  * A task's own ask lives on its thread. Kept apart, one matter would show twice with two states: the
  * thread as Done in the Threads pane, and the task's ask card in the chat still waiting for an
  * answer. For a task the status question asks about its threads and that is no Org node

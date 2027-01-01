@@ -1,4 +1,20 @@
 /**
+ * WHEN TWO ASKINGS ARE ONE QUESTION, AND WHEN A QUESTION IS OVER (read this before a change here or in thread-report-ask.ts):
+ * 1. One question has one id. Two askings are one by that id, as the newer says it `replaces` the older, or, where the newer names no id, in
+ *    the very same words; never as they read alike. Said to be "new" it is another, whatever its words, but for one write sent twice (sentTwice).
+ * 2. Another id is another question: both wait, and neither ends, hides or renames the other.
+ * 3. Over: he picked; he wrote in its own box, or below on the card (all that wait there; of two or more, his words are the answer of none);
+ *    its card closed; he set the task's state himself; a lead answered it for him; its agent replaced it or took it back.
+ * 4. Nothing else ends it: not his words in another box, a merge, a move, a snooze or a state an agent wrote. Known gap: a line of his in
+ *    the chat that names no question ends the report's once the next report does not ask it (open-ask-kept.ts inChat).
+ * 5. Asked again under its id while it waits, it is the same question: its new words stand on the card at once. Known gap: not yet on a card
+ *    its agent opened where a line of his still waits for an answer.
+ * 6. Over and asked again, its agent is told once what he said; then it may ask. What took a question's place always asks him.
+ * 7. A look at a task may be old: read it again before a write, and take back nothing a newer write put.
+ * Before a land: tests/e2e/press-stored-on-its-question, task-ask-card-leaves-needs and answered-question-refused.
+ */
+
+/**
  * A card's decision id that rests on likeness of words. Older releases gave a card line asking a
  * decision the decision id of the question its task asks when their words looked alike
  * (card-decision.ts cardDecision, and askNowOnThread too). Nothing gives one so any more;
