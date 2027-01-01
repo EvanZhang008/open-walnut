@@ -9,7 +9,7 @@ export { terminateSession, changeSessionModeOf } from './session-lifecycle.js'
 export { readSessionSupervision } from './session-supervision.js'
 /** A task its person stopped went on in this session by something other than their hand: it stays stopped (person-stop.ts carryPersonStop). */
 export async function keepPersonStop(sid: string, by?: unknown, how?: unknown): Promise<void> {
-  if (by !== 'person' && by !== 'stand-in') return
+  if (by !== 'person' && by !== 'stand-in' && by !== 'unknown') return
   await (await import('./person-stop.js')).markPersonStop(sid, by, how === 'session' ? 'session' : 'turn')
 }
 /** The folder is there again (its leader made the workspace again): what this host parked on it goes. */

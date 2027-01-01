@@ -4664,7 +4664,7 @@ async function controlEngine(ws: ServerWebSocket<WsData>, id: number, cmd: Recor
   if (cmd.action === 'mode') return sendError(ws, id, 'leader.control: ' + ENGINE_MODE_WAITS, { errorKind: 'needs_server' }, 'info')
   const { stopRequestId, requestedAt, by } = stopAskOf(cmd)
   if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
-  offlineHost.noteStop(row.home, row.sid, { id: stopRequestId, requestedAt, by })
+  offlineHost.noteStop(row.home, row.sid, { id: stopRequestId, requestedAt, by, idle: !holdsLiveProcess(row.runtimeId) })
   logMsg('info', 'leader.control: stopping an engine session for the companion', { sid: row.sid, epoch: cmd.epoch, stopRequestId, by })
   const r = await engines.stop(row, stopRequestId)
   if (r.ok) return sendOk(ws, id, r.fields)
@@ -4708,7 +4708,7 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
     const stop = { sid, reason: 'user', home: f.home, initiator: 'human', stopRequestId }
     const refusal = stopOwnerRefusal(sid, stop)
     if (refusal) return sendOk(ws, id, { stopped: false, ...refusal })
-    offlineHost.noteStop(f.home, sid, { id: stopRequestId, requestedAt, by })
+    offlineHost.noteStop(f.home, sid, { id: stopRequestId, requestedAt, by, idle: !holdsLiveProcess(sid) })
     logMsg('info', 'leader.control: stopping a session for the companion', { sid, epoch: cmd.epoch, stopRequestId, by })
     return cmdStop(ws, id, stop)
   }
@@ -7616,7 +7616,7 @@ const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING
   hasRecentSchedulerFiring: (sid, withinMs) => hasRecentSchedulerFiring(sid, withinMs),
   cancelTurnRetry: (sid, reason) => cancelTurnRetry(sid, reason),
   wsId, setTimeout, logMsg, sendOk, sendError })
-const { cmdStop, stopOwnerRefusal, stopSessionProcess } = sessionStop
+const { cmdStop, stopOwnerRefusal, holdsLiveProcess, stopSessionProcess } = sessionStop
 
 // A session that still works in a data home a leader switch handed over (an adopted CLI whose server was killed and
 // taken over, one the stop did not reach) is ended by this runtime (daemon-handed-over-sweep.ts): after the startup

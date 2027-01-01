@@ -719,5 +719,5 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     return answer
   }
 
-  return { cmdStop, stopOwnerRefusal, stopSessionProcess, stopInHandedOverHome, leaderGoneWithGroup }
+  return { cmdStop, stopOwnerRefusal, holdsLiveProcess, stopSessionProcess, stopInHandedOverHome, leaderGoneWithGroup }
 }

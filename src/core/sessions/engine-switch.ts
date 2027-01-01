@@ -1642,7 +1642,7 @@ async function handOver(
       return false;
     });
     // Pressed while the new session started: its first turn is what they stopped.
-    if (!waits && prepared.message) await interruptAs(sessionId, stop.by);
+    if (!waits && prepared.message) await interruptAs(sessionId, stop.by === 'unknown' ? 'agent' : stop.by);
   }
   // Held there under that mark, or run at once when the person spoke meanwhile, ahead of what they said. Kept for the
   // session's next message when it cannot be queued.
@@ -2114,7 +2114,7 @@ async function switchWords(state: EngineSwitchState): Promise<string> {
 }
 
 /** Stop the running turn of `sessionId` as `stoppedBy` does. */
-async function interruptAs(sessionId: string, stoppedBy: 'person' | 'stand-in' | 'walnut'): Promise<void> {
+async function interruptAs(sessionId: string, stoppedBy: 'person' | 'stand-in' | 'agent' | 'walnut'): Promise<void> {
   const { bus, EventNames } = await import('../event-bus.js');
   bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, ['session-runner'], { source: 'engine-switch' });
 }

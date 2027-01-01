@@ -171,10 +171,27 @@ describe('a stop made while this server was away, taken when it is back', () => 
     expect(stopWasAsked(now)).toBe(true)
   })
 
+  it.each([
+    ['it found nothing running: the person\'s stop is the end', { idle: true }, [], 'user_terminated', 'human'],
+    ['the session ran again in between, which no record says: the later stop is the end', {}, [], 'expected_teardown', 'agent'],
+    ['the session ran again in between, as its journal says', {}, [resume(2)], 'expected_teardown', 'agent'],
+  ] as const)('a person stops it away, then a script does: %s', async (_name, second, between, reason, by) => {
+    const host = makeHost({ fence: LATER, pid: null })
+    await host.drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord, ...between, { ...stop(3, LATER), by: 'agent', ...second } as unknown as OfflineRecord)
+    expect(await row()).toMatchObject({ process_status: 'stopped', status_reason: reason, stopRequest: { id: LATER, by, state: 'confirmed' } })
+  })
+
   it('a person\'s Stop that waits here stays theirs, though a task stopped it over there after them', async () => {
     await updateSessionRecord(S, { stopRequest: { id: LATER, requestedAt: AT, state: 'pending', by: 'human', why: 'asked' } })
     await makeHost({ fence: STOP, pid: null }).drain({ ...stop(1), by: 'task:mk1' } as unknown as OfflineRecord)
     expect(await row()).toMatchObject({ status_reason: 'user_terminated', status_changed_by: 'user', stopRequest: { id: STOP, by: 'human' } })
+  })
+
+  it('their Stop waits here, they write to it over there, and a task stops that: the task ended it', async () => {
+    await updateSessionRecord(S, { stopRequest: { id: LATER, requestedAt: AT, state: 'pending', by: 'human', why: 'asked' } })
+    const spoke = { ...delivery(1), person: true, sentBy: 'person', words: 'carry on' } as unknown as OfflineRecord
+    await makeHost({ fence: STOP, pid: null }).drain(spoke, { ...stop(2), by: 'task:mk1' } as unknown as OfflineRecord)
+    expect(await row()).toMatchObject({ status_reason: 'expected_teardown', stopRequest: { id: STOP, by: 'task:mk1' } })
   })
 
   it.each(['throws', 'refuses'] as const)('no word on whether it runs (%s) is no end: the stop waits, unsent, and is settled by the next look', async (silent) => {

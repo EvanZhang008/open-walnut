@@ -39,7 +39,7 @@ function causeFor(row: StoppedRow, record: EndedRecord): EndCause | 'person' | u
   // Set aside before this stop was asked for: an earlier one did it.
   if (asked && row.parkedAt && row.parkedAt < asked.requestedAt && !record.personStop) return undefined
   if (asked?.state === 'pending' && asked.by) return { by: asked.by, why: asked.why ?? 'unknown' }
-  if (record.personStop) return 'person'
+  if (record.personStop && record.personStop.by !== 'unknown') return 'person'
   if (record.process_status !== 'stopped') return undefined
   return record.endCause ?? (endReadsAsPersons(record) ? 'person' : undefined)
 }

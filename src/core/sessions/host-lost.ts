@@ -206,10 +206,8 @@ export async function stopperOf(callerSid: string | undefined): Promise<string> 
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const rec = await getSessionByClaudeId(callerSid);
     if (rec?.taskId) return `task:${rec.taskId}`;
-    // The companion holds no record of the primary's sessions, only the list it pushes.
-    const { isCompanion } = await import('../server-role.js');
-    const row = !rec && isCompanion()
-      ? (await (await import('../session-projection.js')).readSessionProjection())?.sessions.find((s) => s.id === callerSid) : undefined;
+    // A server that holds no record of it may hold the list its primary pushed (the companion): that names its task.
+    const row = rec ? undefined : (await (await import('../session-projection.js')).readSessionProjection())?.sessions.find((s) => s.id === callerSid);
     return row?.task_id ? `task:${row.task_id}` : `session:${callerSid}`;
   } catch {
     return `session:${callerSid}`;

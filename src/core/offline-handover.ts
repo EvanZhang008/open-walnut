@@ -1853,9 +1853,12 @@ async function applyRecord(
       // A press made here since stands on top of it, by its own time (sessions/stop-press.ts).
       const waiting = existing.stopRequest?.state === 'pending' ? existing.stopRequest : undefined;
       const again = waiting?.again;
-      // And a person's Stop that waits here stays theirs, whoever stopped it over there after them.
+      // And a person's Stop that waits stays theirs when this one ended nothing more: it found nothing running, or
+      // theirs was pressed here, did not get there, and the session was given no work since. One made over there
+      // (doneAt) ended what ran then.
       const asked = endCauseOf({ by: askerFrom(record.by), why: 'asked' });
-      const cause = waiting && outranks(endCauseOf(waiting), asked) ? endCauseOf(waiting) : asked;
+      const workedSince = Date.parse(waiting?.work?.at ?? '') > Date.parse(waiting?.requestedAt ?? '');
+      const cause = waiting && (record.idle === true || (!waiting.doneAt && !workedSince)) && outranks(endCauseOf(waiting), asked) ? endCauseOf(waiting) : asked;
       await updateSessionRecord(record.sid, { stopRequest: {
         id: record.stopRequestId, requestedAt: record.requestedAt, by: cause.by, why: cause.why, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
         ...(again && Date.parse(again.at) > Date.parse(record.requestedAt) ? { again } : {}),

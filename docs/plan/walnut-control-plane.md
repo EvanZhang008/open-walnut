@@ -394,9 +394,9 @@ phone ──► companion ──(leads the host)──► host daemon: leader.co
         set_permission_mode (its answer echoes the mode), then the daemon's own
         auto-answer policy (a prompt the new mode allows is answered there);
         journaled as a `settings` record with `mode`
-   stop {stopRequestId, requestedAt, force?}
+   stop {stopRequestId, requestedAt, by?, force?}
         scheduled jobs need force, the stop names this Walnut (owner-home-v1),
-        journaled as a `stop` record, then the user stop the Mac's terminate sends
+        journaled as a `stop` record with who asked (`by`), then the stop the Mac's terminate sends
    interrupt {actId, requestedAt, person?}                      (leader-control-v2)
         the CLI's own interrupt line, answered once the turn is over; the process
         stays. A person's is journaled as `session-act` first

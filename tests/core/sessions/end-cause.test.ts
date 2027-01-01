@@ -220,7 +220,10 @@ describe('a stop the companion relays', () => {
     ['of a build that says nothing', {}, { by: 'unknown', why: 'asked' }],
   ])('%s', async (_name, params, endCause) => {
     await handleSessionControlRelay('terminate', SID, { force: true, ...params })
-    expect(await record()).toMatchObject({ status_changed_by: 'system', endCause })
+    const rec = await record()
+    expect(rec).toMatchObject({ status_changed_by: 'system', endCause })
+    // Maybe a person's: it waits for their word, as theirs does.
+    expect(heldByPersonStop(rec)?.by).toBe(endCause.by === 'unknown' ? 'unknown' : undefined)
   })
 
   it.each([['names them', { by: 'human', person: true }], ['of a build before names', { person: true }]])('a person\'s, %s', async (_name, params) => {
@@ -255,37 +258,79 @@ describe('the class: no new way of ending a session reads as a person\'s', () =>
     expect(silent).toEqual([])
   })
 
-  it('every stop that goes to another machine, or is kept for one, carries who asked for it', () => {
-    const at: string[] = [], silent: string[] = []
-    for (const { file } of files) {
-      const text = readFileSync(path.join(root, file), 'utf8')
-      if (!/requestedAt|'terminate'|'terminateSession'/.test(text)) continue
-      const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
-      const names = (o: ts.ObjectLiteralExpression): string[] => o.properties.map((p) => (p.name ? p.name.getText(sf) : p.getText(sf)))
-      const note = (what: ts.Node, carries: boolean): void => {
-        at.push(file)
-        if (!carries) silent.push(`${file}:${sf.getLineAndCharacterOfPosition(what.getStart(sf)).line + 1}`)
-      }
-      const visit = (n: ts.Node): void => {
-        if (ts.isObjectLiteralExpression(n) && names(n).includes('requestedAt')) {
-          const own = names(n), parent = n.parent
-          // A stop's own fields: on the wire, in a journal, handed to what keeps it, or written on a record. Not the
-          // answer to a stop or a withdrawn one (it says the state the stop reached), nor an act that is no stop (an actId).
-          const kept = ts.isCallExpression(parent) && /(?:noteStop|\.stop)$/.test(parent.expression.getText(sf))
-          const stop = own.includes('stopRequestId') || kept || (own.includes('id') && !own.includes('actId') && !/state: (?:'confirmed'|'failed'|request\.state)/.test(n.getText(sf)))
-          if (stop) note(n, /\bby\b/.test(n.getText(sf)))
+  /** Where `text` sends a stop to another machine or keeps one for it, and where it does not say who asked. */
+  function stopCarriers(file: string, text: string): { at: number; silent: string[] } {
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+    const found = { at: 0, silent: [] as string[] }
+    const isText = (n: ts.Node | undefined, words: string): boolean => !!n && ts.isStringLiteral(n) && n.text === words
+    const prop = (o: ts.ObjectLiteralExpression, name: string): ts.ObjectLiteralElementLike | undefined => o.properties.find((p) => p.name?.getText(sf) === name)
+    const valueOf = (p: ts.ObjectLiteralElementLike | undefined): ts.Node | undefined => (p && ts.isPropertyAssignment(p) ? p.initializer : undefined)
+    /** A real `by` in `n`, also in a spread: never `undefined`, and never a name written down beside a stop someone else asked. */
+    const names = (n: ts.Node): boolean => {
+      let said = false, made = false
+      const look = (x: ts.Node): void => {
+        if (ts.isShorthandPropertyAssignment(x) && x.name.text === 'by') said = true
+        if (ts.isPropertyAssignment(x) && x.name.getText(sf) === 'by') {
+          if (isText(x.initializer, 'human') || x.initializer.getText(sf) === 'undefined') made = true
+          else said = true
         }
-        if (ts.isCallExpression(n) && n.arguments.some((a) => ts.isStringLiteral(a) && a.text === 'terminate')) note(n, /\bby\b/.test(n.getText(sf)))
-        if (ts.isObjectLiteralExpression(n) && /member: 'terminateSession'/.test(n.getText(sf)) && names(n).includes('member')) note(n, /\bby\b/.test(n.getText(sf)))
-        ts.forEachChild(n, visit)
+        ts.forEachChild(x, look)
       }
-      visit(sf)
+      look(n)
+      return said && !made
     }
-    // The doors known today: the companion's route, its ask of a host, that host's journal (two engines), its record here, the relay.
-    expect([...new Set(at)]).toEqual(expect.arrayContaining([
+    const note = (n: ts.Node, ok: boolean): void => {
+      found.at++
+      if (!ok) found.silent.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`)
+    }
+    const visit = (n: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(n)) {
+        if (prop(n, 'requestedAt') && !prop(n, 'actId')) {
+          // A stop's own fields. Not the answer to one, or one withdrawn: it says the state the stop reached.
+          const state = valueOf(prop(n, 'state'))?.getText(sf)
+          const kept = ts.isCallExpression(n.parent) && /(?:noteStop|\.stop)$/.test(n.parent.expression.getText(sf))
+          if (prop(n, 'stopRequestId') || kept || (prop(n, 'id') && !["'confirmed'", "'failed'", 'request.state'].includes(state ?? ''))) note(n, names(n))
+        }
+        if (isText(valueOf(prop(n, 'action')), 'terminate') || isText(valueOf(prop(n, 'member')), 'terminateSession')) note(n, names(n))
+      }
+      if (ts.isCallExpression(n)) {
+        const callee = n.expression.getText(sf)
+        if (n.arguments.some((a) => isText(a, 'terminate')) || (/^(?:control|callLeadHost)$/.test(callee) && n.arguments.some((a) => isText(a, 'stop')))) note(n, names(n))
+        // Handed on whole as it came (`[opts]`), or made here.
+        if (n.arguments.some((a) => isText(a, 'terminateSession')) && n.arguments.some((a) => ts.isArrayLiteralExpression(a) && a.elements.some(ts.isObjectLiteralExpression))) note(n, names(n))
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+    return found
+  }
+
+  it('every stop that goes to another machine, or is kept for one, carries who asked for it', () => {
+    const all = files.map(({ file }) => ({ file, text: readFileSync(path.join(root, file), 'utf8') }))
+      .filter(({ text }) => /requestedAt|terminate/.test(text)).map(({ file, text }) => ({ file, ...stopCarriers(file, text) }))
+    // The doors known today: the companion's route and its relay, its ask of a host, that host's journal (two engines), its record here.
+    expect(all.filter((f) => f.at > 0).map((f) => f.file)).toEqual(expect.arrayContaining([
       'src/core/leader/host-session-control.ts', 'src/core/offline-handover.ts', 'src/core/session-channel/companion-host-ops.ts',
       'src/providers/daemon-standalone.ts', 'src/providers/offline-host-core.ts', 'src/web/routes/session-stop-v1.ts',
     ]))
-    expect(silent, 'say who asked for the stop (sessions/end-cause.ts): `by`, or the session it ends reads as stopped by nobody known').toEqual([])
+    expect(all.flatMap((f) => f.silent), 'say who asked for the stop (sessions/end-cause.ts): `by`, as it was told here').toEqual([])
+  })
+
+  it.each([
+    ['an ask without it', "control(t, 'stop', { stopRequestId: r.id, requestedAt: r.at })"],
+    ['an ask spread whole', "control(t, 'stop', { ...ask })"],
+    ['undefined', "append(home, { kind: 'stop', stopRequestId: id, requestedAt: at, by: undefined })"],
+    ['a person, written down', "host.noteStop(home, sid, { id, requestedAt: at, by: 'human' })"],
+    ['only a comment', "host.noteStop(home, sid, { id, requestedAt: at /* by the phone */ })"],
+    ['a relay frame', 'bridgeRequest(host, "session.control", { action: "terminate", sessionId, params: { force } })'],
+    ['a relay', "driveControlRelay(res, 'terminate', sid, { force, person })"],
+    ['a hand-over', "onJudgingHost(sid, 'terminateSession', [{ force: true }])"],
+  ])('a new way that does not say it is caught: %s', (_name, text) => {
+    expect(stopCarriers('new.ts', text).silent).not.toEqual([])
+  })
+
+  it('and one that does is not', () => {
+    for (const text of ["control(t, 'stop', { stopRequestId: r.id, requestedAt: r.at, by: r.by })", 'bridgeRequest(h, "session.control", { action: "terminate", params: { force, by } })',
+      "onJudgingHost(sid, 'terminateSession', [opts])", "append(h, { stopRequestId: id, requestedAt: at, ...(s.by ? { by: s.by } : {}) })"]) expect(stopCarriers('new.ts', text).silent, text).toEqual([])
   })
 })

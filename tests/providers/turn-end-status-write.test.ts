@@ -252,7 +252,7 @@ type StopRequest = NonNullable<SessionRecord['stopRequest']>
 
 /** A person's Stop asked of the host and not answered yet: the row holds it pending (sessions/session-stop.ts request). */
 async function stopAsked(id = 'stop-turn-end-write'): Promise<StopRequest> {
-  const request: StopRequest = { id, requestedAt: new Date().toISOString(), state: 'pending' }
+  const request: StopRequest = { id, requestedAt: new Date().toISOString(), by: 'human', why: 'asked', state: 'pending' }
   await tracker.updateSessionRecord(SID, { stopRequest: request })
   return request
 }

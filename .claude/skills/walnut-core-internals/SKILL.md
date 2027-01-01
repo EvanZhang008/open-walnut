@@ -183,6 +183,8 @@ How each path ends a process now:
   task, an engine switch, a side thread) is `expected_teardown` by `system` with `endCause { by, why }` on
   the record and on the history move. A new caller names both; a new reader asks `endedOnPurpose` (may a
   late write take the end back?) or `endedByPerson` / `heldByPersonStop` (did a person mean it?), never both in one.
+  A stop that goes over another machine, a journal or a relay carries `by`; where it is missing (an older
+  build on the way) the record says `by: 'unknown'`, never a person.
 - **The daemon's orphan proof** (`orphanStopRefusal`): the sid is in ITS registry with
   exactly `expectPid`, the `.pgid` file in its streams dir names the same group, the spawn journal's
   first line for the sid names the asking Walnut (`home`, its data dir: a remote host's daemon is shared

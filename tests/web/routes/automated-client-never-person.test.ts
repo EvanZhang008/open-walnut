@@ -25,7 +25,7 @@ import { withAutomatedClient } from '../../../src/core/sessions/automated-client
 import { withTestRun } from '../../../src/core/test-run.js'
 import { routeIsPerson, routeSource, routeStopper, socketIsPerson, socketSource, socketStopper, startRouteSource } from '../../../src/core/sessions/send-sent-by.js'
 import { requestCaller } from '../../../src/core/sessions/request-caller.js'
-import { callerSidOrOutside, changedBy, wordsCallerSid } from '../../../src/web/routes/changed-by.js'
+import { callerSidOrOutside, changedBy, stopAskerOf, wordsCallerSid } from '../../../src/web/routes/changed-by.js'
 import { isPersonCaller, isPersonInOwnWindow, isPersonWriting, noSessionIsPerson, noSessionReaches } from '../../../src/web/routes/person-caller.js'
 import { setLocalProofModeForTest, stampUnproven, type LocalProofMode } from '../../../src/web/routes/local-person-proof.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
@@ -68,6 +68,7 @@ const FORMS: Record<string, (r: Req) => boolean | Promise<boolean>> = {
   callerSidOrOutside: (r) => callerSidOrOutside(r) === undefined,
   wordsCallerSid: (r) => wordsCallerSid(r) === undefined,
   changedBy: async (r) => (await changedBy(asReq(r))) === 'human',
+  stopAskerOf: async (r) => (await stopAskerOf(asReq(r))) === 'human',
   requestCaller: (r) => requestCaller(r).callerSid === undefined,
   routeSource: (r) => routeSource('mobile', r) === 'mobile',
   routeIsPerson: (r) => routeIsPerson(r),

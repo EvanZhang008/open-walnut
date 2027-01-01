@@ -57,7 +57,7 @@ async function startHeldBeforeHandOver(sid: string, launch?: SessionMode, extra:
   return { going, go: held.open }
 }
 
-const stopOf = (id: string, state: 'pending' | 'confirmed') => ({ id, requestedAt: new Date().toISOString(), state })
+const stopOf = (id: string, state: 'pending' | 'confirmed') => ({ id, requestedAt: new Date().toISOString(), by: 'human' as const, why: 'asked' as const, state })
 /** A row as the person's stop leaves it once it is settled. */
 const STOPPED = { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' } as const
 

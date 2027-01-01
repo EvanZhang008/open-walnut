@@ -16,6 +16,9 @@
  * the person stopped the work, and a lead that says "carry on" is exactly what the person stopped. Why
  * they are kept: they are someone's words, and the person decides with them in view.
  *
+ * A stop an older companion relays without saying who pressed it ('unknown', session-controls.ts) is held the
+ * same: it may have been the person's, and a session they stopped is never started again without their word.
+ *
  * A stop nobody pressed (a reboot, a crash, a time limit, an engine switch, another task's task_stop) sets
  * no mark, so what brings such a session back is as it was.
  *
@@ -94,7 +97,7 @@ export function keepsStopped(by: StoppedBy | undefined): by is 'person' | 'stand
 }
 
 /** Write the mark. Called before the stop acts, so nothing the stopped turn's end sets off gets in. */
-export async function markPersonStop(sessionId: string, by: 'person' | 'stand-in', how: PersonStop['how']): Promise<void> {
+export async function markPersonStop(sessionId: string, by: PersonStop['by'], how: PersonStop['how']): Promise<void> {
   const { judgeOf } = await import('./judge-of.js');
   // Its host writes it when the stop gets there (the same handler, on that host).
   if (judgeOf(sessionId) === 'host') return;

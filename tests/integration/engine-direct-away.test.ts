@@ -276,6 +276,8 @@ describe.skipIf(!BUN)('a session of another engine while its server is away (a r
     expect(kinds.filter((k) => k === 'stop')).toHaveLength(4)
     // Each with who asked for it, as the companion said.
     expect((drained.records as any[]).filter((r) => r.kind === 'stop').map((r) => r.by)).toEqual(Array(4).fill('session:s-1'))
+    // Every one of them ended a worker that ran.
+    expect((drained.records as any[]).filter((r) => r.kind === 'stop' && r.idle)).toEqual([])
     expect(kinds.filter((k) => k === 'interrupt')).toHaveLength(4)
     expect(kinds).toContain('queue-remove')
     // Until it took them, its words for that session wait here.

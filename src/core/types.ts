@@ -4933,7 +4933,7 @@ export interface SessionRecord {
    *  person's words start work in it again. `how`: the running turn, or the whole session; `by`
    *  'stand-in': a browser under automation or a test run pressed it. Written by the stop itself and
    *  cleared by a person's word, never by a status write, a snapshot or a turn's end. */
-  personStop?: { id: string; at: string; by: 'person' | 'stand-in'; how: 'turn' | 'session'; /** A whole-session stop pressed over a turn's: that one stands again if the host refuses this one. */ over?: { id: string; at: string; by: 'person' | 'stand-in' } };
+  personStop?: { id: string; at: string; by: 'person' | 'stand-in' | 'unknown'; how: 'turn' | 'session'; /** A whole-session stop pressed over a turn's: that one stands again if the host refuses this one. */ over?: { id: string; at: string; by: 'person' | 'stand-in' | 'unknown' } };
   /** The session was ended and no person asked for it: who did, and why (sessions/end-cause.ts). Beside
    *  status_reason 'expected_teardown'; gone once the session moves on. A person's end is 'user_terminated'. */
   endCause?: EndCause;

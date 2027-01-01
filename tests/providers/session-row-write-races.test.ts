@@ -197,7 +197,7 @@ afterEach(async () => {
 /** A person's stop of SID, as the stop coordinator confirms it and terminateSession lets `runner` go. */
 async function stopConfirmed(runner: ClaudeCodeSession): Promise<void> {
   type StopRequest = NonNullable<SessionRecord['stopRequest']>
-  const request: StopRequest = { id: 'stop-init-race', requestedAt: new Date().toISOString(), state: 'pending' }
+  const request: StopRequest = { id: 'stop-init-race', requestedAt: new Date().toISOString(), by: 'human', why: 'asked', state: 'pending' }
   await tracker.updateSessionRecord(SID, { stopRequest: request })
   const { sessionStops } = await import('../../src/core/sessions/session-stop.js')
   const deps = (sessionStops as unknown as { deps: { confirm(sid: string, r: StopRequest): Promise<SessionRecord | null> } }).deps
@@ -721,7 +721,7 @@ describe('an init whose status write lands after a stop someone else wrote', () 
     await tracker.updateSessionRecord(SID, { pid: 4242 })
     ;(session as unknown as { pid: number | null }).pid = 4242
     type StopRequest = NonNullable<SessionRecord['stopRequest']>
-    const request: StopRequest = { id: 'stop-queued-before-init', requestedAt: new Date().toISOString(), state: 'pending' }
+    const request: StopRequest = { id: 'stop-queued-before-init', requestedAt: new Date().toISOString(), by: 'human', why: 'asked', state: 'pending' }
     await tracker.updateSessionRecord(SID, { stopRequest: request })
     const { sessionStops } = await import('../../src/core/sessions/session-stop.js')
     const deps = (sessionStops as unknown as { deps: { confirm(sid: string, r: StopRequest): Promise<SessionRecord | null> } }).deps

@@ -102,6 +102,10 @@ export async function noteNothingWakes(
     if (!Number.isFinite(at) || now() - at > NOTHING_WAKES_FRESH_MS) return false;
     // A person stopped it: that nothing wakes it is what they asked for (person-stop.ts).
     if (await (await import('./person-stop.js')).personStopNow(sessionId)) return false;
+    // So it is of any stop someone asked for, a person whose word did not get here included (end-cause.ts).
+    const [{ getSessionByClaudeId }, { stopWasAsked }] = await Promise.all([import('../session-tracker.js'), import('./end-cause.js')]);
+    const row = await getSessionByClaudeId(sessionId).catch(() => null);
+    if (row?.process_status === 'stopped' && stopWasAsked(row)) return false;
     const last = told.get(sessionId);
     if (last !== undefined && now() - last < NOTHING_WAKES_REPEAT_MS) return false;
     // Marked before the send: a failed send is not retried in a loop by the next pass.

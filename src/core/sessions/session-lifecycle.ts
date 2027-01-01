@@ -31,7 +31,7 @@ import { judgeOf } from './judge-of.js';
 import { markModeUntold } from './untold-mode.js';
 import { cliHostOf, execHostOf, readHostOf } from './session-row-owner.js';
 import { endedByPerson } from './ended-since.js';
-import { endCauseOf, endStamp, isPersonsEnd, type EndCause } from './end-cause.js';
+import { endCauseOf, endStamp, isPersonsEnd, type EndCause, UNKNOWN_ASKER } from './end-cause.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
@@ -896,8 +896,9 @@ export async function terminateSession(
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   // Refused below for its crons, nothing is stopped and nothing is marked.
   const cause = endCauseOf(opts);
-  // Their Stop of this session, not of its team (end-cause.ts PERSON_BY_TEAM).
-  const byPerson = cause.by === 'human';
+  // Their Stop of this session, not of its team (end-cause.ts PERSON_BY_TEAM); or one a door could not say
+  // whose it was (UNKNOWN_ASKER named, not left out: an older leader names nobody for its own stops), maybe theirs.
+  const holdFor = cause.by === 'human' ? 'person' as const : opts.by === UNKNOWN_ASKER ? 'unknown' as const : undefined;
 
   // A durable cron is shared by the whole directory, so it is not deleted when the process terminates.
   if (!opts.force && sessionRunner.isCronArmed?.(sessionId)) {
@@ -912,7 +913,7 @@ export async function terminateSession(
   }
 
   // Marked before anything ends: from here only a person's word starts work in it (person-stop.ts).
-  if (byPerson) await markPersonStop(sessionId, 'person', 'session');
+  if (holdFor) await markPersonStop(sessionId, holdFor, 'session');
 
   const acpLive = sessionRunner.findAcpSession(sessionId);
   if (acpLive) {
@@ -940,7 +941,7 @@ export async function terminateSession(
     try {
       const request = await sessionStops.request(sessionId, cause);
       // The host refused it: the session runs on, so nobody's messages wait for a word.
-      if (byPerson && request.state === 'failed' && await undoPersonStop(sessionId, 'its host refused the stop') === 'over') {
+      if (holdFor && request.state === 'failed' && await undoPersonStop(sessionId, 'its host refused the stop') === 'over') {
         await (await import('./cold-hold.js')).releaseAndSend(sessionId, 'its host refused the stop');
       }
       const { isHostLostStopError } = await import('./host-lost.js');
