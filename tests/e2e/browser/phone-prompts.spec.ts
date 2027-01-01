@@ -43,7 +43,7 @@ function historyOf(turns: number, longLast = false) {
 
 interface Answers { bodies: Record<string, unknown>[]; fail: boolean }
 
-async function setup(page: Page, turns = 2, open: { pending?: unknown[]; longLast?: boolean } = {}): Promise<Answers> {
+async function setup(page: Page, turns = 2, open: { pending?: unknown[]; longLast?: boolean; /** The read that answers last: the record once the chat landed at its latest turn's start, or the history once the record did. */ last?: 'record' | 'history' } = {}): Promise<Answers> {
   const answers: Answers = { bodies: [], fail: false }
   await isolateUiPrefs(page)
   await page.addInitScript(() => {
@@ -62,18 +62,26 @@ async function setup(page: Page, turns = 2, open: { pending?: unknown[]; longLas
     }
     window.WebSocket = Captured as typeof WebSocket
   })
-  await page.route(`**/api/sessions/${SID}`, (route: Route) => route.fulfill({
-    json: {
-      session: {
-        claudeSessionId: SID, taskId: TASK_ID, project: 'Walnut', process_status: 'running', mode: 'default',
-        startedAt: iso(600_000), lastActiveAt: iso(2000), messageCount: turns * 2, title: 'Question recovery fixture',
+  let recordSent = () => {}
+  const recordAnswered = new Promise<void>((done) => { recordSent = done })
+  await page.route(`**/api/sessions/${SID}`, async (route: Route) => {
+    if (open.last === 'record') await overlay(page).locator('.scroll-to-bottom-btn.visible').waitFor({ timeout: 15_000 })
+    await route.fulfill({
+      json: {
+        session: {
+          claudeSessionId: SID, taskId: TASK_ID, project: 'Walnut', process_status: 'running', mode: 'default',
+          startedAt: iso(600_000), lastActiveAt: iso(2000), messageCount: turns * 2, title: 'Question recovery fixture',
+        },
+        pendingPermissions: open.pending ?? [],
       },
-      pendingPermissions: open.pending ?? [],
-    },
-  }))
+    })
+    recordSent()
+  })
   const messages = historyOf(turns, open.longLast)
-  await page.route(`**/api/sessions/${SID}/history**`, (route: Route) =>
-    route.fulfill({ json: { messages, cursor: messages.length, delta: false } }))
+  await page.route(`**/api/sessions/${SID}/history**`, async (route: Route) => {
+    if (open.last === 'history') await recordAnswered
+    await route.fulfill({ json: { messages, cursor: messages.length, delta: false } })
+  })
   await page.route(`**/api/sessions/${SID}/permission`, async (route: Route) => {
     const body = route.request().postDataJSON() as Record<string, unknown>
     answers.bodies.push(body)
@@ -409,20 +417,23 @@ test('a prompt out of view is a pill above the composer; two read 2 prompts wait
   expect(budget.height).toBeGreaterThanOrEqual(200)
 })
 
-test('R3-01: opening a session that waits on a prompt lands on the whole card, not the long turn above it', async ({ page }) => {
-  await setup(page, 8, { longLast: true, pending: [ask('req-open', 'Bash', { command: 'ls ./tools' })] })
-  const card = cardOf(page, 'req-open')
-  await expect(card).toBeVisible({ timeout: 15_000 })
-  // Past the open's settle window (the turn-start landing runs for 2 s).
-  await page.waitForTimeout(2500)
-  const last = await box(card.locator('button').last())
-  const composerTop = (await box(overlay(page).locator('.session-panel-input'))).y
-  const t = await box(timeline(page))
-  expect(last.y).toBeGreaterThanOrEqual(t.y)
-  expect(last.y + last.height).toBeLessThanOrEqual(composerTop)
-  await expect(pill(page)).toBeHidden()
-  await page.screenshot({ path: `${SHOTS}/r3-01-open-${test.info().project.name}.png` })
-})
+// The prompt comes with the session's record, the rows with its history: two reads, either may answer first.
+for (const first of ['record', 'history'] as const) {
+  test(`R3-01: opening a session that waits on a prompt lands on the whole card, not the long turn above it (the ${first} answers first)`, async ({ page }) => {
+    await setup(page, 8, { longLast: true, pending: [ask('req-open', 'Bash', { command: 'ls ./tools' })], last: first === 'record' ? 'history' : 'record' })
+    const card = cardOf(page, 'req-open')
+    await expect(card).toBeVisible({ timeout: 15_000 })
+    // Past the open's settle window (the turn-start landing runs for 2 s).
+    await page.waitForTimeout(2500)
+    const last = await box(card.locator('button').last())
+    const composerTop = (await box(overlay(page).locator('.session-panel-input'))).y
+    const t = await box(timeline(page))
+    expect(last.y).toBeGreaterThanOrEqual(t.y)
+    expect(last.y + last.height).toBeLessThanOrEqual(composerTop)
+    await expect(pill(page)).toBeHidden()
+    await page.screenshot({ path: `${SHOTS}/r3-01-open-${first}-${test.info().project.name}.png` })
+  })
+}
 
 test('N30: the Latest pill never sits on a prompt card a finger needs', async ({ page }) => {
   await setup(page, 8)

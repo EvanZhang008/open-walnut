@@ -71,3 +71,23 @@ export function phoneTurnStartStep(look: TurnStartLook): TurnStartStep {
   if (look.turnTop === null || look.scrollHeight - look.turnTop <= look.clientHeight + 1) return { act: 'wait' };
   return { act: 'apply' };
 }
+
+/** Where the landing puts the view for a turn that starts at `turnTop`: a little above it. */
+export const landingTop = (turnTop: number): number => Math.max(0, turnTop - 8);
+
+/** How far the view may stand from where the landing put it and still be untouched (px). */
+const LANDED_SLACK_PX = 2;
+
+/**
+ * The open's prompts come with the session's record, a read of its own: where the history answers
+ * first, the chat has landed at its latest turn's start before the card it waits on is drawn. A prompt
+ * that comes moments after the landing, with the view where the landing put it (the same scroll position,
+ * or still at the turn's start once what stands above it changed its height), takes the chat to its
+ * end, as a prompt that was there at the landing does (`why: 'prompt'` above). Later than that, or once
+ * the reader moved, the view is theirs and the prompt's pill says it waits.
+ */
+export function promptTakesLanding(landed: { top: number; at: number }, now: { top: number; turnTop: number | null; at: number }): boolean {
+  const stands = (at: number) => Math.abs(now.top - at) <= LANDED_SLACK_PX;
+  return now.at - landed.at <= PHONE_TURN_START_WINDOW_MS
+    && (stands(landed.top) || (now.turnTop !== null && stands(landingTop(now.turnTop))));
+}

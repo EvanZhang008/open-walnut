@@ -41,7 +41,7 @@ import { wheelAsks } from './reader-scroll-judge';
 import { watchDownByHand } from './down-by-hand';
 import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, leaveAt, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
 import { watchOpenedRows } from './opened-row-reveal';
-import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
+import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, landingTop, promptTakesLanding, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
 import { createRowPresence, useRowsDrawn } from '@/hooks/useRowPresence';
 import { TimelineBottomPills, useFlagStore } from './PhoneTimelinePills';
@@ -3353,6 +3353,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const phoneTurnStartDone = useRef(false);
   const phoneTurnStartFrom = useRef(0);
   const phoneTurnStartOpened = useRef<TimelineContent | null>(null);
+  /** Where the landing put the view and when, until a prompt came. */
+  const phoneTurnStartLanded = useRef<{ top: number; at: number } | null>(null);
   // Read by the window's timers: kept current before the landing below runs in
   // the same commit (layout effects run in declaration order).
   const timelineContentNow = useRef<TimelineContent>({ rows: 0, live: 0 });
@@ -3400,8 +3402,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       log.info('session-history', 'phone turn start applied', { sessionId, top: Math.round(top), scrollHeight: el.scrollHeight });
       // Ends the load-window bottom pin, which would otherwise take it back.
       el.dispatchEvent(new Event(READER_SCROLL_EVENT));
-      el.scrollTop = Math.max(0, top - 8);
+      el.scrollTop = landingTop(top);
       isAtBottom.current = false;
+      phoneTurnStartLanded.current = { top: el.scrollTop, at: performance.now() };
       setShowScrollArrow(true);
       scrollLog('content', 'PHONE-TURN-START', el);
       return true;
@@ -3410,6 +3413,20 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const timers = [60, 180, 400, 800, 1400, PHONE_TURN_START_WINDOW_MS + 1].map((ms) => setTimeout(apply, ms));
     return () => { timers.forEach(clearTimeout); };
   }, [phase2Pending, messages, scrollLog, sessionId, placeKeepsEnd]);
+  // The prompt the session waits on, drawn just after that landing (promptTakesLanding).
+  const promptWaits = blocks.some(isPendingPermissionBlock);
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    const landed = phoneTurnStartLanded.current;
+    if (!promptWaits || !el || !landed) return;
+    phoneTurnStartLanded.current = null;
+    if (!promptTakesLanding(landed, { top: el.scrollTop, turnTop: latestTurnStartTop(el), at: performance.now() })) return;
+    if (selectionActive()) { noteSuppressedScroll(); return; }
+    isAtBottom.current = true;
+    setShowScrollArrow(false);
+    el.scrollTop = el.scrollHeight;
+    scrollLog('content', 'PHONE-PROMPT-END', el);
+  }, [promptWaits, scrollLog, selectionActive, noteSuppressedScroll]);
 
   // ── Scroll-to-bottom: 2 paths ──
   //

@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import {
-  liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TurnStartLook,
+  liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, promptTakesLanding, type TurnStartLook,
 } from '../../web/src/components/sessions/phone-turn-start'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
 
@@ -139,5 +139,19 @@ describe('the open-time landing keeps an end the reader kept (2026-11-25)', () =
     const place = readFileSync(join(root, 'web/src/components/sessions/useReadingPlace.ts'), 'utf8')
     // The timeline's list holds rows it never draws: the last drawn one says whether anything came since.
     expect(place).toMatch(/const keepsEnd = useLeanCallback[\s\S]{0,400}querySelectorAll<HTMLElement>\('\[data-message-id\]'\)/)
+  })
+})
+
+describe('a prompt drawn just after the landing', () => {
+  const landed = { top: 900, at: 1_000 }
+  it('takes the chat to its end while the view stands where the landing put it', () => {
+    expect(promptTakesLanding(landed, { top: 900, turnTop: 908, at: 1_300 })).toBe(true)
+    // What stands above the turn grew by 40 px, and the view was kept at the turn's start.
+    expect(promptTakesLanding(landed, { top: 940, turnTop: 948, at: 1_300 })).toBe(true)
+    expect(promptTakesLanding(landed, { top: 901, turnTop: null, at: 1_000 + PHONE_TURN_START_WINDOW_MS })).toBe(true)
+  })
+  it('leaves the view alone once the reader moved, or reads on past the open', () => {
+    expect(promptTakesLanding(landed, { top: 940, turnTop: 908, at: 1_300 })).toBe(false)
+    expect(promptTakesLanding(landed, { top: 900, turnTop: 908, at: 1_001 + PHONE_TURN_START_WINDOW_MS })).toBe(false)
   })
 })
