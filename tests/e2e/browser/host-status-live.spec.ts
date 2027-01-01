@@ -219,8 +219,12 @@ test('the app reads host status once at load, so the picker opens with the dots 
   await page.goto('/')
   await page.waitForLoadState('networkidle')
   await waitForWs(page)
-  // One read shortly after the first paint, before anyone opened anything.
-  await expect.poll(() => hydrate.statusCalls(), { timeout: 8_000 }).toBe(1)
+  // One read shortly after the first paint, before anyone opened anything, and one more when the page's socket came up
+  // only after it: what the server said in between reached nobody (web/src/api/events-missed.ts).
+  await expect.poll(() => hydrate.statusCalls(), { timeout: 8_000 }).toBeGreaterThan(0)
+  await page.waitForLoadState('networkidle')
+  const atLoad = hydrate.statusCalls()
+  expect(atLoad).toBeLessThanOrEqual(2)
 
   const panel = await openDraft(page)
   await panel.locator('.draft-composer-bar .session-action-chip').first().click()
@@ -228,7 +232,7 @@ test('the app reads host status once at load, so the picker opens with the dots 
   const dot = hostTab(page).locator('.sps-host-dot')
   await expect(dot).toHaveClass(/sps-host-dot-connected/)
   // Opening the picker did not have to ask again (the answer was fresh).
-  expect(hydrate.statusCalls()).toBe(1)
+  expect(hydrate.statusCalls()).toBe(atLoad)
 })
 
 test('connecting row shows the step list; a WS frame advances it with no extra list-dirs request; connected fetches at once', async ({ page }) => {

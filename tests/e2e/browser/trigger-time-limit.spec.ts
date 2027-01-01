@@ -13,7 +13,7 @@
 import fs from 'node:fs/promises'
 import { test, expect } from './shortcut-test-fixture'
 import type { Locator, Page } from '@playwright/test'
-import { openRoutineRow } from './routines-page-helpers'
+import { openManualRoutineForm, openRoutineRow } from './routines-page-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const SHOTS = `${process.env.WALNUT_TASK_DIR || '/tmp'}/shots/trigger-time-limit`
@@ -153,9 +153,8 @@ test('the form\'s Test check waits out a long check and warns it ran over half i
   await page.waitForLoadState('networkidle')
   await page.getByTestId('sidebar-core-app-routines').click()
   await expect(page.locator('.page-title')).toContainText('Routines')
-  await page.getByRole('button', { name: 'Build it myself' }).click()
-  const form = page.locator('.routine-modal')
-  await expect(form).toBeVisible()
+  // A routine of another spec in the list hides the composer behind New routine.
+  const form = await openManualRoutineForm(page)
   await form.getByRole('button', { name: /Add a check script/ }).click()
   await form.locator('#routine-check-run').fill(`sleep 18; echo '{"fire": false}'`)
   await form.locator('#routine-check-timeout').fill('30')

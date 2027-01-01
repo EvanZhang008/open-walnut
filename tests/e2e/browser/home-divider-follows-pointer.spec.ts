@@ -10,6 +10,7 @@
  * Chromium; the math is engine-free (tests/web/use-resizable-panel-basis.test.ts).
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { openAskWalnutDrawer } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { taskRowFromSearch } from './home-search-open'
 
@@ -149,8 +150,9 @@ test('Home: an empty Quick question keeps the smaller share beside a session', a
   await openSessionColumn(page)
   const slot = page.locator('.main-page-chat')
   const area = page.locator('.main-page-sessions-area')
-  // The fixture has no quick question yet: the slot shows a new question's composer.
-  await expect(slot.locator('[data-testid="ask-walnut-draft"], [data-testid="ask-walnut-main-draft"]').first()).toBeVisible()
+  // A new question's composer. Another spec may have begun a chat on the shared server, which the slot then shows.
+  await (await openAskWalnutDrawer(page)).getByTestId('ask-walnut-new').click()
+  await expect(slot.getByTestId('ask-walnut-draft')).toBeVisible()
   const row = page.locator('.main-page-content-row')
   await expect.poll(async () => {
     const [a, r] = [(await area.boundingBox())!.width, (await row.boundingBox())!.width]

@@ -26,6 +26,7 @@ import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { itsQuestion as questionOf } from '../helpers/its-question.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-ask-card-ended-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -495,7 +496,7 @@ async function lists(c: Case, who: Reader, over: Partial<OrgThread> = {}): Promi
   await editCard(c.holder, c.th, (t) => ({ ...t, title: TITLE, tasks: [c.s.id, other], ...over }))
 }
 /** The question of the task's own report, as a note to it names it. */
-const itsQuestion = async (c: Case): Promise<string> => { const r = (await getTask(c.s.id)).status_report!; return `${r.ask_id} "${r.ask}"` }
+const itsQuestion = (c: Case): Promise<string> => questionOf(c.s.id)
 const byIds = (c: Case) => `ard ${c.th} of the task ${c.holder}`
 const byName = (c: Case, title = TITLE) => `ard ${c.th} "${title}" of "Planner of bed ${c.th.slice(-4)}" (${c.holder})`
 /** Nothing of the card, its task or his words there. */

@@ -28,8 +28,9 @@ async function openHomePanel(page: Page, baseURL: string | undefined): Promise<L
 async function denseHome(page: Page) {
   const response = await page.request.get('/api/files/list?path=~');
   expect(response.ok()).toBe(true);
+  // In the temp directory of the run, which a test pod gives one of its own (/tmp/pr.x/walnut-pw-…).
   const listing = await response.json() as { path: string; entries: Array<{ name: string; type: string }> };
-  expect(listing.path).toMatch(/^\/tmp\/walnut-pw-/);
+  expect(listing.path).toMatch(/^\/tmp\/(?:[^/]+\/)?walnut-pw-/);
   const documents = `${listing.path}/Documents-${test.info().testId}`;
   mkdirSync(documents, { recursive: true });
   for (let i = 1; i <= 100; i++) {
@@ -143,7 +144,7 @@ for (const choice of ['click', 'history', 'none']) {
     const panel = await openHomePanel(page, baseURL);
     const listing = await (await page.request.get('/api/files/list?path=~')).json();
     const home = listing.path as string;
-    expect(home).toMatch(/^\/tmp\/walnut-pw-/);
+    expect(home).toMatch(/^\/tmp\/(?:[^/]+\/)?walnut-pw-/);
     // Per-test names: the three variants run at once in the shared HOME (see denseHome).
     const dead = `${home}/restore-deleted-a-${testInfo.testId}.txt`;
     const live = `${home}/restore-current-b-${testInfo.testId}.txt`;

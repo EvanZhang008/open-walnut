@@ -49,6 +49,7 @@ import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { followPlaceOf } from '../helpers/standing-mark.js'
+import { itsQuestion } from '../helpers/its-question.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { recheckDue } from '../../src/core/sessions/needs-recheck.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
@@ -545,6 +546,6 @@ describe('it points at a card of its own team that it also follows by a mark', (
     await settle()
     await twice()
     expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain('He replied on card th-0e110001')
+    expect(sentTo(follower)[0]).toContain(`He replied to your question ${await itsQuestion(follower.id)} on card th-0e110001`)
   })
 })

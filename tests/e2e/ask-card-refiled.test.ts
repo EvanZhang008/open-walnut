@@ -51,6 +51,7 @@ import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { runStandingEnded } from '../../src/core/sessions/standing-asks.js'
 import { followPlaceOf } from '../helpers/standing-mark.js'
+import { itsQuestion } from '../helpers/its-question.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { sameAskQuestionFor } from '../../src/core/same-ask-tree.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
@@ -254,7 +255,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
       await tick()
       await tick()
       expect(sentTo(follower)).toHaveLength(1)
-      expect(sentTo(follower)[0]).toContain(`He replied on card ${now.th}`)
+      expect(sentTo(follower)[0]).toContain(`He replied to your question ${await itsQuestion(follower.id)} on card ${now.th}`)
       expect(sentTo(follower)[0]).toContain('Filled this morning')
     })
 
@@ -510,7 +511,7 @@ describe('the card was merged into another card of the lead', () => {
     await tick()
     await tick()
     expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain(`He replied on card ${into}`)
+    expect(sentTo(follower)[0]).toContain(`He replied to your question ${await itsQuestion(follower.id)} on card ${into}`)
     expect(sentTo(follower)[0]).toContain('Filled this morning')
     expect(cameUp.slice(since)).not.toContain(follower.id)
   })
@@ -565,7 +566,7 @@ describe('the card was merged into another card of the lead', () => {
     await settle()
     await tick()
     expect(sentTo(follower)).toHaveLength(1)
-    expect(sentTo(follower)[0]).toContain(`He replied on card ${third}`)
+    expect(sentTo(follower)[0]).toContain(`He replied to your question ${await itsQuestion(follower.id)} on card ${third}`)
   })
 
   it('the kept card asks it in words of its own, under its own id: nobody can tell, so its own ask is his again', async () => {
