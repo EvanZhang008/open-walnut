@@ -265,6 +265,8 @@ test('1568 wide: what he pressed leaves above the line he reads, wherever his po
     /** The first card from `from` on, in the order drawn, that has an Acknowledge. */
     const pick = async (from: number) => {
       const all = page.locator(CARD)
+      // A view just opened draws its cards over several frames.
+      await expect.poll(() => all.count(), { timeout: 30_000 }).toBeGreaterThan(from)
       for (let n = from; n < await all.count(); n++) if (await key(all.nth(n), 'Acknowledge').first().isVisible()) return (await all.nth(n).getAttribute('data-thread-id'))!
       throw new Error(`no card with an Acknowledge from ${from} on in ${view}`)
     }
