@@ -20,7 +20,7 @@ import { parseSessionEnvelopes } from '../../lib/history-session-envelope.js';
 import { buildWalnutMessage, buildWalnutNote, escapeBody, parseWalnutMessage, type ParsedWalnutMessage } from '../peers/walnut-message-tag.js';
 import { headersOf, underHeaders } from './as-sent.js';
 import { walnutFrame, wordsReadAsPerson } from './send-frame.js';
-import { escapeHintTags, parseHinted, replaceHintedText } from '../hints/hint-format.js';
+import { escapeHintTags, hintBlocksIn, parseHinted, replaceHintedText } from '../hints/hint-format.js';
 import { splitTrailingRiders, withoutLeadingRiders } from '../../lib/history-walnut-riders.js';
 import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
 import { keepAiOnly, withoutAiOnly } from '../../lib/ai-only-envelope.js';
@@ -178,10 +178,11 @@ function rewrittenNote(message: RowMessage): string {
  * headers included (they saw them, so one left out is taken off). Null where the text is no such envelope:
  * it is then words as a whole.
  */
-function sentBack(newText: string, message: RowMessage | null, by: RowEditor): { words: string; title?: string } | null {
-  const rest = withoutLeadingRiders(newText.trim());
+function sentBack(newText: string, previous: string, message: RowMessage | null, by: RowEditor): { words: string; title?: string } | null {
+  // The row's own hint blocks and the notes beside its envelope may come back with it, all, some or none.
+  const rest = withoutLeadingRiders(hintBlocksIn(previous).reduce((text, block) => text.replace(block, ''), newText).trim());
   const sent = framedMessage(rest.slice(0, rest.length - trailingFrameOf(rest).length), by);
-  if (!sent || sent.before.trim() !== (message?.before.trim() ?? '') || sent.after.trim() !== (message?.after.trim() ?? '')) return null;
+  if (!sent || !(message?.before ?? '').includes(sent.before.trim()) || !(message?.after ?? '').includes(sent.after.trim())) return null;
   let words = sent.body;
   if (message?.bodyLead && words.startsWith(message.bodyLead)) words = words.slice(message.bodyLead.length);
   if (message?.bodyTail && words.endsWith(message.bodyTail)) words = words.slice(0, -message.bodyTail.length);
@@ -199,7 +200,7 @@ function rebuilt(previous: string, newText: string, edit: RowEdit): string {
   const message = edit.typed ? null : framedMessage(inside.slice(0, inside.length - trail.length), edit.by);
   const under = (words: string) => (headersOf(words) ? words : underHeaders(`${outer}${message?.headers ?? ''}`, words));
   if (edit.by) {
-    const back = sentBack(newText, message, edit.by);
+    const back = sentBack(newText, previous, message, edit.by);
     return `${riders}${message?.before ?? ''}${reframed(message, back?.words ?? under(newText), edit.by, back?.title)}${message?.after ?? ''}${trail}`;
   }
   const beside = [message && rewrittenNote(message), message?.after.trim(), trail.trim()].filter(Boolean);

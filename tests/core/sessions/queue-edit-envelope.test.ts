@@ -244,6 +244,15 @@ describe('an agent\'s edit never speaks for anyone else', () => {
     expect(parseWalnutMessage(rewordedRow(asked, back, { by: OTHER }))!.attrs).toMatchObject({ from: 'Walnut (api agent)', request: RQ })
   })
 
+  it('the envelope sent back with all, some or none of what stands beside it is read the same', () => {
+    const row = composeHinted(`${asked}\n\n${statusNote}`, { before: [], after: [hint] })
+    const want = row.replace('Bake ten', 'Bake twelve').replace(' title="Ten loaves"', '')
+    const back = asked.replace('Bake ten', 'Bake twelve').replace(' title="Ten loaves"', '')
+    for (const text of [back, `${back}\n\n${statusNote}`, `${back}\n\n${statusNote}\n\n${hint}`, `${back}\n\n${hint}`]) {
+      expect(rewordedRow(row, text, { by: OWNER })).toBe(want)
+    }
+  })
+
   it('of two messages in one row, the editor\'s own is the one it changes', () => {
     const row = `${asked}\n\n${kit.buildPeerWrapper('Grind it', miller)}`
     expect(rewordedRow(row, 'Grind it twice', { by: OTHER })).toBe(row.replace('Grind it', 'Grind it twice'))
