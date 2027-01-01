@@ -10,29 +10,37 @@ import Observation
 ///
 /// Nothing here runs on a timer: each page asks as it comes up and when the links of its threads change.
 @MainActor
-@Observable
 final class ArtifactsModel {
     typealias Place = WalnutAPI.ArtifactPlace
     typealias Change = WalnutAPI.ArtifactChange
     nonisolated static let experimentID = "artifacts_shown"
+    static let offWords = "Artifacts are switched off, so nothing was sent."
 
     static let shared = ArtifactsModel()
 
-    private(set) var served: [Place: ArtifactsAnswer] = [:]
-    /// Its last read did not answer.
-    private(set) var failed: Set<Place> = []
+    private struct Kept: Equatable {
+        let id: String
+        var answer: ArtifactsAnswer?
+        /// Its last read did not answer.
+        var failed = false
+    }
+    private var kept: [Place: Kept] = [:]
+    /// Each place watched on its own: one card's answer draws no other card again.
+    private let watches = RowWatches<Kept>(id: \.id)
 
-    @ObservationIgnored private let on: @MainActor () -> Bool
-    @ObservationIgnored private let readNode: (String) async throws -> NodeArtifactsAnswer
-    @ObservationIgnored private let read: (Place) async throws -> ArtifactsAnswer
-    @ObservationIgnored private let write: (Place, Change) async throws -> ArtifactsAnswer
-    @ObservationIgnored private var asking: [String: Task<Void, Never>] = [:]
+    private let on: @MainActor () -> Bool
+    private let readNode: (String) async throws -> NodeArtifactsAnswer
+    private let read: (Place) async throws -> ArtifactsAnswer
+    private let write: (Place, Change) async throws -> ArtifactsAnswer
+    private var asking: [String: Task<Bool, Never>] = [:]
     /// Asked again while its read was out: that one may have missed the change.
-    @ObservationIgnored private var again: Set<String> = []
-    /// Writes answered so far: a read begun before one is older than its answer.
-    @ObservationIgnored private var writes = 0
+    private var again: Set<String> = []
+    /// Counts reads begun and writes answered. A place is in a task's read and in its own, and takes only what is newer than
+    /// what it has (`asOf`).
+    private var clock = 0
+    private var asOf: [Place: Int] = [:]
     /// The pairing the rows are of.
-    @ObservationIgnored private var era = 0
+    private var era = 0
 
     init(
         on: @escaping @MainActor () -> Bool = { ServerClientSettings.shared.isOn(ArtifactsModel.experimentID) },
@@ -44,39 +52,49 @@ final class ArtifactsModel {
         self.readNode = readNode
         self.read = read
         self.write = write
+        watches.source = { [weak self] in self.map { Array($0.kept.values) } ?? [] }
     }
 
     var isOn: Bool { on() }
 
+    /// What the server last said of `place`; nil before it did.
+    func answer(_ place: Place) -> ArtifactsAnswer? { watches.row(Self.key(place))?.answer }
+    func failed(_ place: Place) -> Bool { watches.row(Self.key(place))?.failed ?? false }
     /// How many `place` holds; nil before the server said.
-    func count(_ place: Place) -> Int? { isOn ? served[place]?.rows.count : nil }
+    func count(_ place: Place) -> Int? { isOn ? answer(place)?.rows.count : nil }
 
-    /// Every open thread of `node`.
-    func ask(node: String) async {
-        await once("node \(node)") { [readNode] in
-            let answer = try await readNode(node)
-            return { model in for (id, rows) in answer.threads { model.keep(.init(rows: rows), at: .thread(node: node, id: id)) } }
+    /// Every open thread of `node`. Whether the server answered.
+    @discardableResult
+    func ask(node: String) async -> Bool {
+        await once("node \(node)") { [self] in
+            let threads = try await readNode(node).threads
+            return { began in self.keep(threads.map { (.thread(node: node, id: $0.key), .init(rows: $0.value)) }, asOf: began) }
         } failed: { _ in }
     }
 
-    func ask(_ place: Place) async {
-        await once("\(place)") { [read] in
+    @discardableResult
+    func ask(_ place: Place) async -> Bool {
+        await once(Self.key(place)) { [self] in
             let answer = try await read(place)
-            return { $0.keep(answer, at: place) }
-        } failed: { $0.failed.insert(place) }
+            return { began in self.keep([(place, answer)], asOf: began) }
+        } failed: { began in
+            guard began > self.asOf[place, default: 0] else { return }
+            self.kept[place, default: Kept(id: Self.key(place))].failed = true
+            self.tell()
+        }
     }
 
-    /// The server's own sentence when it refused, or why it did not answer; nil once it is done.
+    /// The server's own sentence when it refused, or why nothing was done; nil once the server took it.
     func change(_ place: Place, _ what: Change) async -> String? {
-        guard isOn else { return nil }
+        guard isOn else { return Self.offWords }
         let mine = era
         do {
-            var answer = try await write(place, what)
+            var said = try await write(place, what)
             guard mine == era else { return nil }
-            writes += 1
             // A thread's write names no threads, a task's always does.
-            if answer.threads.isEmpty { answer.threads = served[place]?.threads ?? [] }
-            keep(answer, at: place)
+            if said.threads.isEmpty { said.threads = kept[place]?.answer?.threads ?? [] }
+            clock += 1
+            keep([(place, said)], asOf: clock)
             return nil
         } catch {
             AppLog.warn("artifacts", "change refused", ["error": String(describing: error)])
@@ -90,40 +108,52 @@ final class ArtifactsModel {
         asking.values.forEach { $0.cancel() }
         asking = [:]
         again = []
-        served = [:]
-        failed = []
+        kept = [:]
+        asOf = [:]
+        tell()
     }
 
-    private func keep(_ answer: ArtifactsAnswer, at place: Place) {
-        // The same again draws nothing anew.
-        if served[place] != answer { served[place] = answer }
-        if failed.contains(place) { failed.remove(place) }
-    }
+    private static func key(_ place: Place) -> String { "\(place)" }
 
-    /// One read of `name` at a time; asked meanwhile, it runs once more.
-    private func once(_ name: String, _ read: @escaping () async throws -> (ArtifactsModel) -> Void,
-                      failed: @escaping (ArtifactsModel) -> Void) async {
-        guard isOn else { return }
+    private func keep(_ answers: [(Place, ArtifactsAnswer)], asOf began: Int) {
+        for (place, answer) in answers where began > asOf[place, default: 0] {
+            asOf[place] = began
+            kept[place] = Kept(id: Self.key(place), answer: answer)
+        }
+        tell()
+    }
+    private func tell() { watches.update(Array(kept.values)) }
+
+    /// One read of `name` at a time; asked meanwhile, it runs once more. Whether the last one answered.
+    private func once(_ name: String, _ read: @escaping @MainActor () async throws -> @MainActor (Int) -> Void,
+                      failed: @escaping @MainActor (Int) -> Void) async -> Bool {
+        guard isOn else { return false }
         if let running = asking[name] { again.insert(name); return await running.value }
         let mine = era
-        let task = Task { [weak self] in
-            while let self, self.era == mine {
-                self.again.remove(name)
-                let before = self.writes
+        let task = Task { () -> Bool in
+            var answered = false
+            repeat {
+                again.remove(name)
+                clock += 1
+                let began = clock
                 do {
                     let keeps = try await read()
-                    guard self.era == mine else { return }
-                    if self.writes == before { keeps(self) } else { self.again.insert(name) }
+                    guard era == mine else { return false }
+                    keeps(began)
+                    answered = true
                 } catch {
-                    guard self.era == mine else { return }
+                    guard era == mine else { return false }
                     AppLog.warn("artifacts", "read failed", ["what": name, "error": String(describing: error)])
-                    failed(self)
+                    failed(began)
+                    answered = false
                 }
-                if !self.again.contains(name) { self.asking[name] = nil; return }
-            }
+            } while again.contains(name) && isOn
+            again.remove(name)
+            asking[name] = nil
+            return answered
         }
         asking[name] = task
-        await task.value
+        return await task.value
     }
 }
 
@@ -132,7 +162,7 @@ final class ArtifactsModel {
 extension ArtifactRow {
     static let noMaker = "No record of who made it"
 
-    /// Who made it or put it there, as its row says it. `known`: the server has answered. Before that there is no record to
+    /// Who made it or put it there, as its row says it. `known`: the server has confirmed the row. Before that there is no record to
     /// read, so the row says nothing of its maker, never that there is none (nil).
     func madeLine(known: Bool) -> String? {
         let day = Self.day(at).map { " \u{00B7} \($0)" } ?? ""
@@ -186,12 +216,16 @@ enum ArtifactGroups {
     }
 }
 
-/// What an open list shows, in the order it opened with: what reaches the place meanwhile is there when the list is opened
-/// again. The first answer adds what the phone could not know; the reader's own add and take off go in at once.
+/// What an open list shows. The first answer since it opened settles which rows it has; from then on they keep their places,
+/// and what reaches the place meanwhile is there when the list is opened again. The reader's own add and take off go in at once.
 struct ArtifactsHeld: Equatable {
     private var targets: [String] = []
     private var last: [String: ArtifactRow] = [:]
+    /// The server has said what the place holds, now or before the list was opened.
     private(set) var known = false
+    private var settled = false
+    /// The rows of the newest answer since the list opened. Any other is a copy the phone kept.
+    private var confirmed: Set<String> = []
 
     init(_ rows: [ArtifactRow] = [], known: Bool = false) {
         self.known = known
@@ -201,21 +235,29 @@ struct ArtifactsHeld: Equatable {
 
     var rows: [ArtifactRow] { targets.compactMap { last[$0] } }
     func row(_ target: String) -> ArtifactRow? { last[target] }
+    func isConfirmed(_ target: String) -> Bool { confirmed.contains(target) }
 
-    mutating func reads(_ rows: [ArtifactRow], known now: Bool) {
+    /// What the phone has of the place changed.
+    mutating func reads(_ rows: [ArtifactRow]) {
         note(rows)
-        guard now, !known else { return }
+        if settled { confirmed = Set(rows.map(\.target)) }
+    }
+
+    /// The list's own read was answered.
+    mutating func settles(_ rows: [ArtifactRow]) {
+        let first = !settled
+        settled = true
         known = true
-        targets += rows.map(\.target).filter { !targets.contains($0) }
+        reads(rows)
+        guard first else { return }
+        targets = targets.filter(confirmed.contains) + rows.map(\.target).filter { !targets.contains($0) }
     }
 
     mutating func changed(_ what: WalnutAPI.ArtifactChange, after rows: [ArtifactRow]) {
-        note(rows)
-        known = true
-        let there = rows.map(\.target)
+        settles(rows)
         switch what {
-        case .add: targets += there.filter { !targets.contains($0) }
-        case .remove(let target): if !there.contains(target) { targets.removeAll { $0 == target } }
+        case .add: targets += rows.map(\.target).filter { !targets.contains($0) }
+        case .remove(let target): if !isConfirmed(target) { targets.removeAll { $0 == target } }
         }
     }
 

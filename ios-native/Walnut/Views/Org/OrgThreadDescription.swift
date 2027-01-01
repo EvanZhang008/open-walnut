@@ -78,7 +78,7 @@ struct OrgThreadDescriptionRow: View {
         let said = line ?? words.map { $0.components(separatedBy: "\n")[0] }
         VStack(alignment: .leading, spacing: 4) {
             if let said {
-                ArtifactBeside(thread: thread, waits: open) {
+                ArtifactBeside(thread: thread, open: open) {
                     Button { list?.hold(card: row); open.toggle() } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(MarkdownParser.inline(said)).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)

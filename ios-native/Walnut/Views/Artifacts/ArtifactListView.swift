@@ -19,17 +19,9 @@ struct ArtifactListView: View {
     init(target: ArtifactListTarget, model: ArtifactsModel = .shared) {
         self.target = target
         self.model = model
-        let now = Self.now(target, model)
-        _held = State(initialValue: ArtifactsHeld(now.rows, known: now.known))
-    }
-
-    /// The server's rows, or before them what the phone has of the task's links.
-    private struct Now: Equatable {
-        let rows: [ArtifactRow]
-        let known: Bool
-    }
-    private static func now(_ target: ArtifactListTarget, _ model: ArtifactsModel) -> Now {
-        model.served[target.place].map { Now(rows: $0.rows, known: true) } ?? Now(rows: ArtifactRow.rows(of: target.links), known: false)
+        // The server's rows, or before them what the phone has of the task's links.
+        let kept = model.answer(target.place)?.rows
+        _held = State(initialValue: ArtifactsHeld(kept ?? ArtifactRow.rows(of: target.links), known: kept != nil))
     }
 
     static func draftKey(_ place: WalnutAPI.ArtifactPlace) -> String {
@@ -55,15 +47,19 @@ struct ArtifactListView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { addBar }
                 .navigationDestination(for: String.self) { id in
                     if let row = held.row(id) {
-                        ArtifactReviewPage(row: row, known: held.known, threads: threads, onTask: openTask, onThread: openThread)
+                        ArtifactReviewPage(row: row, known: held.isConfirmed(id), threads: threads, onTask: openTask, onThread: openThread)
                     }
                 }
         }
-        .task { await model.ask(target.place) }
-        .onChange(of: Self.now(target, model)) { _, now in held.reads(now.rows, known: now.known) }
+        .task { await read() }
+        .onChange(of: model.answer(target.place)) { _, now in if let now { held.reads(now.rows) } }
         .panel(item: $openedTask) { TaskSessionSheet(target: $0).presentationDetents([.large]).presentationDragIndicator(.visible) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("artifacts.list")
+    }
+
+    private func read() async {
+        if await model.ask(target.place), let now = model.answer(target.place) { held.settles(now.rows) }
     }
 
     private var list: some View {
@@ -73,7 +69,7 @@ struct ArtifactListView: View {
             ForEach(ArtifactGroups.of(rows), id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.rows) { row in
-                        ArtifactListRow(row: row, address: row.address(among: rows), known: held.known, busy: busy,
+                        ArtifactListRow(row: row, address: row.address(among: rows), known: held.isConfirmed(row.target), busy: busy,
                                         onPage: row.group == .review ? { pages.append(row.target) } : nil, onOff: { change(.remove(row.target)) })
                             .modifier(ArtifactFileOpening(row: row, holder: holder))
                     }
@@ -88,8 +84,8 @@ struct ArtifactListView: View {
     private var none: some View {
         if held.known {
             WalnutEmptyState(title: "Nothing attached yet", size: .row, titleIdentifier: "artifacts.none")
-        } else if model.failed.contains(target.place) {
-            WalnutEmptyState(title: "Couldn't load the artifacts", size: .row, actionTitle: "Retry") { Task { await model.ask(target.place) } }
+        } else if model.failed(target.place) {
+            WalnutEmptyState(title: "Couldn't load the artifacts", size: .row, actionTitle: "Retry") { Task { await read() } }
         } else {
             ProgressView().frame(maxWidth: .infinity)
         }
@@ -140,7 +136,7 @@ struct ArtifactListView: View {
             }
             // Words typed while it was on its way are the next one.
             if case .add(let sent) = what, words == sent { ComposerDrafts.shared.clear(draftKey) }
-            held.changed(what, after: model.served[target.place]?.rows ?? [])
+            if let now = model.answer(target.place) { held.changed(what, after: now.rows) }
         }
     }
 
@@ -156,7 +152,7 @@ struct ArtifactListView: View {
     private var threads: [ArtifactThread] {
         switch target.place {
         case .thread(let node, let id): [ArtifactThread(id: id, title: target.title, node: node)]
-        case .task: model.served[target.place]?.threads ?? []
+        case .task: model.answer(target.place)?.threads ?? []
         }
     }
     /// The task whose machine a path is looked up on first, where the row names none.
@@ -202,6 +198,7 @@ struct ArtifactFileOpening: ViewModifier {
 private struct ArtifactListRow: View {
     let row: ArtifactRow
     let address: String?
+    /// The server confirmed it since the list opened.
     let known: Bool
     let busy: Bool
     /// A review's page; nil opens the target itself.
@@ -236,7 +233,10 @@ private struct ArtifactListRow: View {
             if row.off {
                 Button(action: onOff) { Image(systemName: "xmark") }
                     .buttonStyle(.walnut(.tool, size: .small))
-                    .disabled(busy)
+                    .disabled(busy || !known)
+                    // Its room is there before the key, so the words beside it do not wrap anew.
+                    .opacity(known ? 1 : 0)
+                    .accessibilityHidden(!known)
                     .accessibilityLabel("Take \(row.name) off")
                     .accessibilityIdentifier("artifact.off")
             }

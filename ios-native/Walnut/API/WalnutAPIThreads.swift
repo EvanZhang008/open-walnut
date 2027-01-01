@@ -437,6 +437,9 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var requests_untitled: OrgThreadRequests? = nil
     /// What the request is and why, its own words (additive, experiment threads_conversation_status), never a reply's.
     var description: String? = nil
+    /// The links kept on the thread itself (`/api/v1/artifacts` says all it holds).
+    struct KeptLink: Codable, Equatable { let ref: String }
+    var artifacts: [KeptLink]? = nil
     /// The thread it branched from (additive, experiment threads_layers; server thread-layers.ts):
     /// `id` a thread of this node (`th-`) or a named parent (`tp-`); `name` that parent's name, or the
     /// parent thread's title when it was put under it; `via` said, moved or split.

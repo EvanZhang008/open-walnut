@@ -47,32 +47,70 @@ struct ArtifactBadge: View {
 /// lands while the card is read moves nothing. With no artifacts there is no tag: the card's menu adds the first.
 struct ArtifactBeside<Line: View>: View {
     let thread: OrgThread?
-    /// The line is open over several rows: a tag that comes now would break its words anew, so it waits.
-    var waits = false
+    /// The line is open over several rows: the tag keeps the room it had as the line opened, so a new count breaks no word
+    /// anew. One that had none then waits until the line is folded.
+    var open = false
     @ViewBuilder let line: Line
     @Environment(\.artifactOpener) private var opener
-    @State private var late = false
+    @State private var opened: Int?
 
     var body: some View {
         if let opener, let thread {
             let target = opener.target(thread), count = ArtifactsModel.shared.count(target.place) ?? 0
+            let room = open ? opened ?? count : count
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 line.frame(maxWidth: .infinity, alignment: .leading)
-                if count > 0, !late {
-                    Button { opener.open(target) } label: { ArtifactBadge(count: count).walnutTouchTarget() }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens the list")
-                        .accessibilityIdentifier("org.thread.artifacts")
+                if room > 0 {
+                    ArtifactBadge(count: room).hidden()
+                        .overlay(alignment: .trailing) { if count > 0 { ArtifactKey(count: count) { opener.open(target) }.fixedSize() } }
                         .fixedSize()
                         .frame(height: 0)
                 }
             }
-            .onChange(of: count > 0) { _, has in late = has && waits }
-            .onChange(of: waits) { _, waits in if !waits { late = false } }
+            .onChange(of: open, initial: true) { _, open in opened = open ? count : nil }
         } else {
             line
         }
     }
+}
+
+/// The tag as a key that opens the list.
+private struct ArtifactKey: View {
+    let count: Int
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) { ArtifactBadge(count: count).walnutTouchTarget() }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the list")
+            .accessibilityIdentifier("org.thread.artifacts")
+    }
+}
+
+/// The tag on an open card that draws no Description line: a line of its own, there from the first draw.
+struct ArtifactLine: View {
+    let thread: OrgThread
+    @Environment(\.artifactOpener) private var opener
+
+    var body: some View {
+        if let opener, thread.closed == nil {
+            let target = opener.target(thread), count = ArtifactsModel.shared.count(target.place) ?? 0
+            Group {
+                if count > 0 {
+                    ArtifactKey(count: count) { opener.open(target) }
+                } else {
+                    Button("Add an artifact") { opener.open(target) }
+                        .buttonStyle(.plain)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondaryOnCard)
+                        .walnutTouchTarget()
+                        .accessibilityIdentifier("org.thread.artifacts.add")
+                }
+            }
+            .frame(height: height)
+        }
+    }
+    @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 28
 }
 
 /// The row of a card's three dots: it adds the first one, and opens the list where the card draws no tag.
@@ -133,60 +171,67 @@ struct OrgThreadArtifacts: ViewModifier {
     }
 }
 
-/// One request for each task whose threads the page shows, as it comes up (also from the background) and when the links of its
-/// threads change. A view of its own, so a change it reads draws no list again.
+/// One request for each task whose threads the page shows: once the page has read them, as it comes back from the background,
+/// when the links of its threads change, and for one that failed when the network is back. A view of its own, so a change it
+/// reads draws no list again.
 private struct ArtifactReads: View {
     let store: OrgThreadsStore
     @Environment(TasksStore.self) private var tasks
+    @Environment(ConnectionStore.self) private var connection: ConnectionStore?
     @Environment(\.scenePhase) private var phase
-    /// What the links were at each task's last ask; empty: asked before the page had read its threads.
-    @State private var asked: [String: String] = [:]
+    @State private var plan = ArtifactReadPlan()
     @State private var away = false
 
     var body: some View {
         let links = links
         Color.clear
-            .onAppear { ask(links, all: true) }
-            .onChange(of: links) { _, now in ask(now, all: false) }
+            .onAppear { plan = .init(); ask(links) }
+            .onChange(of: links) { _, now in ask(now) }
+            .onChange(of: connection?.online != false) { _, online in if online { ask(links) } }
             .onChange(of: phase) { _, now in
                 if now == .background { away = true }
-                if now == .active, away { away = false; ask(links, all: true) }
+                if now == .active, away { away = false; plan = .init(); ask(links) }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 
-    private func ask(_ links: [String: String], all: Bool) {
-        for node in ArtifactReadPlan.asks(links, asked: asked, page: store.taskId, all: all) { Task { await ArtifactsModel.shared.ask(node: node) } }
-        for node in Set(links.keys).union([store.taskId]) { asked[node] = links[node] ?? asked[node] ?? "" }
+    private func ask(_ links: [String: String]?) {
+        for node in plan.asks(links) { Task { if await !ArtifactsModel.shared.ask(node: node) { plan.failed(node) } } }
     }
 
-    /// The open threads of each task with the tasks on them and the links those carry.
-    private var links: [String: String] {
-        guard store.lastRead != nil, let threads = store.threads else { return [:] }
+    /// Nil while the page's own list is not read: there is nothing to go by yet.
+    private var links: [String: String]? {
+        guard store.lastRead?.failed == false, let threads = store.threads else { return nil }
         return ArtifactReadPlan.links(threads, page: store.taskId) { tasks.taskRows.row($0)?.tags ?? [] }
     }
 }
 
 /// When a page of threads asks again. Pure.
-enum ArtifactReadPlan {
+struct ArtifactReadPlan {
+    /// What the links were at each task's last read that did not fail.
+    private var asked: [String: String] = [:]
+
+    /// By task, its open threads with the links they and the tasks on them carry. A task with none open is not in it.
     static func links(_ threads: [OrgThread], page: String, tags: (String) -> [String]) -> [String: String] {
         var out: [String: String] = [:]
-        for t in threads where t.closed == nil {
+        // By id: threads that only change places ask for nothing.
+        for t in threads.filter({ $0.closed == nil }).sorted(by: { $0.id < $1.id }) {
             let held = (t.tasks ?? []).map { id in ([id] + tags(id).filter(TaskTagPills.looksLikeLink)).joined(separator: " ") }
-            out[t.owner?.taskId ?? page, default: ""] += "\(t.id) \(held.joined(separator: ","))\n"
+            out[t.owner?.taskId ?? page, default: ""] += ([t.id] + (t.artifacts ?? []).map(\.ref) + held).joined(separator: ",") + "\n"
         }
         return out
     }
 
-    /// The tasks to ask for now. What a page asked for before it knew its threads answers for them too.
-    static func asks(_ links: [String: String], asked: [String: String], page: String, all: Bool) -> [String] {
-        if all { return Set(links.keys).union([page]).sorted() }
-        return links.keys.sorted().filter { node in
-            guard let was = asked[node] else { return true }
-            return !was.isEmpty && was != links[node]
-        }
+    /// The tasks to ask for now, taken as asked.
+    mutating func asks(_ links: [String: String]?) -> [String] {
+        let due = (links ?? [:]).filter { asked[$0.key] != $0.value }
+        asked.merge(due) { $1 }
+        return due.keys.sorted()
     }
+
+    /// Its read did not answer: it is due again.
+    mutating func failed(_ node: String) { asked[node] = nil }
 }
 
 // MARK: - The task page

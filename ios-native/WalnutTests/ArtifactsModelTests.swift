@@ -99,16 +99,29 @@ final class ArtifactsModelTests: XCTestCase {
     func testAnOpenListKeepsItsRowsInPlace() {
         let a = row("a"), b = row("b"), c = row("c")
         var held = ArtifactsHeld([a], known: false)
-        held.reads([b, a], known: true)
+        held.settles([b, a])
         XCTAssertEqual(held.rows.map(\.target), ["a", "b"], "the first answer adds what the phone could not know, last")
         var newer = b
         newer.status = .init(tone: .done, text: "Merged")
-        held.reads([c, newer], known: true)
+        held.reads([c, newer])
         XCTAssertEqual(held.rows, [a, newer], "a later answer moved a row, or kept an old status")
+        XCTAssertFalse(held.isConfirmed("a"), "a row the server no longer has is as good as confirmed")
         held.changed(.add("c"), after: [c, newer, a])
         XCTAssertEqual(held.rows.map(\.target), ["a", "b", "c"])
         held.changed(.remove("a"), after: [c, newer])
         XCTAssertEqual(held.rows.map(\.target), ["b", "c"])
+    }
+
+    func testAListOpenedOnAKeptCopyTakesItsRowsFromTheFirstAnswer() {
+        var held = ArtifactsHeld([row("gone"), row("a")], known: true)
+        held.reads([row("a"), row("new")])
+        XCTAssertEqual(held.rows.map(\.target), ["gone", "a"], "rows came or went before the list's own read was answered")
+        XCTAssertFalse(held.isConfirmed("gone") || held.isConfirmed("a"), "a kept copy counts as confirmed")
+        held.settles([row("new"), row("a")])
+        XCTAssertEqual(held.rows.map(\.target), ["a", "new"])
+        XCTAssertTrue(held.isConfirmed("a") && held.isConfirmed("new"))
+        held.settles([row("later"), row("a"), row("new")])
+        XCTAssertEqual(held.rows.map(\.target), ["a", "new"], "a second answer changed the rows of an open list")
     }
 
     // MARK: - Asking
@@ -139,7 +152,7 @@ final class ArtifactsModelTests: XCTestCase {
         await m.ask(node: node)
         await m.ask(place)
         let said = await m.change(place, .add("https://a.example.com/1"))
-        XCTAssertNil(said)
+        XCTAssertEqual(said, ArtifactsModel.offWords, "an add that was never sent reads as taken, and its words are cleared")
         XCTAssertEqual(s.nodes.count, 1)
         XCTAssertTrue(s.places.isEmpty && s.changes.isEmpty, "off, the phone asked")
     }
@@ -176,31 +189,65 @@ final class ArtifactsModelTests: XCTestCase {
         let s = Server(), m = try model(s)
         s.refusal = .server(status: 503, code: "busy", message: "Busy.", serverHash: nil, serverContent: nil)
         await m.ask(place)
-        XCTAssertTrue(m.failed.contains(place))
+        XCTAssertTrue(m.failed(place))
         XCTAssertNil(m.count(place))
         s.refusal = nil
         await m.ask(place)
-        XCTAssertFalse(m.failed.contains(place))
+        XCTAssertFalse(m.failed(place))
         XCTAssertEqual(m.count(place), 0)
     }
 
-    /// A read that began before a write is older than the write's answer: it is asked again, never shown.
+    /// A read that began before a write is older than the write's answer.
     func testAReadBegunBeforeAWriteDoesNotTakeItBack() async throws {
         let gate = TestGate(), a = row("a"), b = row("b"), at = place
-        var reads = 0
         let m = ArtifactsModel(on: { true }, readNode: { _ in throw CancellationError() }, read: { _ in
-            reads += 1
-            guard reads == 1 else { return .init(rows: [a, b]) }
             await gate.wait()
             return .init(rows: [a])
         }, write: { _, _ in .init(rows: [a, b]) })
-        async let asked: Void = m.ask(at)
+        async let asked = m.ask(at)
         while gate.arrived == 0 { try await Task.sleep(for: .milliseconds(5)) }
         _ = await m.change(at, .add("b"))
         gate.open()
-        await asked
-        XCTAssertEqual(reads, 2)
+        _ = await asked
         XCTAssertEqual(m.count(at), 2, "the older read took the new link away")
+    }
+
+    /// The read of a whole task and the read of one thread both answer for that thread: the one begun last counts.
+    func testAnOlderReadOfTheWholeTaskDoesNotReplaceANewerOneOfItsThread() async throws {
+        let gate = TestGate(), a = row("a"), at = place, other = WalnutAPI.ArtifactPlace.thread(node: node, id: "th-00000002")
+        var own = row("b")
+        own.off = true
+        let newer = [a, own]
+        var old = try JSONDecoder().decode(NodeArtifactsAnswer.self, from: Data(#"{"threads":{}}"#.utf8))
+        old.threads = [thread: [a], "th-00000002": [a]]
+        let m = ArtifactsModel(on: { true }, readNode: { [old] _ in await gate.wait(); return old }, read: { _ in .init(rows: newer) },
+                               write: { _, _ in throw CancellationError() })
+        async let whole = m.ask(node: node)
+        while gate.arrived == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        await m.ask(at)
+        gate.open()
+        let answered = await whole
+        XCTAssertTrue(answered)
+        XCTAssertEqual(m.answer(at)?.rows, newer, "the older read took the thread's newer rows")
+        XCTAssertEqual(m.count(other), 1, "the older read's other threads are lost")
+    }
+
+    func testAReadAskedForAgainIsNotSentOnceTheSwitchIsOff() async throws {
+        let gate = TestGate(), at = place
+        var on = true, reads = 0
+        let m = ArtifactsModel(on: { on }, readNode: { _ in throw CancellationError() }, read: { _ in
+            reads += 1
+            await gate.wait()
+            return .init(rows: [])
+        }, write: { _, _ in throw CancellationError() })
+        async let first = m.ask(at)
+        while gate.arrived == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        async let second = m.ask(at)
+        try await Task.sleep(for: .milliseconds(20))
+        on = false
+        gate.open()
+        _ = await (first, second)
+        XCTAssertEqual(reads, 1, "off, the phone asked")
     }
 
     func testDisconnectForgetsEveryRow() async throws {
@@ -208,33 +255,50 @@ final class ArtifactsModelTests: XCTestCase {
         s.rows = [row("a")]
         await m.ask(place)
         m.forget()
-        XCTAssertTrue(m.served.isEmpty)
+        XCTAssertNil(m.answer(place))
     }
 
     // MARK: - When a page of threads asks
 
-    private func sample(_ id: String, tasks: [String], owner: String? = nil, closed: Bool = false) throws -> OrgThread {
+    private func sample(_ id: String, tasks: [String], owner: String? = nil, closed: Bool = false, links: [String] = []) throws -> OrgThread {
         var json: [String: Any] = ["id": id, "title": "Sample thread", "state": "working", "messages": [[String: Any]](), "tasks": tasks,
                                    "createdAt": "2026-01-05T12:00:00.000Z", "updatedAt": "2026-01-05T12:00:00.000Z"]
         if let owner { json["owner"] = ["task_id": owner] }
+        if !links.isEmpty { json["artifacts"] = links.map { ["kind": "link", "ref": $0] } }
         if closed { json["closed"] = ["at": "2026-01-05T12:00:00.000Z", "how": "acked", "by": "human"] }
         return try JSONDecoder().decode(OrgThread.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     func testAPageAsksOncePerTaskAndAgainOnlyWhenALinkChanges() throws {
-        let threads = try [sample("th-00000001", tasks: ["task-a"]), sample("th-00000002", tasks: []), sample("th-00000003", tasks: [], owner: "task-b"),
+        var threads = try [sample("th-00000001", tasks: ["task-a"]), sample("th-00000002", tasks: []), sample("th-00000003", tasks: [], owner: "task-b"),
                            sample("th-00000004", tasks: ["task-c"], closed: true)]
         var tags = ["task-a": ["sample", "cr:https://reviews.example.com/CR-1000001"]]
-        func links() -> [String: String] { ArtifactReadPlan.links(threads, page: node) { tags[$0] ?? [] } }
-        func asks(_ asked: [String: String], all: Bool = false) -> [String] { ArtifactReadPlan.asks(links(), asked: asked, page: node, all: all) }
-        XCTAssertEqual(asks([:], all: true), ["task-b", node].sorted(), "one for the page's task and one for the other that keeps a thread")
-        let asked = links()
-        XCTAssertEqual(asks(asked), [])
-        XCTAssertEqual(asks([node: "", "task-b": asked["task-b"]!]), [], "asked before its threads were read, it is asked twice")
+        var plan = ArtifactReadPlan()
+        func asks() -> [String] { plan.asks(ArtifactReadPlan.links(threads, page: node) { tags[$0] ?? [] }) }
+        XCTAssertEqual(asks(), ["task-b", node].sorted(), "one for the page's task and one for the other that keeps a thread")
+        XCTAssertEqual(asks(), [])
+        threads.reverse()
+        XCTAssertEqual(asks(), [], "threads that changed places ask")
         tags["task-a"]?.append("another label")
-        XCTAssertEqual(asks(asked), [], "a tag that is no link asks")
+        XCTAssertEqual(asks(), [], "a tag that is no link asks")
         tags["task-a"]?.append("doc:/tmp/sample/a.md")
-        XCTAssertEqual(asks(asked), [node])
+        XCTAssertEqual(asks(), [node])
+        threads.removeAll { $0.id == "th-00000002" }
+        threads.append(try sample("th-00000002", tasks: [], links: ["https://docs.example.com/sample-b"]))
+        XCTAssertEqual(asks(), [node], "a link put on the thread itself asks for nothing")
+    }
+
+    func testAPageNotReadYetAnEmptyOneAndAFailedReadAreToldApart() throws {
+        var plan = ArtifactReadPlan()
+        XCTAssertEqual(plan.asks(nil), [], "a page that has not read its threads asks")
+        XCTAssertEqual(plan.asks(ArtifactReadPlan.links([], page: node) { _ in [] }), [], "a page with no thread asks")
+        let first = ArtifactReadPlan.links([try sample("th-00000001", tasks: [])], page: node) { _ in [] }
+        XCTAssertEqual(plan.asks(first), [node], "the first thread of an empty page is not asked for")
+        XCTAssertEqual(plan.asks(first), [])
+        plan.failed(node)
+        XCTAssertEqual(plan.asks(nil), [])
+        XCTAssertEqual(plan.asks(first), [node], "a read that failed counts as asked")
+        XCTAssertEqual(plan.asks(first), [], "one retry asked twice")
     }
 
     func testTheMenuRowSaysWhatOpens() {

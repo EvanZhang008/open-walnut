@@ -1042,6 +1042,9 @@ With it off the page is as before.
   the words and the time.
 - **At the largest letters** the keys of an answer leave the line of its time, and stand under each other where "Undo" and "Acknowledged" do not
   fit beside each other (`OrgLightKeysFit`, which the chat's layout measures with too).
+- **Artifacts** (experiment `artifacts_shown`; `Stores/ArtifactsModel.swift`, `Views/Artifacts/`): the tag at the end of a card's grey line, the task
+  page's row and the list behind both read one model. A page sends one request per task for all its open threads, once it has read them, and
+  again when their links change or the network is back after a failed one; a newer answer for a thread is never replaced by an older read's.
 - Tests: `ios-native/WalnutTests/OrgLight*Tests.swift`; the walk with pictures is `ios-native/WalnutUITests/ThreadsLightUITests.swift`.
 
 ## A leader hears of his answers below it
