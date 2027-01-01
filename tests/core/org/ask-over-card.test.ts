@@ -16,6 +16,7 @@ import { ASK_OVER } from '../../../src/core/ask-decision.js'
 import { letterOutcome } from '../../../src/core/human-inbox/letter-threads.js'
 import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { askScopeOf, setAskThreadsSwitch } from '../../../src/core/org/ask-threads.js'
+import { takenOff } from '../../../src/core/org/ask-taken-report.js'
 import { endAskOnCompletion } from '../../../src/core/org/thread-report-ask.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
@@ -45,6 +46,19 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   })
   const put = async (...threads: Raw[]) => { await fsp.writeFile(path.join(dir, `${N}.json`), JSON.stringify({ version: 1, taskId: N, threads })); if (onDb) { _resetThreadsBackendForTesting(true); await readThreads(N) } }
   const all = async () => (await readThreads(N)).threads as unknown as Raw[]
+
+  it('one left beside the next question keeps its card until the write that puts it there: a look in between ends nothing', async () => {
+    await put(beds())
+    await placeTaskAsk(N, asked, scope())
+    const was: StatusReport = { state: 'needs', ask: ASK, ask_id: ID, at: at(5) }, next: StatusReport = { state: 'needs', ask: 'Who waters them?', ask_id: 'ask-garden02', at: at(30) }
+    const between = askScopeOf(task as never, takenOff(next, was, '', at(30)))!
+    expect([between.over, between.kept]).toEqual([undefined, [ID]])
+    await placeTaskAsk(N, { id: next.ask_id!, ask: next.ask!, reported: next.at } as never, between)
+    const on = (await all()).find((t) => t.id === T)!
+    expect([on.reportAsk?.id, JSON.stringify(on).includes(ASK_OVER.beside)]).toEqual([ID, false])
+    // On a card by now, it is asked there.
+    expect(askScopeOf(task as never, takenOff(next, was, T, at(30)))!.over).toMatchObject({ id: ID, card: T, why: ASK_OVER.elsewhere })
+  })
 
   it.each([
     ['the task said why', { why: 'Bark came.', by: BY }, { by: BY, why: 'Bark came.' }],

@@ -25,7 +25,7 @@ const SIZES = [[1568, 995], [390, 844]] as const
 const KIND = { user_kind: 'spending', user_kind_why: 'the oak boards use up more of the garden supplies' }
 const FIRST = 'Larch is the cheaper one. Oak lasts twice as long at the gate.', AGAIN = 'The shop called back. The oak came in this morning after all.'
 const NEXT: Record<string, readonly string[]> = { stale: ['Shall the old boat be burned as firewood?', 'Is the kettle in the shed worth mending?'], words: ['When does the mason come?', 'How deep is the new well?'] }
-const EXPLAINED = 'Oak lasts twice as long at the gate.', ROTTEN = 'It has rotted through.', OWN = 'Neither, ask the porter first'
+const EXPLAINED = 'Oak lasts twice as long at the gate.', ROTTEN = 'It has rotted through. Moss holds the planks together.', WHY_NEXT = 'Moss holds the planks together.', OWN = 'Neither, ask the porter first'
 /** One question a task, each a matter of its own: the same one asked by two tasks is refused at the report's door. */
 const ASKS: Record<string, string> = { '0stale': 'Who carries the boards in?', '1stale': 'Where do the old posts go?', '0words': 'Who paints the back door?', '1words': 'Who paints the side door?', '0both': 'Which rope holds the swing?', '1both': 'Which rope holds the net?', '0typed': 'What covers the wet bench?', '1typed': 'What covers the dry bench?', '0made': 'Who oils the long gate?', '1made': 'Who oils the small gate?', '0aside': 'Who mows the long lawn?', '1aside': 'Who mows the small lawn?' }
 type Reply = { kind: string; text: string; ask?: string; acted?: { how?: string; pick?: { label: string } } }
@@ -65,7 +65,7 @@ async function start(page: Page, request: APIRequestContext, s: number, how: str
   }
   await report(FIRST)
   await expect.poll(async () => (id ||= (await cards()).find((t) => t.heldAsk)?.id ?? '') && (await cards()).some((t) => t.id === id && !!t.heldAsk), { timeout: 60_000, message: 'a card asks it' }).toBe(true)
-  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), box = card.locator('[data-decision-box]').last()
+  const cardOf = (one: string) => pane.locator(`[data-testid="org-thread"][data-thread-id="${one}"]:not([data-copy])`).first(), card = cardOf(id), box = card.locator('[data-decision-box]').last()
   await pane.getByTestId('org-threads-view-list').click()
   await expect(box).toContainText('Oak lasts twice as long', { timeout: 60_000 })
   await box.scrollIntoViewIfNeeded()
@@ -75,8 +75,8 @@ async function start(page: Page, request: APIRequestContext, s: number, how: str
   const shot = async (name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${w}-${how}-${name}.png` }) }
   const open = async () => { const all = pane.getByText('Expand all').first(); if (await all.isVisible()) await all.click() }
   const text = async () => (await card.innerText()).replace(/\s+/g, ' ')
-  const again = async () => { await page.reload(); await expect(card).toBeVisible({ timeout: 60_000 }); await expect(pane.getByTestId('org-threads-view-list')).toBeVisible() }
-  return { task, sid, id, ask, pane, card, box, put, report, now, answered, option, shot, open, text, again }
+  const again = async (there = id) => { await page.reload(); await expect(cardOf(there)).toBeVisible({ timeout: 60_000 }); await expect(pane.getByTestId('org-threads-view-list')).toBeVisible() }
+  return { task, sid, id, ask, pane, card, cardOf, box, cards, put, report, now, answered, option, shot, open, text, again }
 }
 
 for (const [s, [w]] of SIZES.entries()) {
@@ -87,32 +87,40 @@ for (const [s, [w]] of SIZES.entries()) {
     let held = true
     await page.route('**/api/**', async (r) => { if (held && r.request().method() === 'GET') await expect.poll(() => held, { timeout: 120_000, intervals: [100] }).toBe(false); await r.continue().catch(() => {}) })
     await c.report(ROTTEN, next)
-    await expect.poll(async () => (await c.now()).reportAsk?.ask, { timeout: 30_000 }).toBe(next)
+    // Two questions wait side by side: the first on its card, the next on one of its own.
+    let nextCard = ''
+    const nextAsked = async () => (await c.cards()).find((t) => t.reportAsk?.ask === next)
+    await expect.poll(async () => (nextCard = (await nextAsked())?.id ?? ''), { timeout: 30_000, message: 'the next question is on a card' }).not.toBe('')
+    expect(nextCard, 'the one before keeps its card').not.toBe(c.id)
     await expect(c.box, 'the page draws the one before').toContainText('Oak lasts twice as long')
     await c.shot('1-before-the-press')
     if (how === 'stale') await c.option('Oak').click(); else { const field = c.box.locator('textarea').first(); await field.fill(OWN); await field.press('Enter') }
     await expect.poll(c.answered, { timeout: 60_000, message: 'his answer is to the question he saw' }).toContainEqual(his)
     held = false
-    // Right after his press the card stays as it is: the next question waits behind the count above, and is drawn as the page is drawn anew.
+    // The card he pressed on holds his answer alone, now and as the page is drawn anew; the next question waits on its own with its options.
     const once = async (when: 'live' | 'anew') => {
-      const words = [EXPLAINED, ...(how === 'words' ? [OWN] : []), ...(when === 'anew' ? [ROTTEN] : [])]
+      const words = [EXPLAINED, ...(how === 'words' ? [OWN] : [])]
       for (const view of SAID_VIEWS) {
-        const look = async () => { const { open, ...at } = await saidThere(page, c.pane, c.id, view, words, process.env.MY_OUT && `${process.env.MY_OUT}/${w}-${how}-${when}-${view}.png`); return when === 'anew' ? { ...at, open } : at }
-        await expect.poll(look, { timeout: 30_000, message: `${view}, ${when}: each text once, his pick kept${when === 'anew' ? ', the next question with its options to press' : ''}` })
-          .toEqual({ words: words.map(() => 1), picked: how === 'stale' ? [expect.stringContaining('Oak')] : [], ...(when === 'anew' ? { open: [expect.stringContaining('Larch'), expect.stringContaining('Oak')] } : {}) })
+        const look = async () => { const { open: _again, ...at } = await saidThere(page, c.pane, c.id, view, words, process.env.MY_OUT && `${process.env.MY_OUT}/${w}-${how}-${when}-${view}.png`); return at }
+        await expect.poll(look, { timeout: 30_000, message: `${view}, ${when}: each text once, his pick kept` })
+          .toEqual({ words: words.map(() => 1), picked: how === 'stale' ? [expect.stringContaining('Oak')] : [] })
+        if (when === 'anew') await expect.poll(async () => { const { words: said, open } = await saidThere(page, c.pane, nextCard, view, [WHY_NEXT]); return { said, open } }, { timeout: 30_000, message: `${view}: the next one with its options` })
+          .toEqual({ said: [1], open: [expect.stringContaining('Larch'), expect.stringContaining('Oak')] })
       }
       await c.pane.getByTestId('org-threads-view-list').click()
     }
     await expect(c.pane.getByText(/1 needs? you/).first(), 'the next one is told of').toBeVisible({ timeout: 30_000 })
     await once('live')
-    await c.again()
+    // The next card is the one in sight: what he answered is folded under WIP.
+    await c.again(nextCard)
     await once('anew')
-    await expect(c.box, 'the one that waits').toContainText(next)
+    await expect(c.cardOf(nextCard), 'the one that waits').toContainText(next)
     expect((await c.answered()).filter(([ask, how]) => ask === next && how !== 'waits'), 'the one he never saw is not answered').toEqual([])
-    expect((await c.now()).reportAsk?.ask).toBe(next)
-    await c.open()
+    expect((await nextAsked())?.id, 'it waits on its card still').toBe(nextCard)
+    await saidThere(page, c.pane, c.id, 'list', [c.ask])
     await c.shot('2-after')
-    expect((await c.text()).split(c.ask).length - 1, 'the question he answered is on the card').toBeGreaterThanOrEqual(1)
+    expect((await c.text()).split(c.ask).length - 1, 'the question he answered is on the card once').toBe(1)
+    expect(await c.text()).not.toContain('No longer asked')
   })
 
   for (const how of ['both', 'typed'] as const) test(`${how === 'both' ? 'an option with a line of his' : 'words alone in the decision\'s own field'}: after a reload the question stands with its explanation, its options and his words: ${w}`, async ({ page, request }) => {
