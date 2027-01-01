@@ -131,7 +131,7 @@ import { TELLS, HIDDEN_STATES, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState
 export { HIDDEN_STATES, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState };
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
 export type { ThreadVia };
-import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { holdsForHim, unansweredOf, type Status5Thread } from './thread-status5.js';
 import { validAckUndo } from './thread-ack-undo.js';
 import { carriedDecision, mergeCall, shareDecisionId, waitingOn, wayRefusal, type MergeRefusal } from './thread-merge-way.js';
 import { withPlaceOf } from './report-said.js';
@@ -2109,8 +2109,11 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // What an earlier merge left open is no answer, and as an unread reply it keeps the card in his sight by itself: the card stays, or goes back, at work.
   if (carry?.open && leftReplyStands(next)) { if (next.state === 'answered') next.state = 'working'; }
   else if (carry?.raises && next.state !== 'needs' && turn.state !== 'working') {
-    if (into.state !== 'working' || shownOnlyAnswered(next)) next.state = 'answered';
-    else lineFrom(next, into);
+    // A question of his that waits on either card waits on the one they make: it is the node's turn, whichever went into which. One the merging reply answers waits no more.
+    const waits = new Set(unansweredOf({ ...next, state: 'answered' } as unknown as Status5Thread));
+    const owed = next.messages.some((m) => waits.has(m.id) && !inReplyTurn(m, opts.replyTurn));
+    if (!owed && (into.state !== 'working' || shownOnlyAnswered(next))) next.state = 'answered';
+    else { if (into.state === 'working') lineFrom(next, into); next.state = 'working'; }
   }
   // A snooze goes with the kept thread (mergedSnooze), but takes nothing from his sight: a card in it (a decision, a reply he has not
   // read, whatever its state) gets none, and loses its own when what is his to see came with the merge.
