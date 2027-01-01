@@ -126,7 +126,7 @@ final class OrgThreadDoneKindTests: XCTestCase {
             let t = try thread("th-\(name)", messages: messages, extra: #","shown":false,"counted":false,"doneAt":"2026-12-04T09:20:00Z""#)
             XCTAssertTrue(OrgThreadDoneKind.doneKind(t), name)
             XCTAssertFalse(OrgThreadDoneKind.listed(t, shared: OrgThreadModel.sharedAnswers([t]), now: Self.now), name)
-            // Nothing unread: the card draws no Acknowledge (OrgThreadCard doneAndRead).
+            // Nothing unread: the card draws no Acknowledge (OrgThreadReads nothingToRead).
             XCTAssertFalse(OrgThreadDoneKind.unread(t, shared: OrgThreadModel.sharedAnswers([t])), name)
             for kinds in [Self.settled, Self.both] {
                 let s = OrgThreadModel.sections([t], now: Self.now, doneKinds: kinds)
@@ -137,6 +137,16 @@ final class OrgThreadDoneKindTests: XCTestCase {
         // The one unread is listed.
         XCTAssertTrue(OrgThreadDoneKind.listed(try finished(), shared: [], now: Self.now))
         XCTAssertTrue(OrgThreadDoneKind.unread(try finished(), shared: []))
+    }
+
+    /// Only a card the server says needs him has an Acknowledge at its foot: one Request done and read while another is at work is no news.
+    @MainActor func testOnlyACardThatNeedsHimHasAnAcknowledgeAtItsFoot() throws {
+        let messages = #"[{"id":"tm-1","at":"2026-12-04T09:00:00Z","text":"Sample question","via":"chat","answer":{"text":"Sample answer.","at":"2026-12-04T09:10:00Z"},"readAt":"2026-12-04T09:15:00Z"}]"#
+        for (served, has) in [("decide", true), ("read", true), ("wip", false), ("wait", false), ("done", false), ("acknowledged", false)] {
+            let t = try thread("th-f", messages: messages, extra: #","status5":{"thread":"\#(served)"}"#)
+            let reads = OrgThreadReads(thread: t, shared: [], now: Self.now, doneKinds: Self.both, replyIsCard: false)
+            XCTAssertEqual(reads.cardAckDrawn(nil, entries: nil) != nil, has, served)
+        }
     }
 
     /// After his Acknowledge, a summary a status line wrote (with its done) is the node's routine

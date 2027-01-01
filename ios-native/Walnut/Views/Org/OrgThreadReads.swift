@@ -56,11 +56,13 @@ struct OrgThreadReads {
         return b.isEmpty ? nil : b
     }
 
-    /// Finished, with no word on it he has not read: what he picked was carried out as he picked it, so it
-    /// asks no Acknowledge and leaves by itself (the web's thread-card-ack.ts doneAndRead). The server's own
-    /// "done" says it, also of a card whose question he answered on another one, which has no done time.
-    var doneAndRead: Bool {
-        thread.status5?.thread == "done" || (OrgThreadDoneKind.finished(thread, doneKinds) && !OrgThreadDoneKind.unread(thread, shared: shared))
+    /// Nothing on it waits for him, so it asks no Acknowledge (the web's thread-card-ack.ts nothingToRead). The status the
+    /// server gives the card says it, as its head does: only "Needs you" has the key. A line may say its result is in while
+    /// another Request of the card is at work, and that line alone kept a key on it for good. With no status served: a
+    /// finished card with no word on it he has not read.
+    var nothingToRead: Bool {
+        if let served = thread.status5?.thread { return ![OrgKeysBelow.Status.decide.rawValue, OrgKeysBelow.Status.read.rawValue].contains(served) }
+        return OrgThreadDoneKind.finished(thread, doneKinds) && !OrgThreadDoneKind.unread(thread, shared: shared)
     }
 
     /// What the card's own Acknowledge sends. A card drawn from the thread's list has each unread message's own key, so
@@ -74,7 +76,7 @@ struct OrgThreadReads {
     /// server lists for him to read always has a button (the one rule, 2026-12-08): with no box
     /// Acknowledge, the card's own, whatever its state. Nil: the card draws none.
     func cardAckDrawn(_ boxes: OrgThreadBoxes.Boxes?, entries: OrgThreadEntries.Body?) -> OrgThreadEntries.CardAck? {
-        guard !closed, !known, !waitsOnHim, boxes?.hasAck != true, !doneAndRead,
+        guard !closed, !known, !waitsOnHim, boxes?.hasAck != true, !nothingToRead,
               OrgThreadTriage.showsAcknowledge(thread) || (boxes != nil && thread.group == "read") else { return nil }
         return cardAck(boxes, entries: entries)
     }
