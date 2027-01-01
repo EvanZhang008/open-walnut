@@ -11,6 +11,7 @@
  */
 import { log } from '../../logging/index.js';
 import { guardWrite, OrganizeGuardError } from './organize/guards.js';
+import { repliesOn } from './thread-return.js';
 import { unmergeThread, type Unmerged } from './thread-unmerge.js';
 import { CHANGE_GONE, MERGE_UNDONE, noUndo, said, UNDO_MOVES } from './thread-undo-words.js';
 import type { MoveEnd, OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
@@ -26,6 +27,14 @@ export async function wayHome(node: string, home: string): Promise<{ from: MoveE
   if (!from || !to || !keepsThreads(to) || to.phase === 'COMPLETE') throw noUndo(`${to ? said(orgDisplayTitle(to)) : 'The task it came from'} keeps no open Threads now, so the thread stays here.`);
   return { from: { task: node, title: orgDisplayTitle(from) }, to: { task: home, title: orgDisplayTitle(to) } };
 }
+
+/**
+ * The ids of the questions a card that came back holds, as its place, as the one it was opened for, or asked on it. Its place alone
+ * is not enough: between its move to the other task and its merge there, a look at that task's status takes the place off (2027-01-01:
+ * the Undo then gave the question back to nobody, and it was asked nowhere).
+ */
+const questionsHeld = (...cards: OrgThread[]): ReadonlySet<string> =>
+  new Set(cards.flatMap((t) => [t.reportAsk?.id, t.askThread?.id, ...repliesOn(t).map((x) => x.askId)]).filter((id): id is string => !!id));
 
 /** Take the merge of `fromId` into `intoRaw` on `node` back (the header). */
 export async function splitBack(node: string, intoRaw: string, fromId: string, by: ThreadWriter, now = Date.now()): Promise<SplitBack> {
@@ -68,9 +77,8 @@ export async function splitBack(node: string, intoRaw: string, fromId: string, b
   log.task.info('org threads: a merge taken back', { taskId: node, by, into: r.into, from: fromId, messages: r.messages.length, ...(read.home ? { home: read.home } : {}) });
   // As stored: the write's own layers (its numbers, a title cleaned) are on it.
   const back = (await store.readThreads(where)).threads.find((t) => t.id === fromId) ?? r.thread;
-  // A task's question its place took to the kept card asks on its own again, at once (decision-twins.ts mergeTakenBack).
-  const place = back.reportAsk?.id ?? r.thread.reportAsk?.id;
-  if (place) await (await import('../sessions/decision-twins.js')).mergeTakenBack(node, r.into, place);
+  // A task's question its card took to the kept one asks on its own again, at once (decision-twins.ts mergeTakenBack).
+  await (await import('../sessions/decision-twins.js')).mergeTakenBack(node, r.into, questionsHeld(back, r.thread));
   return { thread: back, messages: r.messages, node: where };
 }
 

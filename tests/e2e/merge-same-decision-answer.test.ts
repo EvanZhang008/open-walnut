@@ -21,6 +21,12 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-merge-same-decision-answer-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+/** What a slower machine has time for between the two writes of a merge across tasks: the card is moved to the other task, and not merged there yet. */
+const between = vi.hoisted(() => ({ run: undefined as ((holder: string) => Promise<unknown>) | undefined }))
+vi.mock('../../src/core/org/threads-store.js', async (orig) => {
+  const real = await orig() as typeof import('../../src/core/org/threads-store.js')
+  return { ...real, mergeThread: async (...args: Parameters<typeof real.mergeThread>) => { await between.run?.(args[0]); return real.mergeThread(...args) } }
+})
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
@@ -418,8 +424,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     expect(await listed()).toEqual([]); await quiet(); expect(await notesOn(bed, above)).toHaveLength(2)
   })
 
-  it('the merge is taken back: the task below asks its own question again at once, and his pick on the lead\'s card leaves it alone', async () => {
-    const { shed, bed, above } = await mergedAcross(NETS)
+  it.each(['at once', 'with a look at the lead\'s task between its two writes'])('the merge, made %s, is taken back: the task below asks its own question again at once, and his pick on the lead\'s card leaves it alone', async (made) => {
+    let looked = 0
+    if (made !== 'at once') between.run = async (holder) => { looked += 1; await syncUserStatuses(new Set([holder])) }
+    const { shed, bed, above } = await mergedAcross(NETS).finally(() => { between.run = undefined })
+    expect(looked > 0).toBe(made !== 'at once')
     const change = (await cardsOf(shed)).flatMap((t) => ((t as OrgThread & { undoable?: Array<{ kind: string; at: string; thread?: string }> }).undoable ?? []).filter((u) => u.kind === 'merge').map((u) => ({ t, u })))[0]
     expect(change, 'the merge can be taken back').toBeDefined()
     went(await call('POST', `/api/v1/tasks/${shed.id}/threads/${change!.t.id}/undo`, change!.u))
