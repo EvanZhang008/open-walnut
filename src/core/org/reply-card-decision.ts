@@ -11,10 +11,10 @@
  *    through thread_create's own path (threads-store.ts openNodeThread, `supersedes` naming the old
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
  */
-import { othersAskNote } from './asked-answer.js';
+import { othersAskNote, sameAsSaid } from './asked-answer.js';
 import { keptById, leftOutFrom } from './undecided.js';
 import { withNumbers } from './request-by-id.js';
-import { sameDecisionId } from './ask-id-words.js';
+import { sameDecisionId, shownAskId } from './ask-id-words.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
@@ -416,22 +416,23 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidOfLines([card])?.map((s) => (onPress ? { ...s, onPress: true as const } : s));
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, idleOut: (x) => { idle = x; }, ...(spoke ? { spoke } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
+    const newId = await asks.apartAhead(taskId, card.thread, patch, op?.since);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, idleOut: (x) => { idle = x; }, ...(newId ? { newId } : {}), ...(spoke ? { spoke } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
   // The decision it carries, by id: the task's own when the line asks it, so the folds under it follow it (thread-held-decision.ts).
   // Never the task's by equal words when another card had that one (hadByAnother): read now, so a line of this reply written before this one counts.
   const { threads } = await store.readThreads(taskId), others = threads.filter((t) => t.id !== target);
-  // Said to be new, it is another than the report asks in the same words, and never takes that one's id.
-  const apart = patch.decision === 'new' && !!(await import('./ask-apart.js')).apartFromCard(report, threads.find((t) => t.id === target), op?.since);
-  const given = cards.cardDecision(threads.find((t) => t.id === target), { ask: patch.ask, options: card.options, decision: card.decision, ...(card.decisionId ? { decisionId: card.decisionId } : {}) }, apart ? null : report, others);
+  // Said to be new, it is another than the report asks in the same words, or asked last and a card took: it never takes that one's id.
+  const { askedOn, newOnCard } = await import('./ask-apart.js'), read = patch.decision === 'new' ? newOnCard(report, askedOn(threads.find((t) => t.id === target)), op?.since) : undefined, apart = !!read && 'apart' in read;
+  const given = cards.cardDecision(threads.find((t) => t.id === target), { ask: patch.ask, options: card.options, decision: card.decision, ...(card.decisionId ? { decisionId: card.decisionId } : {}) }, patch.decision === 'new' && !(read && 'same' in read) ? null : report, others);
   await asks.markThreadDecision(taskId, target, given.id, given.how);
   if (apart) await asks.keepApartFromCard(taskId, target, op?.since);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
   const beside = await (await import('./ask-beside-reply.js')).besideLine(taskId, target, { covers: !!card.covers, sid: sessionId, ...(op?.since ? { since: op.since } : {}) });
-  const now = opened ? undefined : (await store.readThreads(taskId)).threads.find((t) => t.id === target), told = now && [idle && `${target}: ${idle}`, othersAskNote(before, now, patch)].filter(Boolean).join(' ');
+  const now = opened ? undefined : (await store.readThreads(taskId)).threads.find((t) => t.id === target), told = now && [idle && `${target}: ${idle}`, read && !apart && sameAsSaid(shownAskId(now)), othersAskNote(before, now, patch)].filter(Boolean).join(' ');
   return { ...(opened ? { opened } : {}), ...(beside ? { beside } : {}), ...(told ? { others: [now.askId ?? '', told] as [string, string] } : {}) };
 }
 

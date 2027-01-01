@@ -4,10 +4,10 @@
  * card and a report written in one turn get an id each for one question, and are joined by their words. So the
  * report keeps which ones it is not (StatusReport.ask_apart).
  */
-import { besideAsks, isDecisionId, readDeclared, sentTwice } from '../ask-decision.js';
+import { besideAsks, isDecisionId, readDeclared, sentTwice, type AskRead } from '../ask-decision.js';
 import { askedInWords } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
-import { askedExactly, cardRead, decisionsAsked, inNeeds } from './ask-alike.js';
+import { askedExactly, cardRead, decisionsAsked, inNeeds, sameDecisionExactly } from './ask-alike.js';
 import { sameDecisionId, shownAskId } from './ask-id-words.js';
 import { reportWords } from './card-decision.js';
 import type { OrgThread } from './threads-model.js';
@@ -31,15 +31,29 @@ function onCards(said: StatusReport, prev: StatusReport | null | undefined, thre
     .flatMap((as) => shownAskId(as) ?? []);
 }
 
+/** The question asked already that `said`, which its session calls "new", is counted as all the same (withApart): the one of `prev` sent twice, or one a card asks in its very words. Undefined: it says no "new", or is another. Pure. */
+export function newCountedAs(said: StatusReport, prev: StatusReport | null | undefined, threads: readonly OrgThread[]): string | undefined {
+  if (said.state !== 'needs' || !said.ask?.trim() || !readDeclared(said.ask_id, undefined).isNew) return undefined;
+  const twice = [prev, ...besideAsks(prev)].find((q): q is StatusReport => q?.state === 'needs' && !!q.ask_id && sentTwice(q, said));
+  if (twice) return twice.ask_id;
+  const not = withApart(said, prev, threads).ask_apart ?? [], words = reportWords(said, undefined);
+  return threads.flatMap(decisionsAsked).filter((as) => askedExactly(as, words)).map(shownAskId).find((id) => !!id && !not.includes(id));
+}
+
+/** A question a card asks, or is about to: its id there, and all he reads of it. */
+export interface AskedOnCard { id: string | undefined; read: AskRead }
+/** The one card `t` asks in needs. Pure. */
+export const askedOn = (t: OrgThread | undefined): AskedOnCard | undefined => (t && inNeeds(t) ? { id: shownAskId(t), read: cardRead(t) } : undefined);
+
 /**
- * The other way round: a write put the question of card `t` as a new one, in the very words of the question the task's `report` asks already.
- * `report` with that card's id among those it is not; undefined where it is the same one: put by the turn that reported it (`since`: when
- * the turn before ended), or the same write sent twice. Without it the report's question goes to the card, and ends unanswered. Pure.
+ * The other way round: a write puts the question `q` on a card as a new one, in the very words of the question the task's `report` asks already.
+ * `apart`: `report` with that id among those it is not. `same`: it is that one all the same: put by the turn that reported it (`since`: when
+ * the turn before ended), or the same write sent twice. No such time known: nothing says it is that turn's, and two wait, for one too many is
+ * seen and one joined is not. Without `apart` the report's question goes to the card, and ends unanswered. Undefined: they are not in the same words. Pure.
  */
-export function apartFromCard(report: StatusReport | null | undefined, t: OrgThread | undefined, since: string | undefined): StatusReport | undefined {
-  if (report?.state !== 'needs' || !report.ask_id || !t || !inNeeds(t) || !since || (report.ask_since ?? report.at) > since) return undefined;
-  if (!askedExactly(t, reportWords(report, undefined)) || sentTwice(report, cardRead(t))) return undefined;
-  const id = shownAskId(t);
-  if (sameDecisionId(id, report.ask_id)) return undefined;
-  return !isDecisionId(id) || report.ask_apart?.includes(id) ? report : { ...report, ask_apart: [...(report.ask_apart ?? []), id] };
+export function newOnCard(report: StatusReport | null | undefined, q: AskedOnCard | undefined, since: string | undefined): { apart: StatusReport } | { same: true } | undefined {
+  if (report?.state !== 'needs' || !report.ask_id || !q || sameDecisionId(q.id, report.ask_id)) return undefined;
+  if (!sameDecisionExactly({ ask: q.read.ask, options: (q.read.ask_options ?? []).map((o) => o.label) }, reportWords(report, undefined))) return undefined;
+  if ((since && (report.ask_since ?? report.at) > since) || sentTwice(report, q.read)) return { same: true };
+  return { apart: !isDecisionId(q.id) || report.ask_apart?.includes(q.id) ? report : { ...report, ask_apart: [...(report.ask_apart ?? []), q.id] } };
 }

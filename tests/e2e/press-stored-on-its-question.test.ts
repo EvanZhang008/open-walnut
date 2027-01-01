@@ -25,6 +25,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { pressWire } from '../../src/core/org/box-ref.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
+import { askNowOnThread } from '../../src/core/org/thread-report-ask.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 
@@ -54,15 +55,17 @@ async function gardenOf(his: boolean): Promise<Node> {
 }
 const settled = async (w: Node) => { for (let i = 0; i < 4; i++) { await settleUserStatusSync(); await syncUserStatuses(new Set([w.id])); await settleUserStatusSync() } }
 const report = async (w: Node, q: Question, askId?: string) => {
-  await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: q.ask, ask_more: q.more, ask_kind: 'single', ask_options: q.picks, user_kind: 'user_own', user_kind_why: 'He works in the garden himself', ...(askId ? { ask_id: askId } : {}) }, w.sid)
+  const r = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: q.ask, ask_more: q.more, ask_kind: 'single', ask_options: q.picks, user_kind: 'user_own', user_kind_why: 'He works in the garden himself', ...(askId ? { ask_id: askId } : {}) }, w.sid)
   await settled(w)
+  return r
 }
 /** A turn of the task ends on a card line that asks `q`, `words` above it. `began`: when the turn did. */
 const line = async (w: Node, card: string, q: Question, words: string, more: string, began = new Date().toISOString()) => {
   await new Promise((r) => setTimeout(r, 20)); const endedAt = new Date().toISOString()
   const text = `${words}\n\n<walnut-card thread="${card}" needs="you" ask="${q.ask}" options="${q.picks.join('; ')}" kind="user_own" why="The hedge is his own" latest="Hedge"${more}/>`
-  await applyReplyCards({ task: await getTask(w.id), sessionId: w.sid, reply: text, replies: [text], endedAt, prevEndedAt: began, turn: { after: began, upTo: endedAt } } as never)
+  const told = await applyReplyCards({ task: await getTask(w.id), sessionId: w.sid, reply: text, replies: [text], endedAt, prevEndedAt: began, turn: { after: began, upTo: endedAt } } as never)
   await settled(w)
+  return told
 }
 const stored = async (w: Node): Promise<Any[]> => (await readThreads(w.id)).threads as Any[]
 /** Every stored message that asks: its question, his choice on it, whether he acted on it, the choices it offers. */
@@ -129,8 +132,12 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     const shown = (await stored(w)).find((t) => t.reportAsk?.id === shed)!.id
     const card = on === 'another card' ? (await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title: 'The hedge', text: 'The hedge is high.', reply: 'It is measured.', from: 'task', state: 'answered' }, w.sid)).thread.id : shown
     await new Promise((r) => setTimeout(r, 20)); const began = new Date().toISOString(); await updateSessionRecord(w.sid, { turnEnds: { last: began } } as never); await new Promise((r) => setTimeout(r, 20))
-    if (door === 'a thread_update') await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: HEDGE.ask, options: HEDGE.picks, reply: HEDGE.more, decision: 'new', user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }, w.sid)
-    else await line(w, card, HEDGE, HEDGE.more, ' decision="new"', began)
+    // The status passes of a live server run all along: one between the write of the card and that of the report joined the two by their words.
+    let over = false; const passes = (async () => { while (!over) { await askNowOnThread(w.id); await new Promise((r) => setTimeout(r, 0)) } })()
+    try {
+      if (door === 'a thread_update') await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: HEDGE.ask, options: HEDGE.picks, reply: HEDGE.more, decision: 'new', user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }, w.sid)
+      else await line(w, card, HEDGE, HEDGE.more, ' decision="new"', began)
+    } finally { over = true; await passes }
     await settled(w)
     const hedge = (await stored(w)).find((t) => t.id === card)!.askId
     expect(hedge).toMatch(/^ask-/); expect(hedge).not.toBe(shed)
@@ -147,6 +154,44 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     const t = (await call('GET', `/api/v1/tasks/${w.id}/threads?rows=whole&limit=100`)).threads.find((x: Any) => x.id === card)
     await answers(w, { ...t, askId: hedge, options: HEDGE.picks.map((label) => ({ label })) }, 'No')
     expect(await both()).toEqual([shed, 0])
+  })
+
+  // One turn's two doors in the very same words are one question, said new or not: its writer hears it, or takes one answer for two.
+  it.each(['a thread_update', 'a card line', 'the report'] as const)('one turn puts the same words twice, the second by %s and said to be new: one question, and the answer of the write says so', async (door) => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }
+    const began = new Date().toISOString(), card = (await stored(w))[0].id, KIND = { user_kind: 'user_own', user_kind_why: 'The hedge is his own' }; await updateSessionRecord(w.sid, { turnEnds: { last: began } } as never); await new Promise((r) => setTimeout(r, 20))
+    const update = (q: Question, more: object = {}) => call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: q.ask, options: q.picks, reply: q.more, ...KIND, ...more }, w.sid)
+    if (door === 'the report') await update(SHED); else await report(w, SHED)
+    const said = door === 'the report' ? await report(w, HEDGE, 'new') : door === 'a card line' ? await line(w, card, HEDGE, HEDGE.more, ' decision="new"', began) : await update(HEDGE, { decision: 'new' })
+    await settled(w)
+    const waits = (await asked(w)).filter((r) => !r.acted), r = (await getTask(w.id)).status_report!
+    expect([waits.length, r.state === 'needs' && !!r.ask], 'one waits').toEqual([1, false])
+    expect(JSON.stringify(said)).toContain(`Counted as the same question as ${waits[0]!.id}, asked already; another matter needs other words.`)
+    // The card's own, by the very same write again.
+    if (door === 'a thread_update') expect((await update(HEDGE, { decision: 'new' })).card_note).toContain(`Counted as the same question as ${waits[0]!.id},`)
+  })
+
+  // The report asks nothing of its own once a card took its question, and remembers it in the same words.
+  it.each(['a thread_update', 'a card line'] as const)('a card took the report\'s question, and a later turn puts the same words there as a new one by %s: both wait, each under its id', async (door) => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }
+    await report(w, SHED); const shed = (await getTask(w.id)).status_report!.ask_id, card = (await stored(w)).find((t) => t.reportAsk?.id === shed)!.id
+    await line(w, card, SHED, SHED.more, '')
+    expect((await stored(w)).find((t) => t.id === card)).toMatchObject({ state: 'needs', askId: shed })
+    await new Promise((r) => setTimeout(r, 20)); const began = new Date().toISOString(); await updateSessionRecord(w.sid, { turnEnds: { last: began } } as never)
+    if (door === 'a card line') await line(w, card, HEDGE, HEDGE.more, ' decision="new"', began)
+    else { await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: HEDGE.ask, options: HEDGE.picks, reply: HEDGE.more, decision: 'new', user_kind: 'user_own', user_kind_why: 'The hedge is his own' }, w.sid); await settled(w) }
+    const waits = (await asked(w)).filter((r) => !r.acted).map((r) => r.id)
+    expect([waits.length, new Set(waits).size, waits.includes(shed)]).toEqual([2, 2, true])
+  })
+
+  it('nothing says when the turn began: the report\'s question and the one a card calls new both wait, and no answer says they are one', async () => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }
+    await report(w, SHED); const shed = (await getTask(w.id)).status_report!.ask_id, card = (await stored(w))[0].id
+    const said = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: SHED.ask, options: SHED.picks, reply: 'I cut the hedge.', decision: 'new', user_kind: 'user_own', user_kind_why: 'The hedge is his own' }, w.sid)
+    await settled(w)
+    expect(said.card_note ?? '').not.toContain('Counted as')
+    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask_id: shed })
+    const own = (await stored(w)).find((t) => t.id === card)!.askId; expect(own).toMatch(/^ask-/); expect(own).not.toBe(shed)
   })
 
   it.each(['on his thread', 'on a card Walnut opened'] as const)('%s: the very same words said to be a new question are one, with an id of its own, and his press is stored on that', async (where) => {

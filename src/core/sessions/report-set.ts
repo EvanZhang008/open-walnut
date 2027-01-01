@@ -374,6 +374,7 @@ async function saveTaskReport(
   // A question he has not answered outlives a report that asks nothing (open-ask-kept.ts).
   const prev = task.status_report;
   const closer = known ? `task:${known.taskId}` : 'agent';
+  const countedAs = await (await import('../org/thread-report-ask.js')).newCountedNote(task.id, given, prev);
   const open = await keepOpenQuestion(task, given, close.last ? rest : { ...rest, close_why: undefined }, prev, closer);
   const changed: StatusReport = sid ? { ...open.report, session_id: sid } : open.report;
   const needsSince = needsSinceOf(changed, task.status_report);
@@ -454,6 +455,6 @@ async function saveTaskReport(
   const whole = waits && (!close.line || close.over) ? askKeptLine(waits.ask!, waits.ask_id, self, another ? card ?? '' : undefined, how) : undefined;
   // The same question waits through many reports: how to end it is said once (hints/standing-lines.ts), and to a session that tried to and did not.
   const kept = !whole || another || given.close_why ? whole : await saidOnce(sid, 'ask-kept', waits!.ask_id ?? wordsItemId(waits!.ask!), whole, keptShort(waits!.ask_id, self));
-  const lines = [by === 'human' ? undefined : await idUnused(now, given, report, prev), close.line, kept].filter(Boolean);
+  const lines = [by === 'human' ? undefined : await idUnused(now, given, report, prev), countedAs, close.line, kept].filter(Boolean);
   return { task: now, phase, ...(userSaid ? { userSaid } : {}), ...(lines.length ? { ask_kept: lines.join(' ') } : {}) };
 }

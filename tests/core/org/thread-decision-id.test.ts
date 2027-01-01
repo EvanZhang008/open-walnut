@@ -210,7 +210,7 @@ describe('the rule sits in the one write of a threads file (N1: no writer goes a
   it('mutateThreads runs keepThreadDecisions on every write, before the pop-up stamp', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/core/org/threads-store.ts'), 'utf8')
     // Only the id a write gives its own decision (underItsId) is named after it: the card may have had that very id before.
-    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file, undefined, decides\), opts\.decision\)\);[\s\S]*?stampAskIds\(cur, file, decides, one\)/)
+    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file, mint, decides\), opts\.decision\), mint\);[\s\S]*?stampAskIds\(cur, file, decides, one\)/)
     // Every function of the store that writes goes through it (no other updateJsonFile or db write), but
     // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to the user. And
     // OLD_READS, the read marks older cards get once (thread-old-reads.ts withOldReads): it asks nothing of the user.

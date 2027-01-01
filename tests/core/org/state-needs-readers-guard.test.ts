@@ -42,7 +42,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/ask-repeat.ts': [3, 'task'],
   'src/core/open-ask-kept.ts': [1, 'task'],
   // A report that asks, and whether the card Walnut keeps its older question on asks it still.
-  'src/core/org/ask-apart.ts': [1, 'task'],
+  'src/core/org/ask-apart.ts': [3, 'task'],
   'src/core/org/ask-named-again.ts': [3, 'own'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],

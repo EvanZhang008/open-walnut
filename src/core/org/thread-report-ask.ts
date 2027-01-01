@@ -39,9 +39,10 @@ import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
 import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { choiceShapes } from './ask-card.js';
-import { askedExactly, declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
+import { askedExactly, declaresTaskDecision, keptRead, putTwice, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
-import { apartFromCard, withApart } from './ask-apart.js';
+import { askedOn, newCountedAs, newOnCard, withApart, type AskedOnCard } from './ask-apart.js';
+import type { ThreadPatch } from './thread-patch-types.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { endedUnanswered, owedSinceAsk, repliesOn } from './thread-return.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
@@ -908,15 +909,48 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
   }
 }
 
-/** A write put the question of card `id` as a new one: the task's report says it is not the one it asks in the same words (ask-apart.ts apartFromCard), before askNowOnThread joins the two. Never throws. */
-export async function keepApartFromCard(taskId: string, id: string, since: string | undefined): Promise<void> {
+/** What a report that calls its question new is told where it is counted as one asked already (ask-apart.ts newCountedAs). Never throws. */
+export async function newCountedNote(taskId: string, given: StatusReport, prev: StatusReport | null | undefined): Promise<string | undefined> {
+  if (!readDeclared(given.ask_id, undefined).isNew) return undefined;
   try {
-    const [{ updateTaskRaw }, { readThreads }] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
-    const t = (await readThreads(taskId)).threads.find((x) => x.id === id);
-    await updateTaskRaw(taskId, (cur) => { const next = apartFromCard(cur.status_report, t, since); return next && next !== cur.status_report ? { status_report: next } : null; }, { emitEvent: true, source: 'status-report' });
+    const [{ sameAsSaid }, { readThreads }] = await Promise.all([import('./asked-answer.js'), import('./threads-store.js')]);
+    return sameAsSaid(newCountedAs(given, prev, (await readThreads(taskId)).threads));
+  } catch { return undefined; }
+}
+
+/** The task's report says the question `q` of card `card`, put as a new one, is not the one it asks in the same words (ask-apart.ts newOnCard). What that read; never throws. */
+async function tellApart(taskId: string, card: string, q: AskedOnCard | undefined, since: string | undefined): Promise<'apart' | 'same' | undefined> {
+  let is: 'apart' | 'same' | undefined;
+  try {
+    const { updateTaskRaw } = await import('../task-manager.js');
+    await updateTaskRaw(taskId, (cur) => {
+      const read = newOnCard(cur.status_report, q, since), next = read && 'apart' in read ? read.apart : undefined;
+      is = next ? 'apart' : read && 'same';
+      return next && next !== cur.status_report ? { status_report: next } : null;
+    }, { emitEvent: true, source: 'status-report' });
   } catch (err) {
-    log.task.warn('a card\'s new question was not told apart from the report\'s in the same words', { taskId, threadId: id, error: err instanceof Error ? err.message : String(err) });
+    log.task.warn('a card\'s new question was not told apart from the report\'s in the same words', { taskId, threadId: card, error: err instanceof Error ? err.message : String(err) });
   }
+  return is;
+}
+
+/**
+ * Before the write `patch` of card `id`, where it puts a new question: the report is told first, with the id the question will get, which is
+ * returned for the write (ThreadDoor.newId). Told only after, a status pass between the two writes (askNowOnThread) joins them by their words.
+ */
+export async function apartAhead(taskId: string, id: string, patch: ThreadPatch, since: string | undefined): Promise<string | undefined> {
+  if (patch.decision !== 'new') return undefined;
+  const [{ askPut }, { readThreads }] = await Promise.all([import('./threads-model.js'), import('./threads-store.js')]);
+  const t = (await readThreads(taskId)).threads.find((x) => x.id === id), put = t && askPut(patch), askId = mintAskId();
+  // The same write sent twice puts none.
+  if (!t || !put || putTwice(t, () => put)) return undefined;
+  return await tellApart(taskId, id, { id: askId, read: keptRead(put) }, since) === 'apart' ? askId : undefined;
+}
+
+/** A write put the question of card `id` as a new one: told to the report as it stands on the card, before askNowOnThread joins the two. 'same': it is the report's, which its writer is told. Never throws. */
+export async function keepApartFromCard(taskId: string, id: string, since: string | undefined): Promise<'apart' | 'same' | undefined> {
+  const file = await (await import('./threads-store.js')).readThreads(taskId).catch(() => undefined);
+  return tellApart(taskId, id, askedOn(file?.threads.find((x) => x.id === id)), since);
 }
 
 /**

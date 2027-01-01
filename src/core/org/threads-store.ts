@@ -22,7 +22,7 @@ import { answeredEmpty, nothingToReadText } from './thread-answered-readable.js'
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
-import { isDecisionId } from '../ask-decision.js';
+import { isDecisionId, mintAskId } from '../ask-decision.js';
 import { askIdHow, withAskId } from './ask-id-words.js';
 import { log } from '../../logging/index.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
@@ -367,6 +367,8 @@ interface WriteOpts {
   replaces?: { thread: string; ids: readonly string[] };
   /** What the write says of the decision it puts on a thread: the same as before or another (held-over.ts). */
   decides?: Decides;
+  /** The id the question this write puts gets, where the task's report was told of it before the write (thread-report-ask.ts apartAhead). */
+  newId?: string;
   /** What a door sets by id on one thread (thread-message-numbers.ts): set by the requests layer. */
   items?: ItemStamps | null;
   /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
@@ -529,7 +531,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // again, also the one the card had before; and a card its own session puts before him has one (card-decision.ts).
     // "Same" names a question only where exactly one waits (undecided.ts oneWaiting, read as `decision`): where none or several do, it names none.
     const one = opts.decision?.id(cur) ? opts.decision.on : undefined, decides = opts.decision && !one ? withoutSame(opts.decides, opts.decision.on) : opts.decides;
-    const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file, undefined, decides), opts.decision));
+    // One card's write: the first id it needs is that one.
+    let told = opts.newId; const mint = (): string => { const id = told ?? mintAskId(); told = undefined; return id; };
+    const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file, mint, decides), opts.decision), mint);
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
     return back(threadsPopUpNow() ? stampAskIds(cur, file, decides, one) : file);
   };
@@ -743,6 +747,8 @@ async function branchOutFiled(taskId: string, threadId: string, messageId: strin
  */
 export interface ThreadDoor {
   author?: boolean; told?: (skipped: AckSkipped) => void; placesOut?: string[]; noteOut?: (note: string) => void; /** What `supersedes` named and did not end, for a door that gives no `placesOut`. */ idleOut?: (said: string) => void;
+  /** WriteOpts.newId. */
+  newId?: string;
   /** The end of the turn a closing line is of: that turn's answers are said with the close (threads-model.ts closeAskOf). */
   turnAt?: UpdateOpts['turnAt'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
@@ -1130,7 +1136,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
     ...(by !== 'human' && rest.supersedes?.length ? { replaces: { thread: id, ids: rest.supersedes } } : {}),
-    ...(says === 'same' || says === 'new' ? { decides: new Map([[id, says]]) } : {}),
+    ...(says === 'same' || says === 'new' ? { decides: new Map([[id, says]]) } : {}), ...(says === 'new' && door.newId ? { newId: door.newId } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => { const next = coveredMod!.withCovered(file, { thread: id, covers: rest.covers!, ...(summary ? { summary } : {}) }, now); covering.to = next.threads.find((t) => t.id === id); return next; } } : {}),
     ...(summary ? { file: { thread: id, put: (e: Edit) => { const put = coveredMod!.putSummary(e, summary, rest.covers ?? '', door.names, readTo); besideFiled = !!put && !rest.covers; summaryWaits = put?.waits; } } } : {}),
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision, named: true as const } } : isDecisionId(rest.decision) ? { decision: { on: id, id: () => rest.decision!, named: true as const } } : says === 'same' ? { decision: { on: id, id: (cur: ThreadsFile) => oneWaiting(cur.threads.find((t) => t.id === id)) } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),

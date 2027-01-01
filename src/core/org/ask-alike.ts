@@ -73,6 +73,9 @@ export function endOnCard(t: OrgThread, id: string): string {
 /** The words of a write as a message keeps them, cut where it cuts them, without the marks of their look. */
 const asKept = (words: string | undefined): string => bare(clipTo(words ?? '', THREAD_ANSWER_MAX));
 
+/** A question as a write puts it, `r`, its words as a message keeps them. Pure. */
+export const keptRead = (r: AskRead): AskRead => ({ ...r, ask_more: asKept(r.ask_more) });
+
 /** All he reads of the question card `t`, in needs, asks, as the one rule for a write sent twice compares it (ask-decision.ts sentTwice). Pure. */
 export const cardRead = (t: Pick<OrgThread, 'ask' | 'options'> & Described): AskRead => ({
   state: 'needs', ask: t.ask, ask_more: bare(splitEarlier(descriptionOf(t) ?? '').head),
@@ -87,7 +90,7 @@ export const cardRead = (t: Pick<OrgThread, 'ask' | 'options'> & Described): Ask
 export function putTwice(t: OrgThread, now: (was: AskRead) => AskRead): string | undefined {
   const own = inNeeds(t) ? [{ id: t.askId, was: cardRead(t) }] : [];
   const all = [...own, ...questionsOn(t).map((r) => ({ id: r.askId, was: { state: 'needs', ask: r.ask ?? r.text, ask_more: bare(r.text), ask_options: choicesOf(r) } as AskRead }))];
-  return all.find(({ id, was }) => { const it = now(was); return !!id && sentTwice(was, { ...it, ask_more: asKept(it.ask_more) }); })?.id;
+  return all.find(({ id, was }) => !!id && sentTwice(was, keptRead(now(was))))?.id;
 }
 
 /** The decision a thread waits on the user for, as a line or the task's own ask is compared with it. */
