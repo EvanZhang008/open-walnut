@@ -554,6 +554,7 @@ for (const [n, [w, h, how]] of ([[1568, 995, 'an option'], [390, 844, 'an option
     // The page's own read of the card with his answer on it: from then on the other question stands in the decision's box.
     const heard = p.waitForResponse(async (r) => new RegExp(`/api/v1/tasks/${node}/threads(\\?|$)`).test(r.url()) && r.request().method() === 'GET' && /"how":"(choice|close|reply)"/.test(await r.text().catch(() => '')), { timeout: 30_000 })
     const second = its.locator('[data-decision-box]')
+    // sweep-keys: words in a field, and its Enter.
     if (how === 'an option') await second.getByTestId('org-answer-option').filter({ hasText: 'The long one' }).click()
     else if (how === 'words') { await second.getByPlaceholder(/Reply to this decision/).click(); await p.keyboard.type('Whichever holds more'); await p.keyboard.press('Enter') }
     else await second.getByTestId('org-thread-decision-ack').click()
