@@ -251,6 +251,7 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'web/src/components/settings/sections/useSshHostEditor.ts': { max: 1, why: 'editing an SSH host\'s ssh fields: SSH only by nature' },
   'web/src/utils/host-display-label.ts': { max: 5, why: 'Cloud\'s label and route word, and a door host\'s (Dials in, isDoorRow as the server reads it): display' },
   'src/core/hosts/host-transports.ts': { max: 2, why: 'which row is a door row (the cloud box never is): the connection machinery' },
+  'src/core/hosts/shared-host.ts': { max: 1, why: 'the cloud box is the user\'s own with or without a row of its own: no kind loses the move, and any host can be marked as used by others' },
   'src/core/hosts/same-daemon-record.ts': { max: 1, why: 'a door host has no link of this Walnut\'s, so no record of a shared daemon names it' },
   'src/core/leader/companion-own-server.ts': { max: 2, why: 'the companion\'s own machine has no host service of this Walnut (the companion is the Walnut server there), so it answers that machine\'s sessions what every other host\'s own server answers its own: the feature is given to the one kind that lacked it' },
   'src/core/leader/host-started.ts': { max: 1, why: 'every host the companion leads, whatever its link, tells it what it started by itself; the companion\'s own machine is read by own-started.ts, with the marks of the starts the companion made there, so it is left out here and read once' },

@@ -125,6 +125,7 @@ describe('ratchet: a lead\'s projects are read through the one rule', () => {
     'src/core/inbox-project.ts': 'THE rule: ledProjectKeys',
     'src/core/types.ts': 'the field',
     'src/core/brief-team.ts': 'the field of the rows it takes',
+    'src/core/private-tasks/sync-task-fields.ts': 'names every field of a task a sync plugin is handed or not: whose project it is, it never asks',
     'src/core/org/org-tree.ts': 'leadsAlso: led for ANOTHER project (its own left out), and the names the Org page draws',
     'src/core/org/org-store.ts': 'writes the list, as the user moves projects between VPs',
     'src/core/org/org-node-edit.ts': 'edits the list and shows its names',

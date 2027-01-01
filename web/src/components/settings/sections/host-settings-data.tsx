@@ -15,6 +15,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { localHostLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Config } from '@open-walnut/core';
 import { apiGet, apiPut } from '@/api/client';
 import { updateConfigKeys } from '@/api/config';
@@ -292,7 +293,7 @@ function useShared(saved: Config['shared_hosts']): SharedHosts {
   const [error, setError] = useState<SharedHosts['error']>(null);
   // A read of the settings is the truth again.
   useEffect(() => setFlipped({}), [saved]);
-  const set = useCallback(async (host: string, on: boolean) => {
+  const set = useLeanCallback(async (host: string, on: boolean) => {
     setBusy(host);
     setError(null);
     setFlipped((prev) => ({ ...prev, [host]: on }));
@@ -305,7 +306,8 @@ function useShared(saved: Config['shared_hosts']): SharedHosts {
       setBusy(null);
     }
   }, []);
-  return useMemo(() => ({ on: (host: string) => flipped[host] ?? saved?.[host] === true, set, busy, error }), [flipped, saved, set, busy, error]);
+  const on = useLeanCallback((host: string) => flipped[host] ?? saved?.[host] === true, [flipped, saved]);
+  return useMemo(() => ({ on, set, busy, error }), [on, set, busy, error]);
 }
 
 export function HostSettingsProvider({ hosts, labels, limits, onLimits, sharedHosts, children }: {
