@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { drawnOf, knownOf, newsWords, readOn, showWaits, waitsUnread } from '../../web/src/components/org/news-later'
 import { asksOn } from '../../web/src/components/org/thread-light-count'
+import { cardView } from '../../src/core/org/thread-view'
 import { named } from '../../src/core/org/which-message-name'
 
 const T0 = Date.parse('2026-12-01T10:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -42,6 +43,29 @@ describe('an answer that comes', () => {
     readOn(had, thread([his(1, [read, reply(2, 'It holds in the wind.')])], { reply: 'It holds in the wind.', replyAt: at(2) }), IN_SIGHT, NOW)
     expect(drawn(had).whichMessage).toEqual(thread([his(1, [read])], old).whichMessage)
     expect(asksOn(drawn(had), undefined, NOW)).toMatchObject({ decide: 0, read: 0 })
+  })
+  it.each([
+    ['an answer kept on his message too', (r: Row, more: Row) => thread([his(1, [r, ...(more.more as Row[] ?? [])], { answer: { text: 'The hinge is on.', at: at(1) } })], more.card as Row)],
+    ['the first post', (r: Row, more: Row) => thread([his(2, more.more as Row[] ?? [])], { ...(more.card as Row), opener: { id: 'rp-0000000000a1', text: 'The hinge is on.', at: at(1), req: 5, round: 'A', replies: [r] } })],
+  ])('behind words he has read, the old summary among them: %s is drawn once and is not unread', (_what, row) => {
+    const read = reply(1, 'The hinge is on.', { acted: { how: 'ack', at: at(1) } })
+    const first = row(read, { card: { reply: 'The hinge is on.', replyAt: at(1), reply_by: 'agent' } }), had = knownOf(first)
+    const told = (t: OrgThread) => (cardView(t as never, new Set(), { reply: true }).entries ?? []).map((e) => [e.kind, (e as { text?: string }).text])
+    const before = [told(drawn(had)), asksOn(drawn(had), undefined, NOW).read]
+    readOn(had, row(read, { more: [reply(12, 'It holds in the wind.')], card: { reply: 'It holds in the wind.', replyAt: at(12), reply_by: 'agent' } }), IN_SIGHT, NOW)
+    expect(had.waits.size).toBe(1)
+    expect([told(drawn(had)), asksOn(drawn(had), undefined, NOW).read]).toEqual(before)
+    expect(before[1]).toBe(0)
+  })
+  it('on a message that came with it, as a merge brings: not drawn from that message either, till he has it', () => {
+    const old = { reply: 'The hinge is on.', replyAt: at(1), reply_by: 'agent' }, had = knownOf(thread([his(1, [reply(1, 'The hinge is on.')])], old))
+    const both = thread([his(1, [reply(1, 'The hinge is on.')]), his(2, [reply(12, 'The latch is oiled.', { acted: { how: 'ack', at: at(13) } })], { answer: { text: 'The latch is oiled.', at: at(12) } })], old)
+    readOn(had, both, IN_SIGHT, NOW)
+    expect([...had.waits.values()].map((w) => [w.on, w.his])).toEqual([['tm-0000000000b2', false]])
+    expect((drawn(had).messages[1] as { answer?: unknown }).answer).toBeUndefined()
+    expect(asksOn(drawn(had), undefined, NOW).read).toBe(1)
+    showWaits(had)
+    expect(drawn(had)).toBe(both)
   })
   it('is not what the card says it goes to, so no Reply and no press of his reads it, till he has it', () => {
     const had = knownOf({ ...FIRST, drawn_to: at(1) })

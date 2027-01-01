@@ -27,6 +27,7 @@ import { normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src
 import { giveOldReadsEverywhere, mergeThread, patchThread, readThreads, storedThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
+import { heardOn } from '../../../web/src/components/org/thread-drawn-now.js'
 import { whichMessageOf, SUMMARY_PLACE } from '../../../src/core/org/which-message.js'
 import { isNamed, named, naming, oldRulesAsked } from '../../../src/core/org/which-message-name.js'
 import { at, card, his, readOne, reply, said, th, tm, type Raw } from '../../helpers/marked-cards.js'
@@ -65,6 +66,9 @@ describe.each([['by his acts on each message', true], ['by the older marks', fal
       const held = (more: Raw) => heldOn(readOne(card(1, [his(1, 1, said(1, 2, long, more))], { ...kept, ...last })), ask, at(asked))
       expect(waits(held(ACK)), `handled, asked at ${asked}`).toEqual(['decide: words of decision'])
       expect(waits(held({})), `not read, asked at ${asked}`).toEqual(['decide: words of decision', `read: ${long}`])
+      const picked = (more: Raw) => heardOn(held(more) as never, undefined, 'Green', at(50)) as unknown as OrgThread
+      expect(waits(picked(ACK)), `handled, and the page draws his pick before the server has it, asked at ${asked}`).toEqual([])
+      expect(waits(picked({})), `not read, his pick drawn, asked at ${asked}`).toEqual([`read: ${long}`])
     }
   })
 
