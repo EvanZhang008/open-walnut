@@ -3242,7 +3242,7 @@ const leaderBook = createLeaderBook({
     if (!journal) setTimeout(wakeGatewayCalls, 0)
   },
 })
-/** The calls of this machine's sessions while nobody leads, where the companion is its own Walnut server (unled-calls-core.ts). */
+/** The calls of this machine's sessions and jobs while nobody leads: how long each waits, and where the companion is its own Walnut server (unled-calls-core.ts). */
 const unledCalls = createUnledCalls({
   onCompanionMachine: (home) => offlineHost.onCompanionMachine(home),
   recordOf: (home) => leaderBook.recordOf(home), backupLead: (home) => leaderBook.backupLead(home), primaryAgeMs: (home) => leaderBook.primaryAgeMs(home),
@@ -4599,7 +4599,7 @@ function cmdLeaderWitness(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   if (ws.data?.origin === 'bridge' && (!own || ownId === cmd.walnutId)) {
     leaderBook.backupSaid(cmd.walnutId, cmd.epoch, { liveLimit: claimLiveLimit(cmd), engineDirect: claimEngineDirect(cmd) })
     acpSessions.modesSaid(saidEngineModes(cmd) ?? {})
-    if (unledCalls.say(cmd.walnutId, cmd.ownServer)) setTimeout(wakeWaitingCalls, 0)
+    if (unledCalls.say(cmd.walnutId, cmd.ownServer, cmd.boundedWaits)) setTimeout(wakeWaitingCalls, 0)
     const lead = leaderBook.fence(cmd.walnutId, cmd.epoch)
     if (lead.ok) heldSends.run(lead.home)
   }
@@ -5477,7 +5477,7 @@ function sendGatewayRequest(
     const now = Date.now()
     if (plan.followerBy === undefined && now - (followerWaitMissed.get(home) ?? -Infinity) < FOLLOWER_MISS_HOLD_MS) return false
     const by = plan.followerBy ?? now + FOLLOWER_WAIT_MS
-    const room = Math.min(by, deadline - FOLLOWER_WAIT_SPARE_MS) - now
+    const room = Math.min(by, deadline - FOLLOWER_WAIT_SPARE_MS, plan.waitBy ?? Infinity) - now
     if (room <= 0 || !followerHere(home).dueBy(now + room)) {
       // A wait that ran out: the next calls answer at once for a while (followerWaitMissed).
       if (plan.followerBy !== undefined) followerWaitMissed.set(home, now)
@@ -5708,12 +5708,12 @@ function finalAnswer(r: GatewayResponse): boolean {
 }
 
 /**
- * The caller's answer on the companion's own machine, whatever held the call before: a wait ends there before a
+ * The caller's answer where a wait has an end of its own, whatever held the call before: it ends there before a
  * leader came, and the caller hears that one is on its way (unled-calls-core.ts askAgainSoon). Everywhere else, as it is.
  */
 function askAgainAtTheEnd(capability: string, payload: Record<string, unknown>, respond: (resp: GatewayResponse) => void, home: string | undefined): (resp: GatewayResponse) => void {
   if (!home || isWaitCall(capability, payload)) return respond
-  const said = (r: GatewayResponse) => respond(r.ok || !unledCalls.ownMachine(home) ? r : askAgainSoon(r, {
+  const said = (r: GatewayResponse) => respond(r.ok || !unledCalls.boundsWaits(home) ? r : askAgainSoon(r, {
     passes: refusalPasses(r as FollowerGatewayResponse), notLeading: takenNotOf(r as FollowerGatewayResponse).takenNot === 'not_leading',
     led: !!leaderBook.backupLead(home), primaryHere: !!gatewayTargetFor(home), restartLeftMs: restartLeftMs(home),
   }))
@@ -6028,7 +6028,7 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   // Once a server named the op read-only it stays a read: a resend to a server that names no read
   // ops (an older one) does not turn it into a write the stop answers "it may have run".
   call.readOnly = call.readOnly === true || serverReadsOp(target, call)
-  if (call.attempts === 1 && !call.caller && unledCalls.ownMachine(call.home) && !isWaitCall(call.capability, call.payload)) {
+  if (call.attempts === 1 && unledCalls.boundsWaits(call.home) && !isWaitCall(call.capability, call.payload)) {
     lookAtRelayAgain(relayId, target, OWN_SERVER_WAIT_MS)
   }
   entry.timer = setTimeout(() => relayAttemptEnded(relayId), relayAttemptMs(call.deadline, Date.now(), gatewayHubTimeoutMs()))
@@ -6060,8 +6060,8 @@ const GATEWAY_STOP_WAIT_MIN_MS = 15_000
  * whose leader is not heard (its socket closed under the relay and no leader took it again, or silent
  * since the attempt went out): the service answers it now (its slice, or
  * no_copy; gateway-core.ts readFallsToService), and the call passes that leader by until it is heard
- * again (passesSilentLeader). A write keeps waiting for the leader: it may have run there. A plugin
- * job's call (`caller`) keeps its own route (routeJob), which this one would not carry. Never at the
+ * again (passesSilentLeader). A write keeps waiting for the leader: it may have run there. Not a plugin
+ * job's call (`caller`), whose reads wait as its writes do (relayLeavesSilentLeader). Never at the
  * socket's close itself: a leader that redials within the attempt (a link blip) answers the read. True when it fell.
  */
 function relayFellToService(relayId: number): boolean {
@@ -6076,9 +6076,10 @@ function relayFellToService(relayId: number): boolean {
 }
 
 /**
- * On the companion's own machine a relay whose leader went silent (asleep with its socket open, or its socket
- * closed and no leader back) does not wait out the call's time: a read is asked of the companion, a write may
- * have run there and is answered so, never asked of anyone else. A leader that is heard is at work on it, and
+ * Where the waits of a call have an end of their own (unled-calls-core.ts boundsWaits) a relay whose leader went silent
+ * (asleep with its socket open, or its socket closed and no leader back) does not wait out the call's time, a
+ * session's or a plugin job's: a read is answered without it, on the companion's own machine by the companion; a write
+ * may have run there and is answered so, never asked of anyone else. A leader that is heard is at work on it, and
  * the count starts again (unled-calls-core.ts silentAgainMs).
  */
 function relayLeavesSilentLeader(relayId: number, linkGoneLooked = false): void {
@@ -6089,7 +6090,7 @@ function relayLeavesSilentLeader(relayId: number, linkGoneLooked = false): void 
   if (again > 0) return lookAtRelayAgain(relayId, call.sentOn, again)
   const said = { relayId, callerSid: call.callerSid, op: call.payload.name, closed: !call.sentOn }
   if (call.readOnly || call.readable) {
-    logMsg('info', 'gateway: the leader went silent with a read at it; this machine\'s own Walnut server is asked', said)
+    logMsg('info', 'gateway: the leader went silent with a read at it; it is answered without that leader', said)
     // Passed by until it is heard again, counted from now.
     return relayRoutedAfresh(relayId, { silentSince: Date.now(), waitBy: Date.now() })
   }
@@ -6117,6 +6118,8 @@ function relayRoutedAfresh(relayId: number, plan: { silentSince?: number; waitBy
   if (!entry || !call) return
   gatewayRelayPending.delete(relayId)
   clearTimeout(entry.timer)
+  // A plugin job's call goes by its own route, which carries who it is.
+  if (call.caller && call.home) return sendPluginJobGatewayRequest(call.home, call.capability, call.payload, entry.respond, call.caller, call.deadline, true, plan)
   sendGatewayRequest(call.capability, call.callerSid, call.payload, entry.respond, { deadline: call.deadline, waits: true, home: call.home, ...plan })
 }
 
@@ -6395,13 +6398,15 @@ function busyAskAgain(relayId: number, call: GatewayRelayCall, respond: (resp: G
  * `caller` naming the job, from this daemon's record of the run (callerOfRun): the leader
  * keeps it only from the host its config runs the plugin's jobs on (daemon-connection.ts).
  * While that server is away the job is told so at once and tries again later.
+ * `plan`: when its waits end (unled-calls-core.ts waitBy, one rule with a session's call), and since when it passes a silent leader by.
  */
-function sendPluginJobGatewayRequest(home: string, capability: string, payload: Record<string, unknown>, respond: (resp: GatewayResponse) => void, caller?: GatewayCaller, deadline = Date.now() + gatewayHubTimeoutMs(), waited = false) {
+function sendPluginJobGatewayRequest(home: string, capability: string, payload: Record<string, unknown>, respond: (resp: GatewayResponse) => void, caller?: GatewayCaller, deadline = Date.now() + gatewayHubTimeoutMs(), waited = false, plan: { waitBy?: number; silentSince?: number } = {}) {
+  const waitBy = unledCalls.waitBy(home, isWaitCall(capability, payload), plan.waitBy)
   // Only a socket bound to the job's own Walnut (never one of its run that is not bound), not quiet: the
   // identity pick of those, so a bound link that missed a beat gives way as a session's call's does.
   const bound = gatewayCandidates(true).filter((c) => c.bound === home && c.tier !== 'quiet')
   let target = gatewayIdentity.pick(bound, home, { pinned: true, allowUnidentified: false }).target
-  if (target && ((target.data?.missedBeats ?? 0) >= GATEWAY_SILENT_BEATS || leaderBook.backupLead(home) || followerEntry.quietWithFollower(home))) target = null
+  if (target && ((target.data?.missedBeats ?? 0) >= GATEWAY_SILENT_BEATS || leaderBook.backupLead(home) || followerEntry.quietWithFollower(home) || passesSilentLeader(plan.silentSince, target.data?.lastHeardAt))) target = null
   if (!target) {
     // This host's own Walnut server answers it while its leader is away (its answer is final);
     // while the leader's quiet window is not over yet, the call waits for one of the two.
@@ -6414,10 +6419,10 @@ function sendPluginJobGatewayRequest(home: string, capability: string, payload: 
         // The job's process left, or this daemon stops: nobody to answer, and a write relayed now would run for no one.
         if (daemonCommands.closed) return respond(gatewayError('hub_unreachable', 'this host\'s Walnut server is shutting down; retry after reconnecting', { stopping: true }))
         if (gatewayCallerLeft.get(respond)?.()) return logMsg('info', 'gateway: a plugin job\'s waiting call ends, its caller left', { home, op: payload.name })
-        sendPluginJobGatewayRequest(home, capability, payload, respond, caller, deadline, true)
+        sendPluginJobGatewayRequest(home, capability, payload, respond, caller, deadline, true, { ...plan, waitBy })
       }
       const left = () => gatewayCallerLeft.get(respond)?.() === true
-      if (followerGateway.routeJob({ home, capability, callerSid: EXTERNAL_CALLER_SID, payload, caller, deadline, left }, (r) => respond(r as GatewayResponse), again, waited) !== 'none') return
+      if (followerGateway.routeJob({ home, capability, callerSid: EXTERNAL_CALLER_SID, payload, caller, deadline, left, ...(waitBy !== undefined ? { waitBy } : {}) }, (r) => respond(r as GatewayResponse), again, waited) !== 'none') return
     }
     logMsg('info', 'gateway: plugin job call, its Walnut is not connected', { home, op: payload.name, waited })
     return respond(gatewayError('hub_unreachable', waited

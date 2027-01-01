@@ -201,6 +201,13 @@ describe('follower gateway', () => {
     s.state.now = job.deadline - 1_000
     expect(s.g.routeJob(job, vi.fn(), () => {})).toBe('none')
     expect(setup({ linked: null }).g.routeJob(job, vi.fn(), () => {})).toBe('none')
+    // Its wait ends sooner than its time where the waits have an end of their own (unled-calls-core.ts); what is handed over then keeps all of its time.
+    s.state.now = job.deadline - 9_000
+    expect(s.g.routeJob({ ...job, waitBy: job.deadline - 8_900 }, vi.fn(), () => {})).toBe('none')
+    expect(s.g.routeJob({ ...job, waitBy: job.deadline - 8_000 }, vi.fn(), () => {})).toBe('waiting')
+    s.state.mayWrite = true
+    expect(s.g.routeJob({ ...job, waitBy: job.deadline - 8_900 }, vi.fn(), () => {})).toBe('handed')
+    expect(s.sock.sent[0]!.data.answerInMs).toBe(9_000)
   })
 
   describe('a same-host send while the leader answers (online, follower-peer-v1)', () => {

@@ -17,6 +17,11 @@
  *
  * The companion says that it is that server in each `leader.witness` (backup-leader.ts sayOwnServer) and in its
  * claim; it says no more with its switch off, and everything here is then as on any host.
+ *
+ * With the same switch on it says to every other machine it is linked to that the calls there wait no longer than
+ * that either (`boundedWaits`). Only the second rule holds there: no companion is asked before it leads. The time is
+ * the same for a session's call and a plugin job's, and for one that is at the primary already when that goes silent:
+ * a write there may have run and is answered so, a read is answered without it.
  */
 import type { GatewayResponse } from './gateway-core.js'
 
@@ -53,8 +58,9 @@ export interface UnledCallsDeps {
 }
 
 export function createUnledCalls(deps: UnledCallsDeps) {
-  /** What the companion of each Walnut last said, by Walnut id. */
+  /** What the companion of each Walnut last said, by Walnut id: that it is this machine's server, and that the waits here are bounded. */
   const said = new Map<string, boolean>()
+  const bounded = new Map<string, boolean>()
 
   /** The companion of this Walnut answers this machine as its own Walnut server. */
   function ownMachine(home: string | undefined): boolean {
@@ -64,13 +70,24 @@ export function createUnledCalls(deps: UnledCallsDeps) {
     return id !== undefined && said.get(id) === true
   }
 
+  /** Every wait of this Walnut's calls here has an end of its own: waitBy, and silentAgainMs for one at the primary. */
+  function boundsWaits(home: string | undefined): boolean {
+    if (!home) return false
+    const id = deps.recordOf(home)?.walnutId
+    return ownMachine(home) || (id !== undefined && bounded.get(id) === true)
+  }
+
   return {
-    ownMachine,
+    ownMachine, boundsWaits,
     /** The companion's word. True when it is news: a call that waits already goes by it from then on. */
-    say(walnutId: unknown, ownServer: unknown): boolean {
-      if (typeof walnutId !== 'string' || typeof ownServer !== 'boolean') return false
-      const news = (said.get(walnutId) ?? false) !== ownServer
-      said.set(walnutId, ownServer)
+    say(walnutId: unknown, ownServer: unknown, boundedWaits?: unknown): boolean {
+      if (typeof walnutId !== 'string') return false
+      let news = false
+      for (const [book, word] of [[said, ownServer], [bounded, boundedWaits]] as const) {
+        if (typeof word !== 'boolean') continue
+        news ||= (book.get(walnutId) ?? false) !== word
+        book.set(walnutId, word)
+      }
       return news
     },
     /** The companion to ask with no lead now, with the epoch this machine's book is at; null: it is not asked. */
@@ -93,7 +110,7 @@ export function createUnledCalls(deps: UnledCallsDeps) {
      * said of the call before; only a restart announced since moves it, to after that restart's time.
      */
     waitBy(home: string | undefined, isWait: boolean, was?: number): number | undefined {
-      if (isWait || !home || !ownMachine(home)) return was
+      if (isWait || !home || !boundsWaits(home)) return was
       const announced = deps.announcedUntil(home)
       if (announced !== undefined) return Math.max(was ?? 0, announced + OWN_SERVER_WAIT_MS)
       return was ?? deps.now() + OWN_SERVER_WAIT_MS

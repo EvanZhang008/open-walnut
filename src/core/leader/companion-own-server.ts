@@ -81,6 +81,11 @@ export async function answersAsOwnServer(host: string | null | undefined): Promi
   return isCompanionMachine(host) && (await import('../replica-takeover.js')).leaderExperimentOn(OWN_MACHINE_EXPERIMENT)
 }
 
+/** Whether the calls on every machine this companion is linked to wait no longer than on its own (providers/unled-calls-core.ts): the same switch. */
+export async function boundsWaitsThere(): Promise<boolean> {
+  return (await import('../replica-takeover.js')).leaderExperimentOn(OWN_MACHINE_EXPERIMENT)
+}
+
 /**
  * How many live sessions of the primary this machine may hold while the companion leads it: the primary's
  * own number for it (`session_limits`, from the copy of its settings, floored at 1 as there), less the
@@ -103,11 +108,6 @@ export async function ownMachineSwitchOn(): Promise<boolean> {
   return answersAsOwnServer(CLOUD_BOX_HOST_ALIAS)
 }
 
-let ops: ReadonlySet<string> | undefined
-/** Whether a host's own Walnut server answers op `name` while the primary is away. */
-export function isOwnServerOp(name: string): boolean {
-  return (ops ??= new Set(opsAnsweredHere())).has(name)
-}
 /**
  * The ops that stop a session of this machine. The companion leads it, so it stops one for an agent there as it
  * does for the person on the phone (web/routes/session-stop-v1.ts leadHostOf); no other host stops one by itself,
@@ -121,6 +121,11 @@ export async function stopsHere(sid: string): Promise<boolean> {
   return (await (await import('./host-session-control.js')).getHostSessionControl().then((c) => c.target(sid)))?.host === CLOUD_BOX_HOST_ALIAS
 }
 
+let ops: ReadonlySet<string> | undefined
+/** Whether a host's own Walnut server answers op `name` while the primary is away. */
+export function isOwnServerOp(name: string): boolean {
+  return (ops ??= new Set(opsAnsweredHere())).has(name)
+}
 
 /** How a route of a replica says the primary must do it: each is answered before the route does anything. */
 const NEEDS_PRIMARY_CODES: readonly string[] = ['needs_leader', 'not_supported_cloud', 'leader_only']

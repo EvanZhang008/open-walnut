@@ -16,6 +16,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { BUN, cmd, nextFrameId, sleep, waitFor } from '../helpers/follower-twin-rig.js'
 import { FAR, HOME, SID, TASK, WALNUT, closeOwnMachines, notLeading, openOwnMachines, ownMachine, type Call } from '../helpers/own-machine-rig.js'
+import { ASK_AGAIN_WORDS } from '../../src/providers/unled-calls-core.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 
 describe.skipIf(!BUN)('a call on the companion\'s own machine while its primary goes (real process manager)', () => {
@@ -31,6 +32,20 @@ describe.skipIf(!BUN)('a call on the companion\'s own machine while its primary 
       expect(read.reply, JSON.stringify(read)).toMatchObject({ ok: true, result: { who: 'companion' } })
       expect(r.askedOf('task_get')).toMatchObject([{ unled: true }])
       expect(r.askedOf('task_update')).toEqual([])
+    } finally { r.first.close() }
+  }, 90_000)
+
+  it('on another machine the same time ends a call: one at the silent primary, and one nobody takes; the companion is not asked before it leads', async () => {
+    const r = await ownMachine({ onCall: () => ({ result: { who: 'companion' } }) })
+    expect((await r.companion.request('leader.witness', { walnutId: WALNUT, ownServer: false, boundedWaits: true })).ok).toBe(true)
+    try {
+      r.way.asleep()
+      const wrote = await r.asks('task_update', { id: FAR, priority: 'important' })
+      expect(wrote.reply, JSON.stringify(wrote)).toMatchObject({ ok: false, error: { code: 'hub_timeout', message: expect.stringMatching(/went silent before it answered.*may have run/) } })
+      r.first.terminate(); r.way.close()
+      const start = await r.asks('task_start', { id: FAR })
+      expect(start.reply, JSON.stringify(start)).toMatchObject({ ok: false, error: { code: 'hub_unreachable', message: expect.stringContaining(ASK_AGAIN_WORDS) } })
+      expect(r.asked).toEqual([])
     } finally { r.first.close() }
   }, 90_000)
 

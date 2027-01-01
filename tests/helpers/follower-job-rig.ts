@@ -83,8 +83,8 @@ c.on('error', (e) => { note({ error: String(e) }); process.exit(1) })
 /** The job as the daemon names it in a frame's `caller` (plugin-jobs-core.ts callerOfRun). */
 export const JOB = { kind: 'plugin-job', plugin: 'acme-sync', job: 'worker' }
 
-/** The fields of a server end's `gateway-result` for one `gateway-request` it was sent. */
-export type AnswerOf = (m: Record<string, any>) => Record<string, unknown>
+/** The fields of a server end's `gateway-result` for one `gateway-request` it was sent; null: it says nothing. */
+export type AnswerOf = (m: Record<string, any>) => Record<string, unknown> | null
 
 /** A server end: answers every gateway request (by default with who it is); returns what it was asked. */
 export function answersAs(ws: WebSocket, who: string, answer: AnswerOf = (m) => ({ result: { who, op: m.payload?.name } })): Array<Record<string, any>> {
@@ -94,7 +94,8 @@ export function answersAs(ws: WebSocket, who: string, answer: AnswerOf = (m) => 
     try { m = JSON.parse(String(data)) } catch { return }
     if (m.ev !== 'gateway-request') return
     asked.push(m)
-    ws.send(JSON.stringify({ id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, ...answer(m) }))
+    const a = answer(m)
+    if (a) ws.send(JSON.stringify({ id: nextFrameId(), cmd: 'gateway-result', relayId: m.relayId, ...a }))
   })
   return asked
 }
@@ -149,9 +150,9 @@ export function writeJobChild(base: string): void {
  * follower link) and names it in its hello, before the job starts, so the run is given
  * WALNUT_CALL_SOCKET and WALNUT_CALL_TOKEN. `backup`: the user lets the cloud companion lead this
  * Walnut, which may claim the lead once the Mac is quiet `takeoverMs`. `follower`: how the
- * follower answers each call it is handed (by default, ok with who it is).
+ * follower answers each call it is handed (by default, ok with who it is); `primary`: the same of the Mac.
  */
-export async function rig(o: { base: string; started: number[]; name: string; entry?: boolean; backup?: boolean; takeoverMs?: number; follower?: AnswerOf }): Promise<Rig> {
+export async function rig(o: { base: string; started: number[]; name: string; entry?: boolean; backup?: boolean; takeoverMs?: number; follower?: AnswerOf; primary?: AnswerOf }): Promise<Rig> {
   const { base, name } = o
   const jobOut = path.join(base, `${name}-job.jsonl`)
   const d = await spawnFollowerTwin({
@@ -166,7 +167,7 @@ export async function rig(o: { base: string; started: number[]; name: string; en
     if (on) beat = setInterval(() => { try { mac.send(JSON.stringify({ id: 0, cmd: 'ping' })) } catch { /* closed */ } }, BEAT_MS / 2)
   }
   awake(true)
-  const macAsked = answersAs(mac, 'mac')
+  const macAsked = answersAs(mac, 'mac', o.primary)
   const configured = await cmd(mac, { cmd: 'leader.configure', home: HOME, walnutId: WALNUT, backup: o.backup === true })
   expect(configured.ok, JSON.stringify(configured)).toBe(true)
   const entryLines: Array<Record<string, any>> = []
@@ -260,16 +261,21 @@ export async function startCompanion(): Promise<Companion> {
   }
 }
 
+/** The Mac gives the host its bridge to `companion`, named for the Walnut. Returns the bridge link. */
+export async function companionLinked(r: Rig, companion: Companion, alias: string): Promise<WebSocket> {
+  const bridged = await cmd(r.mac, { cmd: 'bridge.configure', home: HOME, enabled: true, url: `ws://127.0.0.1:${companion.port}/bridge`, token: 't', hostAlias: alias })
+  expect(bridged.ok, JSON.stringify(bridged)).toBe(true)
+  await waitFor(() => companion.link(alias) !== undefined, 20_000, 'the bridge to the companion')
+  return companion.link(alias)!
+}
+
 /**
  * The companion leads the rig's Walnut: the Mac gives the host its bridge to `companion` (named for
  * the Walnut) and falls silent; once the takeover window has passed, the link claims the lead
  * (leader.claim, the epoch above the Mac's). Returns the bridge link.
  */
 export async function companionLeads(r: Rig, companion: Companion, alias: string): Promise<WebSocket> {
-  const bridged = await cmd(r.mac, { cmd: 'bridge.configure', home: HOME, enabled: true, url: `ws://127.0.0.1:${companion.port}/bridge`, token: 't', hostAlias: alias })
-  expect(bridged.ok, JSON.stringify(bridged)).toBe(true)
-  await waitFor(() => companion.link(alias) !== undefined, 20_000, 'the bridge to the companion')
-  const bridge = companion.link(alias)!
+  const bridge = await companionLinked(r, companion, alias)
   r.awake(false)
   // The daemon refuses the claim while it heard the Mac within the window ('primary_alive').
   const end = Date.now() + 30_000

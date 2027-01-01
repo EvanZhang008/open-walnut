@@ -296,6 +296,8 @@ export interface HandOff {
    * answer, never handed back. `fallback` still routes the call afresh after a lag or to the companion.
    */
   noOwnAnswer?: true
+  /** A plugin job's call: when its wait for a server ends, before the time it keeps for its attempt (unled-calls-core.ts waitBy). */
+  waitBy?: number
   /** A plugin job's call: routes it afresh (the twin's `again`), set by routeJob. */
   reroute?: () => void
   /** Its caller hung up (the twins' gatewayCallerLeft): nobody reads it, so it is not handed again. */
@@ -391,7 +393,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
   function routeJob(call: HandOff, respond: (r: FollowerGatewayResponse) => void, again: () => void, waited = false): 'handed' | 'waiting' | 'none' {
     if (handOff({ ...call, reroute: again }, respond)) return 'handed'
     if (deps.follower(call.home) === null) return 'none'
-    if (call.deadline - deps.now() <= JOB_WAIT_STEP_MS + JOB_WAIT_SPARE_MS) return 'none'
+    if (Math.min(call.deadline - JOB_WAIT_SPARE_MS, call.waitBy ?? Infinity) - deps.now() <= JOB_WAIT_STEP_MS) return 'none'
     if (!waited) {
       deps.log('info', 'gateway: a plugin job\'s call waits for its leader or this host\'s Walnut server', {
         op: typeof call.payload.name === 'string' ? call.payload.name : undefined, ...(call.caller ? { plugin: call.caller.plugin, job: call.caller.job } : {}),

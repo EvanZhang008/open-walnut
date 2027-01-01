@@ -29,6 +29,8 @@ function cluster(hostNames: string[], opts: {
   takesWaits?: (host: string) => Promise<boolean>
   /** Whether this box says in its claim that it is that machine's own Walnut server. */
   ownServerOf?: (host: string) => Promise<boolean>
+  /** Whether it says to every host that the calls there wait no longer than on its own machine. */
+  boundsWaits?: () => Promise<boolean>
   /** The live session limit of this box's own machine. */
   liveLimitOf?: () => Promise<number | null>
   engineDirectOf?: (host: string) => Promise<boolean>
@@ -56,6 +58,7 @@ function cluster(hostNames: string[], opts: {
     stateFile: opts.stateFile === undefined ? null : opts.stateFile,
     ...(opts.takesWaits ? { takesWaits: opts.takesWaits } : {}),
     ...(opts.ownServerOf ? { ownServerOf: opts.ownServerOf } : {}),
+    ...(opts.boundsWaits ? { boundsWaits: opts.boundsWaits } : {}),
     ...(opts.liveLimitOf ? { liveLimitOf: opts.liveLimitOf } : {}),
     ...(opts.engineDirectOf ? { engineDirectOf: opts.engineDirectOf } : {}),
     ...(opts.engineModesOf ? { engineModesOf: opts.engineModesOf } : {}),
@@ -92,6 +95,18 @@ describe('backup leader: the Mac goes away', () => {
     for (let i = 0; i < 30; i++) { c.clock.now += 5_000; c.primaryAlive(); await c.leader.tick() }
     expect(c.sent).toHaveLength(0)
     expect(c.leader.isLeading()).toBe(false)
+  })
+
+  it('says to every linked host how long its calls wait, before any lead, and takes it back with the switch', async () => {
+    let on = true
+    const c = cluster(['devbox', 'newdev'], { ownServerOf: async (h) => on && h === 'newdev', boundsWaits: async () => on })
+    const round = async () => { c.clock.now += 60_000; c.primaryAlive(); await c.leader.tick(); return c.sent.splice(0).map((s) => [s.host, s.cmd, s.params]) }
+    expect(await round()).toEqual([
+      ['devbox', 'leader.witness', { walnutId: WALNUT, ownServer: false, boundedWaits: true }], ['newdev', 'leader.witness', { walnutId: WALNUT, ownServer: true, boundedWaits: true }],
+    ])
+    on = false
+    expect((await round()).map((s) => s[2])).toEqual(Array.from({ length: 2 }, () => ({ walnutId: WALNUT, ownServer: false, boundedWaits: false })))
+    expect(await round()).toEqual([])
   })
 
   it('takes the lead of every host once the primary has been silent for the window everywhere', async () => {

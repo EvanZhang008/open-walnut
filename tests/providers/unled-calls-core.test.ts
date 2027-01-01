@@ -88,6 +88,22 @@ describe('a restart the primary announced', () => {
   })
 })
 
+describe('a machine the companion says the waits of', () => {
+  it('bounds them as on its own, and asks the companion nothing before it leads', () => {
+    const { m, calls } = machine({ own: false })
+    expect([calls.boundsWaits(HOME), calls.waitBy(HOME, false)]).toEqual([false, undefined])
+    expect([calls.say('w1', false, true), calls.say('w1', false, true)]).toEqual([true, false])
+    expect([calls.boundsWaits(HOME), calls.ownMachine(HOME), calls.companion(HOME)]).toEqual([true, false, null])
+    expect(calls.waitBy(HOME, false)).toBe(m.now + OWN_SERVER_WAIT_MS)
+    expect(calls.waitBy(HOME, true)).toBeUndefined()
+    // The switch goes off: as on any machine again. Of another Walnut nothing was said.
+    expect(calls.say('w1', false, false)).toBe(true)
+    expect(calls.boundsWaits(HOME)).toBe(false)
+    calls.say('w2', undefined, true)
+    expect(calls.boundsWaits(HOME)).toBe(false)
+  })
+})
+
 describe('an answer no wait changes', () => {
   it('stands once a blip would be over, at once for a call that comes later', () => {
     const { m, calls } = machine({ age: 1_000 })

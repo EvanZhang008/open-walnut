@@ -28,7 +28,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  BINARY, BUN, JOB, QUIET_MS, cleanupFollowerTwins, cmd, companionLeads, rig, startCompanion, startGatewayCall, writeJobChild, type Companion,
+  BINARY, BUN, JOB, QUIET_MS, WALNUT, cleanupFollowerTwins, cmd, companionLeads, companionLinked, rig, startCompanion, startGatewayCall, waitFor, writeJobChild, type Companion,
 } from '../helpers/follower-job-rig.js'
 
 /**
@@ -101,6 +101,27 @@ describe.skipIf(!BUN && !BINARY)("standalone daemon: a plugin job's call while t
       // No gateway-request reached the companion's bridge for either call.
       expect(companion!.askedBy('clb-box').map((m) => m.payload?.name)).toEqual([])
       expect(r.macAsked).toEqual([])
+    } finally {
+      r.awake(false)
+      r.mac.close(); r.follower.close()
+    }
+  }, 120_000)
+
+  it('a call at the Mac when that goes silent ends as a session\'s does: a write may have run there, a read is this host\'s server\'s', async () => {
+    const r = await rig({ base, started, name: 'cls', backup: true, primary: () => null })
+    try {
+      const bridge = await companionLinked(r, companion!, 'newdev')
+      expect((await cmd(r.mac, { cmd: 'hello', run: 'run-cls', readOps: ['task_get'] })).ok).toBe(true)
+      expect((await cmd(bridge, { cmd: 'leader.witness', walnutId: WALNUT, ownServer: false, boundedWaits: true })).ok).toBe(true)
+      const [write, read] = [startGatewayCall(r.d.sock, r.jobSid, 'task_create'), startGatewayCall(r.d.sock, r.jobSid, 'task_get')]
+      await waitFor(() => r.macAsked.length === 2, 10_000, 'both calls at the Mac')
+      r.awake(false)
+      const [wrote, got] = await Promise.all([write.done, read.done])
+      // Its own words: the whole time of a call without the rule ends in "primary server timed out".
+      expect(wrote.reply, JSON.stringify(wrote)).toMatchObject({ ok: false, error: { code: 'hub_timeout', message: expect.stringMatching(/went silent before it answered.*may have run/) } })
+      expect(got.reply, JSON.stringify(got)).toMatchObject({ ok: true, result: { who: 'follower', op: 'task_get' } })
+      expect(r.followerAsked).toMatchObject([{ caller: JOB, payload: { name: 'task_get' } }])
+      expect(companion!.askedBy('newdev')).toEqual([])
     } finally {
       r.awake(false)
       r.mac.close(); r.follower.close()

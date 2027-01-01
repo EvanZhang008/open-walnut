@@ -57,6 +57,8 @@ export interface BackupLeaderDeps {
    * the primary's settings, which cannot change while the primary is away, so once a claim is enough.
    */
   ownServerOf?: (host: string) => Promise<boolean>
+  /** Whether the calls on a linked machine wait no longer than on this box's own (companion-own-server.ts boundsWaitsThere): said to each with its rounds. */
+  boundsWaits?: () => Promise<boolean>
   /**
    * How many live sessions this box's own machine may hold for the primary now (companion-own-server.ts
    * ownMachineLiveLimit). Said beside `ownServer` and only with it; that machine's process manager keeps
@@ -125,7 +127,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   /** The lead of its own machine as the companion before this restart stamped it, until the machine's book answered. */
   let before: LedStamp | null = null
   let loaded = false
-  /** What each machine was told of this box being its own server, and when. */
+  /** What each machine was told before any lead (sayOwnServer), and when. */
   const toldOwnServer = new Map<string, { on: boolean; at: number }>()
 
   async function load(): Promise<void> {
@@ -185,17 +187,20 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
 
   /**
    * Its own machine's process manager hears that this box answers it as its own Walnut server before any
-   * lead: what its sessions ask in the takeover window then comes here at once (providers/unled-calls.ts).
+   * lead: what its sessions ask in the takeover window then comes here at once (providers/unled-calls-core.ts).
+   * Every linked one hears how long a call there waits.
    */
   async function sayOwnServer(hosts: string[], now: number): Promise<void> {
     if (!deps.ownServerOf || !walnutId) return
+    const boundedWaits = deps.boundsWaits ? await deps.boundsWaits().catch(() => false) : undefined
     for (const host of hosts) {
       const told = toldOwnServer.get(host)
       if (told && now - told.at < OWN_SERVER_SAY_MS && now >= told.at) continue
-      const on = await deps.ownServerOf(host).catch(() => false)
+      const ownServer = await deps.ownServerOf(host).catch(() => false)
+      const on = ownServer || boundedWaits === true
       if (!on && !told?.on) continue
       try {
-        const r = await deps.request(host, 'leader.witness', { walnutId, ownServer: on }, WITNESS_TIMEOUT_MS)
+        const r = await deps.request(host, 'leader.witness', { walnutId, ownServer, ...(boundedWaits !== undefined ? { boundedWaits } : {}) }, WITNESS_TIMEOUT_MS)
         if (r.ok === true) toldOwnServer.set(host, { on, at: now })
       } catch { /* the next round says it */ }
     }
@@ -440,6 +445,7 @@ export async function getBackupLeader(): Promise<BackupLeader | null> {
         return answersWaitsOnMacAsks(await ledAskDeps(), host)
       },
       ownServerOf: async (host) => (await import('./companion-own-server.js')).answersAsOwnServer(host),
+      boundsWaits: async () => (await import('./companion-own-server.js')).boundsWaitsThere(),
       liveLimitOf: async () => (await import('./companion-own-server.js')).ownMachineLiveLimit(),
       engineDirectOf: async (host) => (await import('./companion-own-server.js')).engineDirectOn(host),
       engineModesOf: async (host) => (await import('./companion-own-server.js')).engineModesOn(host),
