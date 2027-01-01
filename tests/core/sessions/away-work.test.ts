@@ -63,6 +63,7 @@ describe('what was done while this server was away', () => {
 
   it('a drain that runs just then is waited for, not taken for a record that is left', async () => {
     m.leftOn.add('devbox')
+    expect(await awayWorkLeft('devbox', 'orchard')).toBe(true)
     m.drains.set('devbox', new Promise((resolve) => { setTimeout(() => { m.leftOn.delete('devbox'); resolve() }, 5_000) }))
     const left = awayWorkLeft('devbox', 'orchard')
     await vi.advanceTimersByTimeAsync(5_000)
