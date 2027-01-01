@@ -23,8 +23,7 @@ import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, ThreadError } from './threads-model.js';
 import { heldWhy, replacedLine, type HeldWhy } from './thread-ended.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
-import { asksDecision, keptById } from './undecided.js';
-import { sameQuestionText } from './thread-text-stands.js';
+import { asksDecision } from './undecided.js';
 import type { ThreadPatch } from './thread-patch-types.js';
 import { askStands, validReplies, type RequestThread } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
@@ -156,12 +155,6 @@ export function namedRefusal(id: string, why: NamedRefusedWhy, at: { node: strin
 export function tookNothingOff(supersedes: unknown, off: ReadonlyArray<{ id: string }>, asks: boolean): string | undefined {
   const left = namedIds(supersedes).filter((id) => !off.some((o) => o.id === id));
   return left.length ? `supersedes took nothing off for ${left.join(', ')}: ${asks ? 'it asks the user nothing now, or he wrote there and waits for your answer (then answer him there first)' : 'this thread asks the user nothing'}.` : undefined;
-}
-
-/** The questions of the card itself that its write's `supersedes` names: one left open there, or its own where the write asks another (undecided-write.ts endReplaced). Pure. */
-export function namedOnCard(cur: OrgThread, patch: Pick<ThreadPatch, 'ask' | 'decision' | 'supersedes'>): Array<{ id: string }> {
-  const other = asksDecision(cur) && (!!keptById(cur, patch.decision) || (!!patch.ask?.trim() && !sameQuestionText(cur, patch)));
-  return namedIds(patch.supersedes).filter((x) => !!keptById(cur, x) || (x === cur.askId && other)).map((id) => ({ id }));
 }
 
 /** Files read at most to find the named threads: the tasks nearest the writer first. */

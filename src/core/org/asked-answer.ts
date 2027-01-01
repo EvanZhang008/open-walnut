@@ -66,15 +66,22 @@ export function stillAsksNote(t: OrgThread): string | undefined {
 }
 const NOTE_ASK_MAX = 80;
 
+/** Of these ids, the questions that waited on him on `was` and wait no more on `t`, the same card after the write: what a `supersedes` really ended there. Read from the card, never from what was asked of it. Pure. */
+export function endedOn(was: OrgThread, t: OrgThread, ids: readonly string[] | undefined): Array<{ id: string }> {
+  if (!ids?.length) return [];
+  const before = waitingOnCard(was), now = waitingOnCard(t), on = (ws: readonly Waiting[], id: string) => ws.some((w) => sameDecisionId(w.id, id));
+  return ids.filter((id) => on(before, id) && !on(now, id)).map((id) => ({ id }));
+}
+
 /**
  * What the agent is told of a write that asked on `t` (`was`: the card before it) where other questions of the card wait: a question put with no word of
  * which it is ends none of them (undecided.ts), and only the agent knows whether it is one of them in other words. Each is named
- * with its id and the call that ends the older one. One that names a question by id has said it, and one that takes some off by `supersedes` too.
+ * with its id and the call that ends the older one. One that names a question by id has said it, and one whose `supersedes` ended some too.
  * Words sent with no question of their own went to the card's own, which it says. Read from ids alone. Pure.
  */
 export function othersAskNote(was: OrgThread, t: OrgThread, patch: Pick<ThreadPatch, 'state' | 'ask' | 'options' | 'decision' | 'supersedes'>): string | undefined {
   const asks = patch.state === 'needs' || !!patch.ask || (Array.isArray(patch.options) && patch.options.length > 0);
-  if (!asks || patch.supersedes?.length || (patch.decision !== undefined && patch.decision !== 'same' && patch.decision !== 'new')) return undefined;
+  if (!asks || endedOn(was, t, patch.supersedes).length || (patch.decision !== undefined && patch.decision !== 'same' && patch.decision !== 'new')) return undefined;
   const now = waitingOnCard(t).filter((w) => w.kind === 'own' && !!w.id), own = now.find((w) => sameDecisionId(w.id, t.askId)), beside = now.filter((w) => w !== own);
   if (!own || !beside.length) return undefined;
   const say = (ws: readonly Waiting[]): string => ws.map((w) => `${w.id} ${JSON.stringify(clipTo(w.ask, NOTE_ASK_MAX))}`).join('; ');

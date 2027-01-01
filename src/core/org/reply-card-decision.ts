@@ -405,6 +405,8 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), spoke);
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
+  /** The ids its `supersedes` names that ended nothing. */
+  let idle: string | undefined;
   let opened: string | undefined;
   if (lack === 'new') {
     opened = await openNewDecision(taskId, before, card, patch, source, saidOut, op);
@@ -412,7 +414,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidOfLines([card])?.map((s) => (onPress ? { ...s, onPress: true as const } : s));
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(spoke ? { spoke } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, idleOut: (x) => { idle = x; }, ...(spoke ? { spoke } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -424,7 +426,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
   const beside = await (await import('./ask-beside-reply.js')).besideLine(taskId, target, { covers: !!card.covers, sid: sessionId, ...(op?.since ? { since: op.since } : {}) });
-  const now = opened ? undefined : (await store.readThreads(taskId)).threads.find((t) => t.id === target), told = now && othersAskNote(before, now, patch);
+  const now = opened ? undefined : (await store.readThreads(taskId)).threads.find((t) => t.id === target), told = now && [idle && `${target}: ${idle}`, othersAskNote(before, now, patch)].filter(Boolean).join(' ');
   return { ...(opened ? { opened } : {}), ...(beside ? { beside } : {}), ...(told ? { others: [now.askId ?? '', told] as [string, string] } : {}) };
 }
 

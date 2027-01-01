@@ -709,7 +709,7 @@ async function branchOutFiled(taskId: string, threadId: string, messageId: strin
  * place of these words the store could not make (unnamed-answer.ts), for the write's own answer. `noteOut`: takes what that answer says of a reply filed beside a waiting decision.
  */
 export interface ThreadDoor {
-  author?: boolean; told?: (skipped: AckSkipped) => void; placesOut?: string[]; noteOut?: (note: string) => void;
+  author?: boolean; told?: (skipped: AckSkipped) => void; placesOut?: string[]; noteOut?: (note: string) => void; /** What `supersedes` named and did not end, for a door that gives no `placesOut`. */ idleOut?: (said: string) => void;
   /** The end of the turn a closing line is of: that turn's answers are said with the close (threads-model.ts closeAskOf). */
   turnAt?: UpdateOpts['turnAt'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
@@ -985,6 +985,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   }
   let replaced: import('./thread-supersede.js').OpenAsk[] = [];
   let elsewhere: import('./thread-supersede.js').ElsewhereAsk[] = [];
+  /** The card before a write that names what it replaces: what that ended is said from the card after it. */
+  let naming: { was: OrgThread; waits: boolean } | undefined;
   if (by !== 'human' && !owner) {
     const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
     // A reopen of a card closed on its question hands it to him again, whatever state it names (thread-closed-by.ts).
@@ -1003,8 +1005,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const waits = hands || (!cur.closed && !rest.close && (rest.state ?? cur.state) === 'needs');
       if (waits && !hands) replaced = await mod.ownSuperseded(taskId, by, rest, id);
       if (waits) elsewhere = await mod.namedElsewhere(taskId, by, rest.supersedes, replaced, id);
-      const idle = mod.tookNothingOff(rest.supersedes, [...replaced, ...elsewhere, ...mod.namedOnCard(cur, rest)], waits);
-      if (idle) door.placesOut?.push(idle);
+      naming = { was: cur, waits };
     }
   }
   // His Acknowledge alone (experiment ack_means_known): read the open tasks it lists before the lock.
@@ -1110,12 +1111,19 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   if (branchOpened.parent) branchOpenedParent(taskId, id, branchOpened.parent, by);
   if (summaryWaits) places.push(waitsSaid(id, summaryWaits));
   if (!door.saidOut) door.placesOut?.push(...places.map((p) => p.text));
+  // Its questions end as the write is filed (undecided-write.ts endReplaced), so the card is read again.
+  const filed = naming && (await readThreads(taskId)).threads.find((t) => t.id === id);
+  if (naming && filed) {
+    const [{ tookNothingOff }, { endedOn }] = await Promise.all([import('./thread-supersede.js'), import('./asked-answer.js')]);
+    const idle = tookNothingOff(rest.supersedes, [...replaced, ...elsewhere, ...endedOn(naming.was, filed, rest.supersedes)], naming.waits);
+    if (idle) { door.placesOut?.push(idle); door.idleOut?.(idle); }
+  }
   if (besideFiled) door.noteOut?.(coveredMod!.BESIDE_DECISION);
   if (covering.from && covering.to) door.noteOut?.(scopeMod!.coveredNote(covering.from, covering.to, rest.covers!, Date.now()));
   if (replaced.length) await (await import('./thread-supersede.js')).applySupersedes(taskId, replaced, thread, by);
   if (elsewhere.length) await (await import('./thread-supersede.js')).applyElsewhere(elsewhere, thread, by);
   if (ack && held.reading) await ack.rideToNode(taskId, id, ack.ackLine(thread, held.reading), true);
-  return thread;
+  return filed ?? thread;
 }
 
 /** What may ride with an Acknowledge that is recorded for its Undo: nothing that is not the press itself. */

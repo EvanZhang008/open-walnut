@@ -87,7 +87,11 @@ export const REPLACED_WHY = 'A newer question on this card replaces it.';
 export function endReplaced(e: Edit, ids: readonly string[], at: string): void {
   const now = e.t.askId, named = new Set(ids);
   if (!eachMessageRead() || e.t.closed || e.t.state !== 'needs' || !now) return;
-  endOn(e, (r) => !!r.askId && r.askId !== now && named.has(r.askId), (r) => ({ ...wasAsked(r, at), voidWhy: REPLACED_WHY, replacedBy: now }));
+  const its = (r: ThreadReply) => !!r.askId && r.askId !== now && named.has(r.askId), over = (r: ThreadReply): ThreadReply => ({ ...wasAsked(r, at), voidWhy: REPLACED_WHY, replacedBy: now });
+  endOn(e, its, over);
+  // The question of its task's report ended as this write put the card's own in its place: it says which one that is too, so the report lets it go (thread-report-ask.ts overThere).
+  const byThis = (r: ThreadReply) => r.kind === 'ask' && its(r) && r.acted?.how === 'legacy' && r.acted.at === at && !r.replacedBy;
+  for (const key of e.keys()) { const head = e.head(key), replies = head?.replies() ?? []; if (replies.some(byThis)) head!.set({ replies: replies.map((r) => (byThis(r) ? over(r) : r)) }); }
 }
 
 /**

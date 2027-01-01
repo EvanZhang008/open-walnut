@@ -17,6 +17,7 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import * as store from '../../../src/core/org/threads-store.js'
 import { othersAskNote } from '../../../src/core/org/asked-answer.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
@@ -26,6 +27,7 @@ import { REPLACED_WHY } from '../../../src/core/org/undecided-write.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import type { ThreadPatch } from '../../../src/core/org/thread-patch-types.js'
 
+const BARN = 'What colour is the barn door?'
 let NODE = '', n = 0
 const SID = '5e55104a-0000-4000-8000-0000000a5c06'
 const NOW = Date.parse('2026-12-28T12:00:00.000Z')
@@ -121,7 +123,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(all.map(([q]) => q), 'the older one stands beside it').toEqual(expect.arrayContaining([LAMP_ASK, OTHER_LAMP]))
     const note = othersAskNote(before, card, asked as ThreadPatch)!
     for (const part of [`asks him 3 questions now: ${card.askId} "${OTHER_LAMP}", just put`, `${lampId} "${LAMP_ASK}"`, `{"id":"${id}","supersedes":["`]) expect(note).toContain(part)
-    for (const it of [{ ...asked, decision: lampId }, { ...asked, supersedes: [lampId] }, { reply: NEW }] as ThreadPatch[]) expect(othersAskNote(before, card, it), JSON.stringify(it)).toBeUndefined()
+    for (const it of [{ ...asked, decision: lampId }, { reply: NEW }] as ThreadPatch[]) expect(othersAskNote(before, card, it), JSON.stringify(it)).toBeUndefined()
 
     const stood = await said(), older = stood.find((r) => r.askId === lampId)!
     const places: string[] = [], over = (ids: string[]) => store.patchThread(NODE, id, { supersedes: ids } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true, placesOut: places })
@@ -197,5 +199,32 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(hisOwnAct(older[0]!.acted?.how)).toBe(false)
       expect(othersAskNote(before, await read(id), { state: 'needs', ask: GATE })).toBeUndefined()
     })
+  })
+
+  // `supersedes`: what it says is read from the card after the write. Every question it did not end waits on, and the task hears so.
+  it.each([['a thread_update', false], ['a card line', true]] as const)('%s whose supersedes names no question of the card is told so, and both wait on', async (_how, byLine) => {
+    const before = await read(id), gone = 'ask-zz99zz', said: string[] = []
+    if (byLine) {
+      const asked: string[] = []
+      vi.setSystemTime(NOW - 30 * 60_000)
+      const out = await applyNeedsCard(NODE, SID, { thread: id, state: 'needs', ask: BARN, options: ['Green', 'Blue'], kind: 'spending', why: 'It is a choice about the garden.', supersedes: [gone] } as never)
+      if (out.others) asked.push(out.others[1])
+      said.push(...asked)
+    } else {
+      vi.setSystemTime(NOW - 30 * 60_000)
+      await store.patchThread(NODE, id, { state: 'needs', ask: BARN, reply: 'The door is painted once a year.', options: [{ label: 'Green' }, { label: 'Blue' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', supersedes: [gone] } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true, placesOut: said })
+      said.push(othersAskNote(before, await read(id), { state: 'needs', ask: BARN, supersedes: [gone] })!)
+    }
+    expect((await waits()).map(([q]) => q)).toEqual([ASK, BARN, LAMP_ASK].sort())
+    expect(said.join(' ')).toContain(`supersedes took nothing off for ${gone}`)
+    expect(said.join(' ')).toContain(`${before.askId} "${ASK}"`)
+  })
+
+  it.each([['its own question', true], ['the one left open beside it', false]] as const)('a thread_update whose supersedes ends %s says nothing was left', async (_which, own) => {
+    const before = await read(id), named = own ? before.askId! : lampId, said: string[] = []
+    vi.setSystemTime(NOW - 30 * 60_000)
+    await store.patchThread(NODE, id, { state: 'needs', ask: BARN, reply: 'The door is painted once a year.', options: [{ label: 'Green' }, { label: 'Blue' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', supersedes: [named] } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true, placesOut: said })
+    expect((await waits()).map(([q]) => q)).toEqual([BARN, own ? LAMP_ASK : ASK].sort())
+    expect(said).toEqual([])
   })
 })

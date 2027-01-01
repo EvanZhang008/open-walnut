@@ -288,6 +288,10 @@ const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
 const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => (!ask.reported ? undefined : threads.find((t) => !t.movedTo
   && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported! && !t.messages.some((m) => m.at === r.acted!.at && !hisOwnMessage(m)))));
 
+/** The card on which the question of the report ended: by his act, or as its task put a newer one in its place by its id (`supersedes`, undecided-write.ts endReplaced) after the report asked it. Pure. */
+const overThere = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => overByHisAct(threads, ask) ?? (!ask.reported ? undefined
+  : threads.find((t) => !t.movedTo && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && !!r.replacedBy && (r.acted?.at ?? '') > ask.reported!)));
+
 /**
  * The task has read his act on the question `id` on `t`: it wrote there or ended a turn since, or his act was no message to it (his close).
  */
@@ -298,11 +302,11 @@ function spokeSince(t: OrgThread, r: StatusReport, id: string): boolean {
 }
 
 /**
- * The question the report `was` asks, over by his act on one of `threads` (overByHisAct), is taken off the report, which remembers it
- * with what he did. Its other words stay. One write, checked against the report as it stands then; true when it changed.
+ * The question the report `was` asks, over on one of `threads` (overThere), is taken off the report, which remembers it
+ * with what ended it. Its other words stay. One write, checked against the report as it stands then; true when it changed.
  */
 async function offByHisAct(taskId: string, was: StatusReport, ask: TaskAsk, threads: readonly OrgThread[]): Promise<boolean> {
-  const on = overByHisAct(threads, ask);
+  const on = overThere(threads, ask);
   if (!on) return false;
   // What a refused close left him (sessions/hold-items.ts) ends with the question and does not come back with it: it ends once the task has read his answer, which he may take back till then.
   if (!spokeSince(on, was, ask.id)) {
@@ -351,10 +355,10 @@ export async function placeWhereItStands(taskId: string): Promise<void> {
   if (ask && on && standsOpen(on)) await store.placeTaskAsk(taskId, { ...ask, reported: askedAtBy(task!.status_report!) }, await askScopeNow(task!, task!.status_report), on!.t.id);
 }
 
-/** Whether the question report `r` of `taskId` asks him is over by his act on its card (overByHisAct), so nothing of it is his to decide. */
+/** Whether the question report `r` of `taskId` asks him is over on its card (overThere), so nothing of it is his to decide. */
 export async function reportAskAnswered(taskId: string, r: StatusReport): Promise<boolean> {
   const ask = reportAskOf(r);
-  return !!ask && !!overByHisAct((await (await import('./threads-store.js')).readThreads(taskId)).threads, { ...ask, reported: askedAtBy(r) });
+  return !!ask && !!overThere((await (await import('./threads-store.js')).readThreads(taskId)).threads, { ...ask, reported: askedAtBy(r) });
 }
 
 /**
@@ -366,7 +370,7 @@ export async function reportAskAnswered(taskId: string, r: StatusReport): Promis
  * file when nothing changes. The place moves no clock: nothing he reads changed yet. Pure.
  */
 export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, named?: string): ThreadsFile {
-  const over = ask && overByHisAct(file.threads, ask);
+  const over = ask && overThere(file.threads, ask);
   // Over by his act: its place stays on that card, and no other card keeps one of this task's.
   if (over) return file.threads.some((t) => t.reportAsk && t !== over) ? { ...file, threads: file.threads.map((t) => (t === over ? t : withoutPlace(t))) } : file;
   // A decision a thread already carries in needs is that thread's: no place beside it (needsThreadOf).
@@ -437,7 +441,7 @@ export function placeOnThreads(
   // shows the ask on a card in needs, so its own thread, which does, would close. Who keeps the place (onePlace) and who may take it (the
   // pool) are one rule: judged by two, a place was taken off here and given back there on every
   // look, for as long as the server ran (2026-12-23, ask-place-brake.ts).
-  const words = ask ? taskAskWords(ask) : null, over = (ask && overByHisAct(file.threads, ask)) ?? undefined;
+  const words = ask ? taskAskWords(ask) : null, over = (ask && overThere(file.threads, ask)) ?? undefined;
   const takes = (t: OrgThread) => t === over || !holdsKept(t, scope) && (!scope.markedOnly || !!t.askThread)
     && (!t.askThread || t.askThread.id === ask?.id || (!!words && t.reportAsk?.id === words.id && (openNotWaiting(t) || closedOnHisWord(t)) && !askThreadOfAnother(t, words)));
   const base = ask ? onePlace(freeClosedPlace(file, ask.id), ask.id, takes, over) : file;
@@ -616,7 +620,7 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   const decided = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
   if (decided && decided.as !== decided.card) return [...threads];
   // He answered it there before the turn that asked it ended: the end moved the status's time and asked nothing anew.
-  if (task?.status_report && overByHisAct(threads, { ...ask, id: placedId, reported: askedAtBy(task.status_report) })) return [...threads];
+  if (task?.status_report && overThere(threads, { ...ask, id: placedId, reported: askedAtBy(task.status_report) })) return [...threads];
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;
@@ -682,7 +686,7 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
       return now || !reported ? false : await (await import('./ask-explained.js')).explainAnswered(task.id, reported, task.status_report!.at, await read());
     }
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
-    const carried = ask && !overByHisAct(await read(), ask) ? needsThreadOf(await read(), taskAskWords(ask)) : null;
+    const carried = ask && !overThere(await read(), ask) ? needsThreadOf(await read(), taskAskWords(ask)) : null;
     const placed = ask && !carried ? ask : null;
     const placeKey = task.status_report?.at ?? '';
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
