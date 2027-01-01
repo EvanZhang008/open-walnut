@@ -61,8 +61,12 @@ async function derive(): Promise<void> {
   await updateTaskRaw(N, () => ({ user_status: asks ? { state: 'needs', source: 'session', at: r.at, ask: r.ask, decision: { id: r.ask_id, key: r.ask_id }, actions: [{ id: r.ask_id, kind: 'ask', summary: r.ask, detail: r.ask_more, options: r.ask_options }] } : { state: 'working', at: r?.at, actions: [] } }) as never, { push: false } as never)
   await keepAskOnThread((await getTask(N))! as never)
 }
-/** `id`: the question it is, said by the task as it puts it in other words. */
-const report = async (ask: string, more: string, id?: string) => { await tick(); await setTaskReport(N, { state: 'needs', ask, ask_kind: 'single', ask_options: OPTIONS, ask_more: more, ...(id ? { ask_id: id } : {}), ...KIND } as never, { taskId: N, title: 'Mend the bed', sessionId: SID } as never); await derive() }
+/** `id`: the question it is, said by the task as it puts it in other words. The first one after his words is told them, once; sent again as it is, it goes up. */
+const report = async (ask: string, more: string, id?: string) => {
+  const send = async () => { await tick(); await setTaskReport(N, { state: 'needs', ask, ask_kind: 'single', ask_options: OPTIONS, ask_more: more, ...(id ? { ask_id: id } : {}), ...KIND } as never, { taskId: N, title: 'Mend the bed', sessionId: SID } as never) }
+  await send().catch((err: Error) => { if (!err.message.includes('sent again as it is, it goes through')) throw err; return send() })
+  await derive()
+}
 
 const listed = (t: OrgThread) => new Set(listedForHim([t] as never, Date.now()).map((x) => x.id))
 const needs = (t: OrgThread) => FOR_HIM_GROUPS.includes(threadGroupOf(t as never, listed(t).has(t.id), Date.now()) as never)
@@ -105,13 +109,8 @@ const ASKS: Record<string, (id: string, ask: string, read: () => Promise<void>, 
   'an answer on the card, then the question there': async (id, ask, read) => { await patch(id, { state: 'answered', reply: ANSWER }); await read(); await patch(id, { state: 'needs', ask, reply: `${ask} ${MORE}`, options: OPTIONS, ...KIND }) },
 }
 
-/**
- * A sentence of his that nothing answers yet: the server puts no question over it (asked-over-his-words.test.ts), so nothing is asked of him. A card Walnut
- * opened holds its task's question all the same, and a card the agent opened takes its own one back from a report in the very words it asked it in
- * (ask-again-after-chat-words.test.ts); in other words the report only says the card has it (StatusReport.ask_taken), and the card answers him first.
- */
-const keptFrom = (o: string, d: string, a: string, same: boolean): boolean =>
-  (d.includes('from the chat') && a.endsWith('the question there')) || (o === 'the agent opened' && !same && (d.includes('from the chat') || (d.startsWith('he wrote') && a.startsWith('the task reports'))))
+/** A sentence of his from the chat that nothing answers yet: a write on the card itself puts no question over it (asked-over-his-words.test.ts). The task's report does, once it was told his words. */
+const keptFrom = (d: string, a: string): boolean => d.includes('from the chat') && a.endsWith('the question there')
 
 const shapes = Object.keys(OPENED).flatMap((o) => Object.keys(DID).flatMap((d) => Object.keys(ASKS).map((a) => [o, d, a] as const)))
 describe('a question asked again while he looks at its card', () => {
@@ -123,7 +122,7 @@ describe('a question asked again while he looks at its card', () => {
       const read = async () => { if (each) m = settle(m, await row(id)) }
       await read()
       const asked = ASKS[a]!(id, ask, read, its)
-      if (keptFrom(o, d, a, ask === Q)) { await asked.catch(() => {}); expect(asksHim(await row(id)), `${o}; ${d}; ${a}`).toBe(false); continue }
+      if (keptFrom(d, a)) { await asked.catch(() => {}); expect(asksHim(await row(id)), `${o}; ${d}; ${a}; kept`).toBe(false); continue }
       await asked
       const t = await row(id)
       m = settle(m, t)
