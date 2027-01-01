@@ -164,11 +164,10 @@ export function sharedRuns(own: readonly boolean[], line: (n: number) => CardTag
  * its line, else those of its merge written again; its merge keeps only other words, which the writer tells
  * (reply-card-merged.ts), so no words are filed twice and none are lost unsaid. `ownWords` (by span, no opening line:
  * card-tag.ts partRanges): whether words stand above the span itself; a line none of whose spans has any is `bare`, its
- * part only shared with the line before it. Answers the words that are no card's, for lines of two cards share them (sharedRuns);
- * `sharing`: each of those lines has them, as the live card and the phone's port of it still read.
+ * part only shared with the line before it. Answers the words that are no card's, for lines of two cards share them (sharedRuns).
  */
-export function setParts(read: readonly TailLine[], given: ReadonlyArray<string | undefined>, ownWords?: readonly boolean[], sharing = false): SharedWords[] {
-  const runs = ownWords && !sharing ? sharedRuns(ownWords, (n) => read.find((e) => e.at.includes(n))?.card) : [];
+export function setParts(read: readonly TailLine[], given: ReadonlyArray<string | undefined>, ownWords?: readonly boolean[]): SharedWords[] {
+  const runs = ownWords ? sharedRuns(ownWords, (n) => read.find((e) => e.at.includes(n))?.card) : [];
   const not = new Set(runs.flatMap((r) => r.without)), parts = given.map((p, n) => (not.has(n) ? '' : p));
   // Every span's own words, once each, in order: a line written twice above other words keeps both.
   const wordsOf = (e: TailLine, but = '') => [...new Set(e.words.map((n) => parts[n] ?? '').filter((p) => p.trim() && p !== but))].join('\n\n');
