@@ -257,11 +257,13 @@ describe.each([
     await decide(id)
     const his = await say('What does each cost?', 5, id)
     const before = await read(id)
-    expect([before.reportAsk?.id, before.state, decides(before)]).toEqual(['ask-gate01', response ? 'needs' : 'working', ['Oak or larch for the cage?']])
+    // The task's own stands as a message of the card once another question is put there.
+    const BOTH = response ? ['Paint the gate green or white?', 'Oak or larch for the cage?'] : ['Oak or larch for the cage?']
+    expect([before.reportAsk?.id, before.state, decides(before)]).toEqual(['ask-gate01', response ? 'needs' : 'working', BOTH])
     expect(await seen(id, his.message.id)).toEqual(acked ? [{ thread: id, why: 'decides' }] : [])
     const t = await read(id)
     if (acked) expect(t).toEqual(before)
-    expect([acts(t), t.entriesRead, t.reportAsk, decides(t)]).toEqual([[[BIN, acked ? 'ack' : null], [CAGE, acked ? 'ack' : 'reply'], ['Oak or larch for the cage?', null]], before.entriesRead, before.reportAsk, decides(before)])
+    expect([acts(t), t.entriesRead, t.reportAsk, decides(t)]).toEqual([[[BIN, acked ? 'ack' : null], [CAGE, acked ? 'ack' : 'reply'], ...BOTH.map((q) => [q, null])], before.entriesRead, before.reportAsk, decides(before)])
   })
 
   it('a letter that waits on the card: the answer beside it is read, the letter is neither read nor answered', async () => {

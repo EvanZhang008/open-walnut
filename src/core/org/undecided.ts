@@ -91,9 +91,9 @@ export function endsUndecided(t: AskingThread, m: { re?: string; reReplies?: rea
  */
 export function questionsOn(t: AskingThread, after?: AskingThread): ThreadReply[] {
   if (t.closed) return [];
-  const asked = requestsOf(t as never).flatMap((v) => undecidedOn(t, v.replies, after) ?? []), one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
+  const asked = requestsOf(t as never).flatMap((v) => undecidedOn(t, v.replies) ?? []), one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
   const shown = after && t.reportAsk && asksAnother(after, t.reportAsk.id) ? headsOf(t).flatMap((h) => validReplies(h.replies)).filter((r) => r.kind === 'ask' && r.askId === t.reportAsk!.id && !decisionSettled(r)).slice(-1) : [];
-  return [...asked, ...[...shown, ...keptDecisions(t)].filter((r, i, all) => !ofItem(r, t, after) && all.findIndex((x) => one(x, r)) === i && !asked.some((x) => one(x, r)))];
+  return [...asked, ...[...shown, ...keptDecisions(t).filter((r) => !ofItem(r, t))].filter((r, i, all) => all.findIndex((x) => one(x, r)) === i && !asked.some((x) => one(x, r)))];
 }
 
 /** The id of the one question that waits on `t`: which one decision="same" and `covers` name. Undefined where none or several wait, for then they name none. Pure. */
