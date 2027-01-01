@@ -22,6 +22,9 @@ import type { ThreadState } from './threads-model-facts.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import type { UserKind } from './user-kind.js';
 
+/** How the id of a thread looks. */
+export const THREAD_ID_RE = /^th-[a-f0-9]{6,32}$/;
+
 export const THREAD_CLOSE_HOWS = ['acked', 'dropped'] as const;
 export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 
