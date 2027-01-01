@@ -56,6 +56,14 @@
  * ran once more, for calls of its keyboard hook that set the value held
  * (web/src/hooks/useSetOnChange.ts). On the way to the mount each of Org's chats ran its body
  * twice, for a state set while rendering (web/src/components/sessions/useTaskControlSlot.ts).
+ * Those 27 or 28 message rows were no second draw. Read fiber by fiber (2027-01-01): every one but
+ * the streaming reply's was MOUNTED in the commit after the mount, and none had been drawn before
+ * it, for a chat was mounted empty and its history hook handed it the messages the page holds from
+ * an effect. So the count was the number of rows the chats show, and it went from 27 to 39 when the
+ * folds left four more rows on screen in each chat, with nothing drawn twice. The hook now starts
+ * from the copy held (web/src/hooks/useSessionHistory.ts): the 39 rows are drawn on the way to the
+ * mount, and a row that draws after it is a row drawn again, however many a chat shows
+ * (tests/web/history-first-draw.test.ts holds the same with no browser).
  * MOUNT_TASK and BODIES_TO_MOUNT say where that stands now. Each is a ceiling: the change that
  * lowers a count lowers its ceiling with it, and none is ever raised.
  *
@@ -83,7 +91,10 @@
  * each of Home's three chats are gone since 2026-12-23
  * (web/src/components/sessions/useTitleRowTight.ts), and WebKit's ceiling stands all the same: in
  * eight switches read that day it held 27 queues and 29 calls at most in seven, and 33 and 35 in
- * the last, with five queues of a composer's row and one of a chat's history.
+ * the last, with five queues of a composer's row and one of a chat's history. Chromium held up to
+ * 28 in two runs of three (2027-01-01: one or two queues of the question map's width and two of the
+ * stream's flag, in chats of Home, each handed the value it held:
+ * web/src/hooks/useThreadMapLayout.ts, useSessionStream.ts); with those gone, 24 at most.
  *
  * How often it is red on the front end as it was. Chromium: in all three runs made, three switches
  * in four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The
@@ -113,18 +124,22 @@ const MOUNT_TASK = {
   /** React's commits in the task, the mount's own among them. */
   commits: 4,
   /** Components that were there before the switch and render again, in the commits after the mount (2026-12-24: 411, 305 and 3
-   *  before; the line at the end of a chat is drawn for what it says, not for each draw of the chat, SessionWorkingIndicator.tsx). */
-  rendered: 409 + 302 + 3,
+   *  before; the line at the end of a chat is drawn for what it says, not for each draw of the chat, SessionWorkingIndicator.tsx.
+   *  2027-01-01: 409, 302 and 3 before; the chats are mounted with their rows. Three runs of twelve switches read 364 or 436
+   *  (a word of the streaming chat lands in the task), 120 and 0. */
+  rendered: 436 + 120,
   /** Draws after the mount: Org's three chats' bodies, their histories and the streaming chat's on Home, the message rows of every
-   *  chat (a name ending in @ counts every instance under it), the home page. */
-  draws: { SessionPanelBody: 6, SessionChatHistory: 7, [ROWS_KEY]: 28, MainPage: 0 } as Record<string, number>,
+   *  chat (a name ending in @ counts every instance under it), the home page. The rows: none of a chat's own. The streaming
+   *  reply's may draw for its words, once in each of the three commits after the mount at most; 0 or 1 in the 36 switches
+   *  read (2027-01-01). One chat's rows drawn again are 13. */
+  draws: { SessionPanelBody: 6, SessionChatHistory: 4, [ROWS_KEY]: 3, MainPage: 0 } as Record<string, number>,
 }
 /**
  * The most the whole page may hold on Org once a switch is over (the header says what this is):
  * hook queues with an update React has not rendered, and the updates in them, by engine.
  */
 const HELD_AT_REST: Record<string, { queues: number; updates: number }> = {
-  chromium: { queues: 25, updates: 25 },
+  chromium: { queues: 24, updates: 24 },
   webkit: { queues: 33, updates: 35 },
 }
 /** The chats Org's page shows on this page, and the runs of their bodies from the click to the mount: once each. */
