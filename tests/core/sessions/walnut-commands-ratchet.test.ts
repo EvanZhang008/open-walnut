@@ -67,8 +67,9 @@ describe('the raw passes of the send framing', () => {
       "if (text.trimStart().startsWith('/') && /^(hook:|routine)/.test(source ?? '')) return text;",
       // Walnut's own commands, each saying in its words that Walnut sent it.
       'if (walnutCommandFor(source, text)) return text;',
-      'return buildWalnutMessage({',
+      'return walnutFrame(text, source, label, title);',
     ]);
+    expect(returns('walnutFrame')).toEqual(['return buildWalnutMessage({']);
     expect(returns('frameForSource')).toEqual(['return isPersonSource(source) ? text : frameAsWalnut(text, source, ambientStandIn()?.label);']);
     expect(returns('frameStartText')).toEqual([
       'if (!readsAsPerson(text)) return text;',

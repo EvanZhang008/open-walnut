@@ -483,7 +483,7 @@ const TAG_HEAD = /^<walnut-message\s/;
 const ATTR = /([a-z][a-z0-9_-]*)="([^"]*)"/g;
 /** The kinds the tag carries. Anything else degrades to raw text on purpose. `topic` is a topic's
  *  wake (core/topics/topic-text.ts): it reads as a note from the topic, its members' words. */
-export const TAG_KINDS: ReadonlySet<string> = new Set(['peer-note', 'reply', 'notification', 'trigger', 'app-state', 'topic']);
+const TAG_KINDS = new Set(['peer-note', 'reply', 'notification', 'trigger', 'app-state', 'topic']);
 /** `Title [8hex]` as `sessionHandle()` prints it (4+ so a short id still reads). */
 const HANDLE = /\[([0-9a-f]{4,})\]\s*$/i;
 /** The one line a peer-note with a `request` may be followed by. */

@@ -39,6 +39,7 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/branch-out-open-decision.test.ts', name: 'send', why: NO_MARK, proof: { text: MARK_STUB } },
   { file: 'tests/e2e/org-v1.test.ts', name: 'handoverRows', why: 'the queue as it is now is the subject: a handover given back before it was read is withdrawn from it' },
   { file: 'tests/e2e/queue-person-row-delete.test.ts', name: 'held', why: 'the held row itself is the subject: the test deletes it from the queue' },
+  { file: 'tests/e2e/queued-edit-keeps-pictures.test.ts', name: 'waiting', why: 'the waiting row itself is the subject: the test edits it in the queue' },
   { file: 'tests/e2e/quick-input.test.ts', name: 'rows', why: 'the queue as it is now is the subject: a resend collapses onto the one queued row' },
   { file: 'tests/e2e/reply-card-line.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/reply-is-card.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },

@@ -22,7 +22,6 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import * as headers from '../../../src/lib/attachment-headers.js'
-import { TAG_KINDS } from '../../../src/lib/history-session-envelope.js'
 import { createEnvelopeKit } from '../../../src/core/peers/envelope-kit.js'
 import { buildWalnutNote, parseWalnutMessage, parseWalnutMessages } from '../../../src/core/peers/walnut-message-tag.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
@@ -34,6 +33,9 @@ import { editQueued } from '../../../src/core/sessions/queued-change.js'
 import { handledByNearerLine } from '../../../src/core/sessions/reply-handoff.js'
 
 const kit = createEnvelopeKit()
+const ROOT = path.resolve(import.meta.dirname, '../../..')
+/** Every kind the parser accepts, read from its source, so a new one is covered. */
+const TAG_KINDS = [...(/const TAG_KINDS = new Set\(\[([^\]]+)\]\)/.exec(fs.readFileSync(path.join(ROOT, 'src/lib/history-session-envelope.ts'), 'utf8'))?.[1] ?? '').matchAll(/'([\w-]+)'/g)].map((m) => m[1]!)
 const RQ = 'rq-0123456789ab'
 const BAKER = { title: 'Plan the rye order', shortId: 'bbbbbbbb', sessionId: 'bbbbbbbb-1111-4222-8333-444444444444', taskId: 't-baker', host: 'local' }
 const OWNER = { source: 'api-agent', taskId: 't-baker' }
@@ -74,6 +76,7 @@ const rowOf = (kind: string, body = `${everyHeader}Bake ten loaves`) => kit.buil
 
 describe('guard: nothing new goes unlisted', () => {
   it('every kind of envelope says what an edit does with it', () => {
+    expect(TAG_KINDS).toContain('peer-note')
     expect(Object.keys(KIND_ON_EDIT).sort()).toEqual([...TAG_KINDS].sort())
   })
   it('every attribute of an envelope says what an edit does with it', () => {
@@ -92,10 +95,9 @@ describe('guard: nothing new goes unlisted', () => {
       'src/core/sessions/status-riding.ts': 'a status note, which rides beside the message and stays',
       'src/core/sessions/subtask-notices.ts': 'a status notice, as a trigger',
     }
-    const root = path.resolve(import.meta.dirname, '../../..')
-    const files = (dir: string): string[] => fs.readdirSync(path.join(root, dir), { withFileTypes: true })
+    const files = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
       .flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []))
-    expect(files('src').filter((f) => fs.readFileSync(path.join(root, f), 'utf8').includes('addToEnvelopeBody(')).sort()).toEqual(Object.keys(KNOWN).sort())
+    expect(files('src').filter((f) => fs.readFileSync(path.join(ROOT, f), 'utf8').includes('addToEnvelopeBody(')).sort()).toEqual(Object.keys(KNOWN).sort())
   })
 })
 

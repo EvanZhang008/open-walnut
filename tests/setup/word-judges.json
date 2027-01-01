@@ -124,6 +124,7 @@
     "src/core/sessions/instruction-text-cache.ts#hashOf floor",
     "src/core/sessions/outside-wait.ts#waitWordsNameUser words",
     "src/core/sessions/place-notice.ts#placeFromPrompt words",
+    "src/core/sessions/queue-edit-frame.ts#BODY_TAIL words",
     "src/core/sessions/quiet-note-words.ts#QUIET_INTRO_WHY words",
     "src/core/sessions/report-asks-now.ts#endedByLine same",
     "src/core/sessions/session-error-owner.ts#USER_ERROR_PATTERNS words",
