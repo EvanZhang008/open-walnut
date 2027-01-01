@@ -52,8 +52,8 @@
  * routine template: host-start-core.ts planTask). It is adopted the same way as a
  * routine's run (adoptRun), without the routine: never an ask, the task's folder set, the
  * session context this Mac appends, and the phase its start gives a TODO task online (In
- * Progress; the rescue's look at the CLI then hands a turn that already ended back, as a
- * reconnect does). Any other `run` is refused, never taken for an ask.
+ * Progress; the host's own record then hands a turn that already ended back:
+ * adopted-state.ts). Any other `run` is refused, never taken for an ask.
  *
  * A session record no rule takes is a RefusedWrite, the stores' own refusals included (one
  * session per task, a session of one task): never an error the drain retries, which would hold
@@ -70,6 +70,7 @@ import { log } from '../../logging/index.js';
 import { RefusedWrite, WaitsApart } from './patch-check.js';
 import { resolveTaskId, withOp } from './apply-fields.js';
 import { createDecided, madeBy, runTaskId, whoseRunTask } from './made-while-away.js';
+import { hostStateOf, settleAdopted } from './adopted-state.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { SESSION_MODEL_CLI_MAP, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from '../types.js';
 import { folderRecord } from '../sessions/folder-record.js';
@@ -176,6 +177,7 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
     appendPrompt = (await buildSessionContext(taskId, cwd, ctx.hostKey)).systemPrompt;
   } catch { /* the context is additive: a resume without it still answers */ }
   const title = typeof record.title === 'string' ? record.title.slice(0, 500) : '';
+  const state = await hostStateOf(ctx.conn, sid);
   await adoptOutsideRecord({ claudeSessionId: sid, taskId, profile }, () => createSessionRecord(sid, taskId, task.project ?? '', cwd, {
     host: ctx.hostKey,
     ...(title ? { title } : {}),
@@ -184,7 +186,7 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
     ...(effort ? { effort } : {}),
     ...(profile ? { profile } : {}),
     appliedAppendSystemPrompt: appendPrompt,
-    // The rescue after the batch looks at the CLI as a reconnect does (it may have stopped since).
+    // Until the host's record is applied, below; the rescue after the batch attaches to a CLI at work.
     initialProcessStatus: 'stopped',
   }));
   // The person's first words went in with the start (their device asked for it), as withStartLine records them online.
@@ -200,6 +202,7 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
   rescueAfterBatch(ctx.hostKey, sid);
   await stampAsk(task, record);
   await linkAdopted(taskId, sid, mode === 'plan' ? 'plan' : 'exec');
+  await settleAdopted(sid, state);
   ctx.result.replayed++;
   log.session.info('offline handover: adopted an ask the host started while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, agentId, mode, model });
   scheduleFollowups(sid, taskId, cwd ?? '', typeof record.firstMessage === 'string' ? record.firstMessage : '', task.title ?? '', task.project ?? '');
@@ -295,11 +298,12 @@ async function adoptRun(
   } catch { /* the context is additive: a resume without it still answers */ }
   const title = typeof record.title === 'string' && record.title.trim() ? record.title.slice(0, 500) : task.title ?? '';
   // A task's start sent its first message (`run: 'task'`): the phase that input gives online, written
-  // BEFORE the session record, so the reconnect's look at the CLI (the rescue) hands a turn that
+  // BEFORE the session record, so the host's record of it (adopted-state.ts) hands a turn that
   // already ended back exactly as online (session-snapshot-apply.ts: a phase set after the record's
   // status would read as a person's later choice and be kept).
   // A drain cut between that phase and the record (a crash) left the phase written: this drain's
   // retry takes it as its own (ownStartPhase), so a refusal now still takes it back.
+  const state = await hostStateOf(ctx.conn, sid);
   const started = routine ? null : await startPhase(taskId, sid, ctx.at, ctx.hostKey) ?? await ownStartPhase(taskId, sid, ctx.hostKey);
   try {
     await adoptOutsideRecord({ claudeSessionId: sid, taskId }, () => createSessionRecord(sid, taskId, task.project ?? '', cwd, {
@@ -323,6 +327,7 @@ async function adoptRun(
   }
   rescueAfterBatch(ctx.hostKey, sid);
   await linkAdopted(taskId, sid, mode === 'plan' ? 'plan' : 'exec');
+  await settleAdopted(sid, state);
   await noteStandInEngine(taskId, record, ctx);
   ctx.result.replayed++;
   if (routine) log.session.info('offline handover: adopted a routine run the host started while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, jobId: routine.id, slotMs: routine.slotMs, mode, model });

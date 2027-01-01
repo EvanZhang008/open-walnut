@@ -11589,6 +11589,15 @@ export class DaemonConnection {
     }
   }
 
+  /** The session's row and its task by this host's own record of it, for a process that ended here. */
+  private async applyHostRecord(sessionId: string): Promise<void> {
+    if (!this.supportsSnapshots) return
+    const { applySnapshot, captureSnapshotReadGuard } = await import('../core/session-snapshot-apply.js')
+    const canRecoverConnection = await captureSnapshotReadGuard(sessionId)
+    const { ok, snapshot } = await this.send('getState', { sid: sessionId }) as DaemonGetStateResult
+    if (ok && snapshot) await applySnapshot(sessionId, snapshot, 'host-record', canRecoverConnection)
+  }
+
   /**
    * After successful reconnect, recover sessions marked error due to connection loss.
    * `only`: just these sessions, each looked at even when its record says stopped
@@ -11701,7 +11710,10 @@ export class DaemonConnection {
           if (!hostResumed) stoppedProbes++
           try {
             const probe = await this.send('status', { sid: s.claudeSessionId })
-            if (statusReplyAlive(probe) !== true) continue
+            const alive = statusReplyAlive(probe)
+            // What the host did with it alone ended too, and its row does not know how yet: the host's record says it.
+            if (alive === false && hostResumed) await this.applyHostRecord(s.claudeSessionId)
+            if (alive !== true) continue
             rescuedPid = typeof probe.pid === 'number' ? probe.pid : null
           } catch { continue }
           log.session.info('DaemonConnection: live CLI behind a stopped record — rescuing', {

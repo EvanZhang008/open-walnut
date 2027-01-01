@@ -1198,13 +1198,14 @@ export const HANDBACK_SETTLE_MS = 20_000;
  * When a derived hand-back may be written (ms), or null when it may be written now. Only a task
  * with a session that read Working or Waiting is held: that is a turn end. A person or a lead
  * setting NEED_ACTION on a task that has not started, or has no session, reads Needs you at once.
+ * One that read "stopped, and nothing will wake it" had no turn running: that word was wrong, and goes at once.
  */
 export function handBackSettlesAt(
   task: Pick<Task, 'phase_changed_at' | 'user_status'>, next: UserStatus, nowMs: number, hasSession: boolean,
 ): number | null {
   if (next.toRead !== 'turn' || next.waitingOn !== TURN_TO_READ) return null;
   const was = task.user_status;
-  if (!hasSession || !was || (was.state !== 'working' && was.state !== 'waiting') || was.kind === 'not-started') return null;
+  if (!hasSession || !was || (was.state !== 'working' && was.state !== 'waiting') || was.kind === 'not-started' || was.kind === 'stuck') return null;
   // It read "Limited" (or Walnut's continue after it): the turn that ended was the end of that wait,
   // so the row moves on at once rather than reading Limited for the hold.
   if (was.limit) return null;

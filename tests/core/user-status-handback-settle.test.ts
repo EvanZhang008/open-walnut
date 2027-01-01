@@ -106,6 +106,8 @@ describe('hand-back settle hold', () => {
     const fresh = { phase_changed_at: new Date(now - 5_000).toISOString(), user_status: { state: 'working' as const } }
     expect(handBackSettlesAt(fresh, bare, now, true)).toBe(now - 5_000 + HANDBACK_SETTLE_MS)
     expect(handBackSettlesAt({ ...fresh, user_status: { state: 'waiting', kind: 'other' } }, bare, now, true)).toBe(now - 5_000 + HANDBACK_SETTLE_MS)
+    // It read that it stopped and nothing would wake it: no turn ran, and that word was wrong.
+    expect(handBackSettlesAt({ ...fresh, user_status: { state: 'waiting', kind: 'stuck' } }, bare, now, true)).toBeNull()
     expect(handBackSettlesAt({ ...fresh, phase_changed_at: new Date(now - HANDBACK_SETTLE_MS - 1).toISOString() }, bare, now, true)).toBeNull()
     expect(handBackSettlesAt({ ...fresh, user_status: { state: 'needs', source: 'letter', ask: 'x' } }, bare, now, true)).toBeNull()
     expect(handBackSettlesAt(fresh, { state: 'needs', source: 'session', ask: 'Pick a design' }, now, true)).toBeNull()
