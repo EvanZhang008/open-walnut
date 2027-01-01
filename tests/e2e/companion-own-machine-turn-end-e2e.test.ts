@@ -144,8 +144,8 @@ describe('the Mac, back, shows what a session did last', () => {
     }
     const finished = Object.entries(rows).filter(([name]) => name !== 'stopped alone')
     const of = (now: Record<string, unknown>, name: string) => now[name] as [phase: string, status: string, process: string, stop: string | null, by: string | null]
-    // The row's words follow its phase by a few seconds.
-    await waitFor(async () => { const now = await shown(); return finished.every(([name]) => of(now, name)[0] === 'NEED_ACTION' && of(now, name)[1] !== 'stuck') }, 150_000, 'every finished turn to read as one')
+    // A stop made there is settled once the host's journal is read to its end, after the turns are handed back.
+    await waitFor(async () => { const now = await shown(); return finished.every(([name]) => of(now, name)[0] === 'NEED_ACTION' && of(now, name)[1] !== 'stuck' && of(now, name)[3] !== 'pending') }, 150_000, 'every finished turn to read as one, and each stop to be settled')
       .catch(async (err: Error) => { throw new Error(`${JSON.stringify(await shown(), null, 1)}\n${err.message.slice(0, 300)}`) })
     const now = await shown()
     // What came after a stop ended by itself: the session says that, and not the older stop.

@@ -97,6 +97,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   'src/core/human-inbox/item-status.ts': { acpState: ['gated', 1], getState: ['gated', 1] },
   // Whether a session its host started again after a stop still runs: rows this server judges.
   'src/core/session-channel/host-boot.ts': { acpState: ['host-side', 1], status: ['host-side', 2] },
+  'src/core/offline-merge/adopted-state.ts': { getState: ['gated', 1] },
   'src/core/session-health-monitor.ts': { getState: ['gated', 1] },
   'src/core/session-reconcile.ts': { getState: ['gated', 1] },
   'src/core/sessions/auto-recover-env.ts': { acpState: ['gated', 1], 'cron.supervision': ['gated', 1], getState: ['gated', 1] },
@@ -113,7 +114,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
     acpStart: ['legacy-only', 1], acpState: ['legacy-only', 1], acpStop: ['legacy-only', 2], acpSubscribe: ['legacy-only', 1],
   },
   // Probes (status, acpState) answer a host-judged session from the mirror; the reconnect scan takes judgedHereRecords.
-  'src/providers/daemon-connection.ts': { acpState: ['gated', 2], getState: ['gated', 1], 'line.fate': ['gated', 1], status: ['gated', 4] },
+  'src/providers/daemon-connection.ts': { acpState: ['gated', 2], getState: ['gated', 2], 'line.fate': ['gated', 1], status: ['gated', 4] },
   'src/providers/remote-session-manager.ts': {
     appendUserMarker: ['legacy-only', 1], attach: ['legacy-only', 5], 'cli.holder': ['legacy-only', 1], getState: ['legacy-only', 3],
     rename: ['legacy-only', 1], send: ['legacy-only', 5], sendRaw: ['legacy-only', 2], setMode: ['legacy-only', 1], start: ['legacy-only', 4],

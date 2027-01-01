@@ -713,9 +713,12 @@ describe('every conditional write in src/ changes only what its functions declar
       }
     }
     expect(seen.sort()).toEqual([
+      // The row was made from that very answer, this moment: there is nothing older to guard.
+      'src/core/offline-merge/adopted-state.ts > settleAdopted: none',
       'src/core/session-health-monitor.ts > SessionHealthMonitor > checkSnapshotPull > runClass: the read guard',
       'src/core/session-snapshot-apply.ts > applySnapshot: its parameter',
       'src/core/sessions/session-lifecycle.ts > recheckSession: none',
+      'src/providers/daemon-connection.ts > DaemonConnection > applyHostRecord: the read guard',
       'src/providers/daemon-connection.ts > DaemonConnection > recoverDisconnectedSessions: the read guard',
       'src/providers/remote-session-manager.ts > RemoteSessionManager > handleDaemonEvent: none',
     ])
