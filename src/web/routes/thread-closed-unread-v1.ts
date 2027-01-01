@@ -4,7 +4,8 @@
  *
  *   GET /api/v1/thread-closed-unread[?totals=1][&skip=<id>,<id>]
  *       Ids and numbers only, never a title or a word of a card. `totals`: no list of threads or answers. `pick_unseen` is a count to be
- *       taken once (core/org/thread-pick-unseen.ts); `skip` leaves out of it the cards whose id, or whose task's id, begins so.
+ *       taken once (core/org/thread-pick-unseen.ts); `skip` leaves out of it the cards it names by their id or their task's,
+ *       whole or by its start.
  *   POST /api/v1/thread-closed-unread/tell { question }
  *       The task that asked `question`, brought by a merge onto a card where the user answered it, is told that answer, once
  *       (sessions/card-answered.ts tellMergedAnswer). Called by hand alone: nothing tells an old answer by itself. 409 with the reason when

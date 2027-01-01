@@ -136,6 +136,8 @@ it('counts what a pick read first, tells no answer as surely unseen, and says wh
 
   // Left out by a card's id and by its task's; the two together leave none.
   expect((await get(`?skip=${th('9')}`)).pick_unseen).toMatchObject({ cannot_tell: 10, threads: [th('a'), th('5'), th('4'), th('f')] })
+  // A whole id names that one alone (src/lib/id-ref.ts); the start of several names each of them.
+  expect((await get('?skip=bed-')).pick_unseen).toMatchObject({ cannot_tell: 0, threads: [] })
   expect((await get(`?totals=1&skip=bed-b`)).pick_unseen).toMatchObject({ picks: { named_none: 4 }, cannot_tell: 5 })
   expect((await get('?totals=1')).pick_unseen).not.toHaveProperty('threads')
   expect((await get('?skip=bed-a,bed-b')).pick_unseen).toMatchObject({ picks: { named_some: 0, named_none: 0, no_drew_to: 0, on_an_item: 0 }, cannot_tell: 0, threads: [] })

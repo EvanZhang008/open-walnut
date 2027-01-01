@@ -14,6 +14,7 @@
  *
  * Ids, times and numbers, never a word. Pure.
  */
+import { matchIdRef } from '../../lib/id-ref.js';
 import { drewNot } from './box-ref.js';
 import { requestOfAsk } from './request-replied.js';
 import { actMarked, personsReply } from './thread-answer-facts.js';
@@ -96,9 +97,10 @@ function tally(read: readonly PickRead[]): Tally {
   return { picks: read.length, cards: new Set(read.map((x) => x.thread)).size, answers: sum('answers'), elsewhere: sum('elsewhere'), after };
 }
 
-/** The count as it is told, without the cards whose id, or whose task's id, begins with one of `skip`. */
+/** The count as it is told, without the cards that `skip` names by their id or their task's, whole or by its start. */
 export function pickUnseenOf(all: readonly PickRead[], skip: readonly string[] = []): PickUnseen {
-  const kept = all.filter((x) => !skip.some((id) => x.thread.startsWith(id) || x.task.startsWith(id)));
+  const ids = new Set(all.flatMap((x) => [x.thread, x.task])), out = new Set(skip.flatMap((ref) => matchIdRef(ids, ref, (id) => id)));
+  const kept = all.filter((x) => !out.has(x.thread) && !out.has(x.task));
   const by = <X>(of: (its: PickRead[]) => X): Record<Said, X> => {
     return Object.fromEntries(SAID.map((said) => [said, of(kept.filter((x) => x.said === said))])) as Record<Said, X>;
   };
