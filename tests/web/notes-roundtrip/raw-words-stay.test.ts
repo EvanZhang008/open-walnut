@@ -180,6 +180,22 @@ describe.each(Object.entries(LINES))('%s typed in the raw view stays', (_what, l
   });
 });
 
+describe('words in the note already are in it once', () => {
+  it.each(['raw', 'rendered'] as const)('left while their save is out, which lands before the note, open again with the server away, is typed in: %s view', async (second) => {
+    await open(`${ID}one\n\nend\n`);
+    server.slow = 2_500;
+    await typeRaw(aboveEnd('a line')); await pass(1_600);
+    expect(file(), 'the save is out').toBe(`${ID}one\n\na line\n\nend\n`);
+    server.away = true;
+    await show('b.md'); await pass(300); await show('c.md'); await pass(3_000); // it lands in here
+    if (second === 'raw') await typeRaw((s) => s.replace('end', 'end E')); else await typeRendered('end', ' E');
+    await pass(700);
+    server.away = false;
+    await pass(40_000);
+    expect(file()).toBe(`${ID}one\n\na line\n\nend E\n`);
+  });
+});
+
 const PLAN = '---\ntitle: My plan\ntags: [a]\n---\n';
 /** PLAN as it is in the file, with the id the server gave the note. */
 const planIn = (bytes: string) => PLAN.replace('---\n', () => `---\nid: ${noteIdOf(bytes)}\n`);

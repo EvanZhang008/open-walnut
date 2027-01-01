@@ -459,6 +459,9 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       if (currentPathRef.current !== path) return;
       if (gone.restoreHeld(path)) { sentRef.current = t.sent; return; }
       if (beside) showPending({ kind: 'kept', path, message: beside });
+      // In the note now, and what is typed from here on is typed on that: known before the note is read again, which may take a while or fail.
+      const landed = getCachedNote(path);
+      if (landed && !untilComposed() && t.sent.some((s) => sameText(s.landed, landed.content))) adopt(landed.content, landed.updatedAt, landed.contentHash);
       reloadContent(path);
     });
   }, []);
