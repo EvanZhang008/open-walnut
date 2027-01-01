@@ -26,6 +26,8 @@ export const START_WAIT_MS = 30 * 60_000;
 const drainsLeftRecords = new Map<string, ReadonlySet<string> | null>();
 /** When a drain of each journal last ended (this Mac's clock): with drainsLeftRecords, what of it is known here. */
 const drainEndedAt = new Map<string, number>();
+/** When one last came to the journal's end, whatever broke off after it. */
+const drainWholeAt = new Map<string, number>();
 /** Machines whose link keeps no journal, or that no link reaches at all: none of theirs is waited for. */
 const noJournal = new Set<string>();
 
@@ -40,12 +42,16 @@ export function noteDrainEnded(names: readonly string[], pending: boolean, onlyC
   for (const n of names) {
     if (pending) drainsLeftRecords.set(n, left); else drainsLeftRecords.delete(n);
     drainEndedAt.set(n, Date.now());
+    if (!pending || left) drainWholeAt.set(n, Date.now());
     noJournal.delete(n);
   }
 }
 
 /** When a drain of `host`'s journal last ended here; 0: none since this server started. */
 export const journalReadAt = (host: string): number => drainEndedAt.get(host) ?? 0;
+
+/** When `host`'s journal was last read to its end, but for records that wait for what is not here yet; 0: never since this server started. */
+export const journalWholeAt = (host: string): number => drainWholeAt.get(host) ?? 0;
 
 /** `host` keeps no journal, or there is no such machine: nothing of it is waited for. */
 export const keepsNoJournal = (host: string): boolean => noJournal.has(host);
@@ -122,5 +128,6 @@ async function letterOf(entry: Omit<ConflictEntry, 'seq' | 'opId'>, opId: string
 export function _resetJournalsReadForTesting(): void {
   drainsLeftRecords.clear();
   drainEndedAt.clear();
+  drainWholeAt.clear();
   noJournal.clear();
 }

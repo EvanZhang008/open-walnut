@@ -85,16 +85,19 @@ describe('a start of a task the companion\'s machine may have started', () => {
 
   it('the companion\'s own journal goes by the same: never read, or read before this Mac was last away, it may hold a word', async () => {
     expect(await companionUnread()).toBe(true)
+    noteDrainEnded(['companion'], true)
+    expect(await companionUnread(), 'never read to its end').toBe(true)
     noteDrainEnded(['companion'], false)
     expect(await companionUnread()).toBe(false)
     noteDrainEnded(['companion'], true)
-    expect(await companionUnread(), 'cut short').toBe(true)
-    noteDrainEnded(['companion'], false)
+    expect(await companionUnread(), 'a read that broke off after a whole one, this Mac here all the while').toBe(false)
     h.link = { connected: false, connectPhaseSince: 0, disconnectedSince: Date.now() - 5_000 }
     expect(await companionUnread(), 'a short drop').toBe(false)
     h.link = { connected: false, connectPhaseSince: 0, disconnectedSince: Date.now() - 120_000 }
     expect(await companionUnread(), 'down since before it was read, when the companion answered').toBe(false)
     expect(await companionUnread(Date.now() + 120_000), 'and down for long after that').toBe(true)
+    noteDrainEnded(['companion'], true)
+    expect(await companionUnread(Date.now() + 120_000), 'a read that broke off is not one after it').toBe(true)
     h.link = { connected: true, connectPhaseSince: Date.now() + 1_000, disconnectedSince: null }
     expect(await companionUnread(), 'that machine came up a moment after').toBe(false)
     const later = Date.now() + 120_000

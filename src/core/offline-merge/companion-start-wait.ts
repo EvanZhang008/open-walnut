@@ -22,7 +22,7 @@ import { SHORT_BREAK_MS } from '../leader/protocol.js';
 import type { Task } from '../types.js';
 import { log } from '../../logging/index.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
-import { START_WAIT_MS, companionHostsNone, journalLeft, journalReadAt, keepsNoJournal, letterUnread, readJournalSoon, drainCutShort, recordLeftOf } from './journals-read.js';
+import { START_WAIT_MS, companionHostsNone, journalLeft, journalReadAt, journalWholeAt, keepsNoJournal, letterUnread, readJournalSoon, drainCutShort, recordLeftOf } from './journals-read.js';
 
 /** How long a start with its caller on the line waits for the journal. */
 export const INLINE_WAIT_MS = 10_000;
@@ -130,12 +130,13 @@ export const mayHoldUnread = (task: Task): Promise<boolean> => unread(task, Date
 
 /**
  * The companion's own journal may hold a word of a start that this Mac has not read since it was last away: that it is
- * made there, or that its words are somewhere. It answered when it was read, so only an absence after that counts: a
- * sleep, or the link to its machine, which goes down with the companion's own.
+ * made there, or that its words are somewhere. It answered when it was last read whole, so only an absence after that
+ * counts: a sleep, or the link to its machine, which goes down with the companion's own. A read that broke off since
+ * says nothing: while this Mac leads, the companion gives no words of its own.
  */
 export async function companionUnread(now = Date.now()): Promise<boolean> {
-  const read = journalReadAt(COMPANION_HANDOVER_HOST);
-  if (!read || drainCutShort(COMPANION_HANDOVER_HOST)) return true;
+  const read = journalWholeAt(COMPANION_HANDOVER_HOST);
+  if (!read) return true;
   const { link, sleptBetween } = await sinceWhen();
   const down = link?.disconnectedSince ?? null, cut = down !== null ? { from: down, to: now } : link?.lastLongBreak;
   return (!!cut && cut.to - Math.max(cut.from, read) >= SHORT_BREAK_MS) || sleptBetween(read, now) >= SHORT_BREAK_MS;
