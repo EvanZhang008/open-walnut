@@ -6,6 +6,7 @@
 import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { noteDiskWrite } from '../observability/disk-writes.js'
 
 const BLOCK = 512
 /** A long name or a pax header: more than this is no name. */
@@ -106,7 +107,7 @@ export async function untar(from: AsyncIterable<Buffer>, to: string, max: Limits
       for (let left = size; left > 0;) { const b = await some(left); if (!b) throw new Error('the copy ends in the middle of a file'); if (fh) await fh.writeFile(b); left -= b.length }
       if (fh && mtime) await fh.utimes(mtime, mtime)
     } finally { await fh?.close() }
-    if (safe !== null) wrote.set(safe, size)
+    if (safe !== null) { noteDiskWrite(path.join(to, safe), size); wrote.set(safe, size) }
     if (pad) await exactly(pad)
   }
   // What follows the end mark is read too: whoever checks the bytes' hash needs all of them.

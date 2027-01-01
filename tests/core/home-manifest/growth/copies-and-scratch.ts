@@ -19,6 +19,7 @@ export const COPIES_AND_SCRATCH: GrowthTable = {
   'cache.history-dead-sets': capped('src/core/history-dead-set-memo.ts', 'MAX_DEAD_SET_FILE_BYTES', 'the newest 32 transcripts at most, within 4 MB'),
   'cache.host-answers': capped('src/core/sessions/host-history-kept-disk.ts', 'pruneKeptAnswers', 'every hour of use: copies unused for 7 days go, then the least used past 512 MB'),
   'cache.host-history-bases': capped('src/core/sessions/host-history-bases.ts', 'ROW_HASH_MAX_TOTAL', 'at most 200,000 row hashes and 4,096 versions; the oldest go first'),
+  'cache.history-pods': capped('src/core/pods/asleep-copy.ts', 'dropUnused', 'each fetch removes the copies no sleeping or gone pod\'s record names; LIMITS bounds one'),
   'cache.history-tail-windows': capped('src/core/history-tail-window-disk.ts', 'MAX_DISK_WINDOWS', '24 windows at most; the least recently written go'),
   'cache.transcript-export-memo': capped('src/core/transcript-export-memo.ts', 'UNCHANGED_TAIL_REWRITE_MS', 'only the tails saved in the last 10 minutes are written'),
   'cache.transcript-archive-heads': capped('src/core/transcript-export-memo.ts', 'MEMO_MAX', 'one row per stopped session, the newest 20,000'),

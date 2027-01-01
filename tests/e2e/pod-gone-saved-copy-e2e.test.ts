@@ -28,6 +28,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { forgetLinkTarget } from '../../src/core/hosts/link.js'
+import { POD_GONE_UNREAD } from '../../src/core/pods/asleep-words.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { readSubagentContents } from '../../src/core/session-file-reader.js'
 import { DaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
@@ -247,7 +248,7 @@ describe('once the pod is gone (no row in config), the copy answers', () => {
   it('a conversation it did not keep is said to be missing, never another one', async () => {
     const { body } = await history(GONE_UNKEPT)
     expect(said(body)).toEqual([])
-    expect(body.staleReason ?? body.historyUnavailable ?? body.error).toBeTruthy()
+    expect(body).toMatchObject({ stale: true, staleReason: POD_GONE_UNREAD })
   })
 
   it('a text file, by its whole path and from ~, on the page\'s route and the app\'s', async () => {

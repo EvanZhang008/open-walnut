@@ -105,7 +105,7 @@ function condenseStaleReason(msg: string): string {
   // Before every other rule: a sign-in to the storage that expired is no SSH sign-in, and its sentence stays whole.
   const stored = storedHistoryText(msg)
   if (stored) return stored
-  if (saysPodAsleepUnread(msg)) return msg
+  if (saysPodUnread(msg)) return msg
   // eslint-disable-next-line no-control-regex
   const clean = msg.replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').trim()
   const host = /^Remote read failed \(([^)]+)\)/.exec(clean)?.[1]
@@ -983,7 +983,7 @@ import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessio
 import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { hostDisplayNameFor } from '../../core/hosts/host-display-name.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
-import { podAsleepUnread, saysPodAsleepUnread } from '../../core/pods/asleep-words.js'
+import { POD_GONE_UNREAD, podAsleepUnread, saysPodUnread } from '../../core/pods/asleep-words.js'
 import { runAsHeldOpen } from '../../core/sessions/history-held-proof.js'
 import { answerQuestion, askAhead } from '../../core/sessions/history-held-question.js'
 import { noteHeldOpened } from '../../core/sessions/history-held-before-click.js'
@@ -2203,9 +2203,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // Its sentence by cause (stored-history-words.ts), and the page asks again by itself.
       const stored = err instanceof HostStillLoadingError ? null
         : storedHistoryText(raw) ?? (fromRemote?.remote && !away ? `${HISTORY_STORAGE_UNREADABLE} ${raw}` : null)
-      // A pod that is down with no whole copy here: nothing reconnects, and only the pod may have the newest.
-      const asleep = !stored && record?.host?.startsWith('pod-') && await (await import('../../core/pods/resting.js')).podSleeps(record.host)
-        ? podAsleepUnread((await (await import('../../core/history-disk-cache.js')).readHistoryCache(sessionId))?.cachedAt) : undefined
+      // A pod that is down or gone with no copy to read: nothing reconnects, and the words say what is missing.
+      const asleep = stored ? undefined
+        : await (await import('../../core/pods/resting.js')).podSleeps(record?.host) ? podAsleepUnread((await (await import('../../core/history-disk-cache.js')).readHistoryCache(sessionId))?.cachedAt)
+          : await (await import('../../core/pods/saved.js')).isGonePod(record?.host ?? undefined) ? POD_GONE_UNREAD : undefined
       const msg = stored ?? asleep ?? away?.message ?? raw
       // Still arriving, on a link that answers: the client keeps what it shows
       // and asks again at once, joining the read (boundSharedHostRead).

@@ -38,6 +38,7 @@ const UNNAMED: Record<string, [number, string]> = {
   'src/providers/search-web.ts': [1, 'asks public web search services, not Walnut; they are told nothing about the caller'],
   'src/core/backup/gdrive-oauth.ts': [1, "a provider's sign-in, not Walnut"],
   'src/core/backup/stores/drive-store.ts': [4, 'a cloud drive, not Walnut'],
+  'src/core/pods/asleep-copy.ts': [1, "a bucket's signed address (any header it did not sign is none of its), not Walnut"],
   'src/core/cloud-ingest.ts': [6, "the companion's /bridge doors, which write no request line"],
   'src/core/cloud-setup/providers/aws-target.ts': [2, 'a cloud provider, not Walnut'],
   'src/core/cloud-setup/providers/hetzner.ts': [1, 'a cloud provider, not Walnut'],

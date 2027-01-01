@@ -18,6 +18,7 @@ import { log } from '../../logging/index.js'
 import { POD_NAME_RE, type SAVE_PARTS } from '../../pods/protocol.js'
 import { errClause } from '../../utils/format.js'
 import { writeJsonFile } from '../../utils/fs.js'
+import { removeTree } from '../../utils/remove-tree.js'
 import type { TaskPod } from './types.js'
 import { isGonePod } from './saved.js'
 import { hashing, untar, type Limits } from './untar.js'
@@ -135,7 +136,7 @@ async function openOrFetch(pod: TaskPod, part: Part, sha: string, root: string):
     log.session.info('pods: the copy of a pod that is asleep is here', { pod: pod.name, part, files: files.size, mb: Math.round(got.size() / 1e5) / 10, ms: Date.now() - t0 })
     await dropUnused(root).catch((err: unknown) => log.session.info('pods: copies nobody reads any more are still here', { error: errClause(err) }))
     return { root: path.join(root, 'home'), ...copy }
-  } finally { await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}) }
+  } finally { await removeTree(tmp).catch(() => {}) }
 }
 
 /** What no record names any more goes: a pod's earlier sleeps, and pods that are up, gone or whose task was deleted. Each can be fetched again. */
@@ -151,7 +152,7 @@ async function dropUnused(mine: string): Promise<void> {
       // One that is being fetched has an ending of its own after the name.
       if (root === mine || used.has(root) || used.has(root.replace(/\.[0-9a-f]{8}$/, ''))) continue
       opened.delete(root)
-      await fsp.rm(root, { recursive: true, force: true })
+      await removeTree(root)
     }
     await fsp.rmdir(folder(pod)).catch(() => {})
   }
@@ -164,7 +165,7 @@ async function unpackWork(from: AsyncIterable<Buffer>, tmp: string, max: Limits,
   const aside = path.join(tmp, 'aside')
   const got = await untar(from, aside, max, (n) => (n === 'files.tar' ? n : null))
   const files = got.size ? await untar(fs.createReadStream(path.join(aside, 'files.tar')), path.join(tmp, 'home'), max, undefined, at) : new Map<string, number>()
-  await fsp.rm(aside, { recursive: true, force: true })
+  await removeTree(aside)
   return files
 }
 

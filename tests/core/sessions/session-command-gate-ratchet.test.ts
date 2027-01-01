@@ -129,6 +129,7 @@ const VARIABLE_SENDS: Record<string, [number, string]> = {
   'src/providers/service-set-move-checks.ts': [1, 'cli.holder of the move\'s sessions, judgedHereRecords only'],
   'src/providers/outbound-attachments.ts': [1, 'uploads of a message\'s files (upload.part): host-local work'],
   'src/core/turn-snapshots/service.ts': [1, 'turns.* (host-local work)'],
+  'src/core/pods/saved-link.ts': [3, 'the read commands of a pod that is down or gone, answered from its copy on this machine (fs.stat, fs.read, fs.readRange, fs.ls, fs.find; any other is refused): no link is asked'],
   'src/core/transcript-lookup.ts': [2, 'fs.stat and fs.find of a transcript lookup, each given what is left of its deadline (file reads, no session-process command)'],
   'src/core/transfer/daemon-transfer-client.ts': [1, 'transfer.* (host-local work)'],
   'src/core/standby/remote-transport.ts': [1, 'a standby leader\'s spool commands (maintenance)'],
