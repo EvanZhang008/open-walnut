@@ -270,6 +270,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-write.ts#newestAsk': { how: 'own', why: 'the newest asking on the same card of the question his pick, or its place, names' },
   'src/core/org/thread-requests-write.ts#fileHeldAsk': { how: 'own', why: 'whether a reply of the same card already keeps the question its place names' },
   'src/core/org/thread-requests-write.ts#openShut': { how: 'own', why: 'the task\'s question his close of this card ended, not the card\'s own' },
+  'src/core/org/thread-requests-write.ts#fileAskOver': { how: 'own', why: 'the message of this very card that asks the question the task\'s report ended by its id' },
   'src/core/org/thread-requests-write.ts#placedElsewhere': { how: 'own', why: 'whether the card itself holds the id of the question its place named, which his words ended there' },
   'src/core/org/held-send.ts#askedNow': { how: 'own', why: 'the question his Acknowledge names on the one card he pressed on, to read the words it is asked in now' },
   'src/core/org/pressed-question.ts#chosenInBox': { how: 'own', why: 'the question the box on this card draws, against the one his page named with the press in that box' },
