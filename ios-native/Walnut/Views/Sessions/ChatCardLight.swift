@@ -34,6 +34,13 @@ struct ChatCardLighter {
         self.after = after.mapValues { all in all.sorted { $0.at < $1.at }.map { Self.said($0, sending[$0.id]) } }
     }
 
+    /// `ChatCardFact.writing`.
+    var writing: String? {
+        guard let i = OrgCardStream.answeredByLive(thread).flatMap({ requests.place($0.m.id) }), let title = requests.list[i].title,
+              !OrgThreadRequestTitle.same(title, thread.title) else { return nil }
+        return title
+    }
+
     private static func said(_ m: OrgThreadMessage, _ sent: OrgThreadSent?) -> ChatCardFact.Said {
         .init(id: m.drawnAs ?? m.id, key: m.key ?? sent?.key ?? "", words: m.text.isEmpty ? "A picture" : m.text, at: m.at,
               reactions: m.reactions?.list ?? [], stage: sent?.stage.word)
@@ -54,6 +61,8 @@ struct ChatCardLighter {
         if let status = b.status { a.acknowledged = status == "acknowledged" && !a.decides && a.over == nil }
         if a.tells { a.acknowledged = false }
         a.asksToo = b.status == "decide" && !a.decides
+        // Another question than the thread's one: its card says what it asks, and it is answered in the thread.
+        if a.asksToo { a.question = OrgThreadBoxes.ownQuestion(reply?.ask, title: thread.title, text: b.text) }
         if a.choice == nil, !a.asksToo, let r = reply, r.kind == "ask" { a.choice = Self.record(r, a, title: thread.title) }
         return a
     }

@@ -22,7 +22,7 @@ struct OrgLightCard: Equatable {
         case press(String)
         /// His Snooze of this reply.
         case snooze
-        /// His Acknowledge of this question, not sent yet (`OrgDecisionAcks`).
+        /// His choice on this question, or his Acknowledge of it, not sent yet (`OrgDecisionAcks`).
         case decision
         /// What he did to the card.
         case card
@@ -163,6 +163,8 @@ struct OrgLightCard: Equatable {
         var chose: String? = nil
         /// The questions he acknowledged that the server has not answered for yet (`OrgDecisionAcks.stages`).
         var acks: [String: OrgDecisionAcks.Stage] = [:]
+        /// And the choices he made (`OrgDecisionAcks.picks`).
+        var picks: [String: OrgDecisionAcks.Pick] = [:]
     }
 
     /// What the page itself remembers of one card for as long as he looks at it, by reply.
@@ -227,7 +229,7 @@ struct OrgLightCard: Equatable {
         // A question no one titled is called what it asks: that is what he decides.
         let asks = decision?.question ?? (r?.kind == "ask" ? r?.ask : nil), title = request.flatMap { requests.list[$0].title } ?? titled.title
         let words = title ?? asks ?? drawn.messages.first?.text ?? b.asks(on: t) ?? b.text ?? ""
-        var out = Row(box: drawn, state: state, decision: decision, change: state.ended?.chosen == nil || decision == nil ? nil : change(b, x), titled: titled,
+        var out = Row(box: drawn, state: state, decision: decision, change: state.ended?.chosen == nil || decision == nil || held(b, x) != nil ? nil : change(b, x), titled: titled,
                       later: place?.later ?? [:], replyTo: replyTo, name: title == nil ? OrgKeysBelow.firstWords(words, 14) : words, untitled: title == nil, request: request)
         out.long = b.text.flatMap { OrgLight.long(MessageAboutTag.strip($0)) }
         switch state {
@@ -321,8 +323,15 @@ struct OrgLightCard: Equatable {
         all.filter { $0.recommended == true } + all.filter { $0.recommended != true }
     }
 
+    /// The choice he made on the question of `b` that the server has not answered for yet.
+    private static func held(_ b: OrgThreadBoxes.Box, _ x: Input) -> OrgDecisionAcks.Pick? {
+        guard !x.stay.picks.isEmpty, let d = decision(b, x) else { return nil }
+        return x.stay.picks[OrgHeldSend.pickKey(OrgDecisionAck.key(d.asked, on: x.thread))]
+    }
+
     private static func state(_ b: OrgThreadBoxes.Box, _ x: Input) -> State {
         if b.kind == .waiting { return .words }
+        if let p = held(b, x) { return .ended(Ended(word: OrgAckStay.choseWord(p.option.label), chosen: p.option.id, undo: p.stage == .undoable ? .decision : nil)) }
         let status = status(b, x), key = OrgAckStay.stayKey(b), last = sent(b, x), again = last?.asks == true, sent = again ? nil : last, did = sent?.on
         /// He chose, in `word`: the one he pressed last here till the card holds that send, else the one that reads so, itself
         /// where he pressed it here (two can read alike).

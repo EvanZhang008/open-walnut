@@ -100,7 +100,7 @@ extension TimelineRowBuilder {
             guard let fact else { rows += built; continue }
             let id = "\(namespace)#card\(i)"
             let place = TimelineCardPlace(id: id, greyed: false, light: cards.light ? .init(key: "", done: false, since: nil, waits: false) : nil)
-            rows.append(cards.light ? lightHead(place, fact: fact, answer: nil, width: width) : headRow(place, fact: fact, answer: nil, folds: false, width: width))
+            rows.append(cards.light ? lightHead(place, fact: fact, answer: nil, at: nil, width: width) : headRow(place, fact: fact, answer: nil, folds: false, width: width))
             rows += built.map { $0.inCard(place) }
         }
         livePieces = kept

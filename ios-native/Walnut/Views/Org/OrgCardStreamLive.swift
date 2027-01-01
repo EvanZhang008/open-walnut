@@ -222,6 +222,7 @@ struct OrgCardStreamHost: ViewModifier {
 struct OrgCardLiveWords: View {
     let slot: OrgCardStreamLive.Slot
     let sid: String
+    var font = Font.subheadline
 
     var body: some View {
         let words = LiveMarkdownWindow.boundedTail(slot.words).text
@@ -231,7 +232,7 @@ struct OrgCardLiveWords: View {
         // Parsed each delta, never cached: a new text every 150 ms (`LetterMarkdownBody.blocks`).
         LetterMarkdownBody(markdown: shown, cache: .skip)
             .linked(from: OrgThreadModel.answerSource(.init(text: words, at: "", sid: sid)))
-            .markdownBodyFont(.subheadline)
+            .markdownBodyFont(font)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: slot.writing ? .combine : .contain)
             .accessibilityAddTraits(.updatesFrequently)

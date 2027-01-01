@@ -13,8 +13,8 @@ extension OrgThreadsView {
                                      undoCard: ackStays.undoOf(t.id) != nil || (s?.snoozed != nil && s?.pending == false) || ackStays.cardOut(t.id),
                                      boxes: ackStays.greyedBoxes(t.id), followed: ackStays.followedBoxes(t.id), undo: ackStays.undoBoxes(t.id).union(ackStays.boxesOut(t.id)),
                                      chose: ackStays.choseWord(t.id, box: true) ?? ackStays.choseWord(t.id),
-                                     acks: OrgDecisionAcks.shared.stages)
-        let sent = store.sent(on: t), t = OrgThreadSent.drawn(t, sent)
+                                     acks: OrgDecisionAcks.shared.stages, picks: OrgDecisionAcks.shared.picks)
+        let sent = store.sent(on: t), t = lightPage.besides.drawn(OrgThreadSent.drawn(t, sent), live: store.threads?.first { $0.id == t.id })
         let asks = t.closed == nil ? (drawn.approvals[t.id] ?? []).map { OrgLightCard.Approval(id: $0.id, name: $0.lead.text) } : []
         let live = s == nil ? nil : store.threads?.first { $0.id == t.id }
         var c = lightPage.card(t, reads: OrgThreadReads(thread: t, shared: shared, now: now), sent: sent, stay: stay, approvals: asks, canReply: sessionId != nil,
@@ -216,7 +216,7 @@ extension OrgThreadsView {
             case .press(let id): undoPress(t, box: id)
             case .card: undoPress(t, box: nil)
             case .snooze: lightSnooze(t, box, until: nil)
-            case .decision: if let d = lightPage.row(box, on: t.id)?.decision { OrgDecisionAcks.shared.undo(OrgDecisionAck.key(d.asked, on: t)) }
+            case .decision: if let d = lightPage.row(box, on: t.id)?.decision { OrgDecisionAcks.shared.takesBack(OrgDecisionAck.key(d.asked, on: t)) }
             }
         }
         acts.snooze = { row, until in
@@ -273,27 +273,36 @@ extension OrgThreadsView {
         }
     }
 
+    /// His choice, or another on a question he picked on: it waits its seconds, on disk, with Undo beside it, as in the Card view
+    /// (`OrgHeldSend`). Taken back, or not sent, the one before it stands again and his words are in the row. False: nothing was pressed.
     private func lightPick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option, _ words: String, _ images: [SelectedImage], _ draft: String?) async -> Bool {
-        guard row.change == nil else { return await lightRepick(t, row, option) }
-        guard let d = row.decision else { return false }
-        let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
-        guard OrgThreadFollowUpSends.shared.begin(lock, from: draft ?? lock) else { return false }
-        defer { OrgThreadFollowUpSends.shared.end(lock) }
-        let on = OrgLightCard.on(row.box, of: t, option: option, visit: lightPage.visit(t.id).id)
-        return await pick(t, .init(label: option.label, words: words, images: images, owed: true, draftKey: draft), asked: d.asked, stayed: false, holds: d.cards, on: on).went
-    }
-
-    /// Another choice on a question he picked on: his words to the reply that asks it. Refused, the one before it stands again.
-    private func lightRepick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option) async -> Bool {
-        let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
-        guard let to = row.change, row.state.ended?.chosen != option.id, OrgThreadFollowUpSends.shared.begin(lock, from: lock) else { return false }
-        defer { OrgThreadFollowUpSends.shared.end(lock) }
-        let on = OrgLightCard.on(row.box, of: t, option: option, visit: lightPage.visit(t.id).id)
-        lightPage.changes(t.id, on.reply, refused: false)
-        guard case .notSent = await boxFollowUp(t, to, draftKey: nil, text: option.label, images: [], stayed: false, on: on) else { return true }
-        lightPage.changes(t.id, on.reply, refused: true)
-        AccessibilityNotification.Announcement(OrgLight.changeRefused).post()
-        return false
+        guard let sessionId, let d = row.decision, row.state.ended?.chosen != option.id else { return false }
+        let changes = row.change != nil, to = OrgCardTarget(thread: t, row: row, change: changes ? d.asked.id : nil, answers: !changes)
+        let visit = lightPage.visit(t.id).id, drawn = OrgLightCard.drawn(row.box, t), key = OrgHeldSend.pickKey(OrgDecisionAck.key(d.asked, on: t))
+        OrgHadOnScreen.shared.look(pressed: true)
+        let reach = OrgThreadItems.reach(AnswerFields.optionWithWords(option.label, words), pick: option.label, on: t,
+                                         drew: store.cardDrew(t, draft, picked: true, acts: [d.asked.id]))
+        let beside = changes ? nil : lightPage.besides.press(t, OrgThreadItems.besides(d.asked.id, reach, on: t))
+        let held = OrgDecisionAcks.shared.hold(OrgHeldSend(
+            key: key, says: OrgAckStay.choseWord(option.label), node: store.taskId, thread: t.id, lock: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id),
+            draft: draft, words: words, images: images, option: option,
+            makes: { [store] words, typed, pictures in store.cardWords(to, option, words, typed: typed, pictures: pictures, draftKey: draft, sessionId: sessionId, visit: visit) },
+            send: { await cardSend(to, option, $0, images, draft: draft, later: $1) },
+            became: { outcome in
+                lightPage.besides.went(beside, on: t.id, outcome)
+                guard case .notSent(let why) = outcome else { return }
+                if changes { lightPage.changes(t.id, drawn, refused: true) } else { store.refuses(t.id, why ?? OrgThreadsStore.refusedWords) }
+                AccessibilityNotification.Announcement(changes ? OrgLight.changeRefused : why ?? OrgThreadsStore.refusedWords).post()
+            },
+            undone: { lightPage.besides.back(beside, on: t.id) }))
+        guard held else {
+            lightPage.besides.back(beside, on: t.id)
+            return false
+        }
+        if changes { lightPage.changes(t.id, drawn, refused: false) }
+        // With pictures it is on disk a moment later: they leave their row then.
+        await OrgDecisionAcks.shared.made(key)
+        return true
     }
 
     /// What words he begins on `row` answer, kept beside them in `draft`.
@@ -310,6 +319,8 @@ extension OrgThreadsView {
     /// His words from a box of card `id`, to what he began them on (`OrgLightCard.takes`); nil: to the thread.
     private func lightSend(_ id: String, _ w: OrgLightWriting?, _ draft: String, _ text: String, _ images: [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome {
         let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: id)
+        // A choice he can still take back goes before what he says after it.
+        if let t = lightThread(id) { await OrgDecisionAcks.shared.goFirst((lightPage.card(id)?.rows ?? []).compactMap { r in r.decision.map { OrgDecisionAck.key($0.asked, on: t) } }) }
         guard let t = lightThread(id), OrgThreadFollowUpSends.shared.begin(lock, from: draft) else { return .notSent(nil) }
         defer { OrgThreadFollowUpSends.shared.end(lock) }
         feed.stands(id)
@@ -323,12 +334,26 @@ extension OrgThreadsView {
         }
         lightPage.pressed(OrgLight.id(id, row.box.key))
         let on = OrgLightCard.on(row.box, of: t, said: text.isEmpty ? "A picture" : ComposerRefs.inline(text).body, visit: lightPage.visit(id).id)
+        /// `names`: what they read beside the press itself, from now on.
+        func sends(_ names: Set<String>, _ go: (@escaping @MainActor (OrgThreadsStore.FollowUpOutcome) -> Void) async -> OrgThreadsStore.FollowUpOutcome) async -> OrgThreadsStore.FollowUpOutcome {
+            let beside = lightPage.besides.press(t, names), page = lightPage
+            let outcome = await go { page.besides.went(beside, on: id, $0) }
+            page.besides.went(beside, on: id, outcome)
+            return outcome
+        }
+        OrgHadOnScreen.shared.look(pressed: true)
         if w.what == .answer, row.state == .decides, let d = row.decision {
-            return await answers(t, text, images: images, asked: w.names ?? d.asked, word: d.cards ? OrgStatusWords.replied : nil, owed: true, draftKey: draft, on: on)
+            let asked = w.names ?? d.asked, reach = OrgThreadItems.reach(text, pick: nil, on: t, drew: store.cardDrew(t, draft, picked: false, acts: [asked.id]))
+            return await sends(OrgThreadItems.besides(asked.id, reach, on: t)) {
+                await answers(t, text, images: images, asked: asked, word: d.cards ? OrgStatusWords.replied : nil, owed: true, draftKey: draft, on: on, later: $0)
+            }
         }
         // They read a reply that waits only where he has had it on his screen to its end.
         var reads = false
-        if case .reads = row.state { OrgHadOnScreen.shared.look(pressed: true); reads = OrgHadOnScreen.shared.had(row.box, on: id) }
-        return await boxFollowUp(t, OrgLight.ref(row.box, reads: reads), draftKey: draft, text: text, images: images, stayed: false, on: reads ? on : nil)
+        if case .reads = row.state { reads = OrgHadOnScreen.shared.had(row.box, on: id) }
+        let ref = OrgLight.ref(row.box, reads: reads)
+        return await sends(OrgLightBesides.names(ref, text, on: t, drew: store.cardDrew(t, draft, picked: false, acts: ref.names))) {
+            await boxFollowUp(t, ref, draftKey: draft, text: text, images: images, stayed: false, on: reads ? on : nil, later: $0)
+        }
     }
 }

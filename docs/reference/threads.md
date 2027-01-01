@@ -1013,6 +1013,12 @@ With it off the page is as before.
   line for what is handled of it, what waits, and its box. Which Request a message is in, and what it asks, is the server's word.
 - **What handled answers do**: they grey where they stand, with Undo and a ring of one minute. `OrgLightPage.foldsHandled` folds them
   after it, only while nothing that goes or comes with that is on the screen; the word "Acknowledged" beside Undo folds them at once.
+- **A choice can be taken back** for ten seconds, here and on the chat's cards: it waits on the phone and on disk (`OrgHeldSend.swift`, the Card
+  view's engine too) under one name per question, so every screen that draws the question shows it. Undo gives the row its words again.
+- **What a press reads beside it** (the other answers of its Request that were on the screen) greys in the same frame (`OrgLightBeside.swift`,
+  by the server's own rule, `OrgThreadItems.reach`) and waits again where the server did not take it.
+- **An answer being written** grows at the end of its Request (`OrgLightLive.swift`), with the keys' room empty. Saved, it stands where it grew:
+  the page does not hold it back as new, and cuts neither it nor the message over it.
 - **What counts as seen**: the last line of an answer on the screen (`OrgHadOnScreen`, marked at the end of `OrgLightBox`'s answer). One cut to
   its start ("N more lines") has no last line, so "Acknowledge all" leaves it out.
 - **What comes while the reader looks** (`OrgLightPage.comes`): one that would move something on the screen waits behind the "New" key and is
@@ -1020,6 +1026,9 @@ With it off the page is as before.
 - **Where words are written**: one box under each Request (`OrgLightField.swift`), the last row of a question's choices
   (`OrgLightOptions.swift`, the Card view's too), and a box for a new Request at the card's foot. Each keeps its own draft. A choice the reader
   presses takes what stands in that last row with it (`AnswerFields`).
+- **The chat's cards** (`Timeline/TimelineCardLight*.swift`) draw the same parts: the choices, the outlined box, the row of time and keys, the ring,
+  the line of handled ones. Another question of a thread than its one says what it asks there, with "Open thread". A card being written has the
+  room of a Request's title from its first word on.
 - Tests: `ios-native/WalnutTests/OrgLight*Tests.swift`; the walk with pictures is `ios-native/WalnutUITests/ThreadsLightUITests.swift`.
 
 ## A leader hears of his answers below it

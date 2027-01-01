@@ -43,11 +43,11 @@ final class TimelineCardLightTests: XCTestCase {
     }
 
     private func cards(_ a: ChatCardFact.Answer, _ b: ChatCardFact.Answer? = nil, folded: Set<String> = [], since: [String: Date] = [:],
-                       undoable: Set<String> = [], opened: Date = .distantPast) -> TimelineCards {
+                       undoable: Set<String> = [], opened: Date = .distantPast, writing: [String: Date] = [:]) -> TimelineCards {
         TimelineCards(taskId: "t1", facts: [
             tiles: ChatCardFact(threadId: tiles, title: "Sample file A", word: "", answers: [a]),
             hinge: ChatCardFact(threadId: hinge, title: "Sample file B", word: "", answers: [b ?? answer("tm-b", hingeWords)]),
-        ], folded: folded, undoable: undoable, acksDecisions: true, light: true, since: since, opened: opened)
+        ], folded: folded, undoable: undoable, acksDecisions: true, light: true, since: since, opened: opened, writing: writing)
     }
 
     private var keyA: String { TimelineCards.foldKey(tiles, "tm-a") }
@@ -128,11 +128,25 @@ final class TimelineCardLightTests: XCTestCase {
         XCTAssertTrue(ends(s.rows).first?.line.contains(OrgStatusWords.snoozedUntil("2099-01-01T09:00:00.000Z", now: AppClock.now())) == true)
     }
 
+    /// A card that came in word by word has room for its Request's title from the first on: saved, its words stand where they stood.
+    func testTheHeadOfACardKeepsItsHeightOnceSaved() async throws {
+        let titled = answer("tm-a", tilesWords), since = try XCTUnwrap(WalnutTask.parseISO(at)).addingTimeInterval(-5)
+        var plain = titled
+        plain.request = nil
+        func head(_ a: ChatCardFact.Answer, _ writing: [String: Date]) async -> CGFloat { await snapshot([reply()], cards(a, writing: writing)).rows.first?.height ?? 0 }
+        let tall = await head(titled, [:]), one = await head(plain, [:]), kept = await head(plain, [tiles: since]), older = await head(plain, [tiles: since.addingTimeInterval(60)])
+        XCTAssertGreaterThan(tall, one)
+        XCTAssertEqual(kept, tall, "the card drew together as it was saved")
+        XCTAssertEqual(older, one, "a card from before keeps its own height")
+    }
+
     func testAnotherQuestionThatWaitsIsAnsweredInTheThread() async {
         var a = answer("tm-a", tilesWords)
         a.ackAt = nil
         a.asksToo = true
+        a.question = "Short or long?"
         let r = await snapshot([reply()], cards(a)).rows
+        XCTAssertTrue(words(r).contains("Short or long?"), "the card does not say what it asks")
         XCTAssertEqual(ends(r).first?.key, .openThread)
         XCTAssertEqual(r.first?.card?.light?.waits, true)
     }

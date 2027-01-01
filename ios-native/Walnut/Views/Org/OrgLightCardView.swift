@@ -6,7 +6,7 @@ import SwiftUI
 /// drawn by the views the other card uses.
 extension OrgThreadCard {
     func lightCard(_ c: OrgLightCard) -> some View {
-        let acts = lightActs, past = his.isOpen([OrgLightCard.pastKey])
+        let acts = lightActs, past = his.isOpen([OrgLightCard.pastKey]), live = live, writing = live.flatMap { c.writing($0.his?.id) }?.id
         return VStack(alignment: .leading, spacing: 10) {
             // A place of its own in the list: a line that comes or goes here while he reads further down moves nothing.
             OrgLightPlace(thread: t.id, box: OrgLightCard.headKey, shows: true) {
@@ -28,7 +28,8 @@ extension OrgThreadCard {
             ForEach(c.approvals) { a in
                 OrgLightPlace(thread: t.id, box: a.key, shows: a) { OrgThreadApprovals(thread: t, mine: approvals.filter { $0.id == a.id }) }
             }
-            requests(c.live, acts, after: past && !c.past.isEmpty)
+            requests(c.live, acts, after: past && !c.past.isEmpty, live: live, in: writing)
+            if let live, writing == nil { OrgLightPlace(thread: t.id, box: "\nlive", shows: live.writing) { OrgLightLive(live: live, thread: t.id) } }
             if let ack = c.ack {
                 OrgLightPlace(thread: t.id, box: OrgLightCard.ackKey, shows: ack) { OrgLightCardAck(state: ack, busy: busy, acts: acts) }
             }
@@ -64,9 +65,10 @@ extension OrgThreadCard {
         .accessibilityIdentifier("org.thread.\(t.id)")
     }
 
-    private func requests(_ list: [OrgLightCard.Request], _ acts: OrgLightActs, after: Bool = false) -> some View {
+    private func requests(_ list: [OrgLightCard.Request], _ acts: OrgLightActs, after: Bool = false, live: OrgCardStreamLive.BoxLive? = nil, in writing: String? = nil) -> some View {
         ForEach(list) { q in
-            OrgLightRequestView(thread: t, request: q, now: now, busy: busy, canReply: canFollowUp && !closed, taskOf: handedTask, acts: acts, lined: after || q.id != list.first?.id)
+            OrgLightRequestView(thread: t, request: q, now: now, busy: busy, canReply: canFollowUp && !closed, taskOf: handedTask, acts: acts, lined: after || q.id != list.first?.id,
+                                live: q.id == writing ? live : nil)
         }
     }
 

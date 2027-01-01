@@ -217,6 +217,50 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(older.rows.map(\.state), [.ended(.init(word: "Chose Bottom", chosen: "Bottom")), .decides])
     }
 
+    /// A choice waits its seconds with Undo beside it, then goes; no other is offered till it went. Taken back, the question asks again.
+    func testAChoiceCanBeTakenBackTillItGoes() throws {
+        let t = try questions(ids: true), second = OrgThread.Option(id: "o2", label: "Sample two", recommended: true)
+        let key = OrgHeldSend.pickKey(OrgDecisionAck.key(.init(id: "ask-first"), on: t))
+        for stage in [OrgDecisionAcks.Stage.undoable, .sending] {
+            let c = OrgLightCard.of(input(t) { $0.stay.picks = [key: .init(option: second, stage: stage)] })
+            XCTAssertEqual(c.rows.map(\.state), [.decides, .ended(.init(word: "Chose Sample two", chosen: "o2", undo: stage == .undoable ? .decision : nil))])
+            XCTAssertEqual(c.rows[1].decision?.options.count, 2, "its choices stand where they stood")
+            XCTAssertNil(c.rows[1].change)
+        }
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows[1].state, .decides)
+    }
+
+    /// What his words read beside what he pressed on greys with it, and waits again where they did not go. Once the server has them, what
+    /// it says stands.
+    @MainActor
+    func testWhatHisWordsReadGreysAtOnce() throws {
+        let t = try two(), r = try XCTUnwrap(OrgLightCard.of(input(t)).rows.first), ref = OrgLight.ref(r.box, reads: true)
+        let names = OrgLightBesides.names(ref, "Thanks, twice then", on: t, drew: "2026-12-23T09:50:00.000Z")
+        XCTAssertFalse(names.isEmpty)
+        func states(_ b: OrgLightBesides, live: OrgThread? = nil) -> [Bool] { OrgLightCard.of(input(b.drawn(t, live: live ?? t))).rows.map(\.state.waits) }
+        for outcome in [OrgThreadsStore.FollowUpOutcome.notSent(nil), .queued, .taken, .elsewhere] {
+            var b = OrgLightBesides()
+            let id = b.press(t, names)
+            XCTAssertEqual(states(b), [false, true], "the other Request's answer waits on")
+            b.went(id, on: t.id, outcome)
+            XCTAssertEqual(states(b), [!outcome.went, true])
+            var later = t
+            later.updatedAt = "2026-12-23T09:59:00.000Z"
+            XCTAssertEqual(states(b, live: later), [outcome != .queued, true], "the thread was read since: it says so itself")
+        }
+        var b = OrgLightBesides()
+        XCTAssertNil(b.press(t, []))
+        XCTAssertEqual(OrgLightBesides.names(OrgLight.ref(r.box, reads: false), "Thanks", on: t, drew: nil), [], "words under one he has not had on his screen read nothing")
+    }
+
+    func testTheAnswerBeingWrittenStandsInItsRequest() throws {
+        let c = OrgLightCard.of(input(try two()))
+        XCTAssertEqual(c.writing("tm-1")?.id, c.live[0].id)
+        XCTAssertEqual(c.writing(nil)?.id, c.live[1].id)
+        XCTAssertEqual(c.writing("tm-9")?.id, c.live[1].id)
+        XCTAssertNil(OrgLightCard().writing(nil))
+    }
+
     /// Two choices that read alike: the one he pressed is marked.
     func testOfTwoChoicesThatReadAlikeTheOneHePressedIsMarked() throws {
         let long = "Sort the list by name every single time before "

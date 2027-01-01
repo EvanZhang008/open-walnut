@@ -51,7 +51,16 @@ struct OrgCardSend: Codable, Equatable {
         self.on = on
         decides = to.asks != nil
         change = to.change
-        if let asked = to.asks?.asked { asks = OrgDecisionAck.question(asked, on: to.thread).map { .init(on: $0, place: .thread(id: asked.id, to: asked.to)) } }
+        if let asked = to.asks?.asked { asks = Self.pressed(asked, on: to.thread) }
+    }
+    /// A choice on the question `asked` of `t`, from its card in the chat.
+    init(_ asked: OrgThreadAsked, of t: OrgThread, on: OrgThreadSent.On) {
+        self.on = on
+        decides = true
+        asks = Self.pressed(asked, on: t)
+    }
+    private static func pressed(_ asked: OrgThreadAsked, on t: OrgThread) -> OrgDecisionAck.Pressed? {
+        OrgDecisionAck.question(asked, on: t).map { .init(on: $0, place: .thread(id: asked.id, to: asked.to)) }
     }
 
     static func holds(_ reply: String, on t: OrgThread) -> Bool {

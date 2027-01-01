@@ -33,6 +33,8 @@ const THREAD_SENDS: Record<string, { n: number; why: string }> = {
   'web/src/hooks/useSessionSend.ts': { n: 2, why: 'a send its caller gave a thread carries its pictures with it, and Retry of a failed send names the thread its first try named' },
   'ios-native/Walnut/Views/Org/OrgThreadsView.swift': { n: 1, why: 'a thread card\'s Follow up box' },
   'ios-native/Walnut/Views/Org/OrgThreadsStore+Card.swift': { n: 1, why: 'the one sender of a thread\'s card: its box and its option buttons, on the Threads page, on the lighter one and on the card in the chat' },
+  'ios-native/Walnut/Views/Org/OrgThreadsLight.swift': { n: 1, why: 'a choice pressed on a card of the lighter Threads page, held for its seconds (OrgHeldSend), then sent by that one sender' },
+  'ios-native/Walnut/Views/Sessions/ChatCardHold.swift': { n: 1, why: 'the same of a choice pressed on a card in the chat' },
   'ios-native/Walnut/Views/Org/OrgThreadsStore.swift': { n: 3, why: 'the store behind those two: it keeps the words on disk (sendWords, for the thread of the card he pressed on), announces the Follow up, then sends it' },
 }
 

@@ -44,6 +44,16 @@ extension OrgDecisionAcks {
         return out
     }
 
+    /// He takes back what he did on `question`: his choice, else his Acknowledge.
+    func takesBack(_ question: String) { if !undo(OrgHeldSend.pickKey(question)) { undo(question) } }
+
+    /// His choices on `questions` go now, and it returns once each did: what he sends on their card next comes after them.
+    func goFirst(_ questions: [String]) async {
+        let keys = questions.map(OrgHeldSend.pickKey).filter { stages[$0] != nil }
+        for key in keys { goAll(key) }
+        while keys.contains(where: { stages[$0] != nil }) { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+
     /// False: one under its key is going still, and nothing of this one is.
     func hold(_ h: OrgHeldSend) -> Bool {
         let drafts = ComposerDrafts.shared, draft = h.draft, images = h.images

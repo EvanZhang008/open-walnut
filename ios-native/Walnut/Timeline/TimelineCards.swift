@@ -12,6 +12,8 @@ struct ChatCardFact: Hashable, Sendable {
     var answers: [Answer] = []
     /// Words typed under it may go as a plain reply (false: they would answer the decision it waits on).
     var takesWords = true
+    /// The new look's: the title of the Request of his newest message with no answer, which what is written now answers.
+    var writing: String?
 
     /// One answer of the thread's (`OrgThreadBoxes.Box`), as far as a card in the chat needs it.
     struct Answer: Hashable, Sendable {
@@ -118,11 +120,14 @@ struct TimelineCards: Equatable, Sendable {
     let since: [String: Date]
     /// When this visit began.
     let opened: Date
+    /// The threads a card of which came in word by word on this visit, each since when: those cards keep the room of a second line in
+    /// their head, which the title of a Request may take once the reply is saved (`TimelineRowBuilder.lightHead`).
+    let writing: [String: Date]
     /// Of each of `facts`, all its card is drawn from. Made once here: a build asks it of every reply with cards.
     private let stamps: [String: Int]
 
     init(taskId: String = "", facts: [String: ChatCardFact] = [:], folded: Set<String> = [], notes: [String: String] = [:],
-         undoable: Set<String> = [], acksDecisions: Bool = false, light: Bool = false, since: [String: Date] = [:], opened: Date = .distantPast) {
+         undoable: Set<String> = [], acksDecisions: Bool = false, light: Bool = false, since: [String: Date] = [:], opened: Date = .distantPast, writing: [String: Date] = [:]) {
         self.taskId = taskId
         self.facts = facts
         self.folded = folded
@@ -132,11 +137,13 @@ struct TimelineCards: Equatable, Sendable {
         self.light = light
         self.since = since
         self.opened = opened
+        self.writing = writing
         stamps = facts.mapValues { fact in
             var h = Hasher()
             h.combine(fact)
             h.combine(acksDecisions)
             h.combine(light)
+            h.combine(writing[fact.threadId])
             for a in fact.answers.map(\.key) + [nil] {
                 let key = Self.foldKey(fact.threadId, a)
                 h.combine(folded.contains(key))

@@ -54,6 +54,8 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
             shot("\(name)-handled")
         }
         XCTAssertEqual(count, Self.quiet, "something still waits after \(step) stops")
+        // The last choices can be taken back for their seconds still.
+        _ = pollUntil(timeout: 25) { data.waits.decide + data.waits.read == 0 }
         let over = data.waits
         XCTAssertEqual(over.decide + over.read, 0, "the server has some he never saw")
         shot("40-all-handled")

@@ -123,3 +123,9 @@ struct OrgLightRing: View {
         }
     }
 }
+
+extension EnvironmentValues {
+    @Entry var orgLightPage: OrgLightPage? = nil
+    /// Folds a card he opened from a row of a group, back to that row; nil for one that stands open by itself.
+    @Entry var orgLightFold: (@MainActor () -> Void)? = nil
+}

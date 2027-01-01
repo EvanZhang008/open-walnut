@@ -61,6 +61,8 @@ final class OrgLightPage {
         var waits: [String: String] = [:]
         /// The card's name among the drafts.
         var drafts = ""
+        /// His message whose answer is being written on it ("": none), while it is: that stands there already, so saved it is not held.
+        var writes: String?
         func holdsWords(_ box: String) -> Bool { OrgLight.hasWords(OrgThreadFollowUpDraft.boxKey(card: drafts, box: box)) }
     }
     private var made: [String: Made] = [:]
@@ -116,6 +118,9 @@ final class OrgLightPage {
         return card
     }
 
+    /// An answer grows on card `id`, to his message `his` ("": to none); nil: no more.
+    func writes(_ his: String?, on id: String) { made[id]?.writes = his }
+
     /// When he was through with reply `box` of card `id`: its minute began then.
     func doneAt(_ box: String, on id: String) -> Date? { made[id]?.done[box] }
 
@@ -141,7 +146,8 @@ final class OrgLightPage {
         var out: [String: String] = [:]
         for q in card.requests {
             let its = q.standing.map { OrgLightCard.thing($0.box, t) }.filter(new.contains)
-            if !its.isEmpty, moves(q.id, on: t.id, m.card) { for one in its { out[one] = q.id } }
+            let grew = m.writes.map { his in card.writing(his)?.id == q.id } ?? false
+            if !its.isEmpty, !grew, moves(q.id, on: t.id, m.card) { for one in its { out[one] = q.id } }
         }
         return out
     }
@@ -294,6 +300,8 @@ final class OrgLightPage {
 
     /// His presses that put a reply aside or take that back, by its id.
     var puts = OrgLightPuts()
+    /// What his choices and his words read beside what he pressed on.
+    var besides = OrgLightBesides() { didSet { if besides != oldValue { look.turn += 1 } } }
 
     // MARK: - Frames
 
@@ -483,10 +491,4 @@ final class OrgLightPage {
 
     /// Where he leaves it: the reply he is at. Nil: at the page's top with that one handled, where it opens as if anew.
     private(set) var left: OrgLight.Left?
-}
-
-extension EnvironmentValues {
-    @Entry var orgLightPage: OrgLightPage? = nil
-    /// Folds a card he opened from a row of a group, back to that row; nil for one that stands open by itself.
-    @Entry var orgLightFold: (@MainActor () -> Void)? = nil
 }

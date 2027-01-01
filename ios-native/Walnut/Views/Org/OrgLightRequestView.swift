@@ -12,6 +12,8 @@ struct OrgLightRequestView: View {
     let acts: OrgLightActs
     /// A hairline over it: another stands before it.
     var lined = false
+    /// The answer being written in it now.
+    var live: OrgCardStreamLive.BoxLive? = nil
 
     @OrgOpened private var his
     @Environment(\.orgFeedHold) private var list
@@ -48,6 +50,10 @@ struct OrgLightRequestView: View {
                 OrgWindowed(window: window, key: "\(windowKey)\n\(r.box.key)", thread: thread.id, shows: r, held: r.own, identifier: "org.thread.box.\(r.box.kind.rawValue)", card: windowKey) {
                     OrgLightBox(thread: thread, row: r, now: now, busy: busy, canSnooze: ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID),
                                 taskOf: taskOf, acts: acts, whole: whole && !r.state.waits, request: request)
+                }
+            }
+            if let live { OrgLightPlace(thread: thread.id, box: request.liveKey, shows: live.writing) { 
+                    OrgLightLive(live: live, thread: thread.id, row: request.rows.last { $0.box.messages.contains { $0.id == live.his?.id } })
                 }
             }
             if canReply {

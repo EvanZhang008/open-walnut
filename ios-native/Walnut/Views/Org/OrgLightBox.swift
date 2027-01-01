@@ -62,7 +62,7 @@ struct OrgLightBox: View {
     private var box: OrgThreadBoxes.Box { row.box }
     private var ended: OrgLightCard.Ended? { row.state.ended }
     private var waits: Bool { row.state.waits }
-    private var fullKey: String { "\nfull\n\(box.key)" }
+    private var fullKey: String { OrgLightCard.fullKey(box.key) }
     private var actsKey: String { "\nacts\n\(box.key)" }
     /// Its start alone, with the lines left out counted.
     private var long: OrgLight.Long? { bare || whole || his.isOpen([fullKey]) ? nil : row.long }
@@ -103,7 +103,7 @@ struct OrgLightBox: View {
     @ViewBuilder
     private var hisWords: some View {
         ForEach(row.over + box.messages, id: \.drawnId) { m in
-            let later = row.later[m.id], key = "\nwords\n\(box.key)\(m.id)"
+            let later = row.later[m.id], key = OrgLightCard.wordsKey(box.key, m.id)
             if let title = later?.title { Text(MarkdownParser.inline(title)).font(.body.weight(.semibold)).handlingFilePathLinks().accessibilityAddTraits(.isHeader) }
             if whole || bare, let to = row.replyTo[m.id] { note("Reply to: \(to)", id: "org.thread.box.replyTo").lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing) }
             // Over an answer that waits they are one line, and whole on a tap.

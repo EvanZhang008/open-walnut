@@ -83,6 +83,56 @@ final class ChatCardPickTests: XCTestCase {
         XCTAssertEqual(ComposerDrafts.shared.draft(card), "Only for the header")
     }
 
+    /// In the new look a choice can be taken back for its seconds, on this card or any other that draws the question; his words are then
+    /// in their box again. Left alone it goes once, with them.
+    func testInTheNewLookAChoiceCanBeTakenBack() async throws {
+        func light(_ on: Bool) throws {
+            let json = #"{"config":{"experimental":{"threads_light_card":\#(on)}}}"#
+            ServerClientSettings.shared.adopt(try JSONDecoder().decode(ServerConfigInfo.self, from: Data(json.utf8)))
+        }
+        try light(true)
+        KeptWrites.eraseAll()
+        let acks = OrgDecisionAcks.shared
+        defer {
+            for key in acks.stages.keys { acks.undo(key) }
+            KeptWrites.eraseAll()
+            try? light(false)
+        }
+        let m = try model(), (row, answer) = try options(m), box = OrgThreadFollowUpDraft.boxKey(card: card, box: answer.key)
+        defer { ComposerDrafts.shared.clear(box) }
+        func until(_ done: () -> Bool) async { for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(10)) } }
+        func drawn() throws -> (choice: ChatCardFact.Choice?, undo: Bool) {
+            var undoable: Set<String> = []
+            let fact = try XCTUnwrap(ChatCardsModel.facts([tiles], in: list, byReply: false, now: Date())[tiles])
+            let f = ChatCardsModel.held(fact, m.ackKey(tiles), acks.picks, undoable: &undoable)
+            return (f.answers.first { $0.choice != nil }?.choice, undoable == [row.foldKey])
+        }
+        for goes in [false, true] {
+            ComposerDrafts.shared.setDraft("Only for the header", key: box)
+            OrgThreadFollowUpDraft.setLock(OrgKeysBelow.decisionLock("Which colour do you want?"), card: box)
+            m.choose(row, row.choice.options[1])
+            await until { !acks.picks.isEmpty }
+            XCTAssertEqual(try drawn().choice?.word, "Chose Theme two")
+            XCTAssertEqual(try drawn().choice?.picked, "b")
+            XCTAssertTrue(try drawn().undo, "it cannot be taken back")
+            XCTAssertEqual(KeptWrites.all().count, 1, "it is not on disk from the press on")
+            XCTAssertEqual(ComposerDrafts.shared.draft(box), "", "his words stand in their box and on their way")
+            XCTAssertEqual(sent.count, 0)
+            if goes {
+                acks.goAll()
+                await until { sent.count == 1 && acks.picks.isEmpty }
+                XCTAssertEqual(sent.map(\.pick), ["Theme two"])
+                XCTAssertEqual(sent.first?.text, "Theme two\n\nOnly for the header")
+                XCTAssertEqual(m.picks[tiles]?.choice.picked, "b")
+            } else {
+                acks.takesBack(try XCTUnwrap(m.ackKey(tiles)).key)
+                XCTAssertNil(try drawn().choice?.word)
+                XCTAssertEqual(ComposerDrafts.shared.draft(box), "Only for the header")
+                XCTAssertEqual(KeptWrites.all(), [])
+            }
+        }
+    }
+
     func testTheBoxOfAWaitingDecisionAnswersIt() throws {
         let m = try model(), (row, answer) = try options(m)
         let foot = TimelineCardFoot(card: "c", threadId: tiles, title: "Sample file A", answer: answer.key, line: "9:00",

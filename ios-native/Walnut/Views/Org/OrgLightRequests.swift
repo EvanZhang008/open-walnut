@@ -36,12 +36,22 @@ extension OrgLightCard {
         /// The place of its parts among the page's (`OrgCardWindow`).
         var headKey: String { "\nreq\n\(id)" }
         var writeKey: String { "\nwrite\n\(id)" }
+        var liveKey: String { "\nlive\n\(id)" }
         /// He opened its line (`OrgListVisit.Card.open`).
         var foldKey: String { "\nhandled\n\(id)" }
     }
 
     /// The places of the card's own parts, and its line for the Requests that are handled whole.
     static let headKey = "\nhead", footKey = "\nfoot", pastKey = "\npast"
+
+    /// He opened all of a long answer, or of a message of his over an answer that waits (`OrgListVisit.Card.open`).
+    static func fullKey(_ box: String) -> String { "\nfull\n\(box)" }
+    static func wordsKey(_ box: String, _ message: String) -> String { "\nwords\n\(box)\(message)" }
+
+    /// The Request the agent writes in now: that of his message `his` it answers, else the last that stands. Nil: none does.
+    func writing(_ his: String?) -> Request? {
+        his.flatMap { m in live.last { $0.rows.contains { $0.box.messages.contains { $0.id == m } } } } ?? live.last
+    }
 
     /// `rows`, in the order of time, by their Request. One the server puts in none is a Request of its own, unless it goes on
     /// under one that stands: his words sent on a reply of it (`sent`), or in answer to a message of it, or that wait for nothing.

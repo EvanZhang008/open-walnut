@@ -14,12 +14,12 @@ extension TimelineRowBuilder {
         let ink = TimelineCardPlace(id: id, greyed: answer.map { !$0.waits } == true, light: place.light)
         let inner = TimelineCardLook.lightWidth(width)
 
-        var rows = [lightHead(place, fact: fact, answer: answer, width: width)]
+        var rows = [lightHead(place, fact: fact, answer: answer, at: message.createdAt, width: width)]
         rows += (answer?.asked ?? []).map { saidRow(place, $0, fact: fact, asked: true, width: inner, expanded: expanded) }
 
         fillsText = true
         var body = wordRows(words, width: inner, namespace: namespace, from: next)
-        if let question = answer?.choice?.question ?? (answer?.decides == true ? answer?.question : nil) {
+        if let question = answer?.choice?.question ?? (answer?.decides == true || answer?.asksToo == true ? answer?.question : nil) {
             body += wordRows(Self.bold(question), width: inner, namespace: namespace, from: next + body.count)
         }
         fillsText = false
@@ -59,16 +59,19 @@ extension TimelineRowBuilder {
                            height: TimelineCardLook.footHeight(foot), card: place)
     }
 
-    /// The Request's title, over the thread's; the thread's alone where there is none.
-    func lightHead(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, width: CGFloat) -> TimelineRow {
-        let row = TimelineCardRow(part: .name(request: answer?.request, waits: answer?.waits == true), threadId: fact.threadId, title: fact.title, word: "")
+    /// The Request's title, over the thread's; the thread's alone where there is none. `at`: when the reply was written; nil: it still
+    /// is. Such a card has the second line's room from its first word on, and keeps it: saved, its words stay where they are.
+    func lightHead(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, at: String?, width: CGFloat) -> TimelineRow {
+        let request = at == nil ? fact.writing : answer?.request
+        let row = TimelineCardRow(part: .name(request: request, waits: answer?.waits == true), threadId: fact.threadId, title: fact.title, word: "")
         let bold = OrgOptionLook.name, small = TimelineTextStyler.footnoteFont
         let room = TimelineCardLook.lightWidth(width) - TimelineMetrics.hMargin * 2
         func tall(_ words: String, _ font: UIFont) -> CGFloat {
             ceil(TimelineMetrics.hostedTextHeight(lines: max(1, wrappedLineCount(words, font: font, width: room)), font: font))
         }
-        return TimelineRow(id: place.id, revision: 0, content: .threadCard(row),
-                           height: answer?.request.map { tall($0, bold) + 2 + tall(fact.title, small) } ?? tall(fact.title, bold), card: place)
+        let came = at == nil || cards?.writing[fact.threadId].map { since in at.flatMap(WalnutTask.parseISO).map { $0 >= since } ?? true } == true
+        let second = request != nil ? 2 + tall(fact.title, small) : came ? 2 + tall("", small) : 0
+        return TimelineRow(id: place.id, revision: 0, content: .threadCard(row), height: tall(request ?? fact.title, bold) + second, card: place)
     }
 
     /// Words of his: the emoji under them hangs in room that is always there.

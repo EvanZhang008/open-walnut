@@ -250,6 +250,21 @@ final class OrgLightPageTests: XCTestCase {
         }
     }
 
+    /// The answer he saw being written takes its own place once it is saved: it never waits behind the key.
+    func testAnAnswerHeSawGrowStandsAtOnce() throws {
+        let page = OrgLightPage(), (window, scroll) = list(at: 0), views = (0..<3).map { _ in OrgCardWindow.Visit() }, drawn = OrgDrawnOpen()
+        page.window = window
+        _ = draw(page, try steps(), drawn)
+        stands(window, "g", view: views[0], 0...480)
+        stands(window, "g\n\nhead", card: "g", view: views[1], 10...50)
+        stands(window, "g\ntm-3", card: "g", view: views[2], 300...400)
+        page.writes("tm-4", on: "g")
+        let t = try steps(more: true), c = draw(page, t, drawn)
+        XCTAssertEqual(c.rows.count, 4)
+        XCTAssertEqual(c.replies(of: t).filter(\.held).count, 0)
+        withExtendedLifetime((window, scroll, views)) {}
+    }
+
     /// The word beside a handled answer folds it at once, and one that waits again stands again.
     func testHisPressOnTheWordFoldsIt() throws {
         let page = OrgLightPage(), drawn = OrgDrawnOpen()

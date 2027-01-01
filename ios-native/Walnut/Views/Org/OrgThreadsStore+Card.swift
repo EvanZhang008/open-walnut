@@ -62,4 +62,15 @@ extension OrgThreadsStore {
         out.drawn = OrgThreadSent(text, on: t, ref: box, says: on, now: Date()).message
         return out
     }
+
+    /// A choice pressed on a card of the chat, the same way: what `answerFromCard` makes of it. `box`: what draws its question there.
+    func chosenWords(_ t: OrgThread, _ asked: OrgThreadAsked, _ option: OrgThread.Option, _ words: String, typed: String, pictures: [ImagePayload], draftKey: String?,
+                     sessionId: String, cardAt: String?, box: OrgThreadBoxes.Box?) -> KeptWrites.Words {
+        let press = asked.press(option.label)
+        var out = sendWords(t.id, sessionId: sessionId, AnswerFields.optionWithWords(option.label, words), pictures: pictures, box: asked.to, press: press,
+                            question: asked.to == nil ? press?.ask : asked.id, typedIn: draftKey, typed: typed, asMessage: false,
+                            drew: cardDrew(t, draftKey, picked: true, cardAt: cardAt, acts: (asked.to?.names ?? []) + [asked.id]))
+        if let box { out.card = .init(asked, of: t, on: OrgLightCard.on(box, of: t, option: option, visit: UUID())) }
+        return out
+    }
 }

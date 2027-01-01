@@ -111,7 +111,15 @@ extension ChatThreadCardsUITests {
         shot(app, "27-new-look-question")
         let place = option.frame.minY
         option.tap()
-        XCTAssertTrue(poll { self.state.sends.count == 1 }, "the choice was not sent")
+        // It can be taken back for ten seconds, and goes then.
+        let undo = element(app, "chat.card.undo.\(Self.hoseID)")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "his choice has no Undo")
+        XCTAssertEqual(option.frame.minY, place, accuracy: 0.5, "his choice moved the list")
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 5), "the Undo stayed for a choice that is taken back")
+        XCTAssertEqual(state.sends.count, 0, "taken back, it went")
+        option.tap()
+        XCTAssertTrue(pollUntil(timeout: 25) { self.state.sends.count == 1 }, "the choice was not sent")
         XCTAssertEqual(state.sends.first?["threadPick"] as? String, "Thirty metres")
         XCTAssertTrue(element(app, "chat.card.did.\(Self.hoseID)").waitForExistence(timeout: 15), "the card does not say that he is through with it")
         XCTAssertEqual(option.frame.minY, place, accuracy: 0.5, "his choice moved the list")
