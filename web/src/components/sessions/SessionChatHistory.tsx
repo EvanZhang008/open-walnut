@@ -1152,13 +1152,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     taskId: earlierSessionsTaskId, sessionId, switchedAt: earlierSessionsAt, messages,
     fromStart: stagesFromStart, ready: !loading || messages.length > 0,
   });
+  const stageRows = stages.at;
   const gapAt = useMemo(() => {
     const at = new Map<number, HistoryGap | ResolvedSkip | 'stages'>();
-    for (const i of stages.at.keys()) at.set(i, 'stages');
+    for (const i of stageRows.keys()) at.set(i, 'stages');
     for (const gap of gaps) { const i = gapIndex(messages, gap); if (i > 0) at.set(i, gap); }
     for (const skip of resolvedSkips) at.set(skip.end, skip);
     return at;
-  }, [messages, gaps, resolvedSkips, stages.at]);
+  }, [messages, gaps, resolvedSkips, stageRows]);
   const gapDivider = (index: number) => {
     const gap = gapAt.get(index);
     if (gap === 'stages') return null; // drawn as rows of their own (stagesBefore)

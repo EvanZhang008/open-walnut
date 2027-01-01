@@ -7,7 +7,7 @@
  * that opens. A divider says where the engine changed and what went along.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
+import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { apiGet } from '@/api/client';
 import { ApiError } from '@/api/api-error';
 import { fetchTaskSessions, type TaskSessionRow } from '@/api/engine-switch';
@@ -142,7 +142,7 @@ function EarlierSessionBlock({ stage, onOpen }: { stage: Stage; onOpen?: (sid: s
         <div ref={bodyRef} className="task-earlier-body chat-earlier">
           {!read && !failed && <LoadingState size="row" title="Loading this session…" />}
           {failed === 'unreadable' && <UnavailableState size="row" title={read ? 'The earlier turns could not be read' : 'This session could not be read'} onRetry={() => load(read)} />}
-          {(failed === 'nothing' || (read && parts.length === 0 && !read.more)) && <p className="chat-earlier-steps" data-testid="task-earlier-nothing">Nothing was said here.</p>}
+          {(failed === 'nothing' || (read && parts.length === 0 && !read.more)) && <EmptyState size="row" title="Nothing was said here" testId="task-earlier-nothing" />}
           {read?.more === 'page' && failed === null && (
             <LoadEarlierButton loading={asked === 'older'} onClick={() => load(read)} />
           )}

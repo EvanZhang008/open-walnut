@@ -64,6 +64,7 @@ const SITES: Record<string, { why: Why; how: string; calls?: number }> = {
   'src/core/sessions/auto-recover-env.ts dropMessage': { why: 'walnut-own', how: 'a restart\'s resume line that waited past its cap (a start death\'s line, the user\'s, is never dropped)' },
   'src/core/sessions/context-full-recovery.ts deleteQueued': { why: 'discard', how: 'its own resend note, on a Stop the person pressed' },
   'src/core/sessions/safeguard-switch.ts deleteQueued': { why: 'discard', how: 'its own resend note, on a Stop the person pressed' },
+  'src/core/sessions/engine-switch-io.ts takeBackHeldRows': { why: 'went-another-way', how: 'he called the switch off: what he had said for the next session goes back to the message box he pressed it over, or to the session that stays when that page is gone' },
   'src/core/sessions/folder-gone.ts startFresh': { why: 'went-another-way', how: 'the rows rode the first line of the new conversation' },
   'src/core/sessions/handed-holds.ts queueLinesOnHost': { why: 'went-another-way', how: 'a hand-over that failed part-way: the leader delivers those lines itself' },
   'src/core/sessions/host-lifecycle.ts discardQueuedRow': { why: 'discard', how: 'a Discard of a row this host keeps' },

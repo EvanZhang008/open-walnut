@@ -162,7 +162,10 @@ engineSwitchV1Router.delete('/tasks/:id/switch-engine', async (req: Request, res
     const { cancelPendingSwitch, sendInstead } = await import('../../core/sessions/engine-switch.js')
     const deliver = body.deliver === true || req.query.deliver === '1'
     const only = typeof req.query.only === 'string' && req.query.only ? req.query.only : undefined
-    const toBox = req.query.to_box === '1' && !callerSid(req) ? await (await import('./session-extras-v1.js')).rowCallerOf(req) : undefined
+    const asker = req.query.to_box === '1' ? await (await import('./session-extras-v1.js')).rowCallerOf(req) : undefined
+    // Only a person's page has a message box (or a browser under test): what a session or a script would be handed is lost.
+    const { automatedRowCaller, callerIsPerson } = await import('../../core/sessions/person-row-guard.js')
+    const toBox = asker && (callerIsPerson(asker) || await automatedRowCaller('api')) ? asker : undefined
     const out = await cancelPendingSwitch(String(req.params.id), { deliver, callerSid: callerSid(req), ...(only ? { only } : {}), ...(toBox ? { toBox } : {}) })
     // The page went away before it had them: they go to the session, as with no box open.
     if (out.back && res.destroyed) { await sendInstead(String(req.params.id), out.back); endForGoneClient(res); return }

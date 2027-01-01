@@ -7,12 +7,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const asked: Array<Record<string, unknown>> = []
 const sent: unknown[] = []
 let onAsk: () => void = () => {}
+let asker = 'human'
 const BACK = { messageIds: ['qm-1'], messages: ['Water the ferns.'], asSent: [null] }
 vi.mock('../../../src/core/sessions/engine-switch.js', () => ({
   cancelPendingSwitch: async (taskId: string, opts: Record<string, unknown>) => { asked.push({ taskId, ...opts }); onAsk(); return { cancelled: true, ...(opts.toBox ? { back: BACK } : {}) } },
   sendInstead: async (taskId: string, back: unknown) => { sent.push([taskId, back]) },
 }))
-vi.mock('../../../src/web/routes/session-extras-v1.js', () => ({ rowCallerOf: async () => ({ by: 'human', door: 'api' }) }))
+vi.mock('../../../src/web/routes/session-extras-v1.js', () => ({ rowCallerOf: async () => ({ by: asker, door: 'api' }) }))
 
 const { engineSwitchV1Router } = await import('../../../src/web/routes/engine-switch-v1.js')
 
@@ -26,7 +27,7 @@ async function del(query: Record<string, string>, headers: Record<string, string
   return { status: res.statusCode, body: res.body, destroyed: res.destroyed }
 }
 
-beforeEach(() => { asked.length = 0; sent.length = 0 })
+beforeEach(() => { asked.length = 0; sent.length = 0; asker = 'human' })
 
 describe('calling off a switch', () => {
   it('a page with its box open gets what waited, for the one it names', async () => {
@@ -38,6 +39,12 @@ describe('calling off a switch', () => {
   it('a page that went away before it had them: they go to the session', async () => {
     await del({ to_box: '1', gone: '1' })
     expect(sent).toEqual([['t-1', BACK]])
+  })
+
+  it('a session or a script that asks for it is handed nothing: the words stay with the task', async () => {
+    asker = 'agent (a local process)'
+    expect((await del({ to_box: '1' })).body).toEqual({ cancelled: true })
+    expect(asked[0]).not.toHaveProperty('toBox')
   })
 
   it('without it, as from the phone, nothing is asked back', async () => {
