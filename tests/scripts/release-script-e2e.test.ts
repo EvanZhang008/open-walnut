@@ -274,6 +274,58 @@ describe('a stable from a release branch', { timeout: 120_000 }, () => {
     expect(git('tag', '--list')).toBe('')
   })
 
+  it('takes a pick beside lines main has changed since, and none that changes other lines than main did', async () => {
+    const lines = (...over: [number, string][]) => `${['one', 'two', 'three', 'four', 'five'].map((l, i) => over.find(([n]) => n === i)?.[1] ?? l).join('\n')}\n`
+    git('checkout', '-q', 'main')
+    const start = commit('list.txt', lines(), 'feat: a list')
+    commit('list.txt', lines([0, 'ONE']), 'feat: not ready')
+    const listFix = commit('list.txt', lines([0, 'ONE'], [2, 'THREE']), 'fix: the third line')
+    git('push', '-q', 'origin', 'main')
+    const branch = () => { git('checkout', '-q', '-B', 'release/0.5.2', start) }
+    const judged = async () => { git('push', '-q', '-f', 'origin', 'release/0.5.2'); return (await release('green', '0.5.2')).out }
+
+    const named = (sha: string) => `fix: the third line\n\n(cherry picked from commit ${sha})`
+    branch()
+    commit('list.txt', lines([2, 'THREE'], [4, 'FIVE']), named(listFix))
+    expect(await judged(), 'a line more than main changed').toContain('holds what main does not')
+    branch()
+    commit('list.txt', lines([2, 'THREE']), 'fix: the third line')
+    expect(await judged(), 'no commit of main named').toContain('holds what main does not')
+    branch()
+    const mine = commit('list.txt', lines([2, 'THREE']), 'fix: the third line')
+    branch()
+    commit('list.txt', lines([2, 'THREE']), named(mine))
+    expect(await judged(), 'the commit it names is not on main').toContain('holds what main does not')
+
+    // The same change as main's, and still not main's: put in another place, put in twice, and a merge that drops one side.
+    git('checkout', '-q', 'main')
+    const added = commit('list.txt', lines([0, 'ONE'], [2, 'THREE'], [3, 'four\nguard']), 'fix: a guard after the fourth line')
+    git('checkout', '-q', '-b', 'side', listFix)
+    const side = commit('side.txt', 'side\n', 'feat: a side')
+    git('checkout', '-q', 'main')
+    git('merge', '-q', '--no-ff', '-m', 'merge: a side', side)
+    const merge = git('rev-parse', 'HEAD')
+    git('push', '-q', 'origin', 'main')
+    branch()
+    commit('list.txt', lines([1, 'two\nguard']), named(added))
+    expect(await judged(), 'in another place').toContain('holds what main does not')
+    branch()
+    git('cherry-pick', '-x', added)
+    commit('list.txt', lines([3, 'four\nguard\nguard']), named(added))
+    expect(await judged(), 'twice').toContain('holds what main does not')
+    git('checkout', '-q', '-B', 'release/0.5.2', start)
+    git('merge', '-q', '-s', 'ours', '-m', named(merge), listFix)
+    expect(await judged(), 'a merge that drops what it merged').toContain('holds what main does not')
+
+    branch()
+    git('cherry-pick', '-x', listFix)
+    expect(git('rev-list', '--cherry-pick', '--left-only', 'HEAD...main'), 'the case: git alone calls it another patch').toBe(git('rev-parse', 'HEAD'))
+    expect(await judged()).not.toContain('holds what main does not')
+    expect(git('tag', '--list')).toBe('v0.5.2')
+    expect(carriesRelease(run, 'v0.5.2', 'main'), 'what main ships next goes on after it').toBe(true)
+    expect(carriesRelease(run, 'v0.5.2', `${listFix}^`)).toBe(false)
+  })
+
   it('refuses a branch without the code the last stable ships', async () => {
     // 0.5.2 shipped from main's newest commit, its tag on a commit of its own (release.yml, job promote).
     git('checkout', '-q', '--detach', fix)

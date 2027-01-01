@@ -438,9 +438,10 @@ as it is, and nothing about "all green before it ships" changes:
 2. **Fix on main, then pick.** `git cherry-pick -x <main's commit>`, unchanged, and not one main
    reverted since. Then ask `bun run release -- <x.y.z> --dry-run`: it checks the branch before
    it asks about CI, so a pick that no longer matches main's shows before a run of three hours. A
-   pick that conflicts, or applies beside lines that differ here (about one clean pick in five,
-   200 to 1000 commits back), needs what it builds on picked first, or a newer cut. Not green
-   after two days: cut again from a newer commit, under the same rule.
+   pick that applies beside lines that differ here (about one clean pick in five, 200 to 1000
+   commits back) counts as main's when picking the commit its `-x` line names gives the same
+   files again. One that conflicts needs what it builds on picked first, or a
+   newer cut. Not green after two days: cut again from a newer commit, under the same rule.
 3. **Test** with the whole of CI: `gh workflow run ci.yml --ref release/<x.y.z>`. A job GitHub
    gave no machine is run again; one that ran and failed is fixed.
 4. **Release** from a clean checkout of the branch: `bun run release -- <x.y.z> [--notes <file>]`

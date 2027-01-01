@@ -25,13 +25,35 @@ export function isReleaseRoll(git, sha) {
 }
 
 /**
- * The commits of `rev` that `main` does not hold, neither themselves nor as the same patch
- * (whitespace and line numbers aside), the release commit aside. A pick that had to be changed to
- * apply is another patch, and so is one whose neighbouring lines differ here: named too.
+ * Whether `sha` is a pick (`git cherry-pick -x`) of a commit `main` holds, told by making that pick
+ * again: the same start and the same commit of main give the same files. So the lines beside the
+ * change may differ, and a pick finished or edited by hand, put in another place or made of a merge
+ * is none. No merge driver of this machine has a say, and a git without `merge-tree --write-tree`
+ * (before 2.38) answers no.
+ */
+function isPickOf(git, sha, main) {
+  const single = (rev) => git(['rev-list', '--parents', '-n', '1', rev]).split(' ').length === 2
+  if (!single(sha)) return false
+  const named = git(['log', '-1', '--format=%B', sha]).matchAll(/^\(cherry picked from commit ([0-9a-f]{40})\)$/gm)
+  return [...named].some(([, from]) => {
+    try {
+      git(['merge-base', '--is-ancestor', from, main])
+      if (!single(from)) return false
+      // The pick's start as a child of main's commit before the fix: merging the fix into it is the pick.
+      const start = git(['-c', 'user.name=pick', '-c', 'user.email=pick@localhost', 'commit-tree', `${sha}^^{tree}`, '-p', `${from}^`, '-m', 'pick'])
+      return git(['-c', 'core.attributesFile=/dev/null', 'merge-tree', '--write-tree', start, from]) === git(['rev-parse', `${sha}^{tree}`])
+    } catch { return false }
+  })
+}
+
+/**
+ * The commits of `rev` that `main` does not hold: not themselves, not as the same patch
+ * (whitespace and line numbers aside), not as a clean pick of a commit of main it names. The
+ * release commit aside. A pick that had to be changed to apply is named too.
  */
 export function onlyOnBranch(git, rev, main) {
   return git(['rev-list', '--cherry-pick', '--left-only', `${rev}...${main}`]).split('\n').filter(Boolean)
-    .filter((sha) => !isReleaseRoll(git, sha))
+    .filter((sha) => !isReleaseRoll(git, sha) && !isPickOf(git, sha, main))
 }
 
 /**
