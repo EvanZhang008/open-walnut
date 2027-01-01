@@ -32,6 +32,7 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { wasTakenBack } from '@/api/kept-writes';
+import { whyNotSent } from './kept-press';
 import { useLeaveCard, type WordsSent } from './useLeaveCard';
 import { ownerName } from './thread-origin';
 import { useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
@@ -348,7 +349,7 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
     reply: async (text, images, draft) => { const r = await give('reply', text, images, draft); if (r !== true && r.why) throw new FollowUpRefused(r.why); return r === true; },
     // The card greys with its Undo; where nothing greys it leaves, and the Undo is a toast's (ack-undo-toast.ts).
     ack: () => { void give('choice', DECISION_ACK_TEXT, undefined, undefined, undefined, true).then((r) => { if (r !== true && r.why !== UNDONE && !wasTakenBack(t.id)) setFailed(r.why ?? true); }); },
-    failed: !wasTakenBack(t.id) && (failed || leave.failure?.how === 'choice'), sent: sentFor === t.updatedAt && !held, leave, seenNow,
+    failed: !wasTakenBack(t.id) && (failed || (leave.failure?.how === 'choice' && whyNotSent(t.id))), sent: sentFor === t.updatedAt && !held, leave, seenNow,
   };
 }
 

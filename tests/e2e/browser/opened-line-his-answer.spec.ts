@@ -1,6 +1,6 @@
 /**
- * A card asks him two different questions at once, and he answers the older one. From his press on, that question shows his choice
- * and nothing of it can be pressed again: right after the press, folded away with Hide all and opened again, and loaded again. The
+ * A card asks him two different questions at once, and he answers the older one. From his press on, that question shows his choice;
+ * another pick of it is his till the agent goes on with the first, and none after that: with the agent's reply there, folded away with Hide all and opened again, and loaded again. The
  * other question waits on, its choices and its Acknowledge his. Two ways a card comes to it: the task put the second question beside
  * the first, or another card was merged in. Real server, real keys, invented garden words.
  */
@@ -81,10 +81,10 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [l, look] of LOOKS.entries
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await shot(page, `${name}-0`)
 
-  /** His answer stands and cannot be given again; the other question waits, once. */
-  const answered = async (when: string, drawn = true) => {
+  /** His answer stands, to change while `changes`; the other question waits, once. */
+  const answered = async (when: string, drawn = true, changes = false) => {
     if (drawn) await expect(option(his.pick).first(), `${his.pick} is his choice, ${when}`).toHaveAttribute('data-chosen', 'true')
-    for (const label of his.q.of) await expect(live(label), `${label} is no choice to press, ${when}`).toHaveCount(0)
+    for (const label of his.q.of) await expect(live(label), `${label} is ${changes ? 'his' : 'no choice'} to press, ${when}`).toHaveCount(changes ? 1 : 0)
     for (const label of other.of) await expect(live(label), `${label} waits, ${when}`).toHaveCount(1)
     await expect(card.getByTestId('org-thread-decision-ack').filter({ visible: true }), `one Acknowledge of a question, ${when}`).toHaveCount(1)
     if (look === 'plain') await expect(card.getByTestId('org-thread-state').first()).toHaveText('Needs you')
@@ -95,7 +95,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [l, look] of LOOKS.entries
   }
   await option(his.pick).click()
   await expect.poll(served, { timeout: 30_000 }).toEqual([his.pick])
-  await answered('once the server has it')
+  await answered('once the server has it', true, true)
   await shot(page, `${name}-1-picked`)
   await nodeSays(request, task, id, { state: 'answered', reply: `${his.pick} it is.` })
   const reply = card.getByText(`${his.pick} it is.`).filter({ visible: true })

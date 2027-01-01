@@ -7,7 +7,8 @@
  *  3. Once what he chose has folded to a line, Back shows it.
  *  4. 0 and V belong to the Request he reads, also where its field is not in sight yet.
  *  5. A pick under a long answer whose beginning was never on his screen leaves that answer unread, in both ways.
- *  6. A pick the server refused says why in the foot.
+ *  6. A pick the server refused says why in the foot and on its card.
+ *  7. Another pick on the first of two questions takes one line in the foot, with its Undo, and Z is that Undo.
  *
  * Stills: LOOK_SHOTS (thread-look-helpers.ts).
  */
@@ -58,12 +59,14 @@ test.beforeAll(async ({ request }) => {
     const withOther = (n: number, x: Pick<ReturnType<typeof two>, 'title' | 'messages'>) => ({ ...x, messages: [...x.messages, req(n, 2, 15, 'How is the roof?', [reply(n, 4, 12, { text: `The roof holds.\n\n${[LINES, LINES, LINES].join('\n\n')}` })])] })
     /** One question, with an answer over it and one he asked about before. */
     const one = (t: number, title: string) => { const x = two(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.filter((_, n) => n !== 1) }] } }
+    /** Two answers over a question whose answer goes out: the second is far down. */
+    const twice = (t: number, title: string) => { const x = two(t, title, OUT), m = x.messages[0]!, [a, , q] = m.replies; return { ...x, messages: [{ ...m, replies: [{ ...a, text: `Nine are whole.\n\n${LINES}` }, reply(t, 4, 30, { text: 'The tenth leaks at the rim.' }), q] }] } }
     /** The question of a Request whose answer is longer than any card. */
     const long = (t: number, title: string) => { const x = one(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.map((r, n) => (n ? r : { ...r, text: `Nine are whole.\n\n${[LINES, LINES, LINES].join('\n\n')}` })) }] } }
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
-      two(1, 'The yard'), two(17, 'The quay'), two(18, 'The weir'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
-      long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'),
+      two(1, 'The yard'), two(17, 'The quay'), two(18, 'The weir'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), two(21, 'The sluice', OUT), two(22, 'The wharf', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
+      long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'), long(19, 'The dyke'), long(20, 'The lock'), twice(23, 'The gully'), twice(24, 'The gate'),
       { id: idOf(w, 7), title: 'The long row', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: Array.from({ length: 5 }, (_, n) => req(7, n + 1, 90 - n * 5, `How is part ${n + 1}?`, [reply(7, n + 1, 60 - n * 5, { text: `Part ${n + 1} is dug.\n\n${LINES}\n\n${LINES}` })])) },
       { id: idOf(w, 8), title: 'The lawn', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: [req(8, 1, 90, 'How is the lawn?', [reply(8, 1, 60, { text: 'It was cut.' })])] },
     ] }))
@@ -165,6 +168,29 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => numbersOf(page, 'Zinc')).toBe(true)
   })
 
+  for (const [n, title, way] of [[21, 'The sluice', 'thread'], [22, 'The wharf', 'request']] as const) test(`another pick on the first of two takes one line, and Z takes it back (${way})`, async ({ page, request }) => {
+    await open(page, w, way)
+    await go(page, title, 'Zinc')
+    await option(page, 'Zinc').click()
+    await expect.poll(() => said(request, w, n), { timeout: 40_000 }).toContain('Zinc')
+    await expect(at(page, 'one-card-back').last()).toHaveText('Back')
+    await page.keyboard.press('z')
+    await expect.poll(() => numbersOf(page, 'Wood')).toBe(true)
+    await page.keyboard.press('2')
+    const did = at(page, 'one-card-did')
+    await expect(did).toContainText('Chose Wood')
+    await framesDrawn(page, 60)
+    await still(page, `t-changed-${way}`, w)
+    await expect(did.getByText('Chose Wood')).toHaveCount(1)
+    await page.keyboard.press('z')
+    await framesDrawn(page, 60)
+    await expect(did, 'nothing says what he took back').not.toContainText('Chose Wood')
+    await expect(option(page, 'Zinc')).toHaveAttribute('data-chosen', 'true')
+    // Longer than it would have waited.
+    await page.waitForFunction((since) => performance.now() - since > 12_000, await page.evaluate(() => performance.now()))
+    expect(await said(request, w, n)).not.toContain('Wood')
+  })
+
   for (const [n, title, way] of [[11, 'The fence', 'thread'], [12, 'The ditch', 'request']] as const) test(`back on what he chose: the answer he had read over it stays read (${way})`, async ({ page, request }) => {
     await open(page, w, way)
     await go(page, title, 'The small one')
@@ -231,6 +257,49 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await still(page, 't-refused', w)
     const words = at(page, 'one-card-did').locator('.one-card-did-words').last()
     expect(await words.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'whole').toBe(true)
+    await page.keyboard.press('z')
+    await framesDrawn(page, 30)
+    await expect(thing(page), 'and so does its card').toContainText('Not sent: this asks you something else now.')
+    await expect(thing(page)).not.toContainText('Not sent. Try again.')
+  })
+
+  for (const way of ['thread', 'request'] as const) test(`his typed answer that waits to go takes one line, and Z takes it back (${way})`, async ({ page }) => {
+    await open(page, w, way)
+    await go(page, way === 'thread' ? 'The gully' : 'The gate', 'The small one')
+    const field = thing(page).locator('.org-thread-box-choices textarea, .org-thread-box-field textarea').last()
+    await option(page, 'The deep one').scrollIntoViewIfNeeded()
+    await field.fill('neither, they both leak')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowRight')
+    await framesDrawn(page, 40)
+    await page.keyboard.press('ArrowLeft')
+    await framesDrawn(page, 40)
+    await field.click()
+    await field.press('Enter')
+    await framesDrawn(page, 90)
+    await still(page, `t-held-${way}`, w)
+    const did = at(page, 'one-card-did').locator('.one-card-did-one')
+    await expect(did, 'one press, one line').toHaveCount(1)
+    await expect(did).toContainText(/Replied.*sends in \d+ s.*Undo/)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('z')
+    await framesDrawn(page, 60)
+    await expect(at(page, 'one-card-goes')).toHaveCount(0)
+    await expect(field, 'his words are in their field again').toHaveValue('neither, they both leak')
+  })
+
+  for (const way of ['thread', 'request'] as const) test(`his typed answer stands under an older one he has not read, as it was said (${way})`, async ({ page }) => {
+    await open(page, w, way)
+    await go(page, way === 'thread' ? 'The dyke' : 'The lock', 'The small one')
+    await option(page, 'The small one').scrollIntoViewIfNeeded()
+    await thing(page).locator('textarea').first().fill('neither, they both leak')
+    await thing(page).locator('textarea').first().press('Enter')
+    await framesDrawn(page, 60)
+    if (!(await thing(page).getByText('neither, they both leak').count())) { await page.keyboard.press('z'); await framesDrawn(page, 60) }
+    await still(page, `t-typed-${way}`, w)
+    const tops = await thing(page).evaluate((el) => ['Row 9 was walked', 'neither, they both leak'].map((words) => { const all = [...el.querySelectorAll('p, .org-request-words, .org-thread-compact-words, span')].filter((x) => x.textContent!.includes(words) && x.getBoundingClientRect().height > 0); return all.length ? Math.round(all.at(-1)!.getBoundingClientRect().top) : null }))
+    expect(tops.every((y) => y !== null)).toBe(true)
+    expect(tops[0]).toBeLessThan(tops[1]!)
   })
 
   for (const [title, how] of [['The stable', 'in a Request that stands'], ['The stile', 'with its whole Request']] as const) test(`what he chose has folded ${how}: Back opens that line and no other`, async ({ page }) => {

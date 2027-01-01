@@ -68,10 +68,10 @@ function lateWords(w: KeptWrite, err: unknown): string {
   if (err instanceof ApiError && errorBodyCode(err.body) === 'thread_changed') return LATE_WORDS;
   return failureWords(err);
 }
-/** Why what he sent on `thread` last did not go. */
+/** Why what he sent on `thread` last did not go, where the server said why. */
 export function whyNotSent(thread: string): string {
-  const last = notSentOf(thread);
-  return last ? lateWords(last.w, last.err) : 'Not sent';
+  const last = notSentOf(thread), says = last && (last.err instanceof ApiError || (last.err instanceof Error && (SAYS_WHY.test(last.err.message) || last.err.message === LATE_WORDS)));
+  return says ? lateWords(last.w, last.err) : 'Not sent. Try again.';
 }
 
 function ended(w: KeptWrite, end: KeptEnd): void {
@@ -91,7 +91,9 @@ function ended(w: KeptWrite, end: KeptEnd): void {
     }
     // He took it back himself: his words are in their field again, and there is nothing to tell him.
     const back = end.err instanceof TakenBack;
-    if (back && !drafts.length && wordsIn(w).trim() && !wordsToField(w, undefined)) keepUnsent(w, 'Taken back');
+    // A pick alone leaves nothing behind: its question asks him again.
+    const pickAlone = wordsIn(w).trim() === w.body?.threadPick && !w.pictures?.length && !w.body?.imageRefs;
+    if (back && !drafts.length && wordsIn(w).trim() && !pickAlone && !wordsToField(w, undefined)) keepUnsent(w, 'Taken back');
     if (!back) {
       log.warn('kept-press', 'a press kept from an earlier page was refused', { id: w.id, threadId: w.thread, path: w.path, error: String(end.err) });
       const why = lateWords(w, end.err);

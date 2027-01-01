@@ -181,7 +181,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   dealt.current ??= new Map(things.filter((x) => x.asks && x.needs && heldThreads().has(x.t.id)).map((x) => [x.id, { gone: false, said: x.said }]));
   // The one on show as he came to it: its thread's stay and what of the thread needed him then, whether it needed him since, what
   // it said he chose, whether he sent words from it, and which of its boxes and words his presses took so far.
-  const landed = useRef<{ id: string; stay: Stay | undefined; newest: string; needed: boolean; word: string; sent: boolean; boxes: ReadonlySet<string>; /** The box of his last press that left it here. */ last?: string; words: number; /** How many of it asked him as his words went, till theirs is done with: 0 none. */ wrote: number; /** His answer to a question kept open beside its own, not said yet; those he gave here; and how many of them its words count. */ gave?: Gave; asked: ReadonlySet<string>; skip: number; /** The other option he pressed where his pick stood, till its line is there. */ chose?: { label: string; /** What this page had sent on the thread by then: its line comes once the pick is on its way, for a card that goes before that takes it along. */ sent: number }; /** He pressed a key of it that answers or reads. */ acts?: true } | null>(null);
+  const landed = useRef<{ id: string; stay: Stay | undefined; newest: string; needed: boolean; word: string; sent: boolean; boxes: ReadonlySet<string>; /** The box of his last press that left it here. */ last?: string; words: number; /** How many of it asked him as his words went, till theirs is done with: 0 none. */ wrote: number; /** His answer to a question kept open beside its own, not said yet; those he gave here; and how many of them its words count. */ gave?: Gave; asked: ReadonlySet<string>; skip: number; /** The line of a question's box says his words, not counted yet. */ boxed?: boolean; /** The other option he pressed where his pick stood, till its line is there. */ chose?: { label: string; /** What this page had sent on the thread by then: its line comes once the pick is on its way, for a card that goes before that takes it along. */ sent: number; /** Its words are counted out already. */ skips: boolean }; /** He pressed a key of it that answers or reads. */ acts?: true } | null>(null);
   // His last press, and the one whose answer brought the next one; none once he steps himself.
   const pressedAt = useRef(-Infinity), dealtAt = useRef(guard.anew ? performance.now() : -Infinity);
   const [, sent] = useReducer((n: number) => n + 1, 0);
@@ -269,6 +269,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       // An agent closed it, or he writes on it: it is out of his line by no press of his, and stays till he steps on.
       const shut = served.find((y) => !!t && threadKey(y) === threadKey(t))?.closed, stands = (!!shut && shut.by !== 'human') || writesIn(bodyRef.current);
       l.gave = undefined;
+      // Another pick on a question beside the thread's own is said by that question: one press, one line, or Z has the line with no Undo.
+      if (gave) l.chose = undefined;
       if (l.needed && !x?.needs && stands && !through && !l.sent) Object.assign(l, { stay, boxes: stay?.boxes ?? NO_BOXES, words, wrote: 0 });
       // One he came back to asks nothing: another pick on it, or words, and he is through again. An answer of his that was filed meanwhile is no press.
       if (l.sent || through || (l.needed ? !x?.needs && pressed && !stands : spoke || (!!l.chose && (pressed || writesOn(t?.id) > l.chose.sent)) || (!!l.acts && !!word && word !== l.word))) {
@@ -278,7 +280,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
         dealt.current.set(id, { gone: !x?.needs, said: y.said });
         // The press that ended it may have been said as a part of it a draw before, while the rest still waited: one press, one line, or its Undo leaves the other.
         const part = `${id} ${one.ack ?? (box && stay?.followed?.has(box) ? box : WORDS)}`;
-        setDid((d) => [...d.filter((p) => p.key !== id && p.key !== part), { ...(hold ? {} : heldAs(d, part)), ...named(one, stays, l) }]);
+        setDid((d) => [...d.filter((p) => p.key !== id && p.key !== part && !(gave && p.key === `${id} ${gave.ask}`)), { ...(hold ? {} : heldAs(d, part)), ...named(one, stays, l) }]);
         dealtAt.current = pressedAt.current;
         q = dealtWith(q);
       } else if (l.needed && x?.needs) {
@@ -292,7 +294,11 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
         if (gave) {
           const hold = claimHold(x.t.id);
           setDid((d) => [...d.filter((p) => p.key !== `${x.id} ${gave.ask}`), { was: x, key: `${x.id} ${gave.ask}`, id: x.id, part: true, thread: x.t.id, name: x.name, ack: WORDS, say: gave.word, word: gave.word, ...(gave.grace ? { grace: gave.grace } : {}), at: Date.now(), ...(hold ? { hold } : {}) }]);
+        } else if (spoke && !his && l.boxed) {
+          // His words to the question grey its box a draw before they are counted: that line says them.
+          l.boxed = false;
         } else if (his || spoke) {
+          l.boxed = his === DECISION_BOX && !spoke && choseWordOf(stays, x.t.id, his) === REPLIED_WORD;
           const hold = claimHold(x.t.id), wrote = spoke || !!stay?.followed?.has(his!);
           const one = { was: x, key: `${x.id} ${his ?? WORDS}`, id: x.id, part: true as const, thread: x.t.id, name: x.name, ...(wrote ? { sent: true as const } : {}), ack: his ?? WORDS, at: Date.now(), ...(hold ? { hold } : {}) };
           setDid((d) => [...d.filter((p) => p.key !== one.key && p.key !== `${x.id} ${WORDS}`), { ...(hold ? {} : heldAs(d, one.key)), ...named(one, stays, l) }]);
@@ -482,7 +488,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   /** His last pick there is on its way, or no read of the thread holds it yet: none can take its place, and the numbers wait for it. */
   const pickOut = (t: OrgThread): boolean => {
     const word = did.filter((d) => d.thread === t.id && !d.failed).map((d) => saysNow(staysNow(), d)).filter((w) => w.startsWith(CHOSE_WORD)).pop(), last = did.filter((d) => d.thread === t.id).pop();
-    return !heldThreads().has(t.id) && (keptWrites().some((w) => w.thread === t.id && !w.refused && !w.unheard) || (!!word && !!last && Date.now() - last.at < ANSWER_FILED_MS && !pickFiled(t, (label) => choseWord(label) === word)));
+    return !heldThreads().has(t.id) && (keptWrites().some((w) => w.thread === t.id && !w.refused && !w.unheard) || (!!word && !!last && Date.now() - last.at < ANSWER_FILED_MS && !pickFiled(served.find((x) => threadKey(x) === threadKey(t)) ?? t, (label) => choseWord(label) === word)));
   };
   const keysNow = (): CardKeys | null => {
     const body = bodyRef.current;
@@ -629,7 +635,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     // Another option of a decision he answered on a card that stays: the answer it stays for is unread still.
     const row = !outOfUse(e) && !early(e) ? (e.target as Element).closest('.org-answer-options') : null, other = row?.querySelector('[data-chosen]') ? [...row.querySelectorAll('button:not([data-chosen])')].find((b) => b.contains(e.target as Node)) : undefined, changes = !!other && !!now1?.needs;
     if (landed.current && (row || (e.target as Element).closest(READS_ALL))) landed.current.acts = true;
-    if (other && landed.current) { landed.current.chose = { label: labelOf(other), sent: writesOn(cur?.t.id) }; }
+    if (other && landed.current) { landed.current.chose = { label: labelOf(other), sent: writesOn(cur?.t.id), skips: changes }; }
     keepUnread(changes ? now1!.t.id : null);
     // It goes the way of words, and is none: its line is the pick's, with the wait and the Undo of it.
     if (changes && landed.current) landed.current.skip += 1;
@@ -653,7 +659,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     // It did not go, or he took it back: that question is his again.
     if (!gave) setDid((d) => d.filter((p) => !p.key.endsWith(` ${ask}`)));
     if (!l || drawn.current?.t.id !== thread) return;
-    if (gave) { several.current.add(thread); l.gave = { ...gave, ask }; l.asked = new Set(l.asked).add(ask); l.skip += 1; } else if (l.asked.has(ask)) { l.asked = new Set([...l.asked].filter((k) => k !== ask)); l.skip = Math.max(0, l.skip - 1); }
+    if (gave) { several.current.add(thread); l.gave = { ...gave, ask }; l.asked = new Set(l.asked).add(ask); if (!l.chose?.skips) l.skip += 1; } else if (l.asked.has(ask)) { l.asked = new Set([...l.asked].filter((k) => k !== ask)); l.skip = Math.max(0, l.skip - 1); }
     sent();
   }, []);
 

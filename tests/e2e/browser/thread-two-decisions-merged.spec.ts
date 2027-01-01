@@ -131,7 +131,7 @@ for (const [s, [w, h]] of SIZES.entries()) test(`two decisions on one merged car
       return ([t.opener, ...t.messages] as Array<{ replies?: Array<{ ask?: string; acted?: { pick?: { label: string } } }> } | undefined>).flatMap((m) => m?.replies ?? []).filter((r) => r.ask).map((r) => [r.ask, r.acted?.pick?.label ?? null]).sort()
     }
     await expect.poll(stored, { timeout: 30_000 }).toEqual([[OLDER.q(p), OLDER.options(p)[1]], [NEWER.q(p), null]].sort())
-    await expect(key(p, OLDER, 0), 'greyed').toBeDisabled()
+    await expect(key(p, OLDER, 0), 'another pick is his till the agent goes on with it').toBeEnabled()
     await expect(key(p, OLDER, 1), 'his pick stands').toHaveAttribute('data-chosen', 'true')
     await asks(p, NEWER)
     await expect(card(p).getByTestId('org-thread-state').first(), 'the other still waits').toHaveText('Needs you')
