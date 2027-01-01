@@ -230,7 +230,6 @@
     "web/src/components/org/kept-question.ts#boxesAsking repeatsTitle",
     "web/src/components/org/lost-choice.ts#answersTo sameWords",
     "web/src/components/org/lost-choice.ts#lostChoiceOf sameWords",
-    "web/src/components/org/request-decided.ts#askedOn standsIn",
     "web/src/components/org/request-each.ts#askedIn standsIn",
     "web/src/components/org/request-each.ts#eachOf standsIn",
     "web/src/components/org/request-more-answers.ts#withMoreAnswers saysNote",
