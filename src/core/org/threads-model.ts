@@ -110,7 +110,7 @@ export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifie
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
 import { asksDecision, keptDecisions, leftOutFrom } from './undecided.js';
-import { choicesOf } from './thread-ask-choices.js';
+import { choicesOf, detailsKept } from './thread-ask-choices.js';
 import { withoutAsk } from './thread-text-stands.js';
 import { reopenSettled, settledByWalnut } from './thread-settle.js';
 import { endedInHisWords } from './his-ended-words.js';
@@ -1575,7 +1575,7 @@ function askedById(t: OrgThread, patch: ThreadPatch): ThreadPatch | null {
   if (!r) return null;
   const stands = { ask: r.ask, ...(r.userKind ? { user_kind: r.userKind } : {}), ...(withoutAsk(r.text, r.ask) ? { reply: r.text } : {}), ...(choicesOf(r).length ? { options: choicesOf(r) } : {}) };
   const given = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== undefined && !(k === 'reply' && !v))) as ThreadPatch;
-  return { ...stands, ...given, state: given.state ?? 'needs' };
+  return { ...stands, ...given, ...(given.options !== undefined ? { options: detailsKept(optionsOf(given.options), choicesOf(r)) } : {}), state: given.state ?? 'needs' };
 }
 
 /**
@@ -1796,7 +1796,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     }
   }
   if (patch.options !== undefined) {
-    const options = optionsOf(patch.options);
+    // Named the same question, its labels alone keep what each leads to; any other question has only the lines written for it.
+    const names = patch.decision === 'same' || (isStr(patch.ask) && !!patch.ask.trim() && next.ask === cur.ask);
+    const options = names ? detailsKept(optionsOf(patch.options), cur.options ?? []) : optionsOf(patch.options);
     if (options.length && next.state !== 'needs') throw new ThreadError('bad_input', 400, 'options go with needs you: he picks one while it waits on him.');
     if (options.length) next.options = options; else delete next.options;
   }

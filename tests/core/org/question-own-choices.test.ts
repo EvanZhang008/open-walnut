@@ -2,7 +2,8 @@
  * A question has only the choices written for it. While "Which wall gets the trellis?" waits with South wall and East wall, a new
  * question put with no choices ("Which paint is it?") shows no buttons: never the other question's, where a press would answer the
  * wrong thing. Choices carry over only when the writer names it the same question (decision="same", or its id). Every door that
- * puts a question (a card line, thread_update, a line stored before the turn ends) on both stores. A temp home; garden data.
+ * puts a question (a card line, thread_update, a line stored before the turn ends) on both stores. What a choice leads to is the same:
+ * written for one question, kept only under that one. A temp home; garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -22,6 +23,7 @@ import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-car
 import { askHeldDecisions } from '../../../src/core/org/reply-held-decision.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { choicesOf } from '../../../src/core/org/thread-ask-choices.js'
 import { questionsOn } from '../../../src/core/org/undecided.js'
 import { readTurnBlocks } from '../../../src/lib/card-turn-blocks.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -96,5 +98,60 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
   it.each(doors)('named by its id, by %s: its choices stay', async (_door, put) => {
     await put(`ask="${WALL}" decision="${askId}"`, { ask: WALL, decision: askId })
     expect((await shown(id)).card).toEqual(['South wall', 'East wall'])
+  })
+
+  // "Yes; No" fits any question: what his Yes leads to is only what was written for the question it stands under.
+  describe('another question with the very same labels', () => {
+    const PAINTS = 'Is the frame painted first?', WHITE = 'Is the frame white?'
+    const YES = ['The frame dries two days before it hangs.', 'It hangs bare this week.'], NEXT = ['One tin of white.', 'The frame stays oak.']
+    const details = (os: unknown): Array<string | undefined> => ((os as Raw[] | undefined) ?? []).map((o) => o.detail)
+    const leads = async (ask: string) => {
+      const t = await read(id), asked = questionsOn(t as never).filter((q) => q.ask === ask).at(-1)
+      return { card: t.ask === ask ? details(t.options) : null, asked: asked ? details(choicesOf(asked)) : null }
+    }
+    beforeEach(async () => {
+      at(70)
+      await store.patchThread(NODE, id, { state: 'needs', ask: PAINTS, decision: 'same', reply: 'The oak is bare.', options: [{ label: 'Yes', recommended: true, detail: YES[0] }, { label: 'No', detail: YES[1] }], user_kind: KIND.kind, user_kind_why: KIND.why } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
+      askId = (await read(id)).askId
+      expect(await leads(PAINTS)).toEqual({ card: YES, asked: YES })
+    })
+    const LABELS = 'options="Yes; No"', BARE = { options: [{ label: 'Yes', recommended: true }, { label: 'No' }] }
+
+    it.each(doors)('labels alone, by %s: nothing under them says what the other question led to', async (_door, put) => {
+      await put(`ask="${WHITE}" ${LABELS}`, { ask: WHITE, ...BARE })
+      const now = await leads(WHITE)
+      expect(now.card).toEqual([undefined, undefined])
+      expect(now.asked ?? [undefined, undefined]).toEqual([undefined, undefined])
+    })
+
+    it.each(doors)('after his words on the card, by %s: the same', async (_door, put) => {
+      at(40); await store.fileThreadMessage(NODE, { text: 'What does white cost?', via: 'chat', at: ago(40), threadId: id })
+      await put(`ask="${WHITE}" ${LABELS}`, { ask: WHITE, decision: 'new', ...BARE })
+      expect((await leads(WHITE)).card).toEqual([undefined, undefined])
+    })
+
+    it('with lines of its own, by thread_update: its own, every one', async () => {
+      await doors[1]![1]('', { ask: WHITE, options: [{ label: 'Yes', recommended: true, detail: NEXT[0] }, { label: 'No', detail: NEXT[1] }] })
+      expect((await leads(WHITE)).card).toEqual(NEXT)
+    })
+
+    it.each(doors.flatMap(([door, put]) => [
+      [door, 'by its very words', put, `ask="${PAINTS}"`, () => ({ ask: PAINTS })],
+      [door, 'by decision="same", in other words', put, `ask="Do I paint the frame first?" decision="same"`, () => ({ ask: 'Do I paint the frame first?', decision: 'same' })],
+      [door, 'by its id', put, 'ID', () => ({ ask: PAINTS, decision: askId })],
+    ] as const))('the same question by %s, named %s, with its labels alone: each keeps its line', async (_door, _how, put, attrs, fields) => {
+      await put(`${attrs === 'ID' ? `ask="${PAINTS}" decision="${askId}"` : attrs} ${LABELS}`, { ...fields(), ...BARE })
+      const t = await read(id)
+      expect([t.state, labels(t.options), details(t.options)]).toEqual(['needs', ['Yes', 'No'], YES])
+      expect(details(choicesOf(questionsOn(t as never).at(-1)!))).toEqual(YES)
+    })
+
+    it.each(doors)('the first of two questions that wait, named by its id, by %s: its own lines, never those of the one the card shows', async (_door, put) => {
+      at(60); await store.patchThread(NODE, id, { state: 'needs', ask: WHITE, decision: 'new', reply: 'White shows the dirt.', options: [{ label: 'Yes', recommended: true, detail: NEXT[0] }, { label: 'No', detail: NEXT[1] }], user_kind: KIND.kind, user_kind_why: KIND.why } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true })
+      expect(questionsOn((await read(id)) as never).map((q) => q.ask).sort()).toEqual([PAINTS, WHITE])
+      await put(`ask="${PAINTS}" decision="${askId}" ${LABELS}`, { ask: PAINTS, decision: askId, ...BARE })
+      expect((await leads(PAINTS)).asked).toEqual(YES)
+      expect((await leads(WHITE)).asked).toEqual(NEXT)
+    })
   })
 })

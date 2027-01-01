@@ -65,3 +65,13 @@ export function withChoices<R extends { options?: readonly string[]; choices?: r
   const its = r.options?.length ? r.options.length === choices.length && choices.every((c, i) => c.label === r.options![i]) : !!item;
   return its && JSON.stringify(r.choices) !== JSON.stringify(choices) ? { ...r, choices } : r;
 }
+
+/**
+ * `given` for a question the writer names as one asked already, whose choices are `stored`: the same labels with no line of detail on any
+ * say nothing new of what each leads to, so each keeps the one it has. Any detail given, or another label, and the list stands as given. Pure.
+ */
+export function detailsKept<T extends { label: string; detail?: string }>(given: readonly T[], stored: readonly { label: string; detail?: string }[]): T[] {
+  const of = new Map(stored.map((o) => [o.label, o.detail]));
+  const same = given.length === stored.length && given.every((o) => !o.detail && of.has(o.label));
+  return given.map((o) => (same && of.get(o.label) ? { ...o, detail: of.get(o.label)! } : o));
+}

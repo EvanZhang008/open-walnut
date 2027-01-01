@@ -278,10 +278,11 @@ describe('a decision line is the thread_update it stands for', () => {
     expect(patch).not.toHaveProperty('reply')
     const asked = updateThread(withSummary, fence.id, patch, 'task:lead-1', at(7)).thread
     expect(asked).toMatchObject({ state: 'needs', ask: 'Larch or oak for the fence?', reply: full })
-    // The same choices named again while it waits keep the line each has under it. Under a reworded ask they are written for it, as
-    // stored: the store keeps no choices for a question it was not given them for (threads-model.ts updateThread).
+    // The same choices named again while it waits keep the line each has under it where the line names that question; under another ask
+    // with no such word they are another question's, and nothing says what the first one's led to (question-own-choices.test.ts).
     const detailed = updateThread(withSummary, fence.id, { state: 'needs', ask: 'Which wood for the fence?', options: [{ label: 'Larch', detail: 'Lasts 15 years, within budget', recommended: true }, { label: 'Oak', detail: 'Lasts 30 years, twice the budget' }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(7)).file
-    expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, ask: 'Larch or oak for the fence?' }).options).toEqual(detailed.threads[0].options)
+    expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, ask: 'Larch or oak for the fence?', decision: 'same' }).options).toEqual(detailed.threads[0].options)
+    expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, ask: 'Larch or oak for the fence?' }).options).toEqual([{ label: 'Larch', recommended: true }, { label: 'Oak' }])
     expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, options: ['Larch', 'Oak', 'Pine'] }).options).toHaveLength(3)
   })
 
