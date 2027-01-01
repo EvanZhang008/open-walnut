@@ -84,6 +84,14 @@ struct OrgThreadSent: Equatable {
         return .init(id: id)
     }
 
+    /// The message of `t` that is a choice he pressed and nothing more: the question says what he chose, so it stands nowhere else. Nil: it
+    /// has words or a picture of his with it, or is no choice. Pure.
+    func onlyPick(on t: OrgThread) -> String? {
+        guard let label = on?.option?.label.trimmingCharacters(in: .whitespacesAndNewlines),
+              let m = t.messages.first(where: { $0.id == filed }) ?? message, m.text == label, m.images?.isEmpty != false else { return nil }
+        return m.id
+    }
+
     /// The message of `t` filed under this send, by the send's id alone: he may say the same twice, or two at once.
     func filedAs(_ t: OrgThread) -> String? {
         key.isEmpty ? nil : t.messages.first { $0.key == key }?.id

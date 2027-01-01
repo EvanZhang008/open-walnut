@@ -234,9 +234,10 @@ final class OrgLightOneRuleTests: XCTestCase {
         a.acknowledged = true
         XCTAssertTrue(a.ends, "its minute runs from his press")
         XCTAssertFalse(a.folds)
-        // An older server names no status.
+        // An older server names no status, and keeps the answer on his message.
         var older = t
         older.status5 = nil
+        older.messages[0].answer = .init(text: "With a third column, both do.", at: "2026-01-01T09:20:00.000Z")
         var waits = try XCTUnwrap(try facts(older).answers.first { $0.ackAt != nil })
         XCTAssertTrue(waits.unread)
         waits.acknowledged = true

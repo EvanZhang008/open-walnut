@@ -111,8 +111,9 @@ struct OrgLightBox: View {
             let later = row.later[m.id], key = OrgLightCard.wordsKey(box.key, m.id)
             if let title = later?.title { Text(MarkdownParser.inline(title)).font(.body.weight(.semibold)).handlingFilePathLinks().accessibilityAddTraits(.isHeader) }
             if whole || bare, let to = row.replyTo[m.id] { note("Reply to: \(to)", id: "org.thread.box.replyTo").lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing) }
-            // Over an answer that waits they are one line, and whole on a tap.
-            let cut = waits && !bare && !his.isOpen([key])
+            // Over an answer that waits they are one line, and whole on a tap. One he is through with where it stands keeps that line, so
+            // his press moves nothing; opened from its own line, it has them whole.
+            let short = !bare && (waits || (ended != nil && !row.folded)), cut = short && !his.isOpen([key])
             let time = orgBoxClock(m.at, now: now)
             let bubble = Group {
                 if OrgThreadRequestTitle.isTitle(m, later?.title ?? (bare ? row.name : request?.title)) { OrgThreadBubble(message: m, time: time, wordless: true) } else {
@@ -126,7 +127,7 @@ struct OrgLightBox: View {
             if cut {
                 Button { his.set([key], open: true) } label: { bubble }.buttonStyle(.plain).accessibilityHint("Shows all of your words").accessibilityIdentifier("org.thread.box.bubble")
             } else {
-                bubble.onTapGesture { if row.state == .words { his.set([actsKey], open: !his.isOpen([actsKey])) } else if waits, !bare { his.set([key], open: false) } }
+                bubble.onTapGesture { if row.state == .words { his.set([actsKey], open: !his.isOpen([actsKey])) } else if short { his.set([key], open: false) } }
             }
         }
     }
@@ -225,7 +226,7 @@ struct OrgLightBox: View {
             }
         case .ended(let e):
             if let undo = e.undo { undoKey(undo) }
-            if e.snoozed { word(e.word) } else if !row.folded {
+            if e.snoozed { word(e.word) } else if let note = e.note { word(note) } else if !row.folded {
                 OrgLightDone(from: page?.doneAt(box.key, on: thread.id), id: "org.thread.acked", onFold: request.map { q in { acts.hide(q.id) } })
             }
         case .over(let why): word(why)

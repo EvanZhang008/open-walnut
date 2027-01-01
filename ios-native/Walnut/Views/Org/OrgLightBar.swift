@@ -15,8 +15,8 @@ struct OrgLightBar: View {
     var body: some View {
         // Two counts have a row of their own where the letters leave no room beside the round keys.
         ViewThatFits(in: .horizontal) {
-            row { counts(HStackLayout(spacing: 6)) }
-            VStack(spacing: 6) { row { Spacer(minLength: 0) }; ViewThatFits(in: .horizontal) { counts(HStackLayout(spacing: 6)); counts(VStackLayout(spacing: 6)) } }
+            row { oneLine }
+            VStack(spacing: 6) { row { Spacer(minLength: 0) }; ViewThatFits(in: .horizontal) { oneLine; counts(VStackLayout(spacing: 6)) } }
         }
         .padding(.horizontal, 15.5)
         .padding(.top, onClose == nil ? 6 : 14)
@@ -40,29 +40,39 @@ struct OrgLightBar: View {
     @ViewBuilder
     private var cardKey: some View { if let onCard { OrgLightRoundKey(symbol: "rectangle.stack", label: "Card view", id: "org.threads.look", action: onCard) } }
 
-    private func counts(_ layout: some Layout) -> some View {
+    /// Both keys on one line, in the room of two counts of two figures: whether they have it is told by the letters and the phone, never
+    /// by how many wait, for a bar that grows a row pushes the page down under him. The arrows go first.
+    private var oneLine: some View {
+        HStack(spacing: 6) { face(99, decides: true, tight: true); face(99, decides: false, tight: true) }
+            .fixedSize().hidden().frame(maxWidth: .infinity)
+            .overlay { ViewThatFits(in: .horizontal) { counts(HStackLayout(spacing: 6)); counts(HStackLayout(spacing: 6), tight: true) } }
+    }
+
+    private func counts(_ layout: some Layout, tight: Bool = false) -> some View {
         let all = page.look.replies, decide = OrgLight.count(all, decides: true), read = OrgLight.count(all, decides: false)
         return AnyLayout(layout) {
-            if decide > 0 { key(decide, decides: true) }
-            if read > 0 { key(read, decides: false) }
+            if decide > 0 { key(decide, decides: true, tight: tight) }
+            if read > 0 { key(read, decides: false, tight: tight) }
             if decide + read == 0 { Text(OrgLight.quietTitle).font(.subheadline).foregroundStyle(OrgLightLook.quiet).lineLimit(1).frame(minHeight: height).accessibilityAddTraits(.isHeader).accessibilityIdentifier("org.threads.quiet") }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.threads.count")
     }
 
-    private func key(_ n: Int, decides: Bool) -> some View {
-        Button { page.next(decides: decides) } label: {
-            HStack(spacing: 5) {
-                Text(OrgLight.words(n, decides: decides)).font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1)
-                Image(systemName: "arrow.down").font(.caption2.weight(.bold))
-            }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: height)
-            .background(OrgLightLook.floating, in: Capsule())
-            .overlay { Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5) }
+    private func face(_ n: Int, decides: Bool, tight: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(OrgLight.words(n, decides: decides)).font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1)
+            if !tight { Image(systemName: "arrow.down").font(.caption2.weight(.bold)) }
         }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, tight ? 10 : 12)
+        .frame(minHeight: height)
+        .background(OrgLightLook.floating, in: Capsule())
+        .overlay { Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 0.5) }
+    }
+
+    private func key(_ n: Int, decides: Bool, tight: Bool) -> some View {
+        Button { page.next(decides: decides) } label: { face(n, decides: decides, tight: tight) }
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityHint("Goes to the next one")

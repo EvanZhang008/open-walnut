@@ -40,6 +40,8 @@ struct OrgLightCard: Equatable {
         var undo: Undo? = nil
         /// A reply put aside, still his to come back to: it is not folded with the ones he is through with.
         var snoozed = false
+        /// What the send of his choice waits for, while it does: it has no row of its own to say it.
+        var note: String? = nil
     }
 
     enum State: Equatable {
@@ -183,6 +185,8 @@ struct OrgLightCard: Equatable {
         var folded: Set<String> = []
         /// What came since he looks and would move what he sees (`thing`): a key says so till it is drawn.
         var held: Set<String> = []
+        /// His messages that came with one of those: they wait with it.
+        var heldWords: Set<String> = []
     }
 
     /// The replies of `boxes` with nothing for him now (`OrgDrawnOpen.draw`'s quiet ones).
@@ -199,7 +203,8 @@ struct OrgLightCard: Equatable {
         let t = x.thread, behind = Set(boxes.earlier.map(\.key)), over = OrgThreadRepick.over(t), requests = OrgThreadHeadings.requests(of: t)
         var all = OrgBoxRow.byTime(boxes.open + [boxes.decision].compactMap { $0 }.filter { $0.at.isEmpty },
                                    earlier: boxes.earlier + [boxes.decision].compactMap { $0 }.filter { !$0.at.isEmpty })
-        if !over.isEmpty { for i in all.indices { all[i].picked.formUnion(over.intersection(all[i].messages.map(\.id))) } }
+        let picked = over.union(pressed(all, x))
+        if !picked.isEmpty { for i in all.indices { all[i].picked.formUnion(picked.intersection(all[i].messages.map(\.id))) } }
         all.removeAll(where: \.onlyPicked)
         var out = OrgLightCard(approvals: x.approvals, boxes: boxes)
         if !x.visit.held.isEmpty {
@@ -207,7 +212,8 @@ struct OrgLightCard: Equatable {
             all = all.compactMap { b in
                 guard x.visit.held.contains(thing(b, t)) else { return b }
                 // His words the answer is to stand as they stood.
-                return b.messages.isEmpty ? nil : .init(key: b.key, kind: .waiting, messages: b.messages, text: nil, at: b.messages[0].at, asked: b.asked)
+                let his = b.messages.filter { !x.visit.heldWords.contains($0.id) }
+                return his.isEmpty ? nil : .init(key: b.key, kind: .waiting, messages: his, text: nil, at: his[0].at, asked: b.asked)
             }
         }
         let places = OrgThreadHeadings.places(card: t.title, line: OrgThreadEntries.latestLine(t), all.map(\.drawn), in: requests)
@@ -264,6 +270,15 @@ struct OrgLightCard: Equatable {
     private static func sent(_ b: OrgThreadBoxes.Box, _ x: Input) -> OrgThreadSent? {
         let reply = drawn(b, x.thread)
         return x.sent.last { $0.on?.box == b.key && $0.on?.reply == reply }
+    }
+
+    /// His messages that only say the choice he pressed here, while its question says it.
+    private static func pressed(_ all: [OrgThreadBoxes.Box], _ x: Input) -> Set<String> {
+        Set(x.sent.compactMap { s in
+            guard let on = s.on, !s.asks, let id = s.onlyPick(on: x.thread),
+                  let b = all.first(where: { $0.kind != .waiting && $0.key == on.box && drawn($0, x.thread) == on.reply }), state(b, x).ended != nil else { return nil }
+            return id
+        })
     }
 
     private static func change(_ b: OrgThreadBoxes.Box, _ x: Input) -> OrgThreadBoxes.Ref? {
@@ -342,7 +357,8 @@ struct OrgLightCard: Equatable {
             let took = pressed.flatMap { (sent?.filed == nil && did?.visit == x.visit.id) || OrgAckStay.choseWord($0.label) == word ? $0 : nil }
             let one = all.first { $0.id == took?.id } ?? all.first { OrgAckStay.choseWord($0.label) == word }
             return .ended(Ended(word: took.map { OrgAckStay.choseWord($0.label) } ?? word, chosen: one?.id ?? took?.id, ticked: one == nil ? all.filter { b.ticked.contains($0.label) }.map(\.id) : [],
-                                refused: x.visit.refused.contains(drawn(b, x.thread))))
+                                refused: x.visit.refused.contains(drawn(b, x.thread)),
+                                note: sent.flatMap { $0.held && $0.onlyPick(on: x.thread) != nil ? $0.stage.word : nil }))
         }
         if !x.stay.acks.isEmpty, let d = b.kind == .decision ? cards(x.thread) : older(b, x), let stage = x.stay.acks[OrgDecisionAck.key(d.asked, on: x.thread)] {
             return .ended(Ended(word: OrgStatusWords.acknowledged, undo: stage == .undoable ? .decision : nil))

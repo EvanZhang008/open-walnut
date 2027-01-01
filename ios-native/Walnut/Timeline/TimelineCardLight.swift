@@ -17,6 +17,8 @@ extension ChatCardFact {
         var reactions: [MessageReaction] = []
         /// How far a send of it got, while it is not there yet.
         var stage: String?
+        /// A send of this phone that the thread does not hold yet.
+        var isSent = false
 
         /// It is the chat's own message `m` (`OrgLightChat.off`): by its send, else by its words, at the very same time or on this thread
         /// within a minute, which is what filing it takes at most. Pure.

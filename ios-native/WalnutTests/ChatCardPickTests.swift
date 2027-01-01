@@ -168,12 +168,25 @@ final class ChatCardPickTests: XCTestCase {
         XCTAssertEqual(m.picks[tiles]?.choice.picked, "b", "it stands for the rest of the visit")
     }
 
+    /// On its way, the option is said by the question; words of his own stand under it.
+    func testAnOptionOnItsWayIsNoMessageOfHis() throws {
+        let t = try thread(asks: true, updated: later), at = try XCTUnwrap(WalnutTask.parseISO("2026-12-29T09:10:00.000Z"))
+        let sends = ["Theme two", "Only for the header"].enumerated().map { i, words in OrgThreadSent(words, on: t, ref: nil, now: at.addingTimeInterval(Double(i))) }
+        let fact = try XCTUnwrap(ChatCardsModel.facts([tiles], in: [t], byReply: false, now: Date(), sent: [tiles: sends])[tiles])
+        func after(_ f: ChatCardFact) -> [String]? { f.answers.first { $0.choice != nil }?.after.map(\.words) }
+        XCTAssertEqual(after(ChatCardsModel.saysOnce(fact)), ["Theme two", "Only for the header"], "the question says no choice")
+        var choice = try XCTUnwrap(fact.answers.first { $0.choice != nil }?.choice)
+        choice.picked = "b"
+        choice.word = OrgAckStay.choseWord("Theme two")
+        XCTAssertEqual(after(ChatCardsModel.saysOnce(ChatCardsModel.picked(choice, on: fact))), ["Only for the header"])
+    }
+
     func testAHeldSendIsFoundByItsDraftAndItsWords() {
         func record(_ id: String, _ text: String, _ key: String) -> HeldSessionSends.Record {
             .init(sessionId: "s", messageId: id, text: text, heldAt: Date(), origin: .thread(draftKey: key))
         }
         let all = [record("m-1", "Theme two", card), record("m-2", "Theme two", card), record("m-3", "By noon?", card), record("m-4", "Theme two", "another")]
-        XCTAssertEqual(ChatCardHeld.id(of: " Grey\n", from: card, in: all), "m-2")
+        XCTAssertEqual(ChatCardHeld.id(of: " Theme two\n", from: card, in: all), "m-2")
         XCTAssertNil(ChatCardHeld.id(of: "Theme one", from: card, in: all))
     }
 

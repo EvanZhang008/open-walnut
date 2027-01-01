@@ -12,16 +12,16 @@ final class OrgLightCardTests: XCTestCase {
     private func his(_ id: String, _ at: String, _ text: String, req: Int, _ replies: String...) -> String {
         #"{"id":"tm-\#(id)","at":"2026-12-23T\#(at):00.000Z","text":"\#(text)","via":"chat","req":\#(req),"replies":[\#(replies.joined(separator: ","))]}"#
     }
-    private func thread(_ state: String, _ status: String, _ served: [String: String], more: String = "", _ messages: [String]) throws -> OrgThread {
+    private func thread(_ state: String, _ status: String, _ served: [String: String], more: String = "", named: String = "tm-", _ messages: [String]) throws -> OrgThread {
         let words = served.map { #""\#($0.key)":"\#($0.value)""# }.joined(separator: ",")
         let requests = #","requests":[{"ids":["tm-1"],"title":"Sorting the samples"},{"ids":["tm-2"],"title":"Which sample is first"},{"ids":["tm-3"],"title":"Netting the plums"}]"#
         let json = #"{"id":"th-1","title":"The sample list","state":"\#(state)","one_card":true,"createdAt":"2026-12-23T08:00:00.000Z","updatedAt":"2026-12-23T09:50:00.000Z"\#(requests)\#(more),"messages":[\#(messages.joined(separator: ","))],"status5":{"thread":"\#(status)","boxes":{},"messages":{\#(words)}}}"#
-        return try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
+        return try JSONDecoder().decode(OrgThread.self, from: Data(json.replacingOccurrences(of: #""tm-"#, with: "\"" + named).utf8))
     }
 
-    /// Two replies to read, the first one already read when `read` is set.
-    private func two(read: Bool = false) throws -> OrgThread {
-        try thread("answered", "read", ["rp-1": read ? "acknowledged" : "read", "rp-2": "read"], [
+    /// Two replies to read, the first one already read when `read` is set. `named`: what the ids of his messages begin with.
+    private func two(read: Bool = false, named: String = "tm-") throws -> OrgThread {
+        try thread("answered", "read", ["rp-1": read ? "acknowledged" : "read", "rp-2": "read"], named: named, [
             his("1", "09:00", "How often in a list?", req: 1, reply("1", "A1", "09:05", "Twice a list.", more: read ? #","acted":{"at":"2026-12-23T09:20:00.000Z","how":"ack"}"# : "")),
             his("2", "09:10", "And the first one?", req: 2, reply("2", "A1", "09:15", "The second one.")),
         ])
@@ -213,8 +213,20 @@ final class OrgLightCardTests: XCTestCase {
         let own = OrgLightCard.of(input(t) { $0.stay.chose = "Chose Sample one"; $0.stay.boxes = [OrgAckStay.decisionBox] })
         XCTAssertEqual(own.rows.map(\.state), [.decides, .ended(.init(word: "Chose Sample one", chosen: "o1"))])
         XCTAssertEqual(own.rows[1].decision?.options.count, 2, "its choices stand where they stood")
-        let older = OrgLightCard.of(input(t, sent: [try sent("Answer to \"Top or bottom?\": Bottom", on: t, "tm-1", option: .init(id: "Bottom", label: "Bottom"))]))
-        XCTAssertEqual(older.rows.map(\.state), [.ended(.init(word: "Chose Bottom", chosen: "Bottom")), .decides])
+        let bottom = OrgThread.Option(id: "Bottom", label: "Bottom"), marks: [OrgLightCard.State] = [.ended(.init(word: "Chose Bottom", chosen: "Bottom")), .decides]
+        XCTAssertEqual(OrgLightCard.of(input(t, sent: [try sent("Bottom", on: t, "tm-1", option: bottom)])).rows.map(\.state), marks, "the send is no message beside it")
+        // One that waits says so where his choice is.
+        var waits = try sent("Bottom", on: t, "tm-1", option: bottom)
+        waits.held = true
+        XCTAssertEqual(OrgLightCard.of(input(t, sent: [waits])).rows.map(\.state), [.ended(.init(word: "Chose Bottom", chosen: "Bottom", note: waits.stage.word)), .decides])
+        // Filed, before the server says what it answered.
+        var filed = t
+        filed.messages.append(OrgThreadMessage(id: "tm-3", at: "2026-12-23T09:40:00.000Z", text: "Bottom", via: "follow-up", re: "tm-1", inBox: true))
+        XCTAssertEqual(OrgLightCard.of(input(filed, sent: [try sent("Bottom", on: t, "tm-1", option: bottom, filed: "tm-3")])).rows.map(\.state), marks)
+        // Words of his with it stand under it.
+        let words = OrgLightCard.of(input(t, sent: [try sent("Bottom\n\nOnly this week.", on: t, "tm-1", option: bottom)]))
+        XCTAssertEqual(words.rows.map(\.state).filter { $0 != .words }, marks)
+        XCTAssertEqual(words.rows.first { $0.state == .words }?.box.messages.map(\.text), ["Bottom\n\nOnly this week."])
     }
 
     /// A choice waits its seconds with Undo beside it, then goes; no other is offered till it went. Taken back, the question asks again.
@@ -234,10 +246,16 @@ final class OrgLightCardTests: XCTestCase {
     /// it says stands.
     @MainActor
     func testWhatHisWordsReadGreysAtOnce() throws {
-        let t = try two(), r = try XCTUnwrap(OrgLightCard.of(input(t)).rows.first), ref = OrgLight.ref(r.box, reads: true)
+        // Ids as the server writes them: a press names no other.
+        let t = try two(named: "tm-00000"), r = try XCTUnwrap(OrgLightCard.of(input(t)).rows.first), ref = OrgLight.ref(r.box, reads: true)
         let names = OrgLightBesides.names(ref, "Thanks, twice then", on: t, drew: "2026-12-23T09:50:00.000Z")
         XCTAssertFalse(names.isEmpty)
-        func states(_ b: OrgLightBesides, live: OrgThread? = nil) -> [Bool] { OrgLightCard.of(input(b.drawn(t, live: live ?? t))).rows.map(\.state.waits) }
+        func states(_ b: OrgLightBesides, live: OrgThread? = nil) -> [Bool] {
+            var x = input(b.drawn(t, live: live ?? t))
+            // Both stood whole before the press.
+            x.place.shown = ["tm-000001", "tm-000002"]
+            return OrgLightCard.of(x).rows.map(\.state.waits)
+        }
         for outcome in [OrgThreadsStore.FollowUpOutcome.notSent(nil), .queued, .taken, .elsewhere] {
             var b = OrgLightBesides()
             let id = b.press(t, names)
@@ -379,9 +397,14 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(q.standing[0].over.map(\.text), ["How often in a list?"])
         XCTAssertEqual(q.shown(open: true).count, 2)
         // Drawn whole before, it stands grey where it is, and folds once the page says so.
-        XCTAssertEqual(OrgLightCard.of(input(t)).requests.first?.standing.count, 2)
-        XCTAssertEqual(OrgLightCard.of(input(t) { $0.visit.folded = ["tm-1"] }).requests.first?.standing.count, 1)
-        XCTAssertEqual(OrgLightCard.of(input(t) { $0.visit.folded = ["tm-1", "#1 A2"] }).rows.filter(\.state.waits).count, 1, "one that waits never folds")
+        func drawn(folded: Set<String> = []) -> OrgLightCard {
+            var x = input(t) { $0.visit.folded = folded }
+            x.place.shown.insert("tm-1")
+            return OrgLightCard.of(x)
+        }
+        XCTAssertEqual(drawn().requests.first?.standing.count, 2)
+        XCTAssertEqual(drawn(folded: ["tm-1"]).requests.first?.standing.count, 1)
+        XCTAssertEqual(drawn(folded: ["tm-1", "#1 A2"]).rows.filter(\.state.waits).count, 1, "one that waits never folds")
     }
 
     /// The last row of a question is the box of its Request, till he wrote under it; its Request's own box keeps one place for his words.
@@ -405,6 +428,10 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.rows[1].box.messages.map(\.text), ["And the first one?"])
         XCTAssertEqual(c.replies(of: t).filter(\.waits).map(\.held), [false, true])
         XCTAssertTrue(c.waits)
+        // Words that came with it wait with it.
+        let both = OrgLightCard.of(input(t) { $0.visit.held = [OrgLightCard.thing(row.box, t)]; $0.visit.heldWords = ["tm-2"] })
+        XCTAssertEqual(both.rows.map(\.box.text), ["Twice a list."])
+        XCTAssertEqual(both.replies(of: t).filter(\.waits).map(\.held), [false, true])
     }
 
     /// Put aside alone, the card's question keeps its place and its choices, and none of them goes to the one that waits

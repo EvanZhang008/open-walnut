@@ -11,7 +11,8 @@ extension ChatThreadCardsUITests {
         XCTAssertTrue(words(app, Self.hoseWords).waitForExistence(timeout: 30), "the reply is not in the chat")
         pickCards(app)
         let hose = part(app, "title", of: Self.hoseID), bulbs = part(app, "title", of: Self.bulbsID)
-        XCTAssertTrue(hose.waitForExistence(timeout: 20), "the hose's part is no card")
+        // With its choices the card is taller, and its name stands above the screen: a list draws no row there.
+        XCTAssertTrue((asks ? part(app, "option", of: Self.hoseID, "o2") : hose).waitForExistence(timeout: 20), "the hose's part is no card")
         XCTAssertTrue(bulbs.isThere(within: 20), "the bulbs' part is no card")
         return (app, hose, bulbs)
     }

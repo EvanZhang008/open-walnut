@@ -59,6 +59,16 @@ extension ChatCardsModel {
         return f
     }
 
+    /// `fact` without the sends that only say the choice its question says he took. Pure.
+    static func saysOnce(_ fact: ChatCardFact) -> ChatCardFact {
+        var fact = fact
+        for i in fact.answers.indices {
+            guard let c = fact.answers[i].choice, c.word != nil, let label = c.options.first(where: { $0.id == c.picked })?.label else { continue }
+            fact.answers[i].after.removeAll { $0.isSent && $0.words == label }
+        }
+        return fact
+    }
+
     /// The threads a card of which was being written on this visit, each since when (`TimelineCards.writing`). `live`: those now.
     func writes(_ live: [String], _ liveText: String) -> [String: Date] {
         if liveText.isEmpty { wroteSince = nil } else if wroteSince == nil { wroteSince = AppClock.now() }

@@ -88,6 +88,10 @@ final class OrgLightPage {
         if !more.isEmpty {
             m.waits.merge(more) { $1 }
             visits[t.id, default: .init()].held.formUnion(more.keys)
+            // Words of his that came with it, and were not sent from here, would move what he sees as it does.
+            let stood = m.card.requests.flatMap(\.rows).flatMap(\.box.messages).map(\.id) + sent.compactMap(\.filed)
+            let its = ((boxes?.open ?? []) + (boxes?.earlier ?? []) + [boxes?.decision].compactMap { $0 }).filter { $0.kind != .waiting && more[OrgLightCard.thing($0, t)] != nil }
+            visits[t.id]?.heldWords.formUnion(Set(its.flatMap(\.messages).map(\.id)).subtracting(stood))
             x.visit = visit(t.id)
             m.input = x
             card = OrgLightCard.of(x)
@@ -153,6 +157,7 @@ final class OrgLightPage {
     private func shows(_ id: String) -> Bool {
         guard visits[id]?.held.isEmpty == false else { return false }
         visits[id]?.held = []
+        visits[id]?.heldWords = []
         made[id]?.waits = [:]
         look.turn += 1
         return true
@@ -164,12 +169,12 @@ final class OrgLightPage {
         let done = goes(q, m, on: id)
         if !done.isEmpty { fold(done, on: id) }
     }
-    /// What of `q` may go behind its line: nothing where he is in a box of it or left words in one, nor what the server has as unread.
+    /// What of `q` may go behind its line: nothing where he is in a box of it or left words in one, no choice that waits to go, nor what the server has as unread.
     private func goes(_ q: OrgLightCard.Request, _ m: Made, on id: String) -> [OrgLightCard.Row] {
         guard !q.inUse(visit.card(id), holds: m.holdsWords) else { return [] }
         let served = (m.input?.live ?? m.input?.thread)?.status5?.messages ?? [:]
         return q.standing.filter { r in
-            r.settled && !(r.box.named?.id.flatMap { served[$0] }.map { [OrgKeysBelow.Status.read.rawValue, OrgKeysBelow.Status.decide.rawValue].contains($0) } ?? false)
+            r.settled && r.state.ended?.note == nil && !(r.box.named?.id.flatMap { served[$0] }.map { [OrgKeysBelow.Status.read.rawValue, OrgKeysBelow.Status.decide.rawValue].contains($0) } ?? false)
         }
     }
     private func fold(_ rows: [OrgLightCard.Row], on id: String) {
