@@ -95,8 +95,9 @@ describe('the five statuses, served', () => {
     expect(posted.status, JSON.stringify(posted.json)).toBe(201)
     const id = posted.json.thread.id
     const mid = posted.json.message.id
-    expect((posted.json.thread as Served).status5, 'the POST\'s own answer carries it').toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged' }, boxes: {}, unanswered: [mid] })
-    expect((await getThread(id)).status5).toMatchObject({ thread: 'wip', messages: { [mid]: 'acknowledged' } })
+    // Nobody answered it yet: it is the work going on, never served as handled (thread-status5.ts), so it has no entry of its own.
+    expect((posted.json.thread as Served).status5, 'the POST\'s own answer carries it').toEqual({ thread: 'wip', messages: {}, boxes: {}, unanswered: [mid] })
+    expect((await getThread(id)).status5).toMatchObject({ thread: 'wip', messages: {}, unanswered: [mid] })
 
     expect((await patch(id, { reply: 'Wait for late winter, while the tree sleeps.', state: 'answered' }, asLead)).status).toBe(200)
     let t = await getThread(id)
