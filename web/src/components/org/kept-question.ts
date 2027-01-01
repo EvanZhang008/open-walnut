@@ -104,6 +104,7 @@ export function boxAskOf(t: OrgThread): string | null {
 }
 
 const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
+const repliesOn = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies ?? []);
 /** Each question of a card he answered on another one while he looks at this: as it asked him, and as that answer ended it. */
 export type Gave = Readonly<Record<string, { asked: ThreadReply; ended: ThreadReply }>>;
 /** `gave` with one more. Kept open by its own mark: the thread's own question stood by the thread's state, which his answer ends. Pure. */
@@ -114,6 +115,14 @@ const repliesAs = (t: OrgThread, as: (r: ThreadReply) => ThreadReply): OrgThread
 };
 /** `t` with those questions as they asked him, so besideBox gives each its place still; drawn greyed there with his pick (gaveTo). Pure. */
 export const withGave = (t: OrgThread, gave: Gave): OrgThread => ({ ...repliesAs(t, (r) => gave[keyOf(r)]?.asked ?? r), gave }) as AskedRow;
+/**
+ * `t` with each question that waited on him in `was` as it stood there, whatever ended it since. A card another's write took from him is drawn
+ * with its question's box as it stood (ack-stay-draw.ts greyedLive), so the message that asked it says it once more if it is over there. Pure.
+ */
+export function asksAsIn(t: OrgThread, was: OrgThread): OrgThread {
+  const open = new Map(repliesOn(was).flatMap((r) => (r.kind === 'ask' && !r.acted ? [[keyOf(r), r] as const] : [])));
+  return open.size ? repliesAs(t, (r) => open.get(keyOf(r)) ?? r) : t;
+}
 /** The question `r` of such a `t` as his answer on another card ended it; none: he gave none. Pure. */
 export const gaveTo = (t: object, r: Pick<ThreadReply, 'name' | 'at'>): ThreadReply | undefined => (t as Partial<AskedRow>).gave?.[keyOf(r)]?.ended;
 /** The same for the one question `t` is read as asking (askedAs). Pure. */
@@ -125,7 +134,7 @@ export const gaveHere = (t: OrgThread): ThreadReply | undefined => { const k = k
  * him, greyed with his pick. None: undefined. Pure.
  */
 export function gaveSince(was: OrgThread, now: OrgThread): Gave | undefined {
-  const replies = [now.opener, ...now.messages].flatMap((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies ?? []);
+  const replies = repliesOn(now);
   return besideBox(was, true).reduce<Gave | undefined>((gave, { r }) => {
     const ended = replies.find((x) => keyOf(x) === keyOf(r));
     return ended && answeredByHim(ended) ? withQuestion(gave, { asked: r, ended }) : gave;

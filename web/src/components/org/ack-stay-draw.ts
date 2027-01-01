@@ -9,7 +9,7 @@ import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { keepEqual } from '@/utils/keep-equal';
-import { answerTakenBack, asAsked, asksHim, withGave, type AskedRow } from './kept-question';
+import { answerTakenBack, asAsked, asksAsIn, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD, choseWord } from './stay-words';
 import { cameForHim, leftOnPress } from './thread-pressed';
@@ -399,11 +399,11 @@ function actsAsAtPress(live: OrgThread, was: OrgThread): OrgThread {
  * A card another's write took out of what waits on him (`gone`: the node took its ask back) keeps its decision
  * as it stood the same way his own choice does (CHOICE_FIELDS): the write that moved it took its choices off the
  * row, and drawn without them the greyed card got shorter and its neighbours moved (2026-12-24, QA: 54 px at
- * 1440 wide, 94 and 117 px at 390). Pure.
+ * 1440 wide, 94 and 117 px at 390). The message that asked it stands as it did too (asksAsIn): the question is drawn once. Pure.
  */
 export function greyedLive(given: OrgThread, s: Stay): OrgThread {
   if (given.closed && !s.row.closed) return withLeft(s.row, given);
-  const live = actsAsAtPress(given, s.row);
+  const acts = actsAsAtPress(given, s.row), live = s.gone ? asksAsIn(acts, s.row) : acts;
   const fields = s.said || s.gone ? CHOICE_FIELDS : PLACE_FIELDS;
   // His words from a box's own field (`drawn`) are shown by no field: drawn as filed, never hidden till the stay's end.
   if (s.drawn) return inPlace(asAtPress(live, s.row), s.row, fields);

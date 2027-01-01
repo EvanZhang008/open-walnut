@@ -38,6 +38,17 @@ describe('a decision card the node moved is drawn greyed as it stood', () => {
     expect(drawn!.state).toBe('needs')
   })
 
+  it('the message that asked it says it as it did: ended there too, the card had the question twice, once over and once with its choices', () => {
+    const asked = (over: object = {}) => ({ id: 'rp-mulch0000001', name: 'A1', kind: 'ask', from: 'ask', text: 'Bark or compost? Which mulch?', ask: 'Which mulch?', askId: 'ask-mulch1', options: ['Pine bark', 'Leaf compost'], at: iso(-10), ...over })
+    const said = { id: 'rp-mulch0000002', name: 'A2', kind: 'update', from: 'summary', text: 'The bark is in the shed.', at: iso(-5) }
+    const on = (t: OrgThread, replies: object[]) => ({ ...t, messages: t.messages.map((x) => ({ ...x, replies })) }) as unknown as OrgThread
+    const was = on(ASKS, [asked(), said]), over = on(WORKS, [asked({ acted: { how: 'history', at: iso(1) }, voidWhy: 'There is bark left.' }), { ...said, acted: { how: 'ack', at: iso(1) } }, { ...said, id: 'rp-mulch0000003', name: 'A3', at: iso(1), text: 'The bark goes on today.' }])
+    const [drawn] = drawStays([over], stayGone(NO_STAYS, goneBetween([was], [over], () => true, at), at))!
+    const replies = (drawn!.messages[0] as unknown as { replies: object[] }).replies
+    expect(replies[0]).toEqual(asked())
+    expect(replies.map((r) => (r as { name: string }).name), 'its other words, and what came since').toEqual(['A1', 'A2', 'A3'])
+  })
+
   it('what the node writes on it during the stay is drawn on it', () => {
     const more = { ...WORKS, updatedAt: iso(2), messages: [...WORKS.messages, { id: 'tm-mulch000002', at: iso(2), text: 'Fetching the bark first.', via: 'node' }] } as unknown as OrgThread
     const [drawn] = drawStays([more], m)!
