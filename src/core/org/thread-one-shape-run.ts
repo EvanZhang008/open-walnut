@@ -166,6 +166,8 @@ export interface ShapeReport {
   refused_nodes: string[];
   /** Nodes written and then read back otherwise than written, by id (thread-shapes.ts takes them back). */
   unlike_nodes: string[];
+  /** Nodes with a card a step left because its messages have no number yet, by id (thread-shapes.ts tries them again). */
+  unnumbered_nodes: string[];
   before: ShapeCounts; after: ShapeCounts;
   not_adding_up: Listed<NotAdding>;
   /** Words and their decision made one (`reply`, with `gone` in it): all, and those whose words he had not read. */
@@ -211,7 +213,7 @@ export interface ShapeReport {
    * he has not read, on open and on closed threads, and how many are read by no mark of his own (`by`: TextPut); the texts left without one, with why and how long; and `copies_apart`, the messages whose two copies are not alike: by kind
    * (thread-text-said.ts ApartKind), on all and on open threads, how long each is stored and how long a reader is given it.
    */
-  texts?: { /** Threads whose messages had no number and have theirs now; and of those, how many had a decision only the card showed, which got its message too. */ numbered: number; decisions: number; put: Listed<MessageRef & Pick<TextPut, 'under' | 'characters' | 'by'>>; first_posts: number; answers: number; /** Cards that stood on words of his own no message of his said: those that have them as a message of his now, and those that have none still, with why. */ his_words: Listed<MessageRef & { open: boolean; characters: number }>; his_words_left: Listed<ThreadRef & TextLeft>; unread: number; unread_closed: number; open: number; closed: number; by: Record<string, number>; /** Every message made of a text with no mark of his: for a reader to say which of them he should have seen. */ no_mark: { open: Array<MessageRef & Pick<TextPut, 'by'>>; closed: Array<MessageRef & Pick<TextPut, 'by'>> }; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> & { places: number; kinds: Record<string, number>; kinds_open: Record<string, number> } };
+  texts?: { /** Threads whose messages had no number and have theirs now; and of those, how many had a decision only the card showed, which got its message too. */ numbered: number; /** Those that have none still. */ unnumbered: number; decisions: number; put: Listed<MessageRef & Pick<TextPut, 'under' | 'characters' | 'by'>>; first_posts: number; answers: number; /** Cards that stood on words of his own no message of his said: those that have them as a message of his now, and those that have none still, with why. */ his_words: Listed<MessageRef & { open: boolean; characters: number }>; his_words_left: Listed<ThreadRef & TextLeft>; unread: number; unread_closed: number; open: number; closed: number; by: Record<string, number>; /** Every message made of a text with no mark of his: for a reader to say which of them he should have seen. */ no_mark: { open: Array<MessageRef & Pick<TextPut, 'by'>>; closed: Array<MessageRef & Pick<TextPut, 'by'>> }; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> & { places: number; kinds: Record<string, number>; kinds_open: Record<string, number> } };
   /**
    * Messages `copies_joined` stored as the one text their readers are given: each with its kind and lengths, and in how many of its places the
    * words were put. `lines`: those of every text replaced; `lost`: how many of them stand nowhere now, always 0. `left`: cards that stay as they
@@ -508,7 +510,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
       if (w && w.hash === was.hash && COUNTED.some((k) => w.before[k] !== was.before[k])) throw new ShapeRefused(409, 'counts_moved', `The numbers of ${n} moved with nothing written on it: nothing was written. Make a new dry run.`);
     }
   }
-  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, refused_nodes: [], unlike_nodes: [], before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
+  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, refused_nodes: [], unlike_nodes: [], unnumbered_nodes: [], before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
     joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, his_between: listed([]), short_after_long: listed([]), twice: { words: noTwice(), questions: noTwice() }, said_twice: 0, by_step: {} };
   let passed = 0;
   const noReader: ThreadRef[] = [], threads: Worked['made'] = [], faults: NotAdding[] = [];
@@ -543,6 +545,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
     if (w.faults.length && !w.wrote) { out.nodes.refused++; out.refused_nodes.push(n); out.after = added(out.after, w.before); continue; }
     out.after = added(out.after, w.after);
     threads.push(...w.made);
+    if (w.made.some(({ is }) => is.waits)) out.unnumbered_nodes.push(n);
     if (w.next.ids.size) out.nodes.to_write++;
     if (o.dryRun) continue;
     if (w.next.ids.size) out.nodes.written++;
@@ -693,7 +696,7 @@ export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape
   const noMark = (open: boolean) => put.flatMap(({ node, thread, reply, by, ...x }) => (by && by !== 'his' && x.open === open ? [{ node, thread, reply, by }] : []));
   const apart = threads.flatMap(({ at, is }) => (is.apart ?? []).map((x) => ({ ...x, ...at, open: !isRaw(is.made.closed) })));
   return {
-    numbered: threads.filter(({ is }) => is.texts?.numbered).length, decisions: threads.filter(({ is }) => is.texts?.asked).length,
+    numbered: threads.filter(({ is }) => is.texts?.numbered).length, unnumbered: threads.filter(({ is }) => is.texts?.unnumbered).length, decisions: threads.filter(({ is }) => is.texts?.asked).length,
     put: listed(put.map(({ node, thread, reply, under, characters, by }) => ({ node, thread, reply, under, characters, ...(by ? { by } : {}) }))), first_posts: count((x) => x.under === 'opener'), answers: count((x) => x.under !== 'opener' && x.by !== 'his'),
     his_words: listed(put.filter((x) => x.by === 'his').map(({ node, thread, reply, open, characters }) => ({ node, thread, reply, open, characters }))), his_words_left: listed(left.filter((x) => x.under === 'summary')),
     unread: count((x) => x.unread && x.open), unread_closed: count((x) => x.unread && !x.open), open: count((x) => x.open), closed: count((x) => !x.open), by: countOf(put.flatMap((x) => x.by ?? [])), no_mark: { open: noMark(true), closed: noMark(false) },

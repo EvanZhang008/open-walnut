@@ -9,6 +9,8 @@
  *    counted otherwise than written is put back at once by the way back of that write, named, and tried again too.
  *  - A node one step leaves is passed by the steps after it in that start, and left for them too; every other node goes
  *    on through every step, so one task that cannot be written holds back no other.
+ *  - A card whose messages have no number yet can take no message of a step: its node is left for that step alone, and tried again
+ *    at the next start. The steps after it go on there, for a card beside it may have its numbers.
  *  - What is done is kept in STATE with the step's time, the nodes left and each run's numbers and node ids (no word of a
  *    card), so a start cut short goes on, a step done is never made twice, and what a run did can be read afterwards. A 409 of a run under way (one by hand, or the copies being packed) is no failure: the next start tries.
  *  - A step lands with its dry run only, by hand (thread-one-shape-v1.ts). It goes into SHAPES in a commit of its own once the lead
@@ -38,6 +40,15 @@ export const SHAPES: readonly ShapeStep[] = [
   // A waiting question gets the words its card shows over it in its own message (thread-question-words.ts).
   'question_words',
 ];
+/*
+ * The steps that are to follow, once the lead has nodded to their numbers on his install, and the order they need:
+ *   old_texts, asks_filed, said_once, asked_time, earlier_notes, summary_reply, decision_pairs, message_ids.
+ * `old_texts` is the first: it gives the messages of an older card their numbers by the rule an ordinary write gives them
+ * (thread-requests-write.ts withNumbers), and every step that stores a message puts it under a number. Release 0.6.53 with Threads on alone
+ * stored none, and there the steps after it found nothing to do (2027-01-01: 193 of 382 made-up cards kept a summary no message says).
+ * None of them may go into a release before the one from which threads_request_response is on for every install: until then an install may
+ * have no Requests, and a step made there counts as made for good. They come with that release or a later one.
+ */
 /** Steps that landed with their dry run only and wait for the lead's nod before they go into SHAPES, each with why it waits. */
 export const AWAITING_NOD: Readonly<Partial<Record<ShapeStep, string>>> = {};
 
@@ -88,15 +99,17 @@ export async function makeShapes(): Promise<ShapesDone> {
       const refused = [...new Set([...dry.refused_nodes, ...(wrote.dry_run ? [] : wrote.refused_nodes)])].sort();
       // Written and counted again otherwise than written: put back at once by the way back of this write, and tried again.
       const unlike = wrote.dry_run ? [] : [...wrote.unlike_nodes].sort(), back = unlike.length ? await takenBack(step, unlike, wrote.at) : [];
-      const left = [...new Set([...refused, ...back, ...passed])].sort();
+      // A card whose messages have no number yet is not done: the step is tried there again, and the steps after it go on.
+      const unnumbered = [...new Set(wrote.unnumbered_nodes)].sort(), again = [...new Set([...refused, ...back, ...passed])];
+      const left = [...new Set([...again, ...unnumbered])].sort();
       const written = (wrote.dry_run ? 0 : wrote.nodes.written) - back.length;
       const run: Run = { at: wrote.at, nodes: dry.nodes.all, to_write: dry.nodes.to_write, written, refused, unlike, back, before: wrote.before, after: wrote.after };
-      state.made[step] = { at: wrote.at, ...(left.length ? { left } : {}), runs: [...(was?.runs ?? []), run].slice(-RUNS_KEPT) };
+      state.made[step] = { at: wrote.at, ...(left.length ? { left } : {}), runs: runsKept([...(was?.runs ?? []), run]) };
       await writeJsonFile(stateFile(), state, { durable: true });
-      out.push({ step, written, refused: left.length - passed.length, left: left.length });
-      log.task.info('org threads: older cards changed by a step every install makes', { step, written, refused: refused.length, back: back.length, unlike: unlike.length, passed: passed.length });
+      out.push({ step, written, refused: again.length - passed.length, left: left.length });
+      log.task.info('org threads: older cards changed by a step every install makes', { step, written, refused: refused.length, back: back.length, unlike: unlike.length, passed: passed.length, unnumbered: unnumbered.length });
       // One counted otherwise that could not be put back stays as written: the steps after it pass it by too.
-      for (const n of [...left, ...unlike]) held.add(n);
+      for (const n of [...again, ...unlike]) held.add(n);
     } catch (err) {
       const why = err instanceof ShapeRefused ? err.code : 'failed';
       out.push({ step, waits: why });
@@ -108,6 +121,12 @@ export async function makeShapes(): Promise<ShapesDone> {
 }
 
 const RUNS_KEPT = 10;
+/** The newest runs of a step; past the limit one that wrote nothing goes first, so a node tried at each start never pushes out what a run did. */
+function runsKept(runs: readonly Run[]): Run[] {
+  const out = [...runs];
+  while (out.length > RUNS_KEPT) out.splice(Math.max(0, out.findIndex((r) => !r.written)), 1);
+  return out;
+}
 
 /** The way back of one write, on the nodes named, dry run first as by hand; the nodes taken back, or none when it could not. */
 async function takenBack(step: ShapeStep, nodes: string[], written: string): Promise<string[]> {
