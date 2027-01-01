@@ -74,7 +74,8 @@ vi.mock('@/components/notes/editor-keep-source', () => ({
   quickMarkdown: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
   readAhead: () => {},
   leavingMarkdown: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
-  hasTypedSource: () => false,
+  sourceOf: (_ed: unknown, written: string | null) => written,
+  setSource: () => {},
   loadsAs: () => false,
 }));
 

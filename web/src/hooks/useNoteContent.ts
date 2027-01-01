@@ -20,7 +20,7 @@ import { dropCopy, keepAsPageGoes, keepCopy } from '@/components/notes/unsaved-c
 import { wordsLeftFor } from '@/components/notes/recover-unsaved';
 import { mintOpId } from '@/api/op-id';
 import { leaderErrorMessage } from '@/api/leader-presence';
-import { hasTypedSource, leavingMarkdown, markdownKeepingSource, quickMarkdown, readAhead, untouchedMarkdown } from '@/components/notes/editor-keep-source';
+import { leavingMarkdown, markdownKeepingSource, quickMarkdown, readAhead, sourceOf, untouchedMarkdown } from '@/components/notes/editor-keep-source';
 import { showInEditor } from '@/components/notes/editor-merge';
 import {
   dropCachedNote, getCachedNote, loadNoteIntoCache, peekCachedNote, putCachedNote, wireNoteContentCacheEvents, type CachedNote,
@@ -193,6 +193,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   // Every caller sets frontmatterRef first, so the mark of a locked or hidden note (its first
   // frontmatter block, docs/reference/locked-notes.md) is read with the body it belongs to.
   const setContent = useCallback((body: string | null) => {
+    if (body !== null) shownBodyRef.current = body;
     setDoc({ path: currentPathRef.current, body, protection: noteProtectionOf(frontmatterRef.current, body) ?? undefined });
   }, []);
   const editorRef = useRef<Editor | null>(null);
@@ -221,16 +222,12 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    * reconcile, a `notes:updated` broadcast and a backlinks refetch on every open.
    */
   const lastWrittenRef = useRef<string | null>(null);
-  /** The editor's body as it is saved: the note's own bytes (lastWrittenRef) on
+  /** The body last shown or saved. What is typed is an edit of this text, not of lastWrittenRef: words an earlier visit left, or a merge, are on the screen before they are in the note. */
+  const shownBodyRef = useRef<string | null>(null);
+  /** The editor's body as it is saved: the bytes of the text it was given (sourceOf) on
    *  every line the user did not edit, so one typed sentence does not rewrite the
    *  rest of the note in the serializer's spelling. */
-  const writtenBody = (): string | null => {
-    const bytes = lastWrittenRef.current ?? spelledAsRef.current;
-    return bytes === null ? null : splitFrontmatter(bytes).body;
-  };
-  /** The bytes of the text shown when nobody can say which version it goes on from: for its spelling, never for a merge. */
-  const spelledAsRef = useRef<string | null>(null);
-  const savedBody = (editor: Editor): string => markdownKeepingSource(editor, writtenBody());
+  const savedBody = (editor: Editor): string => markdownKeepingSource(editor, shownBodyRef.current);
   /** The editor shows lastWrittenRef as it was read, and nobody typed in it yet. */
   const untypedRef = useRef(false);
   /**
@@ -335,7 +332,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    */
   const departingMarkdown = useCallback((path: string, leaving = false): string | null => {
     const editor = editorRef.current;
-    if (editor && !editor.isDestroyed) return joinFrontmatter(frontmatterRef.current, leaving ? leavingMarkdown(editor, writtenBody()) : savedBody(editor));
+    if (editor && !editor.isDestroyed) return joinFrontmatter(frontmatterRef.current, leaving ? leavingMarkdown(editor, shownBodyRef.current) : savedBody(editor));
     const snap = departedEditRef.current;
     return snap && snap.path === path ? snap.md : null;
   }, []);
@@ -408,12 +405,13 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     if (!path || !dirtyRef.current) return;
     const live = editor && !editor.isDestroyed ? editor : null;
     const raw = live ? waitingRawText(live) : null;
-    if (typing && live && raw === null && !hasTypedSource(live) && !gone.isHeld(path) && !(lastWrittenRef.current === null && spelledAsRef.current !== null)) {
+    if (typing && live && raw === null && !gone.isHeld(path)) {
       try {
-        const body = quickMarkdown(live);
-        const seed = writtenBody();
-        const loadedAs = seed === null ? undefined : untouchedMarkdown(live, seed);
+        // Said against the note as it was read or written, so only while that is the text the editor is of.
+        const seed = lastWrittenRef.current === null ? null : splitFrontmatter(lastWrittenRef.current).body;
+        const loadedAs = seed === null || sourceOf(live, shownBodyRef.current) !== seed ? null : untouchedMarkdown(live, seed);
         if (loadedAs !== null) {
+          const body = quickMarkdown(live);
           if (body === loadedAs && !sentRef.current.length) dropCopy(surfaceIdRef.current); // typed and taken back
           else keepWords(path, joinFrontmatter(frontmatterRef.current, body), lastWrittenRef.current, contentHashRef.current, loadedAs);
           return;
@@ -737,7 +735,6 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     void asks.result.then(() => {
       if (firstReadRef.current !== asks) return;
       firstReadRef.current = null;
-      if (left.base === null) spelledAsRef.current = lastWrittenRef.current;
       lastWrittenRef.current = left.base;
       contentHashRef.current = left.hash;
       const path = currentPathRef.current;
@@ -972,7 +969,6 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     frontmatterRef.current = '';
     lastWrittenRef.current = null;
     untypedRef.current = false;
-    spelledAsRef.current = null;
     if (!notePath) {
       setContent(null);
       setUpdatedAt(null);
@@ -1098,7 +1094,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       if (!snap || snap.path !== pathToSave) return;
       editorMd = splitFrontmatter(snap.md).body;
     } else {
-      editorMd = leaving ? leavingMarkdown(editor, writtenBody()) : savedBody(editor);
+      editorMd = leaving ? leavingMarkdown(editor, shownBodyRef.current) : savedBody(editor);
     }
     const md = joinFrontmatter(frontmatterRef.current, editorMd);
     // Deleted since it was read: the text is held, never sent, until the person saves it as a new note.
@@ -1353,7 +1349,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         if (editorRef.current !== editor) return;
         const path = currentPathRef.current;
         if ((dirtyRef.current || inConflict(path)) && path) {
-          const md = joinFrontmatter(frontmatterRef.current, leavingMarkdown(editor, writtenBody()));
+          const md = joinFrontmatter(frontmatterRef.current, leavingMarkdown(editor, shownBodyRef.current));
           if (md !== lastWrittenRef.current) departedEditRef.current = { path, md };
         }
         editorRef.current = null;
@@ -1362,7 +1358,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
 
     if (untypedRef.current) {
       untypedRef.current = false;
-      readAhead(editor, writtenBody());
+      readAhead(editor, shownBodyRef.current);
     }
 
     // The first edit of a text an earlier visit left: it is this editor's again, and that save stops.

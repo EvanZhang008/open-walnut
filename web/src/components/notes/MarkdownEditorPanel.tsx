@@ -14,7 +14,7 @@ import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { flushRawNote } from './raw-note-flush';
 import { bindRawText } from './unsaved-words';
 import { fromOutside } from './extensions/outside-write';
-import { readable, markdownKeepingSource, setTypedSource } from './editor-keep-source';
+import { readable, markdownKeepingSource, setSource } from './editor-keep-source';
 import { withLineEnds } from '@/utils/markdown-copy-source';
 import {
   rememberScrollFraction,
@@ -383,12 +383,12 @@ export function MarkdownEditorPanel({
     const editor = editorRef.current;
     if (editor && !editor.isDestroyed && editorKeyRef.current === path && rawPathRef.current === path) {
       // Happy path: the editor loads the text as it would from the file. emitUpdate:true → onDirty →
-      // caller's hook save, which writes this very text (setTypedSource).
+      // caller's hook save, which writes this very text (setSource).
       if (body === rawSeedRef.current) return; // typed and taken back
       rawSeedRef.current = body;
       const load = (emitUpdate: boolean) => {
         flushingRef.current = path;
-        setTypedSource(editor, body);
+        setSource(editor, body, true);
         try { fromOutside(editor.view, () => editor.commands.setContent(readable(body), { emitUpdate })); } finally { flushingRef.current = null; }
       };
       if (!leaving) { load(true); return; }

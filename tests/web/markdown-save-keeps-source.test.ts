@@ -92,7 +92,7 @@ describe('every editor surface that saves Markdown keeps the source bytes', () =
     expect(keep).toMatch(/const current = quickMarkdown\(ed\);\s*c\.text = mergedByLines\([^;]*\) \?\? builtByBlocks\([^;]*\) \?\? current;/)
     // For the copy of unsaved words: stored with what the editor makes of the note untouched, never handed to a save.
     expect(src('hooks/useNoteContent.ts').match(/\bquickMarkdown\s*\(/g)).toHaveLength(1)
-    expect(src('hooks/useNoteContent.ts')).toMatch(/quickMarkdown\(live\);\s*const seed = writtenBody\(\);\s*const loadedAs = [^;]*untouchedMarkdown\(live, seed\);/)
+    expect(src('hooks/useNoteContent.ts')).toMatch(/const loadedAs = seed === null \|\| sourceOf\(live, shownBodyRef\.current\) !== seed \? null : untouchedMarkdown\(live, seed\);\s*if \(loadedAs !== null\) \{\s*const body = quickMarkdown\(live\);/)
     // The one reader of copies takes a copy's words from wordsOf, which puts the source bytes back and compares line by line (its results: tests/web/notes-roundtrip/keep-source-any-edit.test.ts).
     const recover = src('components/notes/recover-unsaved.ts')
     expect(recover).toMatch(/function wordsOf\([^)]*\)[^]*?const kept = typedOverSource\([^;]*\);[^;]*sameNote\(kept, body\) \? joinFrontmatter\(frontmatter, kept\) : md\);[^]*?\n}/)

@@ -11,7 +11,7 @@ import type { MergeResult } from '@open-walnut/three-way-merge';
 import { splitFrontmatter } from './frontmatter';
 import { placeIn } from './caret-place';
 import { fromOutside } from './extensions/outside-write';
-import { loadDocument, loadsAs } from './editor-keep-source';
+import { loadDocument, loadsAs, setSource } from './editor-keep-source';
 import { outsideSteps } from './outside-steps';
 import { mergeOver } from './unsaved-words';
 
@@ -19,7 +19,7 @@ import { mergeOver } from './unsaved-words';
 export function showInEditor(editor: Editor, body: string): void {
   // Saves keep the note's own bytes, so compare documents, not spellings.
   const shown = editor.storage.markdown.getMarkdown();
-  if (body === shown || loadsAs(editor, body, shown)) return;
+  if (body === shown || loadsAs(editor, body, shown)) { setSource(editor, body); return; } // what is not seen of it may still be new: a comment
   replaceDocument(editor, body);
 }
 
@@ -29,6 +29,7 @@ export function showInEditor(editor: Editor, body: string): void {
  * (outside-steps.ts), so a space just typed stays; the whole document when no such changes were found.
  */
 export function replaceDocument(editor: Editor, body: string): void {
+  setSource(editor, body);
   fromOutside(editor.view, () => {
     const now = loadDocument(editor, body);
     editor.view.dispatch((outsideSteps(editor.state, now) ?? replacedWhole(editor.state, now))
