@@ -108,14 +108,16 @@ export function leftWrite(t: OrgThread, from: MergeOf, left: string): { patch: T
   const words = left.trim();
   if (!words || nothingLeft(words)) return null;
   const where = mergedFromLine(from);
+  // The session's note of what is open, never an answer: whatever of his waits goes on waiting, whichever card stays (`owed`).
+  const said = (req?: number): SaidLine[] => [{ thread: t.id, kind: 'update', left: true, owed: true, ...(req ? { reqs: [req] } : {}) }];
   // No state: one more message, never the decision's own words written again.
-  if (t.state === 'needs') return { patch: { reply: `${words}\n\n${where}` } };
+  if (t.state === 'needs') return { patch: { reply: `${words}\n\n${where}` }, said: said() };
   const unread = t.state === 'answered' && shownOnlyAnswered(t);
   // Filed under his newest message that came with the merge: it is about that matter, never the answer to another question on the card.
   const req = t.messages.filter((m) => m.mergedFrom === from.id).map((m) => m.req).filter((n): n is number => typeof n === 'number').pop();
   return {
     patch: { ...(unread ? { state: 'answered' } : t.state === 'pending' ? { state: 'pending' } : { state: 'working' }), reply: `${words}\n\n${where}` },
-    said: [{ thread: t.id, kind: 'update', left: true, ...(req ? { reqs: [req] } : {}) }],
+    said: said(req),
   };
 }
 
