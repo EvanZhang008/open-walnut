@@ -136,6 +136,7 @@ const USER_STATUS_SITES: Record<string, { n: number; kind: 'writer' | 'view'; wh
   'src/core/task-projection.ts': { n: 3, kind: 'view', why: "the phone's projection row, and that row with the status that is newer here (leader/status-here.ts) and a turn stopped from the phone (leader/stopped-turns.ts) laid over it" },
   'src/core/task-bulk-get.ts': { n: 1, kind: 'view', why: "task_get_bulk's row" },
   'src/core/org/thread-report-ask.ts': { n: 1, kind: 'view', why: 'the held read of a task beside the questions a refused close keeps, each drawn on its own card' },
+  'src/core/sessions/pointer-follows.ts': { n: 1, kind: 'view', why: 'a copy to judge one question by its report alone, never stored: its status still says it is folded under the card it came back to' },
   'src/core/org/team-note.ts': { n: 2, kind: 'view', why: "a team note's view of a task, and of its work beside a question it asks the user (workNewsOf)" },
   'src/core/sessions/related-open-tasks.ts': { n: 3, kind: 'view', why: 'related task rows in an answer' },
   'src/ops/tasks.ts': { n: 1, kind: 'view', why: "task_get's answer" },
