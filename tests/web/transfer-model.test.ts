@@ -1,12 +1,12 @@
 /**
  * The Transfer dialog's launch defaults (web/src/components/transfer/transfer-model.ts):
  * the new session starts on the source's model, effort and permissions on the same
- * harness, on the harness's own default elsewhere, and the request names only
+ * engine, on the engine's own default elsewhere, and the request names only
  * what the person changed.
  */
 import { describe, it, expect } from 'vitest';
 import type { TransferOptions, TransferSource } from '../../web/src/api/transfer';
-import { buildTransferBody, effectiveMode, initialForm, submitBlocker, withEngine } from '../../web/src/components/transfer/transfer-model';
+import { buildTransferBody, effectiveMode, formWithPicks, hostLock, initialForm, picksOf, restLine, submitBlocker, withEngine } from '../../web/src/components/transfer/transfer-model';
 
 const source: TransferSource = {
   sessionId: 's-1', engine: 'claude', host: '__local__', cwd: '/work/repo',
@@ -91,5 +91,66 @@ describe('transfer launch defaults', () => {
 
   it('the body never asks to keep a source task: there is only the one task', () => {
     expect(buildTransferBody(source, { ...initialForm(source), host: 'devbox' })).not.toHaveProperty('keep_source');
+  });
+});
+
+describe('what cannot be picked', () => {
+  const away: TransferOptions = {
+    ...options,
+    hosts: [...options.hosts, { alias: 'attic', label: 'Attic', kind: 'unknown', probedAt: null, connected: false }],
+    options: [...options.options, ...['claude', 'codex'].map((engine) => ({ engine, host: 'attic', blockedReason: 'Attic is not connected now' }))],
+  };
+
+  it('a host that is not connected is locked whatever engine is picked', () => {
+    for (const engine of ['claude', 'codex']) expect(hostLock(away, { ...initialForm(source), engine }, 'attic')).toBe('Attic is not connected now');
+  });
+
+  it('a task whose own host is away says to pick another, and the other hosts are open', () => {
+    const onAttic = { ...source, host: 'attic' };
+    expect(submitBlocker({ ...away, source: onAttic }, initialForm(onAttic))).toBe('Attic is not connected now. Pick another host.');
+    expect(hostLock({ ...away, source: onAttic }, { ...initialForm(onAttic), engine: 'codex' }, 'devbox')).toBeNull();
+  });
+
+  it('a host without the picked engine is locked; it opens when it is the only way to an engine the picked host lacks', () => {
+    expect(hostLock(options, { ...initialForm(source), engine: 'codex' }, 'devbox')).toBe('codex is not installed on devbox');
+    // Claude is only here and Codex only there: with both rows locked nothing could be picked at all.
+    const split: TransferOptions = { ...options, options: [
+      { engine: 'claude', host: '__local__' }, { engine: 'claude', host: 'devbox', blockedReason: 'Claude Code is not installed on devbox' },
+      { engine: 'codex', host: '__local__', blockedReason: 'Codex is not installed on this Mac' }, { engine: 'codex', host: 'devbox' },
+    ] };
+    const form = initialForm(source);
+    expect(hostLock(split, form, 'devbox')).toBeNull();
+    expect(submitBlocker(split, { ...form, host: 'devbox' })).toBe('Claude Code is not installed on devbox. Pick another engine or host.');
+    expect(submitBlocker(split, { ...form, host: 'devbox', engine: 'codex' })).toBeNull();
+  });
+});
+
+describe('a window that was closed', () => {
+  it('gives its picks to the next one for the same session, and nothing when nothing was picked', () => {
+    const form = { ...initialForm(source), ...withEngine(initialForm(source), source, 'codex'), mode: 'carry' as const, message: 'Sweep the porch.' };
+    const kept = picksOf(source, form)!;
+    // The words are drafts of their own.
+    expect(kept.patch).not.toHaveProperty('message');
+    expect(formWithPicks(options, source, kept)).toMatchObject({ engine: 'codex', mode: 'carry', model: undefined, effort: undefined, message: '' });
+    expect(picksOf(source, { ...initialForm(source), message: 'Sweep the porch.' })).toBeNull();
+  });
+
+  it('a later session, or a host no longer listed, starts fresh', () => {
+    const kept = picksOf(source, { ...initialForm(source), host: 'devbox' })!;
+    expect(formWithPicks(options, source, kept).host).toBe('devbox');
+    expect(formWithPicks(options, { ...source, sessionId: 's-2' }, kept)).toEqual(initialForm(source));
+    expect(formWithPicks({ ...options, hosts: options.hosts.slice(0, 1) }, source, kept)).toEqual(initialForm(source));
+  });
+});
+
+describe('the line over model, permissions and folder', () => {
+  const line = (patch: Partial<ReturnType<typeof initialForm>>) => restLine(options, source, { ...initialForm(source), ...patch }, { model: 'Sonnet', permission: 'Bypass' });
+  it('says they are as now until one of them would differ', () => {
+    expect(line({})).toBe('as now');
+    expect(line({ model: 'sonnet' })).toBe('Sonnet, same permissions, same folder');
+    expect(line({ permissionMode: 'bypass' })).toBe('same model, Bypass, same folder');
+    expect(line({ host: 'devbox' })).toBe('same model, same permissions, a folder Walnut picks');
+    expect(line({ engine: 'codex', model: undefined, effort: undefined })).toBe("Codex's own model, same permissions, same folder");
+    expect(line({ dir: 'custom', customPath: '/srv/porch' })).toBe('same model, same permissions, /srv/porch');
   });
 });

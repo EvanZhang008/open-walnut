@@ -146,6 +146,7 @@ function parseEntry(value: unknown): EngineCatalogEntry | null {
       installed: avail.installed === true,
       version: typeof avail.version === 'string' ? avail.version : null,
       reason: typeof avail.reason === 'string' ? avail.reason : null,
+      ...(typeof avail.words === 'string' && avail.words ? { words: avail.words } : {}),
     },
   };
 }

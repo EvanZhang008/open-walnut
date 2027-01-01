@@ -1,8 +1,8 @@
 /**
  * The Transfer dialog's launch rows: the new session's model and effort (one
- * pill that opens the same picker a new session uses, so the harness, model and
+ * pill that opens the same picker a new session uses, so the engine, model and
  * effort read the way they do everywhere else) and the permission mode it starts
- * in. Each starts on the source session's setting (on the same harness) and says
+ * in. Each starts on the source session's setting (on the same engine) and says
  * so with a "Now" tag.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -23,7 +23,7 @@ const EFFORT_LABELS: Record<string, string> = Object.fromEntries(SESSION_EFFORTS
 
 /** "Opus 5.5 1M · High", "Auto (Opus 5.5 1M)", "gpt-5 (high)": what the new session runs. */
 export function launchLabel(form: TransferForm, acp: boolean, source?: TransferSource): string {
-  // Auto on the source's own harness runs what the source runs: name it.
+  // Auto on the source's own engine runs what the source runs: name it.
   const running = !form.model && source && form.engine === source.engine && source.runningModel
     ? (acp ? shortAcpModelName(source.runningModel) : formatModelName(source.runningModel))
     : '';
@@ -89,7 +89,7 @@ export function TransferLaunchRows({ options, source, form, onChange, group }: {
               <MenuCaret className="xfer-model-caret" />
             </span>
             <span className="xfer-opt-sub">
-              {form.engine === source.engine ? 'Starts on the current model and effort. Click to change.' : "Starts on the harness's default. Click to change."}
+              {form.engine === source.engine ? 'Starts on the current model and effort. Click to change.' : "Starts on the engine's own default. Click to change."}
             </span>
           </button>
           {open && (

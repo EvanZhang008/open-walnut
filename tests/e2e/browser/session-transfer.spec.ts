@@ -92,6 +92,14 @@ async function openTransferRow(page: Page) {
   return dialog
 }
 
+/** Model, permissions and folder stand behind one line: open it. */
+async function openRest(dialog: Locator) {
+  const row = dialog.getByTestId('xfer-rest')
+  await expect(row).toHaveAttribute('aria-expanded', 'false')
+  await row.click()
+  await expect(row).toHaveAttribute('aria-expanded', 'true')
+}
+
 test('the composer "+" -> More flyout opens the same Transfer dialog, right under Engine settings', async ({ page }) => {
   await cannedOptions(page)
   const panel = await openSourcePanel(page)
@@ -147,7 +155,8 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
   await expect(dialog.getByTestId('xfer-engine-claude')).toBeChecked()
   await expect(dialog.getByTestId('xfer-host-__local__')).toBeChecked()
   await expect(choiceRow(dialog, 'xfer-host-devbox')).toContainText('Dev box')
-  await expect(choiceRow(dialog, 'xfer-host-__local__')).toContainText('Laptop')
+  // What kind of machine it is tells the others apart; the one Walnut runs on needs no telling.
+  await expect(choiceRow(dialog, 'xfer-host-__local__')).not.toContainText('Laptop')
   // An internal alias shows the host's name, never the alias.
   await expect(choiceRow(dialog, 'xfer-host-__cloudbox__')).toContainText('Cloud')
   await expect(choiceRow(dialog, 'xfer-host-__cloudbox__')).not.toContainText('__cloudbox__')
@@ -156,6 +165,8 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
   const submit = dialog.getByTestId('xfer-submit')
   await expect(submit).toBeDisabled()
   await expect(dialog.getByTestId('xfer-hint')).toHaveText(/Nothing would change/)
+  await expect(dialog.getByTestId('xfer-rest')).toHaveText('Model, permissions and folder: as now')
+  await openRest(dialog)
   await expect(dialog.getByTestId('xfer-dir-same')).toBeChecked()
   await dialog.screenshot({ path: `${SHOTS}/1-nothing-changes.png` })
 
@@ -197,6 +208,7 @@ test('the new session starts on the source model, effort and permissions, and th
     return route.fulfill({ status: 409, json: { error: 'stop here', code: 'engine_host_unsupported' } })
   })
   const dialog = await openTransferFromPanel(page)
+  await openRest(dialog)
   const pill = dialog.getByTestId('xfer-model')
   await expect(pill).toContainText('Opus')
   await expect(pill).toContainText('High')
@@ -236,7 +248,7 @@ test('the new session starts on the source model, effort and permissions, and th
   expect(typeof sent!.model).toBe('string')
   expect(sent!.model).not.toBe('claude-opus-5-5[1m]')
 
-  // Another harness starts on its own default model, and the permissions stay.
+  // Another engine starts on its own default model, and the permissions stay.
   await dialog.getByTestId('xfer-engine-codex').click()
   await expect(pill).toContainText('Auto')
   await expect(pill).not.toContainText('Low')
@@ -251,6 +263,7 @@ test('a source on the CLI default model reads "Auto (<the model it runs>)"', asy
   const onDefault = { ...OPTIONS, source: { ...OPTIONS.source, model: 'default', runningModel: 'global.anthropic.claude-opus-5-5[1m]', effort: null } }
   await page.route(`**/api/v1/tasks/${TASK_ID}/transfer-options`, (route) => route.fulfill({ json: onDefault }))
   const dialog = await openTransferFromPanel(page)
+  await openRest(dialog)
   const pill = dialog.getByTestId('xfer-model')
   await expect(pill).toContainText('Auto (Opus 5.5 1M)')
   await expect(pill).toContainText('Now')
@@ -268,19 +281,82 @@ test('where the summary is the default it is picked on open, and the whole conve
   const dialog = await openTransferFromPanel(page)
   await expect(dialog.getByTestId('xfer-mode-brief')).toBeChecked()
   await expect(dialog.getByTestId('xfer-submit')).toBeDisabled()
-  // Clicked, the default is the person's own pick: a new start from a summary, in place.
-  await dialog.getByTestId('xfer-mode-brief').click()
-  await expect(dialog.getByTestId('xfer-submit')).toBeEnabled()
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  await openTransferRow(page)
   await dialog.getByTestId('xfer-host-devbox').click()
   await dialog.screenshot({ path: `${SHOTS}/5-summary-default.png` })
   await dialog.getByTestId('xfer-submit').click()
   await expect(dialog.getByTestId('xfer-error')).toHaveText('Not now')
   expect(sent).not.toHaveProperty('mode')
+  // Clicked, the default is the person's own pick: a new start from a summary, in place.
+  await dialog.getByTestId('xfer-host-__local__').click()
+  await expect(dialog.getByTestId('xfer-submit')).toBeDisabled()
+  await dialog.getByTestId('xfer-mode-brief').click()
+  await expect(dialog.getByTestId('xfer-submit')).toBeEnabled()
+  await dialog.getByTestId('xfer-host-devbox').click()
   await dialog.getByTestId('xfer-mode-carry').click()
   await dialog.getByTestId('xfer-submit').click()
   await expect.poll(() => sent?.mode).toBe('carry')
+})
+
+const LIMITS = {
+  ...OPTIONS,
+  hosts: [
+    { alias: '__local__', kind: 'private-cloud-vm', probedAt: null },
+    { alias: 'box-7', label: 'Build box', kind: 'private-cloud-vm', probedAt: null },
+    { alias: 'attic', label: 'Attic', kind: 'unknown', probedAt: null, connected: false },
+  ],
+  options: ['claude', 'codex'].flatMap((engine) => [
+    { engine, host: '__local__' },
+    { engine, host: 'box-7', ...(engine === 'codex' ? { blockedReason: 'Codex is not installed on Build box' } : {}) },
+    { engine, host: 'attic', blockedReason: 'Attic is not connected now' },
+  ]),
+}
+
+test('what cannot work is said before the pick, what most people set is in view, and a closed window keeps its picks', async ({ page }, testInfo) => {
+  await page.route(`**/api/v1/tasks/${TASK_ID}/transfer-options`, (route) => route.fulfill({ json: LIMITS }))
+  let posts = 0
+  await page.route(`**/api/v1/tasks/${TASK_ID}/transfer`, (route) => { posts++; return route.fulfill({ status: 409, json: { error: 'Attic cannot be reached now.', code: 'host_unreachable' } }) })
+  await openSourcePanel(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  let dialog = await openTransferRow(page)
+  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) })
+
+  // A host that is not connected says so at once and cannot be picked.
+  await expect(choiceRow(dialog, 'xfer-host-attic')).toContainText('Not connected now')
+  await expect(dialog.getByTestId('xfer-host-attic')).toBeDisabled()
+  // Its own machine: one line, no kind.
+  await expect(choiceRow(dialog, 'xfer-host-__local__')).not.toContainText('Cloud VM')
+  // Engine, host, the way the conversation goes, the instruction and the quiet line: all in view, nothing to scroll.
+  const body = dialog.locator('.xfer-body')
+  expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
+  for (const id of ['xfer-engine-claude', 'xfer-host-attic', 'xfer-mode-carry', 'xfer-message', 'xfer-rest']) await expect(dialog.getByTestId(id)).toBeInViewport()
+  await shot('1-open')
+
+  // An engine a host lacks: the host is locked with the reason while that engine is picked, and the other way round.
+  await dialog.getByTestId('xfer-engine-codex').click()
+  await expect(choiceRow(dialog, 'xfer-host-box-7')).toContainText('Codex is not installed on Build box')
+  await expect(dialog.getByTestId('xfer-host-box-7')).toBeDisabled()
+  await expect(dialog.getByTestId('xfer-rest')).toHaveText("Model, permissions and folder: Codex's own model, same permissions, same folder")
+  await shot('2-codex')
+  await dialog.getByTestId('xfer-engine-claude').click()
+  await dialog.getByTestId('xfer-host-box-7').click()
+  await expect(dialog.getByTestId('xfer-engine-codex')).toBeDisabled()
+  await expect(choiceRow(dialog, 'xfer-engine-codex')).toContainText('Codex is not installed on Build box')
+
+  // Closed and opened again: the picks and the words are there.
+  await dialog.getByTestId('xfer-mode-brief').click()
+  await openRest(dialog)
+  await dialog.getByTestId('xfer-perm-plan').click()
+  await shot('3-rest-open')
+  await dialog.getByTestId('xfer-message').fill('Count the jars first.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  dialog = await openTransferRow(page)
+  await expect(dialog.getByTestId('xfer-host-box-7')).toBeChecked()
+  await expect(dialog.getByTestId('xfer-mode-brief')).toBeChecked()
+  await expect(dialog.getByTestId('xfer-message')).toHaveValue('Count the jars first.')
+  await expect(dialog.getByTestId('xfer-rest')).toHaveText('Model, permissions and folder: same model, Plan, a folder Walnut picks')
+  expect(posts).toBe(0)
+  await shot('4-reopened')
 })
 
 test('a refused transfer shows the server error inline and keeps the choices', async ({ page }) => {

@@ -13,7 +13,7 @@ export function TransferMenuItem({ task, afterAction }: { task: Task; afterActio
       type="button"
       className="task-kebab-item"
       data-testid="task-kebab-transfer"
-      title="Move this task's work to another harness (engine) or host"
+      title="Move this task's work to another engine or host"
       onClick={(e) => {
         e.stopPropagation();
         afterAction();

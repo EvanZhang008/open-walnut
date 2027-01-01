@@ -13,6 +13,8 @@ import { refreshEngineCatalog } from './useEngineCatalog';
 import { useServerPlatform } from './useHostDisplayLabel';
 
 const TTL_MS = 60_000;
+/** An answer with no row is a host that was not linked when it was asked: no answer to keep for long. */
+const EMPTY_TTL_MS = 5_000;
 const answers = new Map<string, { at: number; engines: HostEngineAvailability }>();
 const pulling = new Set<string>();
 const listeners = new Set<() => void>();
@@ -21,7 +23,7 @@ function notify(): void { for (const l of listeners) l(); }
 
 function pull(host: string): void {
   const hit = answers.get(host);
-  if (pulling.has(host) || (hit && Date.now() - hit.at < TTL_MS)) return;
+  if (pulling.has(host) || (hit && Date.now() - hit.at < (Object.keys(hit.engines).length ? TTL_MS : EMPTY_TTL_MS))) return;
   pulling.add(host);
   apiGet<{ engines?: HostEngineAvailability }>('/api/engines/availability', { host }, { quietStatuses: [404] })
     .then((r) => {

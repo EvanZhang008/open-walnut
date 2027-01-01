@@ -179,6 +179,10 @@ describe('resolveEngineForHost (the one local-only rule)', () => {
     const codex = engineEntry(catalog, 'codex');
     expect(hostEngineLockReason(codex, 'clouddev', { codex: { installed: false, version: null, reason: 'codex is not installed' } }))
       .toBe('Not available on clouddev: codex is not installed');
+    // A server that says it in a person's words, naming the machine: shown as they are.
+    expect(hostEngineLockReason(codex, 'clouddev', { codex: { installed: false, version: null, reason: 'codex is not installed', words: 'Codex is not installed on Build box' } }))
+      .toBe('Codex is not installed on Build box');
+    expect(shortLockReason('Codex is not installed on Build box')).toBe('Not installed here');
     expect(hostEngineLockReason(codex, 'clouddev', { codex: { installed: true, version: '1', reason: null } })).toBeNull();
     // No answer yet, or a probe still running: not locked (the start says why).
     expect(hostEngineLockReason(codex, 'clouddev', null)).toBeNull();

@@ -19,6 +19,7 @@ import { fetchCodexModelCatalog, fetchEngineModelCatalog, getCachedEngineModelCa
 import type { CodexModelInfo, SessionLiveSettings, SessionModelCatalog } from '@/api/sessions';
 import type { SessionEngine } from '@/types/session';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
+import { getHostEngineAvailability } from '@/hooks/useHostEngineAvailability';
 import { engineAvailabilityReason, pickerRailEngines, shortLockReason } from '@/utils/engines';
 import { engineCaps, engineLabel } from '@/utils/engine-capabilities';
 import { useHostModelCatalog, seedHostCatalog } from '@/hooks/useModelCatalog';
@@ -275,7 +276,7 @@ export function ProviderRail({ active, onSwitch, lockReason, onClose, onLockedPi
             aria-description={locked ? reason ?? undefined : activeUnavailable ?? undefined}
             className={`provider-rail-item${locked ? ' provider-rail-item-locked' : ''}${activeUnavailable ? ' provider-rail-item-unavailable' : ''}`}
             // The engine's name, and why it cannot be picked when it cannot.
-            title={locked ? `${label}: ${reason}` : activeUnavailable ? `${label}: ${activeUnavailable}` : label}
+            title={fullWhy ? (fullWhy.startsWith(label) ? fullWhy : `${label}: ${fullWhy}`) : label}
             data-provider={id}
             onClick={() => {
               if (locked) onLockedPick?.({ text: `${label}: ${why}`, engine: id, why: why ?? '' });
@@ -572,6 +573,8 @@ export function ModelPicker({
   // old two-shape flash (static registry → CLI rows) is gone: static rows only
   // ever render when this host has NEVER produced a catalog.
   const hostCatalog = useHostModelCatalog(host);
+  // Opening the picker asks the host again which engines it has (at most once a minute); the owner's locks read it.
+  React.useEffect(() => { getHostEngineAvailability(host); }, [host]);
   const [fetched, setFetched] = React.useState<SessionModelCatalog | null>(null);
   React.useEffect(() => {
     if (!sessionId || hostCatalog || isAcpPane) return; // cache hit → no round-trip needed

@@ -1447,6 +1447,18 @@ export function prewarmWorkingDirs(result: WorkingDirsResult, opts?: { replica?:
   });
 }
 
+/**
+ * A window that lists hosts was opened: dial, behind it, those of them that are not connected (by the
+ * rule above), so the window soon knows which answer. Never waited for; the server keeps a host
+ * that just failed from being dialed again at once.
+ */
+export function redialHosts(hosts: readonly string[]): void {
+  if (!hosts.length) return;
+  void serverRoleNow().then((r) => r.replica, () => false).then((replica) => {
+    for (const [host, cwd] of prewarmTargets(hosts.map((h) => [h, '~/'] as const), getAllHostStatus(), replica)) listDirs(cwd, host).catch(() => {});
+  });
+}
+
 export interface QuickStartTaskMeta {
   /** Start the new task already marked unread. */
   unread?: boolean;

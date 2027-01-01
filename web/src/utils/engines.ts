@@ -61,6 +61,8 @@ export interface EngineAvailability {
   version: string | null;
   /** Why it is unusable (not installed / not configured). null when installed. */
   reason: string | null;
+  /** The same in a person's words, naming the machine (absent on an older server: `reason` is shown). */
+  words?: string;
 }
 
 export interface EngineCatalogEntry {
@@ -264,7 +266,7 @@ export function launchEngineForHost(
 export function engineAvailabilityReason(entry: EngineCatalogEntry): string | null {
   if (entry.off) return entry.off;
   if (!entry.availability.installed) {
-    return entry.availability.reason ?? `${entry.displayName} is not installed`;
+    return entry.availability.words ?? entry.availability.reason ?? `${entry.displayName} is not installed`;
   }
   return null;
 }
@@ -302,6 +304,7 @@ export function shortLockReason(reason: string): string {
   const host = /^Not available on ([^:]+)/.exec(reason)?.[1];
   if (host) return `Not set up on ${host}`;
   if (/\bconfigure\b|\bsettings?\b/i.test(reason)) return 'Set up in Settings > Sessions';
+  if (/ needs an update before it can run /.test(reason)) return 'Walnut needs an update there';
   if (/not installed|not found|missing|install\b/i.test(reason)) return 'Not installed here';
   return reason.length <= 32 ? reason : 'Not available here';
 }
@@ -327,5 +330,5 @@ export function hostEngineLockReason(
   if (entry.localOnly) return localOnlyReason(entry);
   const row = hostAvailability?.[entry.id];
   if (!row || row.installed || (row.reason && PENDING_REASONS.has(row.reason))) return null;
-  return `Not available on ${host}${row.reason ? `: ${row.reason}` : ''}`;
+  return row.words ?? `Not available on ${host}${row.reason ? `: ${row.reason}` : ''}`;
 }

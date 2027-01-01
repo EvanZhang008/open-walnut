@@ -22,6 +22,10 @@
 .xfer-status-error { color: var(--error); }
 
 .xfer-group { display: flex; flex-direction: column; gap: 6px; }
+/* Model, permissions and folder behind one quiet line (DisclosureButton), which says what they are. */
+.xfer-rest { display: flex; flex-direction: column; gap: 12px; }
+.xfer-rest-now { color: var(--fg-muted); font-weight: 400; }
+.xfer-rest-rows { display: flex; flex-direction: column; gap: 12px; }
 .xfer-label { font-size: var(--font-size-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-muted); }
 .xfer-label-field { margin-bottom: -6px; }
 .xfer-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
@@ -46,13 +50,16 @@
 .xfer-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .xfer-opt-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .xfer-opt-name { flex: 1; min-width: 0; font-weight: 500; }
+/* In a radio's row the tags follow the name, and stay put when a reason line under it is wider. */
+.xfer-opt-row .xfer-opt-name { flex: 0 1 auto; }
 /* "Now" (accent: the live choice) and a choice's tag are the one `.badge`. */
 .xfer-opt-tag, .xfer-now { flex: none; }
 .xfer-opt-sub { font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
 .xfer-mono { font-family: var(--font-mono); font-size: var(--font-size-xs); }
-.xfer-path { margin-top: 0; font-family: var(--font-mono); font-size: var(--font-size-md); }
+.xfer-path { font-family: var(--font-mono); font-size: var(--font-size-md); }
 
-.xfer-message { margin-top: 0; resize: vertical; min-height: 52px; font: inherit; font-size: var(--font-size-md); }
+.xfer-modal :is(.xfer-message, .xfer-path) { margin-top: 0; } /* the group's gap sets it, over .app-modal-input's own */
+.xfer-message { resize: vertical; min-height: 52px; font: inherit; font-size: var(--font-size-md); }
 
 .xfer-error { margin-top: 10px; }
 .xfer-actions { align-items: center; margin-top: 14px; }

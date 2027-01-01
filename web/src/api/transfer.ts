@@ -27,8 +27,11 @@ export interface TransferOptions {
   taskId: string;
   source: TransferSource | null;
   engines: { id: string; displayName: string }[];
-  hosts: { alias: string; label?: string; kind: HostKind | string; probedAt: string | null }[];
+  /** `connected: false`: not connected now, so it cannot be picked (absent: it is, or nothing is known against it). */
+  hosts: { alias: string; label?: string; kind: HostKind | string; probedAt: string | null; connected?: false }[];
   options: { engine: string; host: string; blockedReason?: string }[];
+  /** A machine is being asked about its engines behind this answer: read it once more in a moment. */
+  asking?: true;
   /** How the conversation goes when the person picks no way; absent on an older server: carry. */
   defaultMode?: TransferMode;
 }

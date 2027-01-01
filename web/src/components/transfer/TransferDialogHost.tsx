@@ -10,12 +10,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '@/api/client';
-import { fetchTransferOptions, transferTask, type TransferOptions } from '@/api/transfer';
+import { fetchTransferOptions, LOCAL_HOST, transferTask, type TransferOptions } from '@/api/transfer';
 import { useNotificationActions } from '@/contexts/notifications';
 import { openSessionOnHome, openTaskHere } from '@/utils/open-session';
 import { log } from '@/utils/log';
 import { registerTransferHost, TRANSFER_OPEN_EVENT } from './transfer-events';
-import { buildTransferBody, initialForm, type TransferForm } from './transfer-model';
+import { buildTransferBody, formWithPicks, picksOf, type KeptPicks, type TransferForm } from './transfer-model';
+import { useAllHostStatus } from '@/hooks/useHostStatus';
+import { redialHosts } from '@/api/sessions';
+import { operationErrorWords } from '@/utils/operation-error-words';
 import { TransferDialog } from './TransferDialog';
 
 interface TransferState {
@@ -29,11 +32,34 @@ interface TransferState {
 }
 
 function errorText(err: unknown): string {
-  if (err instanceof ApiError) return err.message || `The server answered ${err.status}.`;
+  if (err instanceof ApiError) return operationErrorWords(err.message || 'Internal Server Error');
   if (err instanceof DOMException && err.name === 'TimeoutError') {
     return 'The transfer is still running on the server; the task\'s session opens here when it finishes.';
   }
-  return err instanceof Error ? err.message : String(err);
+  return operationErrorWords(err instanceof Error ? err.message : String(err));
+}
+
+/** How often one window reads its options again while a host is asked about its engines. */
+const ASK_AGAIN_MAX = 3;
+
+/**
+ * Says when a host of the window connected, dropped or could not be reached (the live host frames), so
+ * the window reads its options again. Mounted while they show: opening the window is no change of its own.
+ */
+function LinkWatch({ hosts, onChange }: { hosts: string[]; onChange: () => void }) {
+  const key = useAllHostStatus().filter((s) => hosts.includes(s.host))
+    .map((s) => `${s.host}:${s.connected ? 'up' : s.phase === 'failed' || s.lastError ? 'away' : 'open'}`).join(' ');
+  const last = useRef(key);
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  useEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    // Several hosts at once (a network that comes back) read it once.
+    const t = setTimeout(() => latest.current(), 400);
+    return () => clearTimeout(t);
+  }, [key]);
+  return null;
 }
 
 export function TransferDialogHost() {
@@ -41,13 +67,21 @@ export function TransferDialogHost() {
   const { notify } = useNotificationActions();
   const [state, setState] = useState<TransferState | null>(null);
 
-  const load = useCallback((taskId: string) => {
-    setState((s) => (s && s.taskId === taskId ? { ...s, loadError: null } : s));
+  // What was picked in a window that was closed, per task, until its transfer starts.
+  const kept = useRef(new Map<string, KeptPicks>());
+
+  /** `again`: the window already shows an answer, and keeps it when this one does not come. */
+  const load = useCallback((taskId: string, again = false) => {
+    if (!again) setState((s) => (s && s.taskId === taskId ? { ...s, loadError: null } : s));
     fetchTransferOptions(taskId).then((options) => {
-      setState((s) => (s && s.taskId === taskId
-        ? { ...s, options, form: s.form ?? (options.source ? initialForm(options.source) : null) }
+      setState((s) => (s && s.taskId === taskId && !(again && s.busy)
+        ? { ...s, options, form: s.form ?? (options.source ? formWithPicks(options, options.source, kept.current.get(taskId)) : null) }
         : s));
+      // Dialed behind the window: a host that answers can be picked as soon as its link is up, and one
+      // nobody asked yet is known to be away before it is picked, not after.
+      if (!again) redialHosts(options.hosts.map((h) => h.alias).filter((h) => h !== LOCAL_HOST));
     }).catch((err) => {
+      if (again) return;
       log.warn('transfer', 'options failed', { taskId, error: errorText(err) });
       setState((s) => (s && s.taskId === taskId ? { ...s, loadError: errorText(err) } : s));
     });
@@ -90,13 +124,30 @@ export function TransferDialogHost() {
     return () => clearTimeout(t);
   }, [emptyFor, load]);
 
+  // A host connected or dropped while the window is open, or said which engines it has: read again.
+  const shown = state?.visible && !state.busy && state.options ? state : null;
+  const askAgain = shown?.options?.asking ? shown.options : null;
+  const askFor = shown?.taskId ?? null;
+  const asked = useRef(0);
+  useEffect(() => {
+    if (!askFor) asked.current = 0;
+    if (!askAgain || !askFor || asked.current >= ASK_AGAIN_MAX) return;
+    const t = setTimeout(() => { asked.current++; load(askFor, true); }, 2_000);
+    return () => clearTimeout(t);
+  }, [askAgain, askFor, load]);
+
   const setForm = useCallback((patch: Partial<TransferForm>) => {
     setState((s) => (s?.form && !s.busy ? { ...s, form: { ...s.form, ...patch }, error: null } : s));
   }, []);
 
   const close = useCallback(() => {
-    // A running transfer keeps going with the dialog hidden; otherwise the choices go.
-    setState((s) => (s?.busy ? { ...s, visible: false } : null));
+    // A running transfer keeps going with the dialog hidden; otherwise the picks wait for the next window.
+    const s = stateRef.current;
+    if (s && !s.busy && s.form && s.options?.source) {
+      const picks = picksOf(s.options.source, s.form);
+      if (picks) kept.current.set(s.taskId, picks); else kept.current.delete(s.taskId);
+    }
+    setState((cur) => (cur?.busy ? { ...cur, visible: false } : null));
   }, []);
 
   const submit = useCallback(() => {
@@ -104,6 +155,7 @@ export function TransferDialogHost() {
     if (!s?.options?.source || !s.form || s.busy) return;
     const { taskId } = s;
     const body = buildTransferBody(s.options.source, s.form);
+    kept.current.delete(taskId);
     setState({ ...s, busy: true, error: null });
     log.info('transfer', 'submit', { taskId, engine: body.engine, host: body.host, mode: body.mode, cwd: body.cwd });
     transferTask(taskId, body).then((res) => {
@@ -124,6 +176,8 @@ export function TransferDialogHost() {
 
   if (!state?.visible) return null;
   return (
+    <>
+    {shown && <LinkWatch hosts={shown.options!.hosts.map((h) => h.alias)} onChange={() => load(shown.taskId, true)} />}
     <TransferDialog
       options={state.options}
       loadError={state.loadError}
@@ -135,5 +189,6 @@ export function TransferDialogHost() {
       onClose={close}
       onRetryLoad={() => load(state.taskId)}
     />
+    </>
   );
 }

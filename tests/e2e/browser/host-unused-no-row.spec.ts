@@ -22,7 +22,7 @@ import { openProblems, pickRail, problemRow, systemHostLine, systemHostRow, syst
 const SHOTS = process.env.PW_SHOTS_DIR ?? 'test-results/host-unused-no-row-shots'
 const FILE = fixtureFile({
   devbox: { label: 'Dev box', hostname: 'dev.example.com', phase: 'connected', claude: { found: false } },
-  fleet: { label: 'Fleet Mac', hostname: 'fleet.example.com', phase: 'connected', platform: 'darwin', claude: { found: false }, usedForSessions: false },
+  fleet: { label: 'Bakery Mac', hostname: 'fleet.example.com', phase: 'connected', platform: 'darwin', claude: { found: false }, usedForSessions: false },
   signbox: { label: 'Sign box', hostname: 'sign.example.com', phase: 'connected', claude: { found: true, version: '2.1.300', auth: 'not-logged-in' }, usedForSessions: false },
   readybox: { label: 'Ready box', hostname: 'ready.example.com', phase: 'connected', claude: HEALTHY, usedForSessions: false },
 })
@@ -56,7 +56,7 @@ test.describe('a host nothing uses for sessions', () => {
     await pickRail(page, 'System')
     await expect(systemHosts(page)).toBeVisible({ timeout: 20_000 })
     await expect(systemHostRow(page, 'devbox')).toHaveAttribute('data-kind', 'claude_missing')
-    for (const [host, words] of [['fleet', 'Connected. Claude Code is not installed on Fleet Mac.'], ['signbox', 'Connected. Claude Code on Sign box is not signed in.']] as const) {
+    for (const [host, words] of [['fleet', 'Connected. Claude Code is not installed on Bakery Mac.'], ['signbox', 'Connected. Claude Code on Sign box is not signed in.']] as const) {
       await expect(systemHostRow(page, host), host).toHaveCount(0)
       const status = systemHostLine(page, host).locator('.nfc-daemon-status')
       await expect(status, host).toHaveText(words)
@@ -70,7 +70,7 @@ test.describe('a host nothing uses for sessions', () => {
     await expect(problemRow(page, 'fleet')).toHaveCount(0)
     await hostFixture(request, { action: 'set-used', host: 'fleet', used: true })
     await expect(problemRow(page, 'fleet')).toHaveAttribute('data-kind', 'claude_missing', { timeout: 10_000 })
-    await expect(problemRow(page, 'fleet').locator('.hpb-message')).toHaveText('Claude Code is not installed on Fleet Mac.')
+    await expect(problemRow(page, 'fleet').locator('.hpb-message')).toHaveText('Claude Code is not installed on Bakery Mac.')
     await shot(page, '03-used-row-back')
     await hostFixture(request, { action: 'set-used', host: 'fleet', used: false })
     await expect(problemRow(page, 'fleet')).toHaveCount(0, { timeout: 15_000 })
@@ -86,8 +86,8 @@ test.describe('a host nothing uses for sessions', () => {
     await expect(claude).toHaveAttribute('aria-selected', 'true')
     await expect(claude).toHaveClass(/provider-rail-item-unavailable/, { timeout: 10_000 })
     // The rail's tooltip names the engine first, then why (ea800b085f: provider icons carry their names).
-    await expect(claude).toHaveAttribute('title', 'Claude Code: Not available on fleet: Claude Code is not installed on Fleet Mac')
-    await expect(draftModelPicker(page).getByTestId('model-picker-engine-unavailable')).toHaveText('Not available on fleet: Claude Code is not installed on Fleet Mac')
+    await expect(claude).toHaveAttribute('title', 'Claude Code is not installed on Bakery Mac')
+    await expect(draftModelPicker(page).getByTestId('model-picker-engine-unavailable')).toHaveText('Claude Code is not installed on Bakery Mac')
     fs.mkdirSync(SHOTS, { recursive: true })
     await draftModelPicker(page).screenshot({ path: `${SHOTS}/06-picker-missing.png` })
     await closeModelPicker(page)
@@ -108,7 +108,7 @@ test.describe('a host nothing uses for sessions', () => {
     await openRemoteHosts(page)
     // The host's own row says it and offers the fix (the row carries both since Remote Hosts says each thing once).
     const row = hostRow(page, 'fleet')
-    await expect(row).toContainText('Claude Code is not installed on Fleet Mac.', { timeout: 20_000 })
+    await expect(row).toContainText('Claude Code is not installed on Bakery Mac.', { timeout: 20_000 })
     await expect(row.getByTestId('rh-readiness-fix-claude_missing')).toHaveText('Install')
     await row.scrollIntoViewIfNeeded()
     fs.mkdirSync(SHOTS, { recursive: true })

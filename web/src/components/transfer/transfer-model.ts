@@ -77,9 +77,25 @@ export function effectiveMode(form: TransferForm, opts: Pick<TransferOptions, 'd
   return form.mode ?? opts.defaultMode ?? 'carry';
 }
 
+/** The server said this host is not connected now (absent on an older server: not known). */
+export function hostAway(opts: TransferOptions, host: string): boolean {
+  return opts.hosts.find((h) => h.alias === host)?.connected === false;
+}
+
 /** Why this engine cannot run on this host, or null. */
 export function blockedReason(opts: TransferOptions, engine: string, host: string): string | null {
   return opts.options.find((o) => o.engine === engine && o.host === host)?.blockedReason ?? null;
+}
+
+/**
+ * Why this host cannot be picked, or null. One the picked engine cannot run on is locked, except when
+ * it runs an engine the picked host does not: then host first, engine after is the only order of
+ * clicks that reaches the pair, so it opens (and the window says why the pair as it stands cannot go).
+ */
+export function hostLock(opts: TransferOptions, form: TransferForm, host: string): string | null {
+  const why = blockedReason(opts, form.engine, host);
+  if (!why || host === form.host || hostAway(opts, host)) return why;
+  return opts.engines.some((e) => !blockedReason(opts, e.id, host) && blockedReason(opts, e.id, form.host)) ? null : why;
 }
 
 export function engineName(opts: TransferOptions, id: string): string {
@@ -91,11 +107,11 @@ export function submitBlocker(opts: TransferOptions, form: TransferForm): string
   const source = opts.source;
   if (!source) return 'This task has no conversation to move.';
   const blocked = blockedReason(opts, form.engine, form.host);
-  if (blocked) return blocked;
+  if (blocked) return `${blocked}. ${hostAway(opts, form.host) ? 'Pick another host.' : 'Pick another engine or host.'}`;
   const dir = effectiveDir(form, source);
   const custom = form.customPath.trim();
-  if (dir === 'custom' && !custom) return 'Enter a directory.';
-  if (dir === 'custom' && !custom.startsWith('/') && !custom.startsWith('~')) return 'Use an absolute path.';
+  if (dir === 'custom' && !custom) return 'Enter the folder.';
+  if (dir === 'custom' && !custom.startsWith('/') && !custom.startsWith('~')) return 'The folder must be a full path, starting with / or ~/.';
   // "Let Walnut choose" on the same host keeps the folder; a trailing slash names the same one (as the server reads it).
   const trimmed = custom.replace(/(.)\/+$/, '$1');
   const sameDir = dir === 'same' || (dir === 'auto' && form.host === source.host) || (dir === 'custom' && trimmed === source.cwd);
@@ -104,7 +120,7 @@ export function submitBlocker(opts: TransferOptions, form: TransferForm): string
   const sameEffort = !form.effort || form.effort === defaults.effort;
   const sameMode = !form.permissionMode || form.permissionMode === (source.permissionMode ?? undefined);
   if (form.engine === source.engine && form.host === source.host && sameDir && sameModel && sameEffort && sameMode && form.mode !== 'brief') {
-    return 'Nothing would change. Pick another harness, host, directory, model, effort or mode.';
+    return 'Nothing would change yet. Pick another engine or host.';
   }
   return null;
 }
@@ -129,6 +145,40 @@ export function buildTransferBody(source: TransferSource, form: TransferForm): T
     ...(form.permissionMode && form.permissionMode !== (source.permissionMode ?? undefined) ? { permission_mode: form.permissionMode } : {}),
     ...(message ? { message } : {}),
   };
+}
+
+/** What the person picked in a window they closed, for the same session's next window; null when nothing. */
+export interface KeptPicks { sessionId: string; patch: Partial<TransferForm> }
+
+/** The picks of `form`. The two texts are not among them: they are kept as drafts (useKeptWords). */
+export function picksOf(source: TransferSource, form: TransferForm): KeptPicks | null {
+  const start = initialForm(source);
+  const changed = (Object.keys(start) as (keyof TransferForm)[])
+    .filter((k) => k !== 'message' && k !== 'customPath' && form[k] !== start[k]);
+  return changed.length ? { sessionId: source.sessionId, patch: Object.fromEntries(changed.map((k) => [k, form[k]])) } : null;
+}
+
+/** A fresh form with the picks a closed window left, when they were made for this session and its host is still listed. */
+export function formWithPicks(opts: TransferOptions, source: TransferSource, kept: KeptPicks | null | undefined): TransferForm {
+  const start = initialForm(source);
+  if (!kept || kept.sessionId !== source.sessionId) return start;
+  const host = kept.patch.host;
+  return host && !opts.hosts.some((h) => h.alias === host) ? start : { ...start, ...kept.patch };
+}
+
+/** The quiet row over model, permissions and folder: what they are now, in a few words. */
+export function restLine(opts: TransferOptions, source: TransferSource, form: TransferForm, words: { model: string; permission?: string }): string {
+  const defaults = launchDefaults(source, form.engine);
+  const sameModel = form.engine === source.engine && (form.model ?? '') === (defaults.model ?? '') && (form.effort ?? '') === (defaults.effort ?? '');
+  const samePermission = (form.permissionMode ?? '') === (source.permissionMode ?? '');
+  const dir = effectiveDir(form, source);
+  const sameDir = dir === 'same' || (dir === 'auto' && form.host === source.host);
+  if (sameModel && samePermission && sameDir) return 'as now';
+  return [
+    sameModel ? 'same model' : form.engine !== source.engine && !form.model && !form.effort ? `${engineName(opts, form.engine)}'s own model` : words.model,
+    samePermission ? 'same permissions' : words.permission ?? 'other permissions',
+    sameDir ? 'same folder' : dir === 'auto' ? 'a folder Walnut picks' : form.customPath.trim() || 'another folder',
+  ].join(', ');
 }
 
 /** One short line naming where the work runs now. */

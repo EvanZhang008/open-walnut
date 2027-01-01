@@ -19,7 +19,7 @@ export function transferPlusAction(taskId: string | undefined): PlusMenuAction |
   return {
     id: TRANSFER_PLUS_ACTION_ID,
     label: TRANSFER_LABEL,
-    title: "Move this task's work to another harness (engine) or host",
+    title: "Move this task's work to another engine or host",
     icon: TRANSFER_ICON,
     onSelect: () => openTransferDialog(taskId),
   };

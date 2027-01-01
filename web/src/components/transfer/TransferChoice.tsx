@@ -1,5 +1,5 @@
 /**
- * One choice of a Transfer dialog row (harness, host, permissions, directory, start): a radio
+ * One choice of a Transfer dialog row (engine, host, permissions, directory, start): a radio
  * whose words are its name, a "Now" tag when it is what the task runs on today, an optional kind
  * tag, and a line under it (what it does, or why it is blocked). The shared Radio draws it
  * (standard.md, "Choice controls": one of a few choices that each need words).
