@@ -37,9 +37,25 @@ export function fetchTaskSessions(taskId: string): Promise<TaskSessionsAnswer> {
   return apiGet<TaskSessionsAnswer>(`/api/v1/tasks/${encodeURIComponent(taskId)}/sessions`, undefined, { priority: 'low' });
 }
 
-/** Cancel a switch that waits for the running turn; `deliver` sends its message to the current session. */
-export function cancelEngineSwitch(taskId: string, deliver: boolean): Promise<{ cancelled: boolean; delivered?: boolean; words?: string }> {
-  return apiDelete(`/api/v1/tasks/${encodeURIComponent(taskId)}/switch-engine${deliver ? '?deliver=1' : ''}`);
+/** `back`: the messages that waited for what was called off, for the message box, as a Stop hands them back (hooks/handed-back.ts). */
+export interface CancelSwitchAnswer { cancelled: boolean; delivered?: boolean; back?: { messageIds: string[]; messages: string[]; asSent: Array<string | null> } }
+
+/**
+ * Call off a switch that has not stopped the old session yet. `only`: the one switch or waiting pick of that id, the others
+ * go on; without it all of them. What waited for it comes back for the message box, or with `deliver` goes to the session
+ * that stays. A lost answer is asked for again under the same op id: the server took the words off its queue already.
+ */
+export async function cancelEngineSwitch(taskId: string, opts: { deliver?: boolean; only?: string } = {}): Promise<CancelSwitchAnswer> {
+  const q = new URLSearchParams({ ...(opts.deliver ? { deliver: '1' } : { to_box: '1' }), ...(opts.only ? { only: opts.only } : {}) });
+  const opId = mintOpId();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await apiDelete<CancelSwitchAnswer>(`/api/v1/tasks/${encodeURIComponent(taskId)}/switch-engine?${q}`, { opId, timeoutMs: 30_000 });
+    } catch (err) {
+      if (attempt >= SWITCH_RETRY_DELAYS_MS.length || !writeRetryable(err)) throw err;
+      await new Promise((r) => setTimeout(r, SWITCH_RETRY_DELAYS_MS[attempt]));
+    }
+  }
 }
 
 export interface SwitchEngineAnswer {
@@ -92,8 +108,9 @@ export async function switchTaskEngine(
       }, { timeoutMs: Math.max(1000, Math.min(30_000, left)), opId });
     } catch (err) {
       const code = err instanceof ApiError ? (err.body as { code?: unknown } | undefined)?.code : undefined;
-      // A newer pick took this one's place (here, or queued on the server): its answer is not this one's.
-      if (code === 'switch_superseded' || latestPick.get(taskId) !== generation) throw new SwitchSuperseded();
+      // A newer pick took this one's place (here, or queued on the server), or the person called it off: its answer is not
+      // this one's, and no failure.
+      if (code === 'switch_superseded' || code === 'switch_cancelled' || latestPick.get(taskId) !== generation) throw new SwitchSuperseded();
       // A withdrawal (the person picked the engine the task is on again): the task staying there is the answer.
       if ((attempt > 0 || opts.withdraw) && code === 'same_engine') return { state: 'done', taskId };
       if (attempt > 0 && code === 'switch_in_progress') return { state: 'switching', taskId };

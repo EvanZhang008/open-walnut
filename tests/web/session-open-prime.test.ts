@@ -1,12 +1,45 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-const mocks = vi.hoisted(() => ({ read: vi.fn(), cache: vi.fn() }));
-vi.mock('../../web/src/api/sessions', () => ({ fetchSessionHistory: mocks.read, HISTORY_TAIL_LIMIT: 400 }));
-vi.mock('../../web/src/cache/session-cache', () => ({ getHistoryCache: mocks.cache }));
-import { primeSessionOpenHistory, takeSessionOpenHistory } from '../../web/src/api/session-open-prime';
+const mocks = vi.hoisted(() => ({ read: vi.fn(), cache: vi.fn(), keep: vi.fn(), record: vi.fn() }));
+vi.mock('../../web/src/api/sessions', () => ({ fetchSession: mocks.record, peekSessionRecord: () => null, fetchSessionHistory: mocks.read, HISTORY_TAIL_LIMIT: 400 }));
+vi.mock('../../web/src/cache/session-cache', () => ({ getHistoryCache: mocks.cache, setHistoryCache: mocks.keep }));
+import { primeSessionOpenHistory, takeSessionOpenHistory, warmSessionOpen } from '../../web/src/api/session-open-prime';
 
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers(); });
+describe('the conversation of a session that takes another\'s place in an open panel', () => {
+  it('is held before the panel goes on to it, so the panel never stands empty', async () => {
+    mocks.cache.mockReturnValue(undefined);
+    mocks.read.mockResolvedValue({ messages: [{ role: 'user', text: 'Water the ferns.' }], cursor: 3 });
+    let held!: () => void;
+    mocks.record.mockReturnValueOnce(new Promise<void>((r) => { held = r; }));
+    let ready = false;
+    const warm = warmSessionOpen('new-sid').then(() => { ready = true; });
+    await Promise.resolve();
+    // Its record too: it says what came before it, which stands over an empty conversation.
+    expect(ready).toBe(false);
+    held();
+    await warm;
+    expect(mocks.keep).toHaveBeenCalledWith('new-sid', expect.objectContaining({ msgCount: 3, baseOffset: 2 }));
+  });
+
+  it('one whose host does not answer holds the panel a few seconds, never longer, and a failed read never throws', async () => {
+    vi.useFakeTimers();
+    mocks.cache.mockReturnValue(undefined);
+    mocks.read.mockReturnValueOnce(new Promise(() => {}));
+    let went = false;
+    mocks.record.mockResolvedValue(null);
+    void warmSessionOpen('slow-sid').then(() => { went = true; });
+    await vi.advanceTimersByTimeAsync(5_900);
+    expect(went).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(went).toBe(true);
+    mocks.read.mockRejectedValueOnce(new Error('host down'));
+    await warmSessionOpen('down-sid');
+    expect(mocks.keep).not.toHaveBeenCalled();
+  });
+});
+
 describe('history started at the open click', () => {
   it('starts before mount and both consumers take the same response', async () => {
     vi.useFakeTimers();

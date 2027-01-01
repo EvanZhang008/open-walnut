@@ -342,6 +342,9 @@ function OpeningWords({ children }: { children: ReactNode }) {
   );
 }
 
+/** Walnut's own word to the engine that takes a task over (core/sessions/engine-switch.ts): not what the session is about. */
+const SWITCH_NOTE = /^Walnut \((?:engine switch|task move)\)$/;
+
 /** `opening`: the message that started the session; closed, it shows its words, not a summary of them. */
 function ProvenanceCard({ envelope, opening = false }: { envelope: SessionEnvelope; opening?: boolean }) {
   const resolved = useResolvedPeer(envelope.peer, envelope.source);
@@ -365,7 +368,7 @@ function ProvenanceCard({ envelope, opening = false }: { envelope: SessionEnvelo
   const title = foldTitle(envelope);
   // Its own words where it is what the session is about: not while open (they are in the detail),
   // nor for a card with no words past its head.
-  const wordsShown = opening && !open && !!(envelope.body?.trim() || envelope.detail?.trim() || envelope.quote?.length);
+  const wordsShown = opening && !SWITCH_NOTE.test(peer.title ?? '') && !open && !!(envelope.body?.trim() || envelope.detail?.trim() || envelope.quote?.length);
 
   // A trigger comes from a routine, not a session: no peer to resolve, no chips.
   // The fold line names the routine (and says when it was a plain scheduled run),

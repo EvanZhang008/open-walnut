@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { OP_ID_HEADER } from '../../web/src/api/op-id'
-import { switchTaskEngine, SWITCH_RETRY_TOTAL_MS, SwitchSuperseded } from '../../web/src/api/engine-switch'
+import { cancelEngineSwitch, switchTaskEngine, SWITCH_RETRY_TOTAL_MS, SwitchSuperseded } from '../../web/src/api/engine-switch'
 
 type Answer = { status: number; body: unknown } | 'network'
 
@@ -60,6 +60,23 @@ describe('an engine switch across a server restart', () => {
   it('the first attempt still runs: the retry\'s switch_in_progress reads as switching', async () => {
     answers.push('network', { status: 409, body: { error: 'switching', code: 'switch_in_progress' } })
     expect(await settle(switchTaskEngine('t1', { engine: 'pi' }))).toEqual({ ok: { state: 'switching', taskId: 't1' } })
+  })
+
+  it('a pick the person called off is no refusal', async () => {
+    answers.push({ status: 409, body: { error: 'This switch was cancelled or replaced', code: 'switch_cancelled' } })
+    const r = await settle(switchTaskEngine('t1', { engine: 'pi' }))
+    expect('err' in r && r.err).toBeInstanceOf(SwitchSuperseded)
+  })
+
+  it('a cancel whose answer was lost is asked again under its op id: the words it took back are in that answer', async () => {
+    const back = { messageIds: ['qm-1'], messages: ['Water the ferns.'], asSent: [null] }
+    answers.push('network', { status: 200, body: { cancelled: true, back } })
+    expect(await settle(cancelEngineSwitch('t1', { only: 'es-1' }))).toEqual({ ok: { cancelled: true, back } })
+    expect(calls.map((c) => c.url)).toEqual([`${URL}?to_box=1&only=es-1`, `${URL}?to_box=1&only=es-1`])
+    expect(new Set(calls.map((c) => c.opId)).size).toBe(1)
+    answers.push({ status: 200, body: { cancelled: true, delivered: true } })
+    await settle(cancelEngineSwitch('t1', { deliver: true }))
+    expect(calls.at(-1)!.url).toBe(`${URL}?deliver=1`)
   })
 
   it('a refusal on the first attempt stays a refusal, with no retry', async () => {

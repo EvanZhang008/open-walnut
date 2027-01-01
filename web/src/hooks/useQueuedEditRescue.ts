@@ -14,6 +14,8 @@ import { leadStoredDraft, sessionDraftKey } from '@/utils/composer-insert';
 import { discardDraft, draftKey, draftKeysWith, saveOwedWords, shownDraft } from '@/utils/drafts';
 import { catchKeys, whenBoxOpens, type CaughtKeys } from '@/utils/followed-draft';
 import { log } from '@/utils/log';
+import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
+import type { QueuedCancelledWire } from './handed-back';
 
 /** The edits whose editor went in this window, unsaved; with the keys caught for them where the person was typing there. */
 const caught = new Map<string, CaughtKeys | null>();
@@ -88,6 +90,34 @@ export function rescueQueuedEdits(sessionId: string, messageIds: readonly string
   return moved;
 }
 
+/** Rows handed back to the message box while their editor was open: it goes with nothing left to keep. */
+const handedBack = new Set<string>();
+
+/** Rows handed back to the message box (a Stop, a cancelled switch), each with its unsaved edit in place of the words it was queued with. */
+export function withOpenEdits(d: QueuedCancelledWire): QueuedCancelledWire {
+  saveOwedWords();
+  const edits = (d.messageIds ?? []).map((id) => {
+    const keys = draftKeysWith(draftKey('queued-edit', id));
+    const words = keys.map(shownDraft).find((w) => w.trim());
+    for (const key of keys) discardDraft(key);
+    caught.get(id)?.end();
+    caught.delete(id);
+    if (open.has(id)) handedBack.add(id);
+    return words;
+  });
+  if (!edits.some(Boolean)) return d;
+  return {
+    ...d,
+    asSent: edits.map((words, i) => {
+      const sent = d.asSent?.[i] ?? null;
+      if (!words) return sent;
+      // The words alone are edited: what was attached stays in front of them.
+      const was = splitAttachmentHeaders(sent ?? '').text;
+      return sent?.endsWith(was) ? `${sent.slice(0, sent.length - was.length)}${words}` : words;
+    }),
+  };
+}
+
 /**
  * In the editor of a queued row. `settled`: saved or called off, so nothing of it is left to keep.
  */
@@ -103,7 +133,7 @@ export function useQueuedEditGoesOn(queueId: string, box: RefObject<HTMLTextArea
       open.delete(queueId);
       const sid = wentOut.get(queueId);
       wentOut.delete(queueId);
-      if (settled.current) return;
+      if (handedBack.delete(queueId) || settled.current) return;
       // Its last letters are stored a moment after they are typed: now, before they are read.
       saveOwedWords();
       const el = boxRef.current.current, key = el?.getAttribute('data-draft-key');

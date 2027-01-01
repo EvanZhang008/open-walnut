@@ -7,7 +7,7 @@ import { sessionReplaced } from '@/stores/session-status-store';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore, useContext, memo, isValidElement, type MutableRefObject, type ReactNode } from 'react';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
-import { readsTurnEnds } from '@/cache/session-cache';
+import { getHistoryCache, readsTurnEnds } from '@/cache/session-cache';
 import { pageOfStreamBlock } from '@/utils/stream-block-page';
 import { sendFailureWords } from '@/utils/operation-error-words';
 import { insideAwayHome } from '@/utils/home-away';
@@ -8030,7 +8030,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           )
         )}
         {/* Phase 2 (SSH) is still fetching */}
-        {(!hasContent || (messages.length === 0 && timeline.length > 0 && timeline.every((t) => t.kind === 'user' && t.msg.fork))) && !loading && phase2Pending && !loadingFrom && (
+        {(!hasContent || (messages.length === 0 && timeline.length > 0 && timeline.every((t) => t.kind === 'user' && t.msg.fork))) && !loading && phase2Pending && !loadingFrom && !(earlierSessionsTaskId && getHistoryCache(sessionId)) && (
           <LoadingState size="pane" className="session-history-empty" testId="session-history-loading-remote" title="Loading conversation from its machine…" />
         )}
         {!onQuestionPage && hiddenOnPage === 0 && chatEarlier.length > 0 && (

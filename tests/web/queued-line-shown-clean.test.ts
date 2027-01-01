@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { composeHinted, renderHintBlock } from '../../src/core/hints/hint-format'
 import { frameAsWalnut } from '../../src/core/sessions/send-frame'
-import { queuedRowSend } from '../../web/src/hooks/useSessionSend'
+import { queuedRowSend, stripSendPrefixes } from '../../web/src/hooks/useSessionSend'
 
 const ROOT = join(__dirname, '../..')
 /** Announces what the person typed, before anything is composed around it. */
@@ -31,5 +31,11 @@ describe('a queued line announced to an open panel', () => {
     const said = `${frameAsWalnut('Name a kite colour.', 'engine-switch')}\n\nAnd a rope length.`
     const stored = composeHinted(said, { before: [renderHintBlock('engine-switch', 'carried: PELICAN')], after: [renderHintBlock('rich-output', 'markdown first')] })
     expect(queuedRowSend(stored)).toBe(said)
+  })
+
+  it('a row of Walnut\'s words alone is shown as its card, never as an empty bubble', () => {
+    const stored = composeHinted(frameAsWalnut('Name a kite colour.', 'engine-switch'), { before: [renderHintBlock('engine-switch', 'carried: PELICAN')], after: [] })
+    expect(stripSendPrefixes(stored)).toContain('Name a kite colour.')
+    expect(stripSendPrefixes(stored)).not.toContain('PELICAN')
   })
 })

@@ -112,7 +112,7 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { useSessionSend } from '@/hooks/useSessionSend';
-import { useQueuedEditRescue } from '@/hooks/useQueuedEditRescue';
+import { useQueuedEditRescue, withOpenEdits } from '@/hooks/useQueuedEditRescue';
 import { handedBackByRow, handedBackOf, type QueuedCancelledWire } from '@/hooks/handed-back';
 import { useGivenBack } from '@/hooks/useGivenBack';
 import type { ComposerAttachment } from '@/components/common/composer-attachments';
@@ -1846,18 +1846,21 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Messages the CLI had queued behind the turn that a Stop dropped: like Esc in
   // Claude Code, they go back into the input as he sent them (hooks/handed-back.ts),
   // ahead of anything typed since, and the "Delivered" bubbles go, since the model never saw them.
-  useEvent('session:queued-cancelled', (data) => {
-    const d = data as QueuedCancelledWire;
-    if (d.sessionId !== sessionId || !Array.isArray(d.messageIds)) return;
+  const handBack = useLeanCallback((d: QueuedCancelledWire) => {
+    d = withOpenEdits(d);
     const bubbleOf = (id: string) => optimisticMsgs.find((m) => m.queueId === id), back = handedBackOf(d, bubbleOf);
     noteGivenBack(threadsForInsert.current.draftKey, handedBackByRow(d, bubbleOf).map((r) => ({ row: r.row, text: r.text, files: r.attachments.map((a) => a.id) })));
-    for (const id of d.messageIds) dismissFailed(id);
-    log.info('session-panel', 'stop returned queued messages to the composer', { sessionId, messageIds: d.messageIds });
+    for (const id of d.messageIds ?? []) dismissFailed(id);
+    log.info('session-panel', 'queued messages returned to the composer', { sessionId, messageIds: d.messageIds });
     if (back.attachments.length > 0) setAttachmentsBack((held) => [...(held ?? []), ...back.attachments]);
     if (!back.text) return;
     setPrefillText(back.text);
     setPrefillMode('handed-back');
     setPrefillNonce((n) => n + 1);
+  }, [optimisticMsgs, noteGivenBack, dismissFailed, sessionId]);
+  useEvent('session:queued-cancelled', (data) => {
+    const d = data as QueuedCancelledWire;
+    if (d.sessionId === sessionId && Array.isArray(d.messageIds)) handBack(d);
   });
   // A line comment from the diff → send straight to this session's main agent.
   const handleDiffComment = useCallback((message: string) => {
@@ -4833,7 +4836,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             pick={engineSwitch.pick}
             server={engineSwitch.server}
             waiting={engineSwitch.waiting}
-            sessionId={sessionId}
+            opening={engineSwitch.opening}
+            asked={engineSwitch.asked}
+            onHandBack={handBack}
             refused={engineSwitch.refused}
             sending={engineSwitch.sending}
             catalog={engineCatalog}

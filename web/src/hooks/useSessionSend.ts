@@ -124,7 +124,9 @@ export function queuedRowSend(raw: string): string {
  */
 function queuedRowText(raw: string, asSent?: string): { text: string; dedupText?: string } {
   const historyBasis = toDisplayedUserText(raw);
-  const text = stripImageRefPrefix(asSent ?? queuedRowSend(raw));
+  const own = asSent ?? queuedRowSend(raw);
+  // A row that is Walnut's words alone (a note for the engine that took over): shown as the card it is, never as an empty bubble.
+  const text = own.trim() ? stripImageRefPrefix(own) : historyBasis;
   return text !== historyBasis ? { text, dedupText: historyBasis } : { text };
 }
 
