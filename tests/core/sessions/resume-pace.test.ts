@@ -27,6 +27,7 @@ import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTestin
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js';
 import { __resetHostAdmissionForTesting, __setHostViewForTesting, queuedStartFirst, slotHoldersOn } from '../../../src/core/sessions/host-admission.js';
 import {
+  idleStartFits,
   _paceStateForTesting, _resetResumePaceForTesting, cancelResumeWait, DRIP_MS, paceLap, recoveryMayGo, RESUME_STAGGER_MS, resumeNow, resumeWaitOf, waitAfterSend, wouldPace,
 } from '../../../src/core/sessions/resume-pace.js';
 import { sweepDeliveryRetries } from '../../../src/core/sessions/delivery-retry.js';
@@ -76,6 +77,8 @@ async function restart(): Promise<void> {
 
 async function session(i: number, extra: Record<string, unknown> = {}): Promise<string> {
   const sid = sidOf(i);
+  // A task's id is its time and four random digits: 60 made in one frozen millisecond meet now and then.
+  advance(1);
   const { task } = await addTask({ title: `Work item ${i}`, project: 'Acme' });
   await updateTaskRaw(task.id, { phase: 'IN_PROGRESS', ...extra } as never);
   taskOf.set(sid, task.id);
@@ -210,6 +213,85 @@ describe('60 stopped sessions woken at once on a full host', () => {
   }, 240_000);
 });
 
+describe('a restart on a host with room', () => {
+  it('sends the backlog on one by one, oldest first, though every process is gone and there is room', async () => {
+    const sids = await wave(20, 1);
+    advance(1_000);
+    load.full = false;
+    await restart();
+    await judged(sids);
+    expect(spawns, 'none of them starts with the boot').toEqual([]);
+    expect(resumeWaitOf(sids[3])?.reason).toMatch(/restarted/);
+    // A message of now to another session joins the line instead of passing it.
+    const late = await session(21);
+    advance(10);
+    await send(late, 'm-21-1');
+    await judged([late]);
+    expect(spawns).toEqual([]);
+    while (_paceStateForTesting().waiting.length) {
+      advance(RESUME_STAGGER_MS);
+      const went = await lap();
+      expect(went.length).toBeLessThanOrEqual(1);
+      for (const s of went) await ends(s);
+    }
+    expect(spawns.map((s) => s.sid)).toEqual([...sids, late]);
+  }, 120_000);
+
+  it('a message sent after the restart to a host with room and no line starts at once', async () => {
+    await restart();
+    load.full = false;
+    const sid = await session(1);
+    advance(10);
+    await send(sid, 'm-1-1');
+    await until(() => running.has(sid));
+    expect(_paceStateForTesting().waiting).toEqual([]);
+  });
+});
+
+describe('a session in the line that has nothing to send', () => {
+  /** Its rows are being written to a process, as after a Restart. */
+  const beingWritten = (sid: string) => mutateStore((store: Record<string, { status: string }[]>) => { for (const r of store[sid] ?? []) r.status = 'processing'; return store; });
+
+  it.each([['it runs', true], ['its batch is on its way back', false]])('takes no turn from the others (%s)', async (_what, runs) => {
+    const sids = await wave(4, 1);
+    await beingWritten(sids[0]);
+    if (runs) await updateSessionRecord(sids[0], { process_status: 'running', pid: 4242 } as never);
+    const went: string[] = [];
+    // A batch put back meanwhile has its own turn, one at most.
+    for (let i = 0; i < 4; i++) { advance(DRIP_MS); const now = await lap(); went.push(...now.filter((s) => s !== sids[0])); }
+    expect(went).toEqual(sids.slice(1));
+    if (runs) expect(_paceStateForTesting().waiting).toEqual([]);
+  });
+
+  it('archived while it waited: its messages are set aside with their Retry, and it starts nothing', async () => {
+    const [a, b] = await wave(2, 2);
+    await updateSessionRecord(a, { archived: true } as never);
+    await paceLap();
+    expect((await getQueue(a)).map((r) => r.status)).toEqual(['parked', 'parked']);
+    expect(_paceStateForTesting().waiting).toEqual([b]);
+    expect(spawns).toEqual([]);
+  });
+
+  it('moved to another host: it joins that host\'s line', async () => {
+    const [a] = await wave(2, 1);
+    await updateSessionRecord(a, { host: 'spare-box' } as never);
+    await paceLap();
+    expect(resumeWaitOf(a)?.host).toBe('spare-box');
+  });
+});
+
+describe('Walnut restarts many sessions itself', () => {
+  it('a full host starts no idle one; with room no more than its slots', async () => {
+    const sids: string[] = [];
+    for (let i = 1; i <= 12; i++) sids.push(await session(i));
+    for (const s of sids) expect(await idleStartFits(s)).toBe(false);
+    load.full = false;
+    const fits: boolean[] = [];
+    for (const s of sids) fits.push(await idleStartFits(s));
+    expect(fits.filter(Boolean)).toHaveLength(SLOTS);
+  });
+});
+
 describe('an overload that does not end, flaps or cannot be read', () => {
   it('twelve hours: work keeps going at the drip, no clock parks, retries or calls a held message stuck', async () => {
     const sids = await wave(60, 2);
@@ -271,6 +353,7 @@ describe('an overload that does not end, flaps or cannot be read', () => {
     load.unreadable = true;
     for (const sid of sids) { advance(RESUME_STAGGER_MS); expect(await lap()).toEqual([sid]); }
     const other = await session(9);
+    advance(RESUME_STAGGER_MS);
     await send(other, 'm-9-1');
     await until(() => running.has(other));
   });
@@ -307,6 +390,31 @@ describe('what never waits', () => {
     for (const [i, sid] of [here, elsewhere, done].entries()) await send(sid, `m-${i + 1}-1`);
     await judged([here, elsewhere, done]);
     expect(spawns.map((s) => s.sid)).toEqual([here]);
+  });
+
+  it('a host has one reserve for such work: of twelve, one goes at once and the rest wait like any', async () => {
+    const sids: string[] = [];
+    for (let i = 1; i <= 12; i++) sids.push(await session(i, { relief: { host: HOST } }));
+    for (const [i, sid] of sids.entries()) await send(sid, `m-${i + 1}-1`);
+    await judged(sids);
+    expect(spawns.map((s) => s.sid)).toEqual([sids[0]]);
+    // The next one takes it once the holder's process is gone.
+    await until(() => running.has(sids[0]));
+    await ends(sids[0]);
+    advance(61_000);
+    await paceLap();
+    await until(() => spawns.length === 2);
+    await paceLap();
+    expect(spawns.map((s) => s.sid)).toEqual(sids.slice(0, 2));
+  });
+
+  it('a start of the task by someone else leaves the line of its waiting message', async () => {
+    const [sid] = await wave(1, 1);
+    const id = taskOf.get(sid)!;
+    await until(async () => !!(await getTask(id)).start_queue);
+    const { queuedStartOvertaken } = await import('../../../src/core/sessions/start-queue.js');
+    await queuedStartOvertaken(id, { message: 'Water the beds' });
+    expect((await getTask(id)).start_queue).toMatchObject({ paced: true, held_session: sid });
   });
 
   it('a session whose process is live takes its message on the spot', async () => {

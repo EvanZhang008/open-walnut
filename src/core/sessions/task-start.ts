@@ -735,7 +735,10 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
       if (!LIVE_STATUSES.has(conversation.process_status)) {
         const { admitHostStart, isAutomaticStart, meansHost } = await import('./host-admission.js');
         if (await isAutomaticStart(params, task)) {
-          if (!meansHost(task.relief?.host, conversation.host || '__local__')) resumeSlot = await admitHostStart(task.id, conversation.host, { automatic: true,
+          const host = conversation.host || '__local__';
+          // Work that relieves this very host takes its one reserve when it is full (host-relief.ts).
+          if (meansHost(task.relief?.host, host)) resumeSlot = await (await import('./host-relief.js')).takeReliefSlot(task.id, host, { automatic: true });
+          else resumeSlot = await admitHostStart(task.id, conversation.host, { automatic: true,
             respectWaiting: !params.queuedAt && unnamedPlace });
         } else if (params.userRequest?.trim() || params.byPerson || params.ownMove || (await import('./send-sent-by.js')).isPersonSource(params.source)) {
           // The user's own start waits for no room, its message included (resume-pace.ts).
@@ -804,7 +807,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
     // nothing holds the task while a person's own start goes at once (review round 5).
     const { admitHostStart, isAutomaticStart, HostsFullError } = await import('./host-admission.js');
     const automatic = await isAutomaticStart(params, task);
-    const slotOpts = { automatic, respectWaiting: automatic && !reliefPlan && !params.queuedAt && unnamedPlace && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
+    const slotOpts = { automatic, respectWaiting: automatic && (!reliefPlan || reliefPlan.how === 'usual') && !params.queuedAt && unnamedPlace && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
     let moveSlot: ((holdMs?: number) => void) | undefined;
     const { placeStartByLoad } = await import('./start-placement.js');
     // Placement keeps its own deadline (a start never hangs), inside a move's link wait too.

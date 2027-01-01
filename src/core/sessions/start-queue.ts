@@ -272,7 +272,8 @@ export async function queuedStartOvertaken(taskId: string, by: { callerSid?: str
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   const entry = task?.start_queue;
-  if (!task || !entry) return;
+  // A message that waits for room (resume-pace.ts) is no queued start: its own wait ends its line.
+  if (!task || !entry || entry.paced) return;
   const sameAsker = !entry.routine && !!entry.caller_sid && entry.caller_sid === by.callerSid?.trim();
   const sameWords = !!by.message?.trim() && by.message.trim() === (entry.routine?.message ?? entry.params.message)?.trim();
   if (sameAsker || sameWords) await clearStartQueue(taskId, 'started', entry.at);

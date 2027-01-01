@@ -55,6 +55,7 @@ export { ACTION_KINDS, ACTION_KIND_LABELS, leftTooLine, openActions, ownLineIsIt
 import { ERROR_OWNER_WORDS, USER_ERROR_WORDS, errorOwnerOf, usersErrorKind } from './sessions/session-error-owner.js';
 import { clockTime } from './time-words.js';
 import { lastSaidAt, newestSentenceAt, wordsWrittenAt, writtenAt, type ReportSentence } from './report-written.js';
+import { waitsItsTurn } from '../lib/room-wait-words.js';
 
 export type UserState = 'needs' | 'read' | 'working' | 'waiting' | 'done';
 
@@ -1147,6 +1148,7 @@ export function queuedWaitingOn(q: { host?: string; reason?: string; mac_why?: s
   if (q.host?.startsWith('@')) return `Waiting for ${machineWanted(q.host)}${q.mac_why ? ` because ${q.mac_why}` : ''}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when one is back`;
   const host = !q.host ? 'a host' : q.host === '__local__' ? here : q.host;
   // A message that would start its session on a machine with no room (sessions/resume-pace.ts).
+  if (q.paced && waitsItsTurn(q.reason)) return `Its message waits its turn on ${host} (${q.reason}): it goes on by itself`;
   if (q.paced) return `Its message waits because ${host} is overloaded${q.reason ? ` (${q.reason})` : ''}: it goes on by itself as there is room`;
   return `Waiting for a free slot on ${host}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when there is room`;
 }

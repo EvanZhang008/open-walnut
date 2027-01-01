@@ -15,9 +15,9 @@
 import { log } from '../../logging/index.js';
 import type { SessionEngine, Task } from '../types.js';
 import { clause } from '../../utils/format.js';
-import { admitHostStart, fullReason, HostsFullError, LOCAL_HOST, roomView, type ReleaseSlot } from './host-admission.js';
+import { admitHostStart, fullReason, HostsFullError, LOCAL_HOST, meansHost, roomView, type ReleaseSlot } from './host-admission.js';
 import { QuickStartError } from './quick-start.js';
-import { cliHostOf } from './session-row-owner.js';
+import { cliHostOf, thisHostKey } from './session-row-owner.js';
 
 const LOCAL_NAMES: ReadonlySet<string> = new Set(['local', LOCAL_HOST]);
 
@@ -112,6 +112,8 @@ export async function reliefLine(fixes: string, runsOn: string, full: string): P
 
 /** Starts that hold a host's reserve and are not over yet, by host. */
 const starting = new Map<string, { taskId: string; until: number }>();
+/** The task that took each host's reserve last. A host's own server keeps it only here: the task's record is its leader's. */
+const lastHolder = new Map<string, string>();
 
 /** The task that holds `host`'s reserve, other than `taskId`: its start is under way, or its session lives. */
 async function reserveHolder(host: string, taskId: string): Promise<string | null> {
@@ -119,11 +121,16 @@ async function reserveHolder(host: string, taskId: string): Promise<string | nul
   if (s && s.until > Date.now()) return s.taskId === taskId ? null : s.taskId;
   const [{ taskStoreSnapshot }, { getSessionsForTask }] = await Promise.all([import('../task-manager.js'), import('../session-tracker.js')]);
   for (const t of await taskStoreSnapshot()) {
-    if (!t.relief?.slot || t.relief.host !== host || t.id === taskId || t.phase === 'COMPLETE') continue;
+    if (!(t.relief?.slot || lastHolder.get(host) === t.id) || !meansHost(t.relief?.host, host) || t.id === taskId || t.phase === 'COMPLETE') continue;
     const live = (await getSessionsForTask(t.id)).some((r) => !r.archived && (r.process_status === 'running' || r.process_status === 'idle') && cliHostOf(r) === host);
     if (live) return t.id;
   }
   return null;
+}
+
+/** Could this task take the host's reserve now? */
+export async function reserveIsFree(host: string, taskId: string): Promise<boolean> {
+  return await reserveHolder(host, taskId) === null;
 }
 
 /** A slot on the full host itself: an ordinary one when there is room after all, else its one reserve. */
@@ -149,7 +156,9 @@ export async function takeReliefSlot(taskId: string, host: string, opts: { autom
 
 async function claimed(taskId: string, host: string): Promise<ReleaseSlot> {
   const { updateTaskRaw } = await import('../task-manager.js');
-  await updateTaskRaw(taskId, { relief: { host, slot: true } }, { source: 'task-start' });
+  const recorded = !thisHostKey();
+  if (recorded) await updateTaskRaw(taskId, { relief: { host, slot: true } }, { source: 'task-start' });
+  lastHolder.set(host, taskId);
   const slot = await admitHostStart(taskId, host, { automatic: false });
   log.session.info('fixes_host: started through the host\'s one reserved slot', { taskId, host });
   let over = false;
@@ -160,9 +169,10 @@ async function claimed(taskId: string, host: string): Promise<ReleaseSlot> {
     if (holdMs > 0) { starting.set(host, { taskId, until: Date.now() + holdMs }); return; }
     // It did not start: the reserve is free for the next one.
     if (starting.get(host)?.taskId === taskId) starting.delete(host);
-    void updateTaskRaw(taskId, (cur) => (cur.relief?.slot ? { relief: { host: cur.relief.host } } : null), { source: 'task-start' }).catch(() => {});
+    if (lastHolder.get(host) === taskId) lastHolder.delete(host);
+    if (recorded) void updateTaskRaw(taskId, (cur) => (cur.relief?.slot ? { relief: { host: cur.relief.host } } : null), { source: 'task-start' }).catch(() => {});
   };
 }
 
 /** For tests: forget the starts under way, as a server that stopped does. */
-export function _resetHostReliefForTesting(): void { starting.clear(); }
+export function _resetHostReliefForTesting(): void { starting.clear(); lastHolder.clear(); }

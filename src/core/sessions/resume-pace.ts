@@ -13,11 +13,16 @@
  * room and never add up. A resume that goes holds its slot until its session runs or its delivery
  * failed (settlePermits).
  *
+ * A restart empties the map and frees the memory of every process it ended, so the host looks roomy
+ * while a whole backlog asks at once. What waited before this server started (upSince) therefore goes
+ * through the same clock even with room: one by one, the oldest first.
+ *
  * Decided from records only, never from a message's words. At once, as with the switch off
  * (goesAtOnce): a person's message, Restart, Retry or Start now, and every held row of that session
  * with it, in order; a session of Main or a lead (a VP is one); a session that runs already; a
- * health alarm's word to its owner; Walnut's own moves; work declared to relieve that very host
- * (Task.relief); a row whose sender is not known.
+ * health alarm's word to its owner; Walnut's own moves; a row whose sender is not known. Work declared
+ * to relieve that very host (Task.relief) goes at once too, through the host's one reserved slot
+ * (host-relief.ts); while another task holds the reserve it waits in line.
  *
  * Nothing waits for ever: while the host stays full the oldest still goes every DRIP_MS, and a load
  * nobody can read is no reason to wait (host-admission.ts hasRoom).
@@ -35,10 +40,12 @@ import { bus, EventNames } from '../event-bus.js';
 import { experimentCache } from '../experimental-cache.js';
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
+import { BACKLOG_REASON, SPACED_REASON } from '../../lib/room-wait-words.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import { admitHostStart, EARLIER_STARTS_REASON, fullReason, HostsFullError, isOwnMove, LOCAL_HOST, meansHost, queuedStartFirst, roomView, slotHoldersOn, type ReleaseSlot } from './host-admission.js';
+import { _resetHostReliefForTesting, reserveIsFree, takeReliefSlot } from './host-relief.js';
 import { cliHostOf, judgedByHost } from './session-row-owner.js';
 import { heldByPersonStop } from './person-stop.js';
 import { isPersonSource, releasedRowSource } from './send-sent-by.js';
@@ -69,6 +76,10 @@ const ROW_DUE_MS = 30_000;
 const SLOT_HOLD_MS = 60_000;
 /** How long a session's last go counts for its place in the line. */
 const TRIED_KEEP_MS = 12 * 60 * 60_000;
+/** The reason a wait shows is written again at most this often a host: it holds numbers that move all the time. */
+export const REASON_EVERY_MS = 60_000;
+/** Waiting sessions looked at in one pass: with more, each is looked at every few passes. */
+const SIFT_PER_LAP = 60;
 /** A restart's recovery that asked for room this recently is still waiting for it. */
 const RECOVERY_ASK_MS = 45_000;
 
@@ -91,7 +102,7 @@ interface Permit {
   /** Its message is not stored yet. */
   rowDue: boolean;
 }
-interface HostClock { next: number; released: number; last?: 'pace' | 'recovery'; reason: string }
+interface HostClock { next: number; released: number; last?: 'pace' | 'recovery'; reason: string; /** The reason the waits show, and since when. */ said: string; saidAt: number }
 
 /** Sessions whose messages wait for room. An index of the queue, never the record of it. */
 const waiting = new Map<string, Waiting>();
@@ -102,6 +113,10 @@ const clocks = new Map<string, HostClock>();
 const triedAt = new Map<string, number>();
 const recoveryAsked = new Map<string, number>();
 const gates = new Map<string, Promise<unknown>>();
+/** When this server started (this module loads later, with the first message): one older than that is the backlog a restart left. */
+let upSince = Date.now() - process.uptime() * 1_000;
+/** Where the next pass over the waiting sessions starts (SIFT_PER_LAP). */
+let siftFrom = 0;
 
 /** One decision per session at a time: the sender's look and the runner's gate must agree. */
 function inLine<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
@@ -114,7 +129,7 @@ function inLine<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
 
 function clockOf(host: string): HostClock {
   let c = clocks.get(host);
-  if (!c) { c = { next: 0, released: Date.now(), reason: '' }; clocks.set(host, c); }
+  if (!c) { c = { next: 0, released: Date.now(), reason: '', said: '', saidAt: 0 }; clocks.set(host, c); }
   return c;
 }
 
@@ -160,8 +175,31 @@ async function goesAtOnce(rec: SessionRecord, source: string | undefined, rows: 
   // A task this server holds no copy of may be a lead's.
   if (!task) return 'its task is not known here';
   if (task.org_role === 'main' || task.org_role === 'lead') return `the session of ${task.org_role === 'main' ? 'Main' : 'a lead'}`;
-  if (task.phase !== 'COMPLETE' && meansHost(task.relief?.host, cliHostOf(rec))) return 'work to relieve this host';
   return null;
+}
+
+/** This session's task when it is declared to relieve the very host the session runs on, else null. */
+async function reliefOf(rec: SessionRecord): Promise<Task | null> {
+  const task = await taskOf(rec);
+  return task && task.phase !== 'COMPLETE' && meansHost(task.relief?.host, cliHostOf(rec)) ? task : null;
+}
+
+/** Would such work go at once now? Only asked; reliefSlot takes it. */
+async function reliefGoes(rec: SessionRecord): Promise<boolean> {
+  const task = await reliefOf(rec);
+  return !!task && reserveIsFree(cliHostOf(rec), task.id);
+}
+
+/** Its slot: an ordinary one, else the host's one reserve. Null: it is no such work, or another task holds the reserve. */
+async function reliefSlot(rec: SessionRecord): Promise<ReleaseSlot | null> {
+  const task = await reliefOf(rec);
+  if (!task) return null;
+  try {
+    return await takeReliefSlot(task.id, cliHostOf(rec), { automatic: true });
+  } catch (err) {
+    if (err instanceof HostsFullError) return null;
+    throw err;
+  }
 }
 
 /** A session its host runs and judges: that host's own server delivers to it, and asks this gate there. */
@@ -206,11 +244,18 @@ async function decide(sessionId: string, source: string | undefined, refused: bo
     if (known) log.session.info('paced resume: held messages go at once', { sessionId, host, why: atOnce ?? 'its start was admitted' });
     return false;
   }
+  const relief = await reliefSlot(rec);
+  if (relief) { letGo(sessionId, host, relief, { refused }); return false; }
   if (!known && ![...waiting.values()].some((w) => w.host === host)) {
-    const got = await roomOn(slot, host);
-    if (typeof got === 'function') { letGo(sessionId, host, got, { refused }); return false; }
+    const c = clockOf(host);
+    let reason = oldestOf(rows) < upSince ? BACKLOG_REASON : Date.now() < c.next ? c.reason || SPACED_REASON : null;
+    if (reason === null) {
+      const got = await roomOn(slot, host);
+      if (typeof got === 'function') { letGo(sessionId, host, got, { refused }); return false; }
+      reason = got.reason;
+    }
     // Its first wait here: the drip counts from now, not from a wait of hours ago.
-    clocks.set(host, { ...clockOf(host), released: Date.now(), reason: got.reason });
+    Object.assign(c, { released: Date.now(), reason, said: reason, saidAt: Date.now() });
   }
   hold({ sessionId, host, since: oldestOf(rows), refused: refused || known?.refused === true, ...(rec.taskId ? { taskId: rec.taskId } : {}) }, rows);
   return true;
@@ -287,12 +332,22 @@ async function sift(sessionId: string): Promise<void> {
   if (!w) return;
   const rec = await recordOf(sessionId);
   const { pending, writing } = await openRows(sessionId);
-  if (!rec || rec.archived || pending.length + writing.length === 0) { forget(sessionId); return; }
-  // The runner is handing its batch back (decide).
-  if (pending.length === 0) return;
+  if (!rec || pending.length + writing.length === 0) { forget(sessionId); return; }
+  // Nothing starts an archived session: its messages are set aside with their Retry, and say why.
+  if (rec.archived) { await setAside(sessionId); return; }
+  // It moved: that host's own server delivers it, or its line here is another host's.
+  if (onItsHost(rec)) { forget(sessionId); await kick(sessionId, pending); return; }
+  w.host = cliHostOf(rec);
   const runs = !w.refused && runsNow(rec);
-  if (!runs && !await heldElsewhere(rec) && !await goesAtOnce(rec, undefined, pending)) { w.since = oldestOf(pending); return; }
-  letGo(sessionId, w.host, await admitHostStart(slotOf(sessionId, w.taskId), w.host, { automatic: false }));
+  if (pending.length === 0) {
+    // It runs and has its batch, so nothing waits. Else the runner is handing the batch back (decide).
+    if (runs) forget(sessionId);
+    return;
+  }
+  const slot = runs || await heldElsewhere(rec) || await goesAtOnce(rec, undefined, pending)
+    ? await admitHostStart(slotOf(sessionId, w.taskId), w.host, { automatic: false }) : await reliefSlot(rec);
+  if (!slot) { w.since = oldestOf(pending); return; }
+  letGo(sessionId, w.host, slot);
   await kick(sessionId, pending);
 }
 
@@ -329,20 +384,34 @@ async function takeTurn(kind: 'pace' | 'recovery', host: string, slot: string, s
 }
 
 async function releaseNext(host: string): Promise<void> {
-  const head = lineOn(host)[0];
-  if (!head) return;
-  await inLine(head.sessionId, async () => {
-    if (!waiting.has(head.sessionId)) return;
-    const slot = await takeTurn('pace', host, slotOf(head.sessionId, head.taskId), head.since);
-    if (!slot) return;
-    const { pending } = await openRows(head.sessionId);
-    // Its batch is on its way back to the queue: the next pass.
-    if (pending.length === 0) { slot(0); return; }
-    triedAt.set(head.sessionId, Date.now());
-    log.session.info('paced resume: goes on', { sessionId: head.sessionId, taskId: head.taskId, host, waitedMs: Date.now() - head.since, rows: pending.length, left: waiting.size - 1 });
-    letGo(head.sessionId, host, slot, { paced: true });
-    await kick(head.sessionId, pending);
-  });
+  for (const head of lineOn(host)) {
+    const turnOver = await inLine(head.sessionId, async () => {
+      if (!waiting.has(head.sessionId)) return false;
+      const { pending } = await openRows(head.sessionId);
+      // Nothing to send now (its batch is on its way back to the queue): the turn is the next one's.
+      // Asked before the turn is taken, or a session in that state would use up every turn of the host.
+      if (pending.length === 0) return false;
+      const slot = await takeTurn('pace', host, slotOf(head.sessionId, head.taskId), head.since);
+      if (!slot) return true;
+      triedAt.set(head.sessionId, Date.now());
+      log.session.info('paced resume: goes on', { sessionId: head.sessionId, taskId: head.taskId, host, waitedMs: Date.now() - head.since, rows: pending.length, left: waiting.size - 1 });
+      letGo(head.sessionId, host, slot, { paced: true });
+      await kick(head.sessionId, pending);
+      return true;
+    });
+    if (turnOver) return;
+  }
+}
+
+/** The reason a host's waits show follows its clock's, one task at a time so no pass holds the loop. */
+async function sayReason(host: string): Promise<void> {
+  const c = clockOf(host);
+  if (c.reason === c.said || Date.now() - c.saidAt < REASON_EVERY_MS) return;
+  Object.assign(c, { said: c.reason, saidAt: Date.now() });
+  for (const w of lineOn(host)) {
+    await showResumeWait({ ...w, reason: c.reason }, () => waiting.has(w.sessionId));
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+  }
 }
 
 /** One look: settle what is on its way, then at most one resume per host. The switch off lets all go. */
@@ -361,12 +430,13 @@ async function runLap(): Promise<void> {
       if (pending.length) await kick(w.sessionId, pending);
     }
   }
-  for (const sid of [...waiting.keys()]) await inLine(sid, () => sift(sid));
+  const all = [...waiting.keys()];
+  if (siftFrom >= all.length) siftFrom = 0;
+  for (const sid of all.slice(siftFrom, siftFrom + SIFT_PER_LAP)) await inLine(sid, () => sift(sid));
+  siftFrom += SIFT_PER_LAP;
   for (const host of new Set([...waiting.values()].map((w) => w.host))) {
-    const before = clockOf(host).reason;
     await releaseNext(host);
-    const reason = clockOf(host).reason;
-    if (reason !== before) for (const w of lineOn(host)) await showResumeWait({ ...w, reason }, () => waiting.has(w.sessionId));
+    await sayReason(host);
   }
   for (const [sid, at] of triedAt) if (Date.now() - at > TRIED_KEEP_MS) triedAt.delete(sid);
   if (waiting.size === 0 && permits.size === 0) disarm();
@@ -415,6 +485,8 @@ export async function recoveryMayGo(sessionId: string): Promise<boolean> {
       letGo(sessionId, host, await admitHostStart(slot, host, { automatic: false }), { rowDue: true });
       return true;
     }
+    const relief = await reliefSlot(rec);
+    if (relief) { letGo(sessionId, host, relief, { rowDue: true }); return true; }
     recoveryAsked.set(host, Date.now());
     // The last one may be up already: its turn is over then.
     await settlePermits(Date.now());
@@ -452,14 +524,32 @@ export async function resumeNow(sessionId: string): Promise<boolean> {
 
 /** A person's Cancel: its messages are set aside with Retry, as a Stop sets them aside. Returns how many. */
 export async function cancelResumeWait(sessionId: string): Promise<number> {
-  return inLine(sessionId, async () => {
-    const { pending } = await openRows(sessionId);
-    const { parkIfQueued } = await import('../session-message-queue.js');
-    const { STOP_PARKED_REASON } = await import('../relay-fates.js');
-    const parked = pending.length ? await parkIfQueued(pending, STOP_PARKED_REASON, { onlyPending: true }) : [];
-    forget(sessionId);
-    return parked.length;
-  });
+  return inLine(sessionId, () => setAside(sessionId));
+}
+
+async function setAside(sessionId: string): Promise<number> {
+  const { pending } = await openRows(sessionId);
+  const { parkIfQueued } = await import('../session-message-queue.js');
+  const { STOP_PARKED_REASON } = await import('../relay-fates.js');
+  const parked = pending.length ? await parkIfQueued(pending, STOP_PARKED_REASON, { onlyPending: true }) : [];
+  forget(sessionId);
+  return parked.length;
+}
+
+/**
+ * Walnut is about to start the process of a session with nothing to say to it (a leader switch settling
+ * many, session-lifecycle.ts restartSession). False: its host has no room, so it stays stopped and its
+ * next message resumes it through the gate.
+ */
+export async function idleStartFits(sessionId: string): Promise<boolean> {
+  if (!await pacedOn()) return true;
+  const rec = await recordOf(sessionId);
+  if (!rec || onItsHost(rec) || await goesAtOnce(rec, undefined, [])) return true;
+  const got = await roomOn(slotOf(sessionId, rec.taskId), cliHostOf(rec));
+  if (typeof got !== 'function') return false;
+  // Counted until the process shows in the host's own numbers.
+  got(SLOT_HOLD_MS);
+  return true;
 }
 
 export async function pacedOn(): Promise<boolean> { return paced.on(); }
@@ -488,7 +578,7 @@ export async function wouldPace(sessionId: string): Promise<boolean> {
   const rec = await recordOf(sessionId).catch(() => null);
   if (!rec || onItsHost(rec) || runsNow(rec) || await heldElsewhere(rec)) return false;
   const { pending } = await openRows(sessionId);
-  if (pending.length === 0 || await goesAtOnce(rec, undefined, pending)) return false;
+  if (pending.length === 0 || await goesAtOnce(rec, undefined, pending) || await reliefGoes(rec)) return false;
   // Rows that waited for something else (a host out of reach) age as before.
   if ((await taskOf(rec))?.start_queue?.paced) return true;
   return (await roomView(cliHostOf(rec)).catch(() => undefined))?.full === true;
@@ -503,8 +593,10 @@ export async function waitAfterSend(sessionId: string, source: string | undefine
   if (!await pacedOn()) return null;
   const rec = await recordOf(sessionId);
   if (!rec) return null;
-  if (!onItsHost(rec)) return await resumeWaits(sessionId, source) ? resumeWaitOf(sessionId) : null;
-  if (runsNow(rec) || await heldElsewhere(rec) || await goesAtOnce(rec, source, [])) return null;
+  const { sessionRunner } = await import('../../providers/claude-code-session.js');
+  // Through the runner: a record can say stopped while the runner still holds the live process.
+  if (!onItsHost(rec)) return await sessionRunner.resumeWaits(sessionId, source) ? resumeWaitOf(sessionId) : null;
+  if (runsNow(rec) || sessionRunner.holdsLiveSession(sessionId) || await heldElsewhere(rec) || await goesAtOnce(rec, source, []) || await reliefGoes(rec)) return null;
   const v = await roomView(cliHostOf(rec));
   if (!v?.full) return null;
   const wait = { host: cliHostOf(rec), reason: fullReason(v) };
@@ -521,4 +613,7 @@ export function _paceStateForTesting(): { waiting: string[]; flying: string[] } 
 export function _resetResumePaceForTesting(): void {
   disarm();
   for (const m of [waiting, permits, clocks, triedAt, recoveryAsked, gates]) m.clear();
+  _resetHostReliefForTesting();
+  upSince = Date.now();
+  siftFrom = 0;
 }

@@ -131,6 +131,13 @@ const HOST_WORD_SLACK_MS = 30_000
 
 /** Where a loss's host-wait window starts: its observation (one clock, also while it waits on a delivery). */
 const lossClock = (loss: SessionRestartLoss): number => Date.parse(loss.at)
+/** At most this much waiting for room is left out of a loss's age: a server that was off for days does not carry on as if nothing happened. */
+const ROOM_WAIT_MAX_MS = 24 * 60 * 60_000
+/** How long a loss could not start, without the time its host had no room for it (sessions/resume-pace.ts). */
+export function lossAge(loss: SessionRestartLoss, now: number): number {
+  const waiting = loss.roomSince ? Math.max(0, now - (Date.parse(loss.roomSince) || now)) : 0
+  return now - lossClock(loss) - Math.min((loss.roomMs ?? 0) + waiting, ROOM_WAIT_MAX_MS)
+}
 
 const hostName = (row: Pick<SessionRecord, 'host' | 'judge'>): string =>
   onThisMachine(row) ? "this computer's Walnut server" : `the Walnut server on ${row.host}`
@@ -240,7 +247,7 @@ export class SessionAutoRecover {
     const now = this.deps.now()
     // A loss nobody resolved within the host-wait window stops holding, so a
     // stuck record can never pin a task's phase forever.
-    if (loss && now - lossClock(loss) <= this.waitCap(loss)) {
+    if (loss && lossAge(loss, now) <= this.waitCap(loss)) {
       if (loss.state === 'pending' || loss.state === 'queued') return true
       if (loss.state === 'sent') {
         // On its way back; past the settle window the session's own state speaks.
@@ -373,7 +380,7 @@ export class SessionAutoRecover {
     // hold wakes the decision: another attempt within the budget and the wait, or
     // no owner, and the runner parks the rows for a Retry.
     if (loss.state !== 'sent' || !this.enabled || rec.archived) return false
-    if (this.attemptsSpent(rec) >= this.cfg.maxAttempts || this.deps.now() - lossClock(loss) > this.waitCap(loss)) return false
+    if (this.attemptsSpent(rec) >= this.cfg.maxAttempts || lossAge(loss, this.deps.now()) > this.waitCap(loss)) return false
     void this.deps.patchLoss(sid, (cur) => cur && cur.state === 'sent' ? { ...cur, state: 'queued' } : cur).catch(() => undefined)
     this.enqueue(sid, rec, resumePriority(loss, Date.parse(loss.before?.lastActiveAt ?? '')), this.deps.now() + this.cfg.retryDelayMs)
     log.session.info('start recovery: a hold after the settle window takes the start on again', { sessionId: sid })
@@ -807,12 +814,12 @@ export class SessionAutoRecover {
         // Its pod's recovery goes on after a restart too; one that ended without it leaves it to this one.
         if (await this.deps.podComesBack?.(rec).catch(() => true) ?? true) continue
         await this.deps.patchLoss(sid, (cur) => cur && { ...cur, by: undefined, told: false })
-        if (this.deps.now() - lossClock(loss) > this.waitCap(loss)) {
+        if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) {
           await this.giveUp(rec, 'its machine was lost, and it was not brought back in time')
           continue
         }
       }
-      if (this.deps.now() - lossClock(loss) > this.waitCap(loss)) {
+      if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) {
         // Past its wait while the server was down: a start death, or rows it released,
         // end here as at a give-up (held and still-queued rows parked for a Retry),
         // never left for a reconnect to run hours later.
@@ -974,7 +981,7 @@ export class SessionAutoRecover {
         // files gives none at all): ask again for a few minutes, then resume
         // anyway. The host's one-CLI-per-session guard refuses a spawn over a
         // live CLI, so a resume of a session that lives costs nothing.
-        if (ask && !snap && worker === null && this.deps.now() - lossClock(loss) < NO_FOLD_GRACE_MS) {
+        if (ask && !snap && worker === null && lossAge(loss, this.deps.now()) < NO_FOLD_GRACE_MS) {
           this.requeue(item, 60_000)
           return
         }
@@ -999,7 +1006,7 @@ export class SessionAutoRecover {
         // daemon could not take it; the daemon's reconnect delivers it. Nothing
         // is sent again and no attempt is spent while it waits.
         if (await this.deps.pendingMessages(sid) > 0) {
-          if (this.deps.now() - lossClock(loss) > this.waitCap(loss)) {
+          if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) {
             // A resume that goes out after the hand-back would start work the user now owns.
             // (A start death's line is the user's own, never dropped: it stays queued for the host.)
             if (loss.waitingHost.messageId && loss.cause !== 'start_died') await this.deps.dropMessage(sid, loss.waitingHost.messageId)
@@ -1019,7 +1026,7 @@ export class SessionAutoRecover {
         return
       }
       if (owner === 'unknown') {
-        if (this.deps.now() - Date.parse(loss.at) > this.waitCap(loss)) {
+        if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) {
           await this.giveUp(rec, `its host ${rec.host ?? ''} did not come back`.replace('  ', ' '))
           return
         }
@@ -1035,9 +1042,11 @@ export class SessionAutoRecover {
       // One room for recovery and for the messages that wait to resume other sessions there: without it
       // the two would each fill the host. Asked before the attempt counts, so a wait spends none.
       if (this.deps.takeRoom && !await this.deps.takeRoom(sid)) {
+        if (!loss.roomSince) await this.deps.patchLoss(sid, (cur) => cur && { ...cur, roomSince: new Date(this.deps.now()).toISOString() })
         this.requeue(item, RECHECK_MS)
         return
       }
+      if (loss.roomSince) await this.deps.patchLoss(sid, (cur) => cur && { ...cur, roomSince: undefined, roomMs: (cur.roomMs ?? 0) + Math.max(0, this.deps.now() - Date.parse(cur.roomSince ?? '') || 0) })
       // Persist BEFORE sending: if the send wedges or the server dies mid-resume,
       // the attempt must still count, or a crash loop gets unlimited retries.
       await this.deps.noteAttempt(sid, attempts, rec.status_reason, [...this.budget(rec).times, new Date(this.deps.now()).toISOString()])

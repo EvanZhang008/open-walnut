@@ -18,6 +18,7 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 
 import {
   SessionAutoRecover,
+  lossAge,
   resolveAutoRecoverConfig,
   AUTO_RECOVER_SOURCE,
   restartResumeKey,
@@ -70,6 +71,8 @@ class World {
   /** Rows being written to the CLI right now (status processing). */
   processing = new Map<string, number>()
   parkedQueued: Array<{ sid: string; ids: string[]; reason: string }> = []
+  /** Has the host room for a resume (resume-pace.ts recoveryMayGo)? */
+  room = true
   /** The recovery the hand-back asks first, as phase.ts does (holdsHandBack). */
   guard: SessionAutoRecover | null = null
   /** What a send does to the record: bring it back (default), fail the spawn, or nothing. */
@@ -111,7 +114,7 @@ class World {
       taskDir: async (taskId) => `/state/open-walnut/tasks/${taskId}`,
       bootTimeMs: () => BOOT,
       loadPerCpu: () => this.load,
-      takeRoom: async () => true,
+      takeRoom: async () => this.room,
       noteAttempt: async (sid, attempts, _cause, resumedAt) => {
         this.patch(sid, { autoRecover: { attempts, resumedAt, lastAt: new Date(this.t).toISOString() } })
       },
@@ -1110,6 +1113,32 @@ describe('start recovery (2026-11-05: starts killed while booting, starts that n
     await w.advance(10_000)
     expect(w.loss('s1')?.state).toBe('resumed')
     expect(w.handBacks).toEqual([])
+  })
+
+  it('hours without room on its host are no failure to start: after a restart in the middle it still goes, and its own two hours count on', async () => {
+    const w = new World()
+    w.room = false
+    const sar = make(w)
+    startDied(w, 's1')
+    expect(sar.takeStartDeath('s1')).toBe(true)
+    await w.advance(5 * 60 * 60_000)
+    expect(w.released).toEqual([])
+    expect(w.handBacks).toEqual([])
+    sar.stop()
+    const next = make(w)
+    expect(await next.resumeUnfinished()).toBe(1)
+    await w.advance(60_000)
+    expect(w.parkedHeld).toEqual([])
+    w.room = true
+    await w.advance(CFG.delayMs + 60_000)
+    expect(w.released).toEqual([{ sid: 's1', ids: ['qm-first-s1'] }])
+    expect(w.handBacks).toEqual([])
+    const waited = { at: new Date(0).toISOString(), cause: 'start_died', lost: [], state: 'queued' } as never
+    const H = 60 * 60_000
+    expect(lossAge(waited, 5 * H)).toBe(5 * H)
+    expect(lossAge({ ...(waited as object), roomMs: 2 * H, roomSince: new Date(4 * H).toISOString() } as never, 5 * H)).toBe(2 * H)
+    // A server that was off for days while it waited: only a day of it is left out.
+    expect(lossAge({ ...(waited as object), roomSince: new Date(H).toISOString() } as never, 73 * H)).toBe(49 * H)
   })
 
   it('a task the error edge already handed back still gets its line', async () => {

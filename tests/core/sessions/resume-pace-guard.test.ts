@@ -151,6 +151,6 @@ describe('every way the runner starts a stopped session asks the gate, or says w
   it('a restart\'s recovery asks for its room before it counts an attempt', () => {
     const recover = read('src/core/session-auto-recover.ts')
     expect(recover.indexOf('this.deps.takeRoom(sid)')).toBeGreaterThan(0)
-    expect(recover.indexOf('this.deps.takeRoom(sid)')).toBeLessThan(recover.indexOf('await this.deps.noteAttempt(sid, attempts, rec.status_reason)'))
+    expect(recover.indexOf('this.deps.takeRoom(sid)')).toBeLessThan(recover.indexOf('deps.noteAttempt(sid, attempts,'))
   })
 })

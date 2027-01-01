@@ -1,8 +1,9 @@
 /**
  * The words a person reads about a message waiting for its session's host: one that did not
- * answer in time, or one nothing reaches now. A leaf module (no runtime imports), so the
+ * answer in time, or one nothing reaches now. A leaf module (only leaf imports), so the
  * runner, the queue route and the tests share one source of these sentences.
  */
+import { waitsItsTurn } from '../lib/room-wait-words.js'
 
 /**
  * What a message waiting on a host that did not answer in time says (the bubble's
@@ -36,6 +37,7 @@ export const OVERLOAD_WAIT_PREFIX = 'Waiting for room on '
 
 /** What a message that would start its session on a host with no room says (core/sessions/resume-pace.ts). */
 export function overloadWaitReason(hostName: string, why: string): string {
+  if (waitsItsTurn(why)) return `${OVERLOAD_WAIT_PREFIX}${hostName}: ${why}. Your message is kept and goes on by itself, oldest first.`
   return `${OVERLOAD_WAIT_PREFIX}${hostName}, which is overloaded${why ? ` (${why})` : ''}. Your message is kept and goes on by itself, oldest first, as there is room.`
 }
 

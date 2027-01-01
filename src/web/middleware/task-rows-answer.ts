@@ -56,10 +56,10 @@ async function writeRows(res: Response, rows: readonly unknown[], rest: Record<s
     if (res.destroyed || res.closed) return
     // Kept as it goes: a client that leaves in the middle is still named by what it took.
     res.locals.answerBytes = bytes += Buffer.byteLength(piece)
-    await new Promise<void>((resolve) => {
-      wake = resolve
-      if (res.write(piece)) setImmediate(resolve)
-    })
+    const taken = new Promise<void>((resolve) => { wake = resolve })
+    if (!res.write(piece)) await taken
+    // A turn of the loop either way: a fast reader drains at once, and the wake alone ran on before any other request was read.
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0) })
     piece = ''
   }
   if (res.destroyed || res.closed) return

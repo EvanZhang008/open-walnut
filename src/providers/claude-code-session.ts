@@ -19955,7 +19955,7 @@ export class SessionRunner {
    * true when they wait for room on its host. A session this runner holds a process of starts nothing;
    * `refused`: it held one that turned out to be gone.
    */
-  private async resumeWaits(sessionId: string, source: string | undefined, refused = false): Promise<boolean> {
+  async resumeWaits(sessionId: string, source: string | undefined, refused = false): Promise<boolean> {
     if (!refused && (this.sdkSessionMap.has(sessionId) || this.activeProcessing.has(sessionId) || this.holdsSessionForResume(sessionId))) return false
     return (await import('../core/sessions/resume-pace.js')).resumeWaits(sessionId, source, { refused })
   }

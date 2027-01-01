@@ -3475,6 +3475,9 @@ export interface SessionTurn {
 }
 
 export interface SessionRestartLoss {
+  /** Since when it waits for room on a full host (sessions/resume-pace.ts), and how long it did before: neither counts as time it could not start. */
+  roomSince?: string;
+  roomMs?: number;
   /** Who carries the session on: its pod's own recovery (core/pods/sessions-back.ts). Absent: restart recovery. */
   by?: 'pod';
   /** ISO time the loss was observed (server boot, host reconnect). */

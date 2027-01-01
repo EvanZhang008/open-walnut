@@ -35,7 +35,7 @@ export const HERE_ONLY_FIELDS = [
   'result_report', 'review_score', 'standing_asks', 'matter_news', 'last_words', 'work_words', 'owed_files',
   'needs_recheck', 'card_follows', 'answers_told', 'pick_follows', 'letter_follows', 'recheck_watch', 'watch',
   'needs_marked_at', 'answers_listed_at', 'person_wrote', 'org_instructions', 'org_duties', 'org_start',
-  'org_pins', 'start_queue', 'routine_start', 'team_stop', 'team_move', 'session_status',
+  'org_pins', 'start_queue', 'relief', 'routine_start', 'team_stop', 'team_move', 'session_status',
   'plan_session_status', 'exec_session_status', 'reopens', 'start_failures', 'start_choices', 'start_move',
   'last_start', 'transfer', 'engine_switch', 'engine_fallback', 'self_router',
 ] as const satisfies ReadonlyArray<keyof Task>;
