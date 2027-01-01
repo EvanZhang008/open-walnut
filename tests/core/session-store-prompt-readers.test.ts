@@ -254,9 +254,11 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/core/sessions/personal-ai-lane.ts': 'built: the lane profile; single-row: the context checks read getSessionByClaudeId',
   'src/core/sessions/place-notice.ts': 'single-row: open-items and the writer transaction',
   'src/core/sessions/running-prompt.ts': 'single-row: open-items (resolveCaller) and host-lifecycle read getSessionByClaudeId',
+  'src/core/sessions/prompt-blocks.ts': 'built: the profile a start carries (acpPersonaProfile)',
   'src/core/sessions/prompt-refresh-respawn.ts': 'single-row: deps.getSession is getSessionByClaudeId',
   'src/core/sessions/prompt-refresh.ts': 'single-row text; promptOwedOnResume also answers on the stub bytes',
   'src/core/sessions/side-thread-fork.ts': 'built: writes the fork prefix it made',
+  'src/core/sessions/quick-start.ts': 'built: the profile buildLaneProfile made, for a log line',
   'src/core/sessions/session-row-owner.ts': 'names the fields in its owner table; reads no record',
   'src/core/sessions/spawn-prefix.ts': 'single-row: the session and its parent read by getSessionByClaudeId',
   'src/core/sessions/takeover-settings.ts': 'names every field in its takeover table; the texts are never copied',
@@ -264,6 +266,7 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/providers/claude-code-session.ts': 'built: the profile passed to the spawn, or a single-row read at resume',
   'src/web/routes/context-inspector.ts': 'single-row: getSessionByClaudeId or getSessionByLane',
   'src/web/routes/sessions.ts': 'the list strips both (withoutPrompts); one session reads single-row',
+  'src/providers/acp-session.ts': 'single-row: withPersona gets the row getSessionByClaudeId read',
 };
 
 describe('ratchet (b): readers of the prompt texts are audited', () => {

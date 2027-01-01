@@ -1,27 +1,14 @@
 /**
- * The Ask-Walnut profile, carried by the FIRST MESSAGE instead of the CLI's
- * system-prompt flags.
+ * The Personal AI's persona on the FIRST MESSAGE of a chat lane that runs on an ACP engine
+ * (personal-ai-lane.ts). A chat lane is given no session context there
+ * (acp-session.ts contextRidesFirstPrompt), so the persona has none to ride.
  *
- * Why this exists: an "Ask Walnut" launch spawns with the console agent's own
- * profile (persona + standing memory + skills index, `buildLaneProfile`). On the
- * native engine that bundle rides `--append-system-prompt`. ACP engines have no
- * system-prompt channel at all, so an ACP ask used to be rejected outright, and
- * the alternative — launching anyway — would be a bare provider chat wearing
- * Walnut's task and project.
+ * A task session of Main or an ask does not use this: on every engine its persona is the start's
+ * profile, kept on the record, and an ACP engine reads it with the session context (acp-session.ts
+ * withPersona). Until 2027-01-01 an ask's launch used this prefix too, and a compaction dropped it.
+ * Transcripts of those asks still hold the banner, so its readers stay (own-words.ts).
  *
- * The message is the one carrier every engine has (the same reasoning as the ACP
- * lane's conversation recap in personal-ai-lane: "the invariant has no exception
- * for a transport"). So the prompt half of the profile becomes a prefix on the
- * launch message, delimited by a banner the model can see the end of.
- *
- * Deliberately only the PROMPT half: `mcpServers` / `allowedTools` are spawn
- * arguments and cannot be expressed in prose. An ACP ask therefore gets the
- * persona, the memory and the skills index, and reaches Walnut's own tools only
- * if the ACP MCP mount is enabled (`session.acp_walnut_mcp`).
- *
- * The prefix rides `QuickStartParams.messagePrefix`, which is applied AFTER the
- * spill check — so a persona that would push a long message over the spill limit
- * can never send the persona itself to a file.
+ * Only the PROMPT half: `mcpServers` / `allowedTools` are spawn arguments and cannot be said in prose.
  */
 
 import type { SessionProfile } from '../types.js';

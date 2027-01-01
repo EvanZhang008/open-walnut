@@ -11,16 +11,12 @@
  *      on "Untitled session" forever).
  *   3. An engine named by the caller always wins over the config.
  *   4. A walnutAgent ("Ask Walnut") launch is no longer rejected on an ACP
- *      engine: the persona rides the FIRST MESSAGE there (ACP has no
- *      system-prompt channel) instead of the spawn profile, and the native path
- *      is untouched.
+ *      engine: it carries the persona as its profile, as the native launch does
+ *      (tests/core/sessions/agent-persona-every-engine.test.ts: how it reaches the engine).
  *   5. A caller that minted its own session id keeps it: the inheritance yields
  *      to that promise rather than handing back a dead id (the frozen /api/v1
  *      launch, the notification repair, a subagent runId).
  *   6. Garbage in the config degrades to the default instead of failing launches.
- *   7. A launch that prepends anything to the message (the ACP persona here)
- *      carries the human's own words alongside it, so the session is named after
- *      the request and not after its own configuration.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -85,7 +81,6 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { _resetForTesting as resetTaskManager } from '../../../src/core/task-manager.js';
 import { getSessionByClaudeId } from '../../../src/core/session-tracker.js';
 import { quickStartSession } from '../../../src/core/sessions/quick-start.js';
-import { ASK_PROFILE_BANNER_OPEN } from '../../../src/core/sessions/ask-profile-prefix.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 // These starts run in folders made up for the test; the refusal of a folder that is gone has its
@@ -212,7 +207,7 @@ describe('POST /api/sessions/quick-start — defaults.engine inheritance', () =>
 });
 
 describe('POST /api/sessions/quick-start — walnutAgent on an ACP engine', () => {
-  it('accepts the launch and carries the persona on the first message instead of the profile', async () => {
+  it('accepts the launch and hands the persona over as its profile, the message left as typed', async () => {
     const res = await request(createApp())
       .post('/api/sessions/quick-start')
       .send({ message: 'what do I have today?', walnutAgent: true, engine: 'codex' });
@@ -221,12 +216,10 @@ describe('POST /api/sessions/quick-start — walnutAgent on an ACP engine', () =
     expect(res.status).toBe(200);
     const started = capture.last();
     expect(started.engine).toBe('codex');
-    // The bundle rides the message, and the message itself is still there.
-    const message = started.message as string;
-    expect(message.startsWith(ASK_PROFILE_BANNER_OPEN)).toBe(true);
-    expect(message.endsWith('what do I have today?')).toBe(true);
-    // ACP has no channel for either of these, so neither is forwarded.
-    expect(started.profile).toBeUndefined();
+    // The persona rides the session's start text (acp-session.ts withPersona), never the person's words.
+    expect(started.message).toBe('what do I have today?');
+    expect((started.profile as { systemPrompt?: string } | undefined)?.systemPrompt).toContain('## Persona override');
+    // ACP takes no effort at its spawn.
     expect(started.effort).toBeUndefined();
     // Still an ordinary ask: its own project and the Personal-AI marker.
     expect(res.body.task.project).toBe('Ask Walnut');
@@ -242,7 +235,7 @@ describe('POST /api/sessions/quick-start — walnutAgent on an ACP engine', () =
     expect(res.status).toBe(200);
     const started = capture.last();
     expect(started.engine).toBe('codex');
-    expect((started.message as string).startsWith(ASK_PROFILE_BANNER_OPEN)).toBe(true);
+    expect((started.profile as { systemPrompt?: string } | undefined)?.systemPrompt).toContain('## Persona override');
   });
 
   it('the native ask is unchanged: profile on the spawn, nothing prepended to the message', async () => {
@@ -258,20 +251,6 @@ describe('POST /api/sessions/quick-start — walnutAgent on an ACP engine', () =
     expect(started.effort).toBeTruthy();
   });
 
-  it('names the session after the request, not after the persona it wrapped it in', async () => {
-    const res = await request(createApp())
-      .post('/api/sessions/quick-start')
-      .send({ message: 'what do I have today?', walnutAgent: true, engine: 'codex' });
-
-    expect(res.status).toBe(200);
-    const started = capture.last();
-    // The wire message leads with the profile banner; the naming text does not.
-    // Without this the session is titled "[Walnut agent profile] You are the
-    // agent described below…" and its description is 500 characters of persona.
-    expect(started.namingMessage).toBe('what do I have today?');
-    expect((started.message as string).startsWith(ASK_PROFILE_BANNER_OPEN)).toBe(true);
-  });
-
   it('marks the launch as a Walnut agent so the ACP runner mounts Walnut tools', async () => {
     configuredEngine.value = 'codex';
     const res = await request(createApp())
@@ -279,8 +258,8 @@ describe('POST /api/sessions/quick-start — walnutAgent on an ACP engine', () =
       .send({ message: 'what do I have today?', walnutAgent: true });
 
     expect(res.status).toBe(200);
-    // ACP carries no profile, so this flag is the only thing that can tell the
-    // runner an ACP ask needs Walnut's own tools (buildAcpStartExtras).
+    // An ACP session keeps only the profile's prompt, so this flag is what tells the
+    // runner an ask needs Walnut's own tools (buildAcpStartExtras).
     expect(capture.last().walnutAgent).toBe(true);
   });
 

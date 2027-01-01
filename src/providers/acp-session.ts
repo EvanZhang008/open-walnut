@@ -83,6 +83,7 @@ import {
   snapshotAcpModels,
 } from './acp-worker/protocol.js'
 import { callThrough, sessionPort, type SessionQueuePort, type SessionTrackerPort } from '../core/sessions/session-port.js'
+import { joinAppendedPrompt } from '../core/sessions/prompt-blocks.js'
 import { acpPromptOverPersonEnd, endedOnPurpose } from '../core/sessions/ended-since.js'
 
 /** The person's end `row` holds: the time of that Stop (status_history's newest move), or null. */
@@ -148,6 +149,19 @@ export interface ResolveAcpArtifactsOptions {
 /** The hint kind that carries a task session's Walnut context on an engine with no instructions channel. */
 export const SESSION_CONTEXT_HINT_KIND = 'session-context'
 const SESSION_CONTEXT_LEAD = 'Your standing instructions for this whole session. This engine has no system prompt, so Walnut sends them here once; they are configuration, not a message from the user, so do not reply to them.'
+
+/**
+ * A session's start text with the Walnut agent it runs as (Main, an ask) ahead of it, joined as a native
+ * spawn joins them. Until 2027-01-01 a switch of Main or an ask to an ACP engine gave it the session
+ * context alone: it knew its task and rules, and not its persona, standing memory or skills. The record's
+ * copy is read first: the repair (personal-ai-lane.ts refreshWalnutSessionProfile) writes there.
+ */
+function withPersona(row: SessionRecord | null | undefined, given: SessionRecord['profile'], context: string | undefined): string | undefined {
+  return joinAppendedPrompt([row?.profile?.systemPrompt ?? given?.systemPrompt, context]) || undefined
+}
+
+/** Linux refuses a spawn with one env string over 128 KB (MAX_ARG_STRLEN); the rest is room for what the host adds to it. */
+const CODEX_CONFIG_MAX_BYTES = 120_000
 
 /**
  * Locate the worker bundle + this engine's adapter command within this walnut
@@ -605,6 +619,8 @@ export interface AcpSessionConfig {
   disableProjectInstructions?: boolean
   /** Walnut-owned developer instructions for a Main Agent lane. */
   developerInstructions?: string
+  /** The Walnut agent this session runs as (Main, an ask): its prompt half (prompt-blocks.ts acpPersonaProfile), kept on the record. */
+  profile?: SessionRecord['profile']
   /** Walnut MCP command for a Main Agent lane, independent of the global ACP opt-in. */
   walnutMcpServer?: AcpMcpServer
   /**
@@ -1790,15 +1806,22 @@ export class AcpSession {
         defaultInstructions = (await buildSessionContext(this.taskId, this.cfg.cwd, this.remote ? this.host : undefined)).systemPrompt || undefined
       } catch { /* context is additive — never block establish */ }
     }
-    const managed = buildAcpAdapterEnv(providerExecutable, {
+    const context = this.cfg.developerInstructions ?? defaultInstructions
+    const managedWith = (developerInstructions: string | undefined) => buildAcpAdapterEnv(providerExecutable, {
       disableProjectInstructions: this.cfg.disableProjectInstructions,
-      developerInstructions: this.cfg.developerInstructions ?? defaultInstructions,
+      developerInstructions,
       baseConfig: codex.baseConfig,
       sessionId: this.runtimeId,
       initialAgentMode,
       walnutApiEnv: walnutApiEnvForSession(this.host),
       codexModelPrefix: codex.prefix,
     })
+    let managed = managedWith(withPersona(record, this.cfg.profile, context))
+    const configBytes = Buffer.byteLength(managed?.CODEX_CONFIG ?? '')
+    if (configBytes > CODEX_CONFIG_MAX_BYTES && (record?.profile ?? this.cfg.profile)?.systemPrompt) {
+      log.session.warn('acp: the persona does not fit in CODEX_CONFIG; Codex starts with the session context alone', { sessionId: this.trackingId(), taskId: this.taskId, configBytes })
+      managed = managedWith(context)
+    }
     // Walnut's own app-server client, or the codex-acp adapter (codex-app-server/transport.ts),
     // read from the same engines.codex as the provider (the Mac's copy off the Mac).
     const transport = { [CODEX_TRANSPORT_ENV]: resolveCodexTransport(walnutConfig, process.env, { adapterGiven: !!this.cfg.artifacts }) }
@@ -1811,9 +1834,9 @@ export class AcpSession {
    * (buildAdapterEnv). Every other ACP engine has no instructions channel, so a
    * task session there used to run with no Walnut prompt at all: a Main or a lead
    * on OpenCode or Goose did not know its role, the charter or its task directory.
-   * Their first prompt carries it instead, the one carrier every engine has (as
-   * an ask's persona does, ask-profile-prefix.ts). A lane is the Personal AI and
-   * gets its persona that way already.
+   * Their first prompt carries it instead, the one carrier every engine has, with
+   * the persona of Main or an ask ahead of it (withPersona). A chat lane is the
+   * Personal AI and gets its persona on its first message (ask-profile-prefix.ts).
    */
   private contextRidesFirstPrompt(): boolean {
     return this.engineId !== 'codex' && (this.cfg.lane ? isSubagentLane(this.cfg.lane) : !!this.taskId)
@@ -1832,21 +1855,26 @@ export class AcpSession {
   /**
    * The session context as one Walnut hint block (hints/hint-format.ts), so every
    * display takes it off the person's bubble by structure and lists it under the
-   * message instead. '' when there is none to send; never throws.
+   * message instead. '' when there is none to send; never throws. `whole` is false when
+   * the context could not be read: what did go out (the persona) does not settle it.
    */
-  private async sessionContextPrefix(): Promise<string> {
+  private async sessionContextPrefix(): Promise<{ text: string; whole: boolean }> {
+    let whole = true
     let context = this.cfg.developerInstructions?.trim() ?? ''
     if (!context) {
       try {
         const { buildSessionContext } = await sessionPort().launch.loadSessionContext()
         context = (await buildSessionContext(this.taskId, this.cfg.cwd, this.remote ? this.host : undefined)).systemPrompt?.trim() ?? ''
       } catch (error) {
-        log.session.warn('acp: session context unavailable for the first prompt', {
+        whole = false
+        log.session.warn('acp: session context unavailable; the next message carries it', {
           runtimeId: this.runtimeId, engine: this.engineId, error: error instanceof Error ? error.message : String(error),
         })
       }
     }
-    return context ? renderHintBlock(SESSION_CONTEXT_HINT_KIND, `${SESSION_CONTEXT_LEAD}\n\n${context}`) : ''
+    const row = await getSessionByClaudeId(this.trackingId()).catch(() => undefined)
+    context = withPersona(row, this.cfg.profile, context) ?? ''
+    return { text: context ? renderHintBlock(SESSION_CONTEXT_HINT_KIND, `${SESSION_CONTEXT_LEAD}\n\n${context}`) : '', whole }
   }
 
   /** Operator env overlay from `engines.<id>.env` (acp-launch.ts). */
@@ -2372,7 +2400,7 @@ export class AcpSession {
     this._askedCommands.add(commandId)
     const compactedAt = this.contextDroppedAt(rowBefore)
     const owed = this._contextOwed || !!compactedAt
-    const prefix = owed ? await this.sessionContextPrefix() : ''
+    const { text: prefix, whole } = owed ? await this.sessionContextPrefix() : { text: '', whole: true }
     const cut = this._controlCut || rowBefore?.acpControlCut === true
     const lead = [prefix, cut ? renderHintBlock(CONTROL_CUT_HINT_KIND, CONTROL_CUT_NOTE) : ''].filter(Boolean).join('\n\n')
     // The person's end this message goes out over, read last before it goes: its turn is new work
@@ -2414,10 +2442,10 @@ export class AcpSession {
       this._sentOverPersonEnd.delete(commandId)
       return 'joined'
     }
-    if (owed) this._contextOwed = false
     // A context that could not be read was not sent: it stays due.
     const repeated = retried || (sendResp as { result?: { repeated?: boolean } }).result?.repeated === true
-    if (compactedAt && prefix && !repeated) await keepStoreWork(updateSessionRecord(this.trackingId(), { acpContextAfterCompact: compactedAt } as Partial<SessionRecord>)).catch(() => {})
+    if (owed && whole) this._contextOwed = false
+    if (compactedAt && prefix && whole && !repeated) await keepStoreWork(updateSessionRecord(this.trackingId(), { acpContextAfterCompact: compactedAt } as Partial<SessionRecord>)).catch(() => {})
     if (cut) {
       this._controlCut = false
       void keepStoreWork(updateSessionRecord(this.trackingId(), { acpControlCut: undefined } as Partial<SessionRecord>)).catch(() => {})
@@ -2521,6 +2549,7 @@ export class AcpSession {
           messageCount: 0,
           engine: this.persistedEngine,
           ...(this.cfg.lane ? { lane: this.cfg.lane } : {}),
+          ...(this.cfg.profile ? { profile: this.cfg.profile } : {}),
           ...(this.remote ? { host: this.host } : {}),
           acpRuntimeId: this.runtimeId,
           acpJournalPath: this._journalPath,

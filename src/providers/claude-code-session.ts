@@ -261,7 +261,7 @@ import { memoryPressureSeenSince } from '../core/memory-pressure.js'
 import { linkDownIntervals, loadHostLinkLedger, podWaitIntervals } from './host-link-ledger.js'
 import { isPodTrial, POD_WAIT_METRIC } from '../core/pods/pod-wait-metric.js'
 import { observe } from '../core/observability/metrics.js'
-import { joinAppendedPrompt, joinCallerAndContext } from '../core/sessions/prompt-blocks.js'
+import { acpPersonaProfile, joinAppendedPrompt, joinCallerAndContext } from '../core/sessions/prompt-blocks.js'
 import {
   openTurn,
   settleTurn,
@@ -325,10 +325,10 @@ export async function buildAcpLaneConfig(lane: string): Promise<{
  *   Walnut's tools and nothing else. It needs them because its persona is written
  *   about them — "read State.md, ask the task, write the letter" is unreachable
  *   prose without the mount, and on ACP there is no spawn profile to carry it
- *   (the persona itself already had to move onto the first message). The opt-in
+ *   (the persona rides the session's start text: acp-session.ts withPersona). The opt-in
  *   flag `session.acp_walnut_mcp` cannot answer for this case: it is off by
- *   default for a reason that does not apply here (a mount on a REMOTE exec host
- *   with no walnut), and an ask is refused on a remote host outright.
+ *   default for a mount on a REMOTE exec host with no walnut. An ask moved to another
+ *   host mounts nothing there (AcpSession.resolveMcpServers) and uses the `walnut` CLI.
  * - Any other ACP session takes nothing: AcpSession still reads that opt-in flag
  *   for itself.
  *
@@ -17076,13 +17076,13 @@ export class SessionRunner {
     forkedFromSessionId?: string
     runtimeId?: string
     /** The human's own words when `message` carries a Walnut-built prefix; see
-     *  SessionStartEvent.namingMessage. This engine is where an Ask's persona
-     *  rides the message (ACP has no system-prompt channel), so it is the path
-     *  that would otherwise name the session after its own configuration. */
+     *  SessionStartEvent.namingMessage. */
     namingMessage?: string
     /** This session runs a Walnut console agent ("Ask Walnut"). It gets Walnut's
      *  own tools mounted — see buildAcpStartExtras. */
     walnutAgent?: boolean
+    /** The Walnut agent it runs as (Main, an ask): its prompt half rides the session's start text (acp-session.ts withPersona). */
+    profile?: import('../core/types.js').SessionProfile
   }): Promise<{ claudeSessionId: string; title: string }> {
     // Only ACP engines reach here (both call sites gate on isAcpEngine); the
     // codex fallback keeps the prose honest if a caller ever slips through.
@@ -17132,6 +17132,7 @@ export class SessionRunner {
     const extras = await buildAcpStartExtras(acpStartOf(data.lane, await taskOrNull(data.taskId), data.walnutAgent === true))
     const extrasMs = Date.now() - startAt
     const modeNamed = !!data.mode && VALID_SESSION_MODE_IDS.has(data.mode)
+    const persona = acpPersonaProfile(data.profile)
     const session = new AcpSession({
       runtimeId: data.runtimeId,
       taskId: data.taskId,
@@ -17146,6 +17147,7 @@ export class SessionRunner {
       engine,
       ...(remoteHost ? { host: remoteHost } : {}),
       ...(draftAcpConfig ? { acpConfig: draftAcpConfig } : {}),
+      ...(persona ? { profile: persona } : {}),
       ...extras,
       directWsUrl: this._testDaemonUrl,
       artifacts: this._testAcpArtifacts,
@@ -17656,7 +17658,7 @@ export class SessionRunner {
     /** With it: the parent's history row the copy's inherited history ends at. */
     rewoundAtRowId?: string
     /** The human's own words, when `message` carries a Walnut-built prefix in
-     *  front of them (an ACP ask's persona, the attached-image context block).
+     *  front of them (the attached-image context block).
      *  Every NAME derives from this and never from `message`: a title reading
      *  "[Walnut agent profile] You are the agent described below…" shows the
      *  reader configuration where they expect their own request. Absent means

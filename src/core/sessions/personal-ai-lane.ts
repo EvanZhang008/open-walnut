@@ -32,11 +32,11 @@ import { getSessionByLane, createSessionRecord } from '../session-tracker.js';
 // module splices it into the spawn prompt and has to find it again on a repair.
 import { CONVERSATION_SEED_HEADER, clipRenderedSeed } from '../chat-history.js';
 import { GLOBAL_MEMORY_HEADING, TASK_ROUTING_OPENING, personaBuiltBesideSessionContext, personaLeftRoutingOut, personalAiPersona, consoleAgentPersona, mergeProfiles, personalAiMcpProfile } from './profiles.js';
-import { promptRollback } from './prompt-blocks.js';
+import { acpPersonaProfile, promptRollback } from './prompt-blocks.js';
 
 const LANE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 import { buildCompactSessionSkillsPrompt, buildSessionSkillsPrompt } from '../skill-loader.js';
-import type { SessionEngine, SessionProfile, Task } from '../types.js';
+import type { SessionEngine, SessionProfile, SessionRecord, Task } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { resolveDefaultEngine } from '../agents/default-engine.js';
 import { buildAskProfilePrefix } from './ask-profile-prefix.js';
@@ -679,10 +679,11 @@ async function hostServesWalnutMcp(host: string): Promise<boolean | undefined> {
 }
 
 /**
- * The profile a start of `task` on the native engine spawns with when the task is Main or an ask, else
- * undefined. A move to another host, an engine switch back and a fresh start all make a new session
- * through startSessionForTask, which gave it none: the session kept the task and its conversation and
- * lost who it is (2026-12-30, read in the code before Main's first move). Never fails the start.
+ * The profile a start of `task` spawns with when the task is Main or an ask, else undefined. A move to
+ * another host, an engine switch and a fresh start all make a new session through startSessionForTask,
+ * which gave it none: the session kept the task and its conversation and lost who it is (2026-12-30,
+ * read in the code before Main's first move; 2027-01-01 for the ACP engines). Never fails the start.
+ * The same for every engine: an ACP session keeps the prompt half (prompt-blocks.ts acpPersonaProfile).
  */
 export async function agentProfileForStart(task: Pick<Task, 'id' | 'org_role' | 'walnut_agent' | 'agent_id'>, host: string | undefined): Promise<SessionProfile | undefined> {
   if (!livesInDataFolder(task)) return undefined;
@@ -700,6 +701,18 @@ export async function agentProfileForStart(task: Pick<Task, 'id' | 'org_role' | 
  *  this is the equivalent budget for quick-start walnut sessions). */
 const walnutProfileRefreshAt = new Map<string, number>();
 const WALNUT_PROFILE_REFRESH_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * The same repair on an ACP engine, whose record keeps the prompt half alone: read at the next worker
+ * start, or after a compaction (acp-session.ts withPersona).
+ */
+async function refreshAcpPersona(record: SessionRecord, task: Task): Promise<void> {
+  const fresh = acpPersonaProfile(await agentProfileForStart(task, execHostOf(record)));
+  if (!fresh || fresh.systemPrompt === record.profile?.systemPrompt) return;
+  const { updateSessionRecord } = await import('../session-tracker.js');
+  await updateSessionRecord(record.claudeSessionId, { profile: fresh });
+  log.session.info('Ask Walnut: persona refreshed on an ACP record', { sessionId: record.claudeSessionId, taskId: record.taskId, engine: record.engine, had: !!record.profile?.systemPrompt });
+}
 
 /**
  * Profile drift repair for "Ask Walnut" quick-start sessions — the counterpart
@@ -725,18 +738,21 @@ export async function refreshWalnutSessionProfile(sessionId: string): Promise<vo
   try {
     const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
     const record = await getSessionByClaudeId(sessionId);
-    // Lanes have their own repair in resolveLane; ACP has no profile channel;
-    // a record without a stamped prompt was never a persona session.
-    if (!record || record.lane || !record.profile?.systemPrompt) return;
+    // Lanes have their own repair in resolveLane; a native record without a stamped prompt was never
+    // a persona session. An ACP one may be an ask's from before its record kept the persona.
+    if (!record || record.lane) return;
+    const acp = isAcpEngine(resolveEngine(record.engine));
+    const kept = record.profile;
+    if (!acp && !kept?.systemPrompt) return;
     // A session its host runs and judges keeps the profile its start was given: the leader built it for that host,
     // and the row's profile is the host's to write. Rebuilt on the host (an idle compaction or a timed continue
     // sends there), it would name the host's own files and tools as Walnut's; rebuilt here, the write is dropped.
     if (record.judge === 'host') return;
-    if (isAcpEngine(resolveEngine(record.engine))) return;
     if (!record.taskId) return;
     const { getTask } = await import('../task-manager.js');
     const task = await getTask(record.taskId).catch(() => null);
     if (!task?.walnut_agent) return;
+    if (acp) return await refreshAcpPersona(record, task);
     // Rebuild the persona the task was launched with: an "Ask Mentor" must not
     // be repaired into the Personal AI.
     // USER.md rides the session context when this session has Walnut's (an adopted AI search has none).
@@ -749,11 +765,11 @@ export async function refreshWalnutSessionProfile(sessionId: string): Promise<vo
     // program does not exist there, loses it here, before a cold resume reads it.
     const host = execHostOf(record);
     const { isHostWalnutMount } = await import('./walnut-mcp-mount.js');
-    const held = record.profile.mcpServers?.walnut;
+    const held = kept?.mcpServers?.walnut;
     const profile = await agentProfileOn(task, host, { userInSessionContext, routingInSessionContext },
       async () => isHostWalnutMount(held) && await hostServesWalnutMcp(host!) !== false);
-    const mountChanged = !!host && JSON.stringify(record.profile.mcpServers) !== JSON.stringify(profile.mcpServers);
-    if (record.profile.systemPrompt === profile.systemPrompt && !mountChanged) return;
+    const mountChanged = !!host && JSON.stringify(kept?.mcpServers) !== JSON.stringify(profile.mcpServers);
+    if (kept?.systemPrompt === profile.systemPrompt && !mountChanged) return;
     // Persona only. An Ask Walnut session's effort is the user's (its launch
     // memory or the session picker — see ask-walnut-launch), never the lane
     // default this builder returns, so the repair must not touch it.
@@ -974,9 +990,9 @@ async function resolveLane(
     // seed up front — emit the start (the runner routes any ACP engine to
     // handleAcpStart, which creates the lane-bound record on establish) and wait
     // for that record. ACP has no system-prompt channel, so the MESSAGE carries
-    // what the claude branch puts in the profile: the persona (prefix, the same
-    // carrier an ACP Ask Walnut launch uses, ask-profile-prefix.ts) and the
-    // conversation seed. Chats now follow the one default engine, so a Codex
+    // what the claude branch puts in the profile: the persona (as a
+    // prefix, ask-profile-prefix.ts: a lane has no session context for it to ride) and
+    // the conversation seed. Chats now follow the one default engine, so a Codex
     // default reaches this branch without anyone opting in; a bare provider
     // chat there would be a silent downgrade.
     //

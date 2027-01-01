@@ -198,7 +198,7 @@ export interface SessionStartEvent {
   requestTs?: number;
   /**
    * The human's own words, when `message` carries a Walnut-built prefix in front
-   * of them (an ACP ask's persona, the attached-image context block).
+   * of them (the attached-image context block).
    *
    * Every NAME the runner derives (session title, task description) reads this
    * and never `message`: a title reading "[Walnut agent profile] You are the

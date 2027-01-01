@@ -16,6 +16,8 @@
  *   S3 back    Codex back to Claude, the copy still held: the earlier Claude session is resumed with
  *              the turns it missed and answers on the host
  *   S4 again   Claude back to the ACP engine, the copy still held: its earlier session answers the same way
+ *   S5 who     an ask moved to the host onto an ACP engine: the host's row keeps the persona the leader built,
+ *              and the engine's first prompt there carries it, once
  *
  * The cluster's host daemon runs from source and so names no acp-host-v1 (daemon-standalone.ts
  * says it only inside the compiled file), and a switch asks the host's engines first
@@ -128,5 +130,28 @@ describe.skipIf(!RUN)('an engine switch on a host that judges its sessions, its 
     expect(await switchTo('opencode', 'SWITCH back to acp')).toBe(acpSid)
     await waitFor(async () => (await answers()) > before, 120_000, 'the resumed ACP answer on the Mac').catch(fail)
     expect(await hostRow(acpSid)).toMatchObject({ taskId, archived: false })
+  }, 400_000)
+
+  it('S5: an ask moved to the host onto an ACP engine is still itself there', async () => {
+    await h.mac('/hold-copy?kind=sessions&on=0')
+    const ask = await h.c.mac('POST', '/api/sessions/quick-start', { message: 'ASK round one', walnutAgent: true })
+    expect(ask.status, JSON.stringify(ask.json)).toBe(200)
+    const askId = ask.json.task.id as string
+    const sessions = async () => (await h.c.mac('GET', `/api/v1/tasks/${askId}/sessions`)).json
+    await waitFor(async () => JSON.stringify((await h.c.mac('GET', `/api/v1/sessions/${ask.json.sessionId}/history?tail=50`)).json ?? '').includes('echo: ASK round one'), 120_000, 'the ask\'s answer on the Mac').catch(fail)
+    const r = await h.c.mac('POST', `/api/v1/tasks/${askId}/move`, { host: HOST_KEY, engine: 'opencode', text: 'ASK on the host', wait_ms: 25_000 })
+    expect(r.status, say(JSON.stringify(r.json))).toBeLessThan(300)
+    const sid = await waitFor(async () => {
+      const s = await sessions()
+      if (s.engineSwitch?.state === 'failed') throw new Error(`the move failed: ${s.engineSwitch.error}`)
+      return s.engineSwitch?.state === 'done' && s.activeSessionId !== ask.json.sessionId ? String(s.activeSessionId) : null
+    }, 200_000, 'the move to end').catch(fail) as string
+    await waitFor(async () => resultOn(await channelEvents(sid), 'hello from mock-acp'), 120_000, 'its answer from the host').catch(fail)
+    const row = (await hostRow(sid))!
+    expect(row.profile?.systemPrompt).toContain('## Persona override')
+    expect(row.profile.systemPrompt).not.toContain(h.c.macData)
+    // The worker writes each prompt as it goes to the engine (prompt-intent), then again once accepted.
+    const given = fs.readFileSync(String(row.acpJournalPath), 'utf8').split('\n').filter((l) => l.includes('"type":"prompt-intent"')).join('\n')
+    expect(given.split('## Persona override').length - 1, given.slice(0, 3000)).toBe(1)
   }, 400_000)
 })

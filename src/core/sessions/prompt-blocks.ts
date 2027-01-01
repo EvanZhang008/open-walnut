@@ -59,6 +59,7 @@ export interface PromptBlockDef {
 }
 
 import { createHash } from 'node:crypto'
+import type { SessionProfile } from '../types.js'
 import { log } from '../../logging/index.js'
 
 /** WALNUT_PROMPT_CAPS=0: every session prompt as it was before the registry (see the header). Read on each call. */
@@ -342,6 +343,14 @@ export const TASK_CONTEXT_SEPARATOR = '\n\n---\n\n## Task Context\n\n'
 export function joinCallerAndContext(callerPrompt: string | undefined, context: string): string {
   if (!context) return callerPrompt ?? ''
   return callerPrompt ? `${callerPrompt}${TASK_CONTEXT_SEPARATOR}${context}` : context
+}
+
+/**
+ * What an ACP session keeps of its start's profile: the prompt, which goes with the session context on the
+ * engine's own channel (acp-session.ts withPersona). Its Walnut mount is the start's own (buildAcpStartExtras).
+ */
+export function acpPersonaProfile(profile: SessionProfile | null | undefined): SessionProfile | undefined {
+  return profile?.systemPrompt ? { systemPrompt: profile.systemPrompt, systemPromptMode: 'append' } : undefined
 }
 
 /** The whole `--append-system-prompt`: the persona, then the rest, each part once. */

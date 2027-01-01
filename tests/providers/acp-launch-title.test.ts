@@ -10,6 +10,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-acp-launch-title'))
 
+const started: Array<Record<string, unknown>> = []
 const titleKick = vi.fn(async () => true)
 vi.mock('../../src/core/session-hooks/builtins.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/core/session-hooks/builtins.js')>()),
@@ -24,7 +25,7 @@ vi.mock('../../src/providers/acp-session.js', async (importOriginal) => {
     sessionId: string | undefined
     activity = 'idle'
     sessionControls: unknown[] = []
-    constructor(readonly cfg: Record<string, unknown>) {}
+    constructor(readonly cfg: Record<string, unknown>) { started.push(cfg) }
     async establish() { this.sessionId = `acp-launch-sid-${nextSid}`; return this.sessionId }
     async send() {}
     async abortTurn() {}
@@ -43,7 +44,7 @@ beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
 })
 
-describe('ACP launch title', () => {
+describe('ACP launch', () => {
   it('asks for the task title with the launch words once the session has its id', async () => {
     const { task } = await addTask({ title: 'Session: demo' })
     const start = (sessionRunner as unknown as {
@@ -66,5 +67,15 @@ describe('ACP launch title', () => {
       handleAcpStart(data: Record<string, unknown>): Promise<{ claudeSessionId: string }>
     }).handleAcpStart.call(sessionRunner, { taskId: task.id, message: 'count.py counts words wrong, fix it', engine: 'opencode', cwd: '/tmp/demo' })
     expect((await getSessionByClaudeId(claudeSessionId))?.title).toBe('Fix the word count — count.py counts words wrong, fix it')
+  })
+
+  it('hands the session the prompt half of its profile: no tool mount, which is this machine\'s own', async () => {
+    const launch = (sessionRunner as unknown as { handleAcpStart(data: Record<string, unknown>): Promise<unknown> }).handleAcpStart.bind(sessionRunner)
+    for (const profile of [{ systemPrompt: 'You are the ask persona.', systemPromptMode: 'append', mcpServers: { walnut: { command: 'x' } } }, undefined]) {
+      const { task } = await addTask({ title: 'Session: persona' })
+      await createSessionRecord(`acp-launch-sid-${nextSid + 1}`, task.id, '', '/tmp/demo', { engine: 'opencode' } as never)
+      await launch({ taskId: task.id, message: 'hello', engine: 'opencode', cwd: '/tmp/demo', ...(profile ? { profile } : {}) })
+      expect(started.at(-1)!.profile).toEqual(profile && { systemPrompt: 'You are the ask persona.', systemPromptMode: 'append' })
+    }
   })
 })

@@ -1561,9 +1561,9 @@ async function prepareLaunch(task: Task, params: SessionStartParams, area?: Rout
     if ('error' in made) throw new QuickStartError(`Task ${task.id} needs a cwd on host "${launch.host}": its task directory there could not be made (${made.error}). Pass cwd.`, made.status);
   }
   const { createTaskDir, cwdByPerson, ...resolved } = launch;
-  // Main or an ask speaks as its Walnut agent in every session it gets: the one a move, a switch back
-  // to this engine or a fresh start makes, not only the one its first launch made (quick-start.ts).
+  // Main or an ask speaks as its Walnut agent in every session it gets: the one a move, an engine
+  // switch or a fresh start makes, not only the one its first launch made (quick-start.ts).
   const { agentProfileForStart } = await import('./personal-ai-lane.js');
-  const profile: SessionProfile | undefined = isAcpEngine(resolveEngine(params.engine)) ? undefined : await agentProfileForStart(task, launch.host || undefined);
+  const profile: SessionProfile | undefined = await agentProfileForStart(task, launch.host || undefined);
   return { ...resolved, profile, ...(cwdByPerson ? { cwdByPerson: resolved.cwd } : {}) };
 }

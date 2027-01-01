@@ -22,7 +22,6 @@ import { engineCaps, isAcpEngine, normalizeEngine } from '../agents/engine-regis
 import { resolveDefaultEngine } from '../agents/default-engine.js';
 import type { FallbackDecision } from '../agents/fallback-engine.js';
 import type { LaunchSourceRecord } from './project-launch-defaults.js';
-import { buildAskProfilePrefix } from './ask-profile-prefix.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import { isPersonSource, sendSourceOf } from './send-sent-by.js';
 import { heuristicShortTitle } from './task-title-brake.js';
@@ -176,10 +175,9 @@ export interface QuickStartParams {
    * personal-ai-lane's buildLaneProfile) instead of as a bare coding agent.
    * Everything else is an ORDINARY quick-start — a normal task, a visible
    * session — the route just pre-fills project 'Ask Walnut' and cwd WALNUT_HOME.
-   * On the native engine the profile rides the CLI's system-prompt flags. ACP
-   * engines have no such channel, so there the same bundle rides the FIRST
-   * MESSAGE instead (buildAskProfilePrefix) — see the prefix module for why the
-   * message is the carrier every engine has.
+   * On the native engine the profile rides the CLI's system-prompt flags; on an
+   * ACP engine its prompt rides the session's start text (acp-session.ts
+   * withPersona), and the session record keeps it on both.
    */
   walnutAgent?: boolean;
   /**
@@ -710,12 +708,6 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
   // write so a failure here fails the launch cleanly instead of leaving a task
   // whose session never got its persona.
   let walnutProfile: { profile: import('../types.js').SessionProfile; effort: import('../types.js').SessionEffort } | undefined;
-  /**
-   * ACP asks only: the profile's prompt half, carried by the FIRST MESSAGE
-   * because an ACP engine has no system-prompt channel (ask-profile-prefix.ts).
-   * Empty for the native engine, which rides the spawn flags as before.
-   */
-  let askProfilePrefix = '';
   let askAgent: AskAgentRef | undefined;
   if (walnutAgent) {
     // A retry on an existing ask names no agent; the task's own stamp says
@@ -725,7 +717,7 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
     if (!askAgent) throw new QuickStartError(`Unknown console agent "${params.agentId}"`, 400);
     const { getConfig } = await import('../config-manager.js');
     const { buildLaneProfile } = await import('./personal-ai-lane.js');
-    // USER.md rides the session context where the engine takes one; elsewhere the prefix carries it.
+    // USER.md rides the session context where the engine takes one; elsewhere this prompt carries it.
     // Main's and a lead's session context carries the routing rules (their role); an ask's does not.
     const orgNode = existingTaskId
       ? await (await import('../task-manager.js')).getTask(existingTaskId).then((t) => t.org_role === 'main' || t.org_role === 'lead', () => false)
@@ -735,15 +727,11 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
       routingInSessionContext: engineCaps(engine).walnutSessionContext && orgNode,
       compactSkills: isAcpEngine(engine),
     });
-    if (isAcpEngine(engine)) {
-      // One builder, two carriers. The spawn cannot take the bundle here, so it
-      // becomes the launch message's prefix instead — an ACP ask that launched
-      // without it would be a bare provider chat wearing Walnut's task.
-      // `effort` is deliberately dropped: on ACP it is a per-session config
-      // option, not a spawn argument, so there is nothing to forward it to.
-      askProfilePrefix = buildAskProfilePrefix(built.profile);
-    } else {
-      walnutProfile = built;
+    // On an ACP engine its prompt rides the session's start text (acp-session.ts withPersona), as after a
+    // switch or a move, so a compaction never drops it. No `effort` there: it is a per-session config
+    // option, not a spawn argument, so there is nothing to forward it to.
+    walnutProfile = built;
+    if (!isAcpEngine(engine)) {
       // The lane's medium is the FIRST-RUN default only: an effort the user picked
       // for an earlier Ask Walnut (in its picker, or via config) carries forward,
       // gated on the model this launch actually spawns being able to take it.
@@ -824,11 +812,6 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
   }
   if (messagePrefix) {
     sessionMessage = messagePrefix + sessionMessage;
-  }
-  // The ACP ask's persona goes FIRST — it frames everything after it, including
-  // the caller's own prefix (the attached-images context block).
-  if (askProfilePrefix) {
-    sessionMessage = askProfilePrefix + sessionMessage;
   }
 
   let updatedTask: Task;
@@ -1049,9 +1032,8 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
     requestTs,
     engine,
     // Ask Walnut: the spawn takes the Personal AI profile + chat-tuned effort.
-    ...(walnutProfile ? { profile: walnutProfile.profile, effort: walnutProfile.effort } : pickedEffort ? { effort: pickedEffort } : {}),
-    // Named even when the profile rode the spawn: an ACP ask has no profile on
-    // the wire, and this is what tells the runner to mount Walnut's own tools.
+    ...(walnutProfile ? { profile: walnutProfile.profile, ...(isAcpEngine(engine) ? {} : { effort: walnutProfile.effort }) } : pickedEffort ? { effort: pickedEffort } : {}),
+    // This is what tells the runner to mount Walnut's own tools on an ACP engine.
     ...(walnutAgent ? { walnutAgent: true } : {}),
     // ACP (codex) mints its own ids inside the adapter — only forward for native.
     ...(preassignedSessionId && !isAcpEngine(engine) ? { preassignedSessionId } : {}),
@@ -1096,9 +1078,7 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
   log.web.info(`${source}: created task + started session`, {
     taskId: updatedTask.id, cwd, host, project: project || 'Inbox', retry: !!existingTaskId,
     ...(engine ? { engine } : {}),
-    // One grep answers "did this ask get its persona, and how" — the ACP carrier
-    // is invisible in the record (no profile is stored for it).
-    ...(walnutAgent ? { askProfileCarrier: askProfilePrefix ? 'message' : 'profile' } : {}),
+    ...(walnutAgent ? { askProfile: !!walnutProfile?.profile.systemPrompt } : {}),
   });
 
   return updatedTask;

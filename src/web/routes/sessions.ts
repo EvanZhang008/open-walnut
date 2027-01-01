@@ -449,11 +449,10 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
       return
     }
     if (isWalnutAgent) {
-      // Any REGISTERED engine may run an ask now. The profile still rides the
-      // CLI's system-prompt flags on the native engine; an ACP engine has no such
-      // channel, so quickStartSession carries the same bundle on the first
-      // message instead (core/sessions/ask-profile-prefix.ts) rather than
-      // launching a bare provider chat — which is what the old 400 prevented.
+      // Any REGISTERED engine may run an ask now. The profile rides the
+      // CLI's system-prompt flags on the native engine; on an ACP engine its prompt
+      // joins the session's start text (acp-session.ts withPersona), so an ask there
+      // is never a bare provider chat, which is what the old 400 prevented.
       //
       // Remote is meaningless here: the Personal AI runs where the server runs.
       if (host) {

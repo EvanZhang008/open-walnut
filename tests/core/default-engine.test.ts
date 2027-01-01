@@ -13,8 +13,7 @@
  *     this machine does not have, and every Walnut-initiated session afterwards
  *     (Ask Walnut, the AI actions, routines, triage) would try to start a worker
  *     that is not there.
- *   - buildAskProfilePrefix is the ONLY carrier an ACP ask has for its persona,
- *     since ACP engines have no system-prompt channel.
+ *   - buildAskProfilePrefix carries the persona of a Personal AI chat lane on an ACP engine.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Config } from '../../src/core/types.js';
