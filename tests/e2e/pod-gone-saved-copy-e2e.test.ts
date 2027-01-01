@@ -227,7 +227,7 @@ describe('once the pod is gone (no row in config), the copy answers', () => {
     for (const base of ['uncommitted', 'previous', 'remote', 'branch']) {
       const { status, body } = await json(`/api/sessions/${GONE}/changes?base=${base}`)
       expect(status, base).toBe(502)
-      expect(body.error, base).toContain(POD)
+      expect(body.error, base).toMatch(/pod was deleted\b.*cannot be compared/)
     }
   })
 
