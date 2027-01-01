@@ -108,7 +108,6 @@ describe('experimental choices', () => {
     // A host's update that hands over to the next version: it changes how the Walnut server on another machine is replaced, turned on by hand.
     // The parts of Threads in the Threads set come with Threads and keep no switch of
     // their own; the three measured alone were retired on 2026-12-20 (RETIRED_THREADS_EXPERIMENTS).
-    // The lighter Threads page of the iPhone app (2026-12-27): it changes the whole page he reads, turned on by hand once his own cards were compared.
     // The Chat voice key that opens the CEO's session (2026-12-29): it changes which session the key opens, so it has its own switch.
     // The bar of watched threads (2026-12-28): a new line over a list he reads all day, turned on for him once it was walked.
     // Coding tasks in a pod of a cluster (2026-12-30): it moves where sessions run and machines there cost money, turned on by hand.
@@ -118,7 +117,7 @@ describe('experimental choices', () => {
     // The list of reviews, tickets and documents on threads and tasks (2026-12-31): it adds a line to every card, turned on by hand.
     // A session of any engine reached without the Mac (2026-12-31): it changes who starts and stops an engine's process while the Mac is away, turned on by hand.
     // Messages that wait for an overloaded machine (2026-12-31): it holds other tasks' messages, turned on by hand.
-    expect(own.sort()).toEqual(['antigravity_engine', 'artifacts_shown', 'companion_own_machine', 'companion_owns_asks', 'companion_starts_sessions', 'door_daemon_calls', 'engine_direct', 'host_runs_sessions', 'host_service_sets', 'host_update_handover', 'macos_one_service', 'message_reactions', 'net_survives_restart', 'paced_resumes', 'passkey_given_hands_back', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'stopped_target_goes_up', 'switchable_leader', 'task_list_cards_hidden', 'task_pods', 'threads_light_card', 'threads_phone_light', 'threads_request_response', 'threads_watch_bar', 'voice_answer_beside', 'voice_answer_dip', 'voice_central', 'voice_stop_word', 'voice_wait_repeats']);
+    expect(own.sort()).toEqual(['antigravity_engine', 'artifacts_shown', 'companion_own_machine', 'companion_owns_asks', 'companion_starts_sessions', 'door_daemon_calls', 'engine_direct', 'host_runs_sessions', 'host_service_sets', 'host_update_handover', 'macos_one_service', 'message_reactions', 'net_survives_restart', 'paced_resumes', 'passkey_given_hands_back', 'plugin_backend_on_host', 'restart_handover', 'restore_drill', 'service_without_copy', 'sessions_attach_read_on', 'stopped_target_goes_up', 'switchable_leader', 'task_list_cards_hidden', 'task_pods', 'threads_light_card', 'threads_request_response', 'threads_watch_bar', 'voice_answer_beside', 'voice_answer_dip', 'voice_central', 'voice_stop_word', 'voice_wait_repeats']);
     for (const id of own) {
       // "Every experiment on" changes none of them: each stays at its own default (host_runs_sessions
       // graduated by its default, so it is on with or without it), and its own choice wins either way.
