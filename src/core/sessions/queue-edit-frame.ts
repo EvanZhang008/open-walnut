@@ -19,7 +19,7 @@
 import { parseSessionEnvelopes } from '../../lib/history-session-envelope.js';
 import { buildWalnutMessage, buildWalnutNote, escapeBody, parseWalnutMessage, type ParsedWalnutMessage } from '../peers/walnut-message-tag.js';
 import { headersOf, underHeaders } from './as-sent.js';
-import { frameAsWalnut, wordsReadAsPerson } from './send-frame.js';
+import { walnutFrame, wordsReadAsPerson } from './send-frame.js';
 import { escapeHintTags, parseHinted, replaceHintedText } from '../hints/hint-format.js';
 import { splitTrailingRiders, withoutLeadingRiders } from '../../lib/history-walnut-riders.js';
 import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
@@ -115,8 +115,13 @@ interface RowMessage extends ParsedWalnutMessage {
   bodyTail: string;
 }
 
-/** The message an envelope frames in these words (Walnut's riders already off), or null where words stand outside one. */
-function framedMessage(words: string): RowMessage | null {
+const isBy = (by: RowEditor | undefined, e: ParsedWalnutMessage): boolean => !!by?.taskId && e.attrs['from-task'] === by.taskId;
+
+/**
+ * The message an envelope frames in these words (Walnut's riders already off), or null where words stand
+ * outside one. Of several, the editor's own, else the first.
+ */
+function framedMessage(words: string, by?: RowEditor): RowMessage | null {
   const segments = parseSessionEnvelopes(words);
   if (!segments?.length || segments.some((s) => s.kind === 'text' && s.text.trim())) return null;
   let at = 0;
@@ -127,7 +132,8 @@ function framedMessage(words: string): RowMessage | null {
     const parsed = s.envelope.raw.startsWith('<walnut-message') ? parseWalnutMessage(s.envelope.raw) : null;
     return parsed ? [{ parsed, start, end: at }] : [];
   });
-  const found = all.find((e) => KIND_ON_EDIT[e.parsed.kind] === 'message');
+  const messages = all.filter((e) => KIND_ON_EDIT[e.parsed.kind] === 'message');
+  const found = messages.find((e) => isBy(by, e.parsed)) ?? messages[0];
   const first = found ?? all[0];
   if (!first) return null;
   const { parsed } = first;
@@ -140,23 +146,23 @@ function framedMessage(words: string): RowMessage | null {
     replyLine: found ? words.slice(first.start + parsed.raw.length, first.end) : '',
     headers: (found ? [parsed.body.slice(bodyLead.length)] : all.map((e) => e.parsed.body)).map(headersOf).join(''),
     bodyLead,
-    bodyTail: BODY_TAIL.exec(parsed.body)?.[0] ?? '',
+    bodyTail: parsed.kind === 'reply' ? BODY_TAIL.exec(parsed.body)?.[0] ?? '' : '',
   };
 }
 
-/** An agent's new words in the envelope of the message they replace: the sender's own where it is he who edits, else one that names the editor. */
-function reframed(message: RowMessage | null, words: string, by: RowEditor): string {
-  if (!message || KIND_ON_EDIT[message.kind] !== 'message') return frameAsWalnut(words, by.source, by.label);
+/**
+ * An agent's new words in the envelope of the message they replace: the sender's own where the sender edits,
+ * else one that names the editor. Always framed here, so nothing in the words can name another sender or
+ * stand outside. `title`: the summary the sender gave with them.
+ */
+function reframed(message: RowMessage | null, words: string, by: RowEditor, title?: string): string {
+  if (!message || KIND_ON_EDIT[message.kind] !== 'message') return walnutFrame(words, by.source, by.label);
   const body = `${message.bodyLead}${words}${message.bodyTail}`;
-  if (by.taskId && message.attrs['from-task'] === by.taskId) {
-    const dropped = Object.keys(ATTR_ON_EDIT).filter((a) => ATTR_ON_EDIT[a] === 'words').join('|');
-    const head = message.raw.slice(0, message.raw.indexOf('\n')).replace(new RegExp(` (?:${dropped})="[^"]*"`, 'g'), '');
-    return `${head}\n${escapeBody(body)}\n</walnut-message>${message.replyLine}`;
-  }
-  const own = parseWalnutMessage(frameAsWalnut(words, by.source, by.label));
-  const links = Object.fromEntries(Object.entries(message.attrs).filter(([a]) => ATTR_ON_EDIT[a] === 'link'));
-  const kind = message.kind as 'peer-note' | 'reply';
-  return `${buildWalnutMessage({ kind, attrs: { ...own?.attrs, ...links }, body })}${message.replyLine}`;
+  const pick = (from: Record<string, string>, ...what: string[]) => Object.fromEntries(Object.entries(from).filter(([a]) => what.includes(ATTR_ON_EDIT[a])));
+  const attrs = isBy(by, message)
+    ? { ...pick(message.attrs, 'sender', 'link', 'notice'), ...(title ? { title } : {}) }
+    : { ...parseWalnutMessage(walnutFrame('', by.source, by.label))?.attrs, ...pick(message.attrs, 'link') };
+  return `${buildWalnutMessage({ kind: message.kind as 'peer-note' | 'reply', attrs, body })}${message.replyLine}`;
 }
 
 /** What his words no longer say once he rewrote a task's message: whose it was, and the request it asks or answers ('' for none). */
@@ -167,7 +173,22 @@ function rewrittenNote(message: RowMessage): string {
   return buildWalnutNote([`Your user rewrote this message while it waited. It was ${was}.`, message.bodyTail.trim(), message.replyLine.trim()].filter(Boolean).join('\n'));
 }
 
-/** The row's words once `newText`, which brings no envelope of its own, replaces what was typed or framed in it. */
+/**
+ * The words of an agent's edit that sent the row's envelope back with them: what stands inside it, its
+ * headers included (they saw them, so one left out is taken off). Null where the text is no such envelope:
+ * it is then words as a whole.
+ */
+function sentBack(newText: string, message: RowMessage | null, by: RowEditor): { words: string; title?: string } | null {
+  const rest = withoutLeadingRiders(newText.trim());
+  const sent = framedMessage(rest.slice(0, rest.length - trailingFrameOf(rest).length), by);
+  if (!sent || sent.before.trim() !== (message?.before.trim() ?? '') || sent.after.trim() !== (message?.after.trim() ?? '')) return null;
+  let words = sent.body;
+  if (message?.bodyLead && words.startsWith(message.bodyLead)) words = words.slice(message.bodyLead.length);
+  if (message?.bodyTail && words.endsWith(message.bodyTail)) words = words.slice(0, -message.bodyTail.length);
+  return { words, ...(sent.attrs.title ? { title: sent.attrs.title } : {}) };
+}
+
+/** The row's words once `newText` replaces what was typed or framed in it (the person's: with no envelope of its own). */
 function rebuilt(previous: string, newText: string, edit: RowEdit): string {
   const base = withoutAiOnly(parseHinted(previous).text);
   const rest = withoutLeadingRiders(base);
@@ -175,12 +196,15 @@ function rebuilt(previous: string, newText: string, edit: RowEdit): string {
   const outer = headersOf(rest);
   const inside = rest.slice(outer.length);
   const trail = trailingFrameOf(inside);
-  const message = edit.typed ? null : framedMessage(inside.slice(0, inside.length - trail.length));
-  const words = headersOf(newText) ? newText : underHeaders(`${outer}${message?.headers ?? ''}`, newText);
-  if (edit.by) return `${riders}${message?.before ?? ''}${reframed(message, words, edit.by)}${message?.after ?? ''}${trail}`;
+  const message = edit.typed ? null : framedMessage(inside.slice(0, inside.length - trail.length), edit.by);
+  const under = (words: string) => (headersOf(words) ? words : underHeaders(`${outer}${message?.headers ?? ''}`, words));
+  if (edit.by) {
+    const back = sentBack(newText, message, edit.by);
+    return `${riders}${message?.before ?? ''}${reframed(message, back?.words ?? under(newText), edit.by, back?.title)}${message?.after ?? ''}${trail}`;
+  }
   const beside = [message && rewrittenNote(message), message?.after.trim(), trail.trim()].filter(Boolean);
   const before = message?.before.trim();
-  return [`${riders}${before ? `${before}\n\n` : ''}${words.replace(/\s+$/, '')}`, ...beside].join('\n\n');
+  return [`${riders}${before ? `${before}\n\n` : ''}${under(newText).replace(/\s+$/, '')}`, ...beside].join('\n\n');
 }
 
 /**
@@ -198,13 +222,13 @@ export function becomesCommand(previous: string, newText: string, edit: RowEdit 
  * The whole message of a queued row once its words are `newText`: its hint blocks, an App's AI-only brief,
  * its pictures, files and Walnut's notices stay around the new words, which are escaped, and so does the
  * envelope of a message nobody typed (`edit.by` absent: the person rewrote it, and the words are his, outside
- * it). New words that bring an envelope or headers of their own are their editor's word on those: a picture
- * left out there is taken off. A slash command takes no block and stays byte-exact unless it types a hint tag.
+ * it). New words that bring headers, or send the envelope back, are their editor's word on the attachments:
+ * a picture left out there is taken off. A slash command takes no block and stays byte-exact unless it types a hint tag.
  */
 export function rewordedRow(previous: string, newText: string, edit: RowEdit = {}): string {
   if (becomesCommand(previous, newText, edit)) return escapeHintTags(newText);
-  const plain = edit.typed || wordsReadAsPerson(newText);
-  // The editor sent Walnut's notes or an envelope back itself.
-  const kept = plain && !leadingFrameOf(newText).startsWith('<') ? rebuilt(previous, newText, edit) : keepWalnutFrame(previous, newText);
+  // The person's editor sent Walnut's notes or an envelope back itself. An agent's text is never taken for either.
+  const framedByEditor = !edit.by && (leadingFrameOf(newText).startsWith('<') || (!edit.typed && !wordsReadAsPerson(newText)));
+  const kept = framedByEditor ? keepWalnutFrame(previous, newText) : rebuilt(previous, newText, edit);
   return noticeKeptLast(previous, replaceHintedText(previous, keepAiOnly(previous, kept)));
 }

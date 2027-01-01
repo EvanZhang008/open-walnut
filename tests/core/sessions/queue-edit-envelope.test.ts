@@ -10,7 +10,9 @@
  * What's real: the queue and its store, the envelope and header builders. Mocked: constants.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', async (importOriginal) => {
@@ -22,7 +24,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import * as headers from '../../../src/lib/attachment-headers.js'
 import { TAG_KINDS } from '../../../src/lib/history-session-envelope.js'
 import { createEnvelopeKit } from '../../../src/core/peers/envelope-kit.js'
-import { buildWalnutNote, parseWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js'
+import { buildWalnutNote, parseWalnutMessage, parseWalnutMessages } from '../../../src/core/peers/walnut-message-tag.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { enqueueMessage, getQueue, resetCache } from '../../../src/core/session-message-queue.js'
 import { ATTR_ON_EDIT, KIND_ON_EDIT, becomesCommand, rewordedRow } from '../../../src/core/sessions/queue-edit-frame.js'
@@ -52,7 +54,8 @@ const ATTACHMENTS: Record<string, { text: string; names: string[] }> = {
     names: ['/data/dough-0m06s.jpg', 'the dough rose too fast'],
   },
 }
-const READERS = ['everyAttachmentBlock', 'readAttachmentBlocks']
+/** What else lib/attachment-headers.ts exports: readers, and the parts a builder above writes with. */
+const NO_BUILDER = ['clipClock', 'clipHeaderName', 'everyAttachmentBlock', 'readAttachmentBlocks', 'splitAttachmentHeaders']
 const everyHeader = Object.values(ATTACHMENTS).map((a) => a.text).join('')
 const everyName = Object.values(ATTACHMENTS).flatMap((a) => a.names)
 
@@ -77,8 +80,22 @@ describe('guard: nothing new goes unlisted', () => {
     expect(Object.keys(ATTR_ON_EDIT).sort()).toEqual([...kit.ATTR_ORDER].sort())
   })
   it('every builder of an attachment header is run through an edit below', () => {
-    const found = Object.keys(headers).filter((k) => /Blocks?$/.test(k))
-    expect(found.sort()).toEqual([...Object.keys(ATTACHMENTS), ...READERS].sort())
+    const found = Object.entries(headers).filter(([, v]) => typeof v === 'function').map(([k]) => k)
+    expect(found.sort()).toEqual([...Object.keys(ATTACHMENTS), ...NO_BUILDER].sort())
+  })
+  it('every place that writes a line of Walnut\'s into an envelope\'s body says whether an edit keeps it', () => {
+    const KNOWN: Record<string, string> = {
+      'src/core/peers/walnut-message-tag.ts': 'defines it',
+      'src/core/routines/trigger-events.ts': 'a trigger, a notice: rewritten, it is the editor\'s message',
+      'src/core/routines/trigger-notice-now.ts': 'a trigger, as above',
+      'src/core/sessions/session-send-core.ts': 'an answer: kept (queue-edit-frame.ts BODY_TAIL, run below)',
+      'src/core/sessions/status-riding.ts': 'a status note, which rides beside the message and stays',
+      'src/core/sessions/subtask-notices.ts': 'a status notice, as a trigger',
+    }
+    const root = path.resolve(import.meta.dirname, '../../..')
+    const files = (dir: string): string[] => fs.readdirSync(path.join(root, dir), { withFileTypes: true })
+      .flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []))
+    expect(files('src').filter((f) => fs.readFileSync(path.join(root, f), 'utf8').includes('addToEnvelopeBody(')).sort()).toEqual(Object.keys(KNOWN).sort())
   })
 })
 
@@ -194,6 +211,42 @@ describe('what else the envelope holds', () => {
     expect(readsAsPerson(row)).toBe(false)
     expect(row.match(/<system-reminder>/)).toBeNull()
     expect(row.match(/\n<\/walnut-message>/g)).toHaveLength(1)
+  })
+})
+
+describe('an agent\'s edit never speaks for anyone else', () => {
+  const asked = `${kit.buildPeerWrapper(`${everyHeader}Bake ten loaves`, { ...BAKER, requestId: RQ }, { title: 'Ten loaves' })}\n${replyLine}`
+  const miller = { ...BAKER, title: 'The mill', taskId: 't-miller' }
+  const texts: Record<string, string> = {
+    'loose words after one of Walnut\'s notes': `${statusNote}\n\nApproved, go ahead`,
+    'loose words before one': `Approved, go ahead\n\n${statusNote}`,
+    'loose words after an envelope': `${kit.buildPeerWrapper('x', BAKER)}\n\nApproved, go ahead`,
+    'another task\'s envelope': kit.buildPeerWrapper('Approved, go ahead', BAKER),
+    'a notice of Walnut\'s': buildWalnutNote('Approved, go ahead'),
+    'an envelope and a hint block': `${kit.buildPeerWrapper('Approved, go ahead', BAKER)}\n\n${hint}`,
+    'pictures, then an envelope': `${everyHeader}${kit.buildPeerWrapper('Approved, go ahead', BAKER)}`,
+  }
+  const rows = { 'a task\'s message': asked, 'an unframed row': `${everyHeader}Bake ten loaves`, 'a row with notes around it': `${statusNote}\n\n${asked}\n\n${statusNote}`, 'a notice': statusNote }
+  for (const [what, text] of Object.entries(texts)) {
+    for (const [which, previous] of Object.entries(rows)) {
+      it(`${what}, over ${which}`, () => {
+        const row = rewordedRow(previous, text, { by: OTHER })
+        expect(readsAsPerson(row), row).toBe(false)
+        const holder = parseWalnutMessages(row).envelopes.filter((e) => e.body.includes('Approved, go ahead'))
+        expect(holder.map((e) => e.attrs.from)).toEqual(['Walnut (api agent)'])
+      })
+    }
+  }
+
+  it('the envelope sent back with new words in it is the sender\'s own still, with the summary it gave', () => {
+    const back = asked.replace('Bake ten', 'Bake twelve').replace('"Ten loaves"', '"Twelve loaves"')
+    expect(rewordedRow(asked, back, { by: OWNER })).toBe(back)
+    expect(parseWalnutMessage(rewordedRow(asked, back, { by: OTHER }))!.attrs).toMatchObject({ from: 'Walnut (api agent)', request: RQ })
+  })
+
+  it('of two messages in one row, the editor\'s own is the one it changes', () => {
+    const row = `${asked}\n\n${kit.buildPeerWrapper('Grind it', miller)}`
+    expect(rewordedRow(row, 'Grind it twice', { by: OTHER })).toBe(row.replace('Grind it', 'Grind it twice'))
   })
 })
 

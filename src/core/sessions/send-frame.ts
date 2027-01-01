@@ -62,6 +62,15 @@ export function sentFramed(sent: string, composed: string): boolean {
   return !wordsReadAsPerson(sent) && !readsAsPerson(hintBlocksIn(composed).reduce((rest, b) => rest.replace(b, ''), composed));
 }
 
+/** Wrap `text`, whatever it holds, in an envelope naming `source`: one it brings is words of its body. */
+export function walnutFrame(text: string, source: string | undefined, label?: string, title?: string): string {
+  return buildWalnutMessage({
+    kind: 'peer-note',
+    attrs: { from: `Walnut (${label ?? sourceLabel(source)})`, ...(title ? { title } : {}), note: NOTE_WALNUT_SEND },
+    body: text,
+  });
+}
+
 /**
  * Wrap text that would read as a person's in a Walnut envelope naming `source`. Text an envelope
  * already frames (a peer note, a trigger, a notice) and empty text come back as they are. `title`: the one line
@@ -77,11 +86,7 @@ export function frameAsWalnut(text: string, source: string | undefined, label?: 
   // Walnut's own commands (the idle compaction, the recovery of a full context) go out raw too:
   // only the listed line of each, whose own words say Walnut sent it (sessions/walnut-commands.ts).
   if (walnutCommandFor(source, text)) return text;
-  return buildWalnutMessage({
-    kind: 'peer-note',
-    attrs: { from: `Walnut (${label ?? sourceLabel(source)})`, ...(title ? { title } : {}), note: NOTE_WALNUT_SEND },
-    body: text,
-  });
+  return walnutFrame(text, source, label, title);
 }
 
 /**
