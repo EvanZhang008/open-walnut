@@ -118,6 +118,9 @@ fetches the copy once for each sleep into `cache/history-pods/` and checks its h
 bucket, one of the cases above) a page shows what was read last, says when that was and that newer messages may be on
 the pod, and wakes nothing.
 
+A pod that is gone with its disk, and whose files were not kept here, is read from its copy in the same way: nothing
+newer is left anywhere.
+
 | What a page asks of a pod that sleeps | Answer |
 |---|---|
 | The chat, its older pages, subagents, workflow runs, on the web and the phone | From the copy |

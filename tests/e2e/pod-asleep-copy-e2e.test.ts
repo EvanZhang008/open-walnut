@@ -207,3 +207,14 @@ describe('a pod that is asleep and may hold newer messages', () => {
     expect(calls.every((c) => c.startsWith('save-url '))).toBe(true)
   })
 })
+
+describe('a pod that is gone with its disk, and nothing of it was kept here', () => {
+  it('its conversation opens from the copy: nothing newer is left anywhere', async () => {
+    await setPod(UNREAD, { state: 'closed' })
+    await updateConfig({ hosts: {} } as never)
+    forgetLinkTarget(pods[UNREAD].pod)
+    const { status, body } = await history(UNREAD)
+    expect([status, body.stale, said(body).at(-1)]).toEqual([200, undefined, 'Dug before the sleep.'])
+    expect(calls).toEqual([`save-url ${pods[UNREAD].pod}`])
+  })
+})

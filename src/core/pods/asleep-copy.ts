@@ -19,6 +19,7 @@ import { POD_NAME_RE, type SAVE_PARTS } from '../../pods/protocol.js'
 import { errClause } from '../../utils/format.js'
 import { writeJsonFile } from '../../utils/fs.js'
 import type { TaskPod } from './types.js'
+import { isGonePod } from './saved.js'
 import { hashing, untar, type Limits } from './untar.js'
 
 type Part = (typeof SAVE_PARTS)[number]
@@ -55,12 +56,19 @@ export function restOf(bucket: TaskPod['bucket'], last: number): TaskPod['rest']
   return { talk: bucket.talk, ...(bucket.work && wholeAt(bucket, 'work') >= last ? { work: bucket.work } : {}) }
 }
 
-/** The task's record of a pod that is down with a whole copy, or null. */
+/** What `pod` may be read from. Once it is gone with its disk nothing newer exists anywhere: then whatever its copy holds is its conversation. */
+function namedBy(pod: TaskPod | null | undefined, gone: boolean): TaskPod['rest'] {
+  if (pod?.rest && stillRests(pod.state)) return pod.rest
+  return gone && pod?.bucket?.talk ? { talk: pod.bucket.talk, ...(pod.bucket.work ? { work: pod.bucket.work } : {}) } : undefined
+}
+
+/** The task's record of a pod that is down with a whole copy, or gone with a copy left, or null. */
 async function restingPod(host: string | undefined): Promise<(TaskPod & { rest: NonNullable<TaskPod['rest']> }) | null> {
   if (!host || !POD_NAME_RE.test(host)) return null
   const { taskStoreSnapshot } = await import('../task-manager.js')
   const pod = (await taskStoreSnapshot()).find((t) => t.pod?.name === host)?.pod
-  return pod?.rest && stillRests(pod.state) ? pod as TaskPod & { rest: NonNullable<TaskPod['rest']> } : null
+  const rest = namedBy(pod, !!pod?.bucket && await isGonePod(host))
+  return rest ? { ...pod!, rest } : null
 }
 
 const CACHE = path.join(WALNUT_HOME, 'cache', 'history-pods')
@@ -133,7 +141,10 @@ async function openOrFetch(pod: TaskPod, part: Part, sha: string, root: string):
 /** What no record names any more goes: a pod's earlier sleeps, and pods that are up, gone or whose task was deleted. Each can be fetched again. */
 async function dropUnused(mine: string): Promise<void> {
   const { taskStoreSnapshot } = await import('../task-manager.js')
-  const used = new Set((await taskStoreSnapshot()).flatMap((t) => (t.pod?.rest ? (['talk', 'work'] as const).map((p) => path.join(folder(t.pod!.name), `${p}-${t.pod!.rest![p]?.slice(0, 16)}`)) : [])))
+  const used = new Set((await taskStoreSnapshot()).flatMap((t) => {
+    const rest = namedBy(t.pod, t.pod?.state === 'closed' && !t.pod.saved)
+    return rest ? (['talk', 'work'] as const).map((p) => path.join(folder(t.pod!.name), `${p}-${rest[p]?.slice(0, 16)}`)) : []
+  }))
   for (const pod of await fsp.readdir(CACHE)) {
     for (const d of await fsp.readdir(folder(pod))) {
       const root = path.join(folder(pod), d)
