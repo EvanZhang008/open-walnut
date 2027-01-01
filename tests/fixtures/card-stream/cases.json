@@ -18919,7 +18919,7 @@
     "parts": [
       {
         "thread": "th-2c3d4e5f6071",
-        "words": "Two parts topsoil, one part compost.",
+        "words": "",
         "closed": false
       }
     ]
@@ -20004,7 +20004,7 @@
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "<walnut-about tasks=\"task-garden1\"/>\n<walnut-about tasks=\"task-garden1\"/>\n\nThe raised bed takes 40 cm of soil.",
+        "words": "<walnut-about tasks=\"task-garden1\"/>\n<walnut-about tasks=\"task-garden1\"/>",
         "closed": false
       }
     ]
@@ -21022,7 +21022,7 @@
     "parts": [
       {
         "thread": "th-2c3d4e5f6071",
-        "words": "The raised bed takes 40 cm of soil.",
+        "words": "",
         "closed": false
       },
       {
@@ -21472,7 +21472,7 @@
     "parts": [
       {
         "thread": "th-1b2c3d4e5f60",
-        "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
+        "words": "",
         "closed": false
       }
     ]
@@ -22243,7 +22243,7 @@
     "parts": [
       {
         "thread": "th-2c3d4e5f6071",
-        "words": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\n\n<walnut-about tasks=\"task-garden1\"/>\nThe raised bed takes 40 cm of soil.",
+        "words": "<walnut-about tasks=\"task-garden1\"/>\nThe raised bed takes 40 cm of soil.",
         "closed": false
       },
       {

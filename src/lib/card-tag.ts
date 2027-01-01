@@ -504,7 +504,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   }
   const parts = pairs ? pairs.parts : opts.reply ? partsOf(lines, spans) : null;
   // No opening: which spans have words of their own above them (the chat's test, card-chat-pieces.ts), so a plain slot reads by them.
-  const shared = parts ? setParts(read, parts, !pairs && opts.reply ? partRanges(lines, spans).map((r) => r.own) : undefined, opts.wholeLine) : [];
+  const shared = parts ? setParts(read, parts, !pairs && opts.reply ? partRanges(lines, spans).map((r) => r.own) : undefined) : [];
   const twice = namedTwice(read, opts.mergeCloses ? WORDS_ON_NO_CARD : '');
   errors.push(...twice.errors);
   told.push(...twice.errors);

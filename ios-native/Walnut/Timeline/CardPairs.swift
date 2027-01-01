@@ -214,7 +214,7 @@ enum CardPairs {
         var takes: Bool { ["answered", "done", "needs"].contains(state ?? "") }
     }
 
-    /// Words right above the lines of several cards, nothing between (the server's `sharedRuns`, src/lib/card-shared-words.ts): the card that
+    /// Words right above the lines of several cards, nothing between (the server's `sharedRuns`, src/lib/card-merge-line.ts): the card that
     /// has them, told by the lines' shape alone. `lines`: each of that run; `worded`: the threads with words of their own elsewhere in the
     /// reply. Nil: they are not shared. `.some(nil)`: nobody can tell, and they are no card's. Pure.
     static func shared(_ lines: [Line], worded: Set<String>) -> String?? {

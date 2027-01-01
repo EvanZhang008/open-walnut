@@ -69,19 +69,32 @@ enum CardStream {
 
     /// A message read with no pairs: each closed line's part is the text between the tag before it
     /// (or the start) and it, a line with only blank lines above it sharing the part above (none of
-    /// it its own words: `bare`). Pure.
+    /// it its own words: `bare`). Words the lines of several cards stand under are the one's that can
+    /// be told (`CardPairs.shared`), else no card's. Pure.
     private static func linesRead(_ lines: [String], _ spans: [CardTagLines.Span], _ carry: CardPairs.Carry) -> CardPairs.Carry {
         var c = carry
-        var read: [CardPairs.Read] = []
+        var read: [(line: CardPairs.Line?, words: String, own: Bool)] = []
+        /// Each run of tags below the same words.
+        var runs: [[Int]] = []
         var from = 0
         var last = ""
         for s in spans {
             let text = InternalLines.trimmed(lines[from..<s.start].map(InternalLines.bare).joined(separator: "\n"))
             if !text.isEmpty { last = text }
             from = s.end + 1
-            if s.closed, let line = CardPairs.cardLine(CardPairs.tagOf(lines, s)) { read.append(.init(line: line, words: last, bare: text.isEmpty)) }
+            if !text.isEmpty { runs.append([]) }
+            if !runs.isEmpty { runs[runs.count - 1].append(read.count) }
+            read.append((s.closed ? CardPairs.cardLine(CardPairs.tagOf(lines, s)) : nil, last, !text.isEmpty))
         }
-        c.pieces += CardPairs.pieces(read, ends: spans.count)
+        let worded = Set(read.filter(\.own).compactMap { $0.line?.thread })
+        for run in runs {
+            let named = run.filter { read[$0].line != nil }
+            guard let has = CardPairs.shared(named.compactMap { read[$0].line }, worded: worded) else { continue }
+            for n in named where read[n].line?.thread != has { read[n] = (read[n].line, "", false) }
+            if let to = named.first(where: { read[$0].line?.thread == has }) { read[to].own = true }
+        }
+        let parts = read.compactMap { r in r.line.map { CardPairs.Read(line: $0, words: r.words, bare: !r.own) } }
+        c.pieces += CardPairs.pieces(parts, ends: spans.count)
         c.had = CardPairs.had(c.had, lines, spans)
         return c
     }
