@@ -93,7 +93,8 @@ export { questionNameOf };
 const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
 /** Each question of a card he answered on another one while he looks at this: as it asked him, and as that answer ended it. */
 export type Gave = Readonly<Record<string, { asked: ThreadReply; ended: ThreadReply }>>;
-export const withQuestion = (gave: Gave | undefined, g: Gave[string]): Gave => ({ ...gave, [keyOf(g.asked)]: g });
+/** `gave` with one more. Kept open by its own mark: the thread's own question stood by the thread's state, which his answer ends. Pure. */
+export const withQuestion = (gave: Gave | undefined, g: Gave[string]): Gave => ({ ...gave, [keyOf(g.asked)]: { ...g, asked: { ...g.asked, undecided: true, keptOpen: g.asked.keptOpen ?? g.asked.at } } });
 const repliesAs = (t: OrgThread, as: (r: ThreadReply) => ThreadReply): OrgThread => {
   const of = <H,>(h: H): H => { const all = (h as { replies?: ThreadReply[] } | undefined)?.replies, now = all?.map(as); return now?.some((r, i) => r !== all![i]) ? { ...h, replies: now } : h; };
   return { ...t, messages: t.messages.map(of), ...(t.opener ? { opener: of(t.opener) } : {}) };
@@ -124,7 +125,8 @@ function asks(t: Asks): Asks {
   if (t.asked) return { ...t, ...t.asked };
   // A task's own ask is asked by its item, and one asked in a task there; a letter's and a Board choice's own question keeps its item (askedAs).
   if (t.kept) return t;
-  const newest = keptQuestion(t);
+  // One he answered, drawn on where it asked him (withGave), asks no more: taken for it, his pick was in neither seat.
+  const newest = keptQuestion(withGaveOver(t));
   return newest ? askedAs(t, newest.r, newest.under) : t;
 }
 
@@ -145,7 +147,7 @@ export function besideBox(t: OrgThread, boxed: boolean): ReturnType<typeof stand
   if (t.closed || t.askedIn) return [];
   const own = ownOf(t), all = standingQuestions(own), box = keptQuestionOf(t)?.box;
   if (!boxed || isBoxless(t)) return all;
-  return all.filter(({ r, under }) => (box ? !(box.re === under && box.replies?.includes(r.name)) : leftBeside(r, own) && !itemAsked(own as never, r)));
+  return all.filter(({ r, under }) => (box ? !(box.re === under && box.replies?.includes(r.name)) : !!gaveTo(t, r) || (leftBeside(r, own) && !itemAsked(own as never, r))));
 }
 
 /** Whether the reply `r` of `t` is one of those: a question that stands beside its decision's box, so nothing done to that box is done to it. Pure. */

@@ -470,7 +470,7 @@ export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'owner'
  * the node wrote is hidden by them.
  */
 type RowField = keyof AskedRow;
-export const CHOICE_FIELDS = [...PLACE_FIELDS, 'updatedAt', 'ask', 'options', 'needsAt', 'ask_id', 'askId', 'askedIn', 'heldAsk', 'reportAsk', 'letter', 'choice', 'known', 'reactedAt', 'asked'] as const satisfies readonly RowField[];
+export const CHOICE_FIELDS = [...PLACE_FIELDS, 'updatedAt', 'ask', 'options', 'needsAt', 'ask_id', 'askId', 'askedIn', 'heldAsk', 'reportAsk', 'letter', 'choice', 'known', 'reactedAt', 'asked', 'noBox'] as const satisfies readonly RowField[];
 
 /** `drawn` in the group and list `was` (the row at his press) had: its `fields` as they were then. Pure. */
 export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly RowField[] = PLACE_FIELDS): OrgThread {
