@@ -36,7 +36,7 @@ struct OrgCardScreen: View {
             if let error { Text(error).font(.footnote).foregroundStyle(Theme.needsText).padding(.horizontal, 15.5).padding(.bottom, 6).accessibilityIdentifier("org.threads.error") }
             ZStack {
                 if let part = flow.front.first {
-                    OrgCardFront(page: page, part: part, now: now, typing: typing, acts: acts) { handled = .init(part: part, past: acts.past(part, flow.unit == .thread)) }
+                    OrgCardFront(page: page, flow: flow, part: part, now: now, typing: typing, acts: acts) { handled = .init(part: part, past: acts.past(part, flow.unit == .thread)) }
                         .id("\(flow.unit.rawValue)\n\(flow.at ?? "")")
                         .transition(reduceMotion ? .identity : .asymmetric(insertion: .offset(x: page.forward ? 28 : -28).combined(with: .opacity), removal: .identity))
                 } else {
@@ -143,6 +143,8 @@ private struct OrgCardBar: View {
 /// The thing in front: whose it is, and as many of its Requests as fit whole.
 private struct OrgCardFront: View {
     let page: OrgCardPage
+    /// As it was when this card was in front: one on its way out draws nothing of the next.
+    let flow: OrgCardFlow
     let part: OrgCardFlow.Part
     let now: Date
     let typing: Bool
@@ -157,7 +159,7 @@ private struct OrgCardFront: View {
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 44
 
     var body: some View {
-        let flow = page.flow, shown = flow.front.filter { flow.page.contains($0.id) && (!typing || writes == nil || $0.id == writes) }
+        let shown = flow.front.filter { flow.page.contains($0.id) && (!typing || writes == nil || $0.id == writes) }
         let rest = typing ? [] : flow.rest
         VStack(alignment: .leading, spacing: 0) {
             head.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
@@ -184,7 +186,7 @@ private struct OrgCardFront: View {
 
     /// Of a whole thread its title and its line; of one Request the thread it is in, over its own title.
     private var head: some View {
-        let whole = page.flow.unit == .thread, past = acts.past(part, whole)
+        let whole = flow.unit == .thread, past = acts.past(part, whole)
         // Nothing under it is a title.
         let titles = whole || part.untitled || OrgThreadRequestTitle.same(part.name, part.thread.title)
         return VStack(alignment: .leading, spacing: 2) {

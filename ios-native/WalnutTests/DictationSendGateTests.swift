@@ -127,6 +127,16 @@ final class DictationSendGateTests: XCTestCase {
         func stop() {}
     }
 
+    /// A call, or another box that records, ends it: with no voice in it there is nothing to hear again.
+    func testAnInterruptionKeepsNothingOfATakeWithNoVoice() throws {
+        let r = rig(), id = UUID().uuidString, url = store.newRecordingURL(id: id), capture = LoudCapture()
+        try Data(repeating: 0xAB, count: 4_000).write(to: url)
+        r.voice._testBeginTake(capture: capture, url: url, id: id, itself: true)
+        r.voice._testSimulateInterruption()
+        XCTAssertEqual(r.voice.state, .idle)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
     /// What he said before a pause is a recording of his, also where the app goes to the back.
     func testATakeThatStartedByItselfIsKeptOnceAVoiceWasHeardInIt() throws {
         let r = rig(), id = UUID().uuidString, url = store.newRecordingURL(id: id), capture = LoudCapture()

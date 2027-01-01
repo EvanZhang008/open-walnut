@@ -1351,7 +1351,7 @@ final class VoiceRecorder: NSObject {
     /// transcribe it — success lands in the composer via `onAutoStopText`,
     /// failure leaves it on the retry surface. Never discards.
     private func handleInterruptionBegan(kind: String) {
-        guard state == .recording else { return }
+        guard state == .recording, !dropsIdleTake() else { return }
         AppLog.warn("voice", "recording interrupted — preserving", ["kind": kind, "elapsed": String(Int(elapsed))])
         let id = recordingID
         // The running take was what kept Walnut awake behind other apps.

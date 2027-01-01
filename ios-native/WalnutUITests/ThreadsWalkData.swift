@@ -452,8 +452,12 @@ final class WalkData: @unchecked Sendable {
                 his.re = re
                 his.replyTo = cards[c].asked.first { $0.id == re }?.replies.first { $0.name == json["threadReplies"] as? String }?.id
                 if json["threadReAt"] is String, let m = cards[c].asked.firstIndex(where: { $0.id == re }) {
-                    for r in cards[c].asked[m].replies.indices where cards[c].asked[m].replies[r].name == json["threadReplies"] as? String {
-                        cards[c].asked[m].replies[r].acted = (at: now, how: "reply")
+                    // A reply handles what stood in its whole Request (server request-replied.ts).
+                    let named = json["threadReplies"] as? String, whole = cards[c].requests.first { $0.asked.contains(m) }?.asked
+                    for m in whole ?? [m] {
+                        for r in cards[c].asked[m].replies.indices where whole != nil ? cards[c].asked[m].replies[r].waits : cards[c].asked[m].replies[r].name == named {
+                            cards[c].asked[m].replies[r].acted = (at: now, how: "reply")
+                        }
                     }
                 }
             }

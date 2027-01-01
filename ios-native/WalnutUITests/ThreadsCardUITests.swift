@@ -30,7 +30,7 @@ final class ThreadsCardUITests: ThreadStagesUITestCase {
         fronts("Kitchen counter", left: 3)
         XCTAssertEqual(data.waits.decide, 1, "a choice he took back was sent")
         press("org.card.option.o1")
-        fronts("Boat trip in June", left: 2)
+        fronts("Paper-boat race in June", left: 2)
         XCTAssertTrue(says("org.card.last", "Chose Oak, oiled"), "what he did last is not said")
         shot("02-the-next")
 
@@ -49,18 +49,18 @@ final class ThreadsCardUITests: ThreadStagesUITestCase {
         press("org.threads.look")
         fronts("Bike repair", left: 2)
         press("org.card.skip")
-        fronts("Boat trip in June", left: 2)
+        fronts("Paper-boat race in June", left: 2)
 
         // Acknowledge, and its Undo.
         press("org.card.ack")
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Undo after Acknowledge")
         undo.tap()
-        fronts("Boat trip in June", left: 2)
+        fronts("Paper-boat race in June", left: 2)
         shot("03-taken-back")
 
         // The whole thread, then the last ones.
         app.segmentedControls.buttons["Thread"].firstMatch.tap()
-        fronts("Boat trip in June", left: 2)
+        fronts("Paper-boat race in June", left: 2)
         shot("04-the-whole-thread")
         // He speaks his reply: the next one comes with its mic on, and Acknowledge there is as if it were not.
         XCTAssertFalse(el("voice.thread-card.voiceStop").exists, "a mic is on that he never pressed")
