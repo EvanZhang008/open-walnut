@@ -49,10 +49,18 @@ export function rescueQueuedEdits(sessionId: string, messageIds: readonly string
   return moved;
 }
 
+/** A window with neither the editor nor the box in use leaves the edit this long to the one that has: two writing one draft at once lose letters. */
+const OTHER_WINDOW_MS = 3_000;
+const inUseHere = (sessionId: string): boolean => !!document.querySelector('.session-msg-edit')
+  || document.activeElement?.getAttribute('data-draft-key') === sessionDraftKey(sessionId);
+
 /** In every chat panel: whichever session the row went to (a switch gives it a new one). */
 export function useQueuedEditRescue(): void {
   useEvent('session:messages-delivered', (data) => {
     const d = data as { sessionId?: string; messageIds?: string[] };
-    if (d.sessionId && d.messageIds?.length) rescueQueuedEdits(d.sessionId, d.messageIds);
+    if (!d.sessionId || !d.messageIds?.length) return;
+    const rescue = rescueQueuedEdits.bind(null, d.sessionId, d.messageIds);
+    if (inUseHere(d.sessionId)) rescue();
+    else setTimeout(rescue, OTHER_WINDOW_MS);
   });
 }

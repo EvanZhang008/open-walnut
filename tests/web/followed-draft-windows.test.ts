@@ -105,6 +105,16 @@ describe('the task is open in another window, which follows the switch first', (
     })
   }
 
+  it('the other window moved it as it was a few letters before the last save here: that stage is no draft of its own', async () => {
+    await show(OLD)
+    await write('Water the'); await pause()
+    await act(async () => { rawLocalStorage.set(NEW, 'Stack the chairs.\n\nWat'); rawLocalStorage.remove(OLD) })
+    await write('Water the tall plants')
+    followDraft(OLD, NEW)
+    await show(NEW)
+    expect(box().value).toBe('Stack the chairs.\nWater the tall plants')
+  })
+
   it('the box he stopped in for a moment keeps its words, and goes on with them', async () => {
     await show(OLD)
     await write('Water the '); await pause()

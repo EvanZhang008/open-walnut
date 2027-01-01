@@ -107,9 +107,17 @@ export function takeFollowedDraft(key: string | null | undefined): { followed: b
   return { followed: true, pictures: from, keys };
 }
 
-/** What `there` holds of its own, without `copy`: the same draft as another window moved it there before, at its end. */
+/**
+ * What `there` holds of its own, without `copy`: the same draft as another window moved it there before, at its end.
+ * That window may have read it a few letters before this box's last save, so an earlier stage of the copy is the copy too.
+ */
 function less(there: string, copy: string): string {
-  return copy && (there === copy || there.endsWith(`\n${copy}`)) ? there.slice(0, -copy.length).trimEnd() : there;
+  if (!copy.trim()) return there;
+  for (let at = 0; at >= 0; at = there.indexOf('\n', at) + 1 || -1) {
+    const tail = there.slice(at);
+    if (tail.trim() && copy.startsWith(tail)) return there.slice(0, at).trimEnd();
+  }
+  return there;
 }
 function joined(own: string, words: string): string {
   if (!own.trim() || own.trim() === words.trim()) return words;
