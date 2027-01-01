@@ -106,6 +106,15 @@ describe.each([
     expect((await asks(id)).map((i) => i.summary)).toEqual([BARK.ask])
   })
 
+  it('two questions in the very same words wait: an answer that names neither does not end the one the report asks', async () => {
+    const { id, sid } = await asking(true, cards)
+    await call('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask_kind: 'single', user_kind: 'user_own', user_kind_why: 'Only he knows the garden', ...BARK, ask_more: 'For the far bed this time.', ask_id: 'new' }, sid); await settled(id)
+    const second = (await getTask(id)).status_report!.ask_id
+    await sends(sid, `Answer to "${BARK.ask}": Oak`)
+    await turnRuns(id)
+    expect((await asks(id)).map((i) => i.id)).toEqual([second])
+  })
+
   it('a turn he did not start ends within seconds of the report: the question stays his', async () => {
     const { id } = await asking(true, cards)
     await turnRuns(id)

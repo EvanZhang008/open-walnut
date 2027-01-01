@@ -25,7 +25,11 @@ import { answerLetterInBox, letterOfItem } from './hold-places.js';
 import { saysGivenBack } from './given-back.js';
 import { inputSpeaksTo } from './person-input-stamp.js';
 import { asksByName, asksSomewhere } from './person-inputs.js';
+import { besideAsks } from '../ask-decision.js';
+import { sameDecisionId } from '../org/ask-id-words.js';
 import { quotesAsk } from '../org/card-answer-thread.js';
+import { spokeOf } from '../org/same-question.js';
+import { wentAs } from '../org/thread-answer-facts.js';
 import type { HeldCardEnd } from '../org/held-on-card.js';
 import { openOwed, type HeldDecision, type HeldItemEnd } from '../peers/structured-reply.js';
 import { askFormFrom, cardAnswerReadings, cardAnswerWordsOn } from '../user-status.js';
@@ -93,6 +97,19 @@ export function questionFramed(task: Pick<Task, 'result_report' | 'status_report
 }
 
 /**
+ * The question of the report that `sent`, with no id, answers by the sentence an older page and the phone frame it in. None where the same
+ * words may be for another: one asked in those very words waits too, or the words were filed on another (which question he meant is known there alone).
+ */
+async function reportQuestionFramed(task: Pick<Task, 'id' | 'status_report'>, sent: SentWords): Promise<string | undefined> {
+  const r = task.status_report, id = r?.ask_id, asks = (ask: string | undefined): boolean => !!ask && quotesAsk(ask, sent.text);
+  if (r?.state !== 'needs' || !id || !asks(r.ask) || besideAsks(r).some((q) => !sameDecisionId(q.ask_id, id) && asks(q.ask))) return undefined;
+  const [{ readThreads }, { repliesOn }] = await Promise.all([import('../org/threads-store.js'), import('../org/thread-return.js')]);
+  const other = (await readThreads(task.id)).threads.some((t) => t.messages.some((m) => wentAs(m, sent.id) && (spokeOf(t, { ...m, via: undefined }, undefined) ?? []).some((x) => !sameDecisionId(x, id)))
+    || (!t.closed && !t.movedTo && repliesOn(t).some((q) => q.kind === 'ask' && q.askId && !q.acted && !q.voidWhy && !sameDecisionId(q.askId, id) && asks(q.ask))));
+  return other ? undefined : id;
+}
+
+/**
  * He sent `sent` from the box `named` names, or one it answers by its sentence: when that is an item `taskId` left him, it is over. Called once the words are queued,
  * or, where the session had them without this leader, when it hears of them (`at`: when he sent them). Never throws.
  */
@@ -102,9 +119,8 @@ export async function saidInHoldBox(taskId: string | undefined, sent: SentWords,
     const { getTask, updateTaskRaw } = await import('../task-manager.js');
     const task = await getTask(taskId), press = named?.ask ?? questionFramed(task, sent.text);
     if (!press) {
-      // Words from the box of the question its report asks, which an older page and the phone name by their sentence alone.
-      const { ask, ask_id: id, state } = task.status_report ?? {};
-      if (state === 'needs' && ask && id && quotesAsk(ask, sent.text)) await inputSpeaksTo(sent.sessionId, sent.id, id, sent.at ?? new Date().toISOString());
+      const id = await reportQuestionFramed(task, sent);
+      if (id) await inputSpeaksTo(sent.sessionId, sent.id, id, sent.at ?? new Date().toISOString());
       return false;
     }
     // A question asked no more: his words are to it alone, and the one asked since waits on.

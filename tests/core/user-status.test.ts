@@ -163,7 +163,7 @@ describe('the words say why', () => {
   it('an ask he answered within seconds is his no more once the turn his answer started moved the phase', () => {
     const at = ago(60_000), after = (ms: number) => ago(60_000 - ms), asks = report({ state: 'needs', ask: 'Pick A or B?', at })
     const base = { phase: 'NEED_ACTION', hasSession: true, processStatus: 'idle', phaseChangedAt: after(3_000), report: asks } as const
-    const named = (ms: number) => ({ personSpokeAt: after(ms), personNamedAskAt: after(ms) })
+    const named = (ms: number) => ({ personSpokeAt: after(ms), personAnsweredAt: after(ms) })
     const asked = (over: Partial<UserStatusInput>) => deriveUserStatus({ ...base, ...over }, NOW).ask === 'Pick A or B?'
     expect(asked({}), 'nobody wrote: the two clocks of one turn').toBe(true)
     expect(asked({ personSpokeAt: ago(90_000) }), 'he wrote before it asked').toBe(true)

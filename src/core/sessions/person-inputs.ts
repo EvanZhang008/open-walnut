@@ -64,6 +64,21 @@ export function spokeTimes(recs: readonly InputRecord[], threads: readonly OrgTh
 /** The newest of `spokeTimes`, or undefined. Pure. */
 export const spokeAt = (...args: Parameters<typeof spokeTimes>): string | undefined => spokeTimes(...args).sort().pop();
 
+/**
+ * When he last answered the decision that goes by one of `ids`: his press, his words from its own box, or words its task said
+ * answer it. Any other line on its card is none, though it is filed on the question that card asked by then: the card may ask
+ * on beside it. Undefined: never. Pure.
+ */
+export function answeredAt(recs: readonly InputRecord[], threads: readonly OrgThread[], ids: Ids): string | undefined {
+  const answered = (m: OrgThread['messages'][number]): string | undefined =>
+    (m.delivery?.withdrawn ? undefined : m.answers?.ask_id ?? m.repick?.askId ?? (m.onQuestion?.named && !m.onQuestion.thanks ? m.onQuestion.askId : undefined));
+  const isOne = (id: string | undefined): boolean => !!id && among([id], ids);
+  return [
+    ...threads.flatMap((t) => t.messages.filter((m) => hisOwnMessage(m) && isOne(answered(m))).map((m) => m.at)),
+    ...recs.flatMap((r) => (r.personInputs ?? []).filter((i) => i.chat && isOne(i.to)).map((i) => i.at)),
+  ].sort().pop();
+}
+
 /** Whether what these sessions keep of his inputs (since `since`) needs the task's threads to be read. Pure. */
 export const namesRows = (recs: readonly InputRecord[], since = ''): boolean => recs.some((r) => r.personInputs?.some((i) => i.row && i.at >= since));
 

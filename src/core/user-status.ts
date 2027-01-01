@@ -460,8 +460,8 @@ export interface UserStatusInput {
   /** When a person last sent one of its sessions a message (ISO): an ask of its report older than that was answered. Never his answer to
    *  another question of the task, by the decision his message names (sessions/person-inputs.ts). */
   personSpokeAt?: string | null;
-  /** The same, in words that name that question: his press, words from its own box, or words its task said answer it (sessions/person-inputs.ts). */
-  personNamedAskAt?: string | null;
+  /** When he last answered that question: his press, words from its own box, or words its task said answer it (sessions/person-inputs.ts answeredAt). */
+  personAnsweredAt?: string | null;
   /** A lead (org_role 'lead'): like Main, never closed. */
   isLead?: boolean;
   /** A session's close left these for the user (result_report.owed, sessions/owed-to-user.ts):
@@ -1113,12 +1113,12 @@ const REPORT_CLOCK_SLACK_MS = 5_000;
  * an option he picked within 5 s of the question left it on him, answered, until the next report). A line that names no question
  * may have been begun before he saw this one: it leaves the slack. Every check of a report against the phase goes through here.
  */
-export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseChangedAt' | 'personNamedAskAt'>): boolean {
+export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseChangedAt' | 'personAnsweredAt'>): boolean {
   const r = input.report;
   if (!r) return false;
-  const movedAt = input.phaseChangedAt ? Date.parse(input.phaseChangedAt) : NaN, at = Date.parse(r.at), named = Date.parse(input.personNamedAskAt ?? '');
-  // No slack once he answered it by name and the phase moved after that: the move is of the turn his answer started.
-  const slack = named >= at && movedAt >= named ? 0 : REPORT_CLOCK_SLACK_MS;
+  const movedAt = input.phaseChangedAt ? Date.parse(input.phaseChangedAt) : NaN, at = Date.parse(r.at), answered = Date.parse(input.personAnsweredAt ?? '');
+  // No slack once he answered it and the phase moved after that: the move is of the turn his answer started.
+  const slack = answered >= at && movedAt >= answered ? 0 : REPORT_CLOCK_SLACK_MS;
   return !Number.isFinite(movedAt) || at >= movedAt - slack
     || (r.own_move?.moved === input.phaseChangedAt && r.own_move?.report === r.at);
 }
