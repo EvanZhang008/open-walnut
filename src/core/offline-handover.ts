@@ -26,7 +26,7 @@ import { thisMachine } from './own-machine.js';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
 import type { OfflineRecord } from '../providers/offline-host-core.js';
-import { askerFrom, endCauseOf, outranks } from './sessions/end-cause.js';
+import { askerFrom, endCauseOf, outranks, UNKNOWN_ASKER } from './sessions/end-cause.js';
 import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
 import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, noteCompanionHolds, noteCompanionWrites, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
@@ -1853,16 +1853,21 @@ async function applyRecord(
       // A press made here since stands on top of it, by its own time (sessions/stop-press.ts).
       const waiting = existing.stopRequest?.state === 'pending' ? existing.stopRequest : undefined;
       const again = waiting?.again;
-      // And a person's Stop that waits stays theirs when this one ended nothing more: it found nothing running, or
-      // theirs was pressed here, did not get there, and the session was given no work since. One made over there
-      // (doneAt) ended what ran then.
+      // And a person's Stop that waits stays theirs when the session was given no work since and this one ended nothing
+      // more: it found nothing running, or theirs was pressed here and did not get there. One made over there (doneAt)
+      // ended what ran then.
       const asked = endCauseOf({ by: askerFrom(record.by), why: 'asked' });
       const workedSince = Date.parse(waiting?.work?.at ?? '') > Date.parse(waiting?.requestedAt ?? '');
-      const cause = waiting && (record.idle === true || (!waiting.doneAt && !workedSince)) && outranks(endCauseOf(waiting), asked) ? endCauseOf(waiting) : asked;
+      const cause = waiting && !workedSince && (record.idle === true || !waiting.doneAt) && outranks(endCauseOf(waiting), asked) ? endCauseOf(waiting) : asked;
       await updateSessionRecord(record.sid, { stopRequest: {
         id: record.stopRequestId, requestedAt: record.requestedAt, by: cause.by, why: cause.why, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
         ...(again && Date.parse(again.at) > Date.parse(record.requestedAt) ? { again } : {}),
       } });
+      // Theirs, or maybe theirs: it waits for a person's word here too, as a Stop pressed on this server does.
+      if (cause.by === 'human' || cause.by === UNKNOWN_ASKER) {
+        const { keepPersonStopMadeAway } = await import('./sessions/person-stop.js');
+        await keepPersonStopMadeAway(record.sid, { id: record.stopRequestId, at: record.requestedAt, by: cause.by === 'human' ? 'person' : 'unknown', how: 'session' });
+      }
       stopsToRun.set(host, (stopsToRun.get(host) ?? new Map<string, string>()).set(record.sid, record.stopRequestId));
       result.replayed++;
       log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: askerFrom(record.by) });

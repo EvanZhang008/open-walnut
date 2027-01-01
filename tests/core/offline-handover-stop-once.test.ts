@@ -29,6 +29,7 @@ import { _resetAwayWorkForTesting } from '../../src/core/sessions/away-work.js'
 import { _setFirstStopLookForTesting, sessionStops, STOP_OVERTAKEN, STOP_UNCLEAR } from '../../src/core/sessions/session-stop.js'
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { heldByPersonStop } from '../../src/core/sessions/person-stop.js'
 import { stopWasAsked } from '../../src/core/sessions/end-cause.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
 
@@ -167,18 +168,36 @@ describe('a stop made while this server was away, taken when it is back', () => 
     await host.drain({ ...stop(1), ...asker } as unknown as OfflineRecord)
     const now = await row()
     expect({ ...now, endCause: now.endCause ?? undefined }).toMatchObject({ process_status: 'stopped', ...end })
-    // Whoever it was, no clock of Walnut's own brings it back.
+    // Whoever it was, no clock of Walnut's own brings it back; and a person's, or one that may be, waits for their word.
     expect(stopWasAsked(now)).toBe(true)
+    const by = end.endCause?.by
+    expect(heldByPersonStop(now)?.by).toBe(by === undefined ? 'person' : by === 'unknown' ? 'unknown' : undefined)
   })
 
   it.each([
     ['it found nothing running: the person\'s stop is the end', { idle: true }, [], 'user_terminated', 'human'],
     ['the session ran again in between, which no record says: the later stop is the end', {}, [], 'expected_teardown', 'agent'],
+    ['it found nothing running, but the session was given work in between that is over', { idle: true }, [resume(2)], 'expected_teardown', 'agent'],
     ['the session ran again in between, as its journal says', {}, [resume(2)], 'expected_teardown', 'agent'],
   ] as const)('a person stops it away, then a script does: %s', async (_name, second, between, reason, by) => {
     const host = makeHost({ fence: LATER, pid: null })
     await host.drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord, ...between, { ...stop(3, LATER), by: 'agent', ...second } as unknown as OfflineRecord)
     expect(await row()).toMatchObject({ process_status: 'stopped', status_reason: reason, stopRequest: { id: LATER, by, state: 'confirmed' } })
+  })
+
+  it.each([
+    ['works on', NEW_PID, [] as OfflineRecord[]],
+    ['was started again, as its journal says, and ended by itself', null, [resume(2)]],
+  ] as const)('a person stopped it away and the session %s: nothing waits for their word', async (_name, pid, after) => {
+    await makeHost({ fence: STOP, pid }).drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord, ...after)
+    expect(heldByPersonStop(await row())).toBeNull()
+  })
+
+  it('what they wrote after that stop waits here already: it is not held for another word', async () => {
+    await enqueueMessage(S, 'and then this', { id: 'qm-after', sentBy: 'person', source: 'phone', relayTaken: true })
+    await makeHost({ fence: STOP, pid: null }).drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord)
+    expect(await row()).toMatchObject({ status_reason: 'user_terminated' })
+    expect(heldByPersonStop(await row())).toBeNull()
   })
 
   it('a person\'s Stop that waits here stays theirs, though a task stopped it over there after them', async () => {

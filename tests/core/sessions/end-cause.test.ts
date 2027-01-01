@@ -208,6 +208,8 @@ it('a stop an older leader hands over: its author alone, or nobody, which is not
   expect(endCauseOf({ by: 'task:mk1' })).toEqual({ by: 'task:mk1', why: 'asked' })
   await terminateSession(SID, { force: true } as never)
   expect(await record()).toMatchObject({ status_changed_by: 'system', endCause: { by: 'unknown', why: 'asked' } })
+  // It may be one of that Walnut's own: nothing waits for a person's word.
+  expect(heldByPersonStop(await record())).toBeNull()
   await updateSessionRecord(SID, { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner' })
   await terminateSession(SID, { force: true, by: 'human' } as never)
   expect(await record()).toMatchObject({ status_reason: 'user_terminated', status_changed_by: 'user' })

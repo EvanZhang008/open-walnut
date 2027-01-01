@@ -728,6 +728,8 @@ export const sessionStops = new SessionStopCoordinator({
     if (since?.pid !== undefined) (await import('../../providers/claude-code-session.js')).sessionRunner.findSessionByClaudeId(sid)?.runsAs(since.pid)
     return updateSessionRecordConditionally(sid, (row) => ({
       stopRequest: request,
+      // The session went on after this stop: whoever made it away spoke to it since, or it was started again over it.
+      ...(since && row.personStop?.id === request.id ? { personStop: undefined } : {}),
       ...(since?.ended ? {
         process_status: 'stopped' as const, pid: undefined, errorMessage: undefined, activity: undefined,
         status_reason: 'daemon_reported_exit' as const, status_changed_by: 'daemon' as const, endCause: undefined,

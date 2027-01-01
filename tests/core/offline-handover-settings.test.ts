@@ -10,6 +10,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-handover-settings'))
 const updateSessionRecord = vi.hoisted(() => vi.fn(async () => undefined))
+const keepPersonStopMadeAway = vi.hoisted(() => vi.fn(async () => true))
 const adoptAppliedSettings = vi.hoisted(() => vi.fn())
 const findByClaudeId = vi.hoisted(() => vi.fn())
 const record = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }))
@@ -19,6 +20,7 @@ vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: asyn
 vi.mock('../../src/providers/claude-code-session.js', () => ({ sessionRunner: { findByClaudeId } }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 vi.mock('../../src/core/sessions/session-lifecycle.js', () => ({ persistSessionModeChange }))
+vi.mock('../../src/core/sessions/person-stop.js', () => ({ keepPersonStopMadeAway }))
 vi.mock('../../src/core/sessions/session-stop.js', () => ({ sessionStops: { settleDrained } }))
 
 import { runOfflineHandover } from '../../src/core/offline-handover.js'
@@ -51,6 +53,7 @@ describe('offline handover: settings the companion applied', () => {
     findByClaudeId.mockReset()
     persistSessionModeChange.mockClear()
     settleDrained.mockClear()
+    keepPersonStopMadeAway.mockClear()
     record.current = null
   })
 
@@ -95,6 +98,7 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     findByClaudeId.mockReset()
     persistSessionModeChange.mockClear()
     settleDrained.mockClear()
+    keepPersonStopMadeAway.mockClear()
     record.current = { claudeSessionId: SID, host: 'devbox', mode: 'default' }
   })
 
@@ -118,6 +122,7 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     const { result, acks } = await replay([stop(1)])
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
     expect(updateSessionRecord).toHaveBeenCalledWith(SID, { stopRequest: { id: STOP, requestedAt: '2026-10-10T10:00:00.000Z', by: 'unknown', why: 'asked', state: 'pending', doneAt: '2026-10-10T10:00:00.000Z' } })
+    expect(keepPersonStopMadeAway.mock.calls).toEqual([[SID, { id: STOP, at: '2026-10-10T10:00:00.000Z', by: 'unknown', how: 'session' }]])
     expect(settleDrained.mock.calls.map((c: unknown[]) => c.slice(0, 2))).toEqual([[SID, STOP]])
     expect(acks).toEqual([1])
   })
@@ -130,6 +135,7 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     expect((await replay([stop(1)])).result).toMatchObject({ skipped: 1, replayed: 0 })
     expect(updateSessionRecord).not.toHaveBeenCalled()
     expect(settleDrained).not.toHaveBeenCalled()
+    expect(keepPersonStopMadeAway).not.toHaveBeenCalled()
   })
 
   it('stops that cannot run yet fail nothing: they stay pending on the record', async () => {

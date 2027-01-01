@@ -124,6 +124,19 @@ describe('a session a person stopped', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('Walnut\'s own reminder is not sent to a session another task stopped, nor to one nobody is known to have stopped', async () => {
+    const send = vi.fn(async () => undefined);
+    const ask = () => noteNothingWakes('t-stop', SID, { state: 'working', at: new Date().toISOString() } as never, async () => ({ holds: true, unwaking: [] }) as never, { send } as never);
+    for (const by of ['task:mk1', 'unknown']) {
+      _resetNothingWakesForTesting();
+      await updateSessionRecord(SID, { process_status: 'stopped', status_reason: 'expected_teardown', status_changed_by: 'system', endCause: { by, why: 'asked' } });
+      expect(await ask()).toBe(false);
+    }
+    await updateSessionRecord(SID, { endCause: undefined, status_reason: 'process_exited_no_result', status_changed_by: 'daemon' });
+    expect(await ask()).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('the hand-out gives it nothing even when a row got into the queue past every send', async () => {
     await stopped();
     await enqueueMessage(SID, 'A new way in that never heard of a Stop');
