@@ -52,8 +52,8 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
       followerTriggers: (h: string, id: unknown) => ({ home: h, id }),
       followerTriggerTest: async () => ({ ok: false, error: { code: 'bad_request', message: 'no check' } }),
       pendingFor: (h: string, since: unknown) => ({ home: h, since }),
-      checkTaskStart: () => ({ ok: true }),
-      checkSession: () => ({ ok: true }),
+      checkTaskStart: (...a: unknown[]) => { calls.push(['checkTaskStart', ...a]); return { ok: true } },
+      checkSession: (...a: unknown[]) => { calls.push(['checkSession', ...a]); return { ok: true } },
       noteSessionWaiting: async (...a: unknown[]) => { calls.push(['noteSessionWaiting', ...a]); return noteOk ? ok({ seq: 9 }) : { ok: false, error: { code: 'journal_unwritable', message: 'no room' } } },
       noteSession: (...a: unknown[]) => { calls.push(['noteSession', ...a]); return noteOk ? ok({ seq: 1 }) : { ok: false, error: { code: 'journal_unwritable', message: 'no room' } } },
       noteRoutineTask: () => ok({}),
@@ -197,6 +197,18 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(await e.start(HOME, { sid: 'sid-used' })).toEqual({ ok: false, error: 'follower.start: that session id is taken on this host', extra: { errorKind: 'bad_request', ran: true } })
     expect(await e.start(HOME, { sid: 'sid-a' })).toEqual({ ok: true, result: { sid: 'sid-a', duplicate: true } })
     expect(await e.start(HOME, { sid: 'sid-new', check: true })).toEqual({ ok: true, result: { sid: 'sid-new', checked: true } })
+  })
+
+  it('start: a check says how many records are still to come, the task\'s own create too; the start itself asks as a write', async () => {
+    const r = rig()
+    const e = make(r.deps)
+    await e.start(HOME, { sid: 'sid-1', check: true })
+    await e.start(HOME, { sid: 'sid-2', check: true, run: 'task' })
+    await e.start(HOME, { sid: 'sid-3', check: true, run: 'task', unmade: true })
+    await e.start(HOME, { sid: 'sid-4', run: 'task' })
+    const ahead = r.calls.filter((c) => String(c[0]).startsWith('check')).map((c) => [c[0], c[2], c[5]])
+    expect(ahead.slice(0, 3)).toEqual([['checkSession', 'sid-1', 1], ['checkTaskStart', 'sid-2', 1], ['checkTaskStart', 'sid-3', 2]])
+    expect(ahead.slice(3).map((c) => c[2])).toEqual(ahead.slice(3).map(() => undefined))
   })
 
   it('start: the CLI runs, its record is journaled, the turn starts in the stream; a retry gets the first answer', async () => {

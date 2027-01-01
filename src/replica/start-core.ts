@@ -85,10 +85,10 @@ export async function noStartHere(deps: NoStartHereDeps, actor: WriteActor): Pro
       : { kind: 'applied', reply: r }
   }
   const create = await deps.port.createRefusal({ submit: (op, args, _base, by) => ask('follower.op', { op, args, actor: by, check: true }) }, actor)
-  // The leader answers since this host last heard: the next call is its own.
-  const back = (code: string) => (code === 'leader_answers' ? { passing: true as const } : {})
+  // The leader answers since this host last heard, so the next call is its own; or the caller's writes of this minute are spent.
+  const back = (code: string) => (code === 'leader_answers' || code === 'throttled' ? { passing: true as const } : {})
   if (create) return { reason: create.message, ...back(create.code) }
-  const start = await ask('follower.start', { run: 'task', check: true, sid: crypto.randomUUID(), actor })
+  const start = await ask('follower.start', { run: 'task', check: true, unmade: true, sid: crypto.randomUUID(), actor })
   if (start.kind === 'refused') {
     const full = (start.detail as { why?: unknown } | undefined)?.why === 'machine_full'
     return { reason: start.message, ...(full ? { passing: true as const } : back(start.code)) }

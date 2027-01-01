@@ -106,7 +106,7 @@ describe('follower gateway daemon wiring', () => {
     expect(src).toMatch(/offline: offlineHost, hostStart(: hostStart)?,/)
     const entry = read('src/providers/follower-entry-core.ts')
     expect(entry).toContain("const taskRun = cmd.run === 'task'")
-    expect(entry).toContain('offline.checkTaskStart(home, sid, cmd.actor, by.person)')
+    expect(entry).toContain('offline.checkTaskStart(home, sid, cmd.actor, by.person, check ? cmd.unmade === true ? 2 : 1 : undefined)')
     expect(entry).toMatch(/taskRun \? hostStart\.planTask\(home, cmd/)
     expect(entry).toContain("cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor, person) : offline.checkSession(home, p.sid, cmd.actor)")
   })

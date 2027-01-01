@@ -19,6 +19,7 @@ import { awayStarts, frameAsCaller, startSessionId, type AwayStartsDeps } from '
 import { parseWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
 import type { ReplicaWrite, ReplicaWriteResult } from '../../src/replica/dispatch.js'
 import type { PortAnswer, WriteActor, WritePort } from '../../src/replica/write-port.js'
+import { noStartHere } from '../../src/replica/start-core.js'
 import { awayStartCaller, replicaStartCaller, type StartCallerDeps } from '../../src/replica/start-ceiling.js'
 import { UNPROVEN_NOTE, applyStartModeCeiling } from '../../src/core/sessions/delegated-mode.js'
 import { holdRelayJob, _clearRelayJobsForTesting } from '../../src/core/plugin-jobs/job-caller.js'
@@ -489,5 +490,23 @@ describe('away starts', () => {
         _clearRelayJobsForTesting()
       }
     })
+  })
+})
+
+describe('the start check beside a start under way (start-core.ts noStartHere)', () => {
+  it('a start the process manager does not list yet takes its place: nothing is promised until it ends', async () => {
+    let open = () => {}
+    const h = harness({}, { live: 3, gate: new Promise<void>((r) => { open = r }) })
+    const check = () => noStartHere({
+      ...h.deps, liveLimit: () => 4, port: { createRefusal: async () => null },
+      request: async (cmd, params, ms) => (cmd === 'follower.start' ? { ok: true } : h.deps.request(cmd, params, ms)),
+    }, JOB)
+    expect(await check()).toBeNull()
+    const under = h.post('/v1/tasks/t1/start', { message: 'go' })
+    await vi.waitFor(() => expect(h.calls).toHaveLength(1))
+    expect(await check()).toEqual({ passing: true, reason: expect.stringContaining('already runs 4 live sessions, its limit (4)') })
+    open()
+    expect(await under).toMatchObject({ status: 200 })
+    expect(await check()).toBeNull()
   })
 })

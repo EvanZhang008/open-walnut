@@ -302,7 +302,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   /**
    * The replica's new ask while the Mac is away: every check, then the CLI from the
    * template, then its `session` record. `check: true` runs the checks only (the replica
-   * journals the ask's task after they pass). `by.person`: a person asked for it on a device this host
+   * journals the ask's task after they pass; `unmade: true`: the task's create is still to come and takes a place too). `by.person`: a person asked for it on a device this host
    * cannot name (leader-start-core.ts), which passes a full machine as a device's start does.
    */
   async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean } = {}): Promise<FollowerAnswer> {
@@ -330,13 +330,13 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     // the Mac adopts it as the task's own session, so only a Mac that drains `task-start`.
     const taskRun = cmd.run === 'task'
     if (taskRun) {
-      const room = offline.checkTaskStart(home, sid, cmd.actor, by.person)
+      const room = offline.checkTaskStart(home, sid, cmd.actor, by.person, check ? cmd.unmade === true ? 2 : 1 : undefined)
       if (!room.ok || check) return room.ok ? ok({ sid, checked: true }) : startAnswer(startRefusal(room.error))
     }
     if (check) {
       const refusal = hostStart.precheck(home, cmd)
       if (refusal) return startAnswer(startRefusal(refusal))
-      const room = offline.checkSession(home, sid, cmd.actor)
+      const room = offline.checkSession(home, sid, cmd.actor, false, 1)
       if (!room.ok) return startAnswer(startRefusal(room.error))
       return ok({ sid, checked: true })
     }

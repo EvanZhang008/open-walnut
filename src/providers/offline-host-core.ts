@@ -1513,8 +1513,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return startedOf(home).some((s) => s.sid === sid)
   }
 
-  /** Who asked for a host-started session, or why its record could not be kept. */
-  function sessionActor(home: string, sid: string, by: unknown): { ok: true; actor: import('./offline-journal-core.js').JournalActor } | { ok: false; refused: GatewayResult } {
+  /** Who asked for a host-started session, or why its record could not be kept (`ahead`: checkSession). */
+  function sessionActor(home: string, sid: string, by: unknown, ahead?: number): { ok: true; actor: import('./offline-journal-core.js').JournalActor } | { ok: false; refused: GatewayResult } {
     if (!slices.get(home)) return { ok: false, refused: fail('not_found', 'this host holds no copy for that Walnut') }
     // Who asked: the paired device the replica names (the Mac drops a record of a device
     // no longer paired); absent, the session itself.
@@ -1523,14 +1523,18 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (!actor) return { ok: false, refused: fail('bad_request', 'follower.start: bad actor') }
     if (actor.kind === 'device' && !drainsKind(home, 'device-actor')) return { ok: false, refused: fail('needs_leader', 'your Mac runs an older Walnut that cannot take a new ask later; it needs your Mac', { detail: { why: 'mac_too_old' } }) }
     if (!drainsKind(home, 'session')) return { ok: false, refused: fail('needs_leader', 'your Mac runs an older Walnut that cannot take a new ask later; it needs your Mac', { detail: { why: 'mac_too_old' } }) }
-    const denied = roomFor(home)
+    const denied = ahead === undefined ? roomFor(home) : noRoom(home, ahead)
     if (denied) return { ok: false, refused: denied }
     return { ok: true, actor }
   }
 
-  /** Whether a host-started session's record would be kept (noteSession's checks), journaling nothing: the twin asks before it starts a CLI. */
-  function checkSession(home: string, sid: string, by?: unknown, person = false): GatewayResult {
-    const a = sessionActor(home, sid, by)
+  /**
+   * Whether a host-started session's record would be kept (noteSession's checks), journaling nothing: the twin
+   * asks before it starts a CLI. `ahead`: only a check, with the places its records would take (its task's
+   * create too, when that is still to be made); a full journal is then no refused write.
+   */
+  function checkSession(home: string, sid: string, by?: unknown, person = false, ahead?: number): GatewayResult {
+    const a = sessionActor(home, sid, by, ahead)
     if (!a.ok) return a.refused
     // A person's own start (their device, or `person` where no device can be named) passes a full machine, and is counted.
     return (person || a.actor.kind === 'device' ? null : noPlaceFor(home, sid)) ?? ok({ checked: true, sid })
@@ -1541,11 +1545,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * record would be kept, for a Mac that adopts it as the task's own (`task-start` in its
    * drains; an older Mac would take it for an ask). Journals nothing.
    */
-  function checkTaskStart(home: string, sid: string, by?: unknown, person?: boolean): GatewayResult {
+  function checkTaskStart(home: string, sid: string, by?: unknown, person?: boolean, ahead?: number): GatewayResult {
     if (slices.get(home) && !drainsKind(home, 'task-start')) {
       return fail('needs_leader', 'your Mac runs an older Walnut that cannot take a session started here later; it needs your Mac', { detail: { why: 'mac_too_old' } })
     }
-    return checkSession(home, sid, by, person)
+    return checkSession(home, sid, by, person, ahead)
   }
 
   /** The sessions of a task on this host: the copy's, and the ones started here that it does not list yet. */
@@ -2094,21 +2098,32 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return fail('hub_unreachable', `${what} needs the Walnut server, which is not answering this host right now. Meanwhile this host still answers: ${names}.`)
   }
 
+  const recentWrites = (callerSid: string): number[] => (writes.get(callerSid) ?? []).filter((t) => deps.now() - t < WRITE_WINDOW_MS)
+
+  /** The write limit's refusal of one more write now, or null. It counts nothing: a check asks it alone. */
+  function overLimit(callerSid: string): GatewayResult | null {
+    const recent = recentWrites(callerSid)
+    return recent.length < WRITE_BUDGET ? null
+      : fail('throttled', 'too many offline writes, slow down', { retryAfterMs: WRITE_WINDOW_MS - (deps.now() - recent[0]) })
+  }
+
   function admitWrite(callerSid: string): GatewayResult | null {
-    const now = deps.now()
-    const recent = (writes.get(callerSid) ?? []).filter((t) => now - t < WRITE_WINDOW_MS)
-    if (recent.length >= WRITE_BUDGET) {
-      return fail('throttled', 'too many offline writes, slow down', { retryAfterMs: WRITE_WINDOW_MS - (now - recent[0]) })
-    }
-    recent.push(now)
-    writes.set(callerSid, recent)
+    const over = overLimit(callerSid)
+    if (over) return over
+    writes.set(callerSid, [...recentWrites(callerSid), deps.now()])
     return null
   }
 
-  /** Room for `need` more records, or the refusal a full journal gives. */
+  /** Room for `need` more records, or the refusal a full journal gives, counted as a refused write (noteFull). */
   function roomFor(home: string, need = 1): GatewayResult | null {
+    const full = noRoom(home, need)
+    if (full) noteFull(home, 'room')
+    return full
+  }
+
+  /** The same, for a check: nothing was asked to be kept, so nothing is counted. */
+  function noRoom(home: string, need = 1): GatewayResult | null {
     if (journal.size(home) + need <= MAX_RECORDS) return null
-    noteFull(home, 'room')
     return fail('queue_full', `this host already holds ${MAX_RECORDS} records for the Walnut server; wait for it to reconnect`, { retryAfterMs: 60_000, detail: { why: 'journal_full' } })
   }
 
@@ -2891,7 +2906,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (limit > 0 && liveSessionsOf(home).length + starting >= limit) return `this host runs its live session limit (${limit})`
     // The most a started message journals: the resume, the request, the delivery.
     if (journal.size(home) + 3 > MAX_RECORDS) return 'this host\'s journal for the Walnut server is full'
-    if ((writes.get(from) ?? []).filter((t) => deps.now() - t < WRITE_WINDOW_MS).length >= WRITE_BUDGET) return 'too many offline writes'
+    if (overLimit(from)) return 'too many offline writes'
     return null
   }
 
@@ -4090,6 +4105,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const first = journal.byOpId(home, req.opId)
         if (first) {
           deps.log('info', 'offline host: follower write retried', { home, op: name, opId: req.opId, seq: first.seq })
+          // Another key is another create: never answered with the first one's task (op-id-create.ts, the leader's own).
+          if (name === 'task_create' && first.kind === 'task-create' && args.create_key !== undefined && args.create_key !== (first as { createKey?: unknown }).createKey) {
+            return fail('op_id_reused', 'This op id was already used for a create with another idempotency_key; nothing of this one was saved.')
+          }
           // A create's retry names the task the first attempt made (the retry minted another id).
           const firstTask = (first as { taskId?: unknown }).taskId
           // A note save's retry hands the editor its lock again (WP11): the hash it saved.
@@ -4164,7 +4183,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           ...(args.local_only === true ? { localOnly: true as const } : args.not_local === true ? { notLocal: true as const } : {}),
           ...(args.private === true ? { localOnly: true as const, private: true as const } : {}), ...(keyed ? { createdByKey: keyed, createKey } : {}),
         }
-        if (req.check === true) return roomFor(home) ?? ok({ checked: true })
+        if (req.check === true) return overLimit(budgetKey) ?? noRoom(home) ?? ok({ checked: true })
       } else if (kind === 'start-asked') {
         // Only a session's: its reply goes back to it, and the Mac starts it as that session.
         if (actor.kind !== 'session') return fail('needs_leader', 'starting this task needs your Mac', { detail: { why: 'start_needs_mac' } })

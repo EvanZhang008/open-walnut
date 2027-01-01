@@ -61,10 +61,10 @@ function rig(o: { dir?: string; caps?: readonly string[]; drains?: string[]; cop
     const r = host.handleFollower(JHOME, params as never)
     return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error.message, errorKind: r.error.code, ...(r.error.detail !== undefined ? { detail: r.error.detail } : {}) }
   }
-  const write = () => linkWrite({ request, linked: () => true, log: () => {} })
+  const write = (opId?: string) => linkWrite({ request, linked: () => true, log: () => {} }, opId)
   const records = () => journalLines(dir).map((l) => JSON.parse(l)).filter((r) => typeof r.seq === 'number')
   const first = server()
-  const create = async (body: Record<string, unknown>, actor = JOB, at = first) => await at.port.taskCreate(write(), actor, body) as unknown as { status: number; body: any }
+  const create = async (body: Record<string, unknown>, actor = JOB, at = first, opId?: string) => await at.port.taskCreate(write(opId), actor, body) as unknown as { status: number; body: any }
   return { dir, host, create, records, server, shown: first.shown }
 }
 
@@ -116,6 +116,17 @@ describe('a create asked private under a key, made here', () => {
     expect([a.status, b.status].sort()).toEqual([200, 201])
     expect(new Set([a.body.task.id, b.body.task.id])).toEqual(new Set([taskIdForKey(KEY)]))
     expect(await r.create({ ...BODY, title: 'Other' }, JOB, r.server())).toMatchObject({ status: 409, body: { error: { code: 'idempotency_conflict' } } })
+    expect(r.records()).toHaveLength(1)
+  })
+
+  it('the same op id with another key is another create: refused, never answered with the first one\'s task', async () => {
+    const r = rig({ stale: true })
+    const ask = (body: Record<string, unknown>) => r.create(body, JOB, r.server(), 'op-garden-0001')
+    expect(await ask(BODY)).toMatchObject({ status: 201, body: { task: { id: taskIdForKey(KEY) } } })
+    const other = await ask({ ...BODY, title: 'Water bed 2', idempotency_key: 'garden:bed-2' })
+    expect(other).toMatchObject({ status: 409, body: { error: { code: 'op_id_reused' } } })
+    expect(other.body).not.toHaveProperty('task')
+    expect(await ask(BODY)).toMatchObject({ body: { task: { id: taskIdForKey(KEY) } } })
     expect(r.records()).toHaveLength(1)
   })
 
