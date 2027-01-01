@@ -94,11 +94,12 @@ describe('Settings, Experimental: Threads is one switch', () => {
     const switchIds = (html: string) => [...html.matchAll(/<button id="([^"]+)" type="button" role="switch"/g)].map((m) => m[1])
     const off = { threads: true, chat_hidden_parts: false }
 
-    it('"thread": the Threads switch alone, and a line counting the rest with a way to clear', () => {
+    it('"thread": the switches about threads alone, and a line counting the rest with a way to clear', () => {
       const html = drawFound('thread', off)
-      expect(switchIds(html)).toEqual(['experimental-threads'])
-      // Every switch but Threads: the experiments and Every experiment on.
-      expect(html).toContain(`${SETTINGS_EXPERIMENTS.length} more settings hidden by the search.`)
+      expect(switchIds(html)).toEqual(expect.arrayContaining(['experimental-threads', 'experimental-artifacts_shown']))
+      expect(switchIds(html)).toHaveLength(2)
+      // Every switch but those two: the other experiments and Every experiment on.
+      expect(html).toContain(`${SETTINGS_EXPERIMENTS.length - 1} more settings hidden by the search.`)
       expect(html).toContain('data-testid="settings-row-filter-clear"')
       expect(html).toContain('>Clear search<')
       // The builders group lost its one row, so it is not drawn.

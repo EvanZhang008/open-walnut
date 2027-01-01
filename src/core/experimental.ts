@@ -1029,6 +1029,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'artifacts_shown',
+    category: 'notes',
     name: 'Artifacts on threads and tasks',
     description: 'A thread\'s card lists the reviews, tickets and documents of its work in its head: up to three with how far each got, the rest behind "+N". Press one to see where it stands and which task made it; press the last key for the whole list, where you can also add a link or a file. The tags key of a task\'s session lists everything that task made or was given, no longer only three, with who put it there. A search for a review\'s link or number says first which task made it. A link only a thread holds is found by that search while "Search finds threads" is on. Who made a link is known only for links made since Walnut began to record it; for others the list says there is no record. "Every experiment on" does not turn this on: it keeps its own switch.',
     summary: 'Threads and tasks list their reviews, tickets and documents, with how far each got and which task made it.',

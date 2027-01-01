@@ -14,10 +14,13 @@ import type { Page } from '@playwright/test'
  * So the fakes go, reads reach the server as before, and every write the page still makes is
  * answered here and stored nowhere. Requests made through `page.request` (a spec's own cleanup)
  * are not routed and still reach the server. The page closes right after, with the test.
+ *
+ * Both steps are started together on purpose: while a page has no route left at all, even for a
+ * moment, Playwright sends every request a fake was still holding on to the server.
  */
 export async function dropFakes(page: Page, opts: { wait?: boolean } = {}): Promise<void> {
-  await page.unrouteAll({ behavior: opts.wait ? 'wait' : 'ignoreErrors' }).catch(() => {})
-  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+  const fakesGone = page.unrouteAll({ behavior: opts.wait ? 'wait' : 'ignoreErrors' }).catch(() => {})
+  const writesStopped = page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const method = route.request().method()
     try {
       if (method === 'GET' || method === 'HEAD') await route.fallback()
@@ -26,4 +29,5 @@ export async function dropFakes(page: Page, opts: { wait?: boolean } = {}): Prom
       // The page closed with the request in flight.
     }
   }).catch(() => {})
+  await Promise.all([fakesGone, writesStopped])
 }

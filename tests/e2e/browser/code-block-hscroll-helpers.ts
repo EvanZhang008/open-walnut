@@ -121,12 +121,15 @@ interface BlockGeometry {
   parentRectHeight: number;
 }
 
-/** Geometry of the Go fence (the wide one) and the paragraph right after it. */
-function measure(page: Page): Promise<BlockGeometry> {
-  return page.evaluate(() => {
+/** Geometry of the Go fence (the wide one) and the paragraph right after it. `onceWider`: read in the first frame the
+ *  fence is wider than its box, which a busy page draws some time after the window's own resize. */
+function measure(page: Page, onceWider = false): Promise<BlockGeometry> {
+  return page.evaluate(async (wait) => {
     const pres = Array.from(document.querySelectorAll('.session-history .markdown-body pre'));
     const pre = pres.find((el) => el.textContent?.includes('ListenAndServe')) as HTMLElement | undefined;
     if (!pre) throw new Error('go fence not rendered');
+    const until = performance.now() + 15_000;
+    while (wait && pre.scrollWidth <= pre.clientWidth && performance.now() < until) await new Promise((r) => requestAnimationFrame(r));
     const paras = Array.from(document.querySelectorAll('.session-history .markdown-body p'));
     const next = paras.find((el) => el.textContent?.includes('COVERED-LINE')) as HTMLElement | undefined;
     if (!next) throw new Error('paragraph after the fence not found');
@@ -146,7 +149,7 @@ function measure(page: Page): Promise<BlockGeometry> {
       chunked: parent.classList.contains('rich-chunk'),
       parentRectHeight: parent.getBoundingClientRect().height,
     };
-  });
+  }, onceWider);
 }
 
 async function openSession(page: Page, rich: boolean) {
@@ -154,6 +157,9 @@ async function openSession(page: Page, rich: boolean) {
   await page.goto(`/sessions?id=${SESSION_ID}`);
   await page.waitForLoadState('networkidle');
   await page.waitForSelector('.session-history .markdown-body pre', { timeout: 15_000 });
+  // Every machine's monospace font gets one width a letter: in a narrow one (0.5 em) the long line fits even the
+  // narrow column, and no scrollbar comes.
+  await page.addStyleTag({ content: '.session-history .markdown-body pre, .session-history .markdown-body pre code { letter-spacing: calc(0.6em - 1ch); }' });
 }
 
 /**
@@ -176,7 +182,7 @@ export async function expectNoOverlapWhenNarrowed(page: Page, rich: boolean) {
   // the stale-ancestor state, and the bug the user sees is the one the resize's
   // own pass produced.
   await page.setViewportSize({ width: NARROW, height: 900 });
-  const geo = await measure(page);
+  const geo = await measure(page, true);
   console.log('[code-hscroll] narrow geometry', JSON.stringify(geo));
 
   const pre = page.locator('.session-history .markdown-body pre', { hasText: 'ListenAndServe' });

@@ -132,13 +132,13 @@ test('remote host still connecting: the connect step is shown, then the folders 
 
   const connecting = list(page).locator('.sps-host-connecting')
   await expect(connecting).toBeVisible()
-  await expect(connecting).toContainText('Uploading the session daemon to Big dev box')
+  await expect(connecting).toContainText(`Uploading the session daemon to ${HOST_LABEL}`)
   // One wait, one indicator: the generic line must not stack on the host row.
   await expect(list(page).getByTestId('sps-loading')).toHaveCount(0)
   await expect(list(page).locator('.sps-host-note-failure')).toHaveCount(0)
 
   // Polling advances through the phases and ends in the real listing.
-  await expect(connecting).toContainText('Starting the session daemon on Big dev box')
+  await expect(connecting).toContainText(`Starting the session daemon on ${HOST_LABEL}`)
   await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'projects' })).toBeVisible()
   await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'scratch' })).toBeVisible()
   await expect(connecting).toHaveCount(0)
@@ -161,7 +161,7 @@ test('remote host connect failed: cause + next step are readable, Retry reconnec
   const down = list(page).locator(`.sps-host-note[data-host="${HOST}"]`)
   await expect(down).toBeVisible()
   await expect(down).toHaveAttribute('data-type', 'connect')
-  await expect(down.locator('.hft-headline')).toHaveText('Could not connect to Big dev box')
+  await expect(down.locator('.hft-headline')).toHaveText(`Could not connect to ${HOST_LABEL}`)
   await expect(down.locator('.hft-hint')).toContainText('ssh me@devbox.example.test')
   // The raw ssh text sits behind its fold, verbatim.
   await down.getByRole('button', { name: 'Show SSH output' }).click()
@@ -190,7 +190,7 @@ test('All tab: local folders show at once while the remote host is still connect
 
   // Local answers land and render while the remote host keeps connecting.
   await expect(list(page).locator('.sps-path-item.sps-live', { hasText: USR_DIR })).toBeVisible()
-  await expect(list(page).locator('.sps-host-connecting')).toContainText('Opening an SSH connection to Big dev box')
+  await expect(list(page).locator('.sps-host-connecting')).toContainText(`Opening an SSH connection to ${HOST_LABEL}`)
 })
 
 test('the connect step survives typing: no flash back to the generic spinner, follow-up polls wait less', async ({ page }) => {
@@ -267,7 +267,7 @@ test('All tab, two hosts: Retry on one host re-lists only that host', async ({ p
   await input(page).fill('/srv/')
   await expect(list(page).locator('.sps-path-item.sps-live', { hasText: 'shared' })).toBeVisible()
   const down = list(page).locator(`.sps-host-note[data-host="${HOST}"]`)
-  await expect(down.locator('.hft-headline')).toHaveText('Could not connect to Big dev box')
+  await expect(down.locator('.hft-headline')).toHaveText(`Could not connect to ${HOST_LABEL}`)
 
   const otherBefore = calls.filter(c => c.host === OTHER).length
   await down.getByRole('button', { name: 'Retry' }).click()
@@ -338,7 +338,7 @@ test('fresh remote host: a bare word lists the matching home folders, picking on
   const mark = requests.length
 
   await input(page).fill('work')
-  const home = list(page).locator('[data-section-id="home:devbox"]')
+  const home = list(page).locator(`[data-section-id="home:${HOST}"]`)
   const label = home.locator('.sps-section-label')
   await expect(label).toBeVisible()
   expect(await label.innerText()).toContain('home folders')

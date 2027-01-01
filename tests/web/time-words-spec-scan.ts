@@ -59,12 +59,21 @@ export function datedOnly(text: string): string | null {
   return `asks for "${month[0]} ... clock" only`;
 }
 
+/** A day after its month, at the end of the pattern or with a comma: no year may stand there. */
+const YEARLESS = new RegExp(String.raw`\[A-Z\]\[a-z\]\{2\} ${D}${N}(?:\$|,(?! ?(?:${D}\{4\}|${D}{4})))`);
+
+/** What the literal's text asks for when a day of another year, which carries its year after the comma, fails it, or null. */
+export function yearless(text: string): string | null {
+  const day = YEARLESS.exec(text);
+  return day ? `takes "${day[0]}" and no year after it` : null;
+}
+
 export interface SpecTimeHit { file: string; line: number; text: string }
 
 const kindOf = (file: string): ts.ScriptKind => /\.[mc]?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
 
-/** Every regular expression, string and template literal of one file that takes the dated form only. */
-export function scanSpecFile(file: string, src: string): SpecTimeHit[] {
+/** Every regular expression, string and template literal of one file that `tells` finds something in (by default: the dated form only). */
+export function scanSpecFile(file: string, src: string, tells: (text: string) => string | null = datedOnly): SpecTimeHit[] {
   if (!src.includes('\\d') && !src.includes('[0-9]')) return [];
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, kindOf(file));
   const hits: SpecTimeHit[] = [];
@@ -73,7 +82,7 @@ export function scanSpecFile(file: string, src: string): SpecTimeHit[] {
     if (n.kind === ts.SyntaxKind.RegularExpressionLiteral) text = n.getText(sf);
     // A string or template written for new RegExp(...): its doubled backslashes read as one.
     else if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateExpression(n)) text = n.getText(sf).replace(/\\\\/g, '\\');
-    if (text !== null && datedOnly(text)) hits.push({ file, line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, text });
+    if (text !== null && tells(text)) hits.push({ file, line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, text });
     if (!ts.isTemplateExpression(n)) ts.forEachChild(n, visit);
   };
   visit(sf);

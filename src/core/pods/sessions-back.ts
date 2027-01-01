@@ -184,7 +184,7 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   const since = Date.parse(o.since ?? '') || Date.parse(o.at) - UNKNOWN_MS
   // Nothing of it is in the pod: there is no conversation to go on with.
   if (o.since && s.taskId && Date.parse(s.startedAt ?? '') > since) return endedWithPod(s.taskId, [sid], 'Its machine was lost before anything of this conversation was kept.')
-  const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js')
+  const { updateSessionRecord, updateSessionRecordConditionally } = await import('../session-tracker.js')
   const { enqueueMessage, getQueue, placeAsFirstQueued } = await import('../session-message-queue.js')
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
   const { frameForSource } = await import('../sessions/send-frame.js')
@@ -205,8 +205,9 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
     await enqueueMessage(sid, frameForSource(body, 'pod-back'), { id, onceById: true, sentBy: 'agent', source: 'pod-back' })
     // Restart recovery may have taken the same loss on as the pod linked, or still be judging it: this message is
     // the one that carries it on, and the task is held until its CLI is up.
-    const loss = (await getSessionByClaudeId(sid))?.restartLoss
-    if (atWork && loss?.cause !== 'start_died') await updateSessionRecord(sid, { restartLoss: { ...(loss?.state === 'queued' || loss?.state === 'pending' ? loss : podLoss(s)), by: 'pod', state: 'sent', sentAt: new Date().toISOString(), reason: 'told as its pod came back', told: true } })
+    if (atWork) await updateSessionRecordConditionally(sid, ({ restartLoss: loss }) => ({
+      restartLoss: { ...(loss?.state === 'queued' || loss?.state === 'pending' ? loss : podLoss(s)), by: 'pod', state: 'sent', sentAt: new Date().toISOString(), reason: 'told as its pod came back', told: true },
+    }), (now) => now.restartLoss?.cause !== 'start_died')
     // Its CLI took them once, and that is remembered here by the line's id: sent again they would pass for read.
     const { forgetLineState } = await import('../../providers/line-consumption.js')
     for (const m of missing) if (m.lineUuid) forgetLineState(sid, m.lineUuid)
@@ -222,10 +223,10 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
     const { restartSession } = await import('../sessions/session-lifecycle.js')
     await restartSession(sid, { byWalnut: true }).catch((err: unknown) => log.session.warn('pods: a session was not started again after its machine was lost; its next message does that', { sessionId: sid, pod, error: String(err) }))
   }
-  const now = await getSessionByClaudeId(sid)
-  if (now?.restartLoss?.by === 'pod' && now.restartLoss.state === 'sent' && (now.process_status === 'running' || now.process_status === 'idle')) await updateSessionRecord(sid, { restartLoss: { ...now.restartLoss, state: 'resumed' } })
-  // Stopped by a person while it was away: nothing of it is brought back.
-  else if (now?.restartLoss?.by === 'pod' && now.restartLoss.state === 'queued') await updateSessionRecord(sid, { restartLoss: { ...now.restartLoss, state: 'skipped', reason: 'nothing to go on with' } })
+  // Its CLI is up: gone on with. Still queued: stopped by a person while it was away, and nothing of it is brought back.
+  await updateSessionRecordConditionally(sid, ({ restartLoss: loss }) => ({
+    restartLoss: loss!.state === 'sent' ? { ...loss!, state: 'resumed' } : { ...loss!, state: 'skipped', reason: 'nothing to go on with' },
+  }), ({ restartLoss: loss, process_status: up }) => loss?.by === 'pod' && (loss.state === 'queued' || (loss.state === 'sent' && (up === 'running' || up === 'idle'))))
   // No stream file has this name: the next state its host tells is taken as another file's, from its start.
   await updateSessionRecord(sid, { streamEpoch: `rewound:${sid}:${Date.parse(o.at)}`, consumedOffset: 0, followupSaidV: undefined })
 }

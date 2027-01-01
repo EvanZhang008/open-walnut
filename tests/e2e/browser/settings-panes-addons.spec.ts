@@ -107,7 +107,7 @@ interface CalendarMock {
 async function mockCalendar(page: Page, opts: { putDelayMs?: number; failEnabled?: boolean; refreshedDaysAgo?: number } = {}) {
   const cals = calendars()
   const source = {
-    id: 'eventkit', available: true, enabled: true, eventCount: 212,
+    id: 'eventkit', available: true, enabled: true, eventCount: 200,
     lastRefresh: new Date(Date.now() - (opts.refreshedDaysAgo ?? 0) * 86_400_000).toISOString(),
   }
   const mock: CalendarMock = { puts: [], maxInFlight: 0, hidden: () => cals.filter((c) => c.hidden).map((c) => c.id) }
@@ -161,7 +161,7 @@ test('C32 C33: calendar accounts are checklists with live counts, Refresh now ke
   await expect(master).toHaveAttribute('aria-checked', 'true')
   // 3 days ago reads as a weekday, never "ago".
   const refreshed = page.getByTestId('calendar-last-refreshed')
-  await expect(refreshed.locator('.settings-row-help')).toHaveText(/^(Today |Yesterday |[A-Z][a-z]{2} \d{1,2}, )\d{1,2}:\d{2}\s?(AM|PM), 212 events cached$/)
+  await expect(refreshed.locator('.settings-row-help')).toHaveText(/^(Today |Yesterday |[A-Z][a-z]{2} \d{1,2}(, \d{4})?, )\d{1,2}:\d{2}\s?(AM|PM), 200 events cached$/)
 
   await expect(page.getByTestId('calendar-account-group')).toHaveCount(3)
   await expect(countOf(page, 'Personal')).toHaveText('10 of 14 shown')

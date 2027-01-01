@@ -78,7 +78,7 @@
 .artifact-status:is([data-tone="waiting"], [data-tone="blocked"]) > .artifact-dot { background: currentColor; }
 /* Take it off: there for the pointer, the keys and a finger; no mark on a row that is only read. */
 .artifact-off { display: flex; align-items: center; justify-content: center; height: 20px; opacity: 0; }
-.artifact-item:is(:hover, :focus-within) .artifact-off { opacity: 1; }
+.artifact-item:hover .artifact-off, .artifact-item:focus-within .artifact-off { opacity: 1; }
 @media (hover: none) { .artifact-off { opacity: 1; } }
 .artifact-add { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 4px; padding: 8px 8px 0; border-top: 1px solid var(--border); }
 .artifact-failed { flex: none; margin: 0; padding: 6px 8px 0; font-size: var(--font-size-sm); color: var(--error); }

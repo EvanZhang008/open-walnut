@@ -63,7 +63,7 @@ const word = (page: Page) => page.getByTestId('rh-leader-hosts-state')
 const again = (page: Page) => page.getByTestId('rh-leader-check-again')
 const T = '\\d{1,2}:\\d{2}\\s?[AP]M'
 /** A moment the line names with its day when it is not today (time-words.ts pointInTime). */
-const D = `(?:(?:yesterday|today) |[A-Z][a-z]{2} \\d{1,2}, )?${T}`
+const D = `(?:(?:yesterday|today) |[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})?, )?${T}`
 
 async function shot(page: Page, name: string) {
   const dir = process.env.LEADER_AWAY_SHOTS

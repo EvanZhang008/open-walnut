@@ -220,6 +220,7 @@ const RAW_READERS: Record<string, string> = {
   'src/core/event-types.ts': 'the session:result payload',
   'src/web/server.ts': 'a session:result: an intermediate result is no turn end',
   'src/core/session-auto-continue.ts': 'a session:result: an intermediate result is no turn end',
+  'src/core/session-auto-recover.ts': 'a session:result: an intermediate result is no turn end, so it does not start the count of failed resumes again',
   'src/core/session-hooks/derive/session.ts': 'a session:result: an intermediate result is no turn end',
   'src/core/sessions/lane-turn-gate.ts': 'a session:result: an intermediate result is no turn end',
   'src/core/sessions/lane-turn.ts': 'a session:result: an intermediate result is no turn end',

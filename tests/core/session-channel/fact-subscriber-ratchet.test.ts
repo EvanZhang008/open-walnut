@@ -16,7 +16,7 @@ import path from 'node:path'
 import { SESSION_EVENT_CLASS } from '../../../src/core/session-channel/event-classes.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
-const GATE = /\b(judgeOf|judgingHostOf|judgeOfRecord|judgedHere|judgedHereOnly|judgedHereRecords|routeHostJudgedEvent)\(/
+const GATE = /\b(judgeOf|judgingHostOf|judgeOfRecord|judgedHere|judgedHereOnly|judgedHereRecords|recoveryJudgedElsewhere|routeHostJudgedEvent)\(/
 
 /** Subscribers that keep the leader's own data from the forwarded facts: no judge needed. */
 const LEADER_DATA_ONLY: Record<string, string> = {

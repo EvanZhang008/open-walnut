@@ -293,6 +293,21 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
       { message: 'the column stops drawing', intervals: [1_000], timeout: 30_000 }).toBe(true)
     return last
   }
+  /** An open draws only the rows near the reader (older-rows-rest.ts): the chat's first row asked for
+   *  draws the whole window, and its end again leaves the column following the live end. */
+  const drawWholeWindow = async (rows: number) => {
+    const chat = column.locator('.session-history')
+    const box = (await chat.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.wheel(0, -60)
+    // The key is the chat's only while no field has the focus (box-keys.ts): the search box had it.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('Home')
+    await expect.poll(chatRows, { message: 'chat rows drawn once the first one is asked for: the whole default window', timeout: 30_000 }).toBeGreaterThanOrEqual(rows)
+    await drawnRows()
+    await page.mouse.wheel(0, 1_000_000)
+    await expect.poll(() => chat.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { message: 'the chat back at its end', timeout: 30_000 }).toBeLessThanOrEqual(2)
+  }
   const lastRowText = () => column.locator('.session-msg').last().innerText().catch(() => '')
   /** A column under another page reads its turns once Home shows it again (useSessionHistory
    *  `enabled`): Home, its reads in, its rows counted; then the Routines page on top again.
@@ -333,6 +348,7 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
   // drawn on Home first, as the after reading has it, so the heap between them is the replay's.
   await openColumn()
   await settle()
+  await drawWholeWindow(Math.floor(DEFAULT_WINDOW_TURNS * rowsPerTurn))
   const rowsBefore = await drawnRows()
   const lastBefore = await lastRowText()
   await openRoutines()

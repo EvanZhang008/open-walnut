@@ -272,7 +272,8 @@ describe.skipIf(!NODE)('the compiled file, from every way it arrives', () => {
       expect((await w.api('GET', '/api/v1/status')).json?.version, serverLog(w)).toBe(NEW)
       const { json: status } = await w.api('GET', '/api/system/update')
       expect(status.install).toMatchObject({ kind: 'npm', manager: 'npm', packageRoot: fs.realpathSync(pkgRoot) })
-      expect(status.install.relaunch).toEqual([node, path.join(fs.realpathSync(pkgRoot), 'bin/open-walnut.js')])
+      // A running node names itself by its real file, which a link on PATH (/usr/local/bin/node) may not be.
+      expect(status.install.relaunch).toEqual([fs.realpathSync(node), path.join(fs.realpathSync(pkgRoot), 'bin/open-walnut.js')])
       expect(JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8')).version).toBe(NEW)
       expect(fs.readdirSync(path.join(pkgRoot, 'node_modules/@open-walnut'))).toEqual([HOST])
     } finally {

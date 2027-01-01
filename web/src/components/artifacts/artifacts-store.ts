@@ -19,9 +19,6 @@ export const placeKey = (p: ArtifactPlace): string => ('task' in p ? `task:${p.t
 export const servedOf = (key: string): Served | undefined => served.get(key);
 export const subscribeArtifacts = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
-/** What he has begun to type in a place's Add field, kept through any close of its list. */
-export const addDrafts = new Map<string, string>();
-
 const sameRows = (a: readonly ArtifactRow[], b: readonly ArtifactRow[]) => a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
 
 function keep(entries: Iterable<[string, Served]>): void {

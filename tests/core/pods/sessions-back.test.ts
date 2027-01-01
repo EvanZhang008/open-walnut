@@ -10,6 +10,10 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
   getSessionByClaudeId: async () => { w.looked++; return { ...w.record } },
   listSessionsWhere: async (k: (s: object) => boolean) => [{ ...w.record }].filter(k),
   updateSessionRecord: async (_s: string, u: object) => { if (w.failRestore-- > 0) throw new Error('no answer'); Object.assign(w.record, u) },
+  updateSessionRecordConditionally: async (_s: string, u: (now: object) => object, when: (now: object) => boolean) => {
+    if (w.failRestore-- > 0) throw new Error('no answer')
+    return when(w.record) ? Object.assign(w.record, u(w.record)) : null
+  },
 }))
 vi.mock('../../../src/core/sessions/held-notices.js', () => ({ holdNotice: async () => { w.held++; return true } }))
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({ restartSession: async () => { w.restarts++; w.onRestart?.() } }))

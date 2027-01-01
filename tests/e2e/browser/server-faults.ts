@@ -7,7 +7,7 @@
  * fast the first page opens decides whether it meets one (2026-12-27, the nightly run). Only that code,
  * read in the body. `expected`: what else the spec's own fixture answers by design.
  */
-import type { Page } from '@playwright/test'
+import type { Page, Response } from '@playwright/test'
 import { NOTES_INDEX_BUILDING } from '../../../src/core/notes-index-errors'
 import { errorBodyCode } from '../../../web/src/api/coming-back-codes'
 
@@ -18,8 +18,13 @@ export function watchServerFaults(page: Page, found: string[], expected: (status
     const at = new URL(response.url()).pathname
     if (status < 500 || expected(status, at)) return
     const fault = () => { found.push(`${status} ${at}`) }
-    if (status !== 503 || !at.startsWith('/api/notes-v2')) return fault()
-    reads.push(response.json().then((body) => { if (errorBodyCode(body) !== NOTES_INDEX_BUILDING) fault() }, fault))
+    reads.push(isNotesIndexBuilding(response).then((building) => { if (!building) fault() }))
   })
   return async () => { await Promise.all(reads) }
+}
+
+/** Whether this answer is the server saying the notes are still being indexed, and nothing else. */
+export async function isNotesIndexBuilding(response: Response): Promise<boolean> {
+  if (response.status() !== 503 || !new URL(response.url()).pathname.startsWith('/api/notes-v2')) return false
+  return errorBodyCode(await response.json().catch(() => null)) === NOTES_INDEX_BUILDING
 }

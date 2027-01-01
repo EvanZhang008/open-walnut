@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { pointInTime } from '../../src/core/time-words';
-import { browserTestFiles, datedOnly, scanSpecFile, type SpecTimeHit } from './time-words-spec-scan';
+import { browserTestFiles, datedOnly, scanSpecFile, yearless, type SpecTimeHit } from './time-words-spec-scan';
 
 const ROOT = path.resolve(__dirname, '../..');
 const WEB_SRC = path.join(ROOT, 'web/src');
@@ -401,6 +401,23 @@ describe('browser tests take a near day in words (time-words-spec-scan.ts)', () 
       // A date with no clock is not a point in time.
       String.raw`/[A-Z][a-z]{2} \d{1,2}, \d{4}/`,
     ]) expect(datedOnly(p), p).toBeNull();
+  });
+
+  it('a day in a browser test\'s pattern may carry its year: red from New Year on otherwise', () => {
+    const dir = path.join(ROOT, 'tests/e2e/browser');
+    for (const p of [
+      String.raw`/^(Today |Yesterday |[A-Z][a-z]{2} \d{1,2}, )\d{1,2}:\d{2}$/`,
+      String.raw`/^(Yesterday|[A-Z][a-z]{2} \d\d?,) \d{1,2}:\d{2}$/`,
+      String.raw`/^on [A-Z][a-z]{2} \d{1,2}$/`,
+    ]) expect(yearless(p), p).not.toBeNull();
+    for (const p of [
+      String.raw`/^(Today |[A-Z][a-z]{2} \d{1,2}(, \d{4})?, )\d{1,2}:\d{2}$/`,
+      String.raw`/^on [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?$/`,
+      String.raw`/[A-Z][a-z]{2} \d{1,2}, \d{4}/`,
+      String.raw`/[A-Z][a-z]{2} \d/`,
+    ]) expect(yearless(p), p).toBeNull();
+    const bad = browserTestFiles(dir).flatMap((f) => scanSpecFile(path.relative(dir, f), fs.readFileSync(f, 'utf8'), yearless)).map((h) => `tests/e2e/browser/${h.file}:${h.line} ${h.text.slice(0, 120)}`);
+    expect(bad, 'write (, \\d{4})? after the day').toEqual([]);
   });
 
   it('no browser test takes only the dated form of a time, unless DATED_ON_PURPOSE says why', () => {

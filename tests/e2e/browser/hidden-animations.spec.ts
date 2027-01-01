@@ -433,6 +433,8 @@ async function chatOfDots(page: Page, kind: Kind = 'dot'): Promise<{ dots: () =>
   }
   const settled = async (where: string) => {
     await expect.poll(async () => far(await dots()).filter((d) => d.state === 'running').length, { timeout: 15_000, message: `${where}: Working dots running more than ${well} px out of view` }).toBe(0)
+    // A dot that came near runs on the observer's next word, a few frames on (about 0.12 s on a test machine).
+    await observersTold(page)
     expect((await dots()).filter((d) => d.past < just && d.state !== 'running'), `${where}: dots on show, or no farther out than ${just} px, that stand still`).toEqual([])
     await noHiddenRunning(page, where)
   }

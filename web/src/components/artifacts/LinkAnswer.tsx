@@ -11,7 +11,7 @@ import { useTaskLabel } from '@/hooks/useEntityLabels';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { NO_MAKER } from './ArtifactMade';
 import { plainSnippet } from '@/utils/plain-snippet';
-import { dayDate, fullTime } from '@/utils/time';
+import { dayDate, fullTime, lineStart } from '@/utils/time';
 import { linkKindGroup, linkTagLabel, type LinkFound, type LinkHolder } from '../../../../src/core/link-tags';
 import '@/styles/artifacts.css';
 
@@ -46,7 +46,7 @@ function TaskLine({ id, title, children }: { id: string; title: string; children
   );
 }
 
-const Holder = ({ h }: { h: LinkHolder }) => <TaskLine id={h.id} title={h.title}>{h.at ? <span title={fullTime(h.at)}>{dayDate(h.at)}</span> : null}</TaskLine>;
+const Holder = ({ h }: { h: LinkHolder }) => <TaskLine id={h.id} title={h.title}>{h.at ? <span title={fullTime(h.at)}>{lineStart(dayDate(h.at))}</span> : null}</TaskLine>;
 
 function Found({ link }: { link: LinkFound }) {
   const openThread = useOpenThread(), leave = useContext(Leave);

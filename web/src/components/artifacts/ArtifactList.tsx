@@ -3,7 +3,7 @@
  * field that adds a link or a file. Drawn in the head's flyout (ArtifactHead.tsx) and in the session
  * header's tags list (TaskArtifacts below). While it is open its rows stay where they are: one that
  * reaches the place meanwhile is there when the list is opened again. What he is typing is never
- * touched, and is still in the field after any close (artifacts-store.ts addDrafts).
+ * touched, and is still in the field after any close (useDraft).
  */
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -13,11 +13,13 @@ import { ICON_CLOSE } from '@/components/common/Icons';
 import { ChangePill } from '@/components/tasks/ChangePill';
 import { changeOfTag } from '@/components/tasks/change-status';
 import { LinkKindIcon } from '@/components/tasks/LinkKindIcon';
+import { useDraft } from '@/hooks/useDraft';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenFile } from '@/hooks/useOpenFile';
+import { draftKey } from '@/utils/drafts';
 import { log } from '@/utils/log';
 import { ArtifactByLine, ArtifactMade } from './ArtifactMade';
-import { addDrafts, askPlace, changePlace, placeKey } from './artifacts-store';
+import { askPlace, changePlace, placeKey } from './artifacts-store';
 import { useTaskArtifacts, type Artifacts } from './useArtifacts';
 import '@/styles/artifacts.css';
 
@@ -100,10 +102,7 @@ export function ArtifactRows({ place, artifacts, threads, onChanged }: {
   // Asked again as it opens: a link that is on the record alone changes no tag the page could see.
   useEffect(() => { if (open) askPlace(place); }, [open, key]); // eslint-disable-line react-hooks/exhaustive-deps -- the place, by its key
   const drawn = held.current.targets.flatMap((x) => last.current.get(x) ?? []);
-  const [text, setText] = useState(() => addDrafts.get(key) ?? '');
-  const type = (words: string) => { setText(words); if (words) addDrafts.set(key, words); else addDrafts.delete(key); };
-  const typed = useRef(text);
-  typed.current = text;
+  const draft = useDraft(draftKey('artifact-add', key)), { text } = draft;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const change = async (what: { add: string } | { remove: string }) => {
@@ -118,7 +117,7 @@ export function ArtifactRows({ place, artifacts, threads, onChanged }: {
         const put = [...there].filter((x) => !shown.includes(x));
         hold([...shown, ...put]);
         // Words he typed while it was on its way are his next one.
-        if (typed.current.trim() === what.add) type('');
+        draft.clear(draft.key, what.add);
         for (const x of put) onChanged?.(x, true);
       } else if (!there.has(what.remove)) {
         hold(shown.filter((x) => x !== what.remove));
@@ -147,7 +146,7 @@ export function ArtifactRows({ place, artifacts, threads, onChanged }: {
         })}
       </div>
       <form className="artifact-add" onSubmit={add}>
-        <input className="wn-input" data-testid="artifact-add-input" aria-label="Add a link or a file path" placeholder="Add a link or a file path" value={text} onChange={(e) => { type(e.target.value); setFailed(null); }} />
+        <input className="wn-input" data-testid="artifact-add-input" aria-label="Add a link or a file path" placeholder="Add a link or a file path" data-draft-key={draft.key} value={text} onChange={(e) => { draft.setText(e.target.value); setFailed(null); }} />
         <button type="submit" className="btn btn-sm" data-testid="artifact-add" disabled={busy || !text.trim()}>Add</button>
       </form>
       {failed && <p className="artifact-failed" role="alert" data-testid="artifact-failed">{failed}</p>}

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, type Page, type Request } from '@playwright/test'
+import { isNotesIndexBuilding } from './server-faults'
 
 interface LogSnapshot {
   sizes: Map<string, number>
@@ -177,7 +178,10 @@ export async function installBrowserAudit(page: Page, walnutHome: string): Promi
   assertClean(allowances?: AuditAllowances): Promise<void>
 }> {
   const baseline = await snapshotLogs(walnutHome)
-  const consoleErrors: string[] = []
+  const consoleErrors: Array<{ text: string; url: string }> = []
+  // A server that just started answers a notes read "still indexing" (server-faults.ts): the address of each.
+  const indexBuilding: string[] = []
+  const bodyReads: Promise<void>[] = []
   const pageErrors: string[] = []
   const failedRequests: Array<{ method: string; url: string; errorText?: string }> = []
   const httpErrors: Array<{ status: number; method: string; url: string }> = []
@@ -189,7 +193,7 @@ export async function installBrowserAudit(page: Page, walnutHome: string): Promi
     if (isFixtureRemoteListDirs400(message.text(), message.location().url ?? '')) return
     if (isFixtureAiSearchDisabled503(message.text(), message.location().url ?? '')) return
     if (isBenignPlanProbe404(message.text(), message.location().url ?? '')) return
-    consoleErrors.push(message.text())
+    consoleErrors.push({ text: message.text(), url: message.location().url ?? '' })
   })
   page.on('pageerror', (error) => pageErrors.push(error.message))
   // A request still in flight when the page navigates (a reload, a goto) is cut by
@@ -233,11 +237,11 @@ export async function installBrowserAudit(page: Page, walnutHome: string): Promi
     if (response.status() === 404
       && response.request().method() === 'GET'
       && /\/api\/sessions\/[^/]+\/plan(?:\?|$)/.test(response.url())) return
-    httpErrors.push({
-      status: response.status(),
-      method: response.request().method(),
-      url: response.url(),
-    })
+    const fault = { status: response.status(), method: response.request().method(), url: response.url() }
+    bodyReads.push(isNotesIndexBuilding(response).then((building) => {
+      if (building) indexBuilding.push(fault.url)
+      else httpErrors.push(fault)
+    }))
   })
 
   return {
@@ -271,6 +275,14 @@ export async function installBrowserAudit(page: Page, walnutHome: string): Promi
       }
       const unexpectedFailures = failedRequests.filter((failure) =>
         !standardAbort(failure) && !allowances.requestFailure?.(failure))
+      await Promise.all(bodyReads)
+      // The browser's own line for each of those answers, and no more lines than answers.
+      const building = [...indexBuilding]
+      const isIndexBuildingLine = ({ text, url }: { text: string; url: string }) => {
+        const at = /^Failed to load resource: the server responded with a status of 503/.test(text) ? building.indexOf(url) : -1
+        if (at >= 0) building.splice(at, 1)
+        return at >= 0
+      }
       const unexpectedHttp = httpErrors.filter((response) => !allowances.http?.(response))
 
       // One line of this page's own, so the tab filter below always has one to find
@@ -281,7 +293,7 @@ export async function installBrowserAudit(page: Page, walnutHome: string): Promi
       // this one is in the server's log, so is every line before it.
       await expect.poll(() => logged(walnutHome, baseline, probe), { message: 'the page\'s log reached the server', timeout: 30_000 }).toBe(true)
       expect(
-        consoleErrors.filter((message) =>
+        consoleErrors.filter((line) => !isIndexBuildingLine(line)).map((line) => line.text).filter((message) =>
           !isExpectedNavigationAbort(message) && !allowances.consoleError?.(message)),
         'console.error output',
       ).toEqual([])

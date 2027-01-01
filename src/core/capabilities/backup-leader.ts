@@ -19,7 +19,9 @@ export const backupLeader = defineCapability({
   reads: [
     'src/core/leader/backup-leader.ts',
     'src/core/leader/companion-machine.ts',
+    'src/core/leader/host-started.ts',
     'src/core/server-role.ts',
+    'src/web/routes/host-started-tasks-v1.ts',
     'src/web/routes/session-stop-v1.ts',
   ],
 })

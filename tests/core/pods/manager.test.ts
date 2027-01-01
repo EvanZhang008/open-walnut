@@ -58,6 +58,10 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
   listSessionsWhere: async (k: (s: unknown) => boolean) => w.sessions.filter(k),
   getSessionByClaudeId: async (sid: string) => w.sessions.find((s) => s.claudeSessionId === sid),
   updateSessionRecord: async (sid: string, u: object) => { Object.assign(w.sessions.find((s) => s.claudeSessionId === sid) ?? {}, u) },
+  updateSessionRecordConditionally: async (sid: string, u: (now: object) => object, when: (now: object) => boolean) => {
+    const row = w.sessions.find((s) => s.claudeSessionId === sid)
+    return row && when(row) ? Object.assign(row, u(row)) : null
+  },
 }))
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({ restartSession: async (sid: string) => { w.steps.push(`restart ${sid}`) } }))
 vi.mock('../../../src/core/sessions/resend-already-ran.js', () => ({ lineTakenByHost: async (a: { lineUuid: string }) => (w.taken.includes(a.lineUuid) ? 'taken' : 'no') }))

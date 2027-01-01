@@ -178,9 +178,9 @@ describe('Find a setting matcher', () => {
     const experimental = ENTRIES.find((e) => e.key === 'experimental')!
     const ids = (q: string) => { const shown = rowsShown(experimental, q); return shown && [...shown].sort() }
 
-    it('2026-12-21 QA: "thread" leaves only the Threads row of Experimental', () => {
-      expect(ids('thread')).toEqual(['experimental-threads'])
-      expect(ids('  THREADS ')).toEqual(['experimental-threads'])
+    it('"thread" leaves only the rows of Experimental that are about threads', () => {
+      expect(ids('thread')).toEqual(['experimental-artifacts_shown', 'experimental-threads'])
+      expect(ids('  THREADS ')).toEqual(['experimental-artifacts_shown', 'experimental-threads'])
       // A word the pane's name holds next to a row's word: still the row.
       expect(ids('experimental threads')).toEqual(['experimental-threads'])
     })
