@@ -80,6 +80,10 @@ describe('the cards drawn with their dots (feedItems)', () => {
   it('one dot where each run of waiting cards lands, beside a drawn card', () => {
     expect(shape(feedItems([card('a'), card('n1'), card('n2'), card('b'), card('n3')], feed(['n1', 'n2', 'n3']), draw))).toEqual(['a', 'dot:n1+n2', 'b', 'dot:n3'])
   })
+  it('a waiting card he dealt with in a card floating over the page has no dot; one beside it that is new keeps the dot of both', () => {
+    const quiet = { ...feed(['n1', 'n2', 'n3']), quiet: new Set(['n1', 'n3']) }
+    expect(shape(feedItems([card('a'), card('n1'), card('n2'), card('b'), card('n3')], quiet, draw))).toEqual(['a', 'dot:n1+n2', 'b'])
+  })
   it('a section with nothing drawn draws no dot of its own (the layer has it)', () => {
     expect(shape(feedItems([card('n1')], feed(['n1']), draw))).toEqual([])
   })

@@ -15,7 +15,7 @@ import { nodeSays } from './thread-reply-card-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000', CANS = 'th-0f8900000000', TILES = 'th-0f8a00000000', LATE = 'th-0f8b00000000', ROSES = ['th-0f8c00000000', 'th-0f8d00000000'] as const
+const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000', CANS = 'th-0f8900000000', TILES = 'th-0f8a00000000', LATE = 'th-0f8b00000000', FERNS = 'th-0f8e00000000', ROSES = ['th-0f8c00000000', 'th-0f8d00000000'] as const
 const PARA = 'The bed by the wall dries first, so it takes the water before the others. '
 let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
@@ -33,6 +33,7 @@ test.beforeAll(async ({ request }) => {
     { ...thread(FENCE, 'Paint the fence', [q(55, 'How is the fence?', 'One coat is on.')], 47), ...watched },
     { ...thread(CANS, 'Fill the cans', [q(56, 'How many cans?', 'Two of them.')], 48), ...watched },
     { ...thread(TILES, 'Lay the tiles', [q(57, 'Which tiles?', 'The grey ones.')], 49), ...watched },
+    { ...thread(FERNS, 'Move the ferns', [q(59, 'Are they moved?', 'Half of them.', true)], 53), ...watched },
     ...ROSES.map((id, i) => ({ ...thread(id, `Dig the rose bed ${i + 1}`, [q(70, 'Is the water on?', PARA.repeat(5)), q(58, 'What does the soil say?', 'Not tested yet.')], 51 + i), ...watched })),
     // As a turn's end files its answer: said twelve seconds before it was filed (its marks: core/org/thread-watch-stamp.ts).
     { ...thread(LATE, 'Dig the pond', [...Array.from({ length: 5 }, (_, i) => q(90 - i * 10, `How deep is end ${i + 1}?`, PARA.repeat(9))), { ...q(3, 'Is it dug?', ''), answer: { text: 'The pond is dug.', at: ago(2), filedAt: ago(1.8), part: true } }], 50), watched: { at: ago(150), by: 'human', newsAt: ago(1.8), newsFrom: ago(2), seenAt: ago(5) } },
@@ -501,6 +502,24 @@ for (const [i, width] of ([1568, 390] as const).entries()) test(`nothing moves a
   expect(await press(float.getByTestId('org-answer-option').filter({ hasText: 'Leave it' }), '"how":"choice"'), 'his choice').toEqual([])
   await expect(float.getByTestId('org-answer-option').filter({ hasText: 'Leave it' }), 'what he chose stays in sight').toBeInViewport()
   await shot(page, `read-20-${width}-chosen`)
+})
+
+test('a card that waits behind the dot of the list loses it once he has dealt with it in the pop-up, and gets it again with the next news', async ({ page, request }) => {
+  await open(page, 1568)
+  const float = page.getByTestId('thread-watch-card'), dot = page.locator(`${RAIL} [data-testid="thread-feed-dot"][data-ids*="${FERNS}"]`)
+  await nodeSays(request, look!.lead, FERNS, { state: 'needs', ask: 'Shall I water them now?', reply: 'All of them are moved.', options: ['Water them', 'Wait'], user_kind: 'user_own', user_kind_why: 'Only the gardener knows' })
+  await expect(dot, 'it waits').toHaveCount(1)
+  await openAt(page, 1568, FERNS, 'Move the ferns')
+  await float.getByTestId('org-answer-option').filter({ hasText: 'Wait' }).click()
+  await expect(dot, 'nothing on it is for him').toHaveCount(0)
+  await float.getByTestId('thread-watch-close').click()
+  await expect(float).toHaveCount(0)
+  await framesDrawn(page, 30)
+  await expect(dot).toHaveCount(0)
+  await expect(card(page, FERNS), 'the list drew nothing under him').toHaveCount(0)
+  await shot(page, 'read-21-dealt-with')
+  await nodeSays(request, look!.lead, FERNS, { state: 'answered', reply: 'One of them has a new leaf.' })
+  await expect(dot.or(card(page, FERNS)), 'new again: its dot, or the card itself so soon after his press').toHaveCount(1)
 })
 
 test('more than the card has room for: the dot stays until the newest was in sight, and it opens where he left off', async ({ page, request }) => {

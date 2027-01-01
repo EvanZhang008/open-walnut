@@ -90,14 +90,14 @@ function DotInList({ ids, onLand }: { ids: string[]; onLand: () => void }) {
 
 /**
  * The cards of one section as drawn: the waiting ones left out, and one dot at the place of each run
- * of waiting cards that has a drawn card beside it (FeedSections' layer draws the others).
+ * of waiting cards that has a drawn card beside it (FeedSections' layer draws the others) and something to show him.
  */
 export function feedItems(list: readonly OrgThread[], feed: FeedHold | null | undefined, card: (t: OrgThread) => ReactNode): ReactNode[] {
   if (!feed?.waiting.size) return list.map((t) => card(t));
   const out: ReactNode[] = [];
   let run: string[] = [];
   const end = (hasDrawn: boolean) => {
-    if (run.length && hasDrawn) { const ids = run; out.push(<DotInList key={`dot-${ids[0]}`} ids={ids} onLand={() => feed.land(ids)} />); }
+    if (hasDrawn && run.some((id) => !feed.quiet?.has(id))) { const ids = run; out.push(<DotInList key={`dot-${ids[0]}`} ids={ids} onLand={() => feed.land(ids)} />); }
     run = [];
   };
   const anyDrawn = list.some((t) => !feed.waiting.has(t.id));

@@ -23,7 +23,8 @@
  * lands no waiting card). The rule that drew a new card in view at the very top (shows-new-at-top.ts) answers no.
  * Nothing waits on the first draw, in a section he just opened, or in a folded one.
  * A card that waits and is open in a card floating over the page (floating-card.ts) goes on waiting whatever he presses there, and
- * after it closes: drawn by that press, the list and its bar moved under the card he was reading.
+ * after it closes: drawn by that press, the list and its bar moved under the card he was reading. With nothing left on it for him
+ * its dot goes, as it would point at what he has dealt with; the next news on it lights the dot again.
  * Any other move the user's own action caused never waits (else a card would vanish on Unsnooze and stand
  * behind a dot until a click): R1 is for what others send. His actions are
  * known where every write of his passes (api/own-thread-writes.ts ownMove), never per key.
@@ -209,6 +210,8 @@ export interface FeedDot { key: string; ids: string[]; place: Place }
 export interface FeedHold {
   /** The cards not drawn yet. */
   waiting: ReadonlySet<string>;
+  /** Those of them he dealt with where they floated over the page, with nothing new for him since: they wait with no dot. */
+  quiet?: ReadonlySet<string>;
   dots: FeedDot[];
   /** A card for him that landed above the view, not seen since: the top dot scrolls to it. */
   above: string | null;
@@ -289,5 +292,6 @@ export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>,
     const d = dots.get(key);
     if (d) d.ids.push(id); else dots.set(key, { key, ids: [id], place });
   }
-  return { waiting: new Set(decided.waiting.keys()), dots: [...dots.values()], above: present[0] ?? null, land, seen };
+  const quiet = new Set([...decided.waiting.keys()].filter((id) => staysAway(id) && !forHim(cardIn(sections, id)!)));
+  return { waiting: new Set(decided.waiting.keys()), quiet, dots: [...dots.values()].filter((d) => d.ids.some((id) => !quiet.has(id))), above: present[0] ?? null, land, seen };
 }
