@@ -19,7 +19,7 @@ import type { PlacedView, ViewPlace } from '@/components/org/thread-cards-tree-m
 import { partStands, partsRead, rowOffset, rowRead } from '@/components/org/thread-row-read';
 import { PLACE_BOTTOM_PX, placeDrift, readPlace, type ReadingPlace } from '@/components/sessions/reading-place';
 import { scrollBoxOf } from './scroll-box';
-import { ROW_LISTS, rowBox, rowOff, rowPlace, type RowList, type RowPlace } from './self-move-back';
+import { ROW_LISTS, emptyComposer, rowBox, rowOff, rowPlace, type RowList, type RowPlace } from './self-move-back';
 import { hasUnsentWords, isTypingBox, listUnsavedWork } from './unsaved-work';
 import { shownViews } from './view-memory';
 import { leaveWindowOwn } from './window-own';
@@ -56,6 +56,8 @@ export interface PageLook {
   lists: Record<string, ListPlace>;
   /** Home's list and the Org list, where they are scrolled: the row read. */
   rows: Partial<Record<RowList, RowPlace>>;
+  /** The empty message box the cursor is in. */
+  cursor?: string;
 }
 
 const onScreen = (el: Element): boolean => el.getClientRects().length > 0 && !insideAwayHome(el);
@@ -82,6 +84,8 @@ export function lookAt(doc: Document = document, path: string = location.pathnam
     look.lists[key] = { view: viewIn(list), row, ...(parts.length ? { parts } : {}), ...(card !== undefined ? { card } : {}) };
   }
   for (const name of ROW_LISTS) { const box = rowBox(name, doc), place = box && onScreen(box) ? rowPlace(name, box) : null; if (place) look.rows[name] = place; }
+  const cursor = emptyComposer(doc.activeElement);
+  if (cursor !== null) look.cursor = cursor;
   return look;
 }
 
@@ -161,6 +165,7 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
   for (const [key, place] of Object.entries(was.chats)) found.push(() => { const box = chats.get(key); return box ? chatMoved(place, box) : lost('chat'); });
   for (const [key, place] of Object.entries(was.lists)) found.push(() => { const list = lists.get(key); return list ? listMoved(place, list) : lost('threads list'); });
   for (const [name, place] of Object.entries(was.rows ?? {})) found.push(() => rowMoved(name as RowList, place, doc));
+  if (was.cursor !== undefined) found.push(() => (emptyComposer(doc.activeElement) === was.cursor ? null : lost('cursor')));
   for (const read of found) {
     const one = read();
     if (one?.lost) return one;
@@ -211,9 +216,11 @@ export function losesAt(doc: Document = document): string | null {
 }
 
 /**
- * What keeps the page from moving itself: what it would lose, and the cursor in a box, empty or not. Back at
- * the window he types on where it stood, and after a load it stands nowhere.
+ * What keeps the page from moving itself: what it would lose, and the cursor in a box. Back at the window he
+ * types on where it stood, and after a load it stands nowhere. The one that comes back is in a session's empty
+ * message box (self-move-back.ts): it is left there by every message sent, so it would hold most windows.
  */
-export const holdsAt = (doc: Document = document): string | null => losesAt(doc) ?? (isTypingBox(doc.activeElement) ? 'the cursor is in a box' : null);
+export const holdsAt = (doc: Document = document): string | null => losesAt(doc)
+  ?? (isTypingBox(doc.activeElement) && !(emptyComposer(doc.activeElement) !== null && onScreen(doc.activeElement!)) ? 'the cursor is in a box' : null);
 
 export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(), holds: () => holdsAt(), leave: () => leaveWindowOwn(shownViews()), look: () => lookAt(), moved: (was) => movedFrom(was) };

@@ -41,6 +41,7 @@ import { caretOf } from '@/utils/caret-put';
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
+import { cursorBack } from '@/utils/self-move-back';
 import { sendingKept } from '@/utils/kept-attachments-key';
 import { onDraftFollowed, takeFollowedDraft } from '@/utils/followed-draft';
 import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, holdsWords, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, saveBoxWords, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, withoutWords, writeDraft, type DraftOrigin } from '@/utils/drafts';
@@ -996,7 +997,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
   // A box mounted in place of the one the person was typing in takes the caret back
   // (utils/composer-caret-keep.ts), so the keys after a re-mount are not typed onto the page.
-  useLayoutEffect(() => { const box = textareaRef.current; caretBackOnMount(box); return () => caretGoesWith(box); }, []);
+  useLayoutEffect(() => { const box = textareaRef.current; caretBackOnMount(box); cursorBack(box); return () => caretGoesWith(box); }, []);
 
   // Unmount, or the page going right after a key: the pending save is written now, not dropped with its timer.
   // In the commit that takes the box away, before a box that comes in its place reads the draft.

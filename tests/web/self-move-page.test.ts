@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { holdCapture, holdDictationMic, holdLiveTake } from '../../web/src/utils/dictation-live'
 import { holdPage } from '../../web/src/utils/page-hold'
-import { backToRow, rowBox } from '../../web/src/utils/self-move-back'
+import { backToRow, cursorBack, rowBox } from '../../web/src/utils/self-move-back'
 import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
 
 /** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-y stands there. */
@@ -112,13 +112,50 @@ describe('what keeps a hidden page from moving itself', () => {
   })
 
   it.each([
-    ['an empty composer', '<textarea id="x"></textarea>'], ['an empty search', '<input id="x" type="search">'],
+    ['a card\'s empty reply box', '<textarea id="x"></textarea>'], ['the chat slot\'s empty box, no session\'s', '<div class="session-panel"><div class="chat-input-container"><textarea id="x" data-draft-key="draft:new"></textarea></div></div>'], ['an empty search', '<input id="x" type="search">'],
     ['an edited block', '<div id="x" contenteditable="true"></div>'], ['a saved note', '<div id="x" class="ProseMirror" contenteditable="true">saved</div>'],
   ])('the cursor in %s keeps it from moving, and no lost file from being fetched', (_name, html) => {
     const doc = pageOf(QUIET + html)
     Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => doc.getElementById('x') })
     expect(holdsAt(doc)).toBe('the cursor is in a box')
     expect(losesAt(doc)).toBeNull()
+  })
+
+  describe('the cursor in a session\'s empty message box', () => {
+    const on = (focus: string, more = '') => {
+      const doc = pageOf(`${['s1', 's2'].map((id) => `<div class="session-panel" data-session-id="${id}"><div class="chat-input-container"><textarea id="${id}" data-draft-key="draft:chat:${id}"></textarea></div></div>`).join('')}${more}`)
+      let active: Element | null = doc.getElementById(focus) ?? doc.body
+      Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => active })
+      for (const el of doc.querySelectorAll<HTMLElement>('textarea, input')) el.focus = () => { active = el }
+      return doc
+    }
+    const box = (doc: Document, id: string) => doc.getElementById(id) as HTMLTextAreaElement
+
+    it('does not hold the page: it is where he left it after the load', () => {
+      const doc = on('s2')
+      expect(holdsAt(doc)).toBeNull()
+      const was = lookAt(doc, '/')
+      expect(was.cursor).toBe('draft:chat:s2')
+      vi.stubGlobal('sessionStorage', { getItem: () => JSON.stringify({ look: was }) })
+      const after = on('none')
+      expect(movedFrom(was, after, '/'), 'before it is put back').toEqual({ part: 'cursor', lost: true })
+      cursorBack(box(after, 's1'))
+      expect(after.activeElement, 'another box is not his').toBe(after.body)
+      cursorBack(box(after, 's2'))
+      expect(after.activeElement).toBe(box(after, 's2'))
+      expect(movedFrom(was, after, '/')).toBeNull()
+    })
+
+    it('is taken from no box he is in by then, and there is none to take with no move', () => {
+      vi.stubGlobal('sessionStorage', { getItem: () => JSON.stringify({ look: { cursor: 'draft:chat:s2' } }) })
+      const busy = on('mine', '<input id="mine">')
+      cursorBack(box(busy, 's2'))
+      expect(busy.activeElement).toBe(busy.getElementById('mine'))
+      vi.stubGlobal('sessionStorage', { getItem: () => null })
+      const plain = on('none')
+      cursorBack(box(plain, 's2'))
+      expect(plain.activeElement).toBe(plain.body)
+    })
   })
 
   it('the focus on a key, a list or the page itself holds nothing', () => {

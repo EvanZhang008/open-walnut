@@ -1,5 +1,8 @@
 /**
- * The row a plain list is read at, for a page that moves itself (self-move.ts): Home's tasks and the Org
+ * What a page that loaded by itself (self-move.ts) puts back from the note of that move: the row of a plain
+ * list, and the cursor in an empty message box. The note goes with its check, so nothing later reads it.
+ *
+ * The rows: Home's tasks and the Org
  * list keep a number of pixels (MainPage.tsx keepTodoScroll, org-place.ts), and after a load the same
  * number shows another row once a task came in or went out above. So the page that leaves writes down the
  * row too, in the note of its move, and the page that comes puts that row back where it stood.
@@ -60,17 +63,27 @@ export function rowOff(name: RowList, box: HTMLElement, place: RowPlace): number
   return el && el.getClientRects().length > 0 ? el.getBoundingClientRect().top - box.getBoundingClientRect().top - place.top : null;
 }
 
-/** After a move of its own, before its check: where the page before had this list. */
-function keptRow(name: RowList): RowPlace | null {
-  try {
-    const note = JSON.parse(sessionStorage.getItem(SELF_MOVE_NOTE_KEY) ?? 'null') as { look?: { rows?: Partial<Record<RowList, RowPlace>> } } | null;
-    return note?.look?.rows?.[name] ?? null;
-  } catch { return null; }
+interface Kept { rows?: Partial<Record<RowList, RowPlace>>; cursor?: string }
+/** After a move of its own, before its check: what the page before had on screen. */
+function kept(): Kept | null {
+  try { return (JSON.parse(sessionStorage.getItem(SELF_MOVE_NOTE_KEY) ?? 'null') as { look?: Kept } | null)?.look ?? null; } catch { return null; }
+}
+
+/** The message box of a session, empty, by the key of its draft: the one box whose cursor comes back. An empty box has one place for it. */
+export function emptyComposer(el: Element | null): string | null {
+  return el && el.matches('.session-panel[data-session-id] .chat-input-container textarea[data-draft-key]') && !(el as HTMLTextAreaElement).value ? el.getAttribute('data-draft-key') : null;
+}
+
+/** As a message box is drawn: the cursor, where it stood in this box before the move. Never taken from where it is by now. */
+export function cursorBack(el: HTMLTextAreaElement | null): void {
+  const key = emptyComposer(el);
+  if (key === null || (el!.ownerDocument.activeElement ?? el!.ownerDocument.body) !== el!.ownerDocument.body || kept()?.cursor !== key) return;
+  el!.focus({ preventScroll: true });
 }
 
 /** Puts the list's row back where the page before the move had it. False: no move, or the row is gone; the caller's own pixels hold. */
 export function backToRow(name: RowList, box: HTMLElement): boolean {
-  const place = keptRow(name), off = place && rowOff(name, box, place);
+  const place = kept()?.rows?.[name] ?? null, off = place && rowOff(name, box, place);
   if (off === null) return false;
   // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
   markProgrammaticScroll(box);
