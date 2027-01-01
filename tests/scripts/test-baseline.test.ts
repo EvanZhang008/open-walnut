@@ -181,6 +181,8 @@ describe('test-baseline.mjs check', () => {
     expect(r.code, r.out).toBe(0)
     expect(r.out).toContain('passed when their file ran again alone')
     expect(r.out).toContain(`::warning title=Flaky test::${B} :: timing one`)
+    // What it failed with, whole: it passes alone, so nobody can look at it again later.
+    expect(r.out).toMatch(/::group::What it failed with: \S+ :: timing one\n[^]*timing one broke[^]*::endgroup::/)
     // The rerun names only that file, with the caller's options but not its shard.
     const again = JSON.parse(fs.readFileSync(path.join(tmp, 'argv.json.again'), 'utf8')) as string[]
     expect(again).toEqual(expect.arrayContaining(['--maxWorkers=1', '--retry', '2', B]))

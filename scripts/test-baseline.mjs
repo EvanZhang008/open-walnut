@@ -377,6 +377,18 @@ function passAlone(keys) {
 /** Why a new failure failed again when its file ran alone (it may differ from the full run's). */
 const againReasons = new Map();
 
+/** Each one's whole message (the first ten), folded on GitHub so the list above it stays short. */
+function printWhole(keys, title) {
+  const ci = process.env.GITHUB_ACTIONS === 'true';
+  for (const f of keys.slice(0, 10)) {
+    const full = fullMessages.get(f);
+    if (!full) continue;
+    console.log(ci ? `::group::${title}: ${f}` : `\n── ${title}: ${f}`);
+    console.log(full);
+    if (ci) console.log('::endgroup::');
+  }
+}
+
 const flaky = regressions.length && process.env.WALNUT_BASELINE_RERUN !== '0'
   ? (() => { const ok = passAlone(regressions); return regressions.filter((k) => ok.has(k)); })()
   : [];
@@ -387,6 +399,8 @@ if (flaky.length) {
     if (reasons.get(f)) console.log(`        ↳ ${reasons.get(f)}`);
     if (process.env.GITHUB_ACTIONS === 'true') console.log(`::warning title=Flaky test::${f.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
   });
+  // Passing alone, it is not seen again on demand: this run is the one place its difference can be read.
+  printWhole(flaky, 'What it failed with');
   regressions.splice(0, regressions.length, ...regressions.filter((k) => !flaky.includes(k)));
 }
 // Each flake goes on the record; a file that flaked in this run and before within a week fails it,
@@ -411,14 +425,6 @@ regressions.forEach((f) => {
   const alone = againReasons.get(f);
   if (alone && alone !== reasons.get(f)) console.log(`        ↳ alone: ${alone}`);
 });
-// Each one's whole message, folded on GitHub so the list above stays short.
-const ci = process.env.GITHUB_ACTIONS === 'true';
-for (const f of regressions.slice(0, 10)) {
-  const full = fullMessages.get(f);
-  if (!full) continue;
-  console.log(ci ? `::group::Full message: ${f}` : `\n── Full message: ${f}`);
-  console.log(full);
-  if (ci) console.log('::endgroup::');
-}
+printWhole(regressions, 'Full message');
 console.log('\nFix them, or if they are genuinely pre-existing, re-record the baseline and explain why.');
 process.exit(1);
