@@ -237,7 +237,7 @@ struct OrgLightBox: View {
     }
 
     private func word(_ words: String) -> some View {
-        Text(words).font(.subheadline).foregroundStyle(OrgLightLook.quiet).lineLimit(1).accessibilityIdentifier("org.thread.box.status")
+        Text(words).font(.subheadline).foregroundStyle(OrgLightLook.quiet).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(-1).accessibilityIdentifier("org.thread.box.status")
     }
 
     private func undoKey(_ undo: OrgLightCard.Undo) -> some View {

@@ -252,6 +252,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his snooze")
         rest(1)
         shot("73-a-question-put-aside")
+        XCTAssertLessThan(topmost(["org.thread.box.time"])?.frame.height ?? 99, 24, "its time stands on two lines")
         same(before, reads(), "put aside")
         XCTAssertTrue(element(D.counter).descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Snoozed until'")).firstMatch.exists, "it does not say until when")
         try tap(XCTUnwrap(topmost(["org.thread.ackUndo"]), "no Undo on the question he put aside"))

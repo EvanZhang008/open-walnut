@@ -21,7 +21,7 @@ struct OrgLightAnswerRow<Time: View, Dots: View, Keys: View>: View {
         let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: gap)) : AnyLayout(HStackLayout(spacing: 6))
         layout {
             HStack(spacing: 6) {
-                time.font(.footnote).foregroundStyle(OrgLightLook.quiet)
+                time.font(.footnote).foregroundStyle(OrgLightLook.quiet).lineLimit(1).fixedSize(horizontal: !stacks, vertical: false)
                 dots
             }
             .frame(minHeight: line == nil ? 28 : nil)
@@ -29,7 +29,10 @@ struct OrgLightAnswerRow<Time: View, Dots: View, Keys: View>: View {
             .contentShape(Rectangle())
             .onTapGesture { onTime?() }
             if !stacks { Spacer(minLength: 0) }
-            if !stacks { HStack(spacing: OrgLightKeysFit.gap) { keys }.fixedSize().frame(height: line) } else if let line {
+            if !stacks {
+                // All the room the time leaves; where that is short a word gives way, never the time or a key.
+                HStack(spacing: OrgLightKeysFit.gap) { keys }.fixedSize(horizontal: false, vertical: true).frame(height: line).layoutPriority(1)
+            } else if let line {
                 OrgLightKeysFit.layout(lines > 1, gap: 0) { keys.environment(\.orgLightKeyLine, line) }.frame(height: line * CGFloat(lines), alignment: .topLeading)
             } else {
                 ZStack(alignment: .topLeading) {
