@@ -66,11 +66,21 @@ async function onQueue(sid: string, messageId: string, make: () => Promise<boole
   } catch (err) {
     if (err instanceof RefusedWrite) throw err;
     // Someone else's change of the person's words: never made, and the message goes as they wrote it.
-    if (err instanceof PersonWordsKeptError) throw new RefusedWrite(err.message);
+    if (err instanceof PersonWordsKeptError) {
+      await backInLine(sid, messageId);
+      (await import('../../providers/claude-code-session.js')).sessionRunner.sendHeldAgain(sid);
+      throw new RefusedWrite(err.message);
+    }
     throw new WaitsApart(err instanceof Error ? err.message : String(err), { untilDone: () => setAside(sid, messageId) });
   }
   (await import('../../providers/claude-code-session.js')).sessionRunner.sendHeldAgain(sid);
   return done;
+}
+
+/** A row set aside while its change was tried (setAside) goes again. */
+async function backInLine(sid: string, messageId: string): Promise<void> {
+  const { getQueue, unparkMessage } = await import('../session-message-queue.js');
+  if ((await getQueue(sid)).some((m) => m.id === messageId && m.status === 'parked' && m.parkedReason === CHANGE_WAITS_REASON)) await unparkMessage(sid, messageId);
 }
 
 async function setAside(sid: string, messageId: string): Promise<void> {
@@ -119,16 +129,16 @@ async function removeRow(sid: string, messageId: string, caller: RowCaller): Pro
 }
 
 async function editRow(sid: string, messageId: string, text: string, caller: RowCaller): Promise<boolean> {
-  const { getQueue, settleAbsentMessage, unparkMessage } = await import('../session-message-queue.js');
+  const { settleAbsentMessage } = await import('../session-message-queue.js');
   const { editQueued } = await import('../sessions/queued-change.js');
   const edit = async () => {
     if (!(await editQueued(sid, messageId, text, caller))) return false;
     // In its new words it is in line again.
-    if ((await getQueue(sid)).some((m) => m.id === messageId && m.status === 'parked' && m.parkedReason === CHANGE_WAITS_REASON)) await unparkMessage(sid, messageId);
+    await backInLine(sid, messageId);
     return true;
   };
   return onRowAtRest(sid, messageId, edit, async () => {
-    const r = await settleAbsentMessage(sid, messageId, { text });
+    const r = await settleAbsentMessage(sid, messageId, { text, ...(caller.by === 'human' ? {} : { by: caller.by }) });
     if (r === 'row') return r;
     if (r === 'moved') throw movedAway('edited', caller);
     // It can never go in the new words any more: said, never lost silently.

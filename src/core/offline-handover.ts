@@ -1867,17 +1867,20 @@ async function applyRecord(
         const { keepPersonStopMadeAway } = await import('./sessions/person-stop.js');
         await keepPersonStopMadeAway(record.sid, { id: record.stopRequestId, at: record.requestedAt, by: cause.by === 'human' ? 'person' : 'unknown', how: 'session' });
       }
+      // The mark is this stop's own, or still that of the one it takes the place of (personStop, session-stop.ts unhold).
+      const hold = waits && (await getSessionByClaudeId(record.sid))?.personStop?.id === record.stopRequestId ? record.stopRequestId : waiting?.hold;
       await updateSessionRecord(record.sid, {
         stopRequest: {
+          ...(hold ? { hold } : {}),
           id: record.stopRequestId, requestedAt: record.requestedAt, by: cause.by, why: cause.why, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
           ...(again && Date.parse(again.at) > Date.parse(record.requestedAt) ? { again } : {}),
         },
         // The session went on after the stop that waited, which nothing will confirm now: its hold is over.
-        ...(!waits && workedSince && existing.personStop?.id === waiting?.id ? { personStop: undefined } : {}),
+        ...(!waits && workedSince && waiting?.doneAt && Date.parse(existing.personStop?.at ?? '') <= Date.parse(waiting.requestedAt) ? { personStop: undefined } : {}),
       });
       const stops = stopsToRun.get(host) ?? new Map<string, DrainedStop>();
       // Two in one journal: what waits here is from before the first.
-      stopsToRun.set(host, stops.set(record.sid, { id: record.stopRequestId, from: stops.get(record.sid)?.from ?? existing.stopRequest?.id ?? null }));
+      stopsToRun.set(host, stops.set(record.sid, { id: record.stopRequestId, from: stops.has(record.sid) ? stops.get(record.sid)!.from : existing.stopRequest?.id ?? null }));
       result.replayed++;
       log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: askerFrom(record.by) });
       return;

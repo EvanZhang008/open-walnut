@@ -53,7 +53,8 @@ import type { PendingInstructionNotice } from './sessions/instruction-notice.js'
 import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, TEST_RUN_SEND_SOURCE, isPersonSendSource, queueSentBy, releasedRowSource, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
 import { standInSourceOf } from './sessions/stand-in-client.js';
-import { frameAsWalnut, frameForSource, frameLooseText, sentFramed } from './sessions/send-frame.js';
+import { frameAsWalnut, frameForSource, frameLooseText, sentFramed, wordsReadAsPerson } from './sessions/send-frame.js';
+import { rewordingOf } from './sessions/person-row-guard.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
 import { spokenStop } from './sessions/person-stop.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
@@ -265,10 +266,14 @@ export async function enqueueMessage(
     }
     // This row's own earlier try landed (its write threw after the rename): not a second copy.
     if (s.queues[sessionId].some((m) => m.id === msg.id)) return { queueDepth: s.queues[sessionId].length, existing: null };
-    // Its person edited it through the companion before it came: it goes in the new words, never the old.
+    // It was edited through the companion before it came: it goes in the new words, as their editor's, never the old.
     // What was made from his words (a letter's reply, a Board choice) was made from the new ones, and stays whole.
-    reworded = opts?.relayTaken && !opts.relayComposed && opts.id ? rewordedTo(s, opts.id) : undefined;
-    if (reworded !== undefined) msg.message = rewordedRow(message, reworded, { typed: msg.sentBy === 'person' });
+    const edited = opts?.relayTaken && !opts.relayComposed && opts.id ? rewordedTo(s, opts.id) : undefined;
+    const as = edited && rewordingOf(msg, edited.by);
+    if (edited && as) {
+      reworded = edited.text;
+      msg.message = rewordedRow(message, edited.text, { typed: msg.sentBy === 'person', ...as });
+    }
     s.queues[sessionId].push(msg);
     return { queueDepth: s.queues[sessionId].length, existing: null };
   };
@@ -1399,15 +1404,16 @@ export async function takenOnce(id: string): Promise<boolean> {
   return fateOf(await getStore(), id) === 'taken';
 }
 
-/** A person's change, through the companion, of a message this queue does not hold (relay-fates.ts settleAbsent). */
-export async function settleAbsentMessage(sessionId: string, messageId: string, change: { remove: true } | { text: string }): Promise<ReturnType<typeof settleAbsent>> {
+/** A change, through the companion, of a message this queue does not hold (relay-fates.ts settleAbsent). */
+export async function settleAbsentMessage(sessionId: string, messageId: string, change: { remove: true } | { text: string; by?: string }): Promise<ReturnType<typeof settleAbsent>> {
   return mutateStore((s) => settleAbsent(s, sessionId, messageId, change), true, true);
 }
 
-/** A relayed message as it is taken here, each time it comes: in the words its person gave it since, when they edited it before it came. */
+/** A relayed message as it is taken here, each time it comes: in the words it was given since, when it was edited before it came. */
 export async function asReworded(messageId: string, message: string): Promise<string> {
-  const words = rewordedTo(await getStore(), messageId);
-  return words === undefined ? message : rewordedRow(message, words);
+  const edited = rewordedTo(await getStore(), messageId);
+  const as = edited && rewordingOf({ sentBy: wordsReadAsPerson(message) ? 'person' : 'agent' }, edited.by);
+  return edited && as ? rewordedRow(message, edited.text, as) : message;
 }
 
 /** What became of a relayed phone message here (undefined: never seen, or past the horizon). */

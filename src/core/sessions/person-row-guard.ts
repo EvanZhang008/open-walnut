@@ -74,7 +74,7 @@ export function callerOn(row: { sentBy?: string } | null | undefined, caller: Ro
 export function rowEditorOf(caller: RowCaller): RowEditor | undefined {
   if (callerIsPerson(caller)) return undefined;
   const taskId = /^task:(\S+)/.exec(caller.by)?.[1];
-  return { source: 'api-agent', ...(taskId ? { taskId } : {}) };
+  return { source: 'api-agent', ...(taskId ? { taskId } : {}), ...(caller.by === UNKNOWN_ASKER ? { label: 'an edit, not known by whom' } : {}) };
 }
 
 /**
@@ -87,6 +87,17 @@ export function keptFor(row: { sentBy?: string } | null | undefined, caller: Row
   return change === 'remove'
     ? 'Not removed: this queued message is words the user typed, and only he removes his own message. It stays queued and goes to the session as his message.'
     : 'Not edited: this queued message is words the user typed, and only he changes them. It stays queued as he wrote it and goes to the session as his message.';
+}
+
+/**
+ * How words kept for a message that was still on its way (relay-fates.ts noteReworded) go into `row` now that it is
+ * here: as the person's ({}), as another's (`by`), or not at all (null), when they are another's and the row is the person's.
+ */
+export function rewordingOf(row: { sentBy?: string }, by: string | undefined): { by?: RowEditor } | null {
+  const caller = callerOn(row, { by: by ?? 'human', door: 'companion' });
+  if (keptFor(row, caller, 'edit')) return null;
+  const editor = rowEditorOf(caller);
+  return editor ? { by: editor } : {};
 }
 
 /** What the delivery ledger records for a removal on a caller's word: who, and from where (the ledger's own step time is when). */

@@ -345,8 +345,8 @@ describe('a queued message the Mac holds, while the companion leads the session\
     const reworded = await request(app).patch(`/api/v1/sessions/${B}/queue/qm-2`).send({ text: 'New words' })
     expect([reworded.status, reworded.body]).toEqual([200, { ok: true, viaCompanion: true }])
     expect(hostCalls('devbox').map((c) => c[2])).toEqual([
-      { walnutId: 'wtest', epoch: 3, sid: B, action: 'queue', actId: expect.stringMatching(UUID_RE), requestedAt: expect.any(String), messageId: 'qm-1', change: 'remove' },
-      { walnutId: 'wtest', epoch: 3, sid: B, action: 'queue', actId: expect.stringMatching(UUID_RE), requestedAt: expect.any(String), messageId: 'qm-2', change: 'edit', text: 'New words' },
+      { walnutId: 'wtest', epoch: 3, sid: B, action: 'queue', actId: expect.stringMatching(UUID_RE), requestedAt: expect.any(String), messageId: 'qm-1', by: 'human', change: 'remove' },
+      { walnutId: 'wtest', epoch: 3, sid: B, action: 'queue', actId: expect.stringMatching(UUID_RE), requestedAt: expect.any(String), messageId: 'qm-2', by: 'human', change: 'edit', text: 'New words' },
     ])
   })
 

@@ -913,7 +913,7 @@ export async function terminateSession(
   }
 
   // Marked before anything ends: from here only a person's word starts work in it (person-stop.ts).
-  if (holdFor) await markPersonStop(sessionId, holdFor, 'session');
+  const hold = holdFor && await markPersonStop(sessionId, holdFor, 'session');
 
   const acpLive = sessionRunner.findAcpSession(sessionId);
   if (acpLive) {
@@ -939,7 +939,7 @@ export async function terminateSession(
     const undoTeardown = live?.markExpectedTeardown(teardownReasonOf(cause));
     let confirmed = false;
     try {
-      const request = await sessionStops.request(sessionId, cause);
+      const request = await sessionStops.request(sessionId, cause, holdFor && (async () => hold ?? await markPersonStop(sessionId, holdFor, 'session')));
       const { isHostLostStopError } = await import('./host-lost.js');
       const lost = request.state === 'pending' && isHostLostStopError(request.error)
         ? (await getSessionByClaudeId(sessionId))?.hostLost : undefined;

@@ -31,6 +31,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { runOfflineHandover, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { asReworded, enqueueMessage, getQueue, markProcessing, relayFateOf, removeProcessed, resetCache, revertToPending, withdrawRelayedMessage, type QueuedMessage } from '../../../src/core/session-message-queue.js'
 import * as queue from '../../../src/core/session-message-queue.js'
+import { frameAsWalnut, wordsReadAsPerson } from '../../../src/core/sessions/send-frame.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { personStopNow, _resetPersonStopForTesting } from '../../../src/core/sessions/person-stop.js'
@@ -150,6 +151,28 @@ describe('who changed a queued message is who the record says', () => {
     await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words', by: 'task:mk1' }))
     expect((await rows())[0]![1]).toContain('New words')
     expect(edit).toHaveBeenCalledWith(S, 'qm-mobile-1', 'New words', { by: { source: 'api-agent', taskId: 'mk1' } })
+  })
+
+  it.each([
+    ['an agent\'s edit of an agent\'s message', 'task:mk1', 'agent', true],
+    ['one of it nobody is named for', undefined, 'agent', true],
+    ['the person\'s of it', 'human', 'agent', false],
+    ['one of the person\'s own message nobody is named for', undefined, 'person', false],
+  ] as const)('a message still on its way here comes in the new words, as their editor\'s: %s', async (_what, by, sentBy, framed) => {
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words', ...(by ? { by } : {}) }))
+    const sent = sentBy === 'agent' ? frameAsWalnut('Old words', 'api-agent') : 'Old words'
+    const taken = await queue.asReworded('qm-mobile-1', sent)
+    await enqueueMessage(S, taken, { id: 'qm-mobile-1', source: 'phone', sentBy, relayTaken: true })
+    const [row] = await markProcessing(S)
+    expect(row!.message).toContain('New words')
+    expect(row!.message).not.toContain('Old words')
+    expect(wordsReadAsPerson(row!.message)).toBe(!framed)
+  })
+
+  it('an agent\'s edit of the person\'s message still on its way changes nothing of it', async () => {
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words', by: 'task:mk1' }))
+    await put('qm-mobile-1', await queue.asReworded('qm-mobile-1', 'Old words'))
+    expect((await markProcessing(S)).map((m) => m.message)).toEqual(['Old words'])
   })
 
   it.each([['queue-remove', {}], ['queue-edit', { text: 'New words' }]] as const)('the person\'s words are not an agent\'s to change (%s): they go as written, and the record is done with', async (name, more) => {

@@ -104,14 +104,14 @@ export interface FateStore {
   transit?: Record<string, { rows: Array<{ id: string }> }>;
 }
 
-/** Message id -> [the new words, ms]: an edit made while this Mac was away, before its message came here. */
-export type RewordedRelays = Record<string, [string, number]>;
+/** Message id -> [the new words, ms, who edited it (RowCaller `by`; absent: the person, or an older record)]: an edit made while this Mac was away, before its message came here. */
+export type RewordedRelays = Record<string, [string, number, string?]>;
 export const MAX_REWORDED = 200;
 
-/** The words a relayed message that arrives now goes in, when its person edited it before it came. */
-export function rewordedTo(s: FateStore, id: string, now = Date.now()): string | undefined {
+/** The words a relayed message that arrives now goes in, when it was edited before it came, and by whom. */
+export function rewordedTo(s: FateStore, id: string, now = Date.now()): { text: string; by?: string } | undefined {
   const entry = s.reworded?.[id];
-  return entry && now - entry[1] <= FATE_HORIZON_MS ? entry[0] : undefined;
+  return entry && now - entry[1] <= FATE_HORIZON_MS ? { text: entry[0], ...(entry[2] ? { by: entry[2] } : {}) } : undefined;
 }
 
 function forgetReworded(s: FateStore, id: string): void {
@@ -121,14 +121,14 @@ function forgetReworded(s: FateStore, id: string): void {
 }
 
 /**
- * A person's change, made through the companion, of a message no row of the session's queue holds:
+ * A change, made through the companion, of a message no row of the session's queue holds:
  *   'row'      one holds it after all, or is on its way between queues: look again
  *   'moved'    another session's queue holds it (its task went on there): this change does not reach it
  *   'kept'     a copy that arrives later is not taken (removed), or goes in its new words (edited)
  *   'unknown'  an edit of a message no relay brings: nothing later can carry the new words
  *   a fate     this queue settled that id before (above)
  */
-export function settleAbsent(s: FateStore, sessionId: string, id: string, change: { remove: true } | { text: string }, now = Date.now()): 'row' | 'moved' | 'kept' | 'unknown' | RelayFate {
+export function settleAbsent(s: FateStore, sessionId: string, id: string, change: { remove: true } | { text: string; by?: string }, now = Date.now()): 'row' | 'moved' | 'kept' | 'unknown' | RelayFate {
   if (s.queues[sessionId]?.some((m) => m.id === id) || Object.values(s.transit ?? {}).some((t) => t.rows.some((r) => r.id === id))) return 'row';
   if (Object.values(s.queues).some((q) => q.some((m) => m.id === id))) return 'moved';
   const fate = fateOf(s, id, now);
@@ -139,15 +139,15 @@ export function settleAbsent(s: FateStore, sessionId: string, id: string, change
     return 'kept';
   }
   if (!isPhoneMessageId(id)) return 'unknown';
-  noteReworded(s, id, change.text, now);
+  noteReworded(s, id, change.text, now, change.by);
   return 'kept';
 }
 
 /** Keep the newest words of a relayed message: also after its row is stored, for a relay of it that comes again. */
-export function noteReworded(s: FateStore, id: string, text: string, now = Date.now()): void {
+export function noteReworded(s: FateStore, id: string, text: string, now = Date.now(), by?: string): void {
   const { [id]: _before, ...rest } = s.reworded ?? {};
   const live = Object.entries(rest).filter(([, [, at]]) => now - at <= FATE_HORIZON_MS);
-  s.reworded = Object.fromEntries([...live, [id, [text, now]] as [string, [string, number]]].slice(-MAX_REWORDED));
+  s.reworded = Object.fromEntries([...live, [id, by ? [text, now, by] : [text, now]] as [string, [string, number, string?]]].slice(-MAX_REWORDED));
 }
 
 export const MAX_FATES = 2000;

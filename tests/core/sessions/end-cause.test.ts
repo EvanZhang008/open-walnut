@@ -255,7 +255,7 @@ describe('the class: no new way of ending a session reads as a person\'s', () =>
 
   it('every caller of the stop says who asked and why', () => {
     const silent = files.flatMap(({ file, code }) => [...code.matchAll(/\b(?:terminateSession|terminateOnHost|sessionStops\.request)\(([^\n]*)/g)]
-      .filter((c) => !/^\s*$/.test(c[1]!) && !/\bwhy\b/.test(c[1]!) && !/, (?:opts|cause)\)|\bEndCause\b/.test(c[1]!))
+      .filter((c) => !/^\s*$/.test(c[1]!) && !/\bwhy\b/.test(c[1]!) && !/, (?:opts|cause)[,)]|\bEndCause\b/.test(c[1]!))
       .map((c) => `${file}: ${c[0].slice(0, 90)}`))
     expect(silent).toEqual([])
   })

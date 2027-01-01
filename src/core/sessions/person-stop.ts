@@ -99,33 +99,46 @@ export function keepsStopped(by: StoppedBy | undefined): by is 'person' | 'stand
 /** The stop of a turn that a stop of the whole session is put over. */
 const turnUnder = (stop: PersonStop | null): PersonStop['over'] => (stop?.how === 'turn' ? { id: stop.id, at: stop.at, by: stop.by } : stop?.over);
 
-/** Write the mark. Called before the stop acts, so nothing the stopped turn's end sets off gets in. */
-export async function markPersonStop(sessionId: string, by: PersonStop['by'], how: PersonStop['how']): Promise<void> {
+/**
+ * Write the mark. Called before the stop acts, so nothing the stopped turn's end sets off gets in. Returns the mark's id,
+ * which its stop keeps (stopRequest.hold), or undefined when the session was stopped whole before and still waits: that
+ * mark stands, with this press as its newest, and a second stop that does not happen takes nothing from it.
+ */
+export async function markPersonStop(sessionId: string, by: PersonStop['by'], how: PersonStop['how']): Promise<string | undefined> {
   const { judgeOf } = await import('./judge-of.js');
   // Its host writes it when the stop gets there (the same handler, on that host).
-  if (judgeOf(sessionId) === 'host') return;
+  if (judgeOf(sessionId) === 'host') return undefined;
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
   // The whole session stopped after its turn was: a host that refuses the second leaves the first (undoPersonStop).
-  const over = how === 'session' ? turnUnder(await personStopNow(sessionId)) : undefined;
-  const personStop: PersonStop = { id: randomUUID(), at: new Date().toISOString(), by, how, ...(over ? { over } : {}) };
+  const held = how === 'session' ? await personStopNow(sessionId) : null;
+  const at = new Date().toISOString();
+  const over = turnUnder(held);
+  const mine: PersonStop = { id: randomUUID(), at, by, how, ...(over ? { over } : {}) };
+  const personStop = held?.how === 'session' ? pressedAgain(held, at, by) : mine;
   await updateSessionRecordConditionally(sessionId, { personStop }, () => true, { judgeStub: true });
   log.session.info('a person stopped the session: it waits for a person\'s word', { sessionId, how, by });
   // Its host writes same-host messages into it by its own copy: that copy goes now, not with the next event.
   (await import('../host-slice-sync.js')).pushHostSliceForSession(sessionId);
+  return personStop === mine ? mine.id : undefined;
 }
+
+/** A mark that stands, pressed again at `at`: a person's own press makes it theirs. */
+const pressedAgain = (held: PersonStop, at: string, by: PersonStop['by']): PersonStop => ({ ...held, at, ...(by === 'person' ? { by } : {}) });
 
 /**
  * A person ended this session's turn, or stopped it whole (`how`), through the companion while this Mac was
  * away: the same mark, under the id and time of that press. A whole stop's goes again when the session is
  * found to have gone on since (session-stop.ts confirm). False when it stands already, or he stopped the
- * session here since. What waits in the queue says nothing of it: a message sent before the press can be
+ * session here since. One that stopped it whole before stands, as in markPersonStop. What waits in the queue says nothing of it: a message sent before the press can be
  * queued here after it.
  */
 export async function keepPersonStopMadeAway(sessionId: string, stop: { id: string; at: string; by?: PersonStop['by']; how?: PersonStop['how'] }): Promise<boolean> {
   if ((await import('./judge-of.js')).judgeOf(sessionId) === 'host') return false;
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
-  const over = stop.how === 'session' ? turnUnder(await personStopNow(sessionId)) : undefined;
-  const kept = await updateSessionRecordConditionally(sessionId, { personStop: { id: stop.id, at: stop.at, by: stop.by ?? 'person', how: stop.how ?? 'turn', ...(over ? { over } : {}) } },
+  const how = stop.how ?? 'turn', by = stop.by ?? 'person';
+  const held = how === 'session' ? await personStopNow(sessionId) : null, over = turnUnder(held);
+  const personStop: PersonStop = held?.how === 'session' ? pressedAgain(held, stop.at, by) : { id: stop.id, at: stop.at, by, how, ...(over ? { over } : {}) };
+  const kept = await updateSessionRecordConditionally(sessionId, { personStop },
     (row) => !row.personStop || (row.personStop.id !== stop.id && Date.parse(row.personStop.at) < Date.parse(stop.at)), { judgeStub: true }) !== null;
   if (kept) {
     log.session.info('a person stopped the session through the companion: it waits for a person\'s word', { sessionId, stopId: stop.id, at: stop.at });
@@ -171,13 +184,13 @@ export async function endPersonStop(sessionId: string, why: string): Promise<boo
 
 /**
  * The whole-session stop did not happen: its mark goes, and what it held may go. A turn's stop it was
- * pressed over stands again ('stands'): the person ended that turn, and has not spoken since. `upTo`: when that
- * stop was last asked for; one pressed after it is another's, on its way, and stands.
+ * pressed over stands again ('stands'): the person ended that turn, and has not spoken since. `id`: the
+ * mark that stop put there; any other is another stop's, and stands.
  */
-export async function undoPersonStop(sessionId: string, why: string, upTo?: string): Promise<'over' | 'stands' | 'none'> {
+export async function undoPersonStop(sessionId: string, why: string, id?: string): Promise<'over' | 'stands' | 'none'> {
   const stop = await personStopNow(sessionId);
   // A turn's stop is not the one refused (another task's was, or this ran already): it stands.
-  if (stop?.how === 'turn' || (stop && upTo && Date.parse(stop.at) > Date.parse(upTo))) return 'stands';
+  if (stop?.how === 'turn' || (stop && id && stop.id !== id)) return 'stands';
   if (!stop?.over) return await endPersonStop(sessionId, why) ? 'over' : 'none';
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
   const personStop: PersonStop = { ...stop.over, how: 'turn' };
