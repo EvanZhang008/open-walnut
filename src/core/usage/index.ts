@@ -3,7 +3,7 @@
  */
 
 import { UsageTracker } from './tracker.js';
-import { USAGE_ARCHIVE_FILE, USAGE_DB_FILE } from '../../constants.js';
+import { USAGE_ASIDE_FILE, USAGE_DB_FILE } from '../../constants.js';
 
 export { UsageTracker } from './tracker.js';
 export { computeCost, findPricing, DEFAULT_PRICING, PRICING_VERSION } from './pricing.js';
@@ -21,4 +21,4 @@ export type {
 } from './types.js';
 
 /** Singleton usage tracker instance. */
-export const usageTracker = new UsageTracker(USAGE_DB_FILE, USAGE_ARCHIVE_FILE);
+export const usageTracker = new UsageTracker(USAGE_DB_FILE, USAGE_ASIDE_FILE);

@@ -67,6 +67,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/offline-conflicts/` | leader-data | no | Logs of offline edits merged with a conflict |
 | `~/.open-walnut/usage.sqlite` | leader-data | no | Model usage and cost records |
 | `~/.open-walnut/usage-archive.sqlite` | leader-data | no | Model usage and cost records older than 90 days, one row per response |
+| `~/.open-walnut/usage-aside.sqlite` | leader-data | no | Usage records made while usage.sqlite is written anew, for the minutes until they are in it |
 | `~/.open-walnut/credential-originals.sqlite` | machine | yes | The original words of text kept masked (a code or a password), so a better rule can redo them; never synced |
 | `~/.open-walnut/org/` | leader-data | no | Org tree, threads database, team notes and asks, report schedule |
 | `~/.open-walnut/org-reflection/` | leader-data | no | Reflection duty state per org node |

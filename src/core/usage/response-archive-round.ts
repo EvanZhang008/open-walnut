@@ -73,7 +73,7 @@ export async function archiveOldResponses(store: ResponseUsageStore, opts: Archi
 /**
  * Deleted rows leave their room in the file, for the rows that come: each day takes what a day's move left. The first moves
  * leave far more than that, so the file is written anew once and the disk gets it back. On a worker; the page reads on, what
- * else writes this file waits for the sums' turn, or puts its rows aside in the archive's file (tracker.ts). Stopped in the middle, nothing changed,
+ * else writes this file waits for the sums' turn, or puts its rows aside (tracker.ts). Stopped in the middle, nothing changed,
  * and a later round does it.
  */
 async function giveBack(store: ResponseUsageStore, { emptyBytes, freeBytes } = { emptyBytes: EMPTY_BYTES, freeBytes: FREE_BYTES }): Promise<void> {

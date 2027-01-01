@@ -34,6 +34,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   lead('offline-conflicts', 'offline-conflicts', 'dir', 'Logs of offline edits merged with a conflict'),
   lead('usage-db', 'usage.sqlite', 'sqlite', 'Model usage and cost records'),
   lead('usage-archive', 'usage-archive.sqlite', 'sqlite', 'Model usage and cost records older than 90 days, one row per response'),
+  lead('usage-aside', 'usage-aside.sqlite', 'sqlite', 'Usage records made while usage.sqlite is written anew, for the minutes until they are in it'),
   mach('credential-originals', 'credential-originals.sqlite', 'sqlite', 'The original words of text kept masked (a code or a password), so a better rule can redo them; never synced', { sensitive: true }),
   // Org, inbox, boards, topics.
   lead('org', 'org', 'dir', 'Org tree, threads database, team notes and asks, report schedule'),

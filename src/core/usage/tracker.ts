@@ -51,11 +51,11 @@ const USAGE_LATE_INDEXES: LateIndex[] = [{
 export const WAL_KEEP_BYTES = 64 * 1024 * 1024;
 
 type RecordRow = [id: string, ...rest: (string | number | null)[]];
-const RECORD_SQL = `INSERT OR IGNORE INTO usage (id, timestamp, date, source, model, input_tokens, output_tokens,
+const RECORD_SQL = `INSERT INTO usage (id, timestamp, date, source, model, input_tokens, output_tokens,
   cache_creation_input_tokens, cache_read_input_tokens, cost_usd,
   task_id, session_id, run_id, external_cost_usd, duration_ms, parent_source, agent_id,
   ttft_ms, generation_ms)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`;
 const ASIDE_TABLE = 'CREATE TABLE IF NOT EXISTS usage_aside (id TEXT PRIMARY KEY, record TEXT NOT NULL)';
 const words = (err: unknown): string => err instanceof Error ? err.message : String(err);
 function withDb(file: string, use: (db: DatabaseType) => void): void {
@@ -210,8 +210,9 @@ export class UsageTracker {
 
   /**
    * While the file is written anew (response-archive-round.ts giveBack) its write lock is taken for up to minutes, and
-   * SQLite's own wait for it would hold the loop: the record goes to a table of the archive's file, on the disk at once,
-   * and from there to its place when the lock is free, or at the next open.
+   * SQLite's own wait for it would hold the loop: the record goes to a small file of its own, on the disk at once,
+   * and from there to its place when the lock is free, or at the next open. Not to the archive's file: closing the last
+   * connection to a database copies its whole log, and the archive's can be hundreds of MB after a round.
    */
   private putAside(file: string, row: RecordRow, rewriting: Promise<void>): void {
     try {

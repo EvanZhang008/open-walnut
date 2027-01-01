@@ -418,7 +418,7 @@ describe('archive of old responses', () => {
     const { s, twin } = await pair();
     const many = Array.from({ length: 900 }, (_, i) => record(`m${i}`, `2026-08-03T12:00:00.${String(i).padStart(3, '0')}Z`));
     for (const one of [s, twin]) await one.importHost('box', evidence(many), owners);
-    const tracker = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    const tracker = new UsageTracker(file('usage.sqlite'), file('usage-aside.sqlite'));
     const recorded = { source: 'chat', model: 'claude-opus-5-5', input_tokens: 1, output_tokens: 1 } as const;
     tracker.record(recorded);
     const pages = () => s.database.pragma('page_count', { simple: true }) as number;
@@ -436,7 +436,7 @@ describe('archive of old responses', () => {
     await vi.waitFor(() => expect(vacuumRunning(file('usage.sqlite'))).not.toBeNull(), { interval: 1 });
     tracker.record(recorded);
     // It is on the disk already: another server finds it, had this one stopped here.
-    const aside = new Database(file('usage-archive.sqlite'), { readonly: true });
+    const aside = new Database(file('usage-aside.sqlite'), { readonly: true });
     expect(aside.prepare('SELECT COUNT(*) n FROM usage_aside').get()).toEqual({ n: 1 });
     aside.close();
     await last;
@@ -452,36 +452,44 @@ describe('archive of old responses', () => {
     const { s } = await pair();
     await archived(s);
     const usage = () => s.database.prepare('SELECT COUNT(*) n, SUM(input_tokens) input FROM usage').get();
-    const a = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    const a = new UsageTracker(file('usage.sqlite'), file('usage-aside.sqlite'));
     a.record({ source: 'chat', model: 'claude-opus-5-5', input_tokens: 1 });
     const work = vacuumOffThread(file('usage.sqlite'));
     a.record({ source: 'chat', model: 'claude-opus-5-5', input_tokens: 10 });
     a.close();
-    const left = new Database(file('usage-archive.sqlite'));
+    const left = new Database(file('usage-aside.sqlite'));
     const row = left.prepare('SELECT * FROM usage_aside').get() as { id: string; record: string };
     await work;
     await vi.waitFor(() => expect(usage()).toEqual({ n: 2, input: 11 }));
     // As a server that stopped between the two writes left it.
     left.prepare('INSERT INTO usage_aside VALUES (?, ?)').run(row.id, row.record);
-    const b = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    const b = new UsageTracker(file('usage.sqlite'), file('usage-aside.sqlite'));
     b.record({ source: 'chat', model: 'claude-opus-5-5', input_tokens: 100 });
     expect(usage()).toEqual({ n: 3, input: 111 });
     expect(left.prepare('SELECT COUNT(*) n FROM usage_aside').get()).toEqual({ n: 0 });
     left.close(); b.close(); a.close();
   });
 
-  it('with an archive that cannot be read, records are written all the same, in a rewrite too', async () => {
+  it('with a file for records put aside that cannot be read, they are written all the same, in a rewrite too', async () => {
     const { s } = await pair();
-    writeFileSync(file('usage-archive.sqlite'), 'x'.repeat(9000));
-    const tracker = new UsageTracker(file('usage.sqlite'), file('usage-archive.sqlite'));
+    writeFileSync(file('usage-aside.sqlite'), 'x'.repeat(9000));
+    const tracker = new UsageTracker(file('usage.sqlite'), file('usage-aside.sqlite'));
     const recorded = { source: 'chat', model: 'claude-opus-5-5', input_tokens: 1 } as const;
     tracker.record(recorded);
+    expect(() => tracker.record({ ...recorded, input_tokens: NaN })).toThrow(/NOT NULL/); // no row is no silence
     expect(tracker.getSummary('all').api_calls).toBe(1);
     const work = vacuumOffThread(file('usage.sqlite'));
     tracker.record(recorded);
     await work;
     await vi.waitFor(() => expect(s.database.prepare('SELECT COUNT(*) n FROM usage').get()).toEqual({ n: 2 }));
     tracker.close();
+  });
+
+  it("the tracker puts records aside in a file of its own: closing the archive's would copy its whole log on the loop", async () => {
+    const { usageTracker } = await import('../../../src/core/usage/index.js');
+    const { USAGE_ASIDE_FILE, USAGE_ARCHIVE_FILE } = await import('../../../src/constants.js');
+    expect((usageTracker as unknown as { asidePath: string }).asidePath).toBe(USAGE_ASIDE_FILE);
+    expect(USAGE_ASIDE_FILE).not.toBe(USAGE_ARCHIVE_FILE);
   });
 
   it('sums built again write only the rows that differ', async () => {

@@ -26,6 +26,7 @@ export const CORE_STORES: GrowthTable = {
   'offline-conflicts': capped('src/core/offline-merge/letter.ts', 'resendUnsentConflictLetters', 'every drain removes the logs whose letter went out longer ago than the merge ledger keeps an op'),
   'usage-db': kept('Usage and cost records; the per-call table is cut by age at every start (usage/tracker.ts prune), the response rows older than 90 days go to usage-archive.sqlite (usage/response-archive-round.ts), and the day totals stay'),
   'usage-archive': kept('One row per response older than 90 days, about 160 bytes each: usage records are never deleted'),
+  'usage-aside': fixed('Holds the records of one rewrite of usage.sqlite, a few a minute, and each leaves once it is in there (usage/tracker.ts takeBack)'),
   'credential-originals': open('credential-originals.ts keeps the original of each masked field; the sweep at every start forgets deleted ones except thread and side thread titles (REDONE_ON_READ), which nothing removes'),
   // Org, inbox, boards, topics.
   'org': kept('The user\'s threads (a closed one is deleted after a week) and the org\'s small files, each cut by age, by count or to the leads that exist'),
