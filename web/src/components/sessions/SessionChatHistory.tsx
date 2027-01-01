@@ -1133,7 +1133,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Replies the turn-end reply-language check sent back (stream/sent-back.ts): never drawn, from the
   // stream or from a history read that came while the rewrite was written.
   const ownStream = useSessionStream(readTimeline ? null : sessionId);
-  const { blocks: streamBlocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
+  const { blocks: streamBlocks, isStreaming, completedLen, takenUp } = readTimeline && shared ? shared.stream : ownStream;
   // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written, and
   // the transcript's lines no chat draws beside the row they stand by (read again when a turn ends).
   // Where the render window will start once it has grown (set after its pass, below): the read
@@ -1204,13 +1204,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const resetIfAbsorbed = readTimeline ? NEVER_RESET : ownStream.resetIfAbsorbed;
   // The panel's timeline: what a second view of the session reads (timeline-share.ts).
   const published = useMemo(() => (publishTimeline
-    ? { history: ownHistory, stream: { blocks: ownStream.blocks, isStreaming: ownStream.isStreaming, completedLen: ownStream.completedLen } }
+    ? { history: ownHistory, stream: { blocks: ownStream.blocks, isStreaming: ownStream.isStreaming, completedLen: ownStream.completedLen, takenUp: ownStream.takenUp } }
     : null),
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields, not the hook's fresh object
   [publishTimeline, ownHistory.messages, ownHistory.loading, ownHistory.phase2Pending, ownHistory.firstCheckPending, ownHistory.olderLoading, ownHistory.error,
     ownHistory.stale, ownHistory.lastGood, ownHistory.loadingFrom, ownHistory.forkBoundaryIndex, ownHistory.earlierInSource, ownHistory.earlierNotReadable, ownHistory.olderHidden, ownHistory.olderWindowed,
     ownHistory.olderUnavailable, ownHistory.olderUnavailableWhy, ownHistory.olderPageSeq, ownHistory.gaps, ownHistory.gapStatus,
-    ownStream.blocks, ownStream.isStreaming, ownStream.completedLen]);
+    ownStream.blocks, ownStream.isStreaming, ownStream.completedLen, ownStream.takenUp]);
   useLayoutEffect(() => { if (published && publishTimeline) publishTimeline.set(published); }, [published, publishTimeline]);
   // Replies this view watched arrive as stream blocks (their msgIds). The turn
   // that ends in one keeps the shape it streamed in until a later turn starts,
@@ -3686,6 +3686,19 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       isAtBottom.current = true;
     });
   }, [blocks.length, selectionActive, noteSuppressedScroll]);
+
+  // Path A-2b: what streamed in while the page was hidden is drawn in one commit as it shows (useSessionStream
+  // `takenUp`). Who reads the end is at the new end in that commit: a frame later, as A-2 has it, the page's first
+  // frame stood off its end by the height of all that came.
+  const takenUpSeen = useRef(takenUp);
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    const same = takenUpSeen.current === takenUp;
+    takenUpSeen.current = takenUp;
+    if (same || !el || !isAtBottom.current) return;
+    if (selectionActive()) { noteSuppressedScroll(); return; }
+    el.scrollTop = el.scrollHeight;
+  }, [takenUp, selectionActive, noteSuppressedScroll]);
 
   // Path B-1: Content replacement (Phase 2, batch refresh) — debounced
   // The isAtBottom check is sufficient — Path A-1 already handles the immediate scroll.

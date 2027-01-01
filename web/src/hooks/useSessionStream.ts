@@ -3,6 +3,7 @@ import { isFolderGoneReason } from '@/utils/folder-gone';
 import { sessionErrorTellsPerson } from '../../../src/core/sessions/session-error-told';
 import { useEvent } from './useWebSocket';
 import { usePageHidden } from './usePageHidden';
+import { useLeanCallback } from './useLeanCallback';
 import { useExperimental } from './useExperimental';
 import { pageRests } from '@/utils/page-rests';
 import { wsClient, type ConnectionState } from '@/api/ws';
@@ -77,6 +78,8 @@ export interface UseSessionStreamReturn {
    *  this value is accompanied by a setBlocks/setIsStreaming in the same
    *  commit, so reading it at render time is always fresh. */
   completedLen: number;
+  /** Counts the times the page showed again and took up what streamed in while it was hidden; it moves in the render that has those blocks. */
+  takenUp: number;
   /** Memory reclamation: full reset iff EVERY block is hidden (absorbed by
    *  history) and no turn is live. All-or-nothing keeps indices stable — no
    *  partial deletion, no anchor shifting, no ordering sensitivity. The caller
@@ -333,6 +336,39 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     refetchPendingRef.current(sid, known);
   });
 
+  /** The session's blocks from the page's own copy. True when it holds other blocks than those drawn. */
+  const takeCopy = useLeanCallback((sid: string, cached: NonNullable<ReturnType<typeof getStreamState>>): boolean => {
+    log.info('stream', `cache hit: blocks=${cached.blocks.length} isStreaming=${cached.isStreaming}`, { sessionId: sid });
+    // The blocks on screen when the cache holds the same ones and the same turn boundary (a
+    // reconnect's restore): nothing draws. Read now, not in the updater: the cache's listeners
+    // go on replacing its blocks, and an event the hook also queued would land twice.
+    const cachedBlocks = cached.blocks;
+    const sameBoundary = completedLen.current === cached.completedLen;
+    setBlocks((prev) => restoredBlocks(prev, cachedBlocks, sameBoundary));
+    // Until it is drawn (the blocks' layout effect), unless it keeps the blocks on screen.
+    const other = restoredBlocks(blocksNowRef.current, cachedBlocks, sameBoundary) !== blocksNowRef.current;
+    restoring.current = restsOn && other;
+    setIsStreaming(cached.isStreaming);
+    const cachedText = lastMainLaneText(cached.blocks, cached.completedLen);
+    streamBuffer.current = cachedText ? cached.textBuffer : '';
+    currentTextMsgId.current = cachedText?.msgId;
+    completedLen.current = cached.completedLen;
+    return other;
+  }, [restsOn]);
+
+  // The page shows again: what streamed in meanwhile is drawn before its first frame. Set in a layout effect it is
+  // drawn in the same task as the flip; set in the effect below, in a later one, and a frame painted between the two
+  // showed the chat without the reply. That effect still runs, finds these blocks drawn and does the rest.
+  const [takenUp, setTakenUp] = useState(0);
+  useLayoutEffect(() => {
+    if (pageHidden || !stoodAside.current || !sessionId || !wsConnected || subscribedTo.current !== sessionId) return;
+    const cached = getStreamState(sessionId);
+    if (!cached || cached.blocks.length < blocksNowRef.current.length || !takeCopy(sessionId, cached)) return;
+    const ps = processStatusRef.current;
+    if (ps && ps !== 'running') setIsStreaming(false);
+    setTakenUp((n) => n + 1);
+  }, [pageHidden, sessionId, wsConnected, takeCopy]);
+
   // Subscribe to backend stream buffer when sessionId changes OR WS reconnects
   useEffect(() => {
     // A session switch forgets the old session's unflushed reasoning; a
@@ -387,20 +423,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     const showOnly = again && usable;
     stoodAside.current = false;
     if (cached && usable) {
-      log.info('stream', `cache hit: blocks=${cached.blocks.length} isStreaming=${cached.isStreaming}`, { sessionId });
-      // The blocks on screen when the cache holds the same ones and the same turn boundary (a
-      // reconnect's restore): nothing draws. Read now, not in the updater: the cache's listeners
-      // go on replacing its blocks, and an event the hook also queued would land twice.
-      const cachedBlocks = cached.blocks;
-      const sameBoundary = completedLen.current === cached.completedLen;
-      setBlocks((prev) => restoredBlocks(prev, cachedBlocks, sameBoundary));
-      // Until it is drawn (the blocks' layout effect), unless it keeps the blocks on screen.
-      restoring.current = restsOn && restoredBlocks(blocksNowRef.current, cachedBlocks, sameBoundary) !== blocksNowRef.current;
-      setIsStreaming(cached.isStreaming);
-      const cachedText = lastMainLaneText(cached.blocks, cached.completedLen);
-      streamBuffer.current = cachedText ? cached.textBuffer : '';
-      currentTextMsgId.current = cachedText?.msgId;
-      completedLen.current = cached.completedLen;
+      takeCopy(sessionId, cached);
     } else if (!again) {
       setBlocks(keptEmpty);
       setIsStreaming(false);
@@ -1030,5 +1053,5 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     return true;
   }, []);
 
-  return { blocks, isStreaming, completedLen: completedLen.current, resetIfAbsorbed };
+  return { blocks, isStreaming, completedLen: completedLen.current, resetIfAbsorbed, takenUp };
 }

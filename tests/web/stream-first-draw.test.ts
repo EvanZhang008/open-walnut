@@ -48,16 +48,21 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 
 const text = (content: string) => ({ type: 'text' as const, content, msgId: 'live-1' })
 
-beforeAll(() => { resetNet() })
+beforeAll(async () => {
+  resetNet()
+  net.experimental = { hidden_page_rests: true }
+  // The switches are read by the first chat that mounts, which draws again for them: not one of these tests' draws.
+  await (await mount('sess-pond-first')).end()
+})
 afterAll(() => { stopHearing(); releaseTimers(); vi.useRealTimers() })
 beforeEach(() => { __resetForTesting(); said.lines = [] })
 
 /** A chat of the hook alone: what each of its commits said. */
 async function mount(sid: string) {
-  const commits: Array<{ blocks: readonly unknown[]; isStreaming: boolean; completedLen: number }> = []
+  const commits: Array<{ blocks: readonly unknown[]; isStreaming: boolean; completedLen: number; takenUp: number }> = []
   function Chat() {
-    const { blocks, isStreaming, completedLen } = useSessionStream(sid)
-    useLayoutEffect(() => { commits.push({ blocks, isStreaming, completedLen }) })
+    const { blocks, isStreaming, completedLen, takenUp } = useSessionStream(sid)
+    useLayoutEffect(() => { commits.push({ blocks, isStreaming, completedLen, takenUp }) })
     return null
   }
   const root = createRoot(document.createElement('div'))
@@ -78,6 +83,47 @@ it.each([
   expect(chat.commits.at(-1), 'after the effect took the copy').toMatchObject({ ...want, blocks })
   if (status === 'running') expect(chat.commits.length, 'draws of the chat').toBe(1)
   await chat.end()
+})
+
+/** The page hides or shows, and nothing runs after it but what the page runs before its next frame: no later task. */
+async function pageTurns(state: 'hidden' | 'visible') {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  const was = env.IS_REACT_ACT_ENVIRONMENT
+  env.IS_REACT_ACT_ENVIRONMENT = false
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+  document.dispatchEvent(new Event('visibilitychange'))
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  env.IS_REACT_ACT_ENVIRONMENT = was
+}
+
+it.each([
+  ['a turn that ended', 'stopped', false],
+  ['a turn still running', 'running', true],
+] as const)('what streamed in while the page was hidden is drawn as the page shows, before a later task: %s', async (_name, status, isStreaming) => {
+  const sid = `sess-pond-away-${status}`
+  seedSessionStatus({ claudeSessionId: sid, process_status: status } as never, 'rest:session')
+  const chat = await mount(sid)
+  try {
+    await pageTurns('hidden')
+    await act(async () => {})
+    const before = chat.commits.length, taken = chat.commits.at(-1)!.takenUp
+    initStreamState(sid, [text(SO_FAR)], true, 0)
+    await act(async () => {})
+    expect(chat.commits.slice(before), 'a hidden page draws none of it').toEqual([])
+    await pageTurns('visible')
+    expect(chat.commits.at(-1), 'by the next frame').toMatchObject({ blocks: [text(SO_FAR)], isStreaming, takenUp: taken + 1 })
+    await act(async () => {})
+    expect(chat.commits.at(-1), 'and nothing more is taken up after it').toMatchObject({ blocks: [text(SO_FAR)], isStreaming, takenUp: taken + 1 })
+    // Away and back with nothing new: no reply is taken up.
+    await pageTurns('hidden')
+    await act(async () => {})
+    await pageTurns('visible')
+    await act(async () => {})
+    expect(chat.commits.at(-1)!.takenUp).toBe(taken + 1)
+  } finally {
+    await pageTurns('visible')
+    await chat.end()
+  }
 })
 
 it('the next word goes on from the reply the page holds', async () => {

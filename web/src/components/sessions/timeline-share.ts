@@ -14,7 +14,7 @@ import type { UseSessionStreamReturn } from '@/hooks/useSessionStream';
 
 export interface SharedTimeline {
   history: UseSessionHistoryReturn;
-  stream: Pick<UseSessionStreamReturn, 'blocks' | 'isStreaming' | 'completedLen'>;
+  stream: Pick<UseSessionStreamReturn, 'blocks' | 'isStreaming' | 'completedLen' | 'takenUp'>;
 }
 
 export interface TimelineShare {

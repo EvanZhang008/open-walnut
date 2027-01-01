@@ -203,7 +203,7 @@ const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const SIDS = [...PLACE_CHATS]
 const boxAt = (i: number) => `document.querySelector('.session-panel[data-session-id="${SIDS[i]}"] .session-history')`
 
-interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; press: (x: number, y: number, dy?: number) => Promise<void>; key: (name: 'End') => Promise<void>; reload: () => Promise<void>; wide: (width: number) => Promise<void>; picturesInTime: () => Promise<void>; recordsHeld: () => Promise<void> }
+interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; press: (x: number, y: number, dy?: number) => Promise<void>; key: (name: 'End') => Promise<void>; reload: () => Promise<void>; wide: (width: number) => Promise<void>; slowed: (times: number) => Promise<void>; picturesInTime: () => Promise<void>; recordsHeld: () => Promise<void> }
 
 /** Home with the four chats beside each other, all drawn. */
 async function openHome(baseURL: string, visitor: Array<{ name: string; value: string }>, slowPictures = false): Promise<Tab> {
@@ -235,6 +235,7 @@ async function openHome(baseURL: string, visitor: Array<{ name: string; value: s
     key: async (name) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: 35 }, sessionId) },
     reload: async () => { await send('Page.reload', {}, sessionId) },
     wide: async (width) => { await send('Emulation.setDeviceMetricsOverride', { width, height: 1_363, deviceScaleFactor: 1, mobile: false }, sessionId) },
+    slowed: async (rate) => { await send('Emulation.setCPUThrottlingRate', { rate }, sessionId) },
     picturesInTime: async () => { await send('Fetch.disable', {}, sessionId) },
     recordsHeld: async () => { records = []; await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/sessions/pw-place-chat-?-session' }] }, sessionId) },
   }
@@ -555,6 +556,65 @@ test('what comes only once the page is in view again leaves the reader\'s line w
   await stoodStill(tab, stops)
   await send('Target.closeTarget', { targetId: tab.target })
 })
+
+/** Another client sends each chat a message; its answer streams in, five paragraphs of it. */
+async function answersStream(baseURL: string, tag: string): Promise<void> {
+  const ws = new WebSocket(`${baseURL.replace(/^http/, 'ws')}/ws`)
+  await new Promise((open, no) => { ws.addEventListener('open', open); ws.addEventListener('error', no) })
+  const text = Array.from({ length: 5 }, (_, k) => `${tag} part ${k}: the late page is read after the older ones, and keeps its own slot until the next flush of the queue is done.`).join('\n\n')
+  await Promise.all(SIDS.map((sessionId) => new Promise<void>((answered) => {
+    const id = `${tag}-${sessionId}`
+    ws.addEventListener('message', (e) => { if (String(e.data).includes(id)) answered() })
+    ws.send(JSON.stringify({ type: 'req', id, method: 'session:send', payload: { sessionId, message: `MOCK_PERSIST_TURNS chunk-delay:40 stream-partial-say:${Buffer.from(text).toString('base64url')}` } }))
+  })))
+  ws.close()
+}
+
+/** What each chat shows in every frame painted from now on, `from` the page being shown again. */
+const watchFrames = (tab: Tab, tag: string) => tab.run(`(() => { ${ACROSS}
+  const chats = ${JSON.stringify(SIDS)}.map((s) => { const box = boxOf(s), line = across(box); return { box, line, top: line.getBoundingClientRect().top - box.getBoundingClientRect().top } })
+  const seen = window.pwBack = []
+  let on = false
+  document.addEventListener('visibilitychange', () => { on = document.visibilityState === 'visible' }, { capture: true })
+  const painted = new ResizeObserver(() => { painted.disconnect(); if (on && seen.length < 40) seen.push(chats.map(({ box, line, top }) => ({ gap: Math.round(box.scrollHeight - box.clientHeight - box.scrollTop) || 0, top: Math.round(box.scrollTop), full: box.scrollHeight, has: box.textContent.includes('${tag} part 4'), off: line.isConnected ? Math.round(line.getBoundingClientRect().top - box.getBoundingClientRect().top - top) || 0 : null }))) })
+  const frame = () => { requestAnimationFrame(frame); painted.observe(document.documentElement) }
+  requestAnimationFrame(frame)
+})()`)
+
+// Hidden, a page draws none of what streams in, and draws it all as it shows again.
+for (const times of [1, 3]) {
+  test(`answers that streamed in while the page was hidden are there in its first frame, at the end for who reads the end (processor slowed ${times}x)`, async ({ baseURL, storageState }) => {
+    const tab = await openHome(baseURL!, visitorOf(storageState))
+    await allRows(tab)
+    for (const [round, at] of [[0, 0, 0, 0], [0, 50, 1_000, 2_700]].entries()) {
+      for (const [i, px] of at.entries()) { if (px) await readOverEnd(tab, i, px); else await readAt(tab, i, END) }
+      await later(1_500)
+      const tag = `Back ${times}-${round}`
+      await watchFrames(tab, tag)
+      await tab.slowed(times)
+      const { targetId: other } = await send('Target.createTarget', { url: 'about:blank' })
+      await send('Target.activateTarget', { targetId: other })
+      await expect.poll(() => tab.run<string>('document.visibilityState'), { message: 'the page is hidden' }).toBe('hidden')
+      await answersStream(baseURL!, tag)
+      // The answer is five paragraphs, a word every 40 ms, and the turn then ends.
+      await later(12_000)
+      await send('Target.activateTarget', { targetId: tab.target })
+      await send('Target.closeTarget', { targetId: other })
+      await expect.poll(() => tab.run<number>('window.pwBack.length'), { timeout: MIN, message: 'the page is painted again' }).toBeGreaterThanOrEqual(20)
+      await tab.slowed(1)
+      const frames = await tab.run<Array<Array<{ gap: number; top: number; full: number; has: boolean; off: number | null }>>>('window.pwBack')
+      for (const [i, px] of at.entries()) {
+        const all = frames.map((f) => f[i]!), last = all.at(-1)!
+        // At the end: where its last frame has it, the answer drawn. Above it: the line stands.
+        const wrong = all.filter((f) => (px ? f.off !== null && Math.abs(f.off) > STILL_PX : !f.has || f.gap > STILL_PX))
+        console.log(`slowed ${times}x, ${px} px over the end: ${all.length} frames, ${wrong.length} wrong; the first ${JSON.stringify(all[0])}, the last ${JSON.stringify(last)}`)
+        expect.soft(last.has, `${px} px over the end: the answer is drawn`).toBe(true)
+        expect.soft(wrong, `${px} px over the end: every painted frame is right`).toEqual([])
+      }
+    }
+    await send('Target.closeTarget', { targetId: tab.target })
+  })
+}
 
 test('read in two windows, each comes back to its own place', async ({ baseURL, storageState }) => {
   const stops = [...STOPS.slice(1), STOPS[1]!]
