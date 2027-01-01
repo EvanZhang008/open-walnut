@@ -444,6 +444,36 @@ final class OrgCardFlowTests: XCTestCase {
         XCTAssertEqual(names(f), ["New"])
     }
 
+    /// Only the one right after an answer given with the mic on comes with its own on, and once.
+    @MainActor func testOnlyTheOneAfterASpokenAnswerListens() throws {
+        let page = OrgCardPage(), start = flow(try self.page())
+        @MainActor func answers() throws {
+            let p = try XCTUnwrap(page.flow.front.first { !page.flow.isDone($0.id) })
+            page.moves(pressed: true) { $0.finish(p, "Replied", .held("k")) }
+        }
+        page.moves { $0 = start }
+        XCTAssertNil(page.listens)
+        try answers()
+        XCTAssertNil(page.listens, "the mic was off")
+        page.speaks = true
+        try answers()
+        let next = try XCTUnwrap(page.flow.left.first?.id)
+        XCTAssertEqual(page.listens, next)
+        XCTAssertFalse(page.listens("another"))
+        XCTAssertTrue(page.listens(next))
+        XCTAssertFalse(page.listens(next), "once")
+        XCTAssertFalse(page.speaks, "until its own mic is on")
+        // Skipped with the mic on, or left and opened again: the next one is silent.
+        page.speaks = true
+        page.moves { $0.step(1) }
+        XCTAssertNil(page.listens)
+        XCTAssertFalse(page.speaks)
+        page.speaks = true
+        page.leaves()
+        try answers()
+        XCTAssertNil(page.listens)
+    }
+
     func testASkippedOneComesAgainAfterTheOthers() throws {
         var f = flow(try page())
         f.step(1)

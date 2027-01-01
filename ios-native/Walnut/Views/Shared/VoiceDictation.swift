@@ -272,13 +272,12 @@ private struct VoiceDictationBody<Field: View>: View {
         .joinsSendGate(sendGate, voice: voice, key: surface) { insert($0, focus: false) }
         .onChange(of: starts) { _, _ in
             guard !blocked else { return }
-            Task { if await voice.start() { voice.openedItself = startsItself } }
+            Task { _ = await voice.start(itself: startsItself) }
         }
         .onChange(of: voice.state) { _, now in
-            if now == .recording { onMic?(true) } else if now == .idle { voice.openedItself = false }
+            if now == .recording { onMic?(true) }
         }
-        // A mic the page opened does not listen on in a pocket.
-        .onChange(of: scenePhase) { _, now in if now == .background, voice.dropsIdleTake() { onMic?(false) } }
+        .onChange(of: scenePhase) { _, now in if now == .background, startsItself, voice.leavesOwnTake() { onMic?(false) } }
         .onChange(of: away) { _, now in
             if now, voice.state == .recording { voice.preserveAndStop(reason: "box-put-away") }
         }

@@ -48,8 +48,8 @@ struct OrgCardPiece: View {
         .padding(.vertical, 10)
         .frame(maxHeight: fills ? .infinity : nil, alignment: .top)
         .onAppear { acts.opens(part) }
-        .onChange(of: page.flow.front.first?.id, initial: true) { _, first in
-            guard first == part.id, page.speaks, visited == nil, done == nil, !over else { return }
+        .onChange(of: page.listens, initial: true) { _, _ in
+            guard page.listens(part.id), visited == nil, done == nil, !over else { return }
             // Once its field is drawn.
             Task { @MainActor in mic += 1 }
         }

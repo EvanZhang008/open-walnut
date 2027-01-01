@@ -159,6 +159,7 @@ struct ReplyBox: View {
             holds: { gate.isSpeaking || gate.isWaiting || !drafts.images(key).isEmpty
                 || !drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
             press: { option in
+                gate.dropsIdleTakes()
                 if handsOver != nil, gate.isDictating { return goesOn(option) }
                 gate.sendInstead { waited in send(waited: waited, option: option) }
             },

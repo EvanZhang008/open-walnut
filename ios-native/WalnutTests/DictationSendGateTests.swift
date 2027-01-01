@@ -111,8 +111,7 @@ final class DictationSendGateTests: XCTestCase {
         for itself in [true, false] {
             let id = UUID().uuidString, url = store.newRecordingURL(id: id)
             let capture = try XCTUnwrap(SilentVoiceCapture(url: url))
-            r.voice._testBeginTake(capture: capture, url: url, id: id)
-            r.voice.openedItself = itself
+            r.voice._testBeginTake(capture: capture, url: url, id: id, itself: itself)
             XCTAssertTrue(r.voice.nothingSaid())
             XCTAssertEqual(r.gate.isSpeaking, !itself)
             r.gate.dropsIdleTakes()
@@ -120,6 +119,29 @@ final class DictationSendGateTests: XCTestCase {
             XCTAssertEqual(FileManager.default.fileExists(atPath: url.path), !itself)
         }
         r.voice.cancel()
+    }
+
+    private final class LoudCapture: AudioCapture, AudioLevelSource {
+        var currentTime: TimeInterval = 2
+        var level: Float = -160
+        func stop() {}
+    }
+
+    /// What he said before a pause is a recording of his, also where the app goes to the back.
+    func testATakeThatStartedByItselfIsKeptOnceAVoiceWasHeardInIt() throws {
+        let r = rig(), id = UUID().uuidString, url = store.newRecordingURL(id: id), capture = LoudCapture()
+        try Data(repeating: 0xAB, count: 4_000).write(to: url)
+        r.voice._testBeginTake(capture: capture, url: url, id: id, itself: true)
+        XCTAssertTrue(r.voice.isIdleTake)
+        capture.level = -20
+        XCTAssertFalse(r.voice.isIdleTake)
+        capture.level = -160
+        XCTAssertFalse(r.voice.isIdleTake, "said stays said")
+        r.gate.dropsIdleTakes()
+        XCTAssertEqual(r.voice.state, .recording)
+        XCTAssertFalse(r.voice.leavesOwnTake())
+        XCTAssertNotEqual(r.voice.state, .recording)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
     // MARK: - Nothing to wait for

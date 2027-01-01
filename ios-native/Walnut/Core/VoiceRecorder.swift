@@ -233,9 +233,10 @@ final class VoiceRecorder: NSObject {
     /// unavailable (permission denied / session failure) — the caller shows
     /// `errorMessage`. NO duration limit: the take runs until the user stops
     /// it (or an interruption forces a graceful, preserving stop).
-    func start() async -> Bool {
+    func start(itself: Bool = false) async -> Bool {
         guard canStart else { return false }
         starting = true
+        openedItself = itself
         leftStart = false
         defer { starting = false }
         ensureRegistered()
@@ -255,8 +256,7 @@ final class VoiceRecorder: NSObject {
             return false
         }
         guard !leftStart else { return false }
-        // Its words land in its own box, as after a call.
-        if let other = Self.recording, other !== self { other.handleInterruptionBegan(kind: "another-box") }
+        endsTheOther()
         // Where a test or an agent runs the app nothing opens the microphone or the audio
         // session: the Simulator runs even a record-only take through the Mac's own audio
         // device, output included. The take is silent and goes the same way.
@@ -284,6 +284,8 @@ final class VoiceRecorder: NSObject {
             deactivateSessionOffMain()
             return false
         }
+        // One that started while this one waited for the microphone.
+        endsTheOther()
         do {
             // Persistent home (Application Support), NOT tmp/ — iOS purges
             // tmp/ and a purge mid-take was one of the ways audio could die.
@@ -356,6 +358,10 @@ final class VoiceRecorder: NSObject {
     /// The box left while its take was only starting (the microphone's permission, another app's audio).
     @ObservationIgnored private var leftStart = false
     func leavesStart() { if starting { leftStart = true } }
+    /// The words of the other land in its own box, as after a call.
+    private func endsTheOther() {
+        if let other = Self.recording, other !== self { other.handleInterruptionBegan(kind: "another-box") }
+    }
 
     private func beganTake(capture: any AudioCapture, url: URL, id: String) {
         if !(capture is DuplexCapture) { Self.recording = self }
@@ -363,9 +369,10 @@ final class VoiceRecorder: NSObject {
         fileURL = url
         recordingID = id
         elapsed = 0
+        wasSaid = false
         state = .recording
         startTicker()
-        if uploadsOnceSpoken { return }
+        if uploadsOnceSpoken || openedItself { return }
         startLiveUpload(url: url, id: id)
         WalnutAPI.wakeVoiceEngine()
     }
@@ -375,7 +382,7 @@ final class VoiceRecorder: NSObject {
     @ObservationIgnored var uploadsOnceSpoken = false
 
     func speechBegan() {
-        guard uploadsOnceSpoken, state == .recording, !live.isRunning, let fileURL, let recordingID else { return }
+        guard uploadsOnceSpoken || openedItself, state == .recording, !live.isRunning, let fileURL, let recordingID else { return }
         startLiveUpload(url: fileURL, id: recordingID)
     }
 
@@ -646,15 +653,23 @@ final class VoiceRecorder: NSObject {
         refreshPending()
     }
 
-    /// The take that runs was started by the page, not by a press: thrown away while nothing was said in it.
-    @ObservationIgnored var openedItself = false
-    /// Below this no one speaks near the phone: well under a quiet voice, a little over a still room.
-    nonisolated static let saidLevel: Float = -45
+    /// The take that runs was started by the page, not by a press: nothing of it leaves the phone, and it is thrown away,
+    /// while nothing was said in it.
+    @ObservationIgnored private(set) var openedItself = false
+    /// A sound of it was as loud as a voice (`VoiceHearAhead.stillDB`), looked at ten times a second.
+    @ObservationIgnored private(set) var wasSaid = false
 
-    /// No sound of the take that runs is as loud as a voice.
+    private func listensForAVoice() {
+        // One with no meter counts as said: no words are ever lost for it.
+        guard !wasSaid, state == .recording, liveLevel() ?? 0 >= VoiceHearAhead.stillDB else { return }
+        wasSaid = true
+        if openedItself { speechBegan() }
+    }
+    /// No sound of the take that runs was as loud as a voice, up to now.
     func nothingSaid() -> Bool {
-        guard state == .recording, let fileURL, let wav = try? VoiceLiveWords.wav(ofTakeAt: fileURL) else { return false }
-        return VoiceHearAhead.isStill(wav, from: 0, under: Self.saidLevel)
+        guard state == .recording else { return false }
+        listensForAVoice()
+        return !wasSaid
     }
     /// A take that started by itself and holds no voice.
     var isIdleTake: Bool { openedItself && nothingSaid() }
@@ -664,6 +679,14 @@ final class VoiceRecorder: NSObject {
         guard isIdleTake else { return false }
         cancel()
         return true
+    }
+    /// The app goes to the back: a take the page started does not listen on in a pocket. What was said in it lands in its box.
+    /// True: it was thrown away.
+    func leavesOwnTake() -> Bool {
+        leavesStart()
+        guard !dropsIdleTake() else { return true }
+        if openedItself { handleInterruptionBegan(kind: "app-left") }
+        return false
     }
 
     /// Loudness of the live take in dBFS (-160 silence, 0 loudest), for Talk to
@@ -1295,7 +1318,11 @@ final class VoiceRecorder: NSObject {
         tickTask?.cancel()
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(0.5))
+                for _ in 0..<5 {
+                    try? await Task.sleep(for: .seconds(0.1))
+                    guard let self, self.state == .recording else { return }
+                    self.listensForAVoice()
+                }
                 guard let self, self.state == .recording else { return }
                 self.elapsed = self.capture?.currentTime ?? self.elapsed + 0.5
             }
@@ -1367,7 +1394,9 @@ final class VoiceRecorder: NSObject {
     #if DEBUG
     /// Test hook: enter `.recording` with an injected capture + a file the
     /// test wrote — the persistence/retry state machine runs without a mic.
-    func _testBeginTake(capture: any AudioCapture, url: URL, id: String) {
+    func _testBeginTake(capture: any AudioCapture, url: URL, id: String, itself: Bool = false) {
+        openedItself = itself
+        wasSaid = false
         self.capture = capture
         fileURL = url
         recordingID = id

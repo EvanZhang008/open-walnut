@@ -25,9 +25,15 @@ final class OrgCardPage {
     private(set) var forward = true
     /// His words are still being made as he presses: what gives them, for the send that press makes (`ReplyBox.handsOver`).
     @ObservationIgnored var speech: ReplyBox.Spoken?
-    /// He spoke in the one before: the mic of the next is on as it comes. Off once he turns it off with nothing said, and
-    /// whenever the page is opened again.
+    /// The mic is on, on the one he is at. Off once he turned it off with nothing said, went on without an answer, or left.
     @ObservationIgnored var speaks = false
+    /// The one that comes with its mic on: he answered the one before with his on. Once (`listens(_:)`).
+    private(set) var listens: String?
+    func listens(_ id: String) -> Bool {
+        guard listens == id else { return false }
+        listens = nil
+        return true
+    }
     /// The fields on the screen: what stands in one goes with his press, and keeps its thing in front.
     @ObservationIgnored let fields = AnswerFields()
     /// His press on what stands in front that is still being done, and the one that brought the next one there; none once he steps himself.
@@ -65,11 +71,18 @@ final class OrgCardPage {
             self.forward = forward
         }
         if next.place != flow.place, let node { ViewMemory.writeId(next.place, "org", "threads.card.place", id: node) }
+        let on = flow.left.first?.id
         flow = next
+        if flow.left.first?.id != on {
+            listens = pressed && speaks ? flow.left.first?.id : nil
+            speaks = false
+        }
     }
 
+    /// The page is left, or another tab is in front of it.
+    func leaves() { speaks = false; listens = nil }
     /// The page is opened again.
-    func opensAgain() { speaks = false; moves { $0.opensAgain { if case .held(let key) = $0.way { OrgDecisionAcks.shared.stages[key] != nil } else { false } } } }
+    func opensAgain() { leaves(); moves { $0.opensAgain { if case .held(let key) = $0.way { OrgDecisionAcks.shared.stages[key] != nil } else { false } } } }
 
     /// It did not go, and no one said why.
     static let notSent = "Not sent. It still waits for you."
@@ -269,6 +282,7 @@ extension OrgThreadsView {
             }
             .onChange(of: CardAsk(at: owesFocus ? activeFocus?.at : nil, read: store.lastRead), initial: true) { _, ask in if ask.at != nil { cardAsked() } }
             .task { await ApprovalCenter.shared.refresh() }
+            .onDisappear { cardPage.leaves() }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("org.threads")
         return followsPresses(screen, folded: [:], approvalGroups: [:], fillKey: nil)
