@@ -518,6 +518,37 @@ describe('task_move', () => {
     expect(git(dest, ['show', 'HEAD:b.txt'])).toBeTruthy();
   }, 120_000);
 
+  describe('a move a person asked for with no instruction', () => {
+    const GO_ON = 'This task moved to another machine. Continue the work from where it stood.';
+    const move = (taskId: string, extra: Record<string, unknown> = {}) =>
+      requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: GO_ON, source: 'task-move', ...extra });
+
+    it('runs no turn when nothing was going on: the new session waits for the person, and reads where it is with their next message', async () => {
+      const { taskId } = await taskInSharedCheckout();
+      const res = await move(taskId);
+      expect(res).toMatchObject({ state: 'done', host: 'cloud' });
+      expect(W.starts).toHaveLength(1);
+      expect(W.starts[0]).toMatchObject({ idle: true });
+      expect(String(W.starts[0].message ?? '')).not.toContain('Continue the work');
+      expect((await getSessionByClaudeId(res.sessionId!))?.switchContext?.text).toContain('This task moved from this Mac to cloud');
+    }, 120_000);
+
+    it('goes on when the last message was still waiting for its answer', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.history[sid] = [...W.history[sid], { role: 'user', text: 'an unanswered message', timestamp: '2026-10-31T05:00:00Z' }];
+      await move(taskId);
+      expect(W.starts[0].idle).toBeFalsy();
+      expect(String(W.starts[0].message)).toContain('Continue the work');
+    }, 120_000);
+
+    it('runs the words the person sent with it', async () => {
+      const { taskId } = await taskInSharedCheckout();
+      await move(taskId, { message: 'Run the browser tests there.', source: 'ui' });
+      expect(W.starts[0].idle).toBeFalsy();
+      expect(String(W.starts[0].message)).toContain('Run the browser tests there.');
+    }, 120_000);
+  });
+
   describe('a move that would lose part of the conversation', () => {
     beforeEach(() => { W.experimental = { move_writes_summary: false }; });
     const rounds = (n: number, words: number) => Array.from({ length: n }, (_, i) => [
@@ -4045,7 +4076,9 @@ describe('task_transfer keeps the task', () => {
     expect((await listTasks()).length).toBe(before);
     const dest = `${W.homes.cloud}/tasks/${taskId}/marina-ws`;
     expect(W.starts[0]).toMatchObject({ taskIdPrefix: taskId, host: 'cloud', cwd: dest, engine: 'claude', source: 'engine-switch' });
-    const message = String(W.starts[0].message);
+    // Nothing was going on and nothing was asked: it waits, and reads this with the person's next message.
+    expect(W.starts[0]).toMatchObject({ idle: true });
+    const message = (await getSessionByClaudeId(res.sessionId!))?.switchContext?.text ?? '';
     expect(message).toContain('the word is EGRET');
     expect(message).toContain('the task\'s isolated workspace; it moved whole');
     // All of the workspace's work: its commit, its edit, its untracked file; nothing of the shared checkout's other writers.
@@ -4074,7 +4107,7 @@ describe('task_transfer keeps the task', () => {
     const { transferInTask } = await import('../../../src/core/transfer/in-task.js');
     const res = await transferInTask({ taskId, host: 'cloud' });
     expect(res).toMatchObject({ taskId, switchState: 'done' });
-    expect(String(W.starts[0].message)).toContain(`${wt}: the task's isolated workspace; it moved whole`);
+    expect((await getSessionByClaudeId(res.sessionId!))?.switchContext?.text).toContain(`${wt}: the task's isolated workspace; it moved whole`);
     expect((await getTask(taskId)).workspace).toMatchObject({ root: wt, left: { to_host: 'cloud' } });
     expect(git(`${W.homes.cloud}/tasks/${taskId}/marina-ws`, ['rev-parse', 'HEAD'])).toBe(head);
     expect(git(wt, ['rev-parse', 'HEAD'])).toBe(head);

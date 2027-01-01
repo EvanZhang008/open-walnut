@@ -9,14 +9,18 @@
  *                                      ends first) or switching (still starting after wait_ms);
  *                                      409 engine_not_on_host when the task's host cannot run it
  *                                      (a switch never moves the work to another host)
- *   DELETE /tasks/:id/switch-engine    cancel a pending switch; `deliver: true` sends its message
- *                                      to the current session instead
+ *   DELETE /tasks/:id/switch-engine    cancel a switch that has not stopped the old session yet, and the picks
+ *                                      waiting behind it; `deliver: true` sends its message to the current session
+ *                                      instead. `only`: the id of the one switch or waiting pick it means.
+ *                                      `to_box`: a page with the message box open takes back what waited for the
+ *                                      switch (`back`); without it that goes to the session that stays
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { isKnownEngine } from '../../core/agents/engine-registry.js'
 import { isFollower } from '../../core/server-role.js'
 import type { SessionEffort, SessionEngine, SessionMode, SessionRecord, Task } from '../../core/types.js'
 import { missingIsNull } from '../../lib/id-ref.js'
+import { endForGoneClient } from '../client-gone.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
@@ -141,8 +145,13 @@ engineSwitchV1Router.post('/tasks/:id/switch-engine', async (req: Request, res: 
 engineSwitchV1Router.delete('/tasks/:id/switch-engine', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>
-    const { cancelPendingSwitch } = await import('../../core/sessions/engine-switch.js')
+    const { cancelPendingSwitch, sendInstead } = await import('../../core/sessions/engine-switch.js')
     const deliver = body.deliver === true || req.query.deliver === '1'
-    res.json(await cancelPendingSwitch(String(req.params.id), { deliver, callerSid: callerSid(req) }))
+    const only = typeof req.query.only === 'string' && req.query.only ? req.query.only : undefined
+    const toBox = req.query.to_box === '1' && !callerSid(req) ? await (await import('./session-extras-v1.js')).rowCallerOf(req) : undefined
+    const out = await cancelPendingSwitch(String(req.params.id), { deliver, callerSid: callerSid(req), ...(only ? { only } : {}), ...(toBox ? { toBox } : {}) })
+    // The page went away before it had them: they go to the session, as with no box open.
+    if (out.back && res.destroyed) { await sendInstead(String(req.params.id), out.back); endForGoneClient(res); return }
+    res.json(out)
   } catch (err) { sendSwitchError(res, err, next) }
 })

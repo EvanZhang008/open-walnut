@@ -132,8 +132,8 @@ import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import {
   createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js';
-import { requestEngineSwitch, cancelPendingSwitch, activeSessionFor, runEngineSwitch, _setSwitchTurnStopMsForTesting } from '../../../src/core/sessions/engine-switch.js';
 import { performSessionSend } from '../../../src/core/sessions/session-send-core.js';
+import { requestEngineSwitch, cancelPendingSwitch, sendInstead, activeSessionFor, runEngineSwitch, _setSwitchTurnStopMsForTesting } from '../../../src/core/sessions/engine-switch.js';
 import { loadScaled } from '../../helpers/load-timeout-scale.js';
 import {
   resumeEngineSwitches, watchPendingSwitch, pendingVerdict,
@@ -150,6 +150,8 @@ import { createSessionRequest, getSessionRequest } from '../../../src/core/sessi
 import { getStore, mutateStore, readQueueFileFresh } from '../../../src/core/session-queue-store.js';
 import { takeQueuedRows, _setNewRowWaitForTesting } from '../../../src/core/sessions/engine-switch-io.js';
 import { armHeldMarks, heldMarksOf, _resetHeldMarksForTesting } from '../../../src/core/sessions/held-session-marks.js';
+import { imageContextBlock } from '../../../src/lib/attachment-headers.js';
+import { SWITCH_HELD_REASON } from '../../../src/core/relay-fates.js';
 import { resetTransitState, settleStrandedTransits } from '../../../src/core/session-queue-transit.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import { __setOwnerViewForTesting, type OwnerView } from '../../../src/core/sessions/replaced-session.js';
@@ -721,19 +723,24 @@ describe('engine switch inside a task', () => {
     expect(backToCodex.sessionId).not.toBe('codex-a');
   });
 
-  it('a message for the old session while the switch runs is held there, and one after it goes to the new session', async () => {
+  it('a message for the old session while the switch runs is held there at once and lands in the new session', async () => {
     const { taskId, sid } = await taskOn('claude');
     let release!: () => void;
     edges.gate = new Promise<void>((r) => { release = r; });
     const run = requestEngineSwitch({ taskId, engine: 'codex', message: 'Go on.', source: 'ui' });
     await vi.waitFor(() => expect(edges.starts).toHaveLength(1));
+    // Never a send that waits for the switch: with no row its bubble had no Edit and no Delete.
     expect(await activeSessionFor(sid)).toBe(sid);
+    await sendMessageToSession(sid, 'And water the beds.', { source: 'ui', taskId });
+    expect((await getStore()).queues[sid]).toMatchObject([{ message: 'And water the beds.', status: 'parked', parkedReason: SWITCH_HELD_REASON }]);
     // An agent's second pick while it runs is refused, never dropped silently.
     await expect(requestEngineSwitch({ taskId, engine: 'gemini', message: 'x', source: 'ui', callerSid: 'agent-sid' })).rejects.toMatchObject({ code: 'switch_in_progress' });
     release();
     const res = await run;
     expect(await activeSessionFor(sid)).toBe(res.sessionId);
     edges.gate = undefined;
+    expect((await getStore()).queues[sid] ?? []).toEqual([]);
+    expect((await getStore()).queues[res.sessionId!]?.map((m) => m.message)).toEqual(['And water the beds.']);
   });
 
   it('the boot\'s look at cut switches leaves alone a switch this server runs now', async () => {
@@ -970,6 +977,117 @@ describe('engine switch inside a task', () => {
       await requestEngineSwitch({ taskId, engine: 'opencode', source: 'ui' });
       expect(edges.starts.map((x) => x.engine)).toEqual(['codex', 'opencode']);
     });
+  });
+
+  describe('called off', () => {
+    const PAGE = { by: 'human', door: 'console' } as const;
+    /** A switch whose summary is being written, for as long as the test wants. */
+    const summing = async (message = 'The first words.', extra: Record<string, unknown> = {}) => {
+      const made = await taskOn('claude');
+      let writing!: () => void;
+      const started = new Promise<void>((r) => { writing = r; });
+      (await import('../../../src/core/sessions/handoff-summary.js')).__setSummaryDepsForTesting({ ask: () => { writing(); return new Promise<string>(() => {}); } } as never);
+      const run = requestEngineSwitch({ taskId: made.taskId, engine: 'codex', message, source: 'ui', carry: 'summary', ...extra } as never).catch((err: unknown) => err);
+      await started;
+      return { ...made, run };
+    };
+    afterEach(async () => { (await import('../../../src/core/sessions/handoff-summary.js')).__setSummaryDepsForTesting(null); });
+    const queued = async (sid: string) => (await getStore()).queues[sid] ?? [];
+
+    it('from a page with the box open: the switch\'s message and those held for it go back, with their pictures; an agent\'s goes to the session that stays', async () => {
+      const { taskId, sid, run } = await summing(`${imageContextBlock(['/up/kite.png'])}The first words.`, { displayText: 'The first words.' });
+      await sendMessageToSession(sid, 'The second words.', { source: 'ui', taskId });
+      await sendMessageToSession(sid, 'From the helper.', { taskId });
+      const res = await cancelPendingSwitch(taskId, { toBox: PAGE });
+      expect(res).toMatchObject({ cancelled: true, back: { messages: [`${imageContextBlock(['/up/kite.png'])}The first words.`, 'The second words.'] } });
+      expect(res.back!.messageIds).toHaveLength(2);
+      expect(res).not.toHaveProperty('words');
+      expect(await run).toMatchObject({ code: 'switch_cancelled' });
+      await vi.waitFor(async () => expect(await queued(sid)).toMatchObject([{ message: expect.stringContaining('From the helper.'), status: 'pending' }]));
+      expect((await getTask(taskId)).engine_switch).not.toHaveProperty('message');
+      expect(edges.starts).toHaveLength(0);
+      expect(edges.stops).toEqual([]);
+    });
+
+    it('from anywhere else: what was held goes to the session that stays, as before', async () => {
+      const { taskId, sid, run } = await summing();
+      await sendMessageToSession(sid, 'The second words.', { source: 'ui', taskId });
+      expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true, words: 'The first words.' });
+      await run;
+      expect(await queued(sid)).toMatchObject([{ message: 'The second words.', status: 'pending' }]);
+    });
+
+    it('the page that asked is gone: its words go to the session that stays, never lost', async () => {
+      const { taskId, sid, run } = await summing();
+      const { back } = await cancelPendingSwitch(taskId, { toBox: PAGE });
+      await run;
+      await sendInstead(taskId, back!);
+      expect(await queued(sid)).toMatchObject([{ message: 'The first words.' }]);
+    });
+
+    it('one of two alone: the pick named is off the list, and the switch before it goes on', async () => {
+      const { taskId } = await taskOn('claude');
+      let go!: () => void;
+      edges.gate = new Promise<void>((r) => { go = () => { edges.gate = undefined; r(); }; });
+      const first = requestEngineSwitch({ taskId, engine: 'codex', message: 'The first words.', source: 'ui' });
+      await vi.waitFor(() => expect(edges.starts).toHaveLength(1));
+      await requestEngineSwitch({ taskId, engine: 'pi', message: 'The second words.', source: 'ui', detach: true } as never);
+      const pick = (await getTask(taskId)).engine_picks![0];
+      expect(await cancelPendingSwitch(taskId, { only: pick.id, toBox: PAGE })).toMatchObject({ cancelled: true, back: { messages: ['The second words.'] } });
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+      go();
+      expect(await first).toMatchObject({ state: 'done', engine: 'codex' });
+      // The next one asked runs in its place: the one called off never did.
+      await requestEngineSwitch({ taskId, engine: 'opencode', source: 'ui' });
+      expect(edges.starts.map((x) => x.engine)).toEqual(['codex', 'opencode']);
+    });
+
+    it('the switch alone: the pick behind it goes on, with what was held for the next session', async () => {
+      const { taskId, sid, run } = await summing();
+      await requestEngineSwitch({ taskId, engine: 'pi', message: 'The second words.', source: 'ui', detach: true } as never);
+      await sendMessageToSession(sid, 'Said meanwhile.', { source: 'ui', taskId });
+      const id = (await getTask(taskId)).engine_switch!.id;
+      expect(await cancelPendingSwitch(taskId, { only: id, toBox: PAGE })).toMatchObject({ cancelled: true, back: { messages: ['The first words.'] } });
+      expect(await run).toMatchObject({ code: 'switch_cancelled' });
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', to: { engine: 'pi' } }), { timeout: 10_000 });
+      expect(edges.starts.map((x) => x.engine)).toEqual(['pi']);
+      expect(String(edges.starts[0].message)).toContain('The second words.');
+      const made = (await getTask(taskId)).engine_switch!.session_id!;
+      await vi.waitFor(async () => expect((await queued(made)).map((m) => m.message)).toEqual(['Said meanwhile.']));
+    });
+
+    it('a switch says what it does from its first moment, and can be called off then', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      const seen: string[] = [];
+      bus.subscribe('test-steps', (e) => {
+        const sw = (e.data as { task?: { id?: string; engine_switch?: { state: string; step?: string } } }).task;
+        if (sw?.id === taskId && sw.engine_switch) seen.push(`${sw.engine_switch.state}:${sw.engine_switch.step ?? ''}`);
+      }, { global: true });
+      await requestEngineSwitch({ taskId, engine: 'codex', message: 'Go on.', source: 'ui', detach: true } as never);
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ step: 'reading' });
+      expect(await cancelPendingSwitch(taskId)).toMatchObject({ cancelled: true });
+      await vi.waitFor(() => expect(seen.at(-1)).toBe('failed:'));
+      bus.unsubscribe('test-steps');
+      expect(seen.filter((x) => x === 'switching:')).toEqual([]);
+      expect(edges.starts).toHaveLength(0);
+      expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
+    });
+  });
+
+  it('an engine that went missing while the switch waited is refused before any summary is written', async () => {
+    const { taskId, sid } = await taskOn('claude', { host: 'devbox' });
+    const asked: string[] = [];
+    const { __setSummaryDepsForTesting } = await import('../../../src/core/sessions/handoff-summary.js');
+    __setSummaryDepsForTesting({ ask: async (_o: unknown, q: string) => { asked.push(q); return 'x'.repeat(900); } } as never);
+    edges.hostEngines.devbox = { pi: { installed: false, version: null, reason: 'pi is not installed' } };
+    try {
+      const state = { id: 'es-late', state: 'pending', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'pi' }, by: 'human', message: 'Go on.', typed: true, carry: 'summary' };
+      await updateTaskRaw(taskId, { engine_switch: state } as never);
+      await expect(runEngineSwitch(taskId, state as never)).rejects.toMatchObject({ code: 'engine_not_on_host' });
+      expect(asked).toEqual([]);
+      expect(edges.stops).toEqual([]);
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', message: 'Go on.' });
+    } finally { __setSummaryDepsForTesting(null); edges.hostEngines = {}; }
   });
 
   it('a new pick takes along the words a failed one still shows as not sent', async () => {
@@ -1652,11 +1770,11 @@ describe('engine switch inside a task', () => {
     const back = await requestEngineSwitch({ taskId, engine: 'claude', source: 'ui' });
     expect(back).toMatchObject({ state: 'done', sessionId: sid, resumed: true });
     const row = (await getStore()).queues[sid]?.at(-1)?.message ?? '';
-    expect(row).toContain('got no answer');
-    // Both of the failed turns' messages, oldest first.
-    expect(row).toContain('"On Pi.\n\nwater the beds"');
-    // Walnut's line, never the user's own words: no person authority for what it quotes.
-    expect(transcriptSentBy({ role: 'user', text: parseHinted(row).text })).toBe('agent');
+    // Both of the failed turns' messages, oldest first, as the person's own: the chat shows them as theirs.
+    expect(parseHinted(row).text.trim()).toBe('On Pi.\n\nwater the beds');
+    expect(transcriptSentBy({ role: 'user', text: parseHinted(row).text })).toBe('person');
+    // Why they come again stands in the block the chat folds away.
+    expect(parseHinted(row).hints.map((h) => h.text).join('\n')).toContain('got no answer');
   });
 
   it('a person\'s pick over a turn the switch cuts answers the question that turn never answered', async () => {
@@ -1678,7 +1796,7 @@ describe('engine switch inside a task', () => {
       const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
       expect(res.state).toBe('done');
       const start = edges.starts.at(-1)!;
-      expect(String(start.message)).toContain('"is the shed painted');
+      expect(parseHinted(String(start.message)).text.trim()).toBe('is the shed painted');
       expect(start.idle).toBeUndefined();
     } finally {
       bus.unsubscribe('test-interrupt-owed');
@@ -1848,7 +1966,7 @@ describe('engine switch inside a task', () => {
     await updateSessionRecord(sid, { process_status: 'error', status_reason: 'api_error', messageCount: 1 } as never);
     await requestEngineSwitch({ taskId, engine: 'claude', source: 'ui' });
     const start = edges.starts.at(-1)!;
-    expect(String(start.message)).toContain('"hello there"');
+    expect(parseHinted(String(start.message)).text.trim()).toBe('hello there');
     expect(start.idle).toBeUndefined();
   });
 

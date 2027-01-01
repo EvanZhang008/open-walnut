@@ -6,6 +6,7 @@
  * has them, or when the person calls it off.
  */
 import type { EngineSwitchState, SessionEngine, Task, WaitingEnginePick } from '../types.js';
+import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
 
 /** The words an asker sent along: what a switch holds, and what a pick waits with. */
 export type AskedWords = Pick<EngineSwitchState, 'message' | 'display_text' | 'dictation' | 'file_words'>;
@@ -15,9 +16,14 @@ export function joinAsked(parts: readonly AskedWords[]): AskedWords {
   const kept = parts.filter((p) => p.message?.trim());
   if (!kept.length) return {};
   const recordings = kept.flatMap((p) => p.dictation?.ids ?? []);
+  // What each carried is named by headers that lead a message: all of them lead the one they become.
+  const apart = kept.map((p) => {
+    const words = splitAttachmentHeaders(p.message!).text;
+    return p.message!.endsWith(words) ? { headers: p.message!.slice(0, p.message!.length - words.length), words } : { headers: '', words: p.message! };
+  });
   const dictated = kept.map((p) => p.dictation?.text).filter(Boolean).join('\n\n');
   return {
-    message: kept.map((p) => p.message).join('\n\n'),
+    message: apart.map((p) => p.headers).join('') + apart.map((p) => p.words).filter(Boolean).join('\n\n'),
     display_text: kept.map((p) => p.display_text ?? p.message).join('\n\n'),
     ...(recordings.length ? { dictation: { ids: recordings, ...(dictated ? { text: dictated } : {}) } } : {}),
     ...(kept.some((p) => p.file_words) ? { file_words: true as const } : {}),

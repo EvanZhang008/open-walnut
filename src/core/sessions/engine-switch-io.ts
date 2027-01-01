@@ -12,6 +12,7 @@ import { HINT_AUTHOR, HINT_TAG } from '../hints/hint-format.js';
 import { ENGINE_SWITCH_HINT } from './engine-switch-context.js';
 import { fileSizeText } from './transcript-pointer.js';
 import type { HandoffBrief } from '../transfer/brief.js';
+import type { RowCaller } from './person-row-guard.js';
 import { closeTaken, leaveParked, leftParked, stampTaken } from '../queue-held-spans.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 
@@ -225,6 +226,22 @@ export async function releaseToOldSession(taskId: string, sessionId: string, opt
   if (!released && !(await getStore()).queues[sessionId]?.some((r) => r.status === 'pending')) return;
   const { bus, EventNames } = await import('../event-bus.js');
   bus.emit(EventNames.SESSION_SEND, { sessionId, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
+}
+
+/**
+ * A cancel from a page with the message box open: the person's messages held for the session that will not come leave the
+ * queue and go back to that box, oldest first. An agent's stay, and go to the old session (releaseToOldSession), as does one
+ * that left the queue meanwhile.
+ */
+export async function takeBackHeldRows(sessionId: string, caller: RowCaller): Promise<HeldRow[]> {
+  const { getQueue } = await import('../session-message-queue.js');
+  const { discardQueued } = await import('./host-queue-rows.js');
+  const out: HeldRow[] = [];
+  for (const r of await getQueue(sessionId)) {
+    if (r.sentBy !== 'person' || r.status !== 'parked' || !heldForNextSession(r.parkedReason)) continue;
+    if (await discardQueued(sessionId, r.id, caller).catch(() => false)) out.push(r);
+  }
+  return out;
 }
 
 /**

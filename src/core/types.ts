@@ -4203,8 +4203,10 @@ export interface EngineSwitchState {
   carry?: 'whole' | 'summary';
   /** The try before could not continue the transcript itself after all (engine-switch-loss.ts fellThrough): this one is planned as text. */
   as_text?: true;
-  /** While `switching`: the old session (or Walnut) is writing the summary the new one starts from. */
-  step?: 'writing_summary';
+  /** What a switch that has begun does now, while it can still be called off: it reads the conversation and checks the
+   *  engine (`reading`, on a `pending` one too when it waits for nothing), or the old session (or Walnut) writes the summary
+   *  the new one starts from. Unset while `switching`: the new session is being started. */
+  step?: 'reading' | 'writing_summary';
   /** What of the conversation went along (done): all of it, a summary and who wrote it, or (off a lost host only) its newest part. */
   carried?: { as: 'whole' | 'summary' | 'part'; by?: 'session' | 'walnut' };
   /** The message the new session starts with (the text the CLI receives), kept only while pending. */

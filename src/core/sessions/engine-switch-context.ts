@@ -720,10 +720,23 @@ export function owedWordsOf(text: string): string | undefined {
   return text.slice(start + 3, end).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 }
 
+/** Why words got no answer, or not a whole one. */
+const owedWhy = (opts: { hostLost?: boolean; half?: boolean }): string => (opts.hostLost
+  // Off a host that could not be reached, the failed turn's earlier steps may have run there.
+  ? 'the earlier session\'s turn failed, and its machine could not be reached, so some of its steps may already have run there: check which before doing them again'
+  : opts.half ? 'the switch stopped that turn part way: go on from what it had said' : 'the earlier session\'s turn failed or was stopped');
+
 /**
- * The line that runs the new session's turn for those words, framed as Walnut's (never the user's).
- * `next`: the switch brings a message of the user's own, which stands under it as they typed it. `half`: the answer had
- * begun. `carried`: the conversation rides above it; without it (a failed start replaced) there is none.
+ * Those words with no newer message of the user's: they are the new session's first message, as the user's own, and this
+ * goes in the switch's hint block above them. The next switch finds them unanswered as any message of the user's.
+ */
+export const owedNote = (opts: { hostLost?: boolean; half?: boolean } = {}): string =>
+  `The message under this note is the user's last one in the conversation above, which ${OWED_MARKS[opts.half ? 'half' : 'none']} (${owedWhy(opts)}). Answer it now.`;
+
+/**
+ * The line that names those words beside a newer message of the user's (`next`), which stands under it as they typed it, or
+ * to a session an agent starts: framed as Walnut's (never the user's). `half`: the answer had begun. `carried`: the
+ * conversation rides above it; without it (a failed start replaced) there is none.
  */
 export async function owedLine(words: string, carried: boolean, opts: { hostLost?: boolean; next?: boolean; half?: boolean } = {}): Promise<string> {
   const { frameAsWalnut } = await import('./send-frame.js');
@@ -731,11 +744,7 @@ export async function owedLine(words: string, carried: boolean, opts: { hostLost
   // Whole as far as a paste goes: with no conversation above, this line is all the new session has of it.
   const quoted = cutQuote(words, 12_000, `walnut tools call open_items '{"words":"all"}' reads it whole`);
   const where = carried ? 'in the conversation above ' : '';
-  // Off a host that could not be reached, the failed turn's earlier steps may have run there.
-  const why = opts.hostLost
-    ? 'the earlier session\'s turn failed, and its machine could not be reached, so some of its steps may already have run there: check which before doing them again'
-    : opts.half ? 'the switch stopped that turn part way: go on from what it had said' : 'the earlier session\'s turn failed or was stopped';
-  return frameAsWalnut(`The user's ${opts.next ? 'message before this one' : 'last message'} ${where}${OWED_MARKS[opts.half ? 'half' : 'none']} (${why}): "${quoted}${OWED_ENDS[opts.next ? 'next' : 'alone']}`, 'engine-switch', undefined,
+  return frameAsWalnut(`The user's ${opts.next ? 'message before this one' : 'last message'} ${where}${OWED_MARKS[opts.half ? 'half' : 'none']} (${owedWhy(opts)}): "${quoted}${OWED_ENDS[opts.next ? 'next' : 'alone']}`, 'engine-switch', undefined,
     // The words first on its card: the user looks there for the message this session still answers.
     messageTitle(`Still to answer: ${words}`));
 }

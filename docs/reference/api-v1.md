@@ -2935,7 +2935,7 @@ engine's window, the oldest turns after the summary are left out and the count
 is recorded (`trimmed_turns`); a switch never fails for size. With the
 `move_summary_first` experiment on (additive), a new session starts from a
 summary the old one writes first (`engine_switch.step: "writing_summary"`
-meanwhile, `DELETE` cancels it), its newest messages and the transcript file;
+meanwhile; before it `"reading"`, for every switch; `DELETE` cancels it for as long as there is a `step`), its newest messages and the transcript file;
 one that answered nothing yet, or whose summary nobody could write, goes as
 above. The earlier
 session stays linked to the task as history, archived with `archive_reason`
@@ -2971,8 +2971,14 @@ session instead.
   switch_pending` (one already waits for this turn; cancel it first). A task with no conversation yet just starts on the
   engine. The write answers `501 not_supported_cloud` on the companion.
 - `DELETE /api/v1/tasks/:id/switch-engine` (`?deliver=1` or `{ deliver: true }`)
-  cancels a pending switch → `200 { cancelled, delivered?, words? }`; `deliver` sends
+  cancels a switch that has not stopped the old session yet (`pending`, or `switching` with a `step`), and the picks
+  that wait behind it → `200 { cancelled, delivered?, words? }`; `deliver` sends
   its message to the current session instead; `words` (additive): the person's words it took back.
+  `?only=<id>` (additive): that one switch (`engine_switch.id`) or waiting pick (`engine_picks[].id`) alone; the others go
+  on, with the messages held for the next session. `?to_box=1` (additive, a page with its message box open): what waited
+  for it, messages sent meanwhile included, leaves the queue and comes back as `back: { messageIds, messages, asSent }`,
+  each as the person sent it; a page gone by then has them sent to the session that stays. Without it they go there at
+  once, as do an agent's always.
 - `Task.engine_picks` (additive, 2026-12) on the task row: a person's picks made while another switch
   of the task runs, oldest first, `{ id, at, to: { engine, model?, ... }, message?, display_text? }`. The newest
   runs once that switch is over, with the words of all of them, over a restart too; with `detach` and
