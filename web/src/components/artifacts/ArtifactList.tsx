@@ -38,12 +38,13 @@ function Status({ status }: { status: { tone: string; text: string } }) {
   return <span className="artifact-status" data-tone={status.tone} data-testid="artifact-status"><i className="artifact-dot" aria-hidden="true" />{status.text}</span>;
 }
 
-/** What tells a row apart where its name alone does not: two links of one name, or a file whose name was cut short. */
+/** What tells a row apart where its name alone does not: two links of one name, or one whose name was cut short. */
 function whereOf(row: ArtifactRow, twins: boolean): string | undefined {
   const address = row.target.replace(/^https?:\/\//, '');
   if (twins) return address;
-  const file = row.target.startsWith('http') ? '' : row.target.split('/').pop()!.replace(/\.\w+$/, '');
-  return file.length > row.name.length + 2 && file.replace(/[-_]+/g, ' ').toLowerCase().startsWith(row.name.toLowerCase()) ? file : undefined;
+  const last = address.split(/[?#]/)[0]!.split('/').pop()!.replace(/\.\w+$/, '');
+  const cut = last.length > row.name.length + 2 && last.replace(/[-_]+/g, ' ').toLowerCase().startsWith(row.name.toLowerCase());
+  return cut ? (row.target.startsWith('http') ? address : last) : undefined;
 }
 
 function Row({ row, where, known, tasks, threads, onRemove }: { row: ArtifactRow; where: string | undefined; known: boolean; tasks: readonly Task[]; threads: readonly ArtifactThread[]; onRemove: (row: ArtifactRow) => void }) {

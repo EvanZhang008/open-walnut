@@ -187,6 +187,8 @@ test('at phone width the count stays clear of the id past nine, and the Card vie
   })
   expect(await clear(card)).toBe(true)
   await shot(card, 'phone-many')
+  // A finger's ground: 44 px tall around the small count.
+  expect(await key.evaluate((e) => parseFloat(getComputedStyle(e, '::before').height))).toBeGreaterThanOrEqual(44)
   await page.getByTestId('org-threads-view-card').click()
   await page.getByTestId('org-threads-card-thread').click()
   const one = page.locator(`.one-card .org-thread[data-thread-id="${THREAD}"]`)

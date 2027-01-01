@@ -120,7 +120,9 @@ artifactsV1Router.post('/artifacts', route(async (req, res) => {
   const at = await threadOf(req, text(b.node), text(b.thread), 'take')
   const target = tag ? linkTargetOfTag(tag.tag)! : remove
   const there = keptAs(at.thread.artifacts, target, patterns)
-  if (tag && !there && (at.thread.artifacts?.length ?? 0) >= THREAD_ARTIFACTS_MAX) throw new RouteError(409, 'full', `A thread keeps at most ${THREAD_ARTIFACTS_MAX} links of its own. Take one off first.`)
+  // A merged thread may hold more than one is given (THREAD_ARTIFACTS_KEPT): what to take off is said by its own number.
+  const over = (at.thread.artifacts?.length ?? 0) - THREAD_ARTIFACTS_MAX + 1
+  if (tag && !there && over > 0) throw new RouteError(409, 'full', `A thread takes at most ${THREAD_ARTIFACTS_MAX} links of its own. Take ${over === 1 ? 'one' : over} off first.`)
   const artifact = tag ? (there ? undefined : { add: threadArtifact(tag, by === 'human') }) : there && { remove: there.ref }
   // Worked out again inside the write, on the list that stands there then.
   const thread = artifact ? await writeItemStamps(at.node, { thread: at.thread.id, by, artifact }) : at.thread

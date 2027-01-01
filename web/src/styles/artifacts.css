@@ -35,6 +35,8 @@
   :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below > .org-thread-id + .org-thread-description-row .artifact-head { margin-inline-end: 92px; }
   :is(.app-shell-navigation, .is-phone-layer) .one-card .org-thread.is-keys-below > .org-thread-id + .org-thread-description-row.org-thread-description-row { margin-top: 0; }
   :is(.app-shell-navigation, .is-phone-layer) .one-card .org-thread.is-keys-below > .org-thread-id + .org-thread-description-row .artifact-head { margin-inline-end: 0; }
+  /* Alone on its line, clear of the rule under it. */
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread-description-line.is-offer .artifact-head-row { min-height: 34px; }
 }
 /* On a page just opened the labels wait for the answer that says which come first, so none changes places. */
 .artifact-head.is-waiting { visibility: hidden; }
@@ -64,6 +66,7 @@
 .artifact-item:is(:hover, :focus-within) { background: var(--bg-hover); }
 .artifact-item > .tag-chip-icon { width: 12px; height: 12px; margin-top: 4px; color: var(--fg-muted); }
 .artifact-words { justify-self: start; font-size: var(--font-size-md); line-height: 20px; overflow-wrap: anywhere; color: var(--fg); }
+.artifact-name { justify-content: flex-start; text-align: start; }
 .artifact-title { color: var(--fg-secondary); }
 .artifact-where { display: block; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
 .artifact-by { grid-column: 2 / -1; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-secondary); }
@@ -92,7 +95,7 @@
 .link-answer-name a { color: inherit; text-decoration: none; }
 .link-answer-name a[href]:hover { text-decoration: underline; }
 .link-answer dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 6px 12px; margin: 0; }
-.link-answer-mentions { margin-top: 6px; }
+.link-answer dl.link-answer-mentions { margin-top: 6px; }
 .link-answer dt { color: var(--fg-muted); }
 .link-answer dd { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
 .link-answer-task small { margin-inline-start: 6px; font-size: var(--font-size-sm); color: var(--fg-muted); }

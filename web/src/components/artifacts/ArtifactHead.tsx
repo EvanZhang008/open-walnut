@@ -99,7 +99,7 @@ function Head({ t, node, alone, onHeld }: { t: OrgThread; node: string; alone: t
             : <TagChip key={r.target} tag={r.tag} inline whole linkName={r.name} {...(r.target.startsWith('http') ? { href: r.target } : { onOpenPath: () => openFile(r) })} {...(r.status ? { status: r.status } : {})} />;
         })}
         <button ref={keyRef} type="button" data-testid="artifact-key" aria-haspopup="dialog" aria-expanded={open} aria-label={n ? `${count}, open the list` : 'Add an artifact'} title={n ? 'All artifacts' : 'Add a review, a ticket or a document'}
-          className={n ? 'badge tag-chip tag-chip-overflow-btn artifact-key' : 'btn btn-sm btn-ghost btn-dense btn-tight artifact-key-none'} onClick={() => setOpen((v) => !v)}>
+          className={n ? 'badge tag-chip tag-chip-overflow-btn wn-finger-target artifact-key' : 'btn btn-sm btn-ghost btn-dense btn-tight artifact-key-none'} onClick={() => setOpen((v) => !v)}>
           {n ? <>
             {shown.length > 2 && <span className="artifact-key-two">{`+${restOfTwo}`}</span>}
             <span className="artifact-key-more">{rest ? `+${rest}` : '+'}</span>
