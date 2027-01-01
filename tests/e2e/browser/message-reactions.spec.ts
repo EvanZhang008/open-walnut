@@ -85,8 +85,8 @@ for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an
   const box = (p: Locator) => card(p).locator('[data-request][data-n="1"]')
   const open = async () => {
     const p = (await openPanel(page, s, lead.sid, light)).getByTestId('threads-only-view')
-    // A card the agent is at work on is behind the line of its group as the page is loaded.
-    const group = p.getByRole('button', { name: /^WIP/ }).first()
+    // A card with nothing for him is behind the line of its group as the page is loaded: at work, or done once an emoji was the whole answer.
+    const group = p.getByRole('button', { name: /^(WIP|Done)\b/ }).first()
     await expect(card(p).or(group).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
     if (!(await card(p).isVisible())) await group.click()
     await expect(card(p)).toBeVisible()
