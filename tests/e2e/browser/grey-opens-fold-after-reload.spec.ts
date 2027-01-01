@@ -136,6 +136,8 @@ async function goAndComeBack(page: Page, way: Way): Promise<void> {
     await setHidden(page, false)
   } else if (way === 'reload') await page.reload()
   else {
+    // The reply he opened last has the cursor, and a page does not move itself from under one: he pressed elsewhere since.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await movesItself(page)
     await setHidden(page, false)
   }

@@ -1,0 +1,136 @@
+/**
+ * A window that loads a newer build by itself (web/src/utils/self-move.ts) beside another window of the same
+ * browser. One switch on the server stops them all. And each comes back as it was itself: its own session
+ * columns, not those the other window left in the storage they share; the row of Home's list he read, with
+ * tasks gone from above it meanwhile; and the cursor in the empty message box he left it in.
+ *
+ * Bundle drift needs the hashed production build: PW_BUILT_SPA=1.
+ */
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { loadHome, seedColumnsOnce } from './draft-helpers'
+import { PLACE_SESSION } from './threads-fixture'
+import { MIN, SWITCH_KEY, findsTheBuild, hidesOnDemand, isFirstPage, markFirstPage, movesItself, serveAnotherBuild, setHidden } from './self-move-helpers'
+import { preparePage } from './thread-leave-stay-helpers'
+import { ALL_FLAGS, WIDE, cleanPlaces, panelOf, seedPlaces, type Seeded } from './thread-place-helpers'
+import { wheelOver } from './wheel-seen'
+
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const FLAGS = Object.fromEntries(ALL_FLAGS.map((f) => [f, true]))
+const COLUMNS = 'open-walnut-layout:home-columns'
+const LIST = '#home-task-navigation .home-navigation-scroll'
+
+let s: Seeded | undefined
+const made: string[] = []
+test.setTimeout(6 * MIN)
+test.use({ actionTimeout: 20_000 })
+test.skip(process.env.PW_BUILT_SPA !== '1', 'Bundle drift needs the hashed production build')
+test.beforeAll(async ({ request }) => { test.setTimeout(10 * MIN); s = await seedPlaces(request, STAMP) })
+test.afterAll(async ({ request }) => {
+  for (const id of made) await request.delete(`/api/tasks/${id}?force=true`).catch(() => {})
+  await cleanPlaces(request, s)
+})
+
+/** Home with these session columns, on the build it will find is not the one served. */
+async function window(page: Page, sids: readonly string[], switchAt: 'page' | 'server' = 'page'): Promise<string[]> {
+  const lines: string[] = []
+  page.on('console', (m) => { lines.push(m.text()) })
+  await hidesOnDemand(page)
+  await preparePage(page, WIDE, ALL_FLAGS)
+  await serveAnotherBuild(page, FLAGS, { switchAt })
+  await seedColumnsOnce(page, sids)
+  await loadHome(page)
+  for (const sid of sids) await expect(page.locator(`${panelOf(sid)} .session-history [data-message-id]`).first()).toBeVisible({ timeout: 30_000 })
+  await markFirstPage(page)
+  return lines
+}
+const columns = (page: Page): Promise<string[]> => page.locator('.main-page-session-column .session-panel[data-session-id]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.sessionId!))
+const keptColumns = (page: Page): Promise<string[]> => page.evaluate((k) => ((JSON.parse(localStorage.getItem(k) ?? 'null') as { value?: Array<{ id: string }> } | null)?.value ?? []).map((c) => c.id), COLUMNS)
+
+test('one switch on the server stops every open window, and lets them move again with no reload', async ({ page, context, request }) => {
+  const turn = async (v: string | null) => { expect((await request.put('/api/ui-prefs', { data: { prefs: { [SWITCH_KEY]: { v, ts: Date.now() } } } })).ok()).toBe(true) }
+  const windows = [page, await context.newPage()]
+  try {
+    await turn('on')
+    const lines = [await window(windows[0]!, [s!.aside.sid], 'server'), await window(windows[1]!, [s!.pane.sid], 'server')]
+    for (const [i, w] of windows.entries()) await findsTheBuild(w, lines[i]!)
+    await turn('off')
+    for (const w of windows) await setHidden(w, true)
+    await page.clock.fastForward(11 * MIN)
+    for (const [i, w] of windows.entries()) {
+      await expect.poll(() => lines[i]!.some((l) => l.includes('does not move to it yet') && l.includes('switched off')), { timeout: 20_000, message: `window ${i} asked the switch` }).toBe(true)
+      expect(await isFirstPage(w), `window ${i}`).toBe(true)
+    }
+    await turn('on')
+    for (const w of windows) { await setHidden(w, false); await setHidden(w, true) }
+    await page.clock.fastForward(11 * MIN)
+    for (const [i, w] of windows.entries()) await expect.poll(() => isFirstPage(w), { timeout: 30_000, message: `window ${i} moved itself` }).toBe(false)
+  } finally { await turn(null) }
+})
+
+async function addTask(request: APIRequestContext, title: string, data: Record<string, unknown>): Promise<string> {
+  const res = await request.post('/api/tasks', { data: { title, source: 'local', ...data } })
+  expect(res.ok(), await res.text()).toBe(true)
+  const { id } = ((await res.json()) as { task: { id: string } }).task
+  made.push(id)
+  return id
+}
+/** The first row of Home's list whose top shows, its top from the list's, and how far the list is scrolled. */
+const listAt = (page: Page, id?: string) => page.evaluate(({ sel, id }) => {
+  const el = document.querySelector<HTMLElement>(sel)!
+  const box = el.classList.contains('is-stacked') ? el : el.querySelector<HTMLElement>('.todo-panel-list, .todo-pinned-list-scroll') ?? el
+  const edge = box.getBoundingClientRect().top
+  const row = Array.from(box.querySelectorAll<HTMLElement>('[data-task-id]')).find((r) => { const q = r.getBoundingClientRect(); return q.height > 0 && (id ? r.dataset.taskId === id : q.top >= edge) })
+  return { id: row?.dataset.taskId ?? null, top: row ? Math.round(row.getBoundingClientRect().top - edge) : null, scroll: Math.round(box.scrollTop), left: Math.round(box.scrollHeight - box.clientHeight - box.scrollTop) }
+}, { sel: LIST, id })
+
+test('it comes back with its own columns, the row it read on Home and its cursor, beside a window left another way', async ({ page, context, request }) => {
+  const project = `List walk ${STAMP}`
+  const rows: string[] = []
+  for (let i = 0; i < 40; i++) rows.push(await addTask(request, `Row ${String(i).padStart(2, '0')} ${STAMP}`, { project }))
+  const lines = await window(page, [PLACE_SESSION, s!.aside.sid])
+  const list = page.locator(LIST)
+  await wheelOver(page, list, 700)
+  const box = page.locator(`${panelOf(s!.aside.sid)} .chat-input-container textarea`).first()
+  await box.focus()
+  const cursor = await box.getAttribute('data-draft-key')
+  const before = await listAt(page)
+  expect(before.id, 'a row of the list is read').not.toBeNull()
+  expect(before.scroll).toBeGreaterThan(100)
+  await findsTheBuild(page, lines)
+
+  // The other window, later: another column, kept in the storage both share.
+  const other = await context.newPage()
+  await window(other, [s!.pane.sid])
+  await expect.poll(() => keptColumns(other)).toEqual([s!.pane.sid])
+
+  await setHidden(page, true)
+  for (const id of rows.slice(0, 3)) expect((await request.delete(`/api/tasks/${id}?force=true`)).ok()).toBe(true)
+  await movesItself(page)
+  await expect.poll(() => columns(page), { timeout: 60_000 }).toEqual([PLACE_SESSION, s!.aside.sid])
+  await setHidden(page, false)
+
+  await expect.poll(() => lines.filter((l) => l.includes('moved to a newer build by itself')).join('\n'), { timeout: 30_000, message: 'the page checked itself' }).toContain('everything stands where it stood')
+  const after = await listAt(page, before.id!)
+  expect(Math.abs(after.top! - before.top!), `his row: ${JSON.stringify({ before, after })}`).toBeLessThanOrEqual(1)
+  expect(after.scroll, 'rows went from above it, so the same pixels would be another row').not.toBe(before.scroll)
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('data-draft-key'))).toBe(cursor)
+  expect(await keptColumns(other), 'the other window finds its own in the storage').toEqual([s!.pane.sid])
+  expect(await columns(other)).toEqual([s!.pane.sid])
+})
+
+test('in view with nobody at it for an hour it moves, and not while the pointer still touches it', async ({ page }) => {
+  const lines = await window(page, [PLACE_SESSION])
+  const history = page.locator(`${panelOf(PLACE_SESSION)} .session-history`).first()
+  await wheelOver(page, history, -900)
+  await findsTheBuild(page, lines)
+  for (let i = 0; i < 3; i++) { await page.clock.fastForward(50 * MIN); await page.mouse.move(300 + i, 300) }
+  expect(await isFirstPage(page), 'touched each fifty minutes').toBe(true)
+  await page.clock.fastForward(61 * MIN)
+  // A clock that jumps reads as a machine that slept: the page looks once more a minute later.
+  await page.clock.fastForward(1.5 * MIN)
+  await expect.poll(() => isFirstPage(page), { timeout: 30_000, message: 'the page nobody uses moved itself' }).toBe(false)
+  await page.waitForLoadState('load')
+  await expect(history.locator('[data-message-id]').first()).toBeVisible({ timeout: 60_000 })
+  await page.clock.runFor(11_000)
+  await expect.poll(() => lines.filter((l) => l.includes('moved to a newer build by itself')).join('\n'), { timeout: 30_000, message: 'the page checked itself' }).toContain('everything stands where it stood')
+})

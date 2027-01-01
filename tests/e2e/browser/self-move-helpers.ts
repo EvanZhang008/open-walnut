@@ -1,7 +1,7 @@
 /**
  * What the walks of a page that moves itself to a newer build share (hidden-page-moves-itself.spec.ts,
  * grey-opens-fold-after-reload.spec.ts): a page hidden on demand over a fake clock, a server that names another
- * build, and the ten minutes the page waits for (web/src/utils/self-move.ts). Call `hidesOnDemand` before the first load.
+ * build, the switch, and the ten minutes the page waits for (web/src/utils/self-move.ts). Call `hidesOnDemand` before the first load.
  */
 import { expect, type Page } from '@playwright/test'
 
@@ -11,8 +11,6 @@ export const SWITCH_KEY = 'open-walnut-self-move'
 /** The clock is the walk's, and the page is hidden as `setHidden` says, on every load of this tab. */
 export async function hidesOnDemand(page: Page): Promise<void> {
   await page.clock.install()
-  // The switch every window asks for before it moves (web/src/utils/self-move.ts SELF_MOVE_SWITCH_KEY), on for this page alone: the server's own is every walk's.
-  await page.route(`**/api/ui-prefs?key=${SWITCH_KEY}`, (route) => route.fulfill({ json: { prefs: { [SWITCH_KEY]: { v: 'on', ts: 1 } } } }))
   await page.addInitScript(() => {
     const hidden = () => { try { return sessionStorage.getItem('pw-hidden') === '1' } catch { return false } }
     Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden() ? 'hidden' : 'visible') })
@@ -38,9 +36,15 @@ export async function hidesOnDemand(page: Page): Promise<void> {
   })
 }
 
-/** The server names another build than the page runs, and the one the returned function is given from then on. After preparePage: of two routes for the config the later one answers, so this one carries the page's flags too. */
-export async function serveAnotherBuild(page: Page, flags: Record<string, boolean>): Promise<(bundle: string) => void> {
+/**
+ * The server names another build than the page runs, and the one the returned function is given from then on. After preparePage: of two routes for the config the later one answers, so this one carries the page's flags too.
+ * The switch every window asks for before it moves (web/src/utils/self-move.ts SELF_MOVE_SWITCH_KEY) is on for this page alone, or with `switchAt: 'server'` the server's own, which is every walk's.
+ */
+export async function serveAnotherBuild(page: Page, flags: Record<string, boolean>, { switchAt = 'page' }: { switchAt?: 'page' | 'server' } = {}): Promise<(bundle: string) => void> {
   let bundle = 'another-build'
+  await page.route((url) => url.pathname === '/api/ui-prefs' && url.searchParams.get('key') === SWITCH_KEY, (route) => (switchAt === 'server'
+    ? route.continue()
+    : route.fulfill({ json: { prefs: { [SWITCH_KEY]: { v: 'on', ts: 1 } } } })))
   await page.route('**/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     try {
