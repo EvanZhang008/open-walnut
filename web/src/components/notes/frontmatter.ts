@@ -78,22 +78,70 @@ export const isPathNoteId = (id: string): boolean => /^n_w[0-9a-f]{14}$/.test(id
 /** A block with the id the server gives a note, and nothing else. */
 export const isOnlyId = (frontmatter: string): boolean => { const id = noteIdOf(frontmatter); return id !== null && frontmatter === stampNoteId('', id); };
 
-/** `key: value` in the line right under the first `---`. The editor puts a blank line under a rule, so nobody wrote this in the rendered view. */
-const TYPED_BLOCK_RE = /^---\r?\n(?:#[^\n]*\n)*["']?\w[\w. -]*["']?:(?=\s)/;
+/** A new id as the server makes one (generateNoteId, src/core/parse-frontmatter.ts). */
+export const mintNoteId = (): string => `n_${Date.now().toString(36)}${Array.from({ length: 3 }, () => Math.floor(Math.random() * 36).toString(36)).join('')}`;
+
+/** Notes the server gives no id, it goes by their path (noteIdFromPath, src/core/notes/vault-files.ts). */
+export const hasPathId = (path: string): boolean => /^(?:projects\/[^/]+\/)?(?:memory|skills)\//.test(path) || path.replace(/(?:\.md)?$/i, '').toLowerCase() === 'global-notes';
+
+const PLAIN = String.raw`[\p{L}\p{N}](?:(?!: |:$| #)[^\p{C}\p{Zl}\p{Zp}])*`;
+const SCALAR = String.raw`(?:${PLAIN}|"[^"\\\p{C}\p{Zl}\p{Zp}]*" *|'[^'\p{C}\p{Zl}\p{Zp}]*' *)`;
+const WORD = String.raw`[\p{L}\p{N}][\p{L}\p{N} _./-]*`;
+const KEY_LINE = new RegExp(String.raw`^([a-z][a-z0-9_-]{0,99}):(?: +(?:${SCALAR}|\[ *(?:${WORD}(?:, *${WORD})*)?\] *)?)?$`, 'u');
+const ITEM_LINE = new RegExp(`^( {0,8})- +${SCALAR}$`, 'u');
 
 /**
- * `body` with its frontmatter, where the raw view may have typed one: a note with no frontmatter but the id the
- * server gave it shows none there, so a block typed at the top of its text is its frontmatter, and the id goes into
- * it, as the server puts it there on the first save. A note has one block: with the id's own put before it the typed
- * one is text, and its title and tags are gone. Not when the note as last written (`written`) has such a block in
- * its text already: that stays what it is.
+ * Is the block one the server reads as frontmatter for certain? It finds the id in a block only when all of it is
+ * YAML, and gives a note a new id on every save when it is not. So: `key: value` lines and no other, a value with
+ * nothing in it that YAML may read another way, a list of such values, a remark. Each key once, and none of them
+ * `id`, which is not the person's to give. In doubt it is no such block, and stays text that both views show.
  */
-export function joinTyped(frontmatter: string, body: string, written: string | null): string {
-  if (!TYPED_BLOCK_RE.test(body) || !isOnlyId(frontmatter)
-    || written === null || TYPED_BLOCK_RE.test(splitFrontmatter(written).body)) return joinFrontmatter(frontmatter, body);
+export function isPlainBlock(block: string): boolean {
+  const lines = block.split(/\r?\n/).slice(1); // the last is '', or the fence of a block that ends the note
+  if (lines.at(-1) === '') lines.pop();
+  lines.pop();
+  const keys = new Set<string>();
+  /** How far the list under the key above is indented; null where no list can be. */
+  let indent: number | 'any' | null = null;
+  for (const line of lines) {
+    if (/^#[^\p{C}\p{Zl}\p{Zp}]*$/u.test(line)) continue;
+    const item = ITEM_LINE.exec(line);
+    if (item) {
+      if (indent === null || (indent !== 'any' && indent !== item[1].length)) return false;
+      indent = item[1].length;
+      continue;
+    }
+    const key = KEY_LINE.exec(line)?.[1];
+    if (key === undefined || key === 'id' || keys.has(key)) return false;
+    keys.add(key);
+    indent = /: *$/.test(line) ? 'any' : null;
+  }
+  return keys.size > 0;
+}
+
+/**
+ * The note's bytes with `body` as its text, where the raw view may have typed a block at the top of it. A note with no
+ * frontmatter but the id the server gave it shows none there, so that block is its frontmatter, and the id goes into it,
+ * as the server puts it there on the first save: with the id's own block before it its title and tags would be text.
+ * Only a block that is frontmatter for certain (isPlainBlock), and not when the note as it was read (`read`) had one
+ * in its text already. Any other stays text under the note's own id.
+ *
+ * A note with no id yet (no `frontmatter`): the server puts one into whatever block is at the top, so where that is
+ * text it is sent under an id of its own (`mint`).
+ */
+export function joinTyped(frontmatter: string, body: string, read: string | null, mint?: () => string): string {
   const block = splitFrontmatter(body).frontmatter;
   if (!block) return joinFrontmatter(frontmatter, body);
-  return noteIdOf(block) === null ? stampNoteId(body, noteIdOf(frontmatter)!) : body;
+  const plain = isPlainBlock(block);
+  if (!frontmatter) return plain || !mint ? body : stampNoteId('', mint()) + body;
+  const asText = !plain || !isOnlyId(frontmatter) || read === null || splitFrontmatter(splitFrontmatter(read).body).frontmatter !== '';
+  return asText ? frontmatter + body : stampNoteId(body, noteIdOf(frontmatter)!);
+}
+
+/** `text` under `id` where it has nothing but an id of its own: the server gave the note that one meanwhile. */
+export function underId(text: string, id: string): string {
+  const { frontmatter, body } = splitFrontmatter(text);
+  return isOnlyId(frontmatter) ? stampNoteId('', id) + body : text;
 }
 
 /** The other way round: the block the raw view typed stays in the text, and the id alone is what the view does not show. */

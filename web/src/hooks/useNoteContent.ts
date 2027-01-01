@@ -11,7 +11,7 @@ import {
 import type { Editor } from '@tiptap/core';
 import { log } from '@/utils/log';
 import { untilComposed } from '@/utils/until-composed';
-import { isOnlyId, isPathNoteId, joinFrontmatter, joinTyped, noteIdOf, splitFrontmatter, splitTyped, stampNoteId } from '@/components/notes/frontmatter';
+import { hasPathId, isOnlyId, isPathNoteId, joinFrontmatter, joinTyped, mintNoteId, noteIdOf, splitFrontmatter, splitTyped, stampNoteId } from '@/components/notes/frontmatter';
 import { noteProtectionOf, type NoteProtection } from '@/components/notes/locked-note';
 import { keepUnsavedEdit } from '@/components/notes/locked-note-saves';
 import { leftText, moveUnsavedText, saveLeftText, takeBack, textsArrived, type LeftText, type OutSave } from '@/components/notes/departed-note-save';
@@ -215,13 +215,21 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    */
   const frontmatterRef = useRef<string>('');
   /** The note's bytes with `body` as its text. */
-  const noteBytes = (body: string): string => joinTyped(frontmatterRef.current, body, lastWrittenRef.current);
+  const noteBytes = (body: string): string => joinTyped(frontmatterRef.current, body, asRead(), mayGiveId() ? () => (givenIdRef.current ??= mintNoteId()) : undefined);
+  /** lastWrittenRef while a block typed here is text in it, as it was not frontmatter yet (half of it typed, say): once it is, it can still become it. */
+  const typedAsTextRef = useRef<string | null>(null);
+  const asRead = (): string | null => (lastWrittenRef.current !== null && lastWrittenRef.current === typedAsTextRef.current ? '' : lastWrittenRef.current);
+  /** The id of a note that had none, if the page is the one to give it (joinTyped): the same one until the note has it. */
+  const givenIdRef = useRef<string | null>(null);
+  const mayGiveId = (): boolean => currentPathRef.current !== null && !hasPathId(currentPathRef.current) && contentHashRef.current !== null && contentHashRef.current !== UNREAD_HASH;
   /** `md` landed: what the file says now, with the id the server put in it. */
   const wrote = (md: string, id: string | undefined): void => {
+    const hadBlock = splitFrontmatter(splitFrontmatter(asRead() ?? '').body).frontmatter !== '';
     if (!frontmatterRef.current && id && !isPathNoteId(id)) {
       frontmatterRef.current = stampNoteId('', id);
       lastWrittenRef.current = noteIdOf(md) === null ? stampNoteId(md, id) : md;
     } else lastWrittenRef.current = md;
+    typedAsTextRef.current = hadBlock ? null : lastWrittenRef.current;
   };
   /**
    * The note's full bytes (frontmatter + body) as last loaded from or written to
@@ -983,6 +991,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     contentHashRef.current = null;
     firstReadRef.current = null;
     frontmatterRef.current = '';
+    givenIdRef.current = null;
     lastWrittenRef.current = null;
     untypedRef.current = false;
     if (!notePath) {

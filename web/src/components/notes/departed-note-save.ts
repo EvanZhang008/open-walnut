@@ -20,6 +20,7 @@ import { log } from '@/utils/log';
 import { heldPaths, holdDepartedText, keepBeside, moveHeld, trackSave } from '@/hooks/useNoteGone';
 import { keepUnsavedEdit } from './locked-note-saves';
 import { dropCopy, keepCopy } from './unsaved-copies';
+import { noteIdOf, underId } from './frontmatter';
 import { hasText, mergeOver, pauseBeforeRead, sameText, UNREAD_HASH, type SentText } from './unsaved-words';
 
 /**
@@ -33,7 +34,7 @@ export interface DepartedEdit { text: string; base: string | null; hash: string 
  * first read of a note being made (useNoteContent readFirst), which `readAt` tells: the path it read. Or a
  * save of a page that is gone (`asks`, recover-unsaved.ts), whose `md` is only known with its answer (null: nobody can say).
  */
-export interface OutSave { md: string | null; result: Promise<{ contentHash: string; readAt?: string }>; asks?: true }
+export interface OutSave { md: string | null; result: Promise<{ contentHash: string; readAt?: string; id?: string }>; asks?: true }
 
 /** One text on its way. `sent` grows as it is tried; `path` follows the note when it is renamed. */
 export interface LeftText extends DepartedEdit {
@@ -85,7 +86,10 @@ async function bring(t: LeftText, out: OutSave | null = null, keep: () => void =
           beingMade = landed.readAt !== undefined;
           // Renamed since that read: what it said is of the old name, and the file at the new one may have text.
           const known = !beingMade || landed.readAt === t.path;
-          cur = { text: cur.text, base: o.md, hash: known ? landed.contentHash : UNREAD_HASH };
+          // That save was the note's first and gave it its id, which the text typed on meanwhile does not know.
+          const text = landed.id && o.md !== null && noteIdOf(o.md) === null ? underId(cur.text, landed.id) : cur.text;
+          sent.landed = text;
+          cur = { text, base: o.md, hash: known ? landed.contentHash : UNREAD_HASH };
           if (t.taken) throw new WriteSuperseded();
         }
         // An id of its own each time: one cut by a restart is refused for good (api/keep-saving.ts).
