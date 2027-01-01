@@ -56,6 +56,25 @@ describe('a queued message that went out while it was edited', () => {
   })
 })
 
+describe('the same while the person already writes in that box', () => {
+  it('types the edited words in front, and leaves the caret where it was', () => {
+    const key = sessionDraftKey('sid-new')
+    D.writeDraft(D.draftKey('queued-edit', 'qm-3', 'h'), 'Water the ferns twice.')
+    const sel = { from: 8, to: 8 }
+    const box = { tagName: 'TEXTAREA', value: 'and the moss', getAttribute: (n: string) => (n === 'data-draft-key' ? key : null),
+      get selectionStart() { return sel.from }, get selectionEnd() { return sel.to }, setSelectionRange: (a: number, b: number) => { sel.from = a; sel.to = b } }
+    const d = doc as unknown as Record<string, unknown>
+    Object.defineProperty(d, 'activeElement', { value: box, configurable: true })
+    // As the box's own change handler does: what it holds is its draft.
+    d.execCommand = (_c: string, _u: boolean, text: string) => { box.value = box.value.slice(0, sel.from) + text + box.value.slice(sel.to); D.writeDraft(key, box.value); return true }
+    try {
+      expect(R.rescueQueuedEdits('sid-new', ['qm-3'])).toBe(1)
+      expect(box.value).toBe('Water the ferns twice.\n\nand the moss')
+      expect(sel).toEqual({ from: 32, to: 32 })
+    } finally { delete d.activeElement; delete d.execCommand }
+  })
+})
+
 const CATALOG = [{ id: 'codex', displayName: 'Codex' }, { id: 'pi', displayName: 'Pi' }] as never
 const server = (more: object) => ({ id: 'es-1', at: '2026-11-24T00:00:00.000Z', from_session_id: 'sid-old', to: { engine: 'codex' }, by: 'human', ...more }) as never
 const line = (props: object) => createElement(MemoryRouter, null, createElement(M.EngineSwitchLine, {

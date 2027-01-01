@@ -6,9 +6,25 @@
  */
 import { useEvent } from '@/hooks/useWebSocket';
 import { leadStoredDraft, sessionDraftKey } from '@/utils/composer-insert';
-import { discardDraft, draftKey, draftKeysWith, shownDraft } from '@/utils/drafts';
+import { discardDraft, draftKey, draftKeysWith, saveOwedWords, shownDraft } from '@/utils/drafts';
 import { DRAFT_FLUSH_EVENT, type DraftFlushDetail } from '@/utils/unsaved-work';
 import { log } from '@/utils/log';
+
+/**
+ * The box of `key` the person writes in now takes the words itself, as if typed in front, the caret staying
+ * where it was: a box being typed in shows no change of its stored draft and would save over it.
+ */
+function leadFocusedBox(key: string, words: string): boolean {
+  const box = typeof document === 'undefined' ? null : document.activeElement as HTMLTextAreaElement | null;
+  if (box?.tagName !== 'TEXTAREA' || box.getAttribute('data-draft-key') !== key || !document.execCommand) return false;
+  const { selectionStart: from, selectionEnd: to } = box;
+  const lead = box.value.trim() ? `${words}\n\n` : words;
+  box.setSelectionRange(0, 0);
+  const took = document.execCommand('insertText', false, lead);
+  box.setSelectionRange(from + (took ? lead.length : 0), to + (took ? lead.length : 0));
+  if (took) saveOwedWords();
+  return took;
+}
 
 /** Move the unsaved edits of the rows `messageIds`, now delivered to `sessionId`, into its message box's draft. */
 export function rescueQueuedEdits(sessionId: string, messageIds: readonly string[]): number {
@@ -22,7 +38,7 @@ export function rescueQueuedEdits(sessionId: string, messageIds: readonly string
     const words = shownDraft(key);
     if (words.trim()) {
       const box = sessionDraftKey(sessionId);
-      leadStoredDraft(box, shownDraft(box).trim() ? `${words}\n\n` : words);
+      if (!leadFocusedBox(box, words)) leadStoredDraft(box, shownDraft(box).trim() ? `${words}\n\n` : words);
       // Storage refused it (full): the edit stays where it is.
       if (!shownDraft(box).includes(words)) continue;
       moved++;
