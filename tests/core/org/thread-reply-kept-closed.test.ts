@@ -22,7 +22,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { CLOSED_KEPT, holdsHisWords, moveThreadOut, sweepClosed, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { moveThreadOut, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const NODE = 'node-kept-closed'
 const T0 = Date.parse('2026-11-20T08:00:00.000Z')
@@ -58,13 +58,13 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a c
     vi.setSystemTime(T0 + 9 * DAY)
     const ids = async () => (await store.readThreads(NODE)).threads.map((t) => t.id)
     expect(await ids()).toContain(his.thread.id)
-    await store.sweepClosedThreads(Date.now())
+    await store.markClosedThreads(Date.now())
     expect(await ids()).toContain(his.thread.id)
     expect(await ids()).not.toContain(agents.thread.id)
 
     // His words went: the next sweep takes the thread like any closed one past its week.
     await store.updateReplyDeliveries(NODE, (_t, m) => (m.id === his.message.id ? { ...m.delivery!, state: 'delivered', at: at() } : undefined))
-    await store.sweepClosedThreads(Date.now())
+    await store.markClosedThreads(Date.now())
     expect(await ids()).not.toContain(his.thread.id)
   })
 })
@@ -75,14 +75,6 @@ describe('the model', () => {
     id: `th-${String(i).padStart(12, '0')}`, title: `Bed ${i}`, state: 'answered', createdAt: at, updatedAt: at, by: 'human',
     closed: { how: 'acked', at, by: 'human' },
     messages: [{ id: `tm-${String(i).padStart(12, '0')}`, at, text: `Water bed ${i}`, via: 'follow-up', ...(delivery ? { delivery } : {}) }],
-  })
-
-  it('the cap on closed threads never takes one holding his reply on its way', () => {
-    const file: ThreadsFile = { version: 1, taskId: NODE, threads: [thread(0, { state: 'claimed', at, queued: 'qm-reply-x' }), ...Array.from({ length: CLOSED_KEPT + 5 }, (_, i) => thread(i + 1))] }
-    expect(holdsHisWords(file.threads[0]!)).toBe(true)
-    const swept = sweepClosed(file, at)
-    expect(swept.file.threads.map((t) => t.id)).toContain(file.threads[0]!.id)
-    expect(swept.dropped).toBe(5)
   })
 
   it('the copy a move leaves behind carries no reply on its way: it goes from the node that owns it now', () => {

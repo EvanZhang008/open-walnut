@@ -1313,7 +1313,7 @@ answered, the only state that shows such a result. Test: `tests/core/org/thread-
 ### A merged thread is found by the title it had (2026-12-24)
 
 A thread can be merged into a wider one while its question is still open. A search for its title then found nothing: the search has no
-document for a merged thread's record, and the record goes after its week. So a merge keeps the title
+document for a merged thread's record, and the record is out of sight after its week. So a merge keeps the title
 beside the id on the thread it went into (`OrgThread.wasBy`, `threads-model.ts` `mergeThreads`; a chat
 message joined with no record and no title of its own keeps none), and the search has one document per
 such title (`thread-docs.ts` `mergedTitleDoc`): the hit reads the old title, says "Merged into" and
@@ -2224,7 +2224,7 @@ a question's thread apart. What it brought and every node keeps:
   does: `MergedThreadRow.tsx`), and every closed row says its reason in plain words, naming the task
   that did it when it is not this node (`closed-reason.ts`). `thread_get` of the old id answers "<id> was merged into <id>
   <title> by <who>, <when>" and reads the thread it went into; `thread_list` with `closed` or `ids`
-  lists the record with `merged_into`. It is swept after its week like any closed thread. A merge
+  lists the record with `merged_into`. It is out of sight after its week like any closed thread. A merge
   across the task tree leaves the record on the pointer of the task he saw it on (`mergedInto` with
   that task), and none on the task it went to; a thread made only to carry one message on
   (`thread_split` with `merge_into`) leaves none. Older releases read a JSON file with a record as
@@ -2493,8 +2493,8 @@ change; a move or merge of his own from before reads the same, by "you".
   before the one taken off. The guard is `tests/e2e/thread-undo-any-order.test.ts`: random changes over three
   threads of two tasks, then every Undo in a random order.
 - A record keeps only what its merge changed: a long text as an edit of what the merge left, so 60 merges of 2,000
-  characters keep 170 KB beside the threads, and it grows with the words merged. In its week no cap of closed
-  threads drops it, and it counts for none of them.
+  characters keep 170 KB beside the threads, and it grows with the words merged. It is out of reach after its
+  week, as any closed thread.
 - What was written since the change stays. What he did since is not asked again: a decision the two threads
   asked as one and he answered is asked by neither, a question answered since comes back answered
   (`thread-unmerge.ts` `settledSince`), and a reply he acknowledged is acknowledged on the thread that comes
@@ -2510,7 +2510,14 @@ change; a move or merge of his own from before reads the same, by "you".
   for a question the thread asks no more stand under the card in a field of their own that says so
   (`thread-box-reply.tsx` `WordsAtEnd`), and go as a reply, never as an answer.
 
-A closed parent is kept while anything hangs under it, and for a week after the last one left
+**A closed thread is never deleted.** A week after its close it is out of sight: no reader and no write
+by id finds it (`threads-week.ts` for a file, `threads-db.ts` `readNodeRows` for the database), and it
+stays stored with every word, for it may hold his words or an answer that stand nowhere else. Until
+2027-01-01 a sweep deleted it then, and past 200 on a node sooner. An older release still does both on
+the data it opens. Nothing takes a thread or a message out of the store but the places listed, with a reason each, in
+`tests/core/org/threads-never-deleted-guard.test.ts`.
+
+A closed parent is in sight while anything hangs under it, and for a week after the last one left
 (`parentsKept`; a question of the task that no reader sees while `ask_threads` is off counts too). **After
 going back to the previous release this no longer holds**: that release deletes a closed parent more than a
 week old, with its messages, even with something under it. The threads under it stay; the parent does not
@@ -3355,7 +3362,7 @@ record stayed in Closed, two cards of one title):
 - A message that comes home takes the number it had there back (`thread-message-numbers.ts`).
 - Merges into one thread are taken back in any order (`thread-kept-fields.ts`). A merge applied before the record
   kept this gives back the id, title, state and messages; the summary stays in the kept thread's
-  words and the node's next write gives the thread one again. With no record left (swept after
+  words and the node's next write gives the thread one again. With no record in sight (after
   its week) the thread is made under the same id from its messages.
   Such a thread never comes back answered with nothing to read (`thread-answered-readable.ts`): it
   reads as working until the node writes.
@@ -3565,11 +3572,10 @@ closes at his request instead of him closing them on the page.
 With `threads_benchmark` on (its own switch, off by default: it writes a row for every node on a schedule), the
 leader counts every node that keeps Threads once every six hours (`thread-benchmark.ts`), one row
 per node and UTC day in `org/thread-benchmark.json` (`thread-benchmark-store.ts`, kept 90 days). A
-closed thread is deleted a week after its close, so the row is the only record of an older day. A
+closed thread is out of sight a week after its close, so the row is the only record of an older day. A
 day is counted again until six hours after it ended, then it is final. A node's first count also fills the seven days before
 yesterday, and a count after days with none (the server was off) fills those days, at most seven,
-from what its threads still hold: counts only, marked `backfilled`, a lower bound (a node keeps at most 200 closed threads, merged records among them, so
-a busy node's closed threads reach back a few days only).
+from what its threads still hold: counts only, marked `backfilled`, a lower bound.
 
 | Part | What it measures | Where |
 |---|---|---|

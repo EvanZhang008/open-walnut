@@ -15,7 +15,8 @@ import { acyclic, branchesAfterMerge, branchesAfterUnmerge, branchFor, nameParen
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { isGroupThread, layerTree, linesOf, openSubCards, rootParents, threadParents, withOpenSubCards } from '../../../src/core/org/thread-layers-view.js'
 import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
-import { CLOSED_KEEP_MS, CLOSED_KEPT, mergeThreads, normalizeThreads, splitThreadMessage, sweepClosed, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { CLOSED_KEEP_MS, mergeThreads, normalizeThreads, splitThreadMessage, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { outOfSightAt } from '../../helpers/threads-in-sight.js'
 
 const AT = '2026-12-02T10:00:00.000Z'
 let n = 0
@@ -220,7 +221,7 @@ describe('a parent that only groups', () => {
     const group = () => f.threads.find((t) => t.id === r.parent.id)
     expect(isGroupThread(group()!)).toBe(true)
     expect(group()).toMatchObject({ title: 'Orchard', holds: true, closed: { how: 'acked' } })
-    expect(sweepClosed(f, past).dropped).toBe(0)
+    expect(outOfSightAt(f, past)).toBe(0)
     expect(normalizeThreads(JSON.parse(JSON.stringify(f)), 'orchard-lead').threads.find((t) => t.id === r.parent.id)).toEqual(group())
     // The first leaves, then the last: it stays, Done, and its week runs from then.
     f = parentsKept(withBranch(f, a.id, null, { by: 'agent', at: LATER }), true, LATER)
@@ -228,32 +229,29 @@ describe('a parent that only groups', () => {
     f = parentsKept(withBranch(f, b.id, null, { by: 'agent', at: LATER }), true, LATER)
     expect(group()).toMatchObject({ closed: { at: AT }, heldUntil: LATER })
     expect(group()?.holds).toBeUndefined()
-    expect(sweepClosed(f, LATER).dropped).toBe(0)
-    expect(sweepClosed(f, past).dropped).toBe(1)
+    expect(outOfSightAt(f, LATER)).toBe(0)
+    expect(outOfSightAt(f, past)).toBe(1)
   })
 
   it('a closed thread in the middle of a chain is kept past its week too, its own close time unchanged', () => {
     const top = thread('Garden'); const mid = thread('Orchard', { branchOf: under(top), closed: { how: 'acked', at: AT, by: 'human' } }); const leaf = thread('Apple trees', { branchOf: under(mid) })
     const f = parentsKept(file([top, mid, leaf]), true, LATER)
-    expect(sweepClosed(f, past).dropped).toBe(0)
+    expect(outOfSightAt(f, past)).toBe(0)
     expect(f.threads.find((t) => t.id === mid.id)?.closed?.at).toBe(AT)
     expect(parentsKept(f, true, LATER), 'nothing to change: the same file').toBe(f)
     // Switch off, or not read yet at a boot: a write then never takes the mark, so nothing is deleted for good.
     expect(parentsKept(f, false, LATER)).toBe(f)
     // No mark stored (a copy an older release wrote): the links say it, in every write's own prune too.
     const unmarked = file([top, mid, leaf])
-    expect(sweepClosed(unmarked, past).dropped).toBe(0)
+    expect(outOfSightAt(unmarked, past)).toBe(0)
     expect(splitThreadMessage(parentsKept(file([{ ...top, messages: [...top.messages, { ...leaf.messages[0]!, id: 'tm-0000000000ff', text: 'And the pears?' }] }, mid, leaf]), false, past), top.id, 'tm-0000000000ff', 'human', past).file.threads.some((t) => t.id === mid.id)).toBe(true)
     // Nothing under it any more: a full week from then, its own close time as it was; put back under it, the mark is as it was.
     const past8 = new Date(Date.parse(LATER) + CLOSED_KEEP_MS - 60_000).toISOString()
     const freed = parentsKept(withBranch(f, leaf.id, null, { by: 'human', at: LATER }), true, LATER)
     expect(freed.threads.find((t) => t.id === mid.id)).toMatchObject({ closed: { at: AT }, heldUntil: LATER })
-    expect([sweepClosed(freed, past8).dropped, sweepClosed(freed, past).dropped]).toEqual([0, 1])
+    expect([outOfSightAt(freed, past8), outOfSightAt(freed, past)]).toEqual([0, 1])
     const back = parentsKept(withBranch(freed, leaf.id, branchFor(freed, leaf.id, { id: mid.id, via: 'moved', back: true }, 'human', AT), { by: 'human', at: LATER }), true, past8)
     expect(back.threads.find((t) => t.id === mid.id)).toEqual(f.threads.find((t) => t.id === mid.id))
-    // The cap of closed threads takes none freed this week.
-    const many = Array.from({ length: CLOSED_KEPT + 5 }, (_, i) => thread(`Seed packet ${i}`, { closed: { how: 'acked', at: LATER, by: 'human' } }))
-    expect(sweepClosed({ ...freed, threads: [...freed.threads, ...many] }, LATER).file.threads.some((t) => t.id === mid.id)).toBe(true)
   })
 
   it('a named parent from before (a name on its branches) becomes its thread at the next write, its old id still naming it', () => {

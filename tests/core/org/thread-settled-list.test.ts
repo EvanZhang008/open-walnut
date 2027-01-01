@@ -23,7 +23,7 @@ import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads
 import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 type Raw = Record<string, any>
-/** Two hours ago, never a set date: a closed card is swept once it is a week old (threads-db.ts dropExpired), and the cases read the real clock. */
+/** Two hours ago, never a set date: a closed card is out of sight once it is a week old (threads-week.ts), and the cases read the real clock. */
 const T0 = Date.now() - 2 * 3_600_000, at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const dir = path.join(WALNUT_HOME, 'org', 'threads'), file = path.join(dir, 'bed-a.json')
 const A = 'th-00000000000a', B = 'th-00000000000b', C = 'th-00000000000c', id = (n: number) => `rp-${String(n).padStart(12, '0')}`

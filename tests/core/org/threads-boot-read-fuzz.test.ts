@@ -1,7 +1,7 @@
 /**
  * The Threads store's boot read (threads-sync.ts) under random use. While the rows of every node
  * are read on the worker thread and decoded on the loop, reads, writes (real ones and ones that
- * change nothing), the sweep's delete, a file changed outside, a cache entry let go, a pass over
+ * change nothing), the sweep that marks parents, a file changed outside, a cache entry let go, a pass over
  * every node and a server's stop come in an order and at moments drawn from a seed, and the worker's
  * answer is let go at a drawn step (or fails there).
  *
@@ -22,7 +22,7 @@
  * The doors are threads-sync.ts's, the ones threads-store.ts goes through for every read and write
  * (the store's own write funnel stamps what it writes with the clock, so two runs of it never agree
  * field by field). The second run is told the order of the first: a write says so from its step, the
- * sweep's delete from a pass-through around threads-db.ts dropExpired, and a file changed outside
+ * sweep from a pass-through around threads-db.ts markParents, and a file changed outside
  * waits for the node's earlier steps, so its place among them is the plan's.
  *
  * The node with the older shapes (real-size-home.ts putLegacyThreadShapes) is compared with its keys
@@ -56,11 +56,11 @@ vi.mock('../../../src/lib/sqlite-read-worker.js', async (importOriginal) => {
   return { ...actual, readOffThread: gatedRead(actual.readOffThread, worker) }
 })
 
-/** The sweep's delete says when it runs, and runs as it is. */
+/** The sweep says when it runs, and runs as it is. */
 const sweep = vi.hoisted(() => ({ note: null as ((node: string) => void) | null }))
 vi.mock('../../../src/core/org/threads-db.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/org/threads-db.js')>()
-  return { ...actual, dropExpired: (node: string, now?: number) => { sweep.note?.(node); return actual.dropExpired(node, now) } }
+  return { ...actual, markParents: (node: string, now?: number) => { sweep.note?.(node); return actual.markParents(node, now) } }
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -279,7 +279,7 @@ async function asServer(p: Plan) {
           bump(begun, step.node); bump(done, step.node)
           return stepOf(p.seed, step)(cur)
         }, on)
-      case 'sweep': return sync.dbDropExpired(step.node, FUTURE)
+      case 'sweep': return sync.dbMarkParents(step.node, FUTURE)
       case 'drop': sync._dropThreadsCacheForTesting(step.node); return Promise.resolve()
       case 'file': return fileStep(step, () => { changes.push({ kind: 'file', node: step.node, step }); bump(begun, step.node) }).then(() => bump(done, step.node))
       case 'pass': return withReadScope(async () => {
@@ -360,7 +360,7 @@ async function inPlace(p: Plan, changes: readonly Change[]) {
         return stepOf(p.seed, c.step!)(cur)
       }, on)
     }
-    else if (c.kind === 'sweep') await sync.dbDropExpired(c.node, FUTURE)
+    else if (c.kind === 'sweep') await sync.dbMarkParents(c.node, FUTURE)
     else await fileStep(c.step!)
     const list = states.get(c.node) ?? [asMadeDigest.get(c.node)!]
     // Straight from the rows, on a connection of its own: the store's cache is as the changes left it.

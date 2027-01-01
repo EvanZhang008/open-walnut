@@ -103,7 +103,7 @@ export interface ThreadClosed {
   /**
    * A node's close: the messages he had not read then, by id (the first post by its own), handled with it
    * (thread-close-handled.ts). The close undone, they are his to read again; while closed, the thread is
-   * never pruned (closedKept). Empty only inside the write that closes. An older build keeps it.
+   * never out of sight (closedKept). Empty only inside the write that closes. An older build keeps it.
    */
   unread?: string[];
   /**

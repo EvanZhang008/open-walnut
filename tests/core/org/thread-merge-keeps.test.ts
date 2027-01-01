@@ -8,7 +8,8 @@
 import { describe, expect, it } from 'vitest'
 import { numbered } from '../../helpers/numbered-threads.js'
 import { asStored, mergeLoss } from '../../../src/core/org/thread-merge-keeps.js'
-import { mergeThreads, sweepClosed, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { seenAt } from '../../helpers/threads-in-sight.js'
 import { messageStatus, status5Of, statusItemsOf, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 import { guardWrite } from '../../../src/core/org/organize/guards.js'
 import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
@@ -154,10 +155,10 @@ describe('the Undo of one merge leaves what another merge filed', () => {
       }
     })
 
-    it(`the first merge's week over and its record swept, the second's Undo leaves what the first filed (summaries ${read ? 'read' : 'unread'})`, () => {
+    it(`the first merge's week over and its record out of sight, the second's Undo leaves what the first filed (summaries ${read ? 'read' : 'unread'})`, () => {
       const day = 24 * 60, one = merge(three(read), FROM, INTO, 70)
       expect(replies(of(one, INTO)).map((r) => r.text)).toContain('The shed waits for a second coat.')
-      const swept = sweepClosed(one, at(9 * day)).file
+      const swept = seenAt(one, at(9 * day))
       expect(swept.threads.some((t) => t.id === FROM)).toBe(false)
       const back = undo(merge(swept, THIRD, INTO, 9 * day), INTO, THIRD, 9 * day + 5)
       expect(shape(of(back, INTO))).toEqual(shape(of(swept, INTO)))

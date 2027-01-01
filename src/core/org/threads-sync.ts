@@ -27,10 +27,10 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, dropExpired, isOwnWrite, loadNode, markDirty, nodeRow, noteOwnWrite, readEveryNodeOffThread, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, isOwnWrite, holdsPastWeek, loadNode, markDirty, markParents, nodeRow, noteOwnWrite, readEveryNodeOffThread, readNodeForCheck, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, storedPastWeek, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
-import { mergeThreadsConflict } from './threads-merge.js'
+import { mergeThreadsConflict, withMessagesOf } from './threads-merge.js'
 import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { copyCallerCounter, registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
@@ -324,7 +324,8 @@ async function exportNow(node: string): Promise<void> {
   const seen = changes.get(node) ?? 0
   // Every reply whole, also where the database keeps it once (thread-answer-refs.ts): the file is what
   // an older build and the JSON mode read.
-  const text = JSON.stringify(storedNow(node), null, 2) + '\n'
+  // And every closed thread past its week, which no reader sees: the file holds all the node does.
+  const text = JSON.stringify(holdsPastWeek(node) ? readNodeForCheck(node) : storedNow(node), null, 2) + '\n'
   const p = threadsJsonFile(node)
   writing.add(node)
   let outside = false
@@ -1109,12 +1110,24 @@ export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => 
 /**
  * Who changes threads, on each memory sample (`threadsWritesBy`, docs/reference/logs-and-debugging.md):
  * a write that changed something (here, and on the JSON files threads-store.ts mutateThreads), the
- * sweep's delete, a file changed outside and read back in. Each gives the node's readers a new list, so
+ * parents marked, a file changed outside and read back in. Each gives the node's readers a new list, so
  * its views are computed again. Eight frames: a database write has three of the store's own over who asked for it.
  */
 export const noteThreadsWrite = copyCallerCounter('threadsWrites', 1, 8)
 /** Of its own, so the line begins with syncFromJson: the counter leaves out the function that calls it. */
 function noteFileTakenIn(): void { noteThreadsWrite() }
+
+/** A card written again under the id of one stored past its week (threads-week.ts writeInSight) keeps that one's messages too. */
+function keepingPast(node: string, snap: NodeSnapshot, next: ThreadsFile): ThreadsFile {
+  let kept = false
+  const threads = next.threads.map((t) => {
+    const past = snap.rows.has(t.id) ? undefined : storedPastWeek(node, t.id)
+    const own = past ? withMessagesOf(t, past) : t
+    if (own !== t) kept = true
+    return own
+  })
+  return kept ? { ...next, threads } : next
+}
 
 /** false: the experiment went off before the write began; nothing was written (the caller writes the file). */
 async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean): Promise<boolean> {
@@ -1140,7 +1153,7 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
   try {
     done = threadsDb().transaction(() => {
       const snap = current(node)
-      const stored = storedForm(node, snap, step(snap.file))
+      const stored = storedForm(node, snap, keepingPast(node, snap, step(snap.file)))
       return { wrote: writeNode(node, snap, stored.file, stored.unchanged), stored }
     })()
   } catch (err) {
@@ -1283,12 +1296,12 @@ export async function dbThreadNodes({ sure = false }: { sure?: boolean } = {}): 
   return [...new Set([...dbNodes(), ...files])]
 }
 
-/** The sweep's delete of a node's closed threads past their week, which no read loads. */
-export async function dbDropExpired(node: string, now: number): Promise<number> {
+/** threads-db.ts markParents on a node, and its readers told. How many. */
+export async function dbMarkParents(node: string, now: number): Promise<number> {
   await syncFromJson(node)
-  const { dropped, marked } = dropExpired(node, now)
-  if (dropped || marked) { noteThreadsWrite(); dropCache(node); markDirty(node); changed(node) }
-  return dropped
+  const marked = markParents(node, now)
+  if (marked) { noteThreadsWrite(); dropCache(node); markDirty(node); changed(node) }
+  return marked
 }
 
 /** For tests: the minimum time between two writes of one node's file (undefined: the default). */

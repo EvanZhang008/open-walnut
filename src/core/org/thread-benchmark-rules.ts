@@ -26,9 +26,8 @@
  * word whether the day's threads were too many, too few, both or reasonable, from these numbers
  * alone: no model reads the day.
  *
- * A closed thread is deleted a week after its close and a merged thread's record with it, and a node
- * keeps at most CLOSED_KEPT closed ones (threads-model.ts; merged records count), so a day is counted
- * while it is young and kept (thread-benchmark-store.ts). Pure.
+ * A closed thread, a merged one's record too, is out of sight a week after its close (threads-model.ts
+ * CLOSED_KEEP_MS), so a day is counted while it is young and kept (thread-benchmark-store.ts). Pure.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import type { ChatKept } from './thread-chat-kept.js';
@@ -157,8 +156,7 @@ export function chatKeptIn(threads: readonly OrgThread[], kept: readonly ChatKep
  * given), so a merge across the task tree (thread-tree-merge.ts, also without a record here) by
  * another node is left out, and so is a moved message that is no chat message of his. A bound: the
  * same session's thread_split of a chat message straight into another thread (splitMessageInto)
- * leaves the same marks, as does a merge whose record was swept (a week after it, or past
- * CLOSED_KEPT). Pure.
+ * leaves the same marks, as does a merge whose record is out of sight (a week after it). Pure.
  */
 export function chatJoinsIn(threads: readonly OrgThread[], w: { from: number; to: number }, node?: string): number {
   const here = new Set(threads.map((t) => t.id));

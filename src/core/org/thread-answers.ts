@@ -13,7 +13,7 @@
  * (the message's own session, or the node's when it was looked for there), or a letter turn's
  * recorded writer. A letter turn with no writer recorded keeps none, never the message's session.
  *
- * The primary also sweeps the closed threads past their week (threads-model sweepClosed).
+ * The primary also marks the closed threads that others hang under (threads-store.ts markClosedThreads).
  *
  * A change here runs the e2e files that drive whole turns through it (tests/e2e/thread-*,
  * tests/e2e/reply-*, and every e2e importing tests/helpers/reply-card-flow.ts): the land layer
@@ -624,8 +624,8 @@ async function sweepAll(): Promise<void> {
   if (!threadsOnNow()) return;
   try {
     const store = await import('./threads-store.js');
-    const dropped = await store.sweepClosedThreads();
-    if (dropped) log.task.info('org threads: closed threads past their week deleted', { dropped });
+    const marked = await store.markClosedThreads();
+    if (marked) log.task.info('org threads: closed threads in sight again, for threads under them', { marked });
   } catch (err) {
     log.task.warn('org threads: sweep failed', { error: err instanceof Error ? err.message : String(err) });
   }

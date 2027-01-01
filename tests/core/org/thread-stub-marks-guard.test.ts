@@ -91,7 +91,6 @@ const WAYS: Record<string, string> = {
   moveStands: 'none: only which node a thread came from by its last move, read as it comes back; it moves nothing',
   splitThreadMessage: 'none: the source keeps its marks; the new thread holds a message no turn wrote yet',
   splitMessageInto: 'none of its own: it carries one message on through mergeThreads with no record (case)',
-  sweepClosed: 'none: a closed thread past its week goes with its marks; a merge already put them on the thread it kept',
 }
 
 describe('the ways a thread leaves its place are the listed ones', () => {

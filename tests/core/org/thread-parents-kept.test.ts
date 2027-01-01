@@ -1,7 +1,7 @@
 /**
  * A closed parent lives while anything at all hangs under it, and for a full week after the last one
  * left, so every Undo of that week finds it (src/core/org/thread-layers.ts parentsKept, thread-layers-view.ts
- * parentIds, threads-model.ts prune, threads-db.ts dropExpired).
+ * parentIds, threads-week.ts, threads-db.ts markParents).
  *
  * The property, over random trees and random writes through the real store, on the JSON files and on the
  * database: threads are moved, taken out, merged, closed and moved to another task, days pass, the
@@ -80,7 +80,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
     setThreadsLayers(true)
     await seed(node, threads)
     // As stored by an older release, then this version's first sweep.
-    await store.sweepClosedThreads(Date.now())
+    await store.markClosedThreads(Date.now())
     return { node, other: `${node}-b` }
   }
   const pass = (ms: number) => { vi.setSystemTime(Date.now() + ms) }
@@ -96,13 +96,13 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
     const before = await stored(node)
     await store.patchThread(node, idOf(1), { branch_of: '' }, 'human')
     pass(6 * DAY)
-    await store.sweepClosedThreads(Date.now())
+    await store.markClosedThreads(Date.now())
     await store.patchThread(node, idOf(1), undoOf(before.get(idOf(1))!), 'human')
     expect(await stored(node)).toEqual(before)
     // Taken out for good: gone after that week.
     await store.patchThread(node, idOf(1), { branch_of: '' }, 'human')
     pass(7 * DAY + HOUR)
-    await store.sweepClosedThreads(Date.now())
+    await store.markClosedThreads(Date.now())
     expect([...(await stored(node)).keys()]).toEqual([idOf(1)])
   })
 
@@ -110,7 +110,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
     const { node } = await garden([thread(0, closed(9)), thread(1, under(0)), thread(2)])
     await store.mergeThread(node, idOf(1), idOf(2), 'human', { undo: true })
     pass(6 * DAY)
-    await store.sweepClosedThreads(Date.now())
+    await store.markClosedThreads(Date.now())
     await splitBack(node, idOf(2), idOf(1), 'human')
     const now = await stored(node)
     expect(now.get(idOf(1))?.branchOf?.id).toBe(idOf(0))
@@ -120,7 +120,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
   it('a thread moved to another task still holds the parent above it while one is under its pointer', async () => {
     const { node, other } = await garden([thread(0, closed(9)), thread(1, under(0)), thread(2, under(1))])
     await move(node, other, idOf(1))
-    for (let i = 0; i < 4; i++) { pass(5 * DAY); await store.sweepClosedThreads(Date.now()) }
+    for (let i = 0; i < 4; i++) { pass(5 * DAY); await store.markClosedThreads(Date.now()) }
     const now = await stored(node)
     expect([...now.keys()].sort()).toEqual([idOf(0), idOf(1), idOf(2)])
     expect(now.get(idOf(0))?.messages).toHaveLength(1)
@@ -139,7 +139,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
       for (let i = 0; i < 3; i++) {
         await store.patchThread(node, idOf(2), { title: `Bed two, day ${i}` }, 'human')
         pass(5 * DAY)
-        await store.sweepClosedThreads(Date.now())
+        await store.markClosedThreads(Date.now())
       }
       setAskThreads(true)
       const now = await stored(node)
@@ -148,7 +148,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
       // Taken out with the switch on: the parent's own week starts, as for any other thread.
       await store.patchThread(node, idOf(1), { branch_of: '' }, 'human')
       pass(7 * DAY + HOUR)
-      await store.sweepClosedThreads(Date.now())
+      await store.markClosedThreads(Date.now())
       expect((await stored(node)).has(idOf(0))).toBe(false)
     } finally { setAskThreads(false) }
   })
@@ -189,7 +189,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
           // Off (or not read yet at a boot): the sweep's writes run all the same.
           setThreadsLayers(kind !== 'off')
           pass(ms)
-          await store.sweepClosedThreads(Date.now())
+          await store.markClosedThreads(Date.now())
           setThreadsLayers(true)
           await check(`${kind} ${(ms / DAY).toFixed(1)}`)
         } else if (!t) continue
@@ -221,7 +221,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
           if (rnd() < 0.7) {
             // The Undo comes within the week, sweeps between.
             pass(Math.floor(rnd() * 6.5 * DAY))
-            await store.sweepClosedThreads(Date.now())
+            await store.markClosedThreads(Date.now())
             // A closed thread with nothing under it goes by its own week, moved or not: there is nothing to undo then.
             if (!(await check('a while')).has(t.id)) { expect(t.closed && !held.has(t.id), `seed ${s}: ${log.join('; ')}: ${t.id} gone`).toBeTruthy(); continue }
             await store.patchThread(node, t.id, undoOf(before.get(t.id)!), 'human')

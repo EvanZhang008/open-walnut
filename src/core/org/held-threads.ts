@@ -3,7 +3,7 @@
  * (human-inbox/letter-threads.ts) and a Board choice's thread (boards/choice-threads.ts).
  *
  * The ledger: which items ever had a thread here (`WALNUT_HOME/org/held-threads.json`). A closed
- * thread is deleted a week after it closed (threads-model.ts prune, the database's dropExpired);
+ * thread is out of sight a week after it closed (threads-model.ts CLOSED_KEEP_MS);
  * without this record the next sync would find no thread for an item still waiting (a choice he
  * dropped, a letter he closed the thread of) and open a second one a week later. An item that had
  * one opens no other; one set aside by the experiment going off opens again when it comes back.

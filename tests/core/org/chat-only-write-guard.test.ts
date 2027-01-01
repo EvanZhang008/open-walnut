@@ -52,7 +52,7 @@ const CLEARS: Record<string, string> = {
   placeTaskAsk: 'the task\'s decision placed on it',
   endAnsweredThere: 'his answer on a card of another task, which ends the question this one asked him',
   reopenAnsweredThere: 'that answer taken back: the question this one asked waits on him again',
-  sweepClosedThreads: 'a closed thread swept',
+  markClosedThreads: 'a closed thread swept',
   writeThreadsFor: 'Walnut\'s own write: takes the mark off unless its caller keeps it (listed below)',
 }
 /** The store's writes that keep the mark only when Walnut itself writes (`by === 'agent'`): its own write never makes his held chat a card (review 2026-12-20 C14). */

@@ -16,11 +16,12 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  splitThreadMessage, CLOSED_KEEP_MS, emptyThreads, fileMessage, mergeThreads, normalizeThreads, splitMessageInto, sweepClosed, threadIdNow, THREAD_CLOSE_HOWS,
+  splitThreadMessage, CLOSED_KEEP_MS, emptyThreads, fileMessage, mergeThreads, normalizeThreads, splitMessageInto, threadIdNow, THREAD_CLOSE_HOWS,
   type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 import { mergedAway, mergedEnd, mergedRecord, mergedWords, normalizeMergedRecord, validMerged } from '../../../src/core/org/thread-merged-record.js'
+import { seenAt } from '../../helpers/threads-in-sight.js'
 
 const TASK = 'orchard-merged-record'
 const NODE = `task:${TASK}` as const
@@ -84,9 +85,9 @@ describe('a merge leaves a closed record', () => {
   it('is swept after its week like every closed thread', () => {
     const { f, a, b } = two()
     const merged = mergeThreads(f, b, a, NODE, at(250)).file
-    expect(sweepClosed(merged, at(250 + 60)).file.threads.some((t) => t.id === b)).toBe(true)
+    expect(seenAt(merged, at(250 + 60)).threads.some((t) => t.id === b)).toBe(true)
     const later = new Date(T0 + 250 * 60_000 + CLOSED_KEEP_MS + 60_000).toISOString()
-    expect(sweepClosed(merged, later).file.threads.some((t) => t.id === b)).toBe(false)
+    expect(seenAt(merged, later).threads.some((t) => t.id === b)).toBe(false)
   })
 
   it('its title outlives the record on the thread it went into, through every merge since, and reads back from disk', () => {
@@ -95,7 +96,7 @@ describe('a merge leaves a closed record', () => {
     const third = fileMessage(merged, { text: 'and the hedge needs a cut by the fence', via: 'chat', at: at(600) })
     const again = mergeThreads(third.file, a, third.thread.id, NODE, at(610)).file
     const later = new Date(T0 + 610 * 60_000 + CLOSED_KEEP_MS + 60_000).toISOString()
-    const kept = normalizeThreads(JSON.parse(JSON.stringify(sweepClosed(again, later).file)), TASK)
+    const kept = normalizeThreads(JSON.parse(JSON.stringify(seenAt(again, later))), TASK)
     expect(kept.threads.map((t) => t.id)).toEqual([third.thread.id])
     expect(Object.values(kept.threads[0]!.wasBy ?? {}).map((w) => w.title).sort()).toEqual(['the fence posts by the gate are loose too', 'the orchard fence leans to the north'])
   })

@@ -4,7 +4,7 @@
  * mutateThreads) tells once its write is stored. So the guard reads the source: the database write
  * and the JSON write have no door outside the funnel (the funnel guard says the same for the
  * requests layer), the funnel tells the listeners after both, every other write of the threads
- * database (a sweep's drop) runs beside a funnel write of the same node, and the search wiring
+ * database (a closed parent marked) runs beside a funnel write of the same node, and the search wiring
  * listens. A new door that wrote threads another way would leave the index stale: this fails first.
  */
 import { describe, expect, it } from 'vitest'
@@ -50,7 +50,7 @@ describe('every threads write reaches the search index', () => {
     const sync = read(SYNC)
     const writes = dbWrites(sync)
     expect(writes).toContain('dbMutateThreads')
-    expect(writes).toContain('dbDropExpired')
+    expect(writes).toContain('dbMarkParents')
     for (const name of writes) {
       const callers = sources('src').filter((p) => p !== SYNC && new RegExp(`\\b${name}\\(`).test(read(p)))
       expect(callers, name).toEqual([STORE])

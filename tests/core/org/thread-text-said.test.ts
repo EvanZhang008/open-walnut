@@ -197,7 +197,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
 
   it('a closed card is counted apart; one under his answer to a letter and one under a press on a Request that is elsewhere are named and stay', async () => {
     const pressed = { ...his(5, 50, { answer: answer(60, NEWER) }), req: undefined, reactsTo: { req: 9 } }
-    await put(card(1, { closed: { how: 'acked', at: at(100), by: 'human' }, messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, READ)] })] }))
+    await put(card(1, { closed: { how: 'acked', at: new Date().toISOString(), by: 'human' }, messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, READ)] })] }))
     expect((await plan()).texts).toMatchObject({ put: { count: 1 }, open: 0, closed: 1 })
     await put(card(2, { messages: [his(1, 10, { via: 'letter', answer: answer(20) }), pressed] }))
     const was = await stored(2), { dry } = await run()

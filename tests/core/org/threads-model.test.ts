@@ -4,11 +4,12 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  CLOSED_KEEP_MS, CLOSED_KEPT, emptyThreads, fallbackTitle, fileMessage, mergeThreads, normalizeThreads, openThread,
-  setAnswers, sortedThreads, splitThreadMessage, sweepClosed, THREAD_WAS_MAX, ThreadError, threadIdNow, updateThread, type ThreadAnswer, type ThreadsFile,
+  CLOSED_KEEP_MS, emptyThreads, fallbackTitle, fileMessage, mergeThreads, normalizeThreads, openThread,
+  setAnswers, sortedThreads, splitThreadMessage, THREAD_WAS_MAX, ThreadError, threadIdNow, updateThread, type ThreadAnswer, type ThreadsFile,
   THREAD_ANSWER_MAX,
 } from '../../../src/core/org/threads-model.js'
 import { hasThreadNews } from '../../../src/core/org/thread-view.js'
+import { seenAt } from '../../helpers/threads-in-sight.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 1, 0, min)).toISOString()
 
@@ -317,31 +318,28 @@ describe('reading and keeping', () => {
     expect(sortedThreads(f.threads).map((t) => t.id)).toEqual([c.id, b.id, a.id])
   })
 
-  it('a closed thread is kept a week, then deleted for good; open ones never are', () => {
+  it('a closed thread is out of sight after its week and stays stored, whatever is written; open ones are never out of it', () => {
     const day = 24 * 3600_000
-    const t0 = Date.UTC(2026, 9, 1)
+    const t0 = Date.UTC(2026, 9, 1), past = new Date(t0 + CLOSED_KEEP_MS + day).toISOString()
     let f = file('done long ago', 'done yesterday', 'still open')
     const [old, recent] = f.threads
     f = updateThread(f, old.id, { close: 'acked' }, 'human', new Date(t0).toISOString()).file
     f = updateThread(f, recent.id, { close: 'acked' }, 'human', new Date(t0 + 7 * day).toISOString()).file
-    const swept = sweepClosed(f, new Date(t0 + CLOSED_KEEP_MS + day).toISOString())
-    expect(swept.dropped).toBe(1)
-    expect(swept.file.threads.map((t) => t.messages[0].text)).toEqual(['done yesterday', 'still open'])
-    // Nothing past its week: the same file back, nothing written.
-    expect(sweepClosed(swept.file, new Date(t0 + 8 * day).toISOString()).file).toBe(swept.file)
-    // A write prunes too, so an old close never outlives the next change.
-    const next = fileMessage(f, { text: 'new ask', via: 'chat', at: new Date(t0 + CLOSED_KEEP_MS + day).toISOString() }).file
-    expect(next.threads.some((t) => t.id === old.id)).toBe(false)
+    const seen = seenAt(f, past)
+    expect(seen.threads.map((t) => t.messages[0].text)).toEqual(['done yesterday', 'still open'])
+    // Every one in sight: the same file back.
+    expect(seenAt(seen, new Date(t0 + 8 * day).toISOString())).toBe(seen)
+    const next = fileMessage(f, { text: 'new ask', via: 'chat', at: past }).file
+    expect(next.threads.find((t) => t.id === old.id)).toEqual(f.threads.find((t) => t.id === old.id))
   })
 
-  it('and never more than the cap of closed ones within the week', () => {
+  it('and however many are closed', () => {
     let f = emptyThreads('n')
-    for (let i = 0; i < CLOSED_KEPT + 5; i++) {
+    for (let i = 0; i < 205; i++) {
       const r = fileMessage(f, { text: `ask ${i}`, via: 'chat', at: new Date(Date.UTC(2026, 9, 1) + i * 60_000).toISOString() })
       f = updateThread(r.file, r.thread.id, { close: 'acked' }, 'human', new Date(Date.UTC(2026, 9, 1, 12) + i * 60_000).toISOString()).file
     }
-    expect(f.threads.filter((t) => t.closed)).toHaveLength(CLOSED_KEPT)
-    expect(f.threads.some((t) => t.messages[0].text === 'ask 0')).toBe(false)
+    expect(seenAt(f, '2026-10-02T00:00:00.000Z').threads.filter((t) => t.closed)).toHaveLength(205)
   })
 
   it('a broken or hand-edited file reads as the threads it can, never a crash', () => {

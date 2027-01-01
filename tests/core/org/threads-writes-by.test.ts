@@ -59,16 +59,17 @@ it('counts a write for its caller, again on the next sample, and none that chang
   expect(count(/writeThreadsFor/)).toBe(0)
 })
 
-it('counts a file changed outside and read back in, and the sweep that deletes a thread closed for a week', async () => {
+it('counts a file changed outside and read back in, and the pass that marks a closed parent', async () => {
   const closed = {
-    id: 'th-old', title: 'Weed the bed', state: 'answered', reply: 'Weeded.', replyAt: ago(20), createdAt: ago(20), updatedAt: ago(20), by: 'human',
+    id: 'th-0000000000a1', title: 'Weed the bed', state: 'answered', reply: 'Weeded.', replyAt: ago(20), createdAt: ago(20), updatedAt: ago(20), by: 'human',
     messages: [{ id: 'tm-old', at: ago(20), text: 'Weed it', via: 'chat' }], closed: { how: 'acked', at: ago(15), by: 'human' },
   }
-  await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', 'bed-out.json'), JSON.stringify({ version: 1, taskId: 'bed-out', threads: [closed] }))
+  const under = { ...closed, id: 'th-0000000000a2', messages: [{ id: 'tm-under', at: ago(20), text: 'Water it', via: 'chat' }], closed: undefined, branchOf: { id: 'th-0000000000a1', by: 'human', at: ago(19), via: 'moved' } }
+  await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads', 'bed-out.json'), JSON.stringify({ version: 1, taskId: 'bed-out', threads: [closed, under] }))
   await store.readThreads('bed-out')
   expect(count(/^syncFromJson/)).toBe(1)
-  expect(await store.sweepClosedThreads()).toBe(1)
-  expect(count(/^sweepClosedThreads/)).toBe(1)
+  expect(await store.markClosedThreads()).toBe(1)
+  expect(count(/^markClosedThreads/)).toBe(1)
 })
 
 it('counts a write on the JSON files for its caller, and none that changed nothing', async () => {

@@ -345,8 +345,8 @@ Beside the line, the sample's `nodeViewAround` says why views were computed (`mi
 
 `miss=threads:N` is a node whose list of threads was replaced. The sample's `threadsWritesBy` says who
 replaces them: the five callers that changed threads most, each with the functions above it
-(`dbMutateThreads<mutateThreads<...` a write, `sweepClosedThreads` the delete of threads closed for a
-week, `syncFromJson<...` a threads file changed outside and read back in, whoever read it then).
+(`dbMutateThreads<mutateThreads<...` a write, `markClosedThreads` closed threads
+marked for what hangs under them, `syncFromJson<...` a threads file changed outside and read back in, whoever read it then).
 
 - **It counts since the server started**, as every `...By` of the sample does, while `miss=` counts since
   the sample before. To hold one against the other, subtract two samples of the same server run.

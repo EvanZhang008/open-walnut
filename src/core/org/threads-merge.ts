@@ -12,7 +12,8 @@
  */
 import type { OrgThread, ThreadsFile } from './threads-model.js'
 
-function withMessagesOf(base: OrgThread, other: OrgThread): OrgThread {
+/** `base` with the messages of `other` it lacks, in time order; `base` itself when it lacks none. */
+export function withMessagesOf(base: OrgThread, other: OrgThread): OrgThread {
   const have = new Set(base.messages.map((m) => m.id))
   const missing = other.messages.filter((m) => !have.has(m.id))
   if (!missing.length) return base

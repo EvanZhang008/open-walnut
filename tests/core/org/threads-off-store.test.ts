@@ -61,10 +61,10 @@ describe('the thread store while Threads are off', () => {
     expect(fs.readFileSync(file(), 'utf8')).toBe(bytes)
   })
 
-  it('the sweep deletes nothing, a closed thread past its week included', async () => {
+  it('the pass over closed threads writes nothing', async () => {
     const bytes = seed()
     setThreadsOn(false)
-    expect(await store.sweepClosedThreads()).toBe(0)
+    expect(await store.markClosedThreads()).toBe(0)
     expect(fs.readFileSync(file(), 'utf8')).toBe(bytes)
   })
 
@@ -76,16 +76,17 @@ describe('the thread store while Threads are off', () => {
     expect(fs.readFileSync(file(), 'utf8')).toBe(bytes)
   })
 
-  it('on again, the closed thread past its week goes as it always did and a write lands', async () => {
-    seed()
+  it('on again, a write lands and the closed thread past its week stays stored', async () => {
+    const before = (JSON.parse(seed()) as { threads: Array<{ id: string }> }).threads.map((t) => t.id)
     setThreadsOn(false)
-    expect(await store.sweepClosedThreads()).toBe(0)
+    expect(await store.markClosedThreads()).toBe(0)
     setThreadsOn(true)
-    await store.sweepClosedThreads()
+    await store.markClosedThreads()
+    expect((await store.readThreads(NODE)).threads.map((t) => t.id)).toEqual([OPEN])
     const moved = await store.patchThread(NODE, OPEN, { state: 'pending' }, 'human')
     expect(moved.state).toBe('pending')
     const kept = JSON.parse(fs.readFileSync(file(), 'utf8')) as { threads: Array<{ id: string }> }
-    expect(kept.threads.map((t) => t.id)).toEqual([OPEN])
+    expect(kept.threads.map((t) => t.id)).toEqual(before)
   })
 
   it('every write of the store goes through the one door that asks (a new way to write fails here)', () => {
@@ -98,11 +99,11 @@ describe('the thread store while Threads are off', () => {
     expect(src).toMatch(/const oldReadsFirst = [^\n]*\(threadsOnNow\(\) && !isFollower\(\) \? oldReadsGiven\(/)
     expect(src).toMatch(/export const giveOldReadsEverywhere = [^\n]*if \(threadsOnNow\(\) && !isFollower\(\)\) await giveOldReads\(/)
     expect(src.match(/\bdbPutOnThreads\(/g) ?? []).toHaveLength(1)
-    // The JSON store is written in those three places alone; the database's rows are deleted only by the sweep, which asks too.
+    // The JSON store is written in those three places alone; the database's rows are marked only by the pass over closed threads, which asks too.
     expect(src.match(/\bupdateJsonFile</g) ?? []).toHaveLength(3)
     expect(src.match(/\bdbRewriteNode\(/g) ?? []).toHaveLength(1)
     expect(src.match(/\bdbMutateThreads\(/g) ?? []).toHaveLength(1)
-    expect(src.match(/\bdbDropExpired\(/g) ?? []).toHaveLength(1)
-    expect(src).toMatch(/export async function sweepClosedThreads\([^\n]*\n[^\n]*\n\s*if \(isFollower\(\) \|\| !threadsOnNow\(\)\) return 0;/)
+    expect(src.match(/\bdbMarkParents\(/g) ?? []).toHaveLength(1)
+    expect(src).toMatch(/export async function markClosedThreads\([^\n]*\n\s*if \(isFollower\(\) \|\| !threadsOnNow\(\)\) return 0;/)
   })
 })

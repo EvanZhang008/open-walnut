@@ -167,14 +167,13 @@ export const THREAD_TASKS_MAX = 12;
 /** How many ids of threads merged into one it keeps (OrgThread.was). */
 export const THREAD_WAS_MAX = 20;
 export const THREAD_IMAGES_MAX = 12;
-/** Closed threads kept at most, newest first; open threads are never dropped. */
-export const CLOSED_KEPT = 200;
 const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent'];
 
 /**
- * A closed thread is kept this long, then deleted for good: long enough to undo a mistaken
- * Acknowledge, reopen it, or link a new ask back to it. Open threads are the ones that matter, so
- * closed ones are not kept as an archive.
+ * A closed thread is in sight this long: long enough to undo a mistaken Acknowledge, reopen it, or
+ * link a new ask back to it. After that no reader and no write finds it, and it stays stored for
+ * good (threads-week.ts): a card may hold his words or an answer that stand nowhere else. Nothing
+ * deletes a card for its age or their number. Guard: tests/core/org/threads-never-deleted-guard.test.ts.
  */
 export const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
 
@@ -182,21 +181,20 @@ export const THREAD_MESSAGE_ID_RE = /^tm-[a-f0-9]{6,32}$/;
 
 /**
  * The thread holds a reply of his not in its owner's session yet: whatever closed it, it is kept
- * (never pruned, nor dropped from the database past its week) until his words went (prune,
- * threads-db.ts closedAt), so a closed thread never takes them with it.
+ * in sight past its week until his words went (threads-week.ts, threads-db.ts closedAt).
  */
 export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
   return t.messages.some((m) => deliveryOpen(m) && personsReply(m));
 }
 
 /**
- * A closed thread no prune, cap or sweep takes, whatever its age (prune, threads-db.ts closedAt): one
+ * A closed thread that stays in sight, whatever its age (threads-week.ts, threads-db.ts closedAt): one
  * holding a reply of his on its way (holdsHisWords), one with a thread under it (`holds`:
  * thread-layers.ts parentsKept), and one its node closed as finished with its
  * reason (closed.why, thread-node-close.ts, thread-complete-close.ts) holding an answer or a summary he
  * has not read (hasUnseenAnswer, hasThreadNews: a summary that covers the answer is his to read too),
- * or one an agent's close counted as handled (closed.unread): nothing he never read vanishes. Once he read it, it goes as any closed thread. Known limit: opening a
- * closed card records no read of his yet, so one he never reads is kept for good (a later change
+ * or one an agent's close counted as handled (closed.unread): nothing he never read goes out of sight. Once he read it, it goes as any closed thread. Known limit: opening a
+ * closed card records no read of his yet, so one he never reads stays in sight for good (a later change
  * records it). It still shows Done for a day, then Archived (thread-groups.ts archivedNow). Pure.
  */
 export function closedKept(t: OrgThread): boolean {
@@ -721,27 +719,6 @@ export function liftLegacyWatch(t: OrgThread): OrgThread {
 
 export { sortedThreads } from './thread-order.js';
 
-/** Drop the closed threads past their week (and past the cap), as of `at`. */
-function prune(threads: OrgThread[], at: string): OrgThread[] {
-  const now = Date.parse(at);
-  const expired = (t: OrgThread) => { const since = closedSinceMs(t); return since !== null && now - since > CLOSED_KEEP_MS; };
-  // A closed thread still holding a reply of his on its way, or a finished close he has not read, stays (closedKept);
-  // so does one a thread hangs under, read off the links here: a delete is for good, so no stored mark decides it.
-  const parents = parentIds(threads);
-  // The record of a merge that can be taken back is no closed card of his: in its week the cap neither counts nor takes it.
-  const undoes = (t: OrgThread) => !!t.mergeKept && mergedAway(t) && !expired(t);
-  const closed = threads.filter((t) => !isOpen(t) && !closedKept(t) && !parents.has(t.id) && !undoes(t)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
-  // The cap takes none that held a thread this week: his Undo of that puts it back under one that is here.
-  const drop = new Set([...closed.filter(expired), ...closed.filter((t) => !t.heldUntil).slice(CLOSED_KEPT)].map((t) => t.id));
-  return drop.size ? threads.filter((t) => !drop.has(t.id)) : threads;
-}
-
-/** The primary's sweep: closed threads past their week are deleted for good. */
-export function sweepClosed(file: ThreadsFile, at: string): { file: ThreadsFile; dropped: number } {
-  const threads = prune(file.threads, at);
-  return { file: threads === file.threads ? file : { ...file, threads }, dropped: file.threads.length - threads.length };
-}
-
 /**
  * The id `id` names on this node now: itself while a thread here has it, else the thread a merge
  * put it under (OrgThread.was), else itself (unknown here: the caller's own no_thread says so).
@@ -828,7 +805,7 @@ function find(file: ThreadsFile, id: string): OrgThread {
 }
 
 function replace(file: ThreadsFile, next: OrgThread, at: string): ThreadsFile {
-  return { ...file, threads: prune(file.threads.map((t) => (t.id === next.id ? next : t)), at) };
+  return { ...file, threads: file.threads.map((t) => (t.id === next.id ? next : t)) };
 }
 
 export interface FileMessageInput {
@@ -1194,7 +1171,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     ...hisMessageThread(message, { id: input.newThreadId, title: fallbackTitle(text, input.lang), createdAt: input.at, updatedAt: input.at, by: 'human' }, { filed: input }),
     ...(named ? { follows: named.id } : {}),
   };
-  return { file: { ...file, threads: prune([...file.threads, thread], input.at) }, thread, message, created: true, duplicate: false };
+  return { file: { ...file, threads: [...file.threads, thread] }, thread, message, created: true, duplicate: false };
 }
 
 /**
@@ -2289,7 +2266,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
     next = { ...merged, movedFrom, ...(prior.closed ? { state: prior.state } : {}) };
   } else next = { ...rest, updatedAt: at, movedFrom, ...(closed && !thread.movedTo ? { closed } : {}) };
   const others = file.threads.filter((t) => t.id !== thread.id);
-  return { file: { ...file, threads: prune([...others, next], at) }, thread: next, ...(prior ? { prior } : {}) };
+  return { file: { ...file, threads: [...others, next] }, thread: next, ...(prior ? { prior } : {}) };
 }
 
 /** An earlier move, as the next one keeps it: the last few (each Undo gives one back). Pure. */
@@ -2552,7 +2529,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (isStr(input.tldr)) applyLatest(thread, thread, input.tldr, at);
   if (isStr(input.description)) applyDescription(thread, input.description);
   if (input.description_by && thread.description) thread.descriptionBy = input.description_by;
-  return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };
+  return { file: { ...file, threads: [...file.threads, thread] }, thread };
 }
 
 /** Walnut woke the node about these threads' overdue stretches (thread-recheck.ts). Moves no clock. */

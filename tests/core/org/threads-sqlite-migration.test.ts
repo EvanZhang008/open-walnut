@@ -89,12 +89,11 @@ async function writeFixtures(): Promise<void> {
   for (const [node, file] of Object.entries(fixtures())) await fsp.writeFile(fileOf(node), JSON.stringify(file, null, 2) + '\n')
 }
 
-/** Each node as the JSON mode reads it. */
+/** Each node as its file holds it, the closed thread past its week too, once the JSON mode read it. */
 async function jsonReads(): Promise<Record<string, ThreadsFile>> {
   _resetThreadsBackendForTesting(false)
-  const out: Record<string, ThreadsFile> = {}
-  for (const node of NODES) out[node] = await readThreads(node)
-  return out
+  await Promise.all(NODES.map((node) => readThreads(node)))
+  return Object.fromEntries(NODES.map((node) => [node, parseThreadsText(text(node), node)]))
 }
 
 beforeEach(async () => {
@@ -134,7 +133,7 @@ describe('the move into the database', () => {
       expect(JSON.stringify(readNodeForCheck(node))).toBe(JSON.stringify(want[node]))
       const read = await readThreads(node)
       const live = want[node].threads.filter((t) => !t.closed || Date.now() - Date.parse(t.closed.at) <= 7 * 24 * 3600_000)
-      // A read leaves out only the closed thread past its week (the sweep deletes it).
+      // A read leaves out only the closed thread past its week (it stays stored).
       expect(JSON.stringify(read)).toBe(JSON.stringify({ ...want[node], threads: live }))
     }
     const orchard = (await readThreads(NODES[0])).threads
@@ -241,9 +240,9 @@ describe('the JSON files kept current', () => {
     _resetThreadsBackendForTesting(true)
     _setThreadsExportEveryForTesting(0)
     expect(await useThreadsDb()).toBe(true)
-    const want = await readThreads(NODES[2])
+    const seen = await readThreads(NODES[2]), want = readNodeForCheck(NODES[2])
     await fsp.rm(fileOf(NODES[2]))
-    expect(await readThreads(NODES[2])).toEqual(want)
+    expect(await readThreads(NODES[2])).toEqual(seen)
     await flushThreadsExports()
     await vi.waitFor(() => expect(parseThreadsText(text(NODES[2]), NODES[2])).toEqual(want))
   })

@@ -10,9 +10,8 @@
  * (threads-backend.ts) runs over every node, once, and a server's first read of every node
  * (readEveryNodeOffThread), on a worker thread.
  *
- * A read leaves out a closed thread past its week (CLOSED_KEEP_MS): the sweep deletes it for good,
- * and until then it is never loaded, so the closed threads kept for a week cost an open-thread read
- * nothing more than their own rows.
+ * A read leaves out a closed thread past its week (CLOSED_KEEP_MS). Its rows stay for good, and as
+ * they are never loaded, the closed threads kept cost a read nothing more than their own rows.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -218,7 +217,7 @@ export function unchangedText(snap: NodeSnapshot, t: OrgThread): string | null {
 /**
  * A snapshot of a node's threads parsed from a copy of what is stored (threads-sync.ts keeps one per
  * node): each thread's text and stored place (`pos`; a write leaves them 0..n-1, a load may find
- * gaps where a closed thread past its week still waits for the sweep).
+ * gaps where a closed thread past its week stands).
  */
 export function snapshotOf(file: ThreadsFile, pos: readonly number[], texts: readonly string[]): NodeSnapshot {
   return { file, rows: new Map(file.threads.map((thread, i) => [thread.id, { thread, pos: pos[i], full: texts[i] }])) }
@@ -351,7 +350,21 @@ export function readStored(node: string, t: { id: string; messages: readonly unk
   return loadNode(node, { rows }).file.threads[0]
 }
 
-/** Everything a node holds, closed threads past their week included: what the import compares with its file. */
+/** A thread of the node that a read leaves out: closed past its week. Undefined when the node stores none by this id. */
+export function storedPastWeek(node: string, id: string): OrgThread | undefined {
+  const h = threadsDb()
+  const head = h.prepare('SELECT id, pos, body FROM threads WHERE node = ? AND id = ?').get(node, id) as ThreadRow | undefined
+  if (!head) return undefined
+  const msgs = h.prepare('SELECT body FROM thread_messages WHERE node = ? AND thread_id = ? ORDER BY seq').pluck().all(node, id) as string[]
+  return loadNode(node, { rows: { heads: [head], byThread: new Map([[id, msgs]]) } }).file.threads[0]
+}
+
+/** Whether the node stores a closed thread past its week, which a read leaves out. */
+export function holdsPastWeek(node: string): boolean {
+  return threadsDb().prepare('SELECT 1 FROM threads WHERE node = ? AND closed = 1 AND closed_at < ? LIMIT 1').get(node, keepFrom(false)) !== undefined
+}
+
+/** Everything a node holds, closed threads past their week included: what the import compares with its file, and what goes out to it. */
 export function readNodeForCheck(node: string): ThreadsFile {
   return loadNode(node, { all: true }).file
 }
@@ -359,7 +372,7 @@ export function readNodeForCheck(node: string): ThreadsFile {
 /**
  * The stored close time: none for an open thread, and none for a closed one still holding a reply of
  * his on its way, or one its node closed as finished that he has not read (closedKept), so no read
- * leaves it out and no sweep deletes it past its week until his words went or he read it; the next write of it, when they did, stores its time again (writeNode).
+ * leaves it out past its week until his words went or he read it; the next write of it, when they did, stores its time again (writeNode).
  */
 const closedAt = closedSinceMs
 
@@ -415,7 +428,7 @@ export function writeThread(node: string, snap: NodeSnapshot, t: OrgThread): voi
  * Write `next` over what `snap` loaded: only the threads and messages whose text changed. `unchanged`:
  * the ids the caller already found unchanged (unchangedText); without it each is checked here. A
  * thread gone from `next` is deleted with its messages; rows `snap` never loaded (closed past their
- * week) are left for the sweep. Returns whether anything was written. Call it inside a transaction.
+ * week) stay. Returns whether anything was written. Call it inside a transaction.
  */
 export function writeNode(node: string, snap: NodeSnapshot, next: ThreadsFile, unchanged?: ReadonlySet<string>): boolean {
   const s = statements(threadsDb())
@@ -441,34 +454,33 @@ export function writeNode(node: string, snap: NodeSnapshot, next: ThreadsFile, u
   return wrote
 }
 
-/** Replace every row of a node with `file` (the import, and a JSON file changed outside). Call it inside a transaction. */
+/**
+ * `file` in place of the rows of a node a read sees (the import, and a JSON file changed outside). A closed thread past its week
+ * that the file does not hold stays: an older build drops it from the file. Call it inside a transaction.
+ */
 export function replaceNode(node: string, file: ThreadsFile, mark: JsonMark): void {
   const h = threadsDb()
-  h.prepare('DELETE FROM threads WHERE node = ?').run(node)
-  h.prepare('DELETE FROM thread_messages WHERE node = ?').run(node)
+  h.prepare('DELETE FROM threads WHERE node = ? AND (closed = 0 OR closed_at IS NULL OR closed_at >= ?)').run(node, keepFrom(false))
+  h.prepare('DELETE FROM thread_messages WHERE node = ? AND thread_id NOT IN (SELECT id FROM threads WHERE node = ?)').run(node, node)
   writeNode(node, { file: { version: 1, taskId: node, threads: [] }, rows: new Map() }, file)
   setJsonMark(node, mark, { clearDirty: true })
 }
 
 /**
- * Delete a node's closed threads past their week (the sweep): how many went. One anything hangs under
- * is kept, by the links threads-model.ts prune reads (thread-layers-view.ts parentIds). A row stored
- * before a write marked it (`holds`: thread-layers.ts parentsKept), or by an older release, is marked
- * here first (`marked`), before anything under it goes: it is read again, and its week starts when the
- * last one leaves.
+ * A closed thread past its week that a thread in sight hangs under, marked so that a read takes it
+ * (`holds`: thread-layers.ts parentsKept), by the links threads-week.ts reads: a row stored before a
+ * write marked it, or by an older release. Its week starts when the last one leaves. How many.
  */
-export function dropExpired(node: string, now = Date.now()): { dropped: number; marked: number } {
+export function markParents(node: string, now = Date.now()): number {
   const h = threadsDb()
   const cut = now - CLOSED_KEEP_MS
-  const due = h.prepare('SELECT id FROM threads WHERE node = ? AND closed = 1 AND closed_at < ?').pluck()
+  const mark = h.prepare(`UPDATE threads SET closed_at = NULL, body = json_set(body, '$.holds', json('true'))
+    WHERE node = ? AND closed = 1 AND closed_at < ? AND id IN (SELECT json_extract(body, '$.branchOf.id') FROM threads
+      WHERE node = ? AND (closed = 0 OR closed_at IS NULL OR closed_at >= ?))`)
   return h.transaction(() => {
-    if (due.get(node, cut) === undefined) return { dropped: 0, marked: 0 }
-    const marked = h.prepare(`UPDATE threads SET closed_at = NULL, body = json_set(body, '$.holds', json('true'))
-      WHERE node = ? AND closed = 1 AND json_extract(body, '$.holds') IS NULL
-        AND id IN (SELECT json_extract(body, '$.branchOf.id') FROM threads WHERE node = ?)`).run(node, node).changes
-    const ids = due.all(node, cut) as string[]
-    const del = statements(h)
-    for (const id of ids) { del.dropThread.run(node, id); del.dropMessagesFrom.run(node, id, 0) }
-    return { dropped: ids.length, marked }
+    let marked = 0
+    // A parent marked now holds its own parent.
+    for (let n = -1; n !== 0; marked += n) n = mark.run(node, cut, node, cut).changes
+    return marked
   })()
 }

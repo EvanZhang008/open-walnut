@@ -79,7 +79,7 @@ describe('a card whose listed tasks are all complete', () => {
     timers.mockRestore()
     expect(sweep, 'the sweep of a start').toBeTypeOf('function')
     const store = await import('../../src/core/org/threads-store.js')
-    const swept = vi.spyOn(store, 'sweepClosedThreads')
+    const swept = vi.spyOn(store, 'markClosedThreads')
     sweep!()
     stop()
     await vi.waitFor(() => expect(swept.mock.settledResults[0]?.type).toBe('fulfilled'), { timeout: 10_000 })
