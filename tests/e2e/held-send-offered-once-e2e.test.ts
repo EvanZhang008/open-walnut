@@ -28,7 +28,7 @@ import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, setProjectMetadata } from '../../src/core/task-manager.js'
 import { forgetRelayedHandOut } from '../../src/core/relay-fates.js'
-import { loadQueue, markProcessing } from '../../src/core/session-message-queue.js'
+import { markProcessing } from '../../src/core/session-message-queue.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
 import { getConnectedDaemonConnection } from '../../src/providers/daemon-connection.js'
@@ -196,10 +196,13 @@ describe.skipIf(!BUN)('a held message offered to the companion, its answer lost'
       const conn = { hostKey: 'devbox', journalV2: true, send: (name: string, params: Record<string, unknown> = {}) => cmd(back, { cmd: name, ...params }) } as unknown as HandoverConnection
       expect(await runOfflineHandover(conn)).toMatchObject({ records: 2, replayed: 2 })
       if (c.restart) {
-        // The server stops with the line handed out and its machine not asked; the next one reads the queue from the disk.
-        await waitFor(async () => queued().length === 2 && queued().every((r) => r.status === 'pending') && (await markProcessing(bedsSid)).length > 0, 30_000, 'the rows handed out')
+        // As a real restart: the old server's loop is over before anything else touches the rows, so what the next one knows
+        // is what the disk says. The old one dies with a line handed out and its machine not asked.
+        await waitFor(() => queued().length === 2, 30_000, 'both rows on the disk')
+        await stopServer()
+        expect((await markProcessing(bedsSid)).length, 'the rows handed out').toBeGreaterThan(0)
         forgetRelayedHandOut(queued().map((r) => r.id))
-        await loadQueue()
+        primaryPort = ((await startServer({ port: 0, dev: true })).address() as net.AddressInfo).port
       }
       // The asks came every 5 s, 24 of them: that they are over is the case.
       await new Promise((r) => setTimeout(r, c.waitMs))
