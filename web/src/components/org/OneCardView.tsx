@@ -709,8 +709,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       const row = choices(), part = row?.closest('.org-thread-box-choices[data-pins]:not([data-far])')?.getBoundingClientRect().top ?? end;
       let under = false, next = false;
       for (const el of body.querySelectorAll('[data-needs-him]')) { const at = el.getBoundingClientRect(), on = at.height > 0 && at.bottom > end + 8; el.toggleAttribute('data-goes-on', on && end - at.top > (el.querySelector<HTMLElement>(':scope > .org-request-foot')?.offsetHeight ?? 0) + FIRST_LINE_PX); under ||= on; next ||= on && !!row && !el.contains(row); }
-      // Under choices that stay at the foot, the words they answer go on; or an answer he has not read is further down.
-      const hid = part < end && row!.closest('.org-thread-box-choices')!.previousElementSibling!.getBoundingClientRect().bottom > part + 12;
+      // Under choices that stay at the foot, the words they answer go on (none stand there where the card's title is the question); or an answer he has not read is further down.
+      const hid = part < end && (row!.closest('.org-thread-box-choices')!.previousElementSibling?.getBoundingClientRect().bottom ?? -Infinity) > part + 12;
       const top = body.getBoundingClientRect().top, k = named?.key.getBoundingClientRect();
       room.current = part - top;
       setAbove(!!up);
