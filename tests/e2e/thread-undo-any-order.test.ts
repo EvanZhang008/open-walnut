@@ -78,7 +78,8 @@ const face = (t: OrgThread) => ({ title: t.title, reply: t.reply, latest: t.late
 beforeAll(async () => {
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  expect((await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_pop_up: true } })).status).toBe(200)
+  // As installed with Request and response: there a question stays on its card when the message it was asked under goes.
+  expect((await api('PUT', '/api/config', { experimental: { threads_requests: true, threads_pop_up: true, threads_request_response: true } })).status).toBe(200)
 }, 60_000)
 
 afterAll(async () => {

@@ -56,7 +56,7 @@ import { fileUnrecorded } from './thread-unrecorded-write.js';
 import { fileAsks, releaseHeld } from './ask-unfiled.js';
 import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
 import { plainLabels } from '../../lib/card-question.js';
-import { endDecided, askSameOnce, endReplaced, keepMoved, keepUndecided, leaveWaiting, type PointsThere } from './undecided-write.js';
+import { endDecided, askSameOnce, askedUnderAgain, endReplaced, keepMoved, keepUndecided, leaveWaiting, type PointsThere } from './undecided-write.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { leftOpen, questionsOn } from './undecided.js';
 import { wasAnsweredThere, type TwinsEnd } from './answered-there.js';
@@ -277,6 +277,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) keepChoices(e, e.t);
   }
   if (!o.move?.back) for (const e of live) if (reshaped.has(e)) keepMoved(e, curThreads, curThreadOf, o.at, live);
+  if (o.move?.back) for (const e of live) if (reshaped.has(e)) askedUnderAgain(e);
   const asOne = new Map<Edit, ReadonlySet<string>>();
   if (o.move?.sameDecision) for (const e of live) {
     const took = (e.t.was ?? []).filter((id) => !curThreads.get(e.t.id)?.was?.includes(id));

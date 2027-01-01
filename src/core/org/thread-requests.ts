@@ -130,6 +130,8 @@ export interface ThreadReply extends ReplyItemFields {
    * the node's own word on where the thread stands (a state other than needs), which takes it back.
    */
   keptOpen?: string;
+  /** The messages of his it stood under, the first one first, which a split or a merge took to another thread: an Undo puts it there again (undecided-write.ts). */
+  askedUnder?: string[];
   /** Its words hold its question (`ask`): the key of the two (ask-in-words.ts), so a client is served no question beside them. Over by itself once either is another. */
   askSaid?: string;
   /**

@@ -3,9 +3,9 @@
  * (thread-requests-write.ts withRequests). Pure but for the switch.
  */
 import { eachMessageRead } from './reads-nothing.js';
-import { FIRST_ROUND, askStands, decisionSettled, standingAsk, validReplies, type ThreadReply } from './thread-requests.js';
+import { FIRST_ROUND, askStands, decisionSettled, requestKey, standingAsk, validReplies, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
-import { fileCarried, wasAsked } from './thread-requests-replies.js';
+import { fileCarried, moveReply, wasAsked } from './thread-requests-replies.js';
 import { answerOn, endedBy, owesHim, type TakenThere, type TwinsEnd } from './answered-there.js';
 import { certainAskId } from './ask-id-words.js';
 import { sameDecisionExactly } from './ask-alike.js';
@@ -109,12 +109,24 @@ export function keepMoved(e: Edit, before: ReadonlyMap<string, OrgThread>, threa
     for (const key of e.keys()) {
       const head = e.head(key), replies = head?.replies() ?? [], r = replies.find(its);
       if (!r) continue;
-      const home = stays ? there.latestRead() ?? there.latest() : null;
+      const home = stays ? there.latestRead() ?? there.latest() : null, under = e.msgs[head!.home(r)]?.id;
       if (!home) { head!.set({ replies: replies.map((x) => (x === r ? leftOpen(r, at, alike(r, t)) : x)) }); continue; }
       head!.set({ replies: replies.filter((x) => x !== r) });
       const { name: _name, ...asks } = r;
-      fileCarried(there!.head(home)!, there!.round(home, FIRST_ROUND), asks);
+      fileCarried(there!.head(home)!, there!.round(home, FIRST_ROUND), { ...asks, ...(under ? { askedUnder: [...(r.askedUnder ?? []), under] } : {}) });
     }
+  }
+}
+
+/** An Undo of such a move brings the message back (`e`): the question its thread kept stands under it again. */
+export function askedUnderAgain(e: Edit): void {
+  for (const key of e.keys()) for (const r of e.head(key)?.replies() ?? []) {
+    const back = r.askedUnder?.findIndex((id) => e.msgs.some((m) => m.id === id)) ?? -1, i = e.msgs.findIndex((m) => m.id === r.askedUnder?.[back]), m = e.msgs[i];
+    if (m?.req === undefined) continue;
+    const { askedUnder, ...asks } = r, away = askedUnder!.slice(0, back);
+    // It never left this thread, though its message did: its number here stays its own (thread-message-numbers.ts numberThread).
+    const was = r.n === undefined ? {} : { was: { thread: e.t.id, n: r.n, ...(r.was ? { was: r.was } : {}) } };
+    moveReply(e, { key, r }, requestKey(m.req, m.reqNode), { ...asks, ...was, ...(away.length ? { askedUnder: away } : {}), placed: true }, i);
   }
 }
 
