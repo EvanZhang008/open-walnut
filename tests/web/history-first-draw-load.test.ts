@@ -81,8 +81,6 @@ beforeEach(() => {
 })
 afterEach(async () => { await act(async () => { root?.unmount() }) })
 
-const answered = async () => { await act(async () => { for (const go of server.waiting.splice(0)) go(); await new Promise((r) => setTimeout(r, 20)) }) }
-
 it.each([true, false])('the first draw says what the load says of the copy it adopts (a stretch missing inside: %s)', async (gap) => {
   setHistoryCache(SID, { ...copy(), ...(gap ? {} : { gaps: [] }) })
   await act(async () => { root!.render(createElement(Chat)) })
@@ -97,8 +95,12 @@ it.each([true, false])('the first draw says what the load says of the copy it ad
   // A stretch missing is filled from here on, which the divider says: the one draw more.
   expect(commits.length, 'draws of the chat until the server answers').toBe(gap ? 2 : 1)
 
-  await answered()
-  expect(commits.at(-1), 'the server answered: the load is over').toMatchObject({ phase2Pending: false, firstCheckPending: false })
+  expect(server.waiting.length, 'reads the server holds').toBeGreaterThan(0)
+  await act(async () => { for (const go of server.waiting.splice(0)) go() })
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(commits.at(-1), 'the server answered: the load is over').toMatchObject({ phase2Pending: false, firstCheckPending: false })
+  })
 })
 
 it('a copy pushed out of the cache by a chat of the same commit is still the one its load goes on from', async () => {

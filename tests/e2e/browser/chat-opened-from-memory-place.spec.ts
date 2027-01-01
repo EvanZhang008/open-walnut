@@ -16,7 +16,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { waitForBoardList } from './home-navigation-helpers'
 import { taskRowFromSearch } from './home-search-open'
+import { holdsStill } from './holds-still-helpers'
 import { PHONE } from './phone-helpers'
+import { expectSettled } from './scroll-settled'
+import { beforeAnySend } from './sent-row-time'
 import { sessionPanel } from './threads-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { wheelOver } from './wheel-seen'
@@ -30,7 +33,7 @@ const iso = (agoMs: number) => new Date(Date.now() - agoMs).toISOString()
 /** `n` paragraphs: a turn of this many is taller than the screen. */
 const long = (n: number, of: string) => Array.from({ length: n }, (_, i) => `Paragraph ${i + 1} of ${of}. ${'The beds get water in the morning. '.repeat(8)}`).join('\n\n')
 const turn = (i: number, agoMs: number, answer = `Answer ${i}.`): Row[] => [
-  { role: 'user', text: `Question ${i} about the garden`, timestamp: iso(agoMs), msgId: `u-${i}` },
+  { role: 'user', text: `Question ${i} about the garden`, timestamp: beforeAnySend(iso(agoMs)), msgId: `u-${i}` },
   { role: 'assistant', text: answer, timestamp: iso(agoMs - 1_000), msgId: `a-${i}` },
 ]
 
@@ -123,17 +126,22 @@ test.describe('at a desk', () => {
     await wheelOver(page, box, -1_200)
     await expect.poll(async () => (await standsAt(box, 'a-5')).fromEnd, { message: 'he scrolled away' }).toBeGreaterThan(900)
     // The chat's box changes its height while the answer is out (a composer that grows, a smaller window).
+    const tall = await box.evaluate((el) => el.clientHeight)
     await page.setViewportSize({ width: 1440, height: 840 })
-    await page.waitForTimeout(800) // past the follow that waits for a quiet 250 ms
+    await expect.poll(() => box.evaluate((el) => el.clientHeight), { message: 'the height of the chat\'s box in the smaller window' }).toBeLessThan(tall)
+    // Every frame, past the follow that waits for a quiet 250 ms.
+    await holdsStill(page, async () => expect((await standsAt(box, 'a-5')).fromEnd, 'still away from the end, in px').toBeGreaterThan(800), 800)
+    await expectSettled(box, 'top', false, 'where he scrolled to')
     const before = await standsAt(box, 'a-5')
-    expect(before.fromEnd, 'still away from the end, in px').toBeGreaterThan(800)
 
     answer.release()
     await expect(box.locator('[data-message-id="a-7"]')).toBeAttached({ timeout: 30_000 })
-    await page.waitForTimeout(800) // past the follow that waits for a quiet 250 ms
-    const after = await standsAt(box, 'a-5')
-    expect(after.top, 'the row he reads is still drawn').not.toBeNull()
-    expect(Math.abs(after.top! - before.top!), `moved by the answer, in px (${JSON.stringify({ before, after })})`).toBeLessThanOrEqual(4)
+    // Every frame, past the follow that waits for a quiet 250 ms.
+    await holdsStill(page, async () => {
+      const after = await standsAt(box, 'a-5')
+      expect(after.top, 'the row he reads is still drawn').not.toBeNull()
+      expect(Math.abs(after.top! - before.top!), `moved by the answer, in px (${JSON.stringify({ before, after })})`).toBeLessThanOrEqual(4)
+    }, 800)
   })
 })
 
@@ -141,6 +149,12 @@ test.describe('on a phone', () => {
   test.use({ viewport: PHONE.viewport, screen: PHONE.screen, deviceScaleFactor: PHONE.deviceScaleFactor, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent })
 
   const panelOf = (page: Page) => page.locator(`.main-page-session-column.is-mobile-active .session-panel[data-session-id="${SID}"]`)
+  /** The question comes to the top of the screen, and is there at every frame until past the landing's own window (phone-turn-start.ts). */
+  const opensAt = async (page: Page, box: Locator, id: string, what: string) => {
+    const off = async () => Math.abs(((await standsAt(box, id)).top ?? 1e6) - 8)
+    await expect.poll(off, { message: `${what} at the top of the screen, px off` }).toBeLessThanOrEqual(12)
+    await holdsStill(page, async () => expect(await off(), `${what} stays at the top of the screen, px off (${JSON.stringify(await standsAt(box, id))})`).toBeLessThanOrEqual(12), 3_000)
+  }
   const openFromSearch = async (page: Page) => {
     await page.locator('.todo-search-input').tap()
     await page.keyboard.type('Question recovery')
@@ -169,10 +183,7 @@ test.describe('on a phone', () => {
     await expect(box.locator('[data-message-id="a-5"]')).toBeAttached({ timeout: 30_000 })
     answer.release()
     await expect(box.locator('[data-message-id="a-6"]')).toBeAttached({ timeout: 30_000 })
-    // Past the landing's own window (phone-turn-start.ts), so what it reads is where the chat stays.
-    await page.waitForTimeout(3_000)
-    const at = await standsAt(box, 'u-6')
-    expect(Math.abs((at.top ?? 1e6) - 8), `the newest question at the top of the screen (${JSON.stringify(at)})`).toBeLessThanOrEqual(12)
+    await opensAt(page, box, 'u-6', 'the newest question')
   })
 
   test('a running turn with a long reply so far, quiet when the chat is opened again, opens at its start', async ({ page }) => {
@@ -208,10 +219,7 @@ test.describe('on a phone', () => {
     await openFromSearch(page)
     await expect(box).toContainText('Paragraph 20 of the reply so far', { timeout: 30_000 })
     answer.release()
-    // Past the landing's own window (phone-turn-start.ts), so what it reads is where the chat stays.
-    await page.waitForTimeout(3_000)
+    await opensAt(page, box, 'u-5', 'his question')
     await expect(box).toContainText('Paragraph 20 of the reply so far')
-    const at = await standsAt(box, 'u-5')
-    expect(Math.abs((at.top ?? 1e6) - 8), `his question at the top of the screen (${JSON.stringify(at)})`).toBeLessThanOrEqual(12)
   })
 })
