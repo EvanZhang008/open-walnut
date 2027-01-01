@@ -26,6 +26,9 @@ import { flat, type CardBox } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
 type Holds = { id: string; req?: number; reqNode?: string; replies?: ThreadReply[] };
+/** What an answer is known by on its card: its request's number and its name; the first post, and one of a thread with no numbers, by the box the store reads it by. Pure. */
+export const replyIdOf = (m: Holds, r: Pick<ThreadReply, 'name'> & Parameters<typeof isOpenerCopy>[0]): string =>
+  (m.req !== undefined && !isOpenerCopy(r) ? replyBox({ req: m.req, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }) : m.id);
 const POST = 'opener', SUMMARY = 'description';
 
 export interface Each {
@@ -159,9 +162,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   }
   const over = unrecorded && (mine.size ? [...mine] : [POST]).every((id) => boxes?.[id] === 'acknowledged');
   const status = unread.length ? 'read' : base[0] ? statusOf(base[0].r) : over ? 'acknowledged' as const : undefined;
-  // By its request's number and its name; the first post, and one of a thread with no numbers, by the box the store reads it by.
-  const name = ({ m, r }: (typeof of)[number]) => (m.req !== undefined && !isOpenerCopy(r)
-    ? { id: replyBox({ req: m.req, ...(m.reqNode ? { node: m.reqNode } : {}), name: r.name }), at: r.at, words: r.text } : { id: m.id, at: r.at });
+  const name = ({ m, r }: (typeof of)[number]) => ({ id: replyIdOf(m, r), at: r.at, ...(m.req !== undefined && !isOpenerCopy(r) ? { words: r.text } : {}) });
   // Named by itself first, then by its copies.
   const own = base[0];
   const acks = [...unread.filter((x) => x === own), ...unread.filter((x) => x !== own)].map(name);

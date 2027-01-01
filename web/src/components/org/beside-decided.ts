@@ -10,7 +10,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { eachOf } from './request-each';
 import { besideOwn, ownWords } from './request-more-answers';
 import { acksOf } from './request-one-answer';
-import { ownPart } from './request-runs';
+import { cardHeads, ownPart, runOfBox } from './request-runs';
 import { flat, type CardBox } from './thread-card-boxes-model';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -36,7 +36,9 @@ export function besideDecided(b: Box, shown: readonly Picture[], t: OrgThread): 
   const handedTo = b.handedTo?.length && !on.some((d) => d.box.handedTo?.length) ? { handedTo: b.handedTo } : {};
   const part = (p: Box, name: string, his: OrgThreadMessage[]): Box => {
     const { more: _more, also: _also, asked: _asked, handedTo: _handed, unread: _unread, ack: _ack, ...rest } = p;
-    return { ...rest, key: `${b.key}:${name}`, messages: his, ...(his.length ? { asked: his[0]!.at } : {}), ack: null, part: true };
+    // Each stays in the Request it was said in. With none of his words in it nothing else says which: it was drawn as one of its own, under his answer to a question asked later.
+    const card = his.length ? b.card : b.card ? undefined : runOfBox(cardHeads(t), b);
+    return { ...rest, key: `${b.key}:${name}`, messages: his, card, ...(his.length ? { asked: his[0]!.at } : {}), ack: null, part: true };
   };
   if (!came.length) return messages.length || handedTo.handedTo ? [{ ...part({ ...b, text: undefined }, 'since', messages), ...handedTo }] : [];
   return came.map((p, i) => {

@@ -13,7 +13,7 @@ import type { WordsSend } from './answer-fields';
 /** The parts of a card are drawn in that view. */
 export const InCardView = createContext(false);
 /** Told as he answers a question the thread keeps open beside its own (KeptAnswer.tsx), by what the card says of it: no press of a box says so. */
-export const GaveContext = createContext<((thread: string, ask: string, gave: { word: string; grace?: string } | null) => void) | null>(null);
+export const GaveContext = createContext<((thread: string, ask: string, gave: { word: string; grace?: string; counts: boolean } | null) => void) | null>(null);
 export const HOLD_MS = 10_000;
 
 /** `asked`: what the options are of. `press`: runs his answer, held first where it goes out. */

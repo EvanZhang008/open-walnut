@@ -88,7 +88,7 @@ function KeptAnswer({ t, live, to, here, onGave }: { t: OrgThread; live: OrgThre
     const typed = acks ? undefined : typedIn({ text: said?.pick ? said.words ?? '' : words, pictures: images?.length ?? 0 });
     const now = { past: false, typed, ...(chosen ? { pick: chosen } : {}), ...(acks ? { acked: true as const } : {}) };
     setGave({ ...now, out: true });
-    told?.(live.id, questionKey(t), { word: acks ? ACK_WORD : chosen ? choseWord(chosen) : REPLIED_WORD, ...(acks ? { grace: ackKey } : {}) });
+    told?.(live.id, questionKey(t), { word: acks ? ACK_WORD : chosen ? choseWord(chosen) : REPLIED_WORD, counts: !id || pick === undefined, ...(acks ? { grace: ackKey } : {}) });
     let ok = false;
     // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
     const drewTo = hadTo(t, pick || acks ? undefined : draft);
@@ -108,7 +108,7 @@ function KeptAnswer({ t, live, to, here, onGave }: { t: OrgThread; live: OrgThre
   const mark = (from: string, label: string) => { const now = hereNow.current ?? gave; if (now?.pick === from) setGave({ ...now, pick: label }); };
   const change = usePickChange(options, was && place ? async (label) => {
     mark(was, label);
-    told?.(live.id, questionKey(t), { word: choseWord(label) });
+    told?.(live.id, questionKey(t), { word: choseWord(label), counts: true });
     const ok = await to.pick(place, label, was).catch(() => false);
     if (!ok) mark(label, was);
     return ok;

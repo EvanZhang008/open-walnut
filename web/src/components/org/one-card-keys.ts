@@ -40,8 +40,10 @@ export function cardKeysOf(body: Element, back: boolean, out = false): CardKeys 
   // A long answer beside it he has not opened: there is still something to read, so no key closes the question.
   const close = read || many || unopenedLeft(body) ? undefined : acks.find((b) => pressable(b) && (shownKey(b) || (asksStill(b) && !insideAwayHome(b) && getComputedStyle(b).visibility !== 'hidden')));
   const enter = read ? { key: read.key, of: read.answer, closes: false } : many ? { key: many, of: many, closes: false } : close ? { key: close, of: close.closest(BOX) ?? close, closes: true } : null;
-  const fields = [...body.querySelectorAll<HTMLElement>(FIELDS)].filter(takes);
   const of = row ?? enter?.of, from = of?.closest(BOX) ?? of;
+  // Back on what he chose, words are about that question or its Request: in the field of another they would answer and close that one.
+  const aside = all === decided && decided.length > 0;
+  const fields = [...body.querySelectorAll<HTMLElement>(FIELDS)].filter((f) => takes(f) && (!aside || from?.contains(f) || f.matches('.reply-open-plain') || !!f.closest('.reply-open')));
   return { enter, options, words: fields.find((f) => from?.contains(f)) ?? fields.find((f) => inView(body, f)) ?? fields.find((f) => f.getBoundingClientRect().top > body.getBoundingClientRect().top) ?? fields.at(-1) ?? null };
 }
 

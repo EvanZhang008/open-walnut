@@ -153,8 +153,8 @@ function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
   const name = d.box.askOf ?? askedAs(d, t), again = (w: { text?: string; at?: string; askOf?: string }): boolean => (!!w.askOf && w.askOf === name) || !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
   const more = b.more?.filter((r) => !again(r)), his = b.messages.filter((m) => answerIn(d, m, t)).map((m) => m.id);
   const was = d.bare.get(b.key), own = !b.live && again(b);
-  // The card of his answer, and of what came on it, is the question's (decision-answer.ts), which is the picture now: they stand under that, never in the Request over it.
-  const apart = !!b.card && (his.length > 0 || !b.messages.length);
+  // The card of his answer, and of what came on it, is the question's (decision-answer.ts), which is the picture now: they stand under that, never in the Request over it. A part of one his message was parted into knows its own (beside-decided.ts).
+  const apart = !!b.card && (his.length > 0 || (!b.messages.length && !b.part));
   if (!own && more?.length === b.more?.length && !his.length && !apart) return b;
   const inDecision = his.length ? { inDecision: [...new Set([...(b.inDecision ?? []), ...his])] } : {};
   const left = { ...b, more: more?.length ? more : undefined, ...inDecision, ...(apart ? { card: undefined } : {}) };
