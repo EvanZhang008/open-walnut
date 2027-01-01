@@ -47,7 +47,7 @@ async function leadWith(request: APIRequestContext, ids: readonly string[], one:
   writeLeadThreads(home, lead, ids.map((id) => threadOf(id, one)))
   return { lead, project }
 }
-type Sent = { message: string; threadId?: string; threadAsk?: string; threadRe?: string; threadReply?: string; threadReplies?: string }
+type Sent = { message: string; threadId?: string; threadAsk?: string; threadRe?: string; threadReply?: string; threadReplies?: string; threadDrewTo?: string }
 /** What the page sends, in order. */
 function sends(page: Page): Sent[] {
   const all: Sent[] = []
@@ -106,13 +106,14 @@ for (const { light, one, q, view, waits, slow } of RUNS) test(`${light ? 'lighte
     await expect.poll(async () => (await now()).messages.some((m) => m.text === WORDS), { timeout: 30_000, message: 'his words are stored' }).toBe(true)
     const words = sent.find((x) => x.threadId === id && x.message === WORDS)!, picked = `rp-${id.slice(3)}${q.n}`, t = await now()
     const held = Object.fromEntries(t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask').map((r) => [r.ask, r.acted ? r.acted.pick?.label ?? 'his words' : 'waits']))
-    const named = words.threadReply === picked
-    expect(held, JSON.stringify(words)).toEqual({ [q.ask]: q.pick, [other.ask]: !one || named ? 'waits' : 'his words' })
+    // The question his card did not show him yet (the Card view draws one at a time) is not ended by them: the send says so by its name.
+    const named = words.threadReply === picked, unseen = !!words.threadDrewTo?.includes(`-rp-${id.slice(3)}${other.n}`)
+    expect(held, JSON.stringify(words)).toEqual({ [q.ask]: q.pick, [other.ask]: !one || named || unseen ? 'waits' : 'his words' })
     // A lighter card has a Reply of the question's own right under it.
     if (light) expect(named, 'its own Reply names it').toBe(true)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${light ? 'light' : 'today'}-${view}-${one ? 'one' : 'two'}-${q === SHELF ? 'older' : 'newer'}${slow ? '-slow' : ''}-${waits[i]}.png` })
     // Drawn anew, a question those words ended says nobody answered it, and its options are no choice of his. The Card view draws one card at a time.
-    if (one && !named && view !== 'card' && i === ids.length - 1) {
+    if (one && !named && !unseen && view !== 'card' && i === ids.length - 1) {
       await page.reload()
       const again = pane.locator(`[data-thread-id="${id}"]:not([data-copy])`).first(), fold = pane.getByRole('button', { name: /WIP/, expanded: false })
       await expect(again.or(fold.first()).first()).toBeVisible({ timeout: 60_000 })
