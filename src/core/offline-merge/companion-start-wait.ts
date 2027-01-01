@@ -119,7 +119,9 @@ export function companionJournalRead(host: string): void {
   if (waited) void import('../sessions/start-queue.js').then(({ pokeStarts }) => pokeStarts());
 }
 
-/** That machine may hold a start of the task this Mac has not read. */
+/** That machine may hold a start of the task this Mac has not read since it was last away. */
+export const mayHoldUnread = (task: Task): Promise<boolean> => unread(task, Date.now());
+
 async function unread(task: Task, now: number): Promise<boolean> {
   if (keepsNoJournal(CLOUD_BOX_HOST_ALIAS)) return false;
   // A record of this very task is still there, whenever the task was made.

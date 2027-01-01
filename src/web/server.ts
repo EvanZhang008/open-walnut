@@ -5361,7 +5361,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const { dispatchTaskOp, startTaskQueueFlush, companionFieldWrites, noteKnownTaskRows } = await import('../core/task-queue.js')
       const { carriedReportOf } = await import('../core/offline-merge/carried-report.js')
       const { dropKeptStartForMac } = await import('../core/leader/start-kept.js')
-      const { endOwed } = await import('../core/leader/starts-owed.js')
+      const { owedTaskOver } = await import('../core/leader/start-settle.js')
       const { companionDeleteId } = await import('../core/task-deleted-id.js')
       bus.subscribe('task-outbox', (event) => {
         // Ops the apply path itself produced (import/apply) are event-silent, but
@@ -5385,7 +5385,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         if (event.name === EventNames.TASK_DELETED) {
           // Never a merge's victim: a plain delete there would drop its session links.
           const id = companionDeleteId(event)
-          if (id) void endOwed(id, 'the task was deleted')
+          if (id) void owedTaskOver(id, 'deleted')
           if (id) void dispatchTaskOp({ type: 'delete', id })
         } else if (event.name === EventNames.TASK_CREATED) {
           if (data.task) {
@@ -5415,7 +5415,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // also when its event does not name the report (a PATCH close ends a Partial unnamed): the Mac writes it
           // once the close stands.
           const closes = data.task.phase === 'COMPLETE' && (event.name === EventNames.TASK_COMPLETED || !touched || touched.includes('phase') || touched.includes('status'))
-          if (closes) void endOwed(data.task.id, 'the task was closed')
+          if (closes) void owedTaskOver(data.task.id, 'closed')
           if (closes) void dropKeptStartForMac(data.task.id)
           const report = closes ? carriedReportOf(data.task) : undefined
           void dispatchTaskOp({

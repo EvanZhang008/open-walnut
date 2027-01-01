@@ -18,7 +18,16 @@ export function companionHandoverConnection(): HandoverConnection {
   return {
     hostKey: COMPANION_HANDOVER_HOST,
     journalV2: true,
-    send: async (cmd, params, timeoutMs) => (await import('./cloud-ingest.js')).postToCloudJournal(cmd, params ?? {}, { ...(timeoutMs ? { timeoutMs } : {}) }),
+    send: async (cmd, params, timeoutMs) => {
+      const post = async (more: Record<string, unknown> = {}) => (await import('./cloud-ingest.js')).postToCloudJournal(cmd, { ...params, ...more }, { ...(timeoutMs ? { timeoutMs } : {}) });
+      if (cmd !== 'offline.drain') return post();
+      // With each read: what became of the starts it still owes until it hears that (offline-merge/asked-starts.ts).
+      const { forgetSettled, settledStarts } = await import('./offline-merge/asked-starts-store.js');
+      const starts = await settledStarts();
+      const reply = await post(starts.length ? { starts } : {});
+      if (starts.length && reply.startsHeard === true) await forgetSettled(starts);
+      return reply;
+    },
   };
 }
 

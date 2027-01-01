@@ -41,14 +41,14 @@ import { createDevice } from '../../src/core/device-auth.js'
 import { bridgeForHost, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js'
-import { endOwed, owedStarts } from '../../src/core/leader/starts-owed.js'
+import { owedStarts } from '../../src/core/leader/starts-owed.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { companionJournalRecords } from '../../src/core/companion-journal.js'
 import { LEADER_START_CAPABILITY } from '../../src/providers/leader-core.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
 import { PROGRAM_CLIENT } from '../../src/lib/tool-answer-size.js'
 import { waitFor } from '../helpers/poll-wait.js'
-import { BOX, createStandInPm, fillCopy, startsSwitch } from '../helpers/own-machine-pm.js'
+import { BOX, createStandInPm, emptyBook, fillCopy, startsSwitch } from '../helpers/own-machine-pm.js'
 import { deviceCall, fakeLedHost, macDrains, type FakeLedHost } from '../helpers/led-asks-host.js'
 
 const BOX_SID = '11111111-2222-4333-8444-555555555801'
@@ -131,7 +131,7 @@ afterAll(async () => {
 beforeEach(() => { pm.reset() })
 
 // What one test leaves owed is not paid in the next.
-beforeEach(async () => { for (const s of await owedStarts()) await endOwed(s.taskId, 'the next test') })
+beforeEach(async () => { await emptyBook() })
 
 describe('a task to run on the companion\'s own machine, the primary away', () => {
   it('a session makes one: it starts there at once, no looser than that session, and nothing is kept', async () => {
@@ -408,7 +408,7 @@ describe('while this machine\'s process manager is not reached', () => {
   /** A task made on the phone: this machine's link is down. */
   const madeOnPhone = async () => String((await user('POST', '/api/v1/tasks', { title: `Coil the ropes ${++made}`, project: 'Dock' })).body.task?.id)
 
-  it('not reached for longer than the bound: a start is kept as with the switch off, and the person hears why', async () => {
+  it('not reached for longer than the bound: a start is kept as with the switch off, and the person\'s own in the companion\'s book, which their answer says', async () => {
     await start(await record())
     await unlink({ restarted: true, notReachedMs: 1_500 })
     await linkFar()
@@ -419,7 +419,7 @@ describe('while this machine\'s process manager is not reached', () => {
     expect(kept(id)).toBe(1)
     const pressed = await user('POST', `/api/v1/tasks/${await madeOnPhone()}/start`, {})
     expect(pressed, JSON.stringify(pressed)).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'machine_not_reached' } } })
-    expect(pressed.body.error.message).toMatch(/does not answer\. Nothing was started\. Press Start again once your Mac is back\.$/)
+    expect(pressed.body.error.message).toMatch(/does not answer\. Nothing was started yet\. Your start is kept, and Walnut makes it by itself as soon as it can\./)
     await link([LEADER_START_CAPABILITY])
   }, 90_000)
 

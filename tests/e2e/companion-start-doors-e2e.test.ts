@@ -41,7 +41,7 @@ import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js
 import { madeWhileAway } from '../../src/core/leader/start-kept.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { launchAs } from '../../src/core/leader/start-doors.js'
-import { oweStart, endOwed, owedStarts } from '../../src/core/leader/starts-owed.js'
+import { oweStart, owedStarts } from '../../src/core/leader/starts-owed.js'
 import { LOCAL_HOST, lookupApplied, markOpsCutByStop, recordApplied } from '../../src/core/offline-merge/ledger.js'
 import { taskIdForKey } from '../../src/core/task-create-idempotency.js'
 import { startSessionId } from '../../src/replica/start-core.js'
@@ -55,7 +55,7 @@ import { newCallId } from '../../src/lib/op-call-id.js'
 import { PROGRAM_CLIENT } from '../../src/lib/tool-answer-size.js'
 import type { Task } from '../../src/core/types.js'
 import { waitFor } from '../helpers/poll-wait.js'
-import { BOX, createStandInPm, fillCopy, startsSwitch } from '../helpers/own-machine-pm.js'
+import { BOX, createStandInPm, emptyBook, fillCopy, startsSwitch } from '../helpers/own-machine-pm.js'
 import { deviceCall, fakeLedHost, macDrains, type FakeLedHost } from '../helpers/led-asks-host.js'
 
 const FOLDER = '/home/user/dock'
@@ -316,7 +316,7 @@ describe('a start a restart cut, asked again under its id', () => {
     await oweStart({ taskId: id, opId: op, body: {}, by: { person: true, unproven: false }, at: Date.now() })
     setLeaderPresence(true, 'test')
     expect(await startOf(id, op)).toMatchObject({ status: 503, body: { error: { code: 'start_not_known' } } })
-    await endOwed(id, 'the test is over')
+    await emptyBook()
     expect(pm.asked).toHaveLength(0)
   })
 

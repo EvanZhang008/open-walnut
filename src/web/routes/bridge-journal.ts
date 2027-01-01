@@ -5,12 +5,13 @@
  * answers, with its reply shapes, so the Mac's handover (core/offline-handover.ts)
  * runs unchanged over it:
  *
- *   {cmd:'offline.drain', params:{home, kinds, after?}}  -> {ok, records, more, now, writes, taskQueue, journalId}
+ *   {cmd:'offline.drain', params:{home, kinds, after?, starts?}}  -> {ok, records, more, now, writes, taskQueue, journalId}
  *   {cmd:'offline.ack',   params:{home, seqs, now}} -> {ok, remaining, ignored?}
  *   {cmd:'offline.blob',  params:{sha, offset}}  -> {ok, sha, offset, size, data, done}
  *
  * `taskQueue`: how many task writes wait in the companion's task queue beside the journal. `writes`: the kinds this build writes that the Mac names only once it read them here
- * (core/companion-journal.ts SWITCHED_KINDS_WRITTEN); a host daemon's answer has none.
+ * (core/companion-journal.ts SWITCHED_KINDS_WRITTEN); a host daemon's answer has none. `starts`: what became of the
+ * starts of the companion's the Mac took before (core/offline-merge/asked-starts-store.ts settledStarts).
  *
  * `home` is the Mac's data dir; the companion has one Mac and one journal, so it
  * is not used to pick one. A refusal answers `{ok:false, error, code, why?}` with
@@ -32,7 +33,7 @@ async function journal(req: Request, res: Response): Promise<void> {
   switch (body.cmd) {
     case 'offline.drain': {
       const kinds = Array.isArray(params.kinds) ? params.kinds.filter((k): k is string => typeof k === 'string') : null
-      const out = await j.drainCompanionJournal(kinds, typeof params.after === 'number' ? params.after : undefined)
+      const out = await j.drainCompanionJournal(kinds, typeof params.after === 'number' ? params.after : undefined, params.starts)
       res.json(out.ok ? out : { ok: false, error: `offline.drain: ${out.error}`, code: 'journal_unwritable', ...(out.why ? { why: out.why } : {}) })
       return
     }

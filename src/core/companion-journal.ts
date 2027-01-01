@@ -713,9 +713,10 @@ export function startCompanionJournalDue(): { stop: () => void } {
  * `holds`: those of them the Mac is still owed something of (kindsStillHeld), read after the batch
  * was taken, so a record of this very batch counts until it is acked. `taskQueue`: how many task writes
  * the Mac has not taken from the task queue (offline-merge/companion-read.ts). `after`: the records past that seq alone.
- * `journalId`: which journal this is (journalId above).
+ * `journalId`: which journal this is (journalId above). `starts`: what became of the starts it was handed before
+ * (leader/start-settle.ts startsSettledByPrimary): heard first, so none of them is written for it again.
  */
-export async function drainCompanionJournal(kinds: string[] | null, after?: number): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; journalId?: string; writes: string[]; holds: string[]; taskQueue?: number; error?: string; why?: string }> {
+export async function drainCompanionJournal(kinds: string[] | null, after?: number, starts?: unknown): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; journalId?: string; writes: string[]; holds: string[]; taskQueue?: number; startsHeard?: true; error?: string; why?: string }> {
   if (kinds) {
     const next = [...new Set(kinds)].sort()
     const have = [...readDrains()].sort()
@@ -731,7 +732,12 @@ export async function drainCompanionJournal(kinds: string[] | null, after?: numb
     }
   }
   // A start this box still owes goes with it (leader/starts-owed-pay.ts): the primary is here to make it.
-  await import('./leader/starts-owed-pay.js').then((m) => m.handOwedToPrimary()).catch((err: unknown) => log.session.warn('companion journal: the starts it owes were not handed over; they go with the next read', { error: err instanceof Error ? err.message : String(err) }))
+  let startsHeard = false
+  await import('./leader/starts-owed-pay.js').then(async (m) => {
+    if (starts !== undefined) await (await import('./leader/start-settle.js')).startsSettledByPrimary(starts)
+    startsHeard = starts !== undefined
+    await m.handOwedToPrimary()
+  }).catch((err: unknown) => log.session.warn('companion journal: the starts it owes were not handed over; they go with the next read', { error: err instanceof Error ? err.message : String(err) }))
   // Counted before the journal is read: a write that goes from the queue into the journal is seen in one of them.
   const taskQueue = await import('./task-queue.js').then((m) => m.undeliveredTaskOps()).catch(() => undefined)
   const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH, ...(after !== undefined ? { after } : {}) })
@@ -743,7 +749,7 @@ export async function drainCompanionJournal(kinds: string[] | null, after?: numb
   // A yes he took back is handed out as that (approvals/mac-asks-away.ts).
   if (out.records.some((r) => r.kind === 'approval-answer')) out.records = (await import('./approvals/mac-asks-away.js')).markWithdrawnYes(out.records, companionJournalRecords())
   const id = await journalId()
-  return { ok: true, ...out, writes, holds, ...(taskQueue !== undefined ? { taskQueue } : {}), ...(id ? { journalId: id } : {}) }
+  return { ok: true, ...out, writes, holds, ...(startsHeard ? { startsHeard } : {}), ...(taskQueue !== undefined ? { taskQueue } : {}), ...(id ? { journalId: id } : {}) }
 }
 
 /** `macNow`: the Mac's clock after it applied them (the handover sends it with the ack). */

@@ -428,7 +428,8 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
       const noSecond = async () => { for (const until = Date.now() + 15_000; Date.now() < until; await new Promise((r) => setTimeout(r, 500))) expect((await getTask(id)).session_id, 'no second start').toBeFalsy() }
       await noSecond()
       // And once the call that pays has waited its 45 s: the Mac gets it as sent, and that machine alone can say what became of it.
-      await waitFor(() => owes().length === 0, 150_000, 'the Mac to have it')
+      // Given to the Mac, it stays owed until a session is known to have the words.
+      await waitFor(() => owes().some((s) => s.taskId === id && s.handed), 150_000, 'the Mac to have it')
       await noSecond()
       expect(underWay().length, 'still under way').toBeGreaterThan(0)
     } finally { fs.rmSync(holdStart(), { force: true }) }

@@ -11,6 +11,12 @@ import { STARTS_SESSIONS_EXPERIMENT } from '../../src/core/leader/own-started.js
 
 export const BOX = '__cloudbox__'
 
+/** Between two tests: nothing is owed. */
+export async function emptyBook(): Promise<void> {
+  const { leaveBook, owedStarts } = await import('../../src/core/leader/starts-owed.js')
+  for (const s of await owedStarts()) for (const op of [...(s.then ?? []).map((w) => w.opId), s.opId]) await leaveBook(s.taskId, op, { in: 'deleted task', record: 'deleted here' })
+}
+
 export function createStandInPm(modes: () => Record<string, string>) {
   /** What it started, what it was asked, and how it answers a start. */
   const pm = {

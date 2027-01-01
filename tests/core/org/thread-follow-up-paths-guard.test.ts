@@ -133,6 +133,8 @@ const MESSAGE_COMMAND: Record<string, number> = {
 const BANK_WRITERS: Record<string, { n: number; re: RegExp }> = {
   // bankSend hands its `opts` (the route's `hints`, which hold the thread) to the row.
   'src/web/routes/cloud-session-send.ts': { n: 1, re: /const hints = \{[^}]*threadId/ },
+  // What he typed with Start on a task, sent into the session it has by now: a start is on no thread.
+  'src/core/leader/start-settle.ts': { n: 1, re: /enqueueSessionSend\(session\.sid, session\.host, w\.message, startWordsId\(/ },
 }
 
 // ── 3. Deliveries that skip the leader: each journals the send for the leader, or says why not ──
@@ -201,7 +203,7 @@ const MENTIONS: Record<string, Record<string, number>> = {
   sendViaHost: { 'src/web/routes/cloud-session-send.ts': 2, 'src/core/send-queue-sweep.ts': 2, 'src/core/session-channel/companion-host-ops.ts': 1 },
   deliverDirectToHost: { 'src/web/routes/human-inbox-takeover.ts': 2, 'src/web/routes/cloud-send-direct.ts': 2, 'src/core/sessions/direct-host-send.ts': 1, 'src/core/send-queue-sweep.ts': 2 },
   deliverHuman: { 'src/providers/offline-host-core.ts': 2, 'src/providers/follower-entry-core.ts': 2 },
-  enqueueSessionSend: { 'src/web/routes/cloud-session-send.ts': 2, 'src/core/send-queue.ts': 1 },
+  enqueueSessionSend: { 'src/web/routes/cloud-session-send.ts': 2, 'src/core/leader/start-settle.ts': 2, 'src/core/send-queue.ts': 1 },
   noteSentWithoutLeader: { 'src/web/routes/cloud-session-send.ts': 2, 'src/web/routes/cloud-send-direct.ts': 2, 'src/core/sessions/sent-without-leader.ts': 1, 'src/core/send-queue-sweep.ts': 2 },
   prepareHintedSend: {
     'src/providers/daemon-connection.ts': 2, 'src/web/routes/session-send-v1.ts': 2, 'src/web/routes/quick-input-v1.ts': 2, 'src/web/routes/session-chat.ts': 2,
@@ -271,6 +273,7 @@ const PERSON_ENQUEUES: Record<string, { n: number; arrival: true } | { n: number
   'src/web/routes/session-chat.ts': { n: 2, arrival: true },
   'src/core/org/thread-follow.ts': { n: 1, why: 'his Follow up on a moved thread, sent on to the node that holds it after the arrival judged it' },
   'src/providers/claude-code-session.ts': { n: 3, why: 'the runner starting a session and taking rows already queued: it only stamps when he typed' },
+  'src/core/offline-merge/asked-starts.ts': { n: 1, why: 'what he typed with Start while the Mac was away, into the session the task has by now: a start is on no thread' },
   'src/web/routes/task-v1.ts': { n: 1, why: 'a task start: its first message, before any thread' },
   'src/web/routes/sessions.ts': { n: 2, why: 'a quick start, and one whose pod is opened first: its first message, before any thread' },
   'src/core/session-message-queue.ts': { n: 2, why: 'the queue itself, under every send' },

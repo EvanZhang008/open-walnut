@@ -2,7 +2,7 @@
  * A start this companion was making on its own machine when a restart cut it, asked again under its op id.
  *
  * The ledger refuses a cut write for good, for it may have been saved in part. A start here is the one write of
- * which that is known afterwards: its session id comes from its op id, and what it owes is on disk (starts-owed.ts).
+ * which that is known afterwards: its session id comes from its op id, and what it owes is on disk (starts-owed.ts). It takes nothing out of that book.
  * So the start named in its cut row (ledger.ts noteOwnStart, written as the start goes out) is answered with that very
  * session once it is there, and made now when there is none: the same op id is the same session, never a second. Any
  * other session of the task is not its answer: then it hears that the task has one, and nothing says that its words
@@ -12,7 +12,7 @@
 import { leaderAnswers } from '../server-role.js'
 import { sessionExistsWords } from '../sessions/one-session-per-task.js'
 import { ownStarted } from './own-started.js'
-import { START_NOT_KNOWN_CODE, startNotKnownWords, startWay } from './start-kept.js'
+import { KEPT_ON, START_NOT_KNOWN_CODE, startNotKnownWords, startWay } from './start-kept.js'
 import { isInHand } from './starts-owed.js'
 
 /** `again`: the route makes it, under the same op id. */
@@ -33,7 +33,10 @@ export async function startAfterCut({ taskId, sid, route }: { taskId: string; si
   // The primary's to make or made by it already: a second ask there would be a second message to its session.
   if (leaderAnswers()) {
     const way = await startWay(taskId)
-    if (isInHand(taskId) || way.owed || way.kept) return { status: 503, body: { error: { code: START_NOT_KNOWN_CODE, message: startNotKnownWords(taskId, true) }, taskId } }
+    if (isInHand(taskId) || way.owed || way.kept) {
+      const message = way.owed || way.kept ? `What became of this start is being looked at: your Mac is back and has it. ${KEPT_ON}` : startNotKnownWords(taskId, true)
+      return { status: 503, body: { error: { code: START_NOT_KNOWN_CODE, message }, taskId } }
+    }
   }
   return 'again'
 }

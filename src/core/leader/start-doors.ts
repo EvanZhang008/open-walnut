@@ -32,7 +32,8 @@ import { log } from '../../logging/index.js'
 import { STARTS_SESSIONS_EXPERIMENT, ownStarted, startsSessionsHere } from './own-started.js'
 import { madeWhileAway, mayHaveStartedWords, startWay, startedAlreadyOf } from './start-kept.js'
 import { checkStartAs, pressIdOf, startAs, startAskerOf, type Said, type StartAsker } from './start-here.js'
-import { endOwed, oweStart, takeInHand } from './starts-owed.js'
+import { settleOnTask } from './start-settle.js'
+import { oweStart, owedStart, takeInHand } from './starts-owed.js'
 
 /** The lead of this machine comes up seconds after the companion does: a press meanwhile waits for it. */
 const LEAD_WAIT_MS = 8_000
@@ -118,11 +119,13 @@ async function startNewInHand(asker: StartAsker, press: Press, id: string, asked
     const no = await checkStartAs(asker, { pending, body: asked, opId: id })
     if (no) return said(no)
   }
+  const isNew = !task
   if (!task || !(await onItsWay(task.id))) task = await makeOwedTask(asker, press, id, asked)
   if (!task) return said(needsLeaderAnswer('start_not_noted', 'The cloud companion could not write to its disk. Nothing was started. Try again in a moment.') as Said)
-  let answer = await startAs(asker, { ref: task.id, body: asked, opId: id })
+  let answer = await startAs(asker, { ref: task.id, body: asked, opId: id, isNew })
   if (!answer) {
-    await endOwed(task.id, 'not started here', id)
+    const owed = await owedStart(task.id)
+    if (owed?.opId === id) await settleOnTask(owed, 'never started', 'the cloud companion starts no session of it now')
     answer = refusalAnswer('unavailable', 'The session did not start.') as Said
   }
   if (answer.status < 300) return said(answer)
@@ -138,10 +141,8 @@ async function makeOwedTask(asker: StartAsker, press: Press, id: string, body: R
     log.leader.error('companion: could not write down the start of a press; it makes no task', { taskId, error: err instanceof Error ? err.message : String(err) })
     return null
   }
-  try { return await makeTask(asker, press, id) } catch (err) {
-    await endOwed(taskId, 'its task was not made', id)
-    throw err
-  }
+  // One whose task could not be made stays owed: the same press again makes it, and a task that is there after all is started.
+  return makeTask(asker, press, id)
 }
 
 /** The task of this press, made once: the same press makes no second one. */

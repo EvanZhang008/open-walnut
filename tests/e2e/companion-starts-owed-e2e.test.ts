@@ -41,7 +41,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js'
-import { _resetStartsOwedForTesting, endOwed, endsDebt, oweStart, owedStarts } from '../../src/core/leader/starts-owed.js'
+import { _resetStartsOwedForTesting, oweStart, owedStarts, refusedForSure } from '../../src/core/leader/starts-owed.js'
 import { _resetOwedPayingForTesting, payOwedStarts } from '../../src/core/leader/starts-owed-pay.js'
 import { keepStartForMac } from '../../src/core/leader/start-kept.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
@@ -52,7 +52,7 @@ import { setLeaderPresence } from '../../src/core/server-role.js'
 import { markServerStopping, resetServerStopping } from '../../src/core/server-stopping.js'
 import { LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY } from '../../src/providers/leader-core.js'
 import { waitFor } from '../helpers/poll-wait.js'
-import { BOX, createStandInPm, fillCopy, startsSwitch } from '../helpers/own-machine-pm.js'
+import { BOX, createStandInPm, emptyBook, fillCopy, startsSwitch } from '../helpers/own-machine-pm.js'
 import { deviceCall, fakeLedHost, macDrains, type FakeLedHost } from '../helpers/led-asks-host.js'
 
 const FOLDER = '/home/user/garden'
@@ -96,7 +96,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   pm.reset(); setLeaderPresence(false, 'test')
-  for (const s of await owedStarts()) await endOwed(s.taskId, 'the next test')
+  await emptyBook()
 })
 
 /** Each door, as the person uses it; the press id, and the task it starts. */
@@ -147,14 +147,13 @@ describe.each(DOORS)('%s, its start with no answer', (_name, press) => {
     setLeaderPresence(true, 'test')
     const read = await drainCompanionJournal(KINDS)
     expect(read.records.filter((r) => r.kind === 'start-asked' && r.taskId === taskId)).toMatchObject([{ opId: op, owed: true, person: true, args: { } }])
-    expect(await owedStarts()).toEqual([])
-    setLeaderPresence(false, 'test')
-    pm.start = 'ok'
-    await payOwedStarts()
-    expect(runsOf(taskId)).toHaveLength(0)
+    // Given to the primary is no answer: it stays owed until the primary says what became of it.
+    expect(await owedStarts()).toMatchObject([{ taskId, opId: op, handed: { ops: [op] } }])
+    expect((await drainCompanionJournal(KINDS)).records.filter((r) => r.kind === 'start-asked' && r.taskId === taskId)).toHaveLength(1)
     // Asked again meanwhile with the primary there: it is the primary's, and that is not known yet.
-    setLeaderPresence(true, 'test')
-    expect(await user('POST', `/api/v1/tasks/${taskId}/start`, { message: 'Count the beds' }, { 'x-walnut-op-id': op })).toMatchObject({ status: 503, body: { error: { code: 'start_not_known' } } })
+    expect(await user('POST', `/api/v1/tasks/${taskId}/start`, { message: 'Count the beds' }, { 'x-walnut-op-id': op })).toMatchObject({ status: 503, body: { error: { code: 'start_not_known', message: expect.stringContaining('kept') } } })
+    await drainCompanionJournal(KINDS, undefined, [{ taskId, opId: op, in: 'session' }])
+    expect(await owedStarts()).toEqual([])
   }, 60_000)
 })
 
@@ -219,9 +218,9 @@ describe('what ends it', () => {
     expect(await owedStarts()).toEqual([])
     expect((await getTask(full)).phase).toBe('TODO')
     markServerStopping()
-    try { expect(endsDebt({ status: 503, mayHaveStarted: false })).toBe(false) } finally { resetServerStopping() }
-    expect(endsDebt({ status: 503, mayHaveStarted: false })).toBe(true)
-    expect(endsDebt({ status: 504, mayHaveStarted: true })).toBe(false)
+    try { expect(refusedForSure({ status: 503, mayHaveStarted: false })).toBe(false) } finally { resetServerStopping() }
+    expect(refusedForSure({ status: 503, mayHaveStarted: false })).toBe(true)
+    expect(refusedForSure({ status: 504, mayHaveStarted: true })).toBe(false)
   }, 30_000)
 })
 
@@ -248,7 +247,7 @@ describe('one that is on its way', () => {
     const real = Date.now
     const later = vi.spyOn(Date, 'now').mockImplementation(() => real() + 60_000)
     try { expect(await handed(id)).toMatchObject([{ owed: true, sent: true, person: true }]) } finally { later.mockRestore(); pm.starting.clear() }
-    expect(await debtOf(id)).toBeUndefined()
+    expect(await debtOf(id)).toMatchObject({ handed: { ops: [expect.any(String)] } })
   }, 60_000)
 
   it('known not to be there: handed as one that did not start', async () => {
@@ -302,13 +301,14 @@ describe('on a full machine', () => {
     expect(await debtOf(id)).toBeUndefined()
   }, 60_000)
 
-  it('the person\'s Start with other words, refused: the older one is owed again', async () => {
+  it('the person\'s Start with other words, refused: the older ones still wait, and the new ones go in after them', async () => {
     const id = await owes()
     restarted()
     pm.start = 'full'
-    expect((await user('POST', `/api/v1/tasks/${id}/start`, { message: 'Water it twice' })).status).toBe(503)
-    expect(await debtOf(id)).toMatchObject({ body: { message: 'Water the row' } })
-    expect((await debtOf(id))!.instead).toBeUndefined()
+    const r = await user('POST', `/api/v1/tasks/${id}/start`, { message: 'Water it twice' })
+    expect(r.status).toBe(503)
+    expect(r.body.error.message).toContain('The start you asked for before still waits, with its words, and what you typed now goes in after it')
+    expect(await debtOf(id)).toMatchObject({ body: { message: 'Water the row' }, then: [{ message: 'Water it twice' }] })
   }, 60_000)
 })
 

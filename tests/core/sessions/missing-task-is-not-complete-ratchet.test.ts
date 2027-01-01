@@ -54,7 +54,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/hosts/exec-grants.ts': [1, INBOX],
   'src/core/human-inbox/letter-threads.ts': [1, INBOX],
   'src/core/notifications/permission-expiry.ts': [1, CLOCK],
-  'src/core/offline-merge/asked-starts.ts': [1, 'the leader takes in what a host asked while it was away'],
   'src/core/org/direction-notice.ts': [1, ORG],
   'src/core/org/handover-close.ts': [1, ORG],
   'src/core/org/held-through-box.ts': [1, ORG],
