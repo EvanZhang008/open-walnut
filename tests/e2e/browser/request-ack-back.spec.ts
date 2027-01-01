@@ -8,7 +8,7 @@
  *     has the Undo.
  *  2. A decision he picked on while the agent has written nothing since: another option is his pick at his press, in
  *     the visit he picked in and after a reload, nothing moves, and his changed pick is said once. Once the agent wrote,
- *     none takes a press, and the decision is one line that says the new answer.
+ *     none takes a press, and the decision is in its Request's line; opened, the new answer is the one marked.
  *
  *  3. Two quick changes, the second before the server answered the first: his last press is marked at once and is what stands.
  *  4. A Mark unread the server refuses says so in its own words.
@@ -232,13 +232,24 @@ for (const w of WIDTHS) {
     await still(page, card, 'h-changed', w)
     card = await openCard(page, w, ROOF)
     await expect(options().locator('[data-chosen="true"]')).toHaveText('Patch it')
-    // The agent wrote: his pick stands, one line that says it.
+    // The agent wrote: his pick stands, and no option takes a press.
     await nodeSays(page.request, lead.task, threadId(w, ROOF), { state: 'working', reply: 'The patch goes on this afternoon.' })
     await expect(patch()).toBeDisabled()
+    // Drawn anew, the Request asks him nothing and the agent is at work on it: one line that says WIP and no choice. Opened, it
+    // says his changed pick once, on the option he took, and the one he had before nowhere.
     card = await openCard(page, w, ROOF, false)
-    const line = card.getByTestId('org-request-read')
-    await expect(line).toContainText('Chose Patch it')
+    const line = card.getByTestId('org-thread-box-line')
+    await expect(line).toHaveCount(1)
+    await expect(line).toContainText('WIP')
+    await expect(line).not.toContainText('Chose')
+    await expect(options(), 'the options are in the line').toHaveCount(0)
     await still(page, card, 'i-line', w)
+    await line.click()
+    await expect(options().locator('[data-chosen="true"]')).toHaveText('Patch it')
+    await expect(card.getByText('Replied (Chose Patch it)').filter({ visible: true })).toHaveCount(1)
+    await expect(card.getByText('Chose Replace the sheet')).toHaveCount(0)
+    await expect(options().locator('button:not([disabled])')).toHaveCount(0)
+    await still(page, card, 'i-line-open', w)
     card = await openCard(page, w, HOSE)
     await expect(options().locator('[data-chosen="true"]')).toHaveText('A longer hose')
     await expect(options().locator('button:not([disabled])')).toHaveCount(0)

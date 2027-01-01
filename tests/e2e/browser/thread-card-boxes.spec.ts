@@ -323,7 +323,8 @@ for (const width of [1440, 800]) {
       const bCard = cardIn(view, T.b)
       await expectEarlier(bCard, 1, 1)
       await bCard.getByTestId('org-thread-history').click()
-      await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-head'), 'a message says no kind of itself').toHaveCount(0)
+      // Its head row holds the unread dot and not a word: a message says no kind of itself.
+      await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-head'), 'no kind of message named').toHaveText('')
       await expect(bCard.getByTestId('org-thread-earlier-boxes').getByTestId('org-thread-entry-unread')).toBeVisible()
       // Open, one signal per thing: the entry's dot alone; the row's name still says it is unread.
       await expect(bCard.getByTestId('org-thread-history').getByTestId('org-thread-earlier-unread')).toHaveCount(0)
@@ -435,7 +436,8 @@ test('the earlier update is behind Earlier, marked new; opening Earlier reads no
   await expectEarlier(b, 1, 1)
   await toggle.click()
   const note = b.getByTestId('org-thread-earlier-boxes').locator('[data-testid="org-thread-entry"][data-entry="earlier-note"]')
-  await expect(note.getByTestId('org-thread-entry-head'), 'a message says no kind of itself').toHaveCount(0)
+  // Its head row holds the unread dot and not a word: a message says no kind of itself.
+  await expect(note.getByTestId('org-thread-entry-head'), 'no kind of message named').toHaveText('')
   await expect(note.getByTestId('org-thread-entry-unread')).toBeVisible()
   await expect(toggle.getByTestId('org-thread-earlier-unread'), 'open, the entry carries the dot alone').toHaveCount(0)
   await expect(toggle).toHaveAttribute('aria-label', 'Earlier, 1 entry, 1 unread')

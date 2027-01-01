@@ -248,8 +248,8 @@ async function titleLeaves(card: Locator, title: string, more: string): Promise<
   expect(leaves, `the title is one leaf on the card: ${leaves.join(', ')}`).toEqual(['SPAN#org-thread-title'])
 }
 
-/** Each kind of box whose status word was measured with words after it, over the whole run (a decision box and a normal one, at least). */
-const measured = new Set<string>()
+/** Each kind of box whose status word was measured with words after it on its line, over the whole run (a decision's, at least), and each whose status word ends its line. */
+const measured = new Set<string>(), endsLine = new Set<string>()
 
 /**
  * Every status word has room after it, MEASURED in pixels (QA 12-18 05:10Z: a text read passes a glued
@@ -280,7 +280,7 @@ async function gapsAfterStatus(card: Locator): Promise<void> {
     return { kind, gap: Math.round(after.left - me.right), sameLine }
   }))
   for (const g of gaps) {
-    if (g.gap === null || !g.sameLine) continue
+    if (g.gap === null || !g.sameLine) { endsLine.add(g.kind); continue }
     measured.add(g.kind)
     expect(g.gap, `room after a status word in a ${g.kind} box`).toBeGreaterThanOrEqual(4)
   }
@@ -426,8 +426,9 @@ test('a task\'s own Threads tab beside its chat: the same', async ({ page, reque
   await checkWent(pane, R2)
   await foldByHim(pane, T2.hisSummary, TITLES.hisSummary)
   await foldByHim(pane, T2.below, TITLES.below)
-  // The gap was measured, in pixels, in a decision box and in a box of another kind (never passed for want of one).
-  expect(measured.has('decision'), `kinds measured: ${[...measured].join(', ')}`).toBe(true)
-  expect([...measured].some((k) => k !== 'decision'), `kinds measured: ${[...measured].join(', ')}`).toBe(true)
+  // The gap was measured, in pixels, in a decision's box (never passed for want of one). Everywhere else a status word ends its line: a
+  // message says no kind of itself after it, so no word there can be glued to it, and those were looked at too.
+  const kinds = `with words after it: ${[...measured].join(', ')}; at the end of its line: ${[...endsLine].join(', ')}`
+  expect([...measured], kinds).toEqual(['decision'])
+  expect([...endsLine].some((k) => k !== 'decision'), kinds).toBe(true)
 })
-

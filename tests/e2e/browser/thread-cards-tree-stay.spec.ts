@@ -122,7 +122,12 @@ test('a card another closed stays as its line in the List, and the Tree is still
   await openLook(page, look!, SHORT)
   const { rest, id } = await restThenCard(page)
 
-  // Someone else closes another thread while he looks at the List: its card stays as its line.
+  // Someone else closes another thread while he looks at it in the List: its card stays as its line. Cards out of his sight are drawn after
+  // the ones he sees (cards-soon.tsx), and one not drawn yet, or far from his view, leaves none: so he goes to it first.
+  const barrel = page.locator(cardSel(T.barrel))
+  await barrel.scrollIntoViewIfNeeded()
+  await expect(barrel, 'in his view as it is closed').toBeInViewport()
+  await framesDrawn(page, 8)
   await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${T.barrel}`, { close: 'acked' })
   const line = copyOf(page, T.barrel)
   await expect(line, 'the closed card stays as a line').toHaveCount(1, { timeout: 30_000 })

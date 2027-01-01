@@ -18,7 +18,7 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import {
-  centreInHistory, DENSE_SESSION, openThreadsSession, passageRects, readRecord, resetThreadsFixture, modePill, openQuestionList, switchView,
+  centreInHistory, readUpTo, DENSE_SESSION, openThreadsSession, passageRects, readRecord, resetThreadsFixture, modePill, openQuestionList, switchView,
   unfoldQuestions, test, expectStackDepth,
 } from './threads-helpers'
 import { buildDenseSession, densePassage } from './threads-fixture'
@@ -299,8 +299,9 @@ test.describe('Question stack views', () => {
     // C25: every root answer renders (the root page windows over root rows, N9):
     // R0, R1, R2, R3 (Q6 then Q7) and R5 (Q9 then Q10) each list their questions;
     // R4's only question (Q8) is hidden, so R4 has no list.
+    // The chat opens on its last turns; the ones above are drawn as he reads up to them (older-rows-rest.ts).
     const groups = panel.locator('.thread-asked-from')
-    await expect(groups).toHaveCount(5)
+    await readUpTo(page, panel, () => expect(groups).toHaveCount(5, { timeout: 500 }))
     await expect(groups.nth(3).locator('.thread-asked-heading')).toHaveText('Asked from this answer')
     const first = groups.nth(3).locator('.thread-asked-row')
     await expect(first).toHaveCount(2)

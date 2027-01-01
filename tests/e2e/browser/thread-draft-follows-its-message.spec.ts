@@ -273,10 +273,12 @@ test('8. words at a card\'s end stand on the white of its own field, and stay in
   await (await typeOnCard(page, a, 'Plant one more')).blur()
   await merge(request, a, b)
   await merge(request, c, b)
-  // The three posts are one Request there, with one plain Reply: his words wait in a field of their own under it, on the card's grey.
-  const kept = page.locator(cardSel(b)), left = kept.locator('.org-thread-follow textarea')
+  // The three posts are one Request there, with its own Reply: his words wait in a field of their own under it, on the same white. The card's own
+  // field stands under that for anything else, and holds none of them.
+  const kept = page.locator(cardSel(b)), left = kept.getByRole('textbox', { name: /^Follow up on/ }), foot = kept.getByRole('textbox', { name: 'Anything else for this thread?' })
   await openCard(page, b)
   await expect(left).toHaveValue('Plant one more', { timeout: 30_000 })
+  await expect(foot, 'said once').toHaveValue('')
   expect(await left.evaluate((el) => getComputedStyle(el.closest('.wn-input')!).backgroundColor)).toBe(await kept.locator('[data-request]').first().evaluate((el) => getComputedStyle(el).backgroundColor))
   // The first post is a Request of its own (e6cb507dd2, 2026-12-29), so the key that reads them all is its key.
   await kept.getByRole('button', { name: /^Acknowledge all/ }).first().click()

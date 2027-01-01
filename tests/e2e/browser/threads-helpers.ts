@@ -278,6 +278,19 @@ export interface CentreOpts {
 }
 
 /**
+ * Reads the chat up to its first row with the wheel, as a person does: an open draws only the rows near the reader and the rest as
+ * they come near (older-rows-rest.ts). Done once `drawn` says so; a chat that stops short of it fails here, by what it did draw.
+ */
+export async function readUpTo(page: Page, panel: Locator, drawn: () => Promise<void>): Promise<void> {
+  const history = panel.locator('.session-history'), box = (await history.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(async () => {
+    await wheelLanded(page, history, -1_400, { step: 700, timeoutMs: 2_000 })
+    await drawn()
+  }).toPass({ timeout: 60_000 })
+}
+
+/**
  * Scroll the timeline until `target` (a row, or a phrase inside one) sits at
  * `at` of its height. REAL wheel steps: a programmatic scrollTop write before the
  * first wheel can be snapped back by bottom follow. Headless WebKit sometimes

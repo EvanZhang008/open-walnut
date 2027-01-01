@@ -54,7 +54,8 @@ const wrongIn = (all: CardLines[], blank: number | null): string[] => all.flatMa
 
 /** Every card of `cards` fills its column, and its rows start on one line and end on one. `least`: how many rows there must be to read, so an empty page says nothing. */
 export async function expectCardLines(cards: Locator, column: Locator, { least, blank = 16.5 }: { least: number; blank?: number | null }): Promise<void> {
-  const all = await measure(cards, column)
-  expect(all.reduce((n, c) => n + Object.keys(c.head).length + Object.keys(c.rows).length, 0), 'rows to measure').toBeGreaterThanOrEqual(least)
+  // A list draws the cards he sees in the frame of the press and the others right after (cards-soon.tsx): measured once they are there.
+  let all: CardLines[] = []
+  await expect.poll(async () => { all = await measure(cards, column); return all.reduce((n, c) => n + Object.keys(c.head).length + Object.keys(c.rows).length, 0) }, { message: 'rows to measure', timeout: 15_000 }).toBeGreaterThanOrEqual(least)
   expect(wrongIn(all, blank)).toEqual([])
 }

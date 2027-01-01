@@ -10,7 +10,7 @@
  */
 import { expect, type Locator, type Page } from '@playwright/test'
 import {
-  centreInHistory, DENSE_SESSION, openThreadsSession, passageRects, resetThreadsFixture, modePill, openQuestionList, test, currentStack,
+  centreInHistory, readUpTo, DENSE_SESSION, openThreadsSession, passageRects, resetThreadsFixture, modePill, openQuestionList, test, currentStack,
 } from './threads-helpers'
 import { densePassage } from './threads-fixture'
 import { withCssColor } from './css-color'
@@ -218,10 +218,15 @@ test.describe('Slice 1 layout fixes', () => {
   test('the root page windows over its own rows: every root answer renders, no inflated Show earlier (N9)', async ({ page }) => {
     const panel = await openDense(page, 720)
     const history = panel.locator('.session-history')
-    // Six root turns among 70 transcript rows: the old raw window of 30 left
-    // R0 to R2 unrendered behind a `Show 46 earlier messages` that revealed 6.
-    for (let r = 1; r <= 6; r++) await expect(history).toContainText(`Walk me through part ${r} of the storage notes.`)
-    await expect(panel.locator('.session-show-earlier-btn')).toHaveCount(0)
+    // Six root turns among 70 transcript rows: a raw window of 30 rows would leave R0 to R2 undrawn behind a
+    // `Show 46 earlier messages` that revealed 6. The chat opens on its last turns and draws the ones above as he reads up;
+    // at the top every one of the six is there, and no button asks him for more.
+    await expect(history).toContainText('Walk me through part 6 of the storage notes.')
+    await readUpTo(page, panel, async () => {
+      for (let r = 1; r <= 6; r++) await expect(history).toContainText(`Walk me through part ${r} of the storage notes.`, { timeout: 500 })
+      // The first one is pinned over the chat from the start, so it is the button that says the top is reached.
+      await expect(panel.locator('.session-show-earlier-btn')).toHaveCount(0, { timeout: 500 })
+    })
   })
 
   for (const width of [480, 720]) {

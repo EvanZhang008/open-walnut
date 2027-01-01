@@ -227,6 +227,12 @@ async function endStay(page: Page): Promise<void> {
 
 const greyed = (page: Page, n: number) => group(page, 'needs').locator(`[data-testid="org-thread"][data-thread-id="${th(n)}"][data-ack-stay]`)
 
+/**
+ * The card of `n` is drawn in Needs you. Cards out of sight are drawn after the ones he sees (cards-soon.tsx), each a line with its title
+ * till then, and only a card drawn for him stays as its lead closes it (gone-stay.ts).
+ */
+const drawn = (page: Page, n: number) => expect(group(page, 'needs').locator(`[data-testid="org-thread"][data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 30_000 })
+
 /** The lead closes `n` while the page reads on: the card stays greyed in Needs you with its words and Reopen. */
 async function closeAndSeeGreyed(page: Page, request: APIRequestContext, n: number, why = `Row ${n} is thinned and weeded.`): Promise<void> {
   const r = await nodeClose(request, n, { close: 'acked', close_why: why })
@@ -250,7 +256,7 @@ test('with the stays on, five closes 2 s apart stay greyed with their reasons, t
   await openLead(page)
   const read = group(page, 'needs')
   const five = [10, 11, 12, 13, 14]
-  for (const n of [...five, 15]) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  for (const n of [...five, 15]) await drawn(page, n)
   let greyMove = 0
   for (const n of five) {
     const prior = await tops(page)
@@ -291,7 +297,7 @@ test('with the stays on, Reopen on a greyed card brings it back open', async ({ 
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  await expect(group(page, 'needs').locator(`[data-thread-id="${th(15)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  await drawn(page, 15)
   // A reason too long for the label's three lines: it is cut there and read whole on hover.
   await closeAndSeeGreyed(page, request, 15, 'Row 15 is thinned to one seedling every ten centimetres, weeded by hand along both edges, watered in from the rain barrel, mulched with straw against slugs, and netted against the pigeons.')
   await shot(page, '8-greyed-reopen', greyed(page, 15))
@@ -313,7 +319,7 @@ test('with the stays on, three closes leave three "Moved to Done" lines', async 
   await loadHome(page)
   await openLead(page)
   const read = group(page, 'needs')
-  for (const n of [16, 17, 18]) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  for (const n of [16, 17, 18]) await drawn(page, n)
   for (const n of [16, 17, 18]) await closeAndSeeGreyed(page, request, n)
   const before = await tops(page)
   await endStay(page)

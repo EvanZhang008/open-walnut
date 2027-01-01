@@ -159,13 +159,17 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
 
   const into = await openCard(page, tid(w.key, '1'))
   // A merge is one message, handled from the start: it asks nothing, and no line under the title names it. Its Undo is on the merged thread's own row (thread-merged-row.spec.ts).
-  // What he is through with is one line that says the word alone, no number; it opens to both.
+  // What he is through with is one line in the Request it was said in, which says the word alone, no number. Each merge is a message at its own
+  // time: one came after his first question, one after the question it brought, so each of those Requests has its line, of that one message.
   const fold = into.getByTestId('org-request-fold')
-  await expect(fold).toHaveText(/^\W*Acknowledged\s*$/)
-  await expect(fold).toHaveAttribute('data-holds', '2')
-  await fold.getByRole('button', { name: /^Acknowledged$/ }).click()
+  await expect(fold).toHaveCount(2)
+  for (const x of await fold.all()) {
+    await expect(x).toHaveText(/^\W*Acknowledged\s*$/)
+    await expect(x).toHaveAttribute('data-holds', '1')
+    await x.getByRole('button', { name: /^Acknowledged$/ }).click()
+  }
   // Each reads as plain words: the link as its title.
-  const folded = into.getByTestId('org-thread-box-line').filter({ hasText: 'Merged in:' })
+  const folded = into.getByTestId('org-request-response').filter({ hasText: 'Merged in:' })
   await expect(folded).toHaveCount(2)
   for (const x of await folded.all()) await expect(x).toContainText('Acknowledged')
   for (const x of await folded.all()) expect(await x.innerText()).not.toMatch(/[[\]()]/)

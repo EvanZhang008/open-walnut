@@ -163,7 +163,9 @@ for (const width of WIDTHS) {
         expect(wide, 'it scrolls sideways').not.toBeNull()
         expect(wide!.more, 'the edge with more past it fades').toBe('right')
         const last = table.getByRole('columnheader', { name: 'What to do next' })
-        await table.hover()
+        // On its first row, which is what he sees of it: its middle can be under the card's own last row in so short a view.
+        const row = (await table.getByRole('columnheader').first().boundingBox())!
+        await page.mouse.move(row.x + 20, row.y + 12)
         await page.mouse.wheel(600, 0)
         await framesDrawn(page, 8)
         const b = (await last.boundingBox())!
@@ -186,9 +188,11 @@ for (const width of WIDTHS) {
     await card(page, HEATER[width]).getByTestId('thread-ack-stay-clear').filter({ visible: true }).first().click()
     await framesDrawn(page, 30)
     await expect(box.getByTestId('org-request-fold')).toHaveCount(1)
-    // The line says the word alone, no number: what it holds is its own mark, his question and the answer he read.
+    // The line says the word alone, no number: what it holds is its own mark, the answer he read. His question is not in it: it stands while an
+    // answer under it is his to read.
     await expect(box.getByTestId('org-request-fold')).toHaveText(/^\W*Acknowledged\s*$/)
-    await expect(box.getByTestId('org-request-fold')).toHaveAttribute('data-holds', '2')
+    await expect(box.getByTestId('org-request-fold')).toHaveAttribute('data-holds', '1')
+    await expect(box.getByText('did the flowers freeze', { exact: true }), 'his question stands over the answer he has not read').toBeVisible()
     await expect(box.getByText('Bench 9:'), 'what he read is folded').toBeHidden()
     await expect(acks(box), 'what he has not read stays').toHaveCount(1)
     await box.getByTestId('org-request-fold').scrollIntoViewIfNeeded()
