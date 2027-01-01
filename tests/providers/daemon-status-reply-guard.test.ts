@@ -74,6 +74,7 @@ const READERS: Record<string, string> = {
   'src/providers/remote-session-manager.ts': 'isAlive: statusReplyAlive, an error reply reads alive; getState: ok checked, null; the start retry probe: an error reply goes on to the start, which the per-session CLI owner (cli-owner-core.ts) refuses while a CLI of it lives',
   'src/providers/daemon-connection.ts': 'probeDaemonSession and the reconnect sweep: statusReplyAlive, an error reply is null and the record stays; probeDaemonSessionArgs: ok checked, null',
   'src/core/session-reconcile.ts': 'ok checked: null, vetoes nothing',
+  'src/core/offline-handover.ts': 'worksThere: statusReplyAlive, an error reply is null and the stop of the time away stays pending, looked at again',
   'src/core/session-health-monitor.ts': 'ok checked: no snapshot applied',
   'src/core/human-inbox/item-status.ts': "ok checked: 'unavailable'",
   'src/core/sessions/session-lifecycle.ts': "ok checked: 'no_snapshot', nothing written",

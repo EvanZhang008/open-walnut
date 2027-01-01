@@ -201,6 +201,8 @@ export class RemoteJudgedSession {
   hasUnreadFirstLine(): boolean { return false }
   /** The host's own session holds the start's first message, and its host's stop keeps it there. */
   keepUnreadStartLine(): Promise<void> { return Promise.resolve() }
+  /** The host's own session holds its process, and its row says which. */
+  runsAs(_pid: number): void {}
   /** Not known here: the host that runs the process answers for its launch prompt (sessions/running-prompt.ts). */
   launchPrompt(): string | undefined { return undefined }
 
