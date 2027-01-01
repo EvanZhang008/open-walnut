@@ -60,9 +60,9 @@ function local(ms: number): { day: number; hour: number } {
 
 const monthDayZh = (ms: number, clock: string) => `${new Date(ms).getMonth() + 1} 月 ${new Date(ms).getDate()} 日 ${clock}`;
 
-/** A time that stays right however late it is read: "Dec 23, 2:25 AM". */
+/** A time that stays right however late it is read: "Dec 1, 9:00 AM". No year, over New Year too: a sign-in lasts days, and the line it stands in is short. */
 export function fixedTimeWords(lang: LetterLang, ms: number): string {
-  return lang === 'zh' ? monthDayZh(ms, clock24(ms)) : pointInTime(ms, { dated: true });
+  return lang === 'zh' ? monthDayZh(ms, clock24(ms)) : pointInTime(ms, { dated: true, now: ms });
 }
 
 /**
