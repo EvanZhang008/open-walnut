@@ -373,6 +373,20 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     expect(JSON.stringify(await cardsOf(lost.shed))).toBe(before)
   })
 
+  it.each([['box', 'box'], ['box', 'press'], ['press', 'box'], ['press', 'press']] as const)('he picks by %s and another by %s before the task below can be told of any: it is told once, with the pick that stands', async (...ways) => {
+    const { shed, bed, above } = await plainMerged([DOOR, PATH], CAGE), id = waitingOnCard((await stored(shed, above))!).find((w) => w.ask === DOOR.ask)!.id!
+    await updateTaskRaw(shed.id, { team_stop: { at: new Date().toISOString(), members: [{ id: bed.id }] } } as never, { source: 'test' })
+    for (const [i, way] of ways.entries()) {
+      await send(shed, DOOR.picks[i]!, { threadId: above, ...(way === 'box' ? boxOf((await stored(shed, above))!, id) : pressWire({ ask: id, pick: DOOR.picks[i]! })) })
+      await vi.waitFor(async () => expect((await stored(shed, above))?.messages.at(-1)?.text).toBe(DOOR.picks[i]), SOON)
+    }
+    await quiet(); expect(await notesOn(bed, above)).toEqual([])
+    await updateTaskRaw(shed.id, { team_stop: null } as never, { source: 'test' }); await runCardAnswers()
+    const notes = await vi.waitFor(async () => { const all = await notesOn(bed, above); expect(all).toHaveLength(1); return all }, SOON)
+    expect(notes[0]).toContain(`"${DOOR.ask}"`); expect(notes[0]).toContain(`His pick there is "${DOOR.picks[1]}" now.`)
+    await runCardAnswers(); await quiet(); expect(await notesOn(bed, above)).toHaveLength(1)
+    expect((await saidTold(shed, bed, above)).map((q) => q.told)).toContain('yes')
+  })
   it.each(['box', 'typed'] as const)('an answer (%s) its task was not told is listed by ids and times, and told once when the call is made by hand', async (way) => {
     const { shed, bed, above } = await plainMerged([DOOR, PATH], CAGE), held = async (d: Decision) => waitingOnCard((await stored(shed, above))!).find((w) => w.ask === d.ask)!.id!
     type Listed = { merged_untold: Array<Record<string, unknown>> }

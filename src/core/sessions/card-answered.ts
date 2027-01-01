@@ -58,8 +58,11 @@ const wentOn = (card: OrgThread, f: CardFollow): boolean => goneOn(card, pointer
 /** `card` holds a question asked under the id `id`. */
 const askedHere = (card: OrgThread, id: string): boolean => [card.opener, ...card.messages].some((h) => validReplies((h as { replies?: unknown } | undefined)?.replies).some((r) => replyAsksDecision(r, id)));
 
-/** His words on a followed card the task was not told, to the decision it follows. */
-const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at && !m.repick);
+/**
+ * His words on a followed card the task was not told, to the decision it follows. Another pick of his is told by the rule for a pick it was told
+ * (pick-follow.ts), but for its own question of which it was told nothing yet (`asked`): there is no such pick, and the question keeps the newest answer alone.
+ */
+const untold = (card: OrgThread, f: CardFollow): ThreadMessage[] => hisRepliesSince(card, pointerOf(f)).filter((m) => m.at > f.at && (!m.repick || !!f.asked));
 
 /** The session a note to `task` goes into, or null: none yet, a team he stopped (team_stop), an Org node while the org is off. */
 export async function sessionToTell(task: Task, all: readonly Task[]): Promise<{ sid: string; inTurn: boolean } | null> {
