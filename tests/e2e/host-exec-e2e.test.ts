@@ -60,6 +60,7 @@ import * as grantGate from '../../src/core/hosts/host-exec-grant.js'
 import { answerLetter, getLetter, sendLetter, settleLetter } from '../../src/core/human-inbox/store.js'
 import * as sendCore from '../../src/core/sessions/session-send-core.js'
 import { commandLine } from '../../src/providers/host-exec-core.js'
+import { ownGroups } from '../helpers/own-process-group.js'
 import { createHostGuards } from '../../src/providers/host-guards-core.js'
 import { runCheckProcess } from '../../src/providers/trigger-check-core.js'
 import { updateHostProfile } from '../../src/core/hosts/host-profile.js'
@@ -246,9 +247,9 @@ beforeAll(async () => {
   await fs.writeFile(hook, '#!/bin/sh\nin=$(cat)\ncase $in in *"shopctl drop"*) echo "BLOCKED: shopctl drop needs its owner" >&2; exit 2 ;; *"shopctl slow"*) sleep 30 ;; esac\n', { mode: 0o755 })
   await fs.writeFile(path.join(guardHome, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|mcp__walnut__host_exec', hooks: [{ type: 'command', command: hook }] }] } }))
   const guardEnv = { PATH: guardedPath([], '/usr/bin:/bin'), HOME: guardHome }
+  const guardGroups = ownGroups(hostRoot)
   const guardCore = createHostExec({
-    spawn: (await import('node:child_process')).spawn,
-    killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+    spawn: guardGroups.spawn as typeof import('node:child_process').spawn, killGroup: guardGroups.killGroup,
     shell: '/bin/sh', home: guardHome, taskDirRoot: path.join(hostRoot, 'guard-tasks'), stateDir: path.join(hostRoot, 'guard-state'),
     env: guardEnv, promptProbe: null, matcher: testMatcherStart(),
     guards: () => createHostGuards({ home: guardHome, env: () => guardEnv, run: runCheckProcess, managedFiles: [] }),

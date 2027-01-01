@@ -1897,7 +1897,13 @@ export function runCheckProcess(
     });
     if (opts.exitGraceMs !== undefined) {
       child.on('exit', (code, signal) => {
-        setTimeout(() => finish({ exitCode: code, signal }), opts.exitGraceMs).unref?.();
+        setTimeout(() => {
+          finish({ exitCode: code, signal });
+          // A child it left behind may hold the pipes for hours: this process lets go of them.
+          gone();
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }, opts.exitGraceMs).unref?.();
       });
     }
     child.on('close', (code, signal) => {

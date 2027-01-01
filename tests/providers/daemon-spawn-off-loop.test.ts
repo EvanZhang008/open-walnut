@@ -26,6 +26,8 @@
  * MACHINE SAFETY: temp dirs only; the children are /bin/sh builtins, sleep, touch and cat. A child
  * this file signals by pid is one it started itself (its pid read from a file it wrote).
  */
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as cp from 'node:child_process'
 import fs from 'node:fs'
@@ -169,7 +171,7 @@ const descriptorsOn = (file: string): string[] => {
 }
 
 /** The trigger clock's own modules (daemon-trigger-store.ts, daemon-trigger-runs.ts) over the runtime's spawn, its tick by hand. */
-function triggerRig(childUse: { spawn: typeof cp.spawn; env: NodeJS.ProcessEnv }, logs: Array<[string, string, Record<string, unknown>?]> = []) {
+function triggerRig(childUse: { spawn: typeof cp.spawn; env: NodeJS.ProcessEnv }, logs: Array<[string, string, Record<string, unknown>?]> = [], lineRefused?: unknown) {
   const judge = { ...triggerCheck, ...triggerEnvelope, ...triggerClock, ...clockSchedule } as unknown as HostTriggerJudge
   const HOME = '/fixture/walnut-home'
   const dir = fs.mkdtempSync(path.join(root, 'triggers-'))
@@ -184,7 +186,7 @@ function triggerRig(childUse: { spawn: typeof cp.spawn; env: NodeJS.ProcessEnv }
   })
   let tick: (() => void) | null = null
   const runs = createDaemonTriggerRuns({
-    judge, daemonEnv: {} as never, triggerStore: store, demoQuiesce: { fenced: false },
+    judge, daemonEnv: {} as never, lineRefused: lineRefused as never, triggerStore: store, demoQuiesce: { fenced: false },
     childUse: childUse as never, checkCallers: triggerCheck.createCheckCallers(), GATEWAY_SOCK_PATH: '/fixture/sock', GATEWAY_SHIM_DIR: '/fixture/shim',
     followerTriggers: { deliver: async () => ({ ok: false, reason: 'no session' }) } as never,
     clockHostStart: { start: async () => ({ ok: false }) } as never,
@@ -413,6 +415,26 @@ describe.skipIf(!isBun)('daemon runtime: trigger checks and host_exec runs start
       // At its start: the check's deadline and its settle grace.
       expect(seen).toEqual(['deadline', 'start', 'deadline', 'deadline'])
     } finally { if (!released) release(); globalThis.setInterval = realSetInterval }
+  })
+
+  it('with no pool, or guards that stop every check, a burst of due checks still runs within one tick', async () => {
+    // A start on this thread that costs it nothing, so the tick's budget for them never runs out here.
+    const spawn = () => {
+      const child = Object.assign(new EventEmitter(), { pid: undefined, stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill: () => true })
+      child.stdout.end('{"fire":false}\n')
+      child.stdout.once('end', () => child.emit('close', 0, null))
+      return child
+    }
+    for (const refused of [false, true]) {
+      const rig = triggerRig({ spawn, env: ENV } as never, [], refused ? async () => ({ why: 'no', silent: true }) : undefined)
+      try {
+        const entries = Array.from({ length: 3 * TRIGGER_CHECK_STARTS_WAITING_MAX }, (_, i) => rig.due(`one-tick-${refused}-${i}`, `echo '{"fire":false}'`, 600, 1))
+        rig.tick()
+        // No other tick comes: a check left for one never runs.
+        await eventually('every check ran', () => entries.every((e) => e.state.lastCheck), () => entries.filter((e) => !e.state.lastCheck).length)
+        expect(entries.map((e) => e.state.lastCheck!.outcome)).toEqual(entries.map(() => (refused ? 'error' : 'quiet')))
+      } finally { rig.stop() }
+    }
   })
 
   it('an armed check whose start is called off before it ran is no strike: its state is untouched and it stays due', async () => {

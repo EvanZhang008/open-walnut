@@ -343,6 +343,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   // Cleaned 2026-12-14: the audit, the start (cwd, task dir, Command Line Tools check, log), the output's writes, the recall, the adoption.
   'src/providers/host-exec-recall.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-limits.ts': { max: 0, why: CLEAN },
+  'src/providers/host-guards-core.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-adopt.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-clt.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-core.ts': { max: 2, why: 'endForUpdate and endForRollback: a daemon handover\'s note in each run\'s log, written before its stop signal so the log says why it ended; once per run per handover, from the synchronous stop path, never a start, a read or an adoption' },

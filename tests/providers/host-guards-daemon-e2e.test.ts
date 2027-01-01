@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 
@@ -139,14 +140,15 @@ describe.skipIf(!BUN)('the real daemon', () => {
     expect(JSON.stringify(await silent)).toMatch(/"consecutiveErrors":0/)
 
     // A definition pushed while the guards still read the check: what they read is what runs.
-    settings([{ matcher: 'Bash', hooks: [{ type: 'command', command: `sleep 1; exec ${guard}` }] }])
+    settings([{ matcher: 'Bash', hooks: [{ type: 'command', command: `touch ${dir}/asked; sleep 1; exec ${guard}` }] }])
     const swapped = path.join(dir, 'swapped')
     const arm = (line: string) => rpc({ cmd: 'triggers.configure', home: WALNUT, config: { version: 1, triggers: [{ id: 'trg-swap', name: 'swap', everyMs: 3_600_000, check: check(line) }] } })
     await arm(good)
     await rpc({ cmd: 'triggers.run', triggerId: 'trg-swap', home: WALNUT })
-    await new Promise((r) => setTimeout(r, 200))
+    await eventually('the guard reads the check', () => fs.existsSync(path.join(dir, 'asked')))
     await arm(`touch ${swapped}; echo shopctl drop cart`)
-    await new Promise((r) => setTimeout(r, 2_500))
+    // A line asked about after it, through the same slow guard: the check's own answer came long before.
+    expect(await run(good)).toMatchObject({ ok: true, exitCode: 0 })
     expect(fs.existsSync(swapped)).toBe(false)
     settings([{ matcher: 'Bash', hooks: [{ type: 'command', command: path.join(dir, 'gone.sh') }] }])
     // Walnut's own programs go on, so one broken guard cannot stop a repair.

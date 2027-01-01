@@ -1,7 +1,7 @@
 // demo.quiesce: only a Demo's own daemon fences, the fence never reopens, and the reply comes after accepted work settled.
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDemoDaemonQuiesce, type DemoQuiesceDeps } from '../../src/providers/demo-daemon-quiesce-core.js'
 import { createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
 import { EventEmitter } from 'node:events'
@@ -580,7 +580,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
     const entry = { home: '/h', def: { id: 't1', name: 'T', everyMs: 60_000, check: { run: 'stub' } }, state: core.emptyHostState(1), nextRunAtMs: 0, running: false, fireSentAt: new Map(), armedAtMs: 0 }
     const armedTriggers = new Map([['/h\nt1', entry]])
     const off = offPath(['applyMachineFault', 'buildScheduledMessage', 'buildTriggerMessage', 'checkIdleOf', 'followerTriggers', 'heldTrigger', 'hostBatch',
-      'keepUnsentCheck', 'markFireSaving', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'sendFireOnceSaved', 'triggerChecksEnded',
+      'keepUnsentCheck', 'markFireSaving', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'sendFireOnceSaved',
       // A failed run's machine record and load (machine-record.ts): these checks all succeed.
       'checkStrainOf', 'nextRunAfterError', 'machineRecord', 'hostLoad', 'hostShellBroken', 'HOST_SHELL_CONTROL', 'CHECK_ERROR_BACKOFF_MS'])
     const env: Record<string, unknown> = {
@@ -597,7 +597,9 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       // The tick's start budget (module level in daemon-trigger-runs.ts), the real one.
       startDueChecks: runs.startDueChecks, TRIGGER_TICK_START_BUDGET_MS: runs.TRIGGER_TICK_START_BUDGET_MS,
       // The checks still waiting for their start on the pool's thread, and the refill after one (none here: the stub starts at once).
-      checkStarts: { n: 0 }, refillChecks: () => {},
+      checkStarts: { n: 0 }, refillChecks: () => {}, onLoopStartMs: 0, triggerChecksEnded: false,
+      // This machine has no guards (host-guards-core.ts): each check is asked about, and starts right after.
+      guardStop: async () => null,
       // Checks in a row whose start never came (none here), and the count that tells it.
       overdueChecks: { n: 0, since: 0 }, TRIGGER_CHECK_OVERDUE_TO_REPORT: runs.TRIGGER_CHECK_OVERDUE_TO_REPORT,
       // The tick's step times for its slow-tick warning (module level too).
@@ -636,7 +638,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
 
     // Unfenced (production): the tick runs the check with the fence options and replays.
     daemon.tickTriggers()
-    expect(checks).toHaveLength(1)
+    await vi.waitFor(() => expect(checks).toHaveLength(1))
     expect(checks[0]!.opts.maySpawn()).toBe(true)
     expect(checks[0]!.opts.children).toBe(pids)
     expect(events).toContain('replay')

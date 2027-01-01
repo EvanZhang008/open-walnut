@@ -539,6 +539,7 @@ export function createHostExec(deps: HostExecDeps) {
     // started, so a caller whose answer was lost reads why (recall.notStarted).
     const calledOff = new AbortController()
     o.pending.callOff = () => calledOff.abort()
+    if (o.pending.stopped || o.pending.ended) calledOff.abort() // stopped before this line: the guards are not waited for
     const guarded = await askGuards(req, line, cwd, taskDir, calledOff.signal)
     const refusal = guarded?.refusal
     const wrapped = req.asked?.wrapped === true || req.asked?.command !== undefined

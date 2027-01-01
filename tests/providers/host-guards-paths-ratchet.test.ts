@@ -24,7 +24,7 @@ type Rule = { rule: 'asked'; file: string; has: string } | { rule: 'session'; wh
 const EXEC: Rule = { rule: 'asked', file: 'src/providers/host-exec-core.ts', has: 'const guarded = await askGuards(req, line, cwd, taskDir, calledOff.signal)' }
 const MCP: Rule = { rule: 'asked', file: 'src/providers/host-mcp-core.ts', has: 'const guarded = await deps.guards?.(req.home).judge({' }
 const CHECK: Rule = { rule: 'asked', file: 'src/providers/daemon-trigger-runs.ts', has: 'const stopped = await guardStop(check,' }
-const CHECK_TEST: Rule = { rule: 'asked', file: 'src/providers/daemon-trigger-commands.ts', has: 'const proc = await guardStop(spec,' }
+const CHECK_TEST: Rule = { rule: 'asked', file: 'src/providers/daemon-trigger-commands.ts', has: 'const stopped = await guardStop(spec,' }
 const SCRIPT: Rule = { rule: 'asked', file: 'src/providers/workspace-core.ts', has: 'await deps.lineRefused(command, cwd, h, env.WALNUT_TASK_ID)' }
 
 function holds(name: string, r: Rule): void {
@@ -106,7 +106,7 @@ describe('inside the daemon', () => {
     expect(read('src/providers/daemon-host-services.ts')).toContain('\n    lineRefused,\n')
     // Each call of the check runner: a check (behind guardStop), or one of Walnut's own fixed probes, or the guards' own runner.
     const calls = files.flatMap((f) => read(f).split('\n').filter((l) => l.includes('runCheckProcess(') && !/^\s*(\/\/|\*|export function)/.test(l)).map((l) => `${f}: ${l.trim()}`))
-    const known = [/daemon-trigger-runs\.ts: .*stopped \?\? await runCheckProcess\(/, /daemon-trigger-commands\.ts: .*await guardStop\(.*\?\? await runCheckProcess\(/, /run: HOST_SHELL_CONTROL/, /daemon-trigger-runs\.ts: return await guardStop\(.*\?\? await runCheckProcess\(/]
+    const known = [/daemon-trigger-runs\.ts: const running = stopped \?\? runCheckProcess\(/, /daemon-trigger-commands\.ts: const proc = stopped \?\? await runCheckProcess\(/, /run: HOST_SHELL_CONTROL/, /daemon-trigger-runs\.ts: return await runCheckProcess\(\{ run: check, timeoutSeconds: SIGN_IN_PROBE_TIMEOUT_S/]
     expect(calls.filter((c) => !known.some((k) => k.test(c)))).toEqual([])
   })
 

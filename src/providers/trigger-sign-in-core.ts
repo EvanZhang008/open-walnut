@@ -157,8 +157,8 @@ function namesLower(lower: string, signIn: Pick<TriggerSignIn, 'uses'>): boolean
 }
 
 export interface SignInWatchIo {
-  /** Run a probe off the loop: its exit code, and whether its deadline ended it. */
-  probe(check: string): Promise<{ exitCode: number | null; timedOut?: boolean }>;
+  /** Run a probe off the loop, for the Walnut `home` names: its exit code, and whether its deadline ended it. */
+  probe(check: string, home: string): Promise<{ exitCode: number | null; timedOut?: boolean }>;
   /** A file's mtime and size, or null for none (or not a regular file). */
   stat(path: string): Promise<{ mtimeMs: number; size: number } | null>;
   /** Up to `max` bytes of a file as text, or null. */
@@ -180,16 +180,18 @@ export function createSignInWatch(io: SignInWatchIo) {
   // Least recently used first (a hit moves to the end), at most FILES_KEPT_MAX.
   const files = new Map<string, ReadFile>();
 
-  async function stateOf(check: string): Promise<'in' | 'out' | 'unknown'> {
-    const kept = probes.get(check);
+  async function stateOf(check: string, home: string): Promise<'in' | 'out' | 'unknown'> {
+    // Each Walnut's own answer: whether this machine's guards read the probe is its person's switch.
+    const key = `${home}\n${check}`;
+    const kept = probes.get(key);
     if (kept && io.nowMs() - kept.atMs < SIGN_IN_FRESH_MS) return kept.state;
-    const running = inFlight.get(check);
+    const running = inFlight.get(key);
     if (running) return running;
-    const p = io.probe(check).then(signInStateOf, () => 'unknown' as const).then((state) => {
-      probes.set(check, { state, atMs: io.nowMs() });
+    const p = io.probe(check, home).then(signInStateOf, () => 'unknown' as const).then((state) => {
+      probes.set(key, { state, atMs: io.nowMs() });
       return state;
-    }).finally(() => inFlight.delete(check));
-    inFlight.set(check, p);
+    }).finally(() => inFlight.delete(key));
+    inFlight.set(key, p);
     return p;
   }
 
@@ -239,12 +241,12 @@ export function createSignInWatch(io: SignInWatchIo) {
   }
 
   return {
-    async signedOut(def: { check?: { run: string; cwd?: string }; signIns?: readonly TriggerSignIn[] }): Promise<TriggerSignIn | undefined> {
+    async signedOut(def: { check?: { run: string; cwd?: string }; signIns?: readonly TriggerSignIn[] }, home = ''): Promise<TriggerSignIn | undefined> {
       if (!def.check || !def.signIns?.length) return undefined;
       const texts = await textsOf(def.check);
       for (const s of def.signIns) {
         if (!texts.some((t) => namesLower(t, s))) continue;
-        if (await stateOf(s.check) === 'out') return s;
+        if (await stateOf(s.check, home) === 'out') return s;
       }
       return undefined;
     },

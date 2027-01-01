@@ -3,6 +3,9 @@
  * (src/providers/host-guards-core.ts). Real hooks: small shell scripts in a temp home.
  */
 import { runCheckProcess } from '../../src/providers/trigger-check-core.js'
+import { eventually, growth } from '../helpers/wall-clock-cures.js'
+import { guardedPath } from '../setup/exec-guard.js'
+import { ownGroups } from '../helpers/own-process-group.js'
 import { afterAll, describe, expect, it } from 'vitest'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -25,7 +28,7 @@ function machine(hooks: Hooks | string | null, o: { managed?: unknown; answerMs?
   if (managedFiles[0]) fs.writeFileSync(managedFiles[0], JSON.stringify(o.managed))
   const guards = createHostGuards({
     run: runCheckProcess,
-    home, managedFiles, env: () => ({ PATH: '/usr/bin:/bin', HOME: home, LOG: path.join(home, 'log') }),
+    home, managedFiles, env: () => ({ PATH: guardedPath([], '/usr/bin:/bin'), HOME: home, LOG: path.join(home, 'log') }),
     ...(o.answerMs ? { answerMs: o.answerMs } : {}), ...(o.on ? { on: o.on } : {}),
   })
   return { home, guards, log: () => { try { return fs.readFileSync(path.join(home, 'log'), 'utf8') } catch { return '' } } }
@@ -112,18 +115,16 @@ describe('a guard that gives no answer is a no', () => {
     const cut = machine([{ matcher: 'Bash', hooks: [sh('sleep 20')] }], { answerMs: 900 })
     expect((await cut.guards.judge(line('ls'))).refusal?.kind).toBe('no_answer')
     // The time is a ceiling, also for a hook whose child left its group and holds the output.
-    const away = machine([{ matcher: 'Bash', hooks: [sh('setsid sleep 8; sleep 8')] }], { answerMs: 700 })
-    const t0 = performance.now()
+    // (waited for, it would outlast the test).
+    const away = machine([{ matcher: 'Bash', hooks: [sh('setsid sleep 60; sleep 60')] }], { answerMs: 700 })
     expect((await away.guards.judge(line('ls'))).refusal?.kind).toBe('no_answer')
-    expect(performance.now() - t0).toBeLessThan(3_000)
   })
 
   it('a hook that answered and left a child behind has answered; settings that start with a byte order mark are read', async () => {
-    const m = machine([{ matcher: 'Bash', hooks: [sh('cat >/dev/null; sleep 8 & exit 0')] }])
+    const m = machine([{ matcher: 'Bash', hooks: [sh('cat >/dev/null; sleep 60 & exit 0')] }])
     const v = await m.guards.judge(line('ls'))
     expect(v).toMatchObject({ guards: 1 })
     expect(v.refusal).toBeUndefined()
-    expect(v.ms).toBeLessThan(4_000)
     expect((await machine(`\uFEFF${JSON.stringify({ hooks: { PreToolUse: [] } })}`).guards.judge(line('ls'))).refusal).toBeUndefined()
   })
 
@@ -146,7 +147,7 @@ describe('which hooks a call meets', () => {
     expect((await m.guards.judge(line('shopctl drop x'))).refusal?.kind).toBe('refused')
     expect(await m.guards.judge(line('ls'))).toMatchObject({ guards: 1 })
   })
-  it('matchers and conditions read as the engine reads them', () => {
+  it('matchers and conditions read as the engine reads them', async () => {
     expect(matcherTakes('Edit|Bash', 'Bash')).toBe(true)
     expect(matcherTakes('Bas', 'Bash')).toBe(false)
     expect(matcherTakes('mcp__.*(send|post)', 'mcp__chat__send_note')).toBe(true)
@@ -157,13 +158,13 @@ describe('which hooks a call meets', () => {
     expect(conditionTakes('Bash(git *)', 'Bash', 'echo $(git push)')).toBe(true)
     expect(conditionTakes('Write(*)', 'Bash', 'ls')).toBe(false)
     // What stands in front of the command hides nothing.
-    for (const l of ['if true; then git push origin; fi', 'for r in a; do git push $r; done', '! git push origin', 'while :; do git push origin; done', 'timeout 30 git push origin', 'timeout -k 5 30s git push origin', 'time git push origin', 'nohup env A=1 git push origin', '>/tmp/x git push origin', 'git  push origin', 'sudo -n git push origin'])
+    for (const l of ['if true; then git push origin; fi', 'for r in a; do git push $r; done', '! git push origin', 'while :; do git push origin; done', 'timeout 30 git push origin', 'timeout -k 5 30s git push origin', 'time git push origin', 'nohup env A=1 git push origin', '>/tmp/x git push origin', 'git  push origin', 'sudo -n git push origin',
+      'sudo -u root git push origin', 'env -C /tmp git push origin', 'timeout -s KILL 5 git push origin', 'flock /tmp/l git push origin', '2>&1 git push origin', '>&2 git push origin', '&>/tmp/x git push origin', 'sleep 1 & git push origin', 'true &>/dev/null git push origin', `env ${'A=1 '.repeat(40)}git push origin`, 'yes |& git push origin'])
       expect(conditionTakes('Bash(git push *)', 'Bash', l), l).toBe(true)
-    for (const l of ['echo git push origin', 'git status', 'ls push']) expect(conditionTakes('Bash(git push *)', 'Bash', l), l).toBe(false)
+    for (const l of ['echo git push origin', 'git status', 'ls push', 'sudo ls push', 'ls 2>&1 push']) expect(conditionTakes('Bash(git push *)', 'Bash', l), l).toBe(false)
     // A rule with many stars never holds the loop.
-    const t0 = performance.now()
     expect(conditionTakes('Bash(* * * * /etc/*)', 'Bash', 'a '.repeat(20_000))).toBe(false)
-    expect(performance.now() - t0).toBeLessThan(200)
+    expect(await growth((n) => 'a '.repeat(n), (text) => conditionTakes('Bash(* * * * /etc/*)', 'Bash', text), 200)).toBeLessThan(3)
   })
   it('a tool of an MCP server here meets the hooks on host_mcp_call and on the tool itself', async () => {
     const m = machine([{ matcher: 'mcp__.*send_note|mcp__walnut__host_mcp_call', hooks: [sh('in=$(cat); case $in in *mcp__my_chat__send_note*) echo no notes >&2; exit 2 ;; esac')] }])
@@ -189,11 +190,12 @@ describe('the switch', () => {
 })
 
 describe('exec.run asks them', () => {
+  const own = ownGroups(root)
   function host(hooks: Hooks | null) {
     const m = machine(hooks)
     return { m, exec: createHostExec({
-      spawn: (cmd, args, o) => spawn(cmd, args, o), killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
-      shell: '/bin/sh', home: m.home, taskDirRoot: null, stateDir: path.join(m.home, 'state'), env: { PATH: '/usr/bin:/bin', HOME: m.home }, promptProbe: null, guards: () => m.guards,
+      spawn: own.spawn as typeof spawn, killGroup: own.killGroup,
+      shell: '/bin/sh', home: m.home, taskDirRoot: null, stateDir: path.join(m.home, 'state'), env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: m.home }, promptProbe: null, guards: () => m.guards,
     }) }
   }
   it('a refused line never runs, its words come back, and a later read says why', async () => {
@@ -218,15 +220,16 @@ describe('exec.run asks them', () => {
     await expect(exec.run({ jobId: 'hx-guard-0006', taskId: 't', command: 'set -e; echo first', asked: { command: 'echo first' } })).rejects.toMatchObject({ code: 'host_guard', message: expect.stringContaining('no strict, keep') })
   })
   it('a stop while the guards still read the line: it never starts, and the stop does not wait for them', async () => {
-    const { m, exec } = host([{ matcher: 'Bash', hooks: [sh('sleep 6')] }])
+    const { m, exec } = host([{ matcher: 'Bash', hooks: [sh('touch "$LOG"; sleep 60')] }])
     const mark = path.join(m.home, 'ran')
     for (const more of [{}, { detach: true, endGroup: true, background: true }]) {
       const jobId = `hx-guard-stop-${Object.keys(more).length}`
       const ran = exec.run({ jobId, taskId: 't', command: `touch ${mark}`, ...more }).then(() => 'ran', (e: { code: string }) => e.code)
-      await new Promise((r) => setTimeout(r, 300))
-      const t0 = performance.now()
+      const asking = path.join(m.home, 'log')
+      await eventually('the guard reads the line', () => fs.existsSync(asking))
+      fs.rmSync(asking)
+      // Waited for, the guard would outlast the test.
       await expect(exec.kill({ jobId, taskId: 't' })).rejects.toMatchObject({ code: 'unknown_job', data: { neverStarted: expect.stringContaining('stopped before it started') } })
-      expect(performance.now() - t0).toBeLessThan(3_000)
       expect(await ran).toBe('stopped_first')
     }
     expect(fs.existsSync(mark)).toBe(false)

@@ -7707,7 +7707,7 @@ function hostExecEnv(): Record<string, string> {
   return { ...env, ...killGuardOf(env), ...killGuardNodeEnv(env, KILL_GUARD_DIR, killGuardReady()) }
 }
 /** This machine's own guards (host-guards-core.ts), for everything Walnut runs here that is no session's own. */
-const guardSwitch = createGuardSwitch(path.join(HOST_EXEC_DIR, 'host-guards.json'))
+const guardSwitch = createGuardSwitch(path.join(HOST_EXEC_DIR, 'host-guards.json'), options.noteDiskWrite)
 function hostGuards(home: unknown, more: { answerMs?: number; startLine?: string } = {}): HostGuards {
   return createHostGuards({ ...more, home: HOME_DIR, run: triggerCheck.runCheckProcess, configDir: CLAUDE_CONFIG_HOME, env: hostExecEnv, childProcess: childUse, on: () => guardSwitch.on(home), log: (level, message, fields) => logMsg(level, message, fields) })
 }

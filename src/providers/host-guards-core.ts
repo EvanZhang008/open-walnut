@@ -31,6 +31,7 @@
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { clause, errClause } from '../utils/format.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 
 /** How one short program of this daemon ended (trigger-check-core.ts runCheckProcess, handed in as `run`). */
@@ -145,12 +146,16 @@ export function matcherTakes(matcher: unknown, tool: string): boolean {
   try { return new RegExp(matcher).test(tool) } catch { return true }
 }
 
-/** What may stand in front of a command in its part of a line: a keyword, a redirection, an assignment, a program that runs another. */
-const IN_FRONT = new RegExp(`^(?:${[
-  '(?:if|then|elif|else|while|until|do|time|coproc|!)(?=\\s|$)',
-  '\\d*(?:<|>>?|>\\|)&?\\s*\\S+', '[A-Za-z_]\\w*\\+?=\\S*(?=\\s)',
-  '(?:\\S*/)?(?:sudo|doas|env|nohup|nice|ionice|time|timeout|stdbuf|setsid|command|builtin|exec|xargs)(?=\\s)(?:\\s+(?:-\\S+|\\d[\\d.]*[smhd]?|[A-Za-z_]\\w*=\\S*)(?=\\s))*',
-].join('|')})\\s*`)
+/** What may stand in front of a command in its part of a line: a keyword, a redirection, an assignment. */
+const IN_FRONT = /^(?:(?:if|then|elif|else|while|until|do|time|coproc|!)(?=\s|$)|(?:\d*|&)(?:<|>>?|>\|)&?\s*\S+|[A-Za-z_]\w*\+?=\S*(?=\s))\s*/
+/** A program that runs the command behind it. Its options are not parsed: any of its next words may be that command. */
+const RUNS_ANOTHER = /^(?:\S*\/)?(?:sudo|doas|env|nohup|nice|ionice|time|timeout|stdbuf|setsid|flock|chrt|taskset|command|builtin|exec|xargs|watch)\s/
+const WORDS_TRIED = 24
+/**
+ * Between two commands of a line; the `&` of `2>&1` and the bar of `>|` are parts of a redirection. `&>` is cut
+ * all the same: in a plain sh its `&` ends the command, and one cut too many only asks a hook more.
+ */
+const BETWEEN = /&&|\|\||(?<![<>])&|(?<!>)\||[;\n(){}]/
 
 /** `glob` (only `*` is special) against the whole text, in one pass: a rule with many stars never holds the loop. */
 function globTakes(glob: string, text: string): boolean {
@@ -171,7 +176,8 @@ function globTakes(glob: string, text: string): boolean {
 
 /**
  * A hook's `if` (`Bash(git *)`): whether it takes this call. Each part of the line between shell
- * operators counts, as it is and without what stands in front of its command (IN_FRONT). A line whose
+ * operators counts, as it is and without what stands in front of its command (IN_FRONT); behind a
+ * program that runs another, every next word may be the command (one more hook asked, never one less). A line whose
  * parts cannot be told apart (a substitution, a quote around an operator) meets the hook, as in the engine.
  */
 export function conditionTakes(condition: unknown, tool: string, command: string | undefined): boolean {
@@ -184,10 +190,18 @@ export function conditionTakes(condition: unknown, tool: string, command: string
   if (/[`'"\\]|\$[({]|<<|[<>]\(/.test(command)) return true
   const glob = rule.replace(/:\*$/, ' *')
   const bare = glob.endsWith(' *') ? glob.slice(0, -2) : null
-  return command.split(/&&|\|\||[;|&\n(){}]/).some((part) => {
+  return command.split(BETWEEN).some((part) => {
     let text = part.replace(/\s+/g, ' ').trim()
     for (;;) {
       if (globTakes(glob, text) || text === bare) return true
+      if (RUNS_ANOTHER.test(text)) {
+        for (let i = 0, at = text.indexOf(' '); at > 0; i++, at = text.indexOf(' ', at + 1)) {
+          if (i === WORDS_TRIED) return true // more words than are tried: the hook is asked
+          const rest = text.slice(at + 1)
+          if (globTakes(glob, rest) || rest === bare) return true
+        }
+        return false
+      }
       const next = text.replace(IN_FRONT, '')
       if (next === text || !next) return false
       text = next
@@ -220,7 +234,7 @@ type Said = { refusal?: GuardRefusal; /** What the guard puts in the place of th
 
 const cut = (s: string) => { const t = s.trim(); return t.length > REASON_MAX ? `${t.slice(0, REASON_MAX)}…` : t }
 const nameOf = (h: Hook) => (typeof h.command === 'string' ? h.command.replace(/\s+/g, ' ').trim().slice(0, 160) : `type ${String(h.type)}`)
-const noAnswer = (h: Hook, why: string): Said => ({ refusal: { kind: 'no_answer', reason: `The guard \`${nameOf(h)}\` ${why}.` } })
+const noAnswer = (h: Hook, why: string): Said => ({ refusal: { kind: 'no_answer', reason: `The guard \`${nameOf(h)}\` ${clause(why)}.` } })
 
 /** The engine's reading of a PreToolUse hook: exit 2 refuses with its stderr, exit 0 may refuse in JSON. */
 export function readHook(h: Hook, r: ProgramEnd, limitMs: number): Said {
@@ -312,9 +326,23 @@ export function createHostGuards(deps: HostGuardsDeps): HostGuards {
     const spent = () => Math.round(now() - began)
     if (deps.on && !(await deps.on())) return { guards: 0, ms: 0, off: true }
     const base = deps.env()
+    // One end for them all: past it, or when the call is called off, the read of the settings is not waited for and every
+    // hook still running is ended (its process group), which the answer does not wait for either.
+    const ended = new AbortController()
+    const end = () => ended.abort()
+    const timer = setTimeout(end, Math.max(0, answerMs - spent()))
+    off?.addEventListener('abort', end, { once: true })
+    if (off?.aborted) end()
+    const over = new Promise<'over'>((resolve) => { if (ended.signal.aborted) resolve('over'); else ended.signal.addEventListener('abort', () => resolve('over'), { once: true }) })
+    const done = () => { clearTimeout(timer); off?.removeEventListener('abort', end) }
     let found: Awaited<ReturnType<typeof installed>>
-    try { found = await installed() } catch (err) {
-      return { guards: 0, ms: spent(), refusal: { kind: 'no_answer', reason: `The guards there cannot be read: ${(err as Error).message}.` } }
+    try {
+      const read = await Promise.race([installed(), over])
+      if (read === 'over') throw new Error(off?.aborted ? 'the call was stopped' : `no answer in ${Math.round(answerMs / 1000)} s`)
+      found = read
+    } catch (err) {
+      done()
+      return { guards: 0, ms: spent(), refusal: { kind: 'no_answer', reason: `The guards there cannot be read: ${errClause(err)}.` } }
     }
     const env: NodeJS.ProcessEnv = {
       ...base, ...found.env, CLAUDE_PROJECT_DIR: call.cwd,
@@ -333,26 +361,18 @@ export function createHostGuards(deps: HostGuardsDeps): HostGuards {
         chains.set(key, [...(chains.get(key) ?? []), { hook, ask }])
       }
     }
-    // One end for them all: past it, or when the call is called off, every hook still running is ended
-    // (its process group), and the answer does not wait for that.
-    const ended = new AbortController()
-    const end = () => ended.abort()
-    const timer = setTimeout(end, Math.max(0, answerMs - spent()))
-    off?.addEventListener('abort', end, { once: true })
-    if (off?.aborted) end()
-    const over = new Promise<'over'>((resolve) => { if (ended.signal.aborted) resolve('over'); else ended.signal.addEventListener('abort', () => resolve('over'), { once: true }) })
     type Judged = Said & { command?: string }
     const said = await Promise.all([...chains.values()].map(async (chain): Promise<Judged> => {
       let line: string | undefined
       for (const { hook, ask } of chain) {
         const one = await Promise.race([askOne(hook, stdinOf(ask), call.cwd, env, answerMs - spent(), ended.signal), over])
         if (one === 'over' || ended.signal.aborted) return noAnswer(hook, off?.aborted ? 'was not waited for: the call was stopped' : `gave no answer in ${Math.round(answerMs / 1000)} s`)
-        const done: Judged = one.updated ? changeOf(ask, call, one.updated, hook) : one
-        if (done.refusal) return done
-        line = done.command ?? line
+        const judged: Judged = one.updated ? changeOf(ask, call, one.updated, hook) : one
+        if (judged.refusal) return judged
+        line = judged.command ?? line
       }
       return line === undefined ? {} : { command: line }
-    })).finally(() => { clearTimeout(timer); off?.removeEventListener('abort', end) })
+    })).finally(done)
     // A guard's own no is the answer, before one that gave none.
     for (const kind of ['refused', 'asks', 'changes', 'no_answer'] as const) {
       const hit = said.find((x) => x.refusal?.kind === kind)
@@ -398,7 +418,7 @@ export function lineRefusedBy(guards: (home: unknown) => HostGuards): LineRefuse
  * machine last sent it (turns.configure): off for that Walnut's calls only. Kept on disk, so it holds
  * after a restart, before that Walnut links again.
  */
-export function createGuardSwitch(file: string) {
+export function createGuardSwitch(file: string, noteWrite?: (file: string, bytes: number) => void) {
   let off = new Set<string>()
   const ready = fsp.readFile(file, 'utf8').then((text) => {
     const kept = (JSON.parse(text) as { off?: unknown }).off
@@ -413,8 +433,10 @@ export function createGuardSwitch(file: string) {
       else off.add(home)
       await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
       const temp = `${file}.${process.pid}.tmp`
-      await fsp.writeFile(temp, JSON.stringify({ off: [...off] }), { mode: 0o600 })
+      const text = JSON.stringify({ off: [...off] })
+      await fsp.writeFile(temp, text, { mode: 0o600 })
       await fsp.rename(temp, file)
+      noteWrite?.(file, Buffer.byteLength(text))
     },
   }
 }

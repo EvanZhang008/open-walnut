@@ -116,8 +116,10 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
       // A test the server asked for a task's session acts for that task, as the trigger will.
       // Its calls go to the Walnut that asked for the test (the one whose trigger it is).
       const runHome = home || entry?.home
+      const stopped = await guardStop(spec, runHome ?? '', entry?.def.deliver?.taskId)
+      if (demoQuiesce.fenced) throw new Error('triggers.test: Demo is stopping; no check starts')
       const caller = checkCaller ? checkCallers.mint({ ...checkCaller, ...(runHome ? { home: runHome } : {}) }) : null
-      const proc = await guardStop(spec, runHome ?? '', entry?.def.deliver?.taskId) ?? await runCheckProcess(spec, buildCheckStdin(state, now), {
+      const proc = stopped ?? await runCheckProcess(spec, buildCheckStdin(state, now), {
         env: {
           WALNUT_TRIGGER_ID: entry ? entry.def.id : (targetId ?? 'trigger-test'),
           WALNUT_TRIGGER_NAME: entry ? entry.def.name : 'trigger test',

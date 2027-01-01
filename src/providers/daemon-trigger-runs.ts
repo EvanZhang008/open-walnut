@@ -196,16 +196,18 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     home: daemonEnv.HOME || os.homedir(),
   })
   /** A sign-in's probe: a short check of its own, behind the same fence; a stopping Demo starts none (unknown). */
-  async function runSignInProbe(check: string): Promise<{ exitCode: number | null; timedOut?: boolean }> {
-    if (demoQuiesce.fenced) return { exitCode: null }
+  async function runSignInProbe(check: string, home: string): Promise<{ exitCode: number | null; timedOut?: boolean }> {
     // A command from the config, so this machine's guards read it too; one they stop says nothing of the sign-in.
-    return await guardStop({ run: check }, '') ?? await runCheckProcess({ run: check, timeoutSeconds: SIGN_IN_PROBE_TIMEOUT_S }, '{}', { ...checkRunFence() })
+    const stopped = demoQuiesce.fenced ? null : await guardStop({ run: check }, home)
+    if (stopped) return stopped
+    if (demoQuiesce.fenced) return { exitCode: null }
+    return await runCheckProcess({ run: check, timeoutSeconds: SIGN_IN_PROBE_TIMEOUT_S }, '{}', { ...checkRunFence() })
   }
 
   /** The signed-out sign-in a run of this def read through, when the server reads unreadable reports. */
-  async function signedOutOf(def: TriggerDef): Promise<string | undefined> {
+  async function signedOutOf(def: TriggerDef, home: string): Promise<string | undefined> {
     if (def.takesUnreadable !== true || !def.signIns?.length) return undefined
-    const s = await signIns.signedOut(def).catch(() => undefined)
+    const s = await signIns.signedOut(def, home).catch(() => undefined)
     return s?.name
   }
 
@@ -226,6 +228,9 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   // The armed checks whose start still waits on the spawn pool's thread (startDueChecks' limit), and
   // the next due ones started as soon as one of those starts is over (one refill at a time).
   const checkStarts = { n: 0 }
+  // What this tick's checks held the loop for at their own starts (no pool's thread to start them):
+  // those come after the guards' answer, outside startDueChecks' own clock, under the same budget.
+  let onLoopStartMs = 0
   /** Checks in a row whose start never came (TRIGGER_CHECK_OVERDUE_TO_REPORT), and since when; reset by one that started. */
   let overdueChecks = { n: 0, since: 0 }
   let refillQueued = false
@@ -234,7 +239,9 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     refillQueued = true
     queueMicrotask(() => {
       refillQueued = false
-      if (!triggerTickTimer || triggerChecksEnded || demoQuiesce.fenced) return
+      // An aborted check stays due: started again at once, it would end the same way, for ever.
+      if (!triggerTickTimer || triggerChecksEnded || demoTriggerChecks.signal.aborted || demoQuiesce.fenced) return
+      if (onLoopStartMs >= TRIGGER_TICK_START_BUDGET_MS) return // the next tick's
       startDue(Date.now(), newTickTimes())
     })
   }
@@ -396,15 +403,21 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     try {
       checkStarts.n++
       const stopped = await guardStop(check, entry.home, entry.def.deliver?.taskId).finally(() => { checkStarts.n-- })
-      if (demoQuiesce.fenced || triggerChecksEnded) return { outcome: 'quiet', reason: 'demo_stopping' }
+      // Its place is free: the next due check is asked about now, not a tick later.
+      refillChecks()
+      if (demoQuiesce.fenced || triggerChecksEnded || demoTriggerChecks.signal.aborted) return { outcome: 'quiet', reason: 'demo_stopping' }
       if (!stillArmed()) return { outcome: 'quiet' }
       if (!stopped) startedAt = Date.now()
       // Its `walnut` calls act for this trigger's task (trigger-caller-v1), only while it runs.
       const caller = checkCallers.mint({ kind: 'armed', id: entry.def.id, ...(entry.home ? { home: entry.home } : {}) })
-      const proc = stopped ?? await runCheckProcess(check, buildCheckStdin(entry.state, startedAt), {
+      const starting = performance.now()
+      const waitingBefore = checkStarts.n
+      const running = stopped ?? runCheckProcess(check, buildCheckStdin(entry.state, startedAt), {
         env: { WALNUT_TRIGGER_ID: entry.def.id, WALNUT_TRIGGER_NAME: entry.def.name, ...checkCallerEnv(caller.sid, GATEWAY_SOCK_PATH) },
         ...checkRunFence(), startsWaiting: checkStarts, onStarted: refillChecks,
-      }).finally(() => caller.release())
+      })
+      if (checkStarts.n === waitingBefore && !stopped) onLoopStartMs += performance.now() - starting
+      const proc = await Promise.resolve(running).finally(() => caller.release())
       // It never ran, or the process manager ended it (the pool's thread): no strike, nothing changes,
       // and it stays due for the next tick.
       if (proc.notRun) {
@@ -435,7 +448,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       // (trigger-sign-in-core.ts): it could not read, whatever it printed. Asked before `now` is read,
       // as the probe may take a while; a script error with no sign-in out stays a script error.
       const ranQuiet = !error && parsed.ok && !parsed.output.fire && !unreadableOfRun(entry.def, parsed.output)
-      const signedOut = (error && !callFault && !shellBroken && !stopped) || ranQuiet ? await signedOutOf(entry.def) : undefined
+      const signedOut = (error && !callFault && !shellBroken && !stopped) || ranQuiet ? await signedOutOf(entry.def, entry.home) : undefined
       const now = Date.now()
       // A signed-out sign-in is told as could not read (below), never as the machine's.
       const strain = error && !callFault && !signedOut && !shellBroken && !stopped ? checkStrainOf(startedAt, endedAt, machineRecord(startedAt, endedAt)) : null
@@ -743,6 +756,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     const now = Date.now()
     const tick = newTickTimes()
     const t0 = performance.now()
+    onLoopStartMs = 0
     startDue(now, tick)
     const t1 = performance.now()
     deliverUnclaimedFires(now)
