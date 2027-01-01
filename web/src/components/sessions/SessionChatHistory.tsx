@@ -5400,6 +5400,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, () => isAtBottom.current, {
     id: sessionId, toCome: threadsApi.mapToCome, rowsIn: !loading && !phase2Pending && !firstCheckPending,
     inNextLoad: questionInTail(threadTree, threadRows.length, HISTORY_TAIL_LIMIT),
+  }, (write) => {
+    // The one place first (reader-anchor.ts `put`): the map's own hold keeps the top row, as every older hold does, only when there is none.
+    const box = containerRef.current;
+    if (!box || readerAnchor.put()) return;
+    toldAsHeld(lineAnchor, box, write);
+    readerAnchor.held();
   });
   const mapCounts = useMemo(
     () => (threadMap.drawn ? threadCounts(threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys) : null),

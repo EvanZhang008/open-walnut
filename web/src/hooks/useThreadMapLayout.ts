@@ -78,6 +78,8 @@ export function useThreadMapLayout(
   input: MapRowsInput,
   isFollowingBottom?: () => boolean,
   chat?: MapChat,
+  /** Keeps the reader where he is as the gutter changes: runs `write`, which keeps the top row, unless it kept his line itself. */
+  keep: (write: () => void) => void = (write) => write(),
 ): ThreadMapLayout {
   const [collapsed, setCollapsed] = useThreadMapCollapsed();
   const { tree, index, pins, live, pending, drafts, currentKey, doneGroupsOpen } = input;
@@ -121,6 +123,8 @@ export function useThreadMapLayout(
   const last = useRef<{ shape: ThreadMapShape | null; width: number; measured: boolean }>({ shape: null, width: 0, measured: false });
   const followRef = useRef(isFollowingBottom);
   followRef.current = isFollowingBottom;
+  const keepRef = useRef(keep);
+  keepRef.current = keep;
   useLayoutEffect(() => {
     const prev = last.current;
     last.current = { shape, width: panelWidth, measured: width > 0 };
@@ -141,8 +145,10 @@ export function useThreadMapLayout(
     const before = topRow(el);
     applyGutter(el, shape, panelWidth);
     if (!before) return;
-    const after = before.row.getBoundingClientRect().top;
-    if (Math.abs(after - before.top) >= 1) el.scrollTop += after - before.top;
+    keepRef.current(() => {
+      const after = before.row.getBoundingClientRect().top;
+      if (Math.abs(after - before.top) >= 1) el.scrollTop += after - before.top;
+    });
   }, [containerRef, shape, panelWidth, width]);
 
   // The gutter the next render will set, put in the DOM at once and recorded as
