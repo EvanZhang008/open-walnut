@@ -204,6 +204,8 @@ SOURCES=(
   src/providers/task-dir-inspect.ts
   src/providers/task-dir-builds.ts
   src/providers/task-dir-paths.ts
+  src/providers/task-dir-park.ts
+  src/providers/task-dir-pack.ts
   src/providers/transcript-archive.ts
   src/providers/transcript-archive-worker.ts
   src/providers/transcript-remote-retry.ts

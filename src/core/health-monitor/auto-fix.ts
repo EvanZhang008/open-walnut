@@ -40,10 +40,14 @@ export function diskSweepDetail(rows: readonly SweepRow[], copies: ReadonlyArray
   const checkouts = sum((r) => repos(r.pruned) + repos(r.reposPruned))
   const outputs = sum((r) => builds(r.pruned) + builds(r.buildsPruned) + (r.workspaceBuilds ?? 0))
   const caches = sum((r) => r.cachesPruned?.bytes ?? 0)
+  const parked = sum((r) => (r.parked ?? []).reduce((n, p) => n + p.repos.length, 0))
+  const packed = sum((r) => (r.filesPacked ?? []).reduce((n, p) => n + p.fromBytes - p.toBytes, 0))
   const saved = copies.reduce((n, c) => n + Math.max(0, c.before - c.after), 0) / GiB
   const did = [
     ...(removed > 0 ? [`${count(removed, 'directory', 'directories')} removed`] : []),
     ...(checkouts > 0 ? [`${count(checkouts, 'idle checkout')} removed`] : []),
+    ...(parked > 0 ? [`${count(parked, 'idle checkout')} put away`] : []),
+    ...(packed > 0 ? [`${size(packed)} saved by compressing idle files`] : []),
     ...(outputs > 0 ? [`${count(outputs, 'build folder')} removed`] : []),
     ...(caches > 0 ? [`${size(caches)} of caches removed`] : []),
     ...(copies.length > 0 ? [`${count(copies.length, 'data copy', 'data copies')} compressed (${saved.toFixed(1)} GB saved)`] : []),

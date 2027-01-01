@@ -26,6 +26,7 @@ import path from 'node:path'
 import { TASK_DIR_MARKER, isTaskDirId, taskDirPath } from '../lib/task-dir.js'
 import type { SweepStop, SweepStopWhy } from './task-dir-sweep-gate.js'
 import { borrowsUnknownOf, createBorrowIndex, type BorrowAnswer, type BorrowsUnknown } from './task-dir-borrow-index.js'
+import { parkCheckout } from './task-dir-park.js'
 import { readMarkerAsync, stampLooked } from './task-dir-markers.js'
 import { MAX_DIRS, defaultGitRunner, findRepos, hasLocalChanges, inspectTaskDir, type FoundRepo, type GitRunner } from './task-dir-inspect.js'
 import { isDisposableIgnored, isRebuildableIgnored, pruneBuildsUnder } from './task-dir-builds.js'
@@ -36,6 +37,8 @@ export { taskDirRoot, taskDirPath, isTaskDirId, TASK_DIR_MARKER } from '../lib/t
 export { ensureTaskDir, listTaskDirs, type TaskDirEntry } from './task-dir-markers.js'
 export { defaultGitRunner, gitRunnerWith, inspectTaskDir, unmergedWork, volatileRoots, type GitRunner, type TaskDirInspection } from './task-dir-inspect.js'
 export { LIVE_MIN_IDLE_MS, pruneWorkspaceBuilds, readOpenPaths, taskDirInUse, type HostWork, type WorkspaceBuildPrune } from './task-dir-builds.js'
+export { parkCheckout, PARKED_NOTE, type ParkResult } from './task-dir-park.js'
+export { packTaskFiles, type PackFilesResult } from './task-dir-pack.js'
 export { taskDirSizes, type TaskDirSize } from './task-dir-sizes.js'
 export { createBorrowIndex, BORROW_INDEX_FILE, type BorrowIndex, type BorrowAnswer, type BorrowsUnknown } from './task-dir-borrow-index.js'
 export { createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, SWEEP_COMMANDS, type SweepStop, type SweepStopWhy } from './task-dir-sweep-gate.js'
@@ -195,8 +198,11 @@ export async function removeTaskDirs(
 // already done, and the Mac fell under 25 GB free.
 
 
+/** A checkout whose files were put away (task-dir-park.ts): `bytes` as du counts them, blocks another copy shares included. */
+export interface ParkedRepo { repo: string; files: number; bytes: number }
 export interface PruneResult {
-  pruned: Array<{ taskId: string; repos: string[]; builds: string[] }>
+  /** `parked`: checkouts that stay with their files put away. `whole`: idle ones that could not be, and why. */
+  pruned: Array<{ taskId: string; repos: string[]; builds: string[]; parked?: ParkedRepo[]; whole?: Array<{ repo: string; why: string }> }>
   kept: Array<{ taskId: string; reasons: string[] }>
   missing: string[]
   /** The ids a checkpoint stopped before or inside (`stop`): left unstamped, asked again next round. */
@@ -237,6 +243,28 @@ export interface PruneOptions {
   lenders?: () => Promise<BorrowAnswer | null>
   /** For `worktree prune` after a removal: a git the stop does not end. */
   cleanupGit?: GitRunner
+  /** Park each repo that stays (task-dir-park.ts); the open files, read right before one is. */
+  park?: { openPaths: () => Promise<string[] | null> }
+}
+
+type PrunedDir = PruneResult['pruned'][number]
+/** Park one repo of `done`'s directory and say there what came of it. */
+async function parkInto(done: PrunedDir, dir: string, repoDir: string, ctx: {
+  git: GitRunner; cleanupGit?: GitRunner; root: string; dryRun?: boolean; stop?: SweepStop
+  openPaths: () => Promise<string[] | null>; unused: () => Promise<boolean>
+}): Promise<void> {
+  const realDir = await real(repoDir)
+  const res = await parkCheckout(repoDir, {
+    git: ctx.git, writeGit: cleanupGitOf(ctx), root: ctx.root, dryRun: ctx.dryRun, stopped: () => !!ctx.stop?.(),
+    unused: async () => {
+      if (!(await ctx.unused())) return false
+      const open = await ctx.openPaths().catch(() => null)
+      return open !== null && !(await realAll(open)).some((o) => within(o, realDir))
+    },
+  })
+  const repo = path.relative(dir, repoDir)
+  if (res.parked) (done.parked ??= []).push({ repo, files: res.files, bytes: res.bytes })
+  else (done.whole ??= []).push({ repo, why: res.why ?? '' })
 }
 
 /** The repos under `dir` that no other repo found there holds (a clone kept inside a clone goes with it). */
@@ -330,7 +358,7 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
     }
     let before: fs.Stats | null = null
     try { before = await fsp.stat(dir) } catch { /* gone */ }
-    const done = { taskId: id, repos: [] as string[], builds: [] as string[] }
+    const done: PrunedDir = { taskId: id, repos: [], builds: [] }
     const repos: FoundRepo[] = []
     const walk: { dirs: number; stop?: SweepStop; stopped?: SweepStopWhy } = { dirs: MAX_DIRS, stop: opts.stop }
     if (!opts.buildsOnly) await findRepos(dir, 0, repos, walk)
@@ -340,6 +368,7 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
       if (gone === 'stop' && !stoppedHere) stoppedHere = opts.stop?.() ?? null
       if (gone === 'stop') break
       if (gone === 'removed') done.repos.push(path.relative(dir, repo.dir))
+      else if (opts.park && repo.kind === 'work') await parkInto(done, dir, repo.dir, { git, cleanupGit: opts.cleanupGit, root: realRoot, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.park.openPaths, unused })
     }
     const pass = await pruneBuildsUnder(dir, {
       git, idleBefore: live && inUse && opts.liveIdleBefore !== undefined ? Math.min(opts.idleBefore ?? Date.now(), opts.liveIdleBefore) : opts.idleBefore,
@@ -357,7 +386,7 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
       const at = (opts.now ?? new Date()).toISOString()
       // buildsCheckedAt every time, deferred too: the leader asks the least recently looked at first.
       // The time read before anything went is put back: a prune is not a use.
-      await stampLooked([{ dir, before }], opts.buildsOnly ? (deferred ? { buildsCheckedAt: at } : { buildsPrunedAt: at, buildsCheckedAt: at }) : { prunedAt: at })
+      await stampLooked([{ dir, before }], opts.buildsOnly ? (deferred ? { buildsCheckedAt: at } : { buildsPrunedAt: at, buildsCheckedAt: at }) : { prunedAt: at, ...(opts.park ? { parkedAt: at } : {}) })
     }
     res.pruned.push(done)
   }
@@ -381,6 +410,8 @@ export interface RepoPruneOptions {
   dryRun?: boolean
   /** A repo touched at or after this time (ms) stays: its work tree, its git dir's HEAD, index and reflog. */
   idleBefore: number
+  /** Park an idle repo that stays (task-dir-park.ts), and the task's latest one once untouched since this time (ms). Absent: none is parked. */
+  parkLatestBefore?: number
   /** Every path a process has open (cwd, open or mapped file); null = could not tell, so nothing goes. Read before each removal. */
   openPaths: () => Promise<string[] | null>
   now?: Date
@@ -450,13 +481,14 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
     const walk: { dirs: number; stop?: SweepStop; stopped?: SweepStopWhy } = { dirs: MAX_DIRS, stop: opts.stop }
     await findRepos(dir, 0, repos, walk)
     if (walk.stopped) { if (before && !opts.dryRun) await fsp.utimes(dir, before.atime, before.mtime).catch(() => {}); stopAt(res, list, i, walk.stopped); break }
-    const touched: Array<{ dir: string; real: string; at: number }> = []
-    for (const r of topRepos(repos, dir)) touched.push({ dir: r.dir, real: await real(r.dir), at: await repoTouchedAt(r.dir, git) })
+    const touched: Array<{ dir: string; kind: FoundRepo['kind']; real: string; at: number }> = []
+    for (const r of topRepos(repos, dir)) touched.push({ dir: r.dir, kind: r.kind, real: await real(r.dir), at: await repoTouchedAt(r.dir, git) })
     // The task's latest checkout stays whatever its age: an open task comes back to it. A repo
     // whose time cannot be read is never "the latest" (it would shield nothing) and never goes.
     const known = touched.filter((r) => Number.isFinite(r.at)).sort((a, b) => b.at - a.at)
     const idle = known.slice(1).filter((r) => r.at < opts.idleBefore && !keepPaths.some((k) => within(k, r.real)))
-    const done = { taskId: id, repos: [] as string[], builds: [] as string[] }
+    const done: PrunedDir = { taskId: id, repos: [], builds: [] }
+    let stoppedHere: SweepStopWhy | null = null
     if (idle.length > 0) {
       if (borrowed === undefined) borrowed = borrowedIn(await askLenders(opts.lenders ?? walkLenders(realRoot, opts.stop), res, opts.stop))
       if (!borrowed) {
@@ -464,7 +496,6 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
         if (stopWhy) { stopAt(res, list, i, stopWhy); break }
         res.kept.push({ taskId: id, reasons: ['could not check which repos borrow objects'] }); continue
       }
-      let stoppedHere: SweepStopWhy | null = null
       // Open files that cannot be read now will not read for the next clone either: the rest waits.
       let openUnknown = false
       for (const r of idle) {
@@ -492,11 +523,20 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
           if (stoppedHere || openUnknown) break
         }
       }
-      // Stopped inside it: what went is reported, it is not stamped, and the rest is asked again.
-      if (stoppedHere) {
-        if (before && !opts.dryRun) await fsp.utimes(dir, before.atime, before.mtime).catch(() => {})
-        res.pruned.push(done); stopAt(res, list, i, stoppedHere); break
-      }
+    }
+    // What stays, for its own work or as the latest, keeps that work and gives its files back.
+    const parkLatestBefore = opts.parkLatestBefore
+    if (parkLatestBefore !== undefined) for (const [n, r] of known.entries()) {
+      stoppedHere ??= opts.stop?.() ?? null
+      if (stoppedHere) break
+      const since = n === 0 ? Math.min(parkLatestBefore, opts.idleBefore) : opts.idleBefore
+      if (r.at >= since || r.kind !== 'work' || done.repos.includes(path.relative(dir, r.dir)) || keepPaths.some((k) => within(k, r.real))) continue
+      await parkInto(done, dir, r.dir, { git, cleanupGit: opts.cleanupGit, root: realRoot, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.openPaths, unused: async () => !opts.stop?.() && (await repoTouchedAt(r.dir, git)) < since })
+    }
+    // Stopped inside it: what went is reported, it is not stamped, and the rest is asked again.
+    if (stoppedHere) {
+      if (before && !opts.dryRun) await fsp.utimes(dir, before.atime, before.mtime).catch(() => {})
+      res.pruned.push(done); stopAt(res, list, i, stoppedHere); break
     }
     if (!opts.dryRun) looked.push({ dir, before })
     res.pruned.push(done)

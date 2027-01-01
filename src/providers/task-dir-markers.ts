@@ -10,8 +10,8 @@ import path from 'node:path'
 import { TASK_DIR_MARKER, isTaskDirId, taskDirPath } from '../lib/task-dir.js'
 
 /** `home` is the data home of the Walnut that first made it: a host two Walnuts share keeps each one's dirs apart. */
-/** `removeCheckedAt` / `buildsCheckedAt`: when a sweep last looked and kept it, so the leader asks the least recently looked at first. */
-export interface Marker { taskId: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; removeCheckedAt?: string; buildsCheckedAt?: string }
+/** `removeCheckedAt` / `buildsCheckedAt`: when a sweep last looked and kept it, so the leader asks the least recently looked at first. `parkedAt`: a finished task's clones that stayed were parked too (task-dir-park.ts); `filesPackedAt` / `filesPackedTo`: when its idle files were last packed, and the time up to which files had been idle then (task-dir-pack.ts). */
+export interface Marker { taskId: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; parkedAt?: string; filesPackedAt?: string; filesPackedTo?: string; removeCheckedAt?: string; buildsCheckedAt?: string }
 
 /**
  * Each directory's marker changes one at a time: a session start's ensureTaskDir and a sweep's
@@ -113,7 +113,7 @@ export async function ensureTaskDir(root: string, taskId: unknown, home?: unknow
   }
 }
 
-export interface TaskDirEntry { taskId: string; path: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; removeCheckedAt?: string; buildsCheckedAt?: string; mtimeMs: number }
+export interface TaskDirEntry { taskId: string; path: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; parkedAt?: string; filesPackedAt?: string; removeCheckedAt?: string; buildsCheckedAt?: string; mtimeMs: number }
 
 export async function listTaskDirs(root: string): Promise<TaskDirEntry[]> {
   let names: string[]
@@ -126,7 +126,7 @@ export async function listTaskDirs(root: string): Promise<TaskDirEntry[]> {
     if (!marker || marker.taskId !== name) continue
     let mtimeMs = 0
     try { mtimeMs = (await fsp.stat(dir)).mtimeMs } catch { continue }
-    out.push({ taskId: name, path: dir, home: marker.home, createdAt: marker.createdAt, lastUsedAt: marker.lastUsedAt, prunedAt: marker.prunedAt, buildsPrunedAt: marker.buildsPrunedAt, reposPrunedAt: marker.reposPrunedAt, removeCheckedAt: marker.removeCheckedAt, buildsCheckedAt: marker.buildsCheckedAt, mtimeMs })
+    out.push({ taskId: name, path: dir, home: marker.home, createdAt: marker.createdAt, lastUsedAt: marker.lastUsedAt, prunedAt: marker.prunedAt, buildsPrunedAt: marker.buildsPrunedAt, reposPrunedAt: marker.reposPrunedAt, parkedAt: marker.parkedAt, filesPackedAt: marker.filesPackedAt, removeCheckedAt: marker.removeCheckedAt, buildsCheckedAt: marker.buildsCheckedAt, mtimeMs })
   }
   return out
 }

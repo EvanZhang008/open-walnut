@@ -95,6 +95,35 @@ export function taskDirRepoIdleDays(env: Env, lowDisk = false): number {
   return days > 0 && lowDisk ? Math.min(days, TASK_DIR_REPO_IDLE_DAYS_LOW_DISK) : days
 }
 
+/**
+ * Days the LATEST clone of an open task stays untouched before its files are put away
+ * (task-dir-park.ts); the task's other clones that hold work of their own wait the repo idle days.
+ * 0 turns parking off, a finished task's clones included. Three days: a weekend away costs nothing,
+ * and one git command brings the files back.
+ */
+export const TASK_DIR_PARK_LATEST_DAYS = 3
+/** The same while this machine's disk is low. */
+export const TASK_DIR_PARK_LATEST_DAYS_LOW_DISK = 1
+
+export function taskDirParkLatestDays(env: Env, lowDisk = false): number {
+  const raw = env.WALNUT_TASK_DIR_PARK_LATEST_DAYS
+  const n = raw === undefined || raw === '' ? TASK_DIR_PARK_LATEST_DAYS : Number(raw)
+  const days = Number.isFinite(n) && n >= 0 ? n : TASK_DIR_PARK_LATEST_DAYS
+  return days > 0 && lowDisk ? Math.min(days, TASK_DIR_PARK_LATEST_DAYS_LOW_DISK) : days
+}
+
+/** Days a task's own file stays untouched before macOS keeps it compressed (task-dir-pack.ts); 0 turns it off. Nothing in it changes, so a day is enough. */
+export const TASK_DIR_PACK_IDLE_DAYS = 1
+/** The same while this machine's disk is low, or under its everyday free target. */
+export const TASK_DIR_PACK_IDLE_DAYS_SOON = 0.25
+
+export function taskDirPackIdleDays(env: Env, soon = false): number {
+  const raw = env.WALNUT_TASK_DIR_PACK_IDLE_DAYS
+  const n = raw === undefined || raw === '' ? TASK_DIR_PACK_IDLE_DAYS : Number(raw)
+  const days = Number.isFinite(n) && n >= 0 ? n : TASK_DIR_PACK_IDLE_DAYS
+  return days > 0 && soon ? Math.min(days, TASK_DIR_PACK_IDLE_DAYS_SOON) : days
+}
+
 /** Hours Xcode's compile caches stay untouched before a low disk on this machine takes them (env WALNUT_XCODE_CACHE_IDLE_HOURS, 0 = never). */
 export const XCODE_CACHE_IDLE_HOURS = 6
 

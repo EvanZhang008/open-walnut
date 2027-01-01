@@ -184,7 +184,7 @@ import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
 import { checkoutShareGitShim, dropCheckoutShareEnv } from './checkout-share.js'
-import { setRemoteReader, RemoteReadUnsupportedError, restoreForStart, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, compileInPs, pruneCacheEntries, pruneXcodeCaches, xcodeCacheDirs, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { setRemoteReader, RemoteReadUnsupportedError, restoreForStart, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, compileInPs, pruneCacheEntries, pruneXcodeCaches, xcodeCacheDirs, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, packTaskFiles, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -2229,6 +2229,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'taskdir.prune': return cmdTaskDirPrune(ws, id as number, cmd)
     case 'taskdir.pruneBuilds': return cmdTaskDirPrune(ws, id as number, cmd, true)
     case 'taskdir.pruneRepos': return cmdTaskDirPruneRepos(ws, id as number, cmd)
+    case 'taskdir.packFiles': return cmdTaskDirPackFiles(ws, id as number, cmd)
     case 'workspace.pruneBuilds': return cmdWorkspacePruneBuilds(ws, id as number, cmd)
     case 'taskdir.sizes': return cmdTaskDirSizes(ws, id as number, cmd)
     case 'transcript.archive': return cmdTranscriptArchive(ws, id as number, cmd)
@@ -7172,6 +7173,11 @@ function hostWorkNow(): HostWork[] {
   return work
 }
 const taskDirBusy = (dir: string, taskId: string) => taskDirInUse(dir, taskId, hostWorkNow())
+/** What is open under the task directories right now, the folders this host's sessions and commands work in included; null when it cannot be told. */
+const taskDirOpenPaths = (stop: SweepStop) => async (): Promise<string[] | null> => {
+  const open = await readOpenPaths(TASK_DIR_ROOT, childUse, stop)
+  return open && [...open, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
+}
 /** git for a task dir sweep (task-dir-core.ts), started as every child of this runtime, bounded and ended by the sweep's stop. */
 const sweepGit = (stop: SweepStop) => gitRunnerWith(childUse, stop)
 
@@ -7412,13 +7418,10 @@ async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Rec
     const idleBefore = typeof cmd.idleBefore === 'number' && Number.isFinite(cmd.idleBefore) ? cmd.idleBefore : Date.now()
     // `live`: directories in use too, behind the open-file check; `liveIdleBefore` their own idle time.
     const liveIdleBefore = typeof cmd.liveIdleBefore === 'number' && Number.isFinite(cmd.liveIdleBefore) ? cmd.liveIdleBefore : undefined
-    const openPaths = cmd.live === true ? async () => {
-      const open = await readOpenPaths(TASK_DIR_ROOT, childUse, stop)
-      return open && [...open, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
-    } : undefined
+    const openPaths = cmd.live === true ? taskDirOpenPaths(stop) : undefined
     const result = buildsOnly
       ? await pruneTaskBuilds(TASK_DIR_ROOT, ids, { busy, idleBefore, liveIdleBefore, openPaths, git: sweepGit(stop), stop })
-      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
+      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop), ...(cmd.park === true ? { park: { openPaths: taskDirOpenPaths(stop) } } : {}) })
     if (result.pruned.length > 0 || result.kept.length > 0) logMsg('info', buildsOnly ? 'task dir builds pruned' : 'task dirs pruned', { pruned: result.pruned, kept: result.kept })
     return { ...result }
   })
@@ -7435,13 +7438,28 @@ async function cmdTaskDirPruneRepos(ws: ServerWebSocket<WsData>, id: number, cmd
   const idleBefore = Math.min(cmd.idleBefore, Date.now() - 3_600_000)
   return runSweep(ws, id, cmd, 'taskdir.pruneRepos', async (stop) => {
     // Read anew right before each removal (pruneOpenTaskRepos asks once per clone it is about to delete).
-    const openPaths = async (): Promise<string[] | null> => {
-      const o = await readOpenPaths(TASK_DIR_ROOT, childUse, stop)
-      return o && [...o, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
-    }
-    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { idleBefore, openPaths, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
+    const openPaths = taskDirOpenPaths(stop)
+    const parkLatestBefore = typeof cmd.parkLatestBefore === 'number' && Number.isFinite(cmd.parkLatestBefore) ? { parkLatestBefore: cmd.parkLatestBefore } : {}
+    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { idleBefore, ...parkLatestBefore, openPaths, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
     const pruned = result.pruned.filter((p) => p.repos.length > 0)
     if (pruned.length > 0) logMsg('info', 'task dir idle repos removed', { pruned })
+    const parked = result.pruned.filter((p) => p.parked || p.whole).map(({ taskId, parked, whole }) => ({ taskId, parked, whole }))
+    if (parked.length > 0) logMsg('info', 'task dir idle repos parked', { parked })
+    return { ...result }
+  })
+}
+
+/**
+ * `taskdir.packFiles {taskIds, idleBefore}` (task-dir-pack-files-v1): a task's own idle files kept
+ * compressed by macOS, each with the content, name and times it had (task-dir-pack.ts).
+ */
+async function cmdTaskDirPackFiles(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+  const ids = Array.isArray(cmd.taskIds) ? cmd.taskIds : []
+  if (typeof cmd.idleBefore !== 'number' || !Number.isFinite(cmd.idleBefore)) return sendError(ws, id, 'taskdir.packFiles needs idleBefore')
+  const idleBefore = Math.min(cmd.idleBefore, Date.now() - 3_600_000)
+  return runSweep(ws, id, cmd, 'taskdir.packFiles', async (stop) => {
+    const result = await packTaskFiles(TASK_DIR_ROOT, ids, { idleBefore, openPaths: taskDirOpenPaths(stop), use: childUse, stop })
+    if (result.packed.length > 0 || result.failed) logMsg('info', 'task dir files packed', { packed: result.packed, failed: result.failed ?? 0 })
     return { ...result }
   })
 }

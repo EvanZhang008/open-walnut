@@ -63,7 +63,7 @@ export const REPEATABLE_COMMANDS: Readonly<Record<string, string>> = { ...REPEAT
  */
 export const SWEEP_YIELDS: Readonly<Record<string, string>> = {
   'taskdir.remove': 'stops between directories', 'taskdir.prune': 'stops between directories, repos and build folders',
-  'taskdir.pruneBuilds': 'stops between directories and build folders', 'taskdir.pruneRepos': 'stops between directories and repos',
+  'taskdir.pruneBuilds': 'stops between directories and build folders', 'taskdir.pruneRepos': 'stops between directories and repos', 'taskdir.packFiles': 'stops between files',
   'taskdir.pruneCaches': 'stops between cache entries', 'workspace.pruneBuilds': 'stops between workspaces and build folders',
 }
 

@@ -1,5 +1,5 @@
 /**
- * The task-dir sweeps on a host (taskdir.remove, prune, pruneBuilds, pruneRepos, pruneCaches): one at
+ * The task-dir sweeps on a host (taskdir.remove, prune, pruneBuilds, pruneRepos, packFiles, pruneCaches): one at
  * a time, each within a time budget, each able to stop at a checkpoint.
  *
  * 2026-12-12, a dev host with 1,588 task directories under heavy load: a remove ran about 20
@@ -39,7 +39,7 @@ export interface SweepStop {
 }
 
 /** The sweep commands the gate runs one at a time on a host. */
-export const SWEEP_COMMANDS: readonly string[] = ['taskdir.remove', 'taskdir.prune', 'taskdir.pruneBuilds', 'taskdir.pruneRepos', 'taskdir.pruneCaches']
+export const SWEEP_COMMANDS: readonly string[] = ['taskdir.remove', 'taskdir.prune', 'taskdir.pruneBuilds', 'taskdir.pruneRepos', 'taskdir.packFiles', 'taskdir.pruneCaches']
 
 /**
  * The budget a sweep takes when its caller names none: an older leader, whose timeout is 120 s for

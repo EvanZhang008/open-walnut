@@ -199,6 +199,33 @@ describe('sweepTaskDirsOnce', () => {
     expect(res).toEqual([{ host: '__local__', buildsPruned: [{ taskId: 'lead', repos: [], builds: ['node_modules'] }] }])
   })
 
+  it('a host that can park is told how long the latest clone waits, here sooner on a low disk; one pruned before that is asked once more; an older host is told nothing new', async () => {
+    const tasks = [task('open', 'IN_PROGRESS'), task('done', 'COMPLETE', 3)]
+    const dirs: TaskDirEntry[] = [dir('open', 1), { ...dir('done', 4), prunedAt: iso(1) }]
+    const caps = ['task-dir-v1', 'task-dir-prune-v1', 'task-dir-prune-repos-v1']
+    const sent = (c: ReturnType<typeof fakeConn>, cmd: string) => c.calls.find((x) => x[0] === cmd)?.[1]
+    const go = async (c: ReturnType<typeof fakeConn>, lowDisk: boolean) => { await sweepTaskDirsOnce({ conns: [c.conn], loadTasks: async () => tasks, now: NOW, lowDisk, sessionFolders: async () => [] }); return c }
+    const calm = await go(fakeConn('__local__', [...caps, 'task-dir-park-v1'], dirs), false)
+    expect(sent(calm, 'taskdir.pruneRepos')?.parkLatestBefore).toBe(NOW - 3 * DAY)
+    expect(sent(calm, 'taskdir.prune')).toMatchObject({ taskIds: [{ taskId: 'done' }], park: true })
+    expect(sent(await go(fakeConn('__local__', [...caps, 'task-dir-park-v1'], dirs), true), 'taskdir.pruneRepos')?.parkLatestBefore).toBe(NOW - DAY)
+    const older = await go(fakeConn('devbox', caps, dirs), false)
+    expect(sent(older, 'taskdir.pruneRepos')).not.toHaveProperty('parkLatestBefore')
+    expect(sent(older, 'taskdir.prune')).toBeUndefined()
+    const parked = [dirs[0], { ...dirs[1], parkedAt: iso(1) }]
+    expect(sent(await go(fakeConn('__local__', [...caps, 'task-dir-park-v1'], parked), false), 'taskdir.prune')).toBeUndefined()
+  })
+
+  it("packs every task's own idle files, open or done, once an idle period, and a finished one no more after that", async () => {
+    const tasks = [task('open', 'IN_PROGRESS'), task('again', 'IN_PROGRESS'), task('just', 'IN_PROGRESS'), task('done', 'COMPLETE', 2), task('settled', 'COMPLETE', 2)]
+    const dirs: TaskDirEntry[] = [dir('open', 9), { ...dir('again', 9), filesPackedAt: iso(2) }, { ...dir('just', 9), filesPackedAt: iso(0.1) }, dir('done', 9), { ...dir('settled', 9), filesPackedAt: iso(3) }]
+    const conn = fakeConn('__local__', ['task-dir-v1', 'task-dir-pack-files-v1'], dirs)
+    const older = fakeConn('devbox', ['task-dir-v1'], dirs)
+    await sweepTaskDirsOnce({ conns: [conn.conn, older.conn], loadTasks: async () => tasks, now: NOW, lowDisk: false })
+    expect(conn.calls.find((c) => c[0] === 'taskdir.packFiles')?.[1]).toMatchObject({ taskIds: ['open', 'done', 'again'], idleBefore: NOW - DAY })
+    expect(older.calls.some((c) => c[0] === 'taskdir.packFiles')).toBe(false)
+  })
+
   it("asks a host with task-dir-prune-repos-v1 for every open task's idle clones, a day idle or 6 hours on this machine's low disk; an older host never", async () => {
     const dirs = [dir('open', 0.1), dir('waiting', 5), dir('done', 0.1)]
     const both = fakeConn('__local__', ['task-dir-v1', 'task-dir-prune-repos-v1'], dirs)

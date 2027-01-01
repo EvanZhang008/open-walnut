@@ -31,9 +31,15 @@ describe('task directory busy check in the daemon', () => {
   it('reads the open files for a low-disk prune of directories in use', () => {
     const body = fnBody(src, 'cmdTaskDirPrune')
     expect(body).toMatch(/cmd\.live === true/)
+    expect(body).toMatch(/openPaths = cmd\.live === true \? taskDirOpenPaths\(stop\)/)
+  })
+
+  it('every command that removes, parks or packs in a directory in use reads the open files and the folders of live work', () => {
     // The daemon passes its runtime's child-process use as the second argument.
-    expect(body).toMatch(/readOpenPaths\(TASK_DIR_ROOT, childUse(, stop)?\)/)
-    expect(body).toMatch(/openPaths/)
+    const open = src.slice(src.indexOf('const taskDirOpenPaths ='), src.indexOf('const taskDirOpenPaths =') + 500)
+    expect(open).toMatch(/readOpenPaths\(TASK_DIR_ROOT, childUse, stop\)/)
+    expect(open).toMatch(/hostWorkNow\(\)\.map\(\(w\) => w\.cwd\)/)
+    for (const cmd of ['cmdTaskDirPrune', 'cmdTaskDirPruneRepos', 'cmdTaskDirPackFiles']) expect(fnBody(src, cmd), cmd).toMatch(/taskDirOpenPaths\(stop\)/)
   })
 
   it('task-dir commands use taskDirBusy, never their own string test', () => {

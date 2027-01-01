@@ -35,6 +35,14 @@
  * task-dir-prune-repos-v1: never its latest clone, one with work of its own, one holding a folder
  * its sessions work in, or one a process has a file in (task-dir-core.ts pruneOpenTaskRepos).
  *
+ * A clone that stays for its own work (a commit nobody landed, a change nobody committed), and an open
+ * task's latest one after 3 idle days, gives its files back and keeps that work, on a host with
+ * task-dir-park-v1 (task-dir-park.ts; WALNUT_TASK_DIR_PARK_LATEST_DAYS, 0 = off). And a task's own
+ * files untouched for a day are kept compressed by macOS, content and name as they were, on a host
+ * with task-dir-pack-files-v1 (task-dir-pack.ts; WALNUT_TASK_DIR_PACK_IDLE_DAYS, 0 = off). 2027-01-01:
+ * 24 GB stood in the Mac's task directories, 7 of it files of clones kept for a few commits each and
+ * 16 of it plain files no rule covered.
+ *
  * While the disk is low, an open task whose own directory is over a limit is
  * told to clear it (task-dir-size-notice.ts): run folders and data copies are
  * the task's to judge, so nothing of them is deleted here.
@@ -61,9 +69,9 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
-import { taskDirBuildIdleDays, taskDirFreeTargetBytes, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays, xcodeCacheIdleHours } from '../lib/task-dir.js'
+import { taskDirBuildIdleDays, taskDirFreeTargetBytes, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPackIdleDays, taskDirParkLatestDays, taskDirPruneDays, taskDirRepoIdleDays, xcodeCacheIdleHours } from '../lib/task-dir.js'
 import { heldRoomBytes } from './wake-reserve.js'
-import type { TaskDirEntry, RemoveResult, PruneResult, BorrowsUnknown } from '../providers/task-dir-core.js'
+import type { TaskDirEntry, RemoveResult, PruneResult, PackFilesResult, BorrowsUnknown } from '../providers/task-dir-core.js'
 
 const DAY_MS = 86_400_000
 const FIRST_SWEEP_MS = 15 * 60_000
@@ -73,7 +81,7 @@ const LOW_DISK_CHECK_MS = 5 * 60_000
 const LOW_DISK_SWEEP_MS = 60 * 60_000
 /** How long a host may work on one sweep command (task-dir-sweep-gate.ts budgetMs), and the wait for its answer past that. */
 export const SWEEP_BUDGET_MS: Readonly<Record<string, number>> = {
-  'taskdir.remove': 120_000, 'taskdir.prune': 240_000, 'taskdir.pruneBuilds': 240_000, 'taskdir.pruneRepos': 240_000, 'taskdir.pruneCaches': 240_000,
+  'taskdir.remove': 120_000, 'taskdir.prune': 240_000, 'taskdir.pruneBuilds': 240_000, 'taskdir.pruneRepos': 240_000, 'taskdir.packFiles': 240_000, 'taskdir.pruneCaches': 240_000,
 }
 export const SWEEP_ANSWER_MARGIN_MS = 60_000
 /** A host without task-dir-sweep-gate-v1 whose sweep command timed out may still run it: left alone this long. */
@@ -122,11 +130,11 @@ export function pickRemovable(
   return out
 }
 
-/** The task ids whose directories may be pruned now: done a day, unused a day, not pruned since that use, not removed this round (one the removal kept for its work is pruned). */
+/** The task ids whose directories may be pruned now: done a day, unused a day, not pruned since that use, not removed this round (one the removal kept for its work is pruned). `park`: one pruned before its clones could be parked is asked once more. */
 export function pickPrunable(
   dirs: TaskDirEntry[],
   tasks: Map<string, TaskStateForSweep>,
-  opts: { now: number; pruneDays: number; removed: ReadonlySet<string> },
+  opts: { now: number; pruneDays: number; removed: ReadonlySet<string>; park?: boolean },
 ): string[] {
   if (!(opts.pruneDays > 0)) return []
   const waitMs = opts.pruneDays * DAY_MS
@@ -138,7 +146,7 @@ export function pickPrunable(
     const doneAt = ms(task.completed_at) || ms(task.phase_changed_at) || ms(task.updated_at)
     const lastUsed = Math.max(ms(d.lastUsedAt), ms(d.createdAt), d.mtimeMs || 0)
     if (!doneAt || opts.now - doneAt < waitMs || opts.now - lastUsed < waitMs) continue
-    if (ms(d.prunedAt) >= lastUsed) continue
+    if (ms(d.prunedAt) >= lastUsed && (!opts.park || ms(d.parkedAt) >= lastUsed)) continue
     out.push(d.taskId)
   }
   return out
@@ -190,6 +198,26 @@ export function pickRepoPrunable(
     && ms(d.reposPrunedAt) <= since).map((d) => d.taskId)
 }
 
+/**
+ * The task ids whose own files the host should look at now (task-dir-pack-files-v1), any phase: once
+ * per idle period, and a finished task's no more once it was looked at two days after its last use. An
+ * open task's sessions write in folders below without the directory's own time moving. A directory of a task this Walnut does not know counts only when this Walnut made it.
+ */
+export function pickPackable(
+  dirs: TaskDirEntry[],
+  tasks: Map<string, TaskStateForSweep>,
+  opts: { now: number; idleDays: number; home: string; skip: ReadonlySet<string> },
+): string[] {
+  if (!(opts.idleDays > 0)) return []
+  const idleMs = opts.idleDays * DAY_MS
+  return dirs.filter((d) => {
+    if (opts.skip.has(d.taskId) || (!tasks.has(d.taskId) && !(d.home && d.home === opts.home))) return false
+    const lastUsed = Math.max(ms(d.lastUsedAt), ms(d.createdAt), d.mtimeMs || 0)
+    const looked = ms(d.filesPackedAt)
+    return looked <= opts.now - idleMs && (tasks.get(d.taskId)?.phase !== 'COMPLETE' || looked <= lastUsed + 2 * DAY_MS)
+  }).map((d) => d.taskId)
+}
+
 /** The folders the task's recorded sessions work in, any host (one on another host matches no path here). */
 async function sessionFolders(taskId: string): Promise<string[]> {
   const { getSessionsForTask } = await import('./session-tracker.js')
@@ -198,7 +226,7 @@ async function sessionFolders(taskId: string): Promise<string[]> {
 
 type SweepConn = { host: string; hasCapability?: (c: string) => boolean; send: (cmd: string, p?: Record<string, unknown>, t?: number) => Promise<unknown> }
 
-export type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; reposPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number }; workspaceBuilds?: number; /** Steps that failed, were cut short or never ran: what the row says is not all there was. */ notFinished?: string[]; /** What a step left alone because it is in use: nothing went wrong. */ leftAlone?: string[] }
+export type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; reposPruned?: PruneResult['pruned']; toldSize?: string[]; /** Checkouts whose files were put away. */ parked?: Array<{ taskId: string; repos: NonNullable<PruneResult['pruned'][number]['parked']> }>; filesPacked?: PackFilesResult['packed']; cachesPruned?: { files: number; bytes: number }; workspaceBuilds?: number; /** Steps that failed, were cut short or never ran: what the row says is not all there was. */ notFinished?: string[]; /** What a step left alone because it is in use: nothing went wrong. */ leftAlone?: string[] }
 
 /**
  * The highest built-in line of an alarm on free space whose auto-fix is this sweep (disk.free:
@@ -360,6 +388,13 @@ export async function sweepTaskDirsOnce(deps?: {
         return res
       }
       const local = conn.host === '__local__'
+      const parkLatestDays = conn.hasCapability?.('task-dir-park-v1') ? taskDirParkLatestDays(process.env, lowDisk && local) : 0
+      const noteParked = (pruned: PruneResult['pruned'] | undefined): void => {
+        const parked = (pruned ?? []).filter((p) => (p.parked?.length ?? 0) > 0).map((p) => ({ taskId: p.taskId, repos: p.parked! }))
+        if (parked.length === 0) return
+        ;(row.parked ??= []).push(...parked)
+        log.session.info('task dir checkouts parked', { host: conn.host, parked })
+      }
       if (removable.length > 0) await step('remove', async () => {
         const res = await sweepCall<RemoveResult>('taskdir.remove', { taskIds: itemsFor(removable) })
         Object.assign(row, { removed: res?.removed ?? [], kept: res?.kept ?? [], missing: res?.missing ?? [] })
@@ -368,11 +403,12 @@ export async function sweepTaskDirsOnce(deps?: {
       })
       // A finished task's clean clones go an hour after it completed while this machine's disk is low, else a day.
       const prunable = conn.hasCapability?.('task-dir-prune-v1')
-        ? pickPrunable(dirs, tasks, { now, pruneDays: taskDirPruneDays(process.env, lowDisk && local), removed })
+        ? pickPrunable(dirs, tasks, { now, pruneDays: taskDirPruneDays(process.env, lowDisk && local), removed, park: parkLatestDays > 0 })
         : []
       if (prunable.length > 0) await step('prune', async () => {
-        const res = await sweepCall<PruneResult>('taskdir.prune', { taskIds: itemsFor(prunable) })
+        const res = await sweepCall<PruneResult>('taskdir.prune', { taskIds: itemsFor(prunable), ...(parkLatestDays > 0 ? { park: true } : {}) })
         row.pruned = res?.pruned ?? []
+        noteParked(res?.pruned)
         log.session.info('task dirs pruned', { host: conn.host, pruned: row.pruned.filter((p) => p.repos.length > 0 || p.builds.length > 0), looked: row.pruned.length, kept: res?.kept ?? [], unfinished: res?.unfinished?.length ?? 0, borrowsUnknown: res?.borrowsUnknown })
       })
       // The disk measured is this machine's, so only the local host hurries: on a low disk, or under the everyday
@@ -407,9 +443,19 @@ export async function sweepTaskDirsOnce(deps?: {
         // A task whose sessions could not be read is left for the next round: its own tree might be among the clones.
         const items = taskIds.filter((t) => t.keepPaths !== null)
         if (items.length === 0) return
-        const res = await sweepCall<PruneResult>('taskdir.pruneRepos', { taskIds: items, idleBefore: now - repoIdleDays * DAY_MS })
+        const res = await sweepCall<PruneResult>('taskdir.pruneRepos', { taskIds: items, idleBefore: now - repoIdleDays * DAY_MS, ...(parkLatestDays > 0 ? { parkLatestBefore: now - parkLatestDays * DAY_MS } : {}) })
         row.reposPruned = (res?.pruned ?? []).filter((p) => p.repos.length > 0)
+        noteParked(res?.pruned)
         if (row.reposPruned.length > 0) log.session.info('task dir idle repos removed', { host: conn.host, pruned: row.reposPruned })
+      })
+      const packIdleDays = taskDirPackIdleDays(process.env, soon)
+      const packable = conn.hasCapability?.('task-dir-pack-files-v1')
+        ? leastRecentlyChecked(pickPackable(dirs, tasks, { now, idleDays: packIdleDays, home: WALNUT_HOME, skip: removed }), dirs, (d) => d.filesPackedAt)
+        : []
+      if (packable.length > 0) await step('packFiles', async () => {
+        const res = await sweepCall<PackFilesResult>('taskdir.packFiles', { taskIds: packable, idleBefore: now - packIdleDays * DAY_MS })
+        row.filesPacked = res?.packed ?? []
+        if (row.filesPacked.length > 0 || (res?.failed ?? 0) > 0) log.session.info('task dir files packed', { host: conn.host, packed: row.filesPacked, failed: res?.failed ?? 0, unfinished: res?.unfinished?.length ?? 0 })
       })
       // Rebuildable tool caches that never evict: bun's transcompiled files while this machine's disk is
       // low, and bun's package cache on every host every round (14 days; 3 here while the disk is low).
@@ -438,7 +484,7 @@ export async function sweepTaskDirsOnce(deps?: {
       }
       // 2026-12-12: every prune on a dev host kept all 200 of its directories for borrows it could not walk, and said so only as one reason per directory.
       if (row.borrowsUnknown) log.session.warn('task dir sweep: borrows not known on this host, so every lender stays', { host: conn.host, ...row.borrowsUnknown })
-      if (removable.length > 0 || prunable.length > 0 || buildPrunable.length > 0 || repoPrunable.length > 0 || (row.toldSize?.length ?? 0) > 0 || (row.cachesPruned?.files ?? 0) > 0 || deps?.localOnly) results.push(row)
+      if (removable.length > 0 || prunable.length > 0 || buildPrunable.length > 0 || repoPrunable.length > 0 || packable.length > 0 || (row.toldSize?.length ?? 0) > 0 || (row.cachesPruned?.files ?? 0) > 0 || deps?.localOnly) results.push(row)
     } catch (err) {
       log.session.warn('task dir sweep failed', { host: conn.host, error: (err as Error).message })
       if (deps?.localOnly) results.push({ host: conn.host, notFinished: ['list'] })

@@ -13,6 +13,7 @@ import type { ChildProcessUse, OffLoopSpawnOptions } from './daemon-child-spawn.
 import type { SweepStop, SweepStopWhy } from './task-dir-sweep-gate.js'
 import { LSTAT_BATCH, exists, newestMtime, real, realAll, within } from './task-dir-paths.js'
 import { MAX_DIRS, defaultGitRunner, type GitRunner } from './task-dir-inspect.js'
+import { PARKED_NOTE } from './task-dir-park.js'
 import { removeTree } from '../utils/remove-tree.js'
 import { lsofProgram } from '../utils/lsof-program.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
@@ -53,13 +54,15 @@ const isCargoTarget = (name: string, siblings: fs.Dirent[]): boolean =>
   name === CARGO_TARGET && siblings.some((x) => x.name === 'Cargo.toml' && !x.isDirectory())
   // The source it is built from beside it: an unpacked release's target may be its only binary.
   && siblings.some((x) => (x.name === 'Cargo.lock' && !x.isDirectory()) || (x.name === 'src' && x.isDirectory()))
+/** What Walnut or the OS left, never work: a parked checkout's note (task-dir-park.ts), OS litter, a compiler's own record. */
+const isLitter = (rel: string): boolean => rel === PARKED_NOTE || /(^|\/)\.DS_Store$|\.tsbuildinfo$/.test(rel)
 /** Ignored files a clean clone may hold and still go whole: build output and OS litter. Any other ignored file (an .env, local notes) keeps it. */
 export const isDisposableIgnored = (rel: string): boolean =>
-  rel.split('/').some((seg) => BUILD_DIRS.has(seg) || IGNORED_BUILD_DIRS.has(seg)) || /(^|\/)\.DS_Store$|\.tsbuildinfo$/.test(rel)
+  rel.split('/').some((seg) => BUILD_DIRS.has(seg) || IGNORED_BUILD_DIRS.has(seg)) || isLitter(rel)
 
 /** Stricter, for an open task's clone: only folders a build makes again and OS litter, never a report or a dist. */
 export const isRebuildableIgnored = (rel: string): boolean =>
-  rel.split('/').some((seg) => BUILD_DIRS.has(seg)) || /(^|\/)\.DS_Store$|\.tsbuildinfo$/.test(rel)
+  rel.split('/').some((seg) => BUILD_DIRS.has(seg)) || isLitter(rel)
 
 /** Build output dirs under dir (not inside .git, not below another build dir, never through a symlink); `derived` collects the Xcode derived data folders found by their shape. */
 async function findBuildDirs(dir: string, depth: number, out: string[], budget: { dirs: number; partial?: boolean }, derived: Set<string>, read?: fs.Dirent[]): Promise<void> {

@@ -662,6 +662,16 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // hold no folder its sessions work in (keepPaths) and are not the task's latest (task-dir-core.ts pruneOpenTaskRepos). A new command: an older daemon refuses it
   // and keeps every clone of an open task, as before.
   'task-dir-prune-repos-v1',
+  // 'task-dir-park-v1' — `taskdir.pruneRepos {..., parkLatestBefore}` and `taskdir.prune {..., park: true}`:
+  // an idle clone that stays for work of its own gives back the files git holds byte for byte and keeps
+  // the rest, as a sparse checkout `git sparse-checkout disable` ends (task-dir-park.ts). Optional: an
+  // older daemon ignores the fields and keeps such a clone whole, as before.
+  'task-dir-park-v1',
+  // 'task-dir-pack-files-v1' — `taskdir.packFiles {taskIds, idleBefore}`: a task's own files outside any
+  // repository, untouched since idleBefore and open nowhere, are kept compressed by macOS with the same
+  // content, name and times; another system answers `unsupported` (task-dir-pack.ts). A new command: an
+  // older daemon refuses it.
+  'task-dir-pack-files-v1',
   // 'task-dir-sweep-gate-v1' — the task-dir sweeps (taskdir.remove, prune, pruneBuilds, pruneRepos,
   // pruneCaches) run one at a time here: a second while one runs is answered at once with
   // errorKind 'sweep_busy'. Each stops at a checkpoint when its `budgetMs` is spent or an update's
