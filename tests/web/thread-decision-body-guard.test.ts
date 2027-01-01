@@ -322,7 +322,7 @@ describe('every decision is one box: its question, description, choices and own 
     // The Time view hands a decision to the decision's own surface, and its other boxes ask none.
     expect(read(`${ORG_DIR}/ThreadTimeList.tsx`)).toMatch(/\{decision\s*\? \(<>[\s\S]*?<ThreadDecisionOnly [^\n]*[\s\S]*?: <ThreadCardBoxes [^\n]*decides=\{false\}/)
     // A decision asked in this list (thread-view.ts decidesHere: needs, and a row that may be listed for `his`).
-    expect(read(POPPED)).toMatch(/const asks = asAsked\(t\), decides = boxed && decidesHere\(asks\);/)
+    expect(read(POPPED)).toMatch(/const asks = asAsked\(t\), decides = boxed && decidesHere\(asks\) && !isBoxless\(t\);/)
     // Nothing but the decision box draws a box of the decision kind.
     // The card above a chat finds that box to seat its keys (top-give-way.ts), and draws none.
     const boxers = webFiles().filter((f) => /is-decision/.test(blankComments(read(f))) && f !== 'web/src/components/actions/top-give-way.ts')

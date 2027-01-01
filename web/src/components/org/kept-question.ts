@@ -24,7 +24,7 @@ import { questionSaysTitle } from './thread-tldr';
 
 /** Such a question: its words, when it was put, its id, by which his answer names it, and the place it stands in, by which it is named when it has none. */
 export interface KeptQuestion {
-  ask: string; words: string; at: string; box: ThreadBox;
+  ask: string; words: string; at: string; box: ThreadBox; /** The stored message it is (questionNameOf). */ name: string;
   /** It was put in its words alone, with no question beside them: `ask` is those words, for what answers it. */
   unasked?: true;
   id?: string;
@@ -32,8 +32,8 @@ export interface KeptQuestion {
   of?: string;
 }
 type Asked = Pick<OrgThread, 'state' | 'ask' | 'needsAt' | 'options' | 'askId' | 'letter' | 'choice'> & { kept: KeptQuestion };
-/** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). `gave`: the questions of it he answered on another card, still drawn where they asked him (withGave). */
-export type AskedRow = OrgThread & { asked?: Asked; gave?: Gave };
+/** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). `gave`: the questions of it he answered on another card, still drawn where they asked him (withGave). `noBox`: each question of it is drawn in its Request, none in the decision's box (question-seats.ts). */
+export type AskedRow = OrgThread & { asked?: Asked; gave?: Gave; noBox?: true };
 type Asks = AskedRow & Partial<Asked>;
 
 const READ = new WeakMap<OrgThread, Asks>();
@@ -76,6 +76,17 @@ export function heldAsAsked(t: OrgThread): OrgThread {
   const { state, ask, needsAt, options, askId, letter, choice, kept } = asAsked(t) as Asks;
   return kept ? { ...t, asked: { state, ask, needsAt, options, letter, choice, ...(askId ? { askId } : {}), kept } } as Asks : t;
 }
+
+/** `t` with the question `r`, kept under the message `under`, in its decision's box, whatever else it asks first: that one stands beside it. Pure. */
+export function asksAt(t: OrgThread, r: ThreadReply, under: string): OrgThread {
+  const { asked } = heldAsAsked(askedAs(t, r, under)) as AskedRow;
+  return asked ? { ...t, asked } as AskedRow : t;
+}
+/** `t` with no question in its decision's box: each stands in its Request. Pure. */
+export const inRequestsAlone = (t: OrgThread): OrgThread => ({ ...t, noBox: true }) as AskedRow;
+/** The decision's box of `t` draws a question it keeps while `t` waits on him with its own, which stands beside it. Pure. */
+export const asksOwnBeside = (t: OrgThread): boolean => t.state === 'needs' && !!keptQuestionOf(t);
+export const isBoxless = (t: object): boolean => !!(t as Partial<AskedRow>).noBox;
 
 export { questionNameOf };
 
@@ -133,7 +144,7 @@ export const leftWith = (t: HoldingThread, actions: readonly ActionItem[] | unde
 export function besideBox(t: OrgThread, boxed: boolean): ReturnType<typeof standingQuestions> {
   if (t.closed || t.askedIn) return [];
   const own = ownOf(t), all = standingQuestions(own), box = keptQuestionOf(t)?.box;
-  if (!boxed) return all;
+  if (!boxed || isBoxless(t)) return all;
   return all.filter(({ r, under }) => (box ? !(box.re === under && box.replies?.includes(r.name)) : leftBeside(r, own) && !itemAsked(own as never, r)));
 }
 
@@ -146,7 +157,7 @@ export function drawnBeside(t: OrgThread): (r: ThreadReply) => boolean {
 /** Every question `t` asks him that a card draws with a field of its own: the one it waits on (`asks`: this place draws it), and each it keeps open beside that. Pure. */
 export function askedNow(t: OrgThread, asks: boolean): OrgThread[] {
   const own = ownOf(t), waits = t.state === 'needs' && !keptQuestionOf(t);
-  return [...(asks ? [asAsked(t)] : []), ...besideBox(t, asks || waits).map((x) => askedAs(own, x.r, x.under))];
+  return [...(asks && !isBoxless(t) ? [asAsked(t)] : []), ...besideBox(t, asks || waits).map((x) => askedAs(own, x.r, x.under))];
 }
 
 /**
@@ -169,7 +180,7 @@ export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread 
   return {
     // A card held as it asked at his press (heldAsAsked) asks its own question; this one is another, in the place it stands in.
     ...t, asked: undefined, letter: item === 'letter' ? t.letter : undefined, choice: item === 'choice' ? t.choice : undefined, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}), leavesHere: r.leavesHere,
-    kept: { ask, words, ...(r.ask?.trim() ? {} : { unasked: true as const }), at: r.at, box: { re: under, replies: [r.name] }, ...(r.askId ? { id: r.askId } : {}), ...(of ? { of } : {}) },
+    kept: { ask, words, ...(r.ask?.trim() ? {} : { unasked: true as const }), at: r.at, name: questionNameOf(r), box: { re: under, replies: [r.name] }, ...(r.askId ? { id: r.askId } : {}), ...(of ? { of } : {}) },
   } as Asks;
 }
 

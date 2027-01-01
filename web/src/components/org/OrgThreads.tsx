@@ -102,7 +102,8 @@ import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardEarlierOpen, CardHeadLine, CardWords, summarySays, WordsSayContext, titleOnly } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { asAsked, asksHim, questionsDrawn } from './kept-question';
+import { useQuestionSeats } from './question-seats';
+import { asAsked, asksHim, isBoxless, questionsDrawn } from './kept-question';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { KeepReading } from './keep-reading';
@@ -445,6 +446,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxes = useMemo(() => (once ? requestBoxes(rowsNow, readThread, conv) : one ? withUnreadDrawn(rowsNow, t, conv) : rowsNow), [once, one, rowsNow, t, readThread, conv]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
+  // It asks him all the same with each question in its Request and none in the decision's box: a field of its own comes at its end for neither.
+  const asksIn = decides || (isBoxless(t) && asksHim(t));
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
   // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
@@ -481,7 +484,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The lighter card's foot (thread-light-foot.tsx): a reply to the thread, and one Acknowledge for every answer.
   const [replies, setReplies] = useKeptOpen(cardName, 'replies'), oneAnswer = useOneAnswer(t, boxes);
   const lightFoot = light ? {
-    reply: boxInput ? <LightReply t={asks} owner={owner} leave={leave} boxes={boxes} asks={decides} slot={fieldSlot} now={now} reply={boxReply} post={(text, images, box, press) => onFollowUp!(t.id, text, images, box, undefined, undefined, press)} open={replies} onOpen={setReplies} one={oneAnswer} /> : null,
+    reply: boxInput ? <LightReply t={asks} owner={owner} leave={leave} boxes={boxes} asks={asksIn} slot={fieldSlot} now={now} reply={boxReply} post={(text, images, box, press) => onFollowUp!(t.id, text, images, box, undefined, undefined, press)} open={replies} onOpen={setReplies} one={oneAnswer} /> : null,
     ack: closed ? null : <LightAckAll t={t} boxes={boxes} onAck={(p, some) => (decides || some ? ackEachBox(leave, p) : void leave.patch(p))} />,
   } : undefined;
   const boxProps = { t: readThread, sent: fieldSlot.sent, now, state, leave, tasks, decides: decides && !below, description, ...(light ? { describedAbove: true as const, foot: lightFoot } : {}), ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, reply: boxReply, ...(compact ? { compact } : {}) };
@@ -654,7 +657,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {boxed ? (
         // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.
         <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={beside.boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} {...(names ? { head: true } : {})} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />}
-          {...(boxInput && light ? { slot: fieldSlot.slot } : boxInput ? { slot: fieldSlot.slot, field: <CardField t={asks} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} asks={decides} slot={fieldSlot} reply={boxReply} asMessages={once} one={!!compact} /> } : {})} />
+          {...(boxInput && light ? { slot: fieldSlot.slot } : boxInput ? { slot: fieldSlot.slot, field: <CardField t={asks} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} asks={asksIn} slot={fieldSlot} reply={boxReply} asMessages={once} one={!!compact} /> } : {})} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
@@ -852,8 +855,10 @@ const NO_LISTS = { snoozed: NO_THREADS, hidden: NO_THREADS, closed: NO_THREADS }
 /** A drop in Watching writes each moved thread's new `watch_at` (OrgThreadsWatching watchingReorder). */
 const writeWatchOrder = (state: OrgThreadsState) => (writes: { id: string; watch_at: string }[]) => { for (const w of writes) void state.update(w.id, { watch_at: w.watch_at }); };
 
-function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {
+function OrgThreadsCards({ name, owner, state: served, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {
   countRender('OrgThreads');
+  // A question that waits keeps the place it is drawn in, whatever the thread asks beside it.
+  const given = useQuestionSeats(served);
   // In their state's groups or one plain list: the place's rule, never its caller's (thread-list-place.ts).
   const byState = useGroupsByState(place, owner);
   // A card drawn for him to read (open in the List, its row in the Tree) that another's write takes stays greyed in place

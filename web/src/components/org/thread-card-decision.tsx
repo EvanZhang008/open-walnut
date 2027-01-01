@@ -41,7 +41,7 @@ import { DecisionChoices, type OnFollowUp } from './thread-card-answer';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { boxesWithDecision, repeatsTitle, type CardBoxes } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
-import { asAsked, boxQuestionOf, keptQuestionOf, leftWith } from './kept-question';
+import { asAsked, boxQuestionOf, isBoxless, keptQuestionOf, leftWith } from './kept-question';
 import { wholeQuestion, type HeldDecision } from './thread-decision-words';
 import { questionSaysTitle, sameWords } from './thread-tldr';
 import { ThreadLetterAnswer, useAnswersLetter } from './ThreadLetterAnswer';
@@ -58,10 +58,10 @@ export type DecisionKind = typeof DECISION_KINDS[number];
 /**
  * Which decision body a boxed card draws, null when it asks none: his task's ask while its item is in
  * (`item`), a letter's buttons, a Board choice's, his task's ask a step behind its item, else the
- * thread's own decision. One rule for the card and for its decision drawn by itself (ThreadDecisionOnly). Pure.
+ * thread's own decision; none on one whose questions each stand in their Request (question-seats.ts). One rule for the card and for its decision drawn by itself (ThreadDecisionOnly). Pure.
  */
 export function decisionKindOf(a: { t: Pick<OrgThread, 'closed' | 'askedIn' | 'state'>; held: boolean; item: boolean; oneCard: boolean; letter: boolean; choice: boolean }): DecisionKind | null {
-  const needs = (a.oneCard || a.held) && !a.t.closed && !a.t.askedIn && a.t.state === 'needs';
+  const needs = (a.oneCard || a.held) && !a.t.closed && !a.t.askedIn && a.t.state === 'needs' && !isBoxless(a.t);
   return a.item ? 'held' : a.oneCard && a.letter ? 'letter' : a.choice ? 'choice' : a.held && needs ? 'behind' : needs ? 'needs' : null;
 }
 

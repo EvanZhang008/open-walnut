@@ -184,7 +184,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'web/src/components/org/ThreadChoiceAnswer.tsx': [1, 'own'],
   'web/src/components/org/ThreadLetterAnswer.tsx': [1, 'own'],
   'web/src/components/org/answered-asks-here.ts': [1, 'own'],
-  'web/src/components/org/kept-question.ts': [1, 'judge'],
+  'web/src/components/org/kept-question.ts': [2, 'judge'],
   // The decision a card still draws while a later answer waits behind "1 new": whether he answered that very one.
   'web/src/components/org/news-later.ts': [1, 'own'],
   'web/src/components/org/one-card-things.ts': [1, 'own'],

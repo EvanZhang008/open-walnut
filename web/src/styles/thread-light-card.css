@@ -92,6 +92,7 @@
 
 /* --- his words. The smaller "You" in front takes no height of its own: two lines are 40px. */
 .thread-light .org-request-asked { gap: 0; padding: 0 var(--request-edge, 0px); }
+.thread-light .org-request-asked.goes-on { margin-top: 0; }
 .thread-light .org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 0; }
 .org-request-mine { position: relative; width: fit-content; max-width: 100%; margin: 8px 0 6px; }
 .thread-light .org-request-mine .org-thread-q { margin: 0; }

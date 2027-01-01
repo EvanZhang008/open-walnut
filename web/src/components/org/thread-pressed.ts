@@ -15,7 +15,7 @@ import { readWithAnswer } from '../../../../src/core/org/request-replied';
 import { markedAnswer } from '../../../../src/core/org/thread-said';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { sweepAsks, type SweepAsks } from '../../../../src/core/org/thread-sweep';
-import { asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
+import { asksOwnBeside, asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 import { replyBox } from '../../../../src/core/org/thread-requests';
@@ -155,7 +155,8 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const acted = { ...read, messages: read.messages.map(act), ...(opener ? { opener } : {}) } as OrgThread;
   if (closes && !statusItemsOf(acted as unknown as Status5Thread).some((x) => ['read', 'decide'].includes(messageStatus(x.item, now)))) return marked!;
   // His answer makes it the node's move, as the store draws his words at once (thread-drawn-now.ts heardOn).
-  return answered ? heardOn(acted, undefined, ackOnly ? DECISION_ACK_TEXT : undefined, at) : acted;
+  // One it keeps beside its own is answered by its own name, and the thread goes on asking the other (question-seats.ts).
+  return answered && !asksOwnBeside(t) ? heardOn(acted, undefined, ackOnly ? DECISION_ACK_TEXT : undefined, at) : acted;
 }
 
 /** A message of his with no request number whose answer is no reply of the thread: one filed as a reply (`answerFiled`, the mark of the very words its slot holds) is that reply, which the status list has. Pure. */

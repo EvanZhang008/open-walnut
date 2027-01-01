@@ -1,0 +1,273 @@
+/**
+ * The field of a question that waits is one element for as long as it waits, whatever else comes on its card. Made anew under
+ * his hands it cut his recording, broke a word he was still composing and jumped. So while he types, composes or speaks an answer
+ * another question comes, an answer comes, the other question is answered: a mark set on the field is still there, and so are his
+ * caret, his recording and its place on the screen. Real server, real keys, invented garden words.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { FULL, stubEngine, useSyntheticMic } from './stt-failure-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const STILLS = process.env.MY_OUT ?? 'test-results/field-stays'
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_organize', 'threads_ack_every_card', 'threads_sweep', 'threads_pop_up', 'threads_card_view']
+const SERVER_ON = Object.fromEntries(['threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_ack_stays', 'threads_reply_said', 'threads_request_response', 'threads_choice_reads_box', 'threads_answer_before_ask', 'threads_pop_up', 'threads_layers'].map((k) => [k, true]))
+const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const FIRST = { ask: 'Pine bark or oak bark?', said: 'Both are in the yard.', options: ['Pine', 'Oak'] }, SECOND = { ask: 'May I dig out the old rose bed?', said: 'It has not flowered for three years.', options: ['Dig it out', 'Leave it'] }
+type Asks = typeof FIRST
+const idOf = (n: string) => `th-0000c5${n}000`, askId = (n: string, q: Asks) => `ask-${n}-${q.options[0]!.replaceAll(' ', '')}`
+const reply = (n: string, q: Asks, min: number, k: number) => ({ name: `A${k}`, id: `rp-0000c5${n}00${k}`, at: at(min), filedAt: at(min), placed: true, kind: 'ask', from: 'ask', text: q.said, ask: q.ask, options: q.options, askId: askId(n, q) })
+/** A thread that asks `q`, put a quarter of an hour ago, with `more` questions it keeps open beside that. */
+const asking = (n: string, q: Asks, more: Asks[] = []) => ({
+  id: idOf(n), title: `Rose bed ${n} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(15), latest: q.said, state: 'needs', ask: q.ask, askId: askId(n, q), needsAt: at(15), reply: q.said, replyAt: at(15),
+  options: q.options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only he knows the garden',
+  messages: [{ id: `tm-0000c5${n}001`, at: at(50), text: 'what about the rose bed', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [...more.map((x, i) => reply(n, x, 30 - i, i + 1)), reply(n, q, 15, more.length + 1)] }],
+})
+const made: string[] = []
+let release: RestoreServerFlags | undefined, home = ''
+test.describe.configure({ mode: 'parallel' })
+test.beforeAll(async ({ request }) => {
+  if (PORT === 3456) throw new Error('never production')
+  home = (await discoverBrowserFixture(PORT)).walnutHome
+  release = await holdServerFlags(request, home, SERVER_ON)
+  fs.mkdirSync(STILLS, { recursive: true })
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+type View = 'list' | 'lighter' | 'conversation' | 'card'
+const NAMES: Record<View, string> = { list: 'List', lighter: 'List, the lighter card', conversation: 'By conversation', card: 'Card, one request' }
+/** The Threads page of a lead whose one thread is `thread`, in `view`: the lead's task, and that thread's card. */
+async function drawn(page: Page, request: APIRequestContext, n: string, thread: ReturnType<typeof asking>, view: View, [width, height]: readonly [number, number], more: readonly object[] = []): Promise<{ task: string; sid: string; card: Locator }> {
+  const project = `Beds ${n} ${STAMP}`
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Tidy the roses', project, source: 'local' })).task.id)
+  const { id: task } = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task
+  made.push(task)
+  writeLeadThreads(home, task, [thread, ...more])
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const card = await opened(page, sid, n, view, [width, height])
+  await expect(card).toContainText(thread.ask, { timeout: 60_000 })
+  return { task, sid, card }
+}
+/** Threads he has under the one he writes in, so the list has the room to scroll that a full page has. */
+const below = (n: string) => ['a', 'b', 'c'].map((x, i) => ({ ...asking(`${n}${x}`, { ask: `Prune row ${x} now?`, said: 'It has long shoots.', options: ['Prune it', 'Leave it be'] }), title: `Row ${x} ${n} ${STAMP}`, updatedAt: at(40 + i), needsAt: at(40 + i), replyAt: at(40 + i) }))
+/** The page of the session `sid` in `view`, and the card of thread `n` on it. */
+async function opened(page: Page, sid: string, n: string, view: View, [width, height]: readonly [number, number]): Promise<Locator> {
+  await page.setViewportSize({ width, height })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, view === 'lighter' ? [...PAGE_ON, 'threads_light_card'] : PAGE_ON, [])
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
+  await pane.getByTestId(view === 'card' ? 'org-threads-view-card' : view === 'conversation' ? 'org-threads-view-time' : 'org-threads-view-list').click()
+  if (view === 'conversation') await pane.getByTestId('org-threads-time-conversation').click()
+  return view === 'card' ? pane.getByTestId('one-card-body') : pane.locator(view === 'conversation' ? `[data-testid="thread-time-item"][data-thread-id="${idOf(n)}"]` : `[data-testid="org-thread"][data-thread-id="${idOf(n)}"]:not([data-copy])`).first()
+}
+
+/** The field under question `q`: that of its choices. */
+const fieldOf = (card: Locator, q: Asks) => card.locator('.org-thread-box-choices').filter({ hasText: q.options[0]! }).locator('textarea')
+/** Marks the element he writes in, and says where it is: the same one later has that mark, and stands there. */
+const MARK = 'data-was-here'
+const marks = (field: Locator) => field.evaluate((el, mark) => el.setAttribute(mark, ''), MARK)
+const reads = (field: Locator) => field.evaluate((el: HTMLTextAreaElement, mark) => ({ same: el.hasAttribute(mark), caret: el === document.activeElement ? el.selectionStart : null, top: Math.round(el.getBoundingClientRect().top) }), MARK)
+async function stays(page: Page, field: Locator, was: { top: number }, caret: number): Promise<void> {
+  await framesDrawn(page, 4)
+  const now = await reads(field)
+  expect({ ...now, top: Math.abs(now.top - was.top) <= 2 ? was.top : now.top }, `the same element, his caret in it, where it stood: ${JSON.stringify({ was, now })}`).toEqual({ same: true, caret, top: was.top })
+}
+/** The agent puts `q` beside what waits. */
+const asks = (request: APIRequestContext, task: string, n: string, q: Asks) => nodeSays(request, task, idOf(n), { state: 'needs', ask: q.ask, reply: q.said, options: q.options })
+
+const PLACES = [['list', 1568, 995], ['list', 390, 844], ['conversation', 1568, 995], ['lighter', 1568, 995], ['lighter', 390, 844], ['card', 1568, 995], ['card', 390, 844]] as const
+for (const [i, [view, w, h]] of PLACES.entries()) {
+  const where = `${NAMES[view]}, ${w}`
+  // On the lighter card what comes waits behind its "1 new" till he presses that.
+  const waits = view === 'lighter', news = (card: Locator) => card.getByTestId('thread-light-news').first()
+  const comes = async (request: APIRequestContext, task: string, n: string, card: Locator) => {
+    await asks(request, task, n, SECOND)
+    if (waits) await expect(news(card)).toBeVisible({ timeout: 30_000 }); else await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+  }
+  const shown = async (card: Locator, field: Locator) => {
+    if (waits) await news(card).click()
+    await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+    expect((await reads(field)).same, 'the same element with the other question beside it').toBe(true)
+    await expect(fieldOf(card, SECOND)).toHaveValue('')
+  }
+  const still = (page: Page, name: string) => page.screenshot({ path: `${STILLS}/${view}-${w}-${name}.png`, animations: 'disabled' })
+
+  test(`another question comes as he types his answer: ${where}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `1${i}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, [w, h]), field = fieldOf(card, FIRST)
+    await field.click()
+    await page.keyboard.type('Pine, please')
+    // His caret in the middle of what he wrote.
+    for (let k = 0; k < 8; k++) await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Shift', { delay: 2_500 })
+    await marks(field)
+    const was = await reads(field)
+    await still(page, 'typed-1')
+    await comes(request, task, n, card)
+    await stays(page, field, was, 4)
+    await still(page, 'typed-2')
+    await page.keyboard.type(' bark', { delay: 20 })
+    await expect(field).toHaveValue('Pine bark, please')
+    await shown(card, field)
+    await expect(field).toHaveValue('Pine bark, please')
+  })
+
+  test(`another question comes in the middle of a word he composes: ${where}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `2${i}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, [w, h]), field = fieldOf(card, FIRST)
+    await field.click()
+    await page.keyboard.type('soil ')
+    const ime = await page.context().newCDPSession(page)
+    for (const text of ['n', 'ni', 'nih']) await ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+    await expect(field).toHaveValue('soil nih')
+    await marks(field)
+    const was = await reads(field)
+    await comes(request, task, n, card)
+    await stays(page, field, was, 8)
+    // The word he chose takes the place of its letters.
+    await ime.send('Input.insertText', { text: '\u4f60\u597d' })
+    await page.keyboard.type(' ok', { delay: 20 })
+    await expect(field).toHaveValue('soil \u4f60\u597d ok')
+    await shown(card, field)
+  })
+
+  test(`another question comes as he speaks his answer: ${where}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    await useSyntheticMic(page)
+    const engine = await stubEngine(page), n = `3${i}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, [w, h]), field = fieldOf(card, FIRST)
+    const mic = card.locator('.org-thread-box-choices').filter({ hasText: FIRST.options[0]! }).locator('.mic-btn')
+    await field.click()
+    await mic.click()
+    await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
+    await expect(field).not.toHaveValue('', { timeout: 20_000 })
+    await marks(field)
+    const was = await reads(field)
+    await still(page, 'spoken-1')
+    await comes(request, task, n, card)
+    await framesDrawn(page, 4)
+    await still(page, 'spoken-2')
+    const now = await reads(field)
+    expect([now.same, Math.abs(now.top - was.top) <= 2], `the same field where it stood: ${was.top}, now ${now.top}`).toEqual([true, true])
+    await expect(mic, 'his recording runs on').toHaveClass(/mic-recording/)
+    await shown(card, field)
+    await expect(mic, 'his recording runs on').toHaveClass(/mic-recording/)
+    engine.phase = 'recovered'
+    await mic.click()
+    await expect(field, 'all he said, what came after the question too').toHaveValue(FULL, { timeout: 20_000 })
+  })
+}
+
+// Whatever else comes on the card, the field of the question that waits is the one it was.
+const THIRD = { ask: 'Shall I mulch it before the frost?', said: 'The nights get cold.', options: ['Mulch it', 'Wait'] }
+for (const [i, view] of (['list', 'conversation'] as const).entries()) {
+  const where = NAMES[view], size = [1568, 995] as const
+  /** He writes in the field of `q`, his caret after what he wrote. */
+  const writes = async (page: Page, card: Locator, q: Asks) => {
+    const field = fieldOf(card, q)
+    await field.click()
+    await page.keyboard.type('Yes, this')
+    await page.keyboard.press('Shift', { delay: 2_500 })
+    await marks(field)
+    return { field, was: await reads(field) }
+  }
+
+  test(`an answer comes in its Request, and that Request gets its title: ${where}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `4${i}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, size, below(n)), { field, was } = await writes(page, card, FIRST)
+    await nodeSays(request, task, idOf(n), { state: 'answered', reply: 'The bed is weeded.' })
+    await expect(card).toContainText('The bed is weeded.', { timeout: 30_000 })
+    await stays(page, field, was, 9)
+    await nodeSays(request, task, idOf(n), { request: [{ in: '#1', title: 'Which bark for the bed' }] })
+    await expect(card).toContainText('Which bark for the bed', { timeout: 30_000 })
+    await stays(page, field, was, 9)
+  })
+
+  test(`he answers the first question and writes on in the second: ${where}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `5${i}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, size, below(n))
+    await asks(request, task, n, SECOND)
+    await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+    await card.getByTestId('org-answer-option').filter({ hasText: FIRST.options[0]! }).click()
+    const { field, was } = await writes(page, card, SECOND)
+    await stays(page, field, was, 9)
+    // News of the agent ends what the page holds of his press.
+    await nodeSays(request, task, idOf(n), { state: 'answered', reply: 'I bought the pine.' })
+    await expect(card).toContainText('I bought the pine.', { timeout: 30_000 })
+    await stays(page, field, was, 9)
+  })
+
+  test(`the first question is answered on another page as he writes in the second: ${where}`, async ({ page, context, request }) => {
+    test.setTimeout(180_000)
+    const n = `6${i}`, { task, sid, card } = await drawn(page, request, n, asking(n, FIRST), view, size, below(n))
+    await asks(request, task, n, SECOND)
+    await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+    const { field, was } = await writes(page, card, SECOND)
+    const answered = async () => ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: unknown }> }> }> }).threads.find((t) => t.id === idOf(n))!.messages.flatMap((m) => m.replies ?? []).some((r) => r.ask === FIRST.ask && !!r.acted)
+    const other = await context.newPage(), there = await opened(other, sid, n, 'list', size)
+    await there.getByTestId('org-answer-option').filter({ hasText: FIRST.options[0]! }).click()
+    await expect.poll(answered, { timeout: 30_000 }).toBe(true)
+    await other.close()
+    await page.bringToFront()
+    await framesDrawn(page, 30)
+    await stays(page, field, was, 9)
+  })
+
+  test(`a third question takes the place of the first as he writes in the second: ${where}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `7${i}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, size, below(n))
+    await asks(request, task, n, SECOND)
+    await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+    const { field, was } = await writes(page, card, SECOND)
+    await nodeSays(request, task, idOf(n), { state: 'needs', ask: THIRD.ask, reply: THIRD.said, options: THIRD.options, supersedes: [askId(n, FIRST)] })
+    await expect(card).toContainText(THIRD.ask, { timeout: 30_000 })
+    await stays(page, field, was, 9)
+    await expect(field).toHaveValue('Yes, this')
+  })
+}
+
+test('a card of a task below keeps the field he writes in as another question comes, and as the first gives way to a third', async ({ page, request }) => {
+  test.setTimeout(180_000)
+  const n = '80', project = `Beds ${n} ${STAMP}`
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Tidy the roses', project, source: 'local' })).task.id)
+  const { id: task } = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task
+  made.push(task)
+  const under = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Dig the beds ${STAMP}`, project, source: 'local', parent_task_id: task })).task.id
+  made.push(under)
+  writeLeadThreads(home, under, [{ ...asking(n, FIRST), by: `task:${under}` } as ReturnType<typeof asking>])
+  await send(request, 'patch', `/api/tasks/${under}`, { threads_on: true })
+  await startNode(request, under)
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const card = await opened(page, sid, n, 'list', [1568, 995])
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  const typed = async (q: Asks) => {
+    const field = fieldOf(card, q)
+    await field.click()
+    await page.keyboard.type('Yes, this')
+    await page.keyboard.press('Shift', { delay: 2_500 })
+    await marks(field)
+    return field
+  }
+  const same = async (field: Locator) => { await framesDrawn(page, 4); expect(await reads(field)).toMatchObject({ same: true, caret: 9 }) }
+  const first = await typed(FIRST)
+  await asks(request, under, n, SECOND)
+  await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+  await same(first)
+  const second = await typed(SECOND)
+  await nodeSays(request, under, idOf(n), { state: 'needs', ask: THIRD.ask, reply: THIRD.said, options: THIRD.options, supersedes: [askId(n, FIRST)] })
+  await expect(card).toContainText(THIRD.ask, { timeout: 30_000 })
+  await same(second)
+})

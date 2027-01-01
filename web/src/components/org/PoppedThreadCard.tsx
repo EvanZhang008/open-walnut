@@ -39,7 +39,7 @@ import { noteOf, useFieldSaid } from './thread-sending';
 import { CardEndField } from './card-foot-field';
 import { useKeptOpen } from './card-opens';
 import { decisionOf, lockOf, sendTargetOf, targetLineOf } from './card-field-target';
-import { asAsked, asksHim, questionsDrawn } from './kept-question';
+import { asAsked, asksHim, isBoxless, questionsDrawn } from './kept-question';
 import { useFieldLock } from './card-field-lock';
 import type { Task } from '@open-walnut/core';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -209,7 +209,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Waiting on his decision, the decision is one box among them, by when it was asked (thread-decision-box.tsx; 2026-12-08, round 2, B1).
   // A completed task's needs is no decision here (decidesHere: the reasons its row may be listed for): its answer, in To read.
   // One it keeps open while its agent is at work again is asked as any other (kept-question.ts).
-  const asks = asAsked(t), decides = boxed && decidesHere(asks);
+  const asks = asAsked(t), decides = boxed && decidesHere(asks) && !isBoxless(t);
   // What it holds of another place answers it: its letter's buttons, or its Board choice's own options (2026-12-27: drawn as a field alone).
   const isLetter = useAnswersLetter(t), onItem = isLetter || answersChoice(asks);
   // Its Description (thread-description.ts), decided once here for its head and its boxes: the head's TLDR is none of its sentences (review r1, P3).
@@ -473,7 +473,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           <CardWriteFailure failure={compactFailed} />
           {!decision && heldAnswer}
           {!onItem && !decision && (<>
-          {decidesHere(asks) && choices}
+          {decidesHere(asks) && !isBoxless(t) && choices}
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
               and it is the box's Acknowledge after the box (CardBoxFootAck). */}

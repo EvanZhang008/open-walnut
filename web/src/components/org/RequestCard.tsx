@@ -365,11 +365,16 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const sentBefore = useRef<{ seen: Set<string>; over: Set<string> }>({ seen: new Set(), over: new Set() }).current;
   for (const s of notYet) if (!sentBefore.seen.has(s.at)) { sentBefore.seen.add(s.at); for (const { b } of run) if (b.live) sentBefore.over.add(b.key); }
   const inOrder = placeInside<Item, Seg>(placed, notYet.map((s): Inside => ({ key: `sent ${s.at}`, at: s.filedAt ?? '\uffff', waits: false, node: <div className="org-request-asked org-request-sent"><SentHere s={s} {...said} /></div> })), (x) => ('x' in x && sentBefore.over.has(x.x.b.key) ? '' : itemAt(x)));
+  // The part drawn last: a question goes on from the words of its box, and they from it, as one part.
+  let lastPart: Seg | null = null;
   const parted = inOrder.map((g): ReactNode => {
+    const prev = lastPart;
+    lastPart = null;
     if ('node' in g && g.key.startsWith('sent ')) return <Fragment key={g.key}>{g.node}</Fragment>;
     if ('node' in g) return <Fragment key={g.key}>{first === g.key && <div className="org-request-asked">{ackLine}</div>}{shows(g.key) && <ol className="org-request-decision" data-follows={follows.has(g.key) ? '' : undefined}>{g.node}</ol>}</Fragment>;
     const drawn = g.items.flatMap((x): ReactNode[] => { const at = 'm' in x ? x.m.id : x.x.key; return [...(at === first ? [ackLine] : []), ...(shows(at) ? ['m' in x ? saidHere(g, x.m) : answerHere(g, x.x)] : [])]; });
-    return drawn.length > 0 && <Asked key={g.key} b={g.b} read={!light && (open || asking) && greyed(g.b)}>{drawn}</Asked>;
+    lastPart = drawn.length > 0 ? g : prev;
+    return drawn.length > 0 && <Asked key={g.key} b={g.b} goesOn={prev?.b === g.b && !!(prev.asks || g.asks)} read={!light && (open || asking) && greyed(g.b)}>{drawn}</Asked>;
   });
   const ownKey = owns && reply.key && <FieldRightOver.Provider value={meets}>{reply.key}</FieldRightOver.Provider>, lastRow = !light || (!served && (!!key || done));
   // A message in no Request has no name to say it beside: its last row does, in room that is there already.
@@ -428,8 +433,8 @@ const Awaited = ({ children }: { children: ReactNode }) => (
 );
 
 /** A part of the conversation that is one box's: his words and its Responses. */
-function Asked({ b, read, children }: { b: Box; read: boolean; children: ReactNode }) {
-  return <div className={`org-request-asked${read ? ' is-read' : ''}`} data-testid="org-request-asked" data-part={b.ackId}>{children}</div>;
+function Asked({ b, read, goesOn, children }: { b: Box; read: boolean; /** Of the part right over it. */ goesOn: boolean; children: ReactNode }) {
+  return <div className={`org-request-asked${read ? ' is-read' : ''}${goesOn ? ' goes-on' : ''}`} data-testid="org-request-asked" data-part={b.ackId}>{children}</div>;
 }
 
 
@@ -437,11 +442,14 @@ type LightAnswerOf = (x: Piece, children: ReactNode) => ReactNode;
 type Item = { m: OrgThreadMessage } | { x: Piece };
 /** When it was said, as inTime sorts it: words still being written, and whom he waits for, come last. */
 const itemAt = (x: Item): string => ('m' in x ? x.m.at : x.x.p.live || !x.x.p.text?.trim() ? '9999' : x.x.p.at);
-interface Seg { key: string; b: Box; earlier: boolean; last: boolean; items: Item[] }
+/** It put a question to him, as it waits, from his press on and once the thread has his answer. */
+const isQuestion = (x: Piece): boolean => !!x.p.asks || !!x.gave || x.each.asks !== undefined;
+interface Seg { key: string; b: Box; earlier: boolean; last: boolean; /** One question, alone. */ asks?: true; items: Item[] }
 
 /**
  * A Request is one conversation, his words and the answers by their time alone, never an answer under the words it is for. Nothing
- * stands out of its time; what is still being written stands last. In runs of one box, whose part each stays. Under words nothing answered
+ * stands out of its time; what is still being written stands last. In runs of one box, whose part each stays. A question is a part of its own, by
+ * its own name: a decision that comes over it or leaves cuts the parts anew, and the field he writes in was made anew with its part. Under words nothing answered
  * there is no row, and no word: what is still to come, the Request says once. Pure.
  */
 function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: ReadonlyArray<readonly Piece[]>, mine: (b: Box) => readonly OrgThreadMessage[]): Seg[] {
@@ -451,7 +459,8 @@ function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: Readonl
   const segs: Seg[] = [];
   for (const { b, earlier, item } of all) {
     let seg = segs[segs.length - 1];
-    if (seg?.b !== b) segs.push(seg = { key: `${b.key}/${segs.filter((g) => g.b === b).length}`, b, earlier, last: false, items: [] });
+    if ('x' in item && isQuestion(item.x)) segs.push(seg = { key: `asks/${item.x.key}`, b, earlier, last: false, asks: true, items: [] });
+    else if (seg?.b !== b || seg.asks) segs.push(seg = { key: `${b.key}/${segs.filter((g) => g.b === b && !g.asks).length}`, b, earlier, last: false, items: [] });
     seg.items.push(item);
   }
   for (const { b } of run) { const g = segs.filter((x) => x.b === b).pop(); if (g) g.last = true; }

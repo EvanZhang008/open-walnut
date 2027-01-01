@@ -135,10 +135,13 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   // Every box of its Request, drawn as the card draws one; a read one waits for nothing: its time alone at its foot.
   const boxes = useMemo(() => ({ decision: null, open: boxesIn(c).filter((x) => x.kind !== 'decision').map((x) => (c.read ? { ...x, waits: false as const } : x)), earlier: [] }), [c]);
   // A decision stands in its Request, also where that holds nothing else.
-  const decision = b.kind === 'decision', inRequest = useMemo(() => decision && (!!c.run || !!requestOf(c)), [decision, c]);
+  // Drawn with one once, it is drawn the same way without it: another question in it keeps its field (question-seats.ts).
+  const asked = b.kind === 'decision', its = useMemo(() => asked && (!!c.run || !!requestOf(c)), [asked, c]), stood = useRef(false);
+  if (its) stood.current = true;
+  const inRequest = stood.current, decision = asked || inRequest;
   // One kept whole folds by its Clear all, and by this once that is gone.
   const folds = kept ? c.read && !greyed : c.read || greyed;
-  const light = useLightCard(), asks = decision && asksHere(t) && !c.past && !c.read;
+  const light = useLightCard(), asks = asked && asksHere(t) && !c.past && !c.read;
   const field: FieldHere = { open: fieldAt === c.id, onOpen: (on) => onField(t.id, on ? c.id : null), begins, wrote };
   const lighter = useLightConversation({ c, boxes, owner, leave, now, onFollowUp, reply, field, decides: asks }), foot = light ? lighter.foot : undefined;
   return (<LongAnswersOf.Provider value={answers}>

@@ -99,7 +99,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}), ...(there ? { there } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, there, onSays]);
   // One he answered in this item stands where he answered it, though the thread asks nothing now (thread-decided.ts).
   const stands = decidedStands(useAckStaysList(), useContext(ThreadCardId)) && !!stay;
-  if (!kind && !stands) return null;
+  if (!kind && !stands && !beside?.length) return null;
   // How his words go from here where the place gives no Reply of its own (a chat card): another option goes the same way.
   const own = reply || !onFollowUp ? null : { owner, ...sendsFrom(leave, t, (text, images, box, press) => onFollowUp(t.id, text, images, box, undefined, undefined, press)) };
   return (
