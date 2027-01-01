@@ -68,65 +68,97 @@ final class AnyFileUITests: XCTestCase {
         let save = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 10), "the share sheet cannot save \(name)")
         shot(app, "share-\(name)")
-        let close = app.buttons.matching(NSPredicate(format: "label == 'Close' OR identifier == 'header.closeButton'")).firstMatch
-        if close.exists { close.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
-    }
-
-    @MainActor func testDocumentsOpenAndCanBeSaved() async throws {
-        let app = try await openChat()
-        for name in ["plan.pdf", "minutes.docx", "seeds.xlsx", "photos.zip"] {
-            tapFile(app, name)
-            XCTAssertTrue(element(app, "session.file.preview").waitForExistence(timeout: 30), "\(name) did not open")
-            XCTAssertFalse(app.staticTexts["Can't show this file"].exists)
-            let words = ["plan.pdf": "Garden club plan", "minutes.docx": "Garden club minutes", "seeds.xlsx": "Tomato seeds"][name]
-            if let words {
-                let text = app.descendants(matching: .any).matching(NSPredicate(
-                    format: "label CONTAINS %@ OR value CONTAINS %@", words, words)).firstMatch
-                XCTAssertTrue(text.waitForExistence(timeout: 20), "\(name) shows no \(words)")
-            }
-            shot(app, "open-\(name)")
-            // A tap on the page must not take the bar's Done and Share away.
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-            XCTAssertTrue(waitToMatch(element(app, "session.file.share"), "hittable == true", timeout: 5), "a tap on \(name) hid the bar")
-            element(app, "session.file.share").tap()
-            shareSheet(app, name)
-            done(app)
+        // The dimmed page above the sheet, under the status bar (which takes a tap for itself).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        if !sheet.waitForNonExistence(timeout: 5) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.59))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
         }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10), "the share sheet of \(name) does not close")
     }
 
-    @MainActor func testAFileNoAppKnowsIsOfferedToSave() async throws {
+    /// Letters are on the page: the viewer names a page's text before it has painted it, so the
+    /// picture is read. `band` is the part of the screen that holds only the page.
+    @MainActor private func paints(_ app: XCUIApplication, band: ClosedRange<Double>, timeout: TimeInterval = 20) async -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if let image = app.screenshot().image.cgImage, Self.darkPixels(image, band: band) > 150 { return true }
+            try? await Task.sleep(for: .milliseconds(500))
+        } while Date() < end
+        return false
+    }
+
+    private static func darkPixels(_ image: CGImage, band: ClosedRange<Double>) -> Int {
+        let width = image.width, height = image.height
+        var gray = [UInt8](repeating: 255, count: width * height)
+        let drawn = gray.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return 0 }
+        let rows = Int(band.lowerBound * Double(height)) * width ..< Int(band.upperBound * Double(height)) * width
+        return gray[rows].lazy.filter { $0 < 90 }.count
+    }
+
+    /// Opens in the system's viewer, paints its page, and goes to the share sheet with its bar still there.
+    @MainActor private func opensAndShares(_ name: String) async throws {
         let app = try await openChat()
-        tapFile(app, "sensor.bin")
-        XCTAssertTrue(app.staticTexts["No preview for this file"].waitForExistence(timeout: 30))
-        shot(app, "open-sensor.bin")
-        element(app, "session.file.save").tap()
-        shareSheet(app, "sensor.bin")
+        tapFile(app, name)
+        XCTAssertTrue(element(app, "session.file.preview").waitForExistence(timeout: 30), "\(name) did not open")
+        let painted = await paints(app, band: 0.22 ... 0.9)
+        shot(app, "open-\(name)")
+        XCTAssertTrue(painted, "\(name) shows an empty page")
+        // A tap on the page must not take the bar's Done and Share away.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        XCTAssertTrue(waitToMatch(element(app, "session.file.share"), "hittable == true", timeout: 5), "a tap on \(name) hid the bar")
+        element(app, "session.file.share").tap()
+        shareSheet(app, name)
         done(app)
     }
 
-    @MainActor func testTextAndAWebPageAreSharedAsTheirFiles() async throws {
+    @MainActor func testAPDFOpensAndCanBeSaved() async throws { try await opensAndShares("plan.pdf") }
+    @MainActor func testAWordFileOpensAndCanBeSaved() async throws { try await opensAndShares("minutes.docx") }
+    @MainActor func testASpreadsheetOpensAndCanBeSaved() async throws { try await opensAndShares("seeds.xlsx") }
+    @MainActor func testAnArchiveOpensAndCanBeSaved() async throws { try await opensAndShares("photos.zip") }
+    /// The system knows this ending and shows its name and size.
+    @MainActor func testABinaryFileOpensAndCanBeSaved() async throws { try await opensAndShares("sensor.bin") }
+
+    @MainActor func testAFileNoAppKnowsIsOfferedToSave() async throws {
         let app = try await openChat()
-        for (name, words) in [("todo.txt", "water the beds"), ("page.html", "Garden club page")] {
-            tapFile(app, name)
-            let text = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
-            XCTAssertTrue(text.waitForExistence(timeout: 30), "\(name) did not open")
-            element(app, "session.file.share").tap()
-            shareSheet(app, name)
-            done(app)
-        }
+        tapFile(app, "readings.rec9")
+        let offered = app.staticTexts["No preview for this file"].waitForExistence(timeout: 30)
+        shot(app, "open-readings.rec9")
+        XCTAssertTrue(offered)
+        element(app, "session.file.save").tap()
+        shareSheet(app, "readings.rec9")
+        done(app)
     }
+
+    @MainActor private func readsAndShares(_ name: String, _ words: String) async throws {
+        let app = try await openChat()
+        tapFile(app, name)
+        let text = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 30), "\(name) did not open")
+        element(app, "session.file.share").tap()
+        shareSheet(app, name)
+        done(app)
+    }
+
+    @MainActor func testATextFileIsSharedAsItsFile() async throws { try await readsAndShares("todo.txt", "water the beds") }
+    @MainActor func testAWebPageIsSharedAsItsFile() async throws { try await readsAndShares("page.html", "Garden club page") }
 
     /// What an app build with no PDF viewer shows for the server's answer to it: the page view draws the PDF.
     @MainActor func testAPDFNamedAsAPageIsDrawnByThePageView() async throws {
         let app = try await openChat()
         tapFile(app, "for-older-app.pdf")
         XCTAssertTrue(element(app, "file.htmlPreview").waitForExistence(timeout: 30))
-        let text = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS 'Garden club plan' OR value CONTAINS 'Garden club plan'")).firstMatch
-        let drawn = text.waitForExistence(timeout: 20)
+        // Under the page's own "1 of 1" badge.
+        let painted = await paints(app, band: 0.24 ... 0.7)
         shot(app, "open-as-page")
-        XCTAssertTrue(drawn, "the page view shows no PDF")
+        XCTAssertTrue(painted, "the page view shows an empty page")
         done(app)
     }
 }

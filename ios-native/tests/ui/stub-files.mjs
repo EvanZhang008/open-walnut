@@ -39,6 +39,7 @@ const FILES = {
   'seeds.xlsx': { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: XLSX },
   'photos.zip': { type: 'application/octet-stream', bytes: DOCX },
   'sensor.bin': { type: 'application/octet-stream', bytes: Buffer.from([0, 1, 2, 3, 0, 255, 254, 0]) },
+  'readings.rec9': { type: 'application/octet-stream', bytes: Buffer.from([0, 9, 8, 7, 0, 255, 254, 0]) },
   'todo.txt': { type: 'text/plain; charset=utf-8', bytes: Buffer.from('water the beds\n') },
   'page.html': { type: 'text/html; charset=utf-8', bytes: Buffer.from(HTML) },
 }
