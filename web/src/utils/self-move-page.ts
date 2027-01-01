@@ -17,7 +17,7 @@ import type { PlacedView, ViewPlace } from '@/components/org/thread-cards-tree-m
 import { partStands, partsRead, rowOffset, rowRead } from '@/components/org/thread-row-read';
 import { PLACE_BOTTOM_PX, placeDrift, readPlace, type ReadingPlace } from '@/components/sessions/reading-place';
 import { scrollBoxOf } from './scroll-box';
-import { hasUnsentWords, listUnsavedWork } from './unsaved-work';
+import { hasUnsentWords, isTypingBox, listUnsavedWork } from './unsaved-work';
 import type { Moved, SelfMovePage } from './self-move';
 
 const PANEL = '.session-panel[data-session-id]';
@@ -155,9 +155,19 @@ function strayScroll(doc: Document): boolean {
   return false;
 }
 
-const playing = (doc: Document): boolean => Array.from(doc.querySelectorAll<HTMLMediaElement>('audio, video')).some((m) => !m.paused && !m.ended && !m.muted);
+/** Its video stands in a window of its own, over whatever he does now: the browser's small one, or WebKit's. */
+const inItsOwnWindow = (doc: Document): boolean => !!doc.pictureInPictureElement
+  || !!(doc.defaultView as unknown as { documentPictureInPicture?: { window?: unknown } } | null)?.documentPictureInPicture?.window
+  || Array.from(doc.querySelectorAll<HTMLVideoElement & { webkitPresentationMode?: string }>('video')).some((v) => v.webkitPresentationMode === 'picture-in-picture');
+/**
+ * What he hears or watches: sound that plays anywhere, and on screen whatever he started, muted or
+ * stopped half way too, since a load puts it back to its first picture. One nobody started is no one's.
+ */
+const playing = (doc: Document): boolean => inItsOwnWindow(doc)
+  || Array.from(doc.querySelectorAll<HTMLMediaElement>('audio, video')).some((m) => (!m.paused && !m.ended && !m.muted) || ((!m.paused || m.currentTime > 0) && onScreen(m)));
 
-export function holdsAt(doc: Document = document): string | null {
+/** What a reload would end or lose, the one that fetches a lost file as the page starts included (stale-assets.ts). */
+export function losesAt(doc: Document = document): string | null {
   // Stricter than the reload the reader asks for: a draft kept in storage comes back after that one,
   // but words on their way are his hand on the page, and it is not taken from under it.
   if (hasUnsentWords(doc) || listUnsavedWork(doc, doc.activeElement, 'reload').length > 0) return 'words not sent or not saved';
@@ -172,4 +182,10 @@ export function holdsAt(doc: Document = document): string | null {
   return null;
 }
 
-export const selfMovePage: SelfMovePage<PageLook> = { holds: () => holdsAt(), look: () => lookAt(), moved: (was) => movedFrom(was) };
+/**
+ * What keeps the page from moving itself: what it would lose, and the cursor in a box, empty or not. Back at
+ * the window he types on where it stood, and after a load it stands nowhere.
+ */
+export const holdsAt = (doc: Document = document): string | null => losesAt(doc) ?? (isTypingBox(doc.activeElement) ? 'the cursor is in a box' : null);
+
+export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(), holds: () => holdsAt(), look: () => lookAt(), moved: (was) => movedFrom(was) };

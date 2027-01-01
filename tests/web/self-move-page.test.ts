@@ -8,7 +8,7 @@ import { parseHTML } from 'linkedom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { holdCapture, holdDictationMic, holdLiveTake } from '../../web/src/utils/dictation-live'
-import { SAME_PX, holdsAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
+import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
 
 /** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-y stands there. */
 function pageOf(html: string): Document {
@@ -23,6 +23,8 @@ function pageOf(html: string): Document {
     clientHeight: { configurable: true, get() { return 500 } },
     clientWidth: { configurable: true, get() { return 100 } },
     paused: { configurable: true, get(this: Element) { return !this.hasAttribute('data-playing') } },
+    muted: { configurable: true, get(this: Element) { return this.hasAttribute('data-muted') } },
+    currentTime: { configurable: true, get(this: Element) { return num(this, 'data-at') } },
   })
   vi.stubGlobal('getComputedStyle', (el: Element) => ({ overflowY: el.hasAttribute('data-box') ? 'auto' : 'visible' }))
   return document as unknown as Document
@@ -59,6 +61,11 @@ describe('what keeps a hidden page from moving itself', () => {
     ['a session\'s Web view, kept behind another view', '<div data-gone><iframe class="session-web-iframe" src="/x"></iframe></div>', 'a page inside this one'],
     ['an HTML file', '<iframe class="fv-html-preview" src="/x"></iframe>', 'a page inside this one'],
     ['a sound or a video playing', '<audio data-playing></audio>', 'something is playing'],
+    ['a muted video playing on screen', '<video data-playing data-muted></video>', 'something is playing'],
+    ['a video stopped half way, on screen', '<video data-at="12"></video>', 'something is playing'],
+    ['a search with words, the cursor elsewhere', '<input type="search" value="beans">', 'words not sent or not saved'],
+    ['a search box of another kind, kept behind a page', '<div data-gone><input data-no-draft="search" value="beans"></div>', 'words not sent or not saved'],
+    ['a block edited in place, the cursor elsewhere', '<div contenteditable="plaintext-only" data-no-draft="autosave">call the shop</div>', 'words not sent or not saved'],
     ['a dialog', '<div role="dialog"></div>', 'a dialog or a menu is open'],
     ['a menu', '<div role="menu"></div>', 'a dialog or a menu is open'],
     ['a full screen with no place kept for it', '<div class="open-walnut-fullscreen"></div>', 'a full screen that does not come back'],
@@ -67,8 +74,8 @@ describe('what keeps a hidden page from moving itself', () => {
     expect(holdsAt(pageOf(QUIET + html))).toBe(why)
   })
 
-  it('a search, a saved field, a box that cannot be typed in and a picture already sent hold nothing', () => {
-    expect(holdsAt(pageOf(`${QUIET}<input type="search" value="beans"><input data-no-draft="search" value="beans">
+  it('an empty search, a saved field, a box that cannot be typed in, a note\'s own editor and a picture already sent hold nothing', () => {
+    expect(holdsAt(pageOf(`${QUIET}<input type="search" value=""><div contenteditable="true"> </div><div class="ProseMirror" contenteditable="true">a saved note</div><div contenteditable="false">words</div>
       <input data-walnut-saved="" value="Garden"><input readonly value="copied"><input disabled value="off"><input type="checkbox" value="on">
       <div class="chat-image-previews picture-strip"><div class="chat-image-preview"></div></div>`))).toBeNull()
   })
@@ -81,6 +88,40 @@ describe('what keeps a hidden page from moving itself', () => {
     expect(holdsAt(pageOf(`${QUIET}<div class="markdown-body"><pre data-top="400"></pre></div>`))).toBe('a scrolled place that does not come back')
     // In a message it is part of a chat, whose place comes back.
     expect(holdsAt(pageOf(`${QUIET}<div data-message-id="m9"><div class="markdown-body"><pre data-top="400"></pre></div></div>`))).toBeNull()
+  })
+
+  it('a video nobody started, and one muted or stopped behind another view, hold nothing', () => {
+    expect(holdsAt(pageOf(`${QUIET}<video></video><div data-gone><video data-playing data-muted></video><video data-at="12"></video></div>`))).toBeNull()
+  })
+
+  it.each<[string, (doc: Document) => object, object]>([
+    ['the browser\'s small window', (doc) => doc, { pictureInPictureElement: {} }],
+    ['a small window of the page\'s own', (doc) => doc.defaultView!, { documentPictureInPicture: { window: {} } }],
+    ['WebKit\'s small window', (doc) => doc.querySelector('video')!, { webkitPresentationMode: 'picture-in-picture' }],
+  ])('a video in %s holds the page, behind another view and muted as well', (_name, on, what) => {
+    const doc = pageOf(`${QUIET}<div data-gone><video data-muted></video></div>`)
+    expect(holdsAt(doc)).toBeNull()
+    const held = on(doc) as Record<string, unknown>
+    Object.assign(held, what)
+    try { expect(holdsAt(doc)).toBe('something is playing') } finally { for (const k of Object.keys(what)) delete held[k] }
+  })
+
+  it.each([
+    ['an empty composer', '<textarea id="x"></textarea>'], ['an empty search', '<input id="x" type="search">'],
+    ['an edited block', '<div id="x" contenteditable="true"></div>'], ['a saved note', '<div id="x" class="ProseMirror" contenteditable="true">saved</div>'],
+  ])('the cursor in %s keeps it from moving, and no lost file from being fetched', (_name, html) => {
+    const doc = pageOf(QUIET + html)
+    Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => doc.getElementById('x') })
+    expect(holdsAt(doc)).toBe('the cursor is in a box')
+    expect(losesAt(doc)).toBeNull()
+  })
+
+  it('the focus on a key, a list or the page itself holds nothing', () => {
+    const doc = pageOf(`${QUIET}<button id="x"></button><input id="y" type="checkbox">`)
+    for (const id of ['x', 'y', 'none']) {
+      Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => doc.getElementById(id) ?? doc.body })
+      expect(holdsAt(doc), id).toBeNull()
+    }
   })
 
   it('words the page only shows are nobody\'s draft, and the phone\'s closed drawer is no dialog', () => {

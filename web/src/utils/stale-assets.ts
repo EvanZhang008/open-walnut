@@ -161,7 +161,7 @@ function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
     now: deps?.now ?? Date.now,
     reload: deps?.reload ?? reloadWithLogs,
     hidden: deps?.hidden ?? (() => document.visibilityState === 'hidden'),
-    holds: deps?.holds ?? (() => selfMovePage.holds()),
+    holds: deps?.holds ?? (() => selfMovePage.loses()),
     answers: deps?.answers ?? (() => fetchServedBundle().then((served) => served !== null)),
     target: deps?.target ?? window,
     refresh: deps?.refresh ?? (() => bootGuard().refreshFailed()),
