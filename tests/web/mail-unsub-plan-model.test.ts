@@ -67,7 +67,9 @@ describe('appendChecked', () => {
 
 describe('sentences', () => {
   it('lists what was already left, with dates', () => {
-    const line = alreadyLine([item('Tide Tables', 'one-click', { done: { at: Date.parse('2026-09-12T12:00:00Z'), method: 'one-click' } })]);
+    // A day of this year: one of another year is said with it.
+    const at = Date.UTC(new Date().getFullYear(), 8, 12, 12);
+    const line = alreadyLine([item('Tide Tables', 'one-click', { done: { at, method: 'one-click' } })]);
     expect(line).toBe('Already unsubscribed: Tide Tables (Sep 12)');
     expect(alreadyLine([item('a', 'one-click')])).toBeNull();
     expect(listedItems([item('a', 'one-click', { done: { at: 1, method: 'x' } }), item('b', 'link')]).map((one) => one.listKey)).toEqual(['b']);
