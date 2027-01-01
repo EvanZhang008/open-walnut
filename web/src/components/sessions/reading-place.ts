@@ -50,9 +50,11 @@ export interface ReadingPlace {
   width: number;
   /** Which box read it, and that box's top on screen then. Back in the SAME box,
    *  the rows keep their height on screen when the bar above the box changed
-   *  (a path bar or sliver came or went, C4); another box keeps their height in it. */
+   *  (a path bar or sliver came or went, C4); another box keeps their height in it.
+   *  `boxLeft`: with its width, what tells that same box after the page was loaded anew (`sameBox`). */
   box?: string;
   boxTop?: number;
+  boxLeft?: number;
   /** The reader was at the end: the page goes back to its end, whatever came since. */
   atBottom: boolean;
   at: number;
@@ -122,13 +124,17 @@ function writePlaces(sessionId: string): void {
 /** This window's own places: what each page showed as the window was left, the session left last at the end. */
 const WINDOW_KEY = 'walnut:reading-place.window.v1';
 let own: Map<string, Map<string, ReadingPlace>> | null = null;
+/** The places this window kept before the page was loaded: their box is gone, and the one drawn where it stood is it. */
+let fromBefore = new WeakSet<ReadingPlace>();
 function ownPlaces(): Map<string, Map<string, ReadingPlace>> {
   if (own) return own;
   own = new Map();
   try {
     const kept: unknown = JSON.parse(sessionStorage.getItem(WINDOW_KEY) ?? '[]');
     if (Array.isArray(kept)) for (const [id, pages] of kept as Array<[string, Array<[string, ReadingPlace]>]>) {
-      own.set(id, new Map(pages.filter(([, p]) => p && Array.isArray(p.rows))));
+      const read = pages.filter(([, p]) => p && Array.isArray(p.rows));
+      for (const [, p] of read) fromBefore.add(p);
+      own.set(id, new Map(read));
     }
   } catch { /* nothing kept */ }
   return own;
@@ -204,7 +210,7 @@ export function readPlace(el: HTMLElement, boxId?: string, lines = false): Readi
   return {
     rows: rows.filter((x) => x.id), width: Math.round(el.clientWidth), atBottom: gap <= PLACE_BOTTOM_PX, at: Date.now(),
     ...(lines && gap > PLACE_BOTTOM_PX ? { lines: linesToKeep(el) } : {}),
-    ...(boxId ? { box: boxId, boxTop: Math.round(box.top) } : {}),
+    ...(boxId ? { box: boxId, boxTop: Math.round(box.top), boxLeft: Math.round(box.left) } : {}),
   };
 }
 
@@ -220,13 +226,24 @@ export function wantedTop(row: PlaceRow, placeWidth: number, width: number, heig
 }
 
 /**
+ * Whether `el` is the box that read the place: itself, or, for what this window kept as the page was loaded anew, the
+ * box that stands in the same column. What lies over a chat (a thread's card) can be there as it is left and not yet
+ * as it is drawn again, and by its height in the box the line would stand that card's height off on the screen.
+ */
+function sameBox(el: HTMLElement, box: DOMRect, place: ReadingPlace, boxId?: string): place is ReadingPlace & { boxTop: number } {
+  if (!boxId || place.boxTop === undefined) return false;
+  return place.box === boxId
+    || (fromBefore.has(place) && place.boxLeft === Math.round(box.left) && Math.abs(place.width - Math.round(el.clientWidth)) <= 2);
+}
+
+/**
  * Where `kept` belongs in `el` now: its height in the box, moved by how far the
  * box itself moved on screen when it is the box that read the place, as long as
  * that stays inside the box.
  */
 function targetIn(el: HTMLElement, box: DOMRect, place: ReadingPlace, kept: PlaceRow, height: number, boxId?: string): number {
   const inBox = wantedTop(kept, place.width, Math.round(el.clientWidth), height);
-  if (!boxId || place.box !== boxId || place.boxTop === undefined) return inBox;
+  if (!sameBox(el, box, place, boxId)) return inBox;
   const onScreen = inBox + (place.boxTop - Math.round(box.top));
   return onScreen + height > 0 && onScreen < el.clientHeight ? onScreen : inBox;
 }
@@ -235,7 +252,7 @@ function targetIn(el: HTMLElement, box: DOMRect, place: ReadingPlace, kept: Plac
  *  Null in a box of another width, and when none of them is drawn or would stand in the box. */
 function lineDrift(el: HTMLElement, box: DOMRect, place: ReadingPlace, boxId?: string): number | null {
   if (!place.lines?.length || Math.abs(place.width - Math.round(el.clientWidth)) > 2) return null;
-  const down = boxId && place.box === boxId && place.boxTop !== undefined ? place.boxTop - Math.round(box.top) : 0;
+  const down = sameBox(el, box, place, boxId) ? place.boxTop - Math.round(box.top) : 0;
   for (const line of place.lines) {
     const at = keptLineAt(el, line);
     if (!at) continue;
@@ -303,6 +320,7 @@ export function readerPlaceKey(pageKey: string, reader: boolean): string {
 export function clearPlacesForTest(): void {
   places.clear();
   own = null;
+  fromBefore = new WeakSet();
   showing.clear();
   try { sessionStorage.removeItem(WINDOW_KEY); } catch { /* none */ }
 }
