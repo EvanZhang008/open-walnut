@@ -107,7 +107,8 @@ export interface UseLineAnchorArgs {
   /** The reader anchor puts back a box that only got taller or shorter (reader-anchor.ts `holds`). */
   readerHolds?: () => boolean;
   /** The box was scrolled by `by` px to keep the reader's line where it was: by this hook, or by another hold that told
-   *  it so (the door's `held`). The one place that hears of all of them, so a hold added later tells of itself too. */
+   *  it so (the door's `held`). A hold added later tells of itself too. The one that does not is a
+   *  kept place still being brought back (useReadingPlace): nothing follows the end while it is. */
   onKept?: (by: number) => void;
 }
 

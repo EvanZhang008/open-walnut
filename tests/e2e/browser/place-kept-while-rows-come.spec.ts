@@ -199,7 +199,7 @@ const later = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const SIDS = [...PLACE_CHATS]
 const boxAt = (i: number) => `document.querySelector('.session-panel[data-session-id="${SIDS[i]}"] .session-history')`
 
-interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; press: (x: number, y: number, dy?: number) => Promise<void>; key: (name: 'End') => Promise<void>; reload: () => Promise<void>; picturesInTime: () => Promise<void>; recordsHeld: () => Promise<void> }
+interface Tab { target: string; run: <T>(expression: string) => Promise<T>; wheel: (chat: number, dy: number) => Promise<void>; press: (x: number, y: number, dy?: number) => Promise<void>; key: (name: 'End') => Promise<void>; reload: () => Promise<void>; wide: (width: number) => Promise<void>; picturesInTime: () => Promise<void>; recordsHeld: () => Promise<void> }
 
 /** Home with the four chats beside each other, all drawn. */
 async function openHome(baseURL: string, visitor: Array<{ name: string; value: string }>, slowPictures = false): Promise<Tab> {
@@ -230,6 +230,7 @@ async function openHome(baseURL: string, visitor: Array<{ name: string; value: s
     },
     key: async (name) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: 35 }, sessionId) },
     reload: async () => { await send('Page.reload', {}, sessionId) },
+    wide: async (width) => { await send('Emulation.setDeviceMetricsOverride', { width, height: 1_363, deviceScaleFactor: 1, mobile: false }, sessionId) },
     picturesInTime: async () => { await send('Fetch.disable', {}, sessionId) },
     recordsHeld: async () => { records = []; await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/sessions/pw-place-chat-?-session' }] }, sessionId) },
   }
@@ -275,6 +276,13 @@ const mapsDrawn = (tab: Tab) => expect.poll(() => tab.run<boolean>(`document.que
 /** How far each chat's line stands now from where it was read, and how far each box is from its chat's end. */
 const offNow = (tab: Tab) => tab.run<Array<number | null>>('window.pwSeen.map((s) => s.last === null ? null : Math.round(s.last * 10) / 10 || 0)')
 const gapsNow = (tab: Tab) => tab.run<number[]>(`${JSON.stringify(SIDS)}.map((s) => { const b = document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history'); return Math.round(b.scrollHeight - b.clientHeight - b.scrollTop) || 0 })`)
+
+/** In the page: a chat's box, and the line across its middle, a table's or a block of code's too. */
+const ACROSS = `const boxOf = (s) => document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history'), BLOCKS = 'p, li, td, th, pre';
+  const across = (box) => {
+    const b = box.getBoundingClientRect(), style = getComputedStyle(box), middle = (b.top + parseFloat(style.paddingTop) + b.bottom - parseFloat(style.paddingBottom)) / 2;
+    return [...box.querySelectorAll(BLOCKS)].find((e) => { const q = e.getBoundingClientRect(); return q.height > 0 && q.bottom > middle && !e.querySelector(BLOCKS) });
+  }; `
 
 /** Every chat has all its rows: none grew for four seconds. */
 async function allRows(tab: Tab): Promise<void> {
@@ -430,6 +438,36 @@ test('a long chat whose questions are all in rows not loaded is drawn without a 
   console.log(`the room beside the rows, load by load: ${JSON.stringify(rooms)}`)
   expect(rooms[1]).toEqual(SIDS.map(() => ['no room']))
   await send('Target.closeTarget', { targetId: tab.target })
+})
+
+test('the map kept open beside the chats leaves the line being read in each where it was', async ({ baseURL, storageState }) => {
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  // Each chat wide enough to hold the map beside its text.
+  await tab.wide(3_600)
+  await allRows(tab)
+  for (const [i, px] of [50, 50, 1_000, 2_700].entries()) await readOverEnd(tab, i, px)
+  await later(1_000)
+  await leaves(tab)
+  await tab.reload()
+  await rowsDrawn(tab)
+  await mapsDrawn(tab)
+  // The line across the middle of each chat. The other cases watch the paragraph nearest the middle, which can stand
+  // under it: the rows between the two wrap into more lines beside the map.
+  await tab.run(`(() => { ${ACROSS} window.pwAcross = ${JSON.stringify(SIDS)}.map((s) => { const box = boxOf(s), line = across(box); return { box, line, top: line.getBoundingClientRect().top - box.getBoundingClientRect().top } }) })()`)
+  const room = () => tab.run<string[]>(`${JSON.stringify(SIDS)}.map((s) => document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history').dataset.threadMap)`)
+  expect(await room()).toEqual(SIDS.map(() => 'rail'))
+  try {
+    await tab.run(`document.querySelector('.session-panel .thread-map-rail').click()`)
+    await expect.poll(() => tab.run<boolean>(`(() => { const b = document.querySelector('.thread-map-keep'); b?.click(); return !!b })()`), { message: 'the map can be kept open' }).toBe(true)
+    await expect.poll(async () => (await room()).filter((r) => r === 'panel').length, { message: 'the map stands beside every chat' }).toBe(SIDS.length)
+    await later(1_500)
+    const off = await tab.run<Array<number | null>>(`window.pwAcross.map(({ box, line, top }) => (line.isConnected ? Math.round((line.getBoundingClientRect().top - box.getBoundingClientRect().top - top) * 10) / 10 || 0 : null))`)
+    console.log(`the map kept open: ${(await room()).join(', ')}; the line being read ${off.join(', ')} px off`)
+    for (const [i, px] of off.entries()) expect.soft(Math.abs(px ?? Infinity), `chat ${i + 1}: the line being read stands`).toBeLessThanOrEqual(STILL_PX)
+  } finally {
+    await tab.run(`localStorage.removeItem('walnut:thread-map.v1')`)
+    await send('Target.closeTarget', { targetId: tab.target })
+  }
 })
 
 test('what comes only once the page is in view again leaves the reader\'s line where it was', async ({ baseURL, storageState }) => {
