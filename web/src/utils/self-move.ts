@@ -5,12 +5,14 @@
  * 2026-12-28: a window ran one old build through 46 deploys of a day, so not one of that day's fixes
  * reached its reader. A hidden page did reload itself until 2026-12-24, 20 seconds after it was
  * hidden: 54 times a day, and each time the list the reader came back to stood at its top. So:
- *  - a page in view never reloads itself, however long nobody touches it: no input is not nobody
- *    reading. It says a newer build is there (StaleBuildPill), and the reload is the reader's press;
- *  - a hidden one does only after AWAY_MS hidden without a break, with nothing typed, recorded, spoken
- *    or open on it that a reload would end (self-move-page.ts `holds`), and only when the server answers
- *    right then that it serves another build. That is the one limit in time: a page counts its own time
- *    hidden, so a tab nobody looks at moves again after AWAY_MS at the soonest, and follows each deploy;
+ *  - a page in view says a newer build is there (StaleBuildPill), and the reload is the reader's press. By
+ *    itself it moves only once he is away: IDLE_MS with no key, pointer, wheel or touch in it while it has
+ *    the keyboard the whole time. A window without the keyboard may stand beside the one he works in, or be
+ *    covered by it: nothing in the page tells the two apart, so it stays however long that is;
+ *  - a hidden one does only after AWAY_MS hidden without a break. Both only with nothing typed, recorded,
+ *    spoken or open on it that a reload would end (self-move-page.ts `holds`), and only when the server
+ *    answers right then that it serves another build. Those are the only limits in time: a page counts its
+ *    own, so a tab nobody looks at moves again after AWAY_MS at the soonest, and follows each deploy;
  *  - a reload for a build that brought the old one again is not made a second time for that build: nothing
  *    else ends that loop. Another build served, or one that comes with the reader's own reload, ends the wait;
  *  - the reader's place is written down before (`look`) and read again once he is back. Moved again
@@ -34,8 +36,16 @@
  * mark, a server that does not answer, a timer that ran out while the machine slept.
  */
 
-/** Hidden this long without a break before the page may move. */
+/**
+ * Hidden this long without a break before the page may move. Our own number: most trips to another tab or
+ * app end within it, and the few seconds a load takes are then unlikely to be the ones he comes back in.
+ */
 export const AWAY_MS = 10 * 60_000;
+/**
+ * In view and with the keyboard, this long without an input before he counts as away. Our own number, six
+ * times the hidden one: he may read or listen without a touch, and a load in view would be seen.
+ */
+export const IDLE_MS = 60 * 60_000;
 /** Held back by something, it looks again this much later while still hidden. */
 export const RETRY_MS = 60_000;
 /** A timer this late slept with the machine: the reader may be opening the lid, so it waits once more. */
@@ -65,6 +75,9 @@ export const SELF_MOVE_LAST_KEY = 'walnut.selfMove.last';
  */
 export const SELF_MOVE_NOTE_KEY = 'walnut.selfMove.note';
 
+/** He is here, or has not been away for long enough: no reason worth a line in the log. */
+const HERE = 'in view';
+
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /** The page's side: what keeps it from moving, what is on its screen, and what of that stands elsewhere. */
@@ -82,6 +95,10 @@ export interface Moved { part: string; lost: boolean; /** How far it stands from
 export interface SelfMoveDeps {
   hidden: () => boolean;
   onVisibility: (cb: () => void) => () => void;
+  /** This window has the keyboard. */
+  focused: () => boolean;
+  /** Each key, pointer, wheel and touch in the page, and each time the window gets or loses the keyboard. Heard only while a newer build is served. */
+  onActivity: (cb: () => void) => () => void;
   now: () => number;
   setTimeout: (fn: () => void, ms: number) => unknown;
   clearTimeout: (id: unknown) => void;
@@ -154,6 +171,9 @@ export interface SelfMove {
 export function createSelfMove(d: SelfMoveDeps): SelfMove {
   let running: string | null = null;
   let hiddenSince: number | null = d.hidden() ? d.now() : null;
+  /** The last input while in view, or when its wait began. */
+  let quietSince = d.now();
+  let offActivity: (() => void) | null = null;
   let timer: unknown = null;
   let trying = false;
   /** The wait for a reload under way: no other is begun beside it. */
@@ -162,6 +182,13 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
   /** The reason said last: a page held for hours by one draft says so once. */
   let said: string | null = null;
 
+  const hear = (on: boolean) => {
+    if (on === (offActivity !== null)) return;
+    if (!on) { offActivity!(); offActivity = null; return; }
+    quietSince = d.now();
+    // One number, nothing else: this runs at every move of the pointer.
+    offActivity = d.onActivity(() => { quietSince = d.now(); });
+  };
   const disarm = () => { if (timer !== null) { d.clearTimeout(timer); timer = null; } };
   const arm = (ms: number) => {
     disarm();
@@ -172,17 +199,19 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       void attempt();
     }, ms);
   };
-  /** The wait still to go, from how long it has been hidden, and `atLeast` this long. */
+  /** How long until he counts as away, were nothing to happen meanwhile: 0 once he does. */
+  const wait = (): number => Math.max(0, hiddenSince !== null ? AWAY_MS - (d.now() - hiddenSince) : IDLE_MS - (d.now() - quietSince));
+  /** The wait still to go, and `atLeast` this long. */
   const plan = (atLeast = 0) => {
-    if (stopped || running === null || hiddenSince === null || trying || leaving !== null) return;
-    arm(Math.max(atLeast, AWAY_MS - (d.now() - hiddenSince)));
+    if (stopped || running === null || trying || leaving !== null) return;
+    arm(Math.max(atLeast, wait()));
   };
 
   /** Everything but the server's word; with it (`to`, the build it serves), whether that one was tried. */
   const whyNot = (to?: string): string | null => {
     if (stopped || running === null) return 'no newer build';
-    if (!d.hidden() || hiddenSince === null) return 'in view';
-    if (d.now() - hiddenSince < AWAY_MS) return 'hidden too short';
+    if (d.hidden() !== (hiddenSince !== null) || wait() > 0) return HERE;
+    if (hiddenSince === null && !d.focused()) { quietSince = d.now(); return HERE; }
     if (turnedOffHere(d.local, running) !== null) return 'turned off';
     let last: string | null;
     try { last = d.session().getItem(SELF_MOVE_LAST_KEY); } catch { return 'storage'; }
@@ -191,10 +220,11 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
     return d.page.holds();
   };
   const heldBy = (why: string) => {
-    if (why !== said) { said = why; d.say('info', 'a newer build is served; this hidden page does not move to it yet', { why, running }); }
-    // Shown again, or off: nothing to look for until it is hidden, or loaded, again. The build served tried
+    if (why === HERE) { plan(RETRY_MS); return; }
+    if (why !== said) { said = why; d.say('info', 'a newer build is served; this page nobody uses does not move to it yet', { why, running, hidden: d.hidden() }); }
+    // Off: nothing to look for until it is hidden, shown or loaded again. The build served tried
     // already: only another one changes that, and `behind` tells of it, so the server is not asked each minute.
-    if (d.hidden() && !['turned off', 'switched off', 'no newer build', 'the last move to it changed nothing'].includes(why)) arm(RETRY_MS);
+    if (!['turned off', 'switched off', 'no newer build', 'the last move to it changed nothing'].includes(why)) arm(RETRY_MS);
   };
 
   const attempt = async () => {
@@ -221,7 +251,7 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       if (!keep(d.session, SELF_MOVE_NOTE_KEY, note)) { why = 'storage'; return; }
       undo = () => putBack(d.session, SELF_MOVE_NOTE_KEY, note, before);
       if (d.count() !== 'reload' || !keep(d.session, SELF_MOVE_LAST_KEY, JSON.stringify({ from, to: served }))) { undo(); why = 'storage'; return; }
-      d.say('warn', 'this hidden page moves itself to the build served', { from, to: served, hiddenMs: d.now() - hiddenSince! });
+      d.say('warn', 'this page nobody uses moves itself to the build served', { from, to: served, hidden: hiddenSince !== null, awayMs: d.now() - (hiddenSince ?? quietSince) });
       d.reload();
       // Another build may have been served meanwhile. Not at once: this timer too may have slept with the machine.
       leaving = d.setTimeout(() => { leaving = null; undo(); plan(RETRY_MS); }, NEVER_LEFT_MS);
@@ -236,19 +266,21 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
   };
 
   const offVisibility = d.onVisibility(() => {
-    if (d.hidden()) { hiddenSince ??= d.now(); plan(); }
-    else { hiddenSince = null; said = null; disarm(); }
+    if (d.hidden()) hiddenSince ??= d.now();
+    else { hiddenSince = null; quietSince = d.now(); said = null; }
+    plan();
   });
 
   return {
     behind: (now) => {
       const first = running === null;
       running = now;
+      hear(true);
       // A later build of a deploy storm keeps the wait under way.
       if (first || timer === null) plan();
     },
-    current: () => { running = null; said = null; disarm(); },
-    stop: () => { stopped = true; disarm(); if (leaving !== null) d.clearTimeout(leaving); offVisibility(); },
+    current: () => { running = null; said = null; disarm(); hear(false); },
+    stop: () => { stopped = true; disarm(); hear(false); if (leaving !== null) d.clearTimeout(leaving); offVisibility(); },
   };
 }
 

@@ -70,9 +70,9 @@ const chatPlace = (page: Page): Promise<ChatPlace> => page.evaluate((sel) => {
 test('hidden ten minutes it moves itself, and the Threads list, its card and the chat stand where he left them', async ({ page }) => {
   const { list, before, chat } = await reading(page)
   await findsTheBuild(page, lines)
-  // In view, for two hours without an input: it stays.
-  for (let i = 0; i < 12; i++) await page.clock.fastForward(10 * MIN)
-  expect(await isFirstPage(page), 'in view it never moves itself').toBe(true)
+  // In view, for two hours with a touch of the pointer every forty minutes: it stays.
+  for (let i = 0; i < 12; i++) { if (i % 4 === 0) await page.mouse.move(20 + i, 20); await page.clock.fastForward(10 * MIN) }
+  expect(await isFirstPage(page), 'in use it never moves itself').toBe(true)
 
   await movesItself(page)
   await expect(page.locator(list.root)).toBeVisible({ timeout: 60_000 })
@@ -107,7 +107,7 @@ test('two builds served while nobody looks: it moves to each, and all stands whe
   await movesItself(page)
   await expect(page.locator(list.root)).toBeVisible({ timeout: 60_000 })
   expect(await note(), 'what he saw last is still what will be judged').toEqual({ ...first, to: 'third-build' })
-  expect(lines.filter((l) => l.includes('this hidden page moves itself')), 'once for each build').toHaveLength(2)
+  expect(lines.filter((l) => l.includes('this page nobody uses moves itself')), 'once for each build').toHaveLength(2)
   expect(lines.filter((l) => l.includes('moved to a newer build by itself')), 'hidden, it judges nothing').toEqual([])
   await setHidden(page, false)
 

@@ -3,11 +3,11 @@
  * (web/src/utils/self-move.ts). 2026-12-28: a window ran one old build through 46 deploys of a day.
  * 2026-12-24: the reload of a hidden page before this one ran 54 times a day and put the reader's
  * list at its top each time. So each condition is held here alone, with every other one met, on a
- * clock the test moves: in view it never moves, however long nobody touches it.
+ * clock the test moves: in view it moves only once nobody has touched it for an hour while it had the keyboard.
  */
 import { describe, expect, it } from 'vitest'
 import {
-  AWAY_MS, CHECK_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_DEFAULT, SELF_MOVE_OFF_KEY, SELF_MOVE_SWITCH_KEY, SETTLE_MS, WOKE_MS,
+  AWAY_MS, CHECK_MS, IDLE_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_DEFAULT, SELF_MOVE_OFF_KEY, SELF_MOVE_SWITCH_KEY, SETTLE_MS, WOKE_MS,
   checkSelfMove, createSelfMove, selfMoveOff, switchSays, turnedOffHere, type CheckDeps, type SelfMove, type SelfMoveDeps,
 } from '../../web/src/utils/self-move'
 
@@ -27,17 +27,20 @@ function page(before?: Page): Page {
     t: before?.at.t ?? 1_700_000_000_000, hidden: before?.at.hidden ?? false, served: 'NEW' as string | null | Error, holds: null as string | null,
     look: 'card 7' as string, budget: 'reload' as 'reload' | 'give-up' | 'uncounted', reloads: 0,
     asked: 0, whileAsked: () => {}, running: 'NEW', gone: false, switched: 'on' as string | null | Error, askedSwitch: 0,
+    focused: true,
   }
   const session = before?.session ?? storage(), local = before?.local ?? storage()
   const lines: Array<{ level: string; line: string; data?: Record<string, unknown> }> = []
   const timers = new Map<number, { fn: () => void; due: number }>()
-  const visibility = new Set<() => void>(), inputs = new Set<() => void>()
+  const visibility = new Set<() => void>(), inputs = new Set<() => void>(), activity = new Set<() => void>()
   let next = 1
   const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
   const deps = {
     hidden: () => at.hidden,
     onVisibility: (cb: () => void) => { visibility.add(cb); return () => { visibility.delete(cb) } },
     onInput: (cb: () => void) => { inputs.add(cb); return () => { inputs.delete(cb) } },
+    focused: () => at.focused,
+    onActivity: (cb: () => void) => { activity.add(cb); return () => { activity.delete(cb) } },
     now: () => at.t,
     setTimeout: (fn: () => void, ms: number) => { timers.set(next, { fn, due: at.t + ms }); return next++ },
     clearTimeout: (id: unknown) => { timers.delete(id as number) },
@@ -51,7 +54,7 @@ function page(before?: Page): Page {
     say: (level: string, line: string, data?: Record<string, unknown>) => { lines.push({ level, line, data }) },
   }
   return {
-    at, session, local, lines, timers, visibility, inputs, deps, settle,
+    at, session, local, lines, timers, visibility, inputs, activity, deps, settle,
     pass: async (ms: number) => {
       const end = at.t + ms
       for (;;) {
@@ -66,18 +69,18 @@ function page(before?: Page): Page {
       await settle()
     },
     show: (hidden: boolean) => { at.hidden = hidden; for (const cb of [...visibility]) cb() },
-    input: () => { for (const cb of [...inputs]) cb() },
+    input: () => { for (const cb of [...inputs, ...activity]) cb() },
   }
 }
 interface Page {
   at: {
     t: number; hidden: boolean; served: string | null | Error; holds: string | null; look: string
-    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: string | null | Error; askedSwitch: number
+    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: string | null | Error; askedSwitch: number; focused: boolean
   }
   session: ReturnType<typeof storage>; local: ReturnType<typeof storage>
   lines: Array<{ level: string; line: string; data?: Record<string, unknown> }>
   timers: Map<number, { fn: () => void; due: number }>
-  visibility: Set<() => void>; inputs: Set<() => void>
+  visibility: Set<() => void>; inputs: Set<() => void>; activity: Set<() => void>
   deps: SelfMoveDeps & CheckDeps
   settle: () => Promise<void>; pass: (ms: number) => Promise<void>; show: (hidden: boolean) => void; input: () => void
 }
@@ -132,12 +135,62 @@ describe('a hidden page moves itself to the build served', () => {
     expect(p.session.held.get(SELF_MOVE_LAST_KEY)).toBe(JSON.stringify({ from: 'OLD', to: 'NEW' }))
   })
 
-  it('in view it never does: not after a day without an input, whatever was deployed', async () => {
+  it('in view without the keyboard it never does: it may stand beside the window he works in, or under it', async () => {
     const p = page()
+    p.at.focused = false
     const move = createSelfMove(p.deps)
     for (let i = 0; i < 46; i++) { move.behind('OLD'); await p.pass(30 * 60_000) }
     expect(p.at.reloads).toBe(0)
-    expect(p.at.asked, 'it does not even ask').toBe(0)
+    expect(p.at.asked + p.at.askedSwitch, 'it does not even ask').toBe(0)
+    // The keyboard back is his hand on it: the hour begins then.
+    p.at.focused = true
+    p.input()
+    await p.pass(IDLE_MS - 1)
+    expect(p.at.reloads).toBe(0)
+  })
+
+  it('in view with the keyboard, an hour without an input: he is away, and it moves once', async () => {
+    const p = page()
+    createSelfMove(p.deps).behind('OLD')
+    await p.pass(IDLE_MS - 1)
+    expect(p.at.reloads, 'not a moment sooner').toBe(0)
+    await p.pass(1)
+    expect(p.at.reloads).toBe(1)
+  })
+
+  it('any input in view begins the hour again, and one while the server answers stops the move', async () => {
+    const p = page()
+    createSelfMove(p.deps).behind('OLD')
+    for (let i = 0; i < 48; i++) { await p.pass(30 * 60_000); p.input() }
+    expect(p.at.reloads).toBe(0)
+    expect(p.at.askedSwitch).toBe(0)
+    p.at.whileAsked = () => p.input()
+    await p.pass(IDLE_MS + RETRY_MS)
+    expect(p.at.asked).toBe(1)
+    expect(p.at.reloads).toBe(0)
+  })
+
+  it('shown after ten minutes hidden, he is back: in view it is the hour that counts', async () => {
+    const p = leaving((x) => { x.at.holds = 'words not sent or not saved' })
+    await p.pass(AWAY_MS)
+    p.show(false)
+    p.at.holds = null
+    await p.pass(IDLE_MS - 1)
+    expect(p.at.reloads).toBe(0)
+  })
+
+  it('a page that runs the build served hears no input at all', () => {
+    const p = page()
+    const move = createSelfMove(p.deps)
+    expect(p.activity.size).toBe(0)
+    move.behind('OLD')
+    move.behind('OLD')
+    expect(p.activity.size).toBe(1)
+    move.current()
+    expect(p.activity.size).toBe(0)
+    move.behind('OLD')
+    move.stop()
+    expect(p.activity.size).toBe(0)
   })
 
   it('hidden ten minutes in pieces is not ten minutes', async () => {

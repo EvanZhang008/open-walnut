@@ -5,8 +5,8 @@
  * Until 2026-12-28 the rule was "never by itself, hidden or not": a hidden page that reloaded after 20
  * seconds did so 54 times a day and came back at the top of its list (2026-12-24). That left a window
  * its reader keeps open on one old build all day, through 46 deploys, with none of the day's fixes. So
- * the web page alone may now move itself, while hidden, on the conditions of web/src/utils/self-move.ts:
- * ten minutes hidden without a break, nothing on it a reload would end, the server answering with
+ * the web page alone may now move itself, while nobody uses it, on the conditions of web/src/utils/self-move.ts:
+ * ten minutes hidden without a break, or an hour in view with the keyboard and no input, nothing on it a reload would end, the server answering with
  * another build right then, never a second time for a build whose reload brought the old one again; and it
  * checks that it came back where the reader last saw it, turning itself off in that browser for that build
  * when it did not. No time between two moves is asked for beyond those ten minutes, which each page counts
@@ -47,7 +47,7 @@ const webCode = (): Array<[string, string]> => web ??= (fs.readdirSync(path.join
 const webFilesWith = (word: string): string[] => webCode().filter(([, source]) => source.includes(word)).map(([f]) => f).sort()
 
 describe('a newer build never loads a page again under its reader', () => {
-  it('the web page: in view the one reload for a newer build is the press on the notice; hidden, the one rule of self-move.ts', () => {
+  it('the web page: under its reader the one reload for a newer build is the press on the notice; away from him, the one rule of self-move.ts', () => {
     const stale = code('web/src/utils/stale-assets.ts')
     // The one rule, wired once, over the page's real clock, visibility and storage: nothing hands it another.
     expect(webFilesWith('createSelfMove(')).toEqual(['utils/self-move.ts'])
@@ -61,12 +61,18 @@ describe('a newer build never loads a page again under its reader', () => {
     expect(count(rule, /\breload\(\)/g), 'one reload, after every condition').toBe(1)
     expect(rule).toMatch(/AWAY_MS = 10 \* 60_000/)
     const whyNot = rule.slice(rule.indexOf('const whyNot'), rule.indexOf('const heldBy'))
-    // In view comes first, before anything a later rule may add.
-    expect(whyNot.indexOf("'in view'")).toBeGreaterThan(0)
-    for (const later of ["'hidden too short'", "'turned off'", "'the last move to it changed nothing'", 'd.page.holds()']) expect(whyNot.indexOf(later), later).toBeGreaterThan(whyNot.indexOf("'in view'"))
+    expect(rule).toMatch(/IDLE_MS = 60 \* 60_000/)
+    // Whether he is here comes first, before anything a later rule may add: both waits, then the keyboard.
+    expect(whyNot).toMatch(/d\.hidden\(\) !== \(hiddenSince !== null\) \|\| wait\(\) > 0\) return HERE/)
+    expect(whyNot).toMatch(/hiddenSince === null && !d\.focused\(\)\)/)
+    for (const later of ["'turned off'", "'the last move to it changed nothing'", 'd.page.holds()']) expect(whyNot.indexOf(later), later).toBeGreaterThan(whyNot.lastIndexOf('HERE'))
+    expect(rule).toMatch(/hiddenSince !== null \? AWAY_MS - \(d\.now\(\) - hiddenSince\) : IDLE_MS - \(d\.now\(\) - quietSince\)/)
+    // The input heard is a time and nothing more, passive, and only while a newer build is served.
+    expect(count(stale, /passive: true/g)).toBe(2)
+    expect(rule).toMatch(/d\.onActivity\(\(\) => \{ quietSince = d\.now\(\); \}\)/)
     // What stops a loop is the pair of builds, not a time: what the last move was from and to, against what runs and what is served.
     expect(whyNot).toMatch(/from === running && tried === to\)/)
-    expect(whyNot.match(/d\.now\(\)/g), 'the one time asked about is how long it has been hidden').toHaveLength(1)
+    expect(whyNot.replace('quietSince = d.now();', ''), 'the one time asked about is how long he has been away').not.toMatch(/d\.now\(\)/)
     // Asked again after the server answered, with its answer, and the note of what was on screen and what the
     // move is are kept before the page goes.
     const attempt = rule.slice(rule.indexOf('const attempt'), rule.indexOf('const offVisibility'))

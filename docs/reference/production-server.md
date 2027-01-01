@@ -59,8 +59,8 @@ the report), and `selfMoveOff` (below). Read it before telling the person a web 
 ten minutes hidden without a break, with nothing unsent, spoken, recorded or open on it and no page
 inside it (a plugin's, a Web view, an HTML file), and the server answering with another build right
 then. The page it loads counts its own ten minutes, so a window hidden all day follows each deploy that
-far behind; a build whose reload brought the old one again is not tried twice. A window in view never
-moves. Two seconds after it is looked at again it checks that each chat's row and each Threads list's
+far behind; a build whose reload brought the old one again is not tried twice. A window in view moves only
+after an hour with no input in it while it had the keyboard the whole time; one without it stays. Two seconds after it is looked at again it checks that each chat's row and each Threads list's
 card stand where the reader last saw them, however many moves ago; a row put back elsewhere turns this
 off in that browser for that build, with one error line that names it, and the next build tries again.
 To turn it on by hand: `localStorage.removeItem('walnut.selfMove.off')`.

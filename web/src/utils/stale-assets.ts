@@ -419,6 +419,14 @@ function pageMoveDeps(): SelfMoveDeps & CheckDeps {
       document.addEventListener('visibilitychange', cb);
       return () => document.removeEventListener('visibilitychange', cb);
     },
+    focused: () => document.hasFocus(),
+    onActivity: (cb) => {
+      const types = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'touchmove', 'focus', 'blur'] as const;
+      // `focus` and `blur` of the window alone: a box that takes the cursor by itself is no input of his.
+      const heard = (e: Event) => { if ((e.type !== 'focus' && e.type !== 'blur') || e.target === window) cb(); };
+      for (const type of types) window.addEventListener(type, heard, { capture: true, passive: true });
+      return () => { for (const type of types) window.removeEventListener(type, heard, { capture: true }); };
+    },
     onInput: (cb) => {
       const types = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
       for (const type of types) window.addEventListener(type, cb, { capture: true, passive: true });
