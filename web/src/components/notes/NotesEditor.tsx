@@ -63,7 +63,7 @@ import type { NoteListItem, NotesList } from '@/api/notes-v2';
 import { NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
 import type { Task } from '@open-walnut/core';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
-import { loadsAs } from './editor-keep-source';
+import { loadsAs, sameSource, setSource } from './editor-keep-source';
 import { replaceDocument } from './editor-merge';
 import { focusWhenLaidOut } from '@/utils/focus-when-laid-out';
 import { dropFocus } from '@/utils/composer-caret-keep';
@@ -393,6 +393,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       ] : []),
     ],
     content: normalizeForEditor(entityRefsToMarkdownLinks(content)),
+    onBeforeCreate: ({ editor: made }) => setSource(made, content),
     // Never tiptap's own focus-at-create option: it focuses once, a tick after mount, and the editor may have no
     // box yet then (the focus lands nowhere). The effect below focuses it once it is laid out.
     autofocus: false,
@@ -681,7 +682,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       if (scrollEl) {
         requestAnimationFrame(() => { scrollEl.scrollTop = savedScroll; });
       }
-    }
+    } else sameSource(editor, content);
   }, [content, editor]);
 
   // Cleanup

@@ -76,41 +76,54 @@ export const untouchedMarkdown = (ed: Editor, seed: string): string | null => ca
 /** The document in the editor's own spelling (`getMarkdown()`, letter for letter), with only the block typed in written again. No text for a note: what nobody touched may be spelled another way in it. */
 export const quickMarkdown = (ed: Editor): string => piecesOf(ed).spell(ed.state.doc);
 
-/** The first edit in `seed` was made: what a save or a page that goes will ask of it is read between the keys. */
-export function readAhead(ed: Editor, seed: string | null): void {
+/** The first edit was made: what a save or a page that goes will ask of the source is read between the keys. */
+export function readAhead(ed: Editor, written: string | null): void {
+  const seed = sourceOf(ed, written);
   if (seed !== null) inSpareTime(piecesOf(ed).ahead(readable(seed), ed.state.doc), () => ed.isDestroyed);
 }
 
 /**
- * The raw view shows a note's own bytes, so what is typed there is the note, byte for byte: it is what a save
- * writes, not the editor's Markdown of it put back over the older text. `seed`: what the first read of it was
- * given. With another one another version of the note is shown, and `text` says nothing about it.
+ * The text an editor's document is of. A save takes from it what the document does not hold: comments, link
+ * definitions, blank lines, which mark a list has. So it is the text that was last PUT IN the editor, whoever put
+ * it in: the note as it was read, words still on their way that are shown again, a merge, the raw view's text
+ * (which is the note, byte for byte). It is not what the caller last read or wrote: that is the base of a merge,
+ * and what tells whether anything changed, and it is often another text than the one on the screen.
+ *   - A save that is out, or failed: nothing changes.
+ *   - A save that landed: what it wrote was made from this text and the edits, so it takes its place. Not when
+ *     another text was put in meanwhile (typed in the raw view while the save was out): that one stays.
+ *   - A merge: put in like any other text, and the source from then on.
  */
-const typedSources = new WeakMap<Editor, { text: string; seed?: string | null }>();
+interface Source {
+  text: string;
+  /** What was made of it for the caller, newest last: how a text that landed is known. One too old to be here leaves `text` as it is, which is right too, only with more edits over it. */
+  made: string[];
+  /** Typed in the raw view. */
+  typed: boolean;
+}
+const sources = new WeakMap<Editor, Source>();
+const MADE_KEPT = 20;
 
-/** `text`, typed in the raw view, is what the editor loads next. */
-export function setTypedSource(ed: Editor, text: string): void { typedSources.set(ed, { text }); }
+/** `text` is what is put in the editor: called by everything that puts a text in one. `typed`: in the raw view. */
+export function setSource(ed: Editor, text: string, typed = false): void { sources.set(ed, { text, made: [], typed }); }
 
-/** Is there text of the raw view in the editor that is not the seed yet, as no save of it has landed? */
-export const hasTypedSource = (ed: Editor): boolean => typedSources.has(ed);
+/** The caller shows `content`, and the document is that already. Its comments may be others. Over the raw view's text it says nothing: it may be an older save of this very editor, and what is newer than both is put in (setSource). */
+export function sameSource(ed: Editor, content: string): void { if (!sources.get(ed)?.typed) setSource(ed, content); }
 
-/** The bytes the editor's document is of: the raw view's text, until a save makes it the seed. */
-function sourceOf(ed: Editor, seed: string | null): string | null {
-  const t = typedSources.get(ed);
-  if (!t) return seed;
-  if (t.seed === undefined) t.seed = seed;
-  if (t.text === seed) typedSources.delete(ed);
-  else if (t.seed !== seed) { typedSources.delete(ed); return seed; }
-  return t.text;
+/** The text the document is of. `written`: what the caller last showed or saved, for a save that landed; and all there is to go by for an editor nobody said it of. */
+export function sourceOf(ed: Editor, written: string | null): string | null {
+  const s = sources.get(ed);
+  if (!s) return written;
+  const landed = written === null ? -1 : s.made.lastIndexOf(written);
+  if (landed >= 0) { s.text = written!; s.made.splice(0, landed + 1); }
+  return s.text;
 }
 
 /** The body to save as the note is left: the raw view's text as it stands, else what every save writes. */
 export const leavingMarkdown = (ed: Editor, written: string | null): string => waitingRawText(ed) ?? markdownKeepingSource(ed, written);
 
 /**
- * The editor's Markdown with what the user did not edit in `written`'s bytes, where
- * `written` is the body the editor was loaded from (the bytes on disk, frontmatter split
- * off). None: the editor's own spelling.
+ * The editor's Markdown with what the user did not edit in the bytes of its source (sourceOf:
+ * the text it was loaded from, frontmatter split off). None: the editor's own spelling.
  *
  * Three ways, the first that is right:
  *   1. The merge by lines (keepUntouchedSource), when it loads and serializes as the
@@ -134,6 +147,8 @@ export function markdownKeepingSource(ed: Editor, written: string | null | undef
   const current = quickMarkdown(ed);
   c.text = mergedByLines(ed, seed, c.untouched, current) ?? builtByBlocks(ed, seed, doc) ?? current;
   c.doc = doc;
+  const made = sources.get(ed)?.made;
+  if (made && made.push(c.text) > MADE_KEPT) made.shift();
   return c.text;
 }
 

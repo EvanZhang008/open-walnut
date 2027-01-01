@@ -116,7 +116,7 @@ vi.mock('@/components/notes/editor-keep-source', async () => {
     quickMarkdown: (ed: { md: string }) => ed.md,
     readAhead: () => {},
     leavingMarkdown: (ed: { md: string }, seed: string | null) => { const raw = waitingRawText(ed as never); if (raw !== null) return raw; const now = ed.md; return seed === null ? now : keepUntouchedSource(seed, spelled(seed), now); },
-    hasTypedSource: () => false,
+    sourceOf: (_ed: unknown, written: string | null) => written,
     loadsAs: () => false,
   };
 });

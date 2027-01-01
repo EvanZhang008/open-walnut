@@ -119,7 +119,7 @@ vi.mock('@/utils/markdown', () => ({ entityRefsToMarkdownLinks: (s: string) => s
 vi.mock('@/components/notes/notes-content-preprocess', () => ({ normalizeForEditor: (s: string) => s }));
 vi.mock('@/components/notes/editor-keep-source', async () => {
   const { settleRawText, waitingRawText } = await import('../../web/src/components/notes/unsaved-words');
-  return { markdownKeepingSource: (ed: { md: string }, _seed: unknown, body?: string) => { if (body === undefined) settleRawText(ed as never); return body ?? ed.md; }, untouchedMarkdown: (_ed: unknown, seed: string) => seed, readable: (s: string) => s, setTypedSource: () => {}, hasTypedSource: () => false, quickMarkdown: (ed: { md: string }) => ed.md, readAhead: () => {}, leavingMarkdown: (ed: { md: string }) => waitingRawText(ed as never) ?? ed.md, loadsAs: () => false, loadDocument: (_ed: unknown, body: string) => body };
+  return { markdownKeepingSource: (ed: { md: string }, _seed: unknown, body?: string) => { if (body === undefined) settleRawText(ed as never); return body ?? ed.md; }, untouchedMarkdown: (_ed: unknown, seed: string) => seed, readable: (s: string) => s, setSource: () => {}, sourceOf: (_ed: unknown, written: string | null) => written, quickMarkdown: (ed: { md: string }) => ed.md, readAhead: () => {}, leavingMarkdown: (ed: { md: string }) => waitingRawText(ed as never) ?? ed.md, loadsAs: () => false, loadDocument: (_ed: unknown, body: string) => body };
 });
 // A stand-in editor's document is its text.
 vi.mock('@/components/notes/outside-steps', () => ({ outsideSteps: (_s: unknown, body: string) => { const tr = { body, setMeta: () => tr }; return tr; } }));
