@@ -37,6 +37,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, listTasks, setProjectMetadata } from '../../src/core/task-manager.js'
 import { getSessionByClaudeId, listSessions } from '../../src/core/session-tracker.js'
 import { drainStartQueue } from '../../src/core/sessions/start-queue.js'
+import { startSessionId } from '../../src/replica/start-core.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
 import { getInstanceId } from '../../src/core/device-auth.js'
@@ -392,8 +393,11 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     await waitFor(() => owes().length === 0 && !companionHolds(recorded).length, 120_000, 'nothing of it to be owed or held')
     // The press asked again under its id: its session, whoever made it, and no second one.
     const again = await waitFor(async () => { const r = await press(`/api/v1/tasks/${recorded}/start`, { message: `snapshot-clean-turn:${words}-row` }); return r.body.sessionId || r.body.existing_session_id ? r : null }, 60_000, 'the press to be answered with its session')
-    // Its own start made it, or the Mac did: then the press hears which session the task has, and no more.
-    expect(again).toMatchObject(by.startsWith('the Mac') ? { status: 409, body: { existing_session_id: sid, error: { code: 'session_exists' } } } : { status: 200, body: { sessionId: sid, started: true } })
+    // Whoever made it, it is the session the press names, so the companion knows it as that very start. Once the Mac
+    // answers the press, it says that the task has that session.
+    expect(sid).toBe(startSessionId(op, recorded))
+    const known = { status: 200, body: { sessionId: sid, started: true } }, has = { status: 409, body: { existing_session_id: sid, error: { code: 'session_exists' } } }
+    expect(again).toMatchObject(by.startsWith('the Mac') && again.status === 409 ? has : known)
     // A moment for a second one, which must never come.
     await drainStartQueue()
     await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
