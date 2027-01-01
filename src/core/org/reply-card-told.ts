@@ -178,6 +178,8 @@ export const refusal = {
   /** A decision line with no ask=: its latest line heads the card, for no question is read out of its words (lib/card-question.ts); `sameNoAsk`: with decision="same" the question it names stays (needsPatch). Said once per session. */
   noAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'no-ask', reason: `${c.thread}: your line gave no ask=, so he reads its latest line as the question. Give a decision line ask="<the question>".`, rideApart: 'ask', standing: true, notice: true }),
   sameNoAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'same-no-ask', reason: `${c.thread}: your line said decision="same" with no ask=, so the question stays as it was, with the new choices. Give ask="<the question>" if it changed.`, rideApart: 'ask', standing: true, notice: true }),
+  /** A decision the turn put up before a later line of its card, which took its place (turn-questions.ts). */
+  askGone: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: `ask-gone:${c.ask}`, reason: `${c.thread}: your question "${clause(c.ask!)}" is not on the card, for a later line of this turn there took its place. If he still has to decide it, ask it again as your last line there, with needs="you" and ask=.`, rideApart: 'ask', notice: true, decision: true }),
   /** Words of the turn no line has, beside lines that have none (reply-card-earlier.ts `bare`): once, by id. `his`: his messages that wait on those cards. */
   noWords: (threads: readonly string[], his: readonly string[]): LineRefusal => {
     const many = threads.length > 1, none = `${threads.join(' and ')}: ${many ? 'these lines have' : 'this line has'} no words, so`;

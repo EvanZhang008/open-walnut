@@ -203,6 +203,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const reacts = input.wordless || input.outrun ? [] : reads.flatMap((r) => r.reacts ?? []); // the emoji its lines put on his messages, after the words: they never stand for an answer (message-reactions.ts)
     if (reacts.length) wrote.applied.push(...await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, readAll), at: endAt, by: `task:${task.id}`, alone: turnLeftAt(sessionId, Date.parse(endAt))?.only ?? reactsOnly(input.reply) }));
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
+    const put = input.wordless || input.outrun ? [] : (await import('./turn-questions.js')).askedBefore(reads); // a question a later line of its card took off it is told of, never lost
+    if (put.length) { const now = await store.readThreads(task.id); refuse(...(await import('./turn-questions.js')).questionsGone(put, [...now.threads, ...await (await import('./card-line-below.js')).heldByOthers(task.id, now, put)])); }
   } catch (err) {
     error = err instanceof Error ? err.message : String(err); if (read ? read.tagged || !!wrote.held?.length : true) refuse(refusal.notApplied(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
     log.task.warn('reply card lines: not applied', { taskId: task.id, sessionId, error });

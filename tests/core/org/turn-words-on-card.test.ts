@@ -213,6 +213,28 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
       expect(told).toContain(`two lines of one reply say how ${a} ends`)
     })
 
+    it.each([['a done line', 'state="done"'], ['a line at work', 'state="wip"'], ['another question', PICK.replace('Which sample layout?', 'Which sample colour?')]])('a question a later line of the turn took off the card is told of, by its words: %s', async (_what, attrs) => {
+      const a = await asks(Q1, 25)
+      const told = await turn([block(a, 'Two layouts load.', PICK), block(a, 'The files are saved.', attrs)], [20, 2])
+      expect((await card(a)).ask).not.toBe('Which sample layout?')
+      expect(told.split('\n').filter((x) => x.includes('Which sample layout'))).toEqual([expect.stringMatching(new RegExp(`^${a}: your question "Which sample layout`))])
+    })
+
+    it('the same question in other words speaks for the one right before it alone', async () => {
+      const a = await asks(Q1, 25), put = (ask: string, more = '') => block(a, `On: ${ask}`, PICK.replace('Which sample layout?', ask) + more)
+      const told = await turn([put('Which sample layout?'), put('Which sample colour?'), put('Which of the two colours?', ' decision="same"')], [20, 15, 2])
+      expect(told.split('\n').filter((x) => x.includes('your question'))).toEqual([expect.stringContaining('"Which sample layout')])
+    })
+
+    it('a question put again by the turn\'s last line, put in other words as the same one, or ended by his own words, is not told of', async () => {
+      const a = await asks(Q1, 25)
+      expect(await turn([block(a, 'Two layouts load.', PICK), block(a, 'Two layouts load, both well.', PICK)], [20, 2])).not.toContain('your question')
+      const c = await asks(Q1, 25)
+      expect(await turn([block(c, 'Two layouts load.', PICK), block(c, 'Two layouts load, both well.', PICK.replace('Which sample layout?', 'Which of the two layouts?') + ' decision="same"')], [20, 2])).not.toContain('your question')
+      const b = await asks('Close this sample card.', 25)
+      expect(await turn([block(b, 'Two layouts load.', PICK), line(b, 'state="done" words="Close this sample card."')], [20, 2])).not.toContain('your question')
+    })
+
     it('inside one Request, words after his next message answer it', async () => {
       const a = await asks(Q1, 25)
       await goesOn(a, Q2, 10)

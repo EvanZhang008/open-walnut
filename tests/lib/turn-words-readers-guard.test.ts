@@ -40,6 +40,7 @@ const LISTED: Record<string, Why> = {
   'src/core/org/turn-words.ts:saysOfAll': { why: 'the state a line says once it holds the turn\'s words (an answer before a working line is news): states alone; cardsWithWords joins the words' },
   'src/core/org/turn-words.ts:saidOfRequests': { why: 'the Requests the lines name (continues, replaces, same, follows, request): numbers and titles, never words' },
   'src/core/org/turn-words.ts:byRequest': { why: 'sorts the turn\'s pieces by the Request each line names; cardsWithWords joins each group\'s words' },
+  'src/core/org/turn-questions.ts:askedBefore': { why: 'the decisions a later line of their card came after: their question alone, never their words' },
   'src/core/org/turn-words.ts:answerLast': { why: 'the order of those groups where owed words came after the answer; cardsWithWords joins each group\'s words' },
   'src/core/org/turn-words.ts:ownPieces': { why: 'the pieces a thread\'s own line holds; its caller joins them (answered-in-turn.ts)' },
   'src/core/org/answered-in-turn.ts:turnAnswered': { why: 'hands the turn\'s lines to answeredInTurn, which joins their words by the turn\'s rule' },
