@@ -34,7 +34,7 @@ export function diffLineArrays(before: string[], after: string[], options: { max
     let low = -n - m - 1, high = n + m + 1, found = false;
     while (!found) {
       if (++edits > most) return undefined;
-      if (edits > MOST_EDITS) return diffArrays(before, after, options) as Part[] | undefined;
+      if (edits > MOST_EDITS) return diffArrays(before, after, { maxEditLength: most }) as Part[] | undefined;
       const adding = new Uint8Array(2 * edits + 1);
       cameByAdding.push(adding);
       for (let k = low > -edits ? low : -edits; k <= high && k <= edits; k += 2) {
