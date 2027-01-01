@@ -1107,13 +1107,17 @@ const REPORT_CLOCK_SLACK_MS = 5_000;
  * Whether the stored report is of the latest turn: written after the phase last moved, or the one that
  * made that move, however long its write took (2026-12-26: on a busy machine the move landed 9 s after
  * the report was stamped, so the report read as older than its own move and its ask was put on the user
- * a second time). Every check of a report against the phase goes through here.
+ * a second time). One he spoke to before the phase moved is of the turn before, however soon he did (2027-01-01: an option he
+ * picked within 5 s of the question left it on him, answered, until the next report). Every check of a report against the
+ * phase goes through here.
  */
-export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseChangedAt'>): boolean {
+export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseChangedAt' | 'personSpokeAt'>): boolean {
   const r = input.report;
   if (!r) return false;
-  const movedAt = input.phaseChangedAt ? Date.parse(input.phaseChangedAt) : NaN;
-  return !Number.isFinite(movedAt) || Date.parse(r.at) >= movedAt - REPORT_CLOCK_SLACK_MS
+  const movedAt = input.phaseChangedAt ? Date.parse(input.phaseChangedAt) : NaN, at = Date.parse(r.at), spoke = Date.parse(input.personSpokeAt ?? '');
+  // No slack once he spoke to it and the phase moved after that: the move is of the turn his words started.
+  const slack = spoke >= at && movedAt >= spoke ? 0 : REPORT_CLOCK_SLACK_MS;
+  return !Number.isFinite(movedAt) || at >= movedAt - slack
     || (r.own_move?.moved === input.phaseChangedAt && r.own_move?.report === r.at);
 }
 
