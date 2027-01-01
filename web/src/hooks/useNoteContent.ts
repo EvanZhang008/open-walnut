@@ -11,7 +11,7 @@ import {
 import type { Editor } from '@tiptap/core';
 import { log } from '@/utils/log';
 import { untilComposed } from '@/utils/until-composed';
-import { joinFrontmatter, noteIdOf, splitFrontmatter } from '@/components/notes/frontmatter';
+import { isOnlyId, isPathNoteId, joinFrontmatter, joinTyped, noteIdOf, splitFrontmatter, splitTyped, stampNoteId } from '@/components/notes/frontmatter';
 import { noteProtectionOf, type NoteProtection } from '@/components/notes/locked-note';
 import { keepUnsavedEdit } from '@/components/notes/locked-note-saves';
 import { leftText, moveUnsavedText, saveLeftText, takeBack, textsArrived, type LeftText, type OutSave } from '@/components/notes/departed-note-save';
@@ -214,6 +214,15 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    * '' when the note has no frontmatter.
    */
   const frontmatterRef = useRef<string>('');
+  /** The note's bytes with `body` as its text. */
+  const noteBytes = (body: string): string => joinTyped(frontmatterRef.current, body, lastWrittenRef.current);
+  /** `md` landed: what the file says now, with the id the server put in it. */
+  const wrote = (md: string, id: string | undefined): void => {
+    if (!frontmatterRef.current && id && !isPathNoteId(id)) {
+      frontmatterRef.current = stampNoteId('', id);
+      lastWrittenRef.current = noteIdOf(md) === null ? stampNoteId(md, id) : md;
+    } else lastWrittenRef.current = md;
+  };
   /**
    * The note's full bytes (frontmatter + body) as last loaded from or written to
    * disk. A save whose serialized markdown equals this is a no-op: the editor's
@@ -332,7 +341,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    */
   const departingMarkdown = useCallback((path: string, leaving = false): string | null => {
     const editor = editorRef.current;
-    if (editor && !editor.isDestroyed) return joinFrontmatter(frontmatterRef.current, leaving ? leavingMarkdown(editor, shownBodyRef.current) : savedBody(editor));
+    if (editor && !editor.isDestroyed) return noteBytes(leaving ? leavingMarkdown(editor, shownBodyRef.current) : savedBody(editor));
     const snap = departedEditRef.current;
     return snap && snap.path === path ? snap.md : null;
   }, []);
@@ -413,12 +422,12 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         if (loadedAs !== null) {
           const body = quickMarkdown(live);
           if (body === loadedAs && !sentRef.current.length) dropCopy(surfaceIdRef.current); // typed and taken back
-          else keepWords(path, joinFrontmatter(frontmatterRef.current, body), lastWrittenRef.current, contentHashRef.current, loadedAs);
+          else keepWords(path, noteBytes(body), lastWrittenRef.current, contentHashRef.current, loadedAs);
           return;
         }
       } catch (err) { log.warn('notes', 'the cheap read of a note failed, it is read as for a save', { path, error: String(err) }); }
     }
-    const md = raw === null ? departingMarkdown(path, !typing) : joinFrontmatter(frontmatterRef.current, raw);
+    const md = raw === null ? departingMarkdown(path, !typing) : noteBytes(raw);
     if (md == null || gone.keepIfHeld(path, md)) return;
     if (md === lastWrittenRef.current && !sentRef.current.length) dropCopy(surfaceIdRef.current);
     else keepWords(path, md);
@@ -517,6 +526,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     // Another writer's bytes: it holds this path, so the note keeps its name.
     if (!ours(left ? left.sent : sentRef.current)) forgetAutoName(path);
     let text = theirs.content;
+    /** The frontmatter is in the text on the screen, typed there: it stays there. */
+    let typedBlock = false;
     if (unsaved) {
       const words = departingMarkdown(path) ?? (held ? heldDraft(path)?.md : null);
       if (words == null) return false;
@@ -532,6 +543,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
           return false;
         }
         text = merge.merged;
+        typedBlock = (!frontmatterRef.current || isOnlyId(frontmatterRef.current)) && splitFrontmatter(words).frontmatter !== frontmatterRef.current;
       }
     }
     contentHashRef.current = theirs.contentHash;
@@ -540,7 +552,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     leftRef.current = null;
     if (pendingEchoRef.current?.hash === theirs.contentHash) pendingEchoRef.current = null;
     putCachedNote(path, { content: theirs.content, updatedAt: theirs.updatedAt ?? new Date().toISOString(), contentHash: theirs.contentHash });
-    const shown = splitFrontmatter(text);
+    const shown = typedBlock ? splitTyped(text) : splitFrontmatter(text);
     frontmatterRef.current = shown.frontmatter;
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
     dirtyRef.current = text !== theirs.content;
@@ -654,13 +666,14 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         const visit = visitRef.current;
         const save = takeSaveId(path);
         noteSent(md, save);
-        const { out, settle } = outSave(path, md, trackSave(path, saveNoteContent(path, md, contentHashRef.current ?? undefined, surfaceIdRef.current, save.op)));
+        const result = trackSave(path, saveNoteContent(path, md, contentHashRef.current ?? undefined, surfaceIdRef.current, save.op));
+        const { out, settle } = outSave(path, md, result);
         outRef.current = out;
         try {
-          const r = await inTime(out.result);
+          const r = await inTime(result);
           if (visitRef.current !== visit) continue; // left meanwhile: its words went on by themselves
           contentHashRef.current = r.contentHash;
-          lastWrittenRef.current = md;
+          wrote(md, r.id);
           sentRef.current = [];
           landedRef.current++;
           mergeTriesRef.current = 0;
@@ -1088,15 +1101,17 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     // round-trip byte-clean.
     // A timer can outlive its editor (the panel remounted with the path unchanged):
     // the destroyed instance has no storage, but its destroy snapshot has the bytes.
-    let editorMd: string;
+    let editorMd: string, md: string;
     if (editor.isDestroyed) {
       const snap = departedEditRef.current;
       if (!snap || snap.path !== pathToSave) return;
-      editorMd = splitFrontmatter(snap.md).body;
+      const { frontmatter, body } = splitFrontmatter(snap.md);
+      editorMd = body;
+      md = frontmatter ? snap.md : noteBytes(body); // the block it has may be one typed since
     } else {
       editorMd = leaving ? leavingMarkdown(editor, shownBodyRef.current) : savedBody(editor);
+      md = noteBytes(editorMd);
     }
-    const md = joinFrontmatter(frontmatterRef.current, editorMd);
     // Deleted since it was read: the text is held, never sent, until the person saves it as a new note.
     if (gone.keepIfHeld(pathToSave, md)) return;
     if (md === lastWrittenRef.current && !sentRef.current.length) {
@@ -1158,17 +1173,12 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       if (pendingExternalRef.current?.kind === 'needs-leader' || inConflict(path)) showPending(null);
       setUpdatedAt(saved.updatedAt);
       contentHashRef.current = saved.contentHash;
-      // First save of a brand-new note: the server just stamped the id into a
-      // fresh frontmatter block. Capture it (byte-identical to the server's
-      // `stampId('', id)`) so subsequent saves re-send it instead of triggering
-      // another stamp + a changed identity.
-      if (!frontmatterRef.current && saved.id) {
-        frontmatterRef.current = `---\nid: ${saved.id}\n---\n`;
-      }
-      lastWrittenRef.current = joinFrontmatter(frontmatterRef.current, editorMd);
+      // First save of a brand-new note: the server just stamped the id into it. Kept, so that
+      // subsequent saves re-send it instead of triggering another stamp + a changed identity.
+      wrote(md, saved.id);
       if (editSeqRef.current === editSeq) wordsSettled();
       else { stopKeepTimer(); keepTimerRef.current = setTimeout(() => keepTyped(true), 0); } // the keys since then waited as long as this save took
-      putCachedNote(path, { content: lastWrittenRef.current, updatedAt: saved.updatedAt, contentHash: saved.contentHash });
+      putCachedNote(path, { content: lastWrittenRef.current!, updatedAt: saved.updatedAt, contentHash: saved.contentHash });
       setSaveStatus('saved');
       // Typed on while this save was out: still dirty, so the finally below saves that too
       // (it was cleared here before, and that text waited for the next keystroke).
@@ -1349,7 +1359,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         if (editorRef.current !== editor) return;
         const path = currentPathRef.current;
         if ((dirtyRef.current || inConflict(path)) && path) {
-          const md = joinFrontmatter(frontmatterRef.current, leavingMarkdown(editor, shownBodyRef.current));
+          const md = noteBytes(leavingMarkdown(editor, shownBodyRef.current));
           if (md !== lastWrittenRef.current) departedEditRef.current = { path, md };
         }
         editorRef.current = null;
