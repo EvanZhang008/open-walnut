@@ -125,6 +125,15 @@ export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said 
 
 /** The stay is his answer to the card's decision: his Snooze and his × hold a card the same way, and answer nothing. Pure. */
 export const answersDecision = (s: Stay | undefined): boolean => !!s?.said && asksHim(s.row) && !s.snoozed && !s.folded && !s.gone;
+/**
+ * The agent put an emoji on what he wrote here, or marked that it asks nothing more (message-reactions.ts): that is its whole answer, and leaves nothing to
+ * read, so no news says it. The card is what the thread says from then on, his words with the emoji on them. Not for his answer to a decision, whose box stands. Pure.
+ */
+export function answeredByMark(s: Stay, now: OrgThread): boolean {
+  if (!s.said || s.snoozed || s.folded || answersDecision(s)) return false;
+  const had = new Set(s.row.messages.map((m) => m.id));
+  return now.messages.some((m) => !had.has(m.id) && !m.answer && (!!m.reactions?.length || typeof m.asksNothing === 'object'));
+}
 /** Something of what the stay holds is drawn greyed: his press on the card, or, with news on it, the decision he answered (thread-decided.ts), or a question he answered on another card. Pure. */
 export const greysSome = (s: Stay): boolean => !placeOnly(s) || !!s.decided || !!s.gave;
 /** The decision he answered under `s` stays greyed whatever the stay turns into. Pure. */

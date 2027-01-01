@@ -16,7 +16,7 @@ import { cameForHim, leftOnPress } from './thread-pressed';
 import { withRepicks } from './pick-change';
 import { pickedSince } from './picked-since';
 import { endOf, freshMinutes, inOrderOf, lastEnd } from './ack-stay-ends';
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, choseSince, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, answeredByMark, cardGreyed, choseSince, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The others keep their minutes. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -93,6 +93,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
       else if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row, ...gaveOf(s, row) });
       continue;
     }
+    if (answeredByMark(s, row)) { if (every) edit().set(id, placeOf(row, s)); else edit().delete(id); continue; }
     // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
     const gone = () => {
       if (!every) edit().delete(id);
