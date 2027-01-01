@@ -29,7 +29,7 @@ vi.hoisted(() => {
 import { decisionEntryOf } from '../../src/core/org/choice-reads'
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
-import { askReplyDraftKey, boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft, goneWords, keepAsked, chatCardDraftKey, draftIn, endsIn, repliesIn, typedInCard, unsentInto, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
+import { askReplyDraftKey, boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft, goneWords, keepAsked, chatCardDraftKey, draftIn, endsIn, repliesIn, strayWords, typedInCard, unsentInto, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
 import { boxReplyRef } from '../../web/src/components/org/box-reply-ref'
 import { asBegun, asksOf, forgetBegun, noteAsks, noteBegun } from '../../web/src/components/org/words-begun'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
@@ -230,6 +230,21 @@ describe('words moved to another field of their question', () => {
     wordsBackFrom('th-5', OWN, into)
     expect([readDraft(into), files(into)]).toEqual([text, PICTURES])
     expect([readDraft(from), files(from)]).toEqual(['', null])
+  })
+  it('are not taken out of a field he has on the page, and what two fields of one question hold is never hidden', () => {
+    const from = askReplyDraftKey('s-1', 'bake'), into = decisionDraftKey('th-5', OWN), keep = () => keepAsked('th-5', TASKS, from)
+    writeDraft(from, 'Mulch now'); keep()
+    vi.stubGlobal('document', { querySelectorAll: () => [{ dataset: { draftKey: from } }] })
+    try { wordsBackFrom('th-5', OWN, into) } finally { vi.unstubAllGlobals() }
+    expect([readDraft(from), readDraft(into)]).toEqual(['Mulch now', ''])
+    // An empty field takes them as it is drawn: none is stray yet.
+    expect(strayWords('th-5', [OWN])).toEqual([])
+    wordsBackFrom('th-5', OWN, into)
+    expect(readDraft(into)).toBe('Mulch now')
+    writeDraft(from, 'Mulch now, the long bed first'); keep()
+    expect(strayWords('th-5', [OWN])).toEqual([from])
+    noteAsks(into, 'bake')
+    expect(strayWords('th-5', [TASKS]), 'where the other field is drawn').toEqual([into])
   })
   it('joined with words for another question, they name none', () => {
     const one = askReplyDraftKey('s-1', 'bake'), two = askReplyDraftKey('s-1', 'rest')

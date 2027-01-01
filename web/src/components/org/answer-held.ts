@@ -17,6 +17,8 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { draftHolds } from '@/utils/drafts';
+import { snoozedNow } from '@open-walnut/thread-view';
+import { isAnswerToAsk } from '../../../../src/core/org/same-question';
 import { decisionOf } from './card-field-target';
 import { goneBetween } from './gone-stay';
 import { asAsked, asksHim, besideBox } from './kept-question';
@@ -75,6 +77,11 @@ function askedByOther(was: OrgThread, now: OrgThread): boolean {
   const his = asAsked(was).askId;
   return !!his && asksHim(was) && !was.closed && !now.closed && was.heldAsk?.id !== now.heldAsk?.id && ((asksHim(now) && asAsked(now).askId === his) || asksOther(was, now));
 }
+/** His words that came with `now` answer what `was` asks, by its id. Pure. */
+const gaveAnswer = (was: OrgThread, now: OrgThread): boolean => {
+  const id = asAsked(was).askId, by = (t: OrgThread) => (id ? t.messages.filter((m) => isAnswerToAsk(m, id)).map((m) => m.id) : []), had = new Set(by(was));
+  return by(now).some((m) => !had.has(m));
+};
 /** `was`, told how many other questions of `now` wait; itself with the same count as before. */
 function withWaits(was: HeldRow, now: OrgThread): HeldRow {
   const n = asksOther(was, now) ? besideBox(now, true).length : 0;
@@ -88,7 +95,8 @@ function withWaits(was: HeldRow, now: OrgThread): HeldRow {
  */
 export function writtenRows(rows: OrgThread[] | null, drawn: readonly OrgThread[] | null, writes: (was: OrgThread) => boolean, answers: (was: OrgThread) => boolean): OrgThread[] | null {
   const same = (drawn ?? []).flatMap((was) => { const now = rows?.find((t) => sameRow(t, was)); return now && now !== was && askedByOther(was, now) && answers(was) ? [[was, now] as const] : []; });
-  const gone = goneBetween(drawn, rows, writes).filter(([, now]) => !now.mergedInto);
+  // A thread still open is his to read on: it is held for what it asked alone, and not once he answered that, in the chat or on another device.
+  const gone = goneBetween(drawn, rows, writes).filter(([was, now]) => !now.mergedInto && (now === was || !!now.closed || snoozedNow(now, Date.now()) || (answers(was) && !gaveAnswer(was, now))));
   const held = [...gone.map(([was, now]) => ({ was, now, row: was })), ...same.map(([was, now]) => ({ was, now, row: withWaits(was, now) }))];
   if (!rows || !held.length) return rows;
   const out = rows.map((t) => held.find((x) => x.now === t)?.row ?? t);

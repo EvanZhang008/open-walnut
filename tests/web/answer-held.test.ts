@@ -92,6 +92,15 @@ describe('the question of a task\'s report, answered in another field since', ()
     ['the next one of the report took its place on that thread', held(thread('th-1', dig, [bark, dig]), 'dig')],
     ['he answered it in the chat', { ...thread('th-1', bark, [{ ...bark, acted: { how: 'answered', ended: true, at: dig.at } }]), state: 'answered', ask: undefined, askId: undefined, by: 'human', updatedAt: dig.at } as unknown as OrgThread],
   ])('is the live one once %s, whatever he has written', (_what, now) => { const rows = [now]; expect(writtenRows(rows, [asked], yes, yes)).toBe(rows) })
+  it('is let go as he answered it in the chat and the agent wrote after it, though a line of his waits in the Reply to another message', () => {
+    const his = { id: 'm2', from: 'human', at: dig.at, text: 'Pine bark or oak bark? Pine', answers: { ask_id: 'bark' } }, later = { state: 'answered', ask: undefined, askId: undefined, by: 'agent', updatedAt: dig.at }
+    const now = { ...first, ...later, messages: [...first.messages, his] } as unknown as OrgThread, rows = [now]
+    expect(writtenRows(rows, [asked], yes, no), 'that line is for something else').toBe(rows)
+    expect(writtenRows(rows, [asked], yes, yes), 'nor for words he began for it before he answered').toBe(rows)
+    const over = [{ ...first, ...later } as unknown as OrgThread]
+    expect(writtenRows(over, [asked], yes, yes), 'over with no answer of his, while he writes one').toEqual([asked])
+    expect(writtenRows([{ ...first, closed: { how: 'dropped', at: dig.at, by: 'agent' } } as unknown as OrgThread], [asked], yes, no), 'a closed card takes every line with it').toEqual([asked])
+  })
   it('is answered by words for it alone: a line left in the Reply to another message is none', () => {
     writeDraft(boxReplyDraftKey('th-1', 'm1'), 'And the hedge')
     expect(answersNow(asked)).toBe(false)

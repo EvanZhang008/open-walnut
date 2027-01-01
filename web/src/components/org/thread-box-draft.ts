@@ -83,6 +83,16 @@ export const askedDrafts = (threadId: string, asked: readonly OpenDecision[]): R
   const held = new Set([...ids].map((id) => decisionDraftKey(threadId, { id: `ask:${id}`, ask: '', question: '' })));
   return new Set([...keys, ...decisionDrafts(threadId).filter((d) => keys.has(d.key) || held.has(d.key) || ids.has(asksOf(d.draft) ?? '')).map((d) => d.draft)]);
 };
+/**
+ * Of those, the drafts no field shows: a question has one field on a card, and where that one holds words, any other draft of the question
+ * stands nowhere (two cards of it were drawn, each with a key of its own, and he wrote in both). The card's end draws them (WordsAtEnd).
+ */
+export const strayWords = (threadId: string, asked: readonly OpenDecision[]): string[] => asked.flatMap((a) => {
+  const all = [...askedDrafts(threadId, [a])].filter(draftHolds), own = decisionDraftKey(threadId, a), shows = a.id === 'own' ? own : all.find((d) => !d.startsWith(FOLLOW)) ?? own;
+  return all.includes(shows) ? all.filter((d) => d !== shows) : [];
+});
+/** A box on this page shows `draft`, with something of his in it: it is not taken from under him. */
+const onPage = (draft: string): boolean => typeof document !== 'undefined' && [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft-key]')].some((f) => f.dataset.draftKey === draft);
 /** The field `draft` of the question `asked`, of a kind with a key of its own: said beside the question while it holds words, so they are found once the thread asks it no more. `named`: with the question itself, for a place that says it then (begunFor). */
 export function keepAsked(threadId: string, asked: OpenDecision, draft: string, named = false): void {
   const key = decisionDraftKey(threadId, asked), at = `${key}${AT}`, had = readDraftJson<unknown>(at);
@@ -137,8 +147,8 @@ export function wordsBackFrom(threadId: string, decision: OpenDecision, into: st
   const reply = box === undefined ? null : boxReplyDraftKey(threadId, box), own = decisionDraftKey(threadId, decision);
   // Begun in the question's own key, where this place answers it in a field of its kind's.
   if (own !== into && draftHolds(own) && !draftHolds(into)) moveWords(own, into);
-  // Or in the field it had while another asked it: the same question by its id.
-  for (const from of askedDrafts(threadId, [decision])) if (from !== into && draftHolds(from) && !draftHolds(into)) moveWords(from, into);
+  // Or in the field it had while another asked it: the same question by its id. Never one still drawn: he may be writing in it.
+  for (const from of askedDrafts(threadId, [decision])) if (from !== into && draftHolds(from) && !draftHolds(into) && !onPage(from)) moveWords(from, into);
   for (const [from, to] of [[cardDraftKey(threadId), cardTargetKey(threadId)], ...(reply ? [[reply, begunKey(reply)]] : [])] as Array<[string, string]>) {
     if (draftHolds(into)) return;
     if (draftHolds(from) && sameLock(parsedLock(readDraftJson<unknown>(to)), lockOf(decision))) moveWords(from, into, to);

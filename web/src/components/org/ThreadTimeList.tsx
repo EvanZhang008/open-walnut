@@ -57,7 +57,7 @@ import { AckStayDrawnContext } from './useAckStay';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
-import { cardDraftKey, goneWords, leftReplies, wroteAnswer } from './thread-box-draft';
+import { cardDraftKey, goneWords, leftReplies, strayWords, wroteAnswer } from './thread-box-draft';
 import { asAsked, askedNow, besideBox, gaveTo } from './kept-question';
 import { DecisionAloneContext } from './card-field-slot';
 import { boxComes, restsWith } from './waits-on';
@@ -98,7 +98,12 @@ const groupReader = (now: number, atWork: ReturnType<typeof useAtWork>, node: Re
 };
 const asksHere = (t: OrgThread): boolean => decidesHere(asAsked(t));
 /** He wrote words for a question the thread asks no more, and has not sent them: its first item shows them, so it is no line and under none. */
-const leftWords = (t: OrgThread): boolean => leftReplies(t.id).length > 0 || (wroteAnswer(t.id) && goneWords(t.id, askedNow(t, asksHere(t)).map(askedOf)).length > 0);
+const leftWords = (t: OrgThread): boolean => {
+  if (leftReplies(t.id).length) return true;
+  if (!wroteAnswer(t.id)) return false;
+  const asked = askedNow(t, asksHere(t)).map(askedOf);
+  return goneWords(t.id, asked).length > 0 || strayWords(t.id, asked).length > 0;
+};
 
 interface ItemProps {
   /** `kept`: it was drawn whole before he was done with it, so it stays whole, greyed (keptOf). */

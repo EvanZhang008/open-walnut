@@ -78,7 +78,7 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { GONE_LINE } = await import('../../web/src/components/org/card-field-target')
-const { cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { askReplyDraftKey, cardDraftKey, keepAsked } = await import('../../web/src/components/org/thread-box-draft')
 const { initDraftSync, readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 const { wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
 const { ID, NOW, at, baseThread, owner } = await import('./helpers/reply-place-walk')
@@ -220,6 +220,15 @@ describe('words he wrote for one question', () => {
     expect(gone()).toBe(1)
     expect(fields(), 'beside it the plain box of the last Request').toHaveLength(1)
     expect(host.querySelectorAll('.reply-open-plain').length).toBeGreaterThan(0)
+  })
+
+  it('two fields of one question held words: each stands in a field, the one its card does not draw under it, said as an answer to it', async () => {
+    await draw(asking(BARK)); await type(answer()!, 'Mulch now'); await again()
+    const other = askReplyDraftKey('s-other', BARK.askId)
+    writeDraft(other, 'Mulch now, the long bed first'); keepAsked(ID, { id: `ask:${BARK.askId}`, ask: BARK.ask, question: BARK.ask }, other)
+    await draw(asking(BARK))
+    expect(words()).toEqual(['Mulch now', 'Mulch now, the long bed first'])
+    expect(host.textContent).toContain('Answers: ')
   })
 
   it('held as drawn while he writes, the card says that another question waits on it', async () => {

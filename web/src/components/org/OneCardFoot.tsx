@@ -13,7 +13,7 @@ import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, SNOOZED_WORD } from './stay-words';
 import { dropUnheard, heldUntil, onKeptChange, retryUnheard, TakenBack, unheardWrites, type KeptWrite } from '@/api/kept-writes';
 import { clipOf, type KeptVoice } from '@/voice/kept-voice';
 import type { OrgThread } from '@/api/org-threads';
-import { discardDraft, draftNow, onDraftKeys, shownDraft, writeDraft } from '@/utils/drafts';
+import { discardDraft, draftNow, onDraftKeys, saveOwedWords, shownDraft, writeDraft } from '@/utils/drafts';
 import { cardDraftKey, unsentOn } from './thread-box-draft';
 import { wordsIn, wordsToField } from './words-taken-back';
 import { useVoiceSent } from './voice-sent';
@@ -116,6 +116,12 @@ export function UnheardVoices({ nameOf, threadOf, onOpen, shows }: { threadOf: T
 
 const wordsLeft = (id: string): string => { const all = [...new Set(unsentOn(id).map((k) => shownDraft(k).trim()).filter(Boolean))].join(' '); return all ? `\u201c${all}\u201d` : 'a picture'; };
 
+/** The drafts he discarded go, each but one he wrote in since (`held`: what it held at his press). What a box has not kept yet is kept first: typed in it a moment ago, it is such a one. */
+export function discardStood(held: ReadonlyArray<readonly [key: string, held: string]>): void {
+  saveOwedWords();
+  for (const [k, was] of held) if (draftNow(k) === was) { discardDraft(k); forgetBegun(k); }
+}
+
 /** Words he began here on a thread that is in the line no more: an agent closed it, or he went on. They are not lost, and nothing else here would say so. */
 export function LeftWords({ of, onOpen }: { of: readonly OrgThread[]; onOpen: (t: OrgThread) => void }) {
   const read = () => of.filter((t) => unsentOn(t.id).length > 0).map((t) => t.id).join(' '), ids = useSyncExternalStore(onDraftKeys, read, read).split(' ');
@@ -124,7 +130,7 @@ export function LeftWords({ of, onOpen }: { of: readonly OrgThread[]; onOpen: (t
   going.current = gone;
   // Only what stood here at his press: words he wrote there since, from another place, are kept.
   const ends = useRef(() => {});
-  ends.current = () => { for (const held of going.current.values()) for (const [k, was] of held) if (draftNow(k) === was) { discardDraft(k); forgetBegun(k); } };
+  ends.current = () => { if (going.current.size) discardStood([...going.current.values()].flat()); };
   // A page that is reloaded or closed ends with no unmount. Before the drafts' mirror sends what this page still owes (draft-mirror.ts), or the other devices had them till the next load here.
   useEffect(() => { const go = () => ends.current(); window.addEventListener('pagehide', go, true); return () => { window.removeEventListener('pagehide', go, true); go(); }; }, []);
   const drop = (id: string, on: boolean) => setGone((g) => { const next = new Map(g); if (on) next.set(id, unsentOn(id).map((k) => [k, draftNow(k)] as const)); else next.delete(id); return next; });
