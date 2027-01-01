@@ -612,7 +612,7 @@ export class SessionHealthMonitor {
     const checkT0 = Date.now()
     const loopCpuT0 = readLoopCpuUs()
     this.tickCount++
-    const { listSessions, listSessionsForHealthScan, isTerminalSession, updateSessionRecord } = await import('./session-tracker.js')
+    const { listSessions, listSessionsForHealthScan, isTerminalSession, updateSessionRecord, updateSessionRecordConditionally } = await import('./session-tracker.js')
 
     // Process fd tripwire — a leaked fd table (~16k) once made every ssh spawn
     // fail EBADF, wedging all remote reconnects/reads (inc-1783406628291).
@@ -881,6 +881,12 @@ export class SessionHealthMonitor {
       // alive=false: process is dead or unreachable past grace period
       if (!alive && session.process_status !== 'stopped' && session.process_status !== 'error') {
         const now = new Date().toISOString()
+        // The row was read as this tick began, and the turn can have ended since (its process exits
+        // right after the result): a death is written only over the row it was judged on. One that
+        // moved is left to the next tick.
+        const writeDeath = (updates: Record<string, unknown>) => updateSessionRecordConditionally(session.claudeSessionId, updates,
+          (row) => row.process_status === session.process_status && row.last_status_change === session.last_status_change && row.pid === session.pid,
+          { judgeStub: true })
         const taskPhase = session.taskId ? taskMap.get(session.taskId)?.phase : undefined
         const isWorkInProgress = taskPhase === 'IN_PROGRESS'
 
@@ -895,7 +901,7 @@ export class SessionHealthMonitor {
         // write is a category-① pair the snapshot gate drops, and the gate stashes
         // this diagnosis for the projection to adopt (session-snapshot-gate.ts).
         if (session.host) {
-          const updated = await updateSessionRecord(session.claudeSessionId, {
+          const updated = await writeDeath({
             process_status: 'error',
             errorMessage: 'Connection lost — unable to reach remote host',
             errorKind: 'infra',
@@ -903,7 +909,8 @@ export class SessionHealthMonitor {
             last_status_change: now,
             status_reason: 'remote_unreachable',
             status_changed_by: 'health-monitor',
-          } as any)
+          })
+          if (!updated) continue
           log.session.warn('health monitor: remote session unreachable', {
             sessionId: session.claudeSessionId,
             taskId: session.taskId,
@@ -927,27 +934,29 @@ export class SessionHealthMonitor {
           // Local sessions: read the last 8KB of the JSONL file to check for a result event.
           const hasResult = session.outputFile ? await this.outputFileHasResult(session.outputFile) : false
 
-          let updated: SessionRecord
+          let updated: SessionRecord | null
           if (hasResult) {
             // Normal completion — process_status 'stopped'
-            updated = await updateSessionRecord(session.claudeSessionId, {
+            updated = await writeDeath({
               process_status: 'stopped',
               activity: undefined,
               last_status_change: now,
               status_reason: 'normal_completion',
               status_changed_by: 'health-monitor',
-            } as any)
+            })
           } else {
             // Error — process_status 'error' with detail
-            updated = await updateSessionRecord(session.claudeSessionId, {
+            updated = await writeDeath({
               process_status: 'error',
               errorMessage: 'Process exited without result',
               activity: undefined,
               last_status_change: now,
               status_reason: 'process_exited_no_result',
               status_changed_by: 'health-monitor',
-            } as any)
+            })
           }
+
+          if (!updated) continue
 
           // Clear session slot for both normal completion and error —
           // frees the task's 1-session slot so a new session can start.
@@ -1020,7 +1029,8 @@ export class SessionHealthMonitor {
             updates.status_changed_by = 'health-monitor'
           }
 
-          const updated = await updateSessionRecord(session.claudeSessionId, updates)
+          const updated = await writeDeath(updates)
+          if (!updated) continue
           // This pid was seen dead right here: the stop is final, so a prompt it
           // kept for the rescue goes now (settleStoppedPrompt).
           const askedBeforeStop = session.pendingPermission?.requestId

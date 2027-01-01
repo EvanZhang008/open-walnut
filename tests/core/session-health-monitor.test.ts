@@ -19,6 +19,20 @@ vi.mock('../../src/utils/process.js', () => ({
   isProcessAliveAsync: async () => false,
 }));
 
+// The real probe, with what a test has happen while it runs.
+const { probeHook } = vi.hoisted(() => ({ probeHook: { during: null as null | (() => Promise<unknown>) } }));
+vi.mock('../../src/utils/session-liveness.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/utils/session-liveness.js')>();
+  return {
+    ...actual,
+    isSessionProcessAlive: async (...args: Parameters<typeof actual.isSessionProcessAlive>) => {
+      const alive = await actual.isSessionProcessAlive(...args);
+      await probeHook.during?.();
+      return alive;
+    },
+  };
+});
+
 // Mock daemon-connection — local sessions don't use it. getConnectedDaemonConnection
 // is the owner-stop pool: no daemon unless a test hands one in (daemonHook.conn).
 const { daemonHook } = vi.hoisted(() => ({
@@ -109,6 +123,7 @@ let tmpDir: string;
 beforeEach(async () => {
   sweeps.length = 0;
   daemonHook.conn = null;
+  probeHook.during = null;
   tmpDir = WALNUT_HOME;
   await fsp.rm(tmpDir, { recursive: true, force: true });
   await fsp.mkdir(tmpDir, { recursive: true });
@@ -209,6 +224,30 @@ describe('SessionHealthMonitor — process_status:error behavior', () => {
     const session = sessions.find(s => s.claudeSessionId === 'already-done');
     expect(session!.process_status).toBe('stopped');
   });
+});
+
+// ── A death is judged on the row as it is when it is written ──
+
+describe('SessionHealthMonitor: a turn that ends while its process is probed', () => {
+  // The process exits right after its result, so the probe of a row read a moment before finds it
+  // gone. The row the turn end wrote stands: no "Process exited without result" over a finished turn.
+  for (const before of ['running', 'idle'] as const) {
+    it(`keeps its own end, read as ${before} when the check began`, async () => {
+      const sid = `ends-in-probe-${before}`;
+      await createSessionRecord(sid, `task-1-${sid}`, 'proj', undefined, { pid: 999999999, outputFile: '/tmp/nonexistent-ends-in-probe.jsonl' });
+      if (before === 'idle') await updateSessionRecord(sid, { process_status: 'idle', last_status_change: new Date(Date.now() - 60_000).toISOString() });
+      const end = { process_status: 'stopped' as const, last_status_change: new Date().toISOString(), status_reason: 'normal_completion' as const };
+      let ended = 0;
+      probeHook.during = async () => { if (ended++ === 0) await updateSessionRecord(sid, end); };
+
+      await new SessionHealthMonitor().check();
+
+      expect(ended).toBeGreaterThan(0);
+      const row = (await listSessions()).find((s) => s.claudeSessionId === sid);
+      expect(row).toMatchObject(end);
+      expect(row!.errorMessage).toBeUndefined();
+    });
+  }
 });
 
 // ── REGRESSION: the orphan sweep never signals a pid read from the sessions store ──
