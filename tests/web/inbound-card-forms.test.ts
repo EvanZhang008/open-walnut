@@ -28,6 +28,8 @@ import { frameAsWalnut } from '../../src/core/sessions/send-frame.js'
 import { _clearOpenedFolds } from '@/components/sessions/message-fold'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+// Its markdown needs a document; here only whether words are drawn counts.
+vi.mock('@/components/common/AgentText', async (orig) => ({ ...(await orig<object>()), AgentText: ({ text }: { text: string }) => text }))
 vi.mock('@/hooks/useEntityLabels', () => {
   const labels = { read: <T,>(fn: () => T) => fn() }
   return {
