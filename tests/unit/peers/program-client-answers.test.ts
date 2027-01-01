@@ -48,10 +48,12 @@ const isToolsCall = (n: ts.Node | undefined): boolean => {
   return ts.isStringLiteralLike(e) && e.text === 'tools.call'
 }
 
-/** Calls that take a tools.call's arguments and send nothing over a gateway, each with why. */
+/** Calls that take a tools.call's arguments and make no call of their own over a gateway, each with why. */
 const NOT_SENT: Record<string, string> = {
   // offline-host-core.ts: a message held while the server is away is replayed by the Mac through the op itself.
   holdWrite: 'replayed by the Mac through the op itself, never over a gateway',
+  // daemon-standalone.ts: a message held here goes on to the companion; held-sends-core.ts reads whether it was taken.
+  forwardToBackup: 'a held message handed on, of whose answer only ok or the error is read, never the words',
 }
 
 function calleeName(c: ts.CallExpression): string {

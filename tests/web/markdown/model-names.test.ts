@@ -369,7 +369,7 @@ describe('the app finds its own controls, never a model\'s', () => {
       "web/src/components/tasks/useFoldStore.ts: :hover": "the element under the user's own pointer",
       "web/src/components/context/skills-index-parse.ts: parsererror": 'a parsed XML document of its own, not the page',
       "web/src/components/context/skills-index-parse.ts: category": 'a parsed XML document of its own, not the page',
-      'web/src/utils/page-shortcut.ts: [role="dialog"]:not([hidden]), [role="menu"]:not([hidden]), [role="alertdialog"]': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
+      'web/src/utils/page-shortcut.ts: [role="dialog"]:not([hidden], [inert]), [role="menu"]:not([hidden], [inert]), [role="alertdialog"]': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/components/common/PageFind.tsx: [role="menu"], [role="listbox"], [data-tippy-root], .tippy-box': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/undo/TaskUndoContext.tsx: .wn-context-menu, .task-kebab-menu, [role="menu"]': 'overlay roles: model markup keeps none (OVERLAY_ROLES)',
       'web/src/components/board/kanban/KanbanCardDetail.tsx: .task-kebab-menu, [role="menu"], .lightbox-overlay': 'the app\'s own names, and overlay roles: model markup keeps none (OVERLAY_ROLES)',

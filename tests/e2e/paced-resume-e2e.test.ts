@@ -96,7 +96,8 @@ describe('messages to stopped sessions of a full machine', () => {
     for (const [r, ahead] of [[ra, 0], [rb, 1]] as const) {
       expect(r).toMatchObject({ delivery: 'queued', waits: { reason: 'load past 6 per CPU', ahead } })
     }
-    expect((await waitFor(async () => (await getTask(a.id)).user_status?.waitingOn, 'its status'))).toMatch(/^Its message waits because .* is overloaded \(load past 6 per CPU\): it goes on by itself/)
+    // Before the message came the status said only that the session had stopped.
+    expect((await waitFor(async () => { const w = (await getTask(a.id)).user_status?.waitingOn; return w?.startsWith('Its message waits') ? w : undefined }, 'its status'))).toMatch(/^Its message waits because .* is overloaded \(load past 6 per CPU\): it goes on by itself/)
     expect([given(a.sid), given(b.sid)]).toEqual([[], []])
     // A lead's own session waits for nothing.
     await tell(a.sid, lead.id, 'word for the lead')
