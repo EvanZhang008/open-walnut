@@ -172,7 +172,7 @@ describe('an ask answered on its thread card is answered in the task\'s block to
 
   it('every status an event brings is told there too, before anything else is made of the event', () => {
     const hook = readFileSync(join(WEB, '../../hooks/useTasks.ts'), 'utf8');
-    expect(hook).toMatch(/const heardHere = [\s\S]{0,120}tasksHeard\(\[task\]\)/);
+    expect(hook).toMatch(/const heardHere = .*tasksHeard\(\[task\]\)/);
     // The import, and the one function every handler of an event goes through.
     expect(hook.match(/\bforThisWindow\b/g)).toHaveLength(2);
     expect(hook.match(/\bheardHere\(raw\)/g)).toHaveLength(3);
