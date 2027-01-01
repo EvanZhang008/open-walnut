@@ -67,6 +67,10 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
   window.fetch = async (input, init) => {
     const res = await fetched(input, init)
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+    // Chats whose questions are all in rows older than those a load brings: none of the rows here is one.
+    if (sessionStorage.getItem('pw-questions-far') && /^\/api\/sessions\/pw-place-chat-\d-session$/.test(url.pathname)) {
+      return Response.json(JSON.parse(await res.text(), (key, value) => (key === 'threadAnchors' && Array.isArray(value) ? value.map((a) => ({ ...a, msgId: `far-${a.msgId}` })) : value)))
+    }
     if (url.pathname !== '/api/config' || (init?.method ?? 'GET') !== 'GET') return res
     const body = await res.json()
     const experimental = { ...body.config?.experimental, ...Object.fromEntries(flags.map((f) => [f, true])) }
@@ -113,7 +117,7 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
     }
     return null
   }
-  const seen = sids.map(() => ({ frames: 0, off: [] as Array<{ ms: number; px: number }>, most: 0, last: null as number | null, rows: 0, grewAt: 0 }))
+  const seen = sids.map(() => ({ frames: 0, off: [] as Array<{ ms: number; px: number }>, most: 0, last: null as number | null, rows: 0, grewAt: 0, rooms: [] as string[] }))
   const w = window as unknown as { pwLook: typeof look; pwSeen: typeof seen; pwShownAt?: number; pwSocket?: WebSocket; pwReadsHere: (moved: string[]) => void; pwScrollsToldLate?: number }
   // He went on to another place in these chats: what stands on screen now is what must stand from here on.
   w.pwReadsHere = (moved) => { for (const s of moved) { was = { ...was, [s]: look(s)! }; Object.assign(seen[sids.indexOf(s)]!, { frames: 0, off: [], most: 0, last: null }) } }
@@ -141,6 +145,8 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
           const rows = boxOf(sid)!.querySelectorAll('[data-message-id]').length
           if (rows !== s.rows) s.grewAt = performance.now()
           s.frames++; s.last = px; s.rows = rows
+          const box = boxOf(sid)!, room = `${box.dataset.threadMap ?? 'no room'}${box.querySelector('.thread-map') ? ', drawn' : ''}`
+          if (s.rooms.at(-1) !== room) s.rooms.push(room)
           if (Math.abs(px) > Math.abs(s.most)) s.most = Math.round(px * 10) / 10
           if (Math.abs(px) > stillPx) s.off.push({ ms: Math.round(performance.now() - w.pwShownAt!), px: Math.round(px * 10) / 10 })
         })
@@ -405,6 +411,24 @@ test('a map this device has not seen wraps the rows anew: a line kept from befor
   const off = await offNow(tab)
   console.log(`the line being read: ${off.join(', ')} px off; ${(await gapsNow(tab)).join(', ')} px from the end`)
   for (const [i, px] of off.entries()) expect.soft(Math.abs(px ?? Infinity), `chat ${i + 1}: ${i < 2 ? 'scrolled to during the load' : 'kept from before it'}`).toBeLessThanOrEqual(STILL_PX)
+  await send('Target.closeTarget', { targetId: tab.target })
+})
+
+test('a long chat whose questions are all in rows not loaded is drawn without a map\'s room, and its text is wrapped once', async ({ baseURL, storageState }) => {
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  await allRows(tab)
+  await tab.run(`sessionStorage.setItem('pw-questions-far', '1')`)
+  const rooms: string[][][] = []
+  // It is remembered with a map: its questions were among its last rows until now. The first load finds they are not.
+  for (let load = 0; load < 2; load++) {
+    await leaves(tab)
+    await tab.reload()
+    await rowsDrawn(tab)
+    await expect.poll(() => tab.run<boolean>(`window.pwSeen.every((s) => s.frames > 0 && performance.now() - s.grewAt > ${QUIET_MS})`), { timeout: 2 * MIN, message: 'every chat has its rows' }).toBe(true)
+    rooms.push(await tab.run<string[][]>('window.pwSeen.map((s) => s.rooms)'))
+  }
+  console.log(`the room beside the rows, load by load: ${JSON.stringify(rooms)}`)
+  expect(rooms[1]).toEqual(SIDS.map(() => ['no room']))
   await send('Target.closeTarget', { targetId: tab.target })
 })
 

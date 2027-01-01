@@ -124,6 +124,8 @@ export interface SessionThreadsStore {
   restoreUnsaved: (anchors: SessionThreadAnchor[]) => void;
   /** The newest list (unsaved anchors included), for a write built later. */
   current: () => SessionThreadAnchor[];
+  /** It has held an anchor of this session: an empty list now is one he emptied, not one still to be filled. */
+  hasHeld: () => boolean;
 }
 
 /** `server` plus every unsaved anchor it does not hold yet. */
@@ -158,12 +160,16 @@ export function useSessionThreads(
    *  a record that lacks them, only by one that holds them (saved). */
   const unsaved = useRef<Map<string, SessionThreadAnchor>>(new Map());
 
+  const held = useRef((serverAnchors?.length ?? 0) > 0);
+  const hasHeld = useCallback(() => held.current, []);
+
   const adopt = useCallback((next: SessionThreadAnchor[]) => {
     for (const a of next) {
       if (unsaved.current.has(anchorKeyOf(a)) && confirmedHas(confirmed.current, a)) unsaved.current.delete(anchorKeyOf(a));
     }
     const shown = withUnsavedAnchors(next, unsaved.current);
     listRef.current = shown;
+    held.current ||= shown.length > 0;
     setAnchors(shown);
   }, []);
 
@@ -173,6 +179,7 @@ export function useSessionThreads(
     inFlight.current = 0;
     wroteLocally.current = false;
     unsaved.current = new Map();
+    held.current = false;
     confirmed.current = serverAnchors ?? [];
     adopt(serverAnchors ?? []);
   });
@@ -253,7 +260,7 @@ export function useSessionThreads(
     persist(current.filter((a) => a.msgId !== msgId));
   }, [persist]);
 
-  return useMemo(() => ({ anchors, add, remove, stage, restoreUnsaved, current }), [anchors, add, remove, stage, restoreUnsaved, current]);
+  return useMemo(() => ({ anchors, add, remove, stage, restoreUnsaved, current, hasHeld }), [anchors, add, remove, stage, restoreUnsaved, current, hasHeld]);
 }
 
 /**
@@ -314,7 +321,7 @@ export interface UsePanelThreadsArgs {
   place: string | undefined;
   /** An anchor needs the engine to persist the uuid we pre-assign (not ACP). */
   canAsk: boolean;
-  /** The chat's record is still on its way, and none is held meanwhile. */
+  /** The chat's record is not in hand: still on its way, or its read failed. */
   recordToCome: boolean;
   send: Dispatch;
   interruptSend: Dispatch;
@@ -393,7 +400,7 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
   const meta = useSessionThreadMeta(sessionId, args.serverMeta, args.serverAnchors);
   // The record's questions are in the store one commit after the record: to come until then. Only for a chat that had
   // a map: for every other this never changes, and draws nothing.
-  const mapToCome = (args.recordToCome || (store.anchors.length === 0 && (args.serverAnchors?.length ?? 0) > 0)) && hadThreadMap(sessionId);
+  const mapToCome = (args.recordToCome || (!store.hasHeld() && (args.serverAnchors?.length ?? 0) > 0)) && hadThreadMap(sessionId);
   const { viewMode, setViewMode } = useSessionViewMode(sessionId);
   const [tree, setTreeState] = useState<ThreadTree>(emptyThreadTree);
   const [historyComplete, setHistoryComplete] = useState(false);

@@ -96,6 +96,11 @@ export function mapHasContent(rows: readonly TreeRow[]): boolean {
   return rows.some((r) => QUESTION_KINDS.has(r.kind));
 }
 
+/** A question of `tree` starts among its chat's last `tail` of `count` rows: those a load of the page brings. */
+export function questionInTail(tree: ThreadTree, count: number, tail: number): boolean {
+  return tree.threads.some((n) => n.key !== tree.rootKey && n.at >= count - tail);
+}
+
 /**
  * Rows on the path from the root to the current page (the current row included):
  * they read in full foreground, the rest in secondary. A pending page counts its
