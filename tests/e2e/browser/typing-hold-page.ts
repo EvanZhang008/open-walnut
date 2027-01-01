@@ -15,7 +15,7 @@ import { expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { keepTaskFramesTo, PlayedRows } from './task-list-stub'
-import { census, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy-page'
+import { census, drawWholeChats, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 import { ONE_BURST_MS } from './typing-round-judge'
@@ -212,7 +212,8 @@ export async function openHeavyHome(page: Page): Promise<HeavyHome> {
   expect(flags.every_experiment, 'the page reads every experiment on').toBe(true)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
-  // Every chat's window grows a step a frame: his page's weight first, then settled there.
+  // The chats read through: his page's weight first, then settled there.
+  await drawWholeChats(page)
   await expect.poll(async () => (await census(page)).nodes, { timeout: 120_000, intervals: [500], message: `the node count reaches his (${USER_PAGE.home.nodes})` }).toBeGreaterThanOrEqual(USER_PAGE.home.nodes)
   await expect.poll(async () => {
     const a = (await census(page)).nodes

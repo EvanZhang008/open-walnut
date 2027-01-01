@@ -9,7 +9,7 @@ import { expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerConfig, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { keepTaskFramesTo } from './task-list-stub'
-import { census, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
+import { census, drawWholeChats, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS, HEAVY_MAIN_SESSION, HEAVY_PIN_SESSIONS, HEAVY_SESSIONS, heavyTaskOf } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 import { installEventStart, type EventStartFrom, type EventStartPage } from './event-start'
@@ -626,6 +626,7 @@ export async function openHeavyHome(page: Page, flags?: Record<string, boolean>)
   await loadHome(page)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
+  await drawWholeChats(page)
   await expect.poll(async () => {
     const a = (await census(page)).nodes
     await page.waitForTimeout(1_500)

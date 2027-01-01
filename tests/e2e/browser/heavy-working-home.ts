@@ -11,6 +11,7 @@
 import { expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
+import { drawWholeChats } from './heavy-page'
 import { HEAVY_HOME_SESSIONS, HEAVY_MAIN_SESSION, heavyTaskOf } from './heavy-page-fixture'
 import { keepTaskFramesTo } from './task-list-stub'
 
@@ -110,7 +111,8 @@ export async function openWorkingHome(page: Page, opts: { everyExperiment?: bool
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.locator(REAL_PANEL)).toHaveCount(WORKING_COLUMNS.length, { timeout: 60_000 })
   await expect(page.locator(`${REAL_PANEL} .session-working-indicator`)).toHaveCount(WORKING_COLUMNS.length, { timeout: 60_000 })
-  // Each column grows its window a step a frame: wait until the page stops growing.
+  // Each column's window fully drawn, then wait until the page stops growing.
+  await drawWholeChats(page)
   let last = -1
   for (let i = 0; i < 40; i++) {
     const n = await page.evaluate(() => document.getElementsByTagName('*').length)

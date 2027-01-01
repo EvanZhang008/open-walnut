@@ -36,7 +36,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { REAL_PANEL } from './draft-helpers'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
-import { census } from './heavy-page'
+import { census, drawWholeChats } from './heavy-page'
 import { serveProductionBundle } from './production-bundle'
 import { startNote, type EventStartFrom } from './event-start'
 import { bodyKey, CHAT_TASKS_RULE, chatKey, chatTasksOffSeed, drawsDuring, frameRead, headersSeen, heardLine, HOME_COLUMNS, idle, linkTaskRow, openHeavyHome, ranLine, rest, ROWS_KEY, toggleDraws, watchHeaders, type BodyRun, type ClickRecord, type Counts, type HeaderSeen, type Heard } from './click-draws-page'
@@ -124,6 +124,7 @@ test('a click that changes nothing a chat shows draws no chat, at the user\'s pa
   await org.click({ timeout: CLICK_MS })
   await ceo.click({ timeout: CLICK_MS })
   await expect(orgShown).toBeVisible({ timeout: 30_000 })
+  await drawWholeChats(page)
   await idle(page)
   const orgCensus = await census(page)
   await home.click({ timeout: CLICK_MS })

@@ -41,7 +41,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { keepTaskFramesTo } from './task-list-stub'
 import { FAST_CORE_ISOLATED_MS, isolatedReferenceWallMs, longTaskBudget } from './cpu-reference'
-import { census, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
+import { census, drawWholeChats, heavyOrg, pinBesideMain, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 import { clickAt, endWithoutConclusion, installEventStart, startNote, unconcluded, upperFromAnchor, type EventStartFrom, type EventStartPage } from './event-start'
@@ -257,7 +257,8 @@ test('every page of the rail shows within the page-switch budget of its click, a
   if (mode.flags && 'chat_glass_edges' in mode.flags) expect(flags.chat_glass_edges, 'the page reads the glass off').toBe(false)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
-  // Every chat's window grows a step a frame (slower in WebKit): measure the page at its full weight.
+  // The chats read through: measure the page at its full weight.
+  await drawWholeChats(page)
   await expect.poll(async () => {
     const a = (await census(page)).nodes
     await page.waitForTimeout(1_500)

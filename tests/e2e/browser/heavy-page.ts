@@ -10,7 +10,7 @@
  * The chats are heavy-page-fixture.ts's working sessions (tool cards, code, tables, thread cards);
  * the census reads the page the way the app's own log does (web/src/utils/page-vitals.ts).
  */
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { HEAVY_MAIN_SESSION, HEAVY_PIN_SESSIONS, heavyTaskOf } from './heavy-page-fixture'
 
 /** The floors the census must reach for the page to count as heavy. */
@@ -29,6 +29,39 @@ export const census = (page: Page): Promise<Census> => page.evaluate(() => ({
   anims: document.getAnimations?.().length ?? 0,
   svgs: document.getElementsByTagName('svg').length,
 }))
+
+/**
+ * Every chat on the page read up to the first row of its window and back to its newest message. An
+ * open draws only the rows near the reader (web/src/components/sessions/older-rows-rest.ts), so a
+ * page just opened is light however long it is left alone; one that was read in carries every row
+ * that went by, and is the heavy page the budgets are for. Ends once a whole pass drew nothing more.
+ * A chat that shows no message yet is waited for; a page hidden behind another is left as it stands.
+ */
+export async function drawWholeChats(page: Page): Promise<void> {
+  let last = -1
+  await expect.poll(async () => {
+    const empty = await page.evaluate(() => new Promise<number>((done) => {
+      const boxes = () => [...document.querySelectorAll<HTMLElement>('.session-panel .session-history')]
+        .filter((b) => b.clientHeight > 0 && !b.closest('.main-page-wrapper-hidden'))
+      const until = performance.now() + 30_000
+      let was = '', same = 0
+      const frame = () => {
+        for (const b of boxes()) if (b.scrollTop > 0) b.scrollTop = 0
+        const is = boxes().map((b) => `${b.scrollHeight}/${b.scrollTop}`).join(' ')
+        same = is === was ? same + 1 : 0
+        was = is
+        if (same < 60 && performance.now() < until) { requestAnimationFrame(frame); return }
+        for (const b of boxes()) b.scrollTop = b.scrollHeight
+        done(boxes().length ? boxes().filter((b) => !b.querySelector('.session-msg')).length : -1)
+      }
+      requestAnimationFrame(frame)
+    }))
+    const { nodes } = await census(page)
+    const same = nodes === last
+    last = nodes
+    return { empty, same }
+  }, { timeout: 150_000, intervals: [500], message: 'every chat drew the rows of its window' }).toEqual({ empty: 0, same: true })
+}
 
 /** Six VPs over the dense list's first projects, three leading a second one (org_leads). */
 const VPS: Array<{ project: string; leads?: string[] }> = [

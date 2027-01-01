@@ -25,7 +25,7 @@ import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
-import { census } from './heavy-page'
+import { census, drawWholeChats } from './heavy-page'
 import { longTaskBudget, machineQuiet, referenceDrawMs } from './cpu-reference'
 import { pinPageFlags } from './page-flags'
 import { installEventStart, startNote, type EventStartFrom, type EventStartPage } from './event-start'
@@ -77,7 +77,8 @@ async function openHeavyHome(page: Page): Promise<void> {
   await seedColumns(page, COLUMNS)
   await loadHome(page)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
-  // Each chat's window fully drawn (it grows a step a frame), then boot's own work settles.
+  // Each chat's window fully drawn, then boot's own work settles.
+  await drawWholeChats(page)
   await page.waitForTimeout(4_000)
 }
 

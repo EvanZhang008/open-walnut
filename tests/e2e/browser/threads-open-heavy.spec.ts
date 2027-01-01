@@ -21,6 +21,7 @@
  * the first visit to Time once drew every card in its click.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { drawWholeChats } from './heavy-page'
 import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
@@ -106,7 +107,8 @@ async function openHeavyHome(page: Page): Promise<Locator> {
   await loadHome(page)
   const panel = page.locator(`${REAL_PANEL}[data-session-id="${lead.sid}"]`)
   await expect(panel.locator('.markdown-body').first()).toBeVisible({ timeout: 30_000 })
-  // Each chat's window fully drawn (it grows a step a frame), then boot's own work settles.
+  // Each chat's window fully drawn, then boot's own work settles.
+  await drawWholeChats(page)
   await page.waitForTimeout(4_000)
   return panel
 }

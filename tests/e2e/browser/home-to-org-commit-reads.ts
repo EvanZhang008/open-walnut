@@ -36,7 +36,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { keepTaskFramesTo } from './task-list-stub'
-import { census, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy-page'
+import { census, drawWholeChats, heavyOrg, pinBesideMain, USER_PAGE, withOrgWork } from './heavy-page'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { DENSE_SESSION } from './threads-fixture'
 import { serveProductionBundle } from './production-bundle'
@@ -178,6 +178,7 @@ function denseTasks(n: number): Array<Record<string, unknown>> {
 /** The page's node count once it stops changing (each chat's window grows a step a frame, slower in
  *  WebKit): the same in four reads, 500 ms apart. */
 async function settledNodes(page: Page, his: number): Promise<number> {
+  await drawWholeChats(page)
   let last = -1
   let same = 0
   // His page's weight first, then settled there: a page starved of frames on a loaded host stops

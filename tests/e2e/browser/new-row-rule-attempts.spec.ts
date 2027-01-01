@@ -59,7 +59,7 @@ import { BUNDLE_DIR, productionBundleProblem, serveProductionBundle } from './pr
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
-import { census } from './heavy-page'
+import { census, drawWholeChats } from './heavy-page'
 import { insertClonedRows, traceSelectorStats } from './new-row-style'
 import { JUDGE_PAGE, judgeRewrites, type FaultKind, type Judgement, type RewrittenPair } from './selector-judge'
 import { READER_FORMS, declaresNamespace, highlightRulePlace, keySubject, sheetSelectors, splitTop, subjectKey } from '../../../web/css-subject-keys'
@@ -147,7 +147,8 @@ async function openHeavyHome(page: Page): Promise<void> {
   await loadHome(page)
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.locator(REAL_PANEL)).toHaveCount(COLUMNS.length, { timeout: 60_000 })
-  // Each chat's window fully drawn (it grows a step a frame): the page holds still in size.
+  // Each chat's window fully drawn, and the page holds still in size.
+  await drawWholeChats(page)
   let last = -1
   await expect.poll(async () => { const n = (await census(page)).nodes; const still = n === last; last = n; return still }, { timeout: 120_000, intervals: [2_500] }).toBe(true)
 }
@@ -544,7 +545,8 @@ test('a chat in full screen styles its new rows alone, as its column on Home doe
   const home = await step()
   await panel.locator('.session-panel-expand').click()
   await expect(panel).toHaveClass(/open-walnut-fullscreen/)
-  // In full screen the chat draws every row it has, a step a frame: the page holds still in size.
+  // In full screen the chat draws every row it has, and the page holds still in size.
+  await drawWholeChats(page)
   let last = -1
   await expect.poll(async () => { const n = (await census(page)).nodes; const still = n === last; last = n; return still }, { timeout: 120_000, intervals: [2_500] }).toBe(true)
   const drawn = await panel.locator('.session-history > *').count()

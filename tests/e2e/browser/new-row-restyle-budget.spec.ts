@@ -51,7 +51,7 @@ import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, DRAFT_PANEL, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
-import { census } from './heavy-page'
+import { census, drawWholeChats } from './heavy-page'
 import { insertClonedRows, insertMessageRow, traceSelectorStats } from './new-row-style'
 
 test.use({ viewport: { width: 1600, height: 900 } })
@@ -83,8 +83,9 @@ const STEPS = 6
 
 interface Step { what: string; newElements: number; styled: number; recalcs: number }
 
-/** The page holds still in size: each chat's window is fully drawn (it grows a step a frame). */
+/** The page holds still in size, each chat's window fully drawn. */
 async function heldStill(page: Page): Promise<void> {
+  await drawWholeChats(page)
   let last = -1
   await expect.poll(async () => { const n = (await census(page)).nodes; const still = n === last; last = n; return still }, { timeout: 120_000, intervals: [2_500] }).toBe(true)
 }
