@@ -608,6 +608,44 @@ describe('engine switch inside a task', () => {
     expect(edges.starts).toHaveLength(1);
   });
 
+  it('the task\'s sessions say when each stretch on an engine ran, how many turns it had, and what went along', async () => {
+    const { taskId, sid } = await taskOn('claude');
+    edges.history[sid] = [
+      { role: 'user', text: 'First question.', timestamp: '2026-10-20T10:00:00Z' },
+      { role: 'assistant', text: 'First answer.', timestamp: '2026-10-20T10:01:00Z' },
+      { role: 'user', text: 'Second question.', timestamp: '2026-10-20T10:02:00Z' },
+      { role: 'assistant', text: 'Second answer.', timestamp: '2026-10-20T10:03:00Z' },
+    ];
+    const go = async (engine: string, message: string) => {
+      const r = await requestEngineSwitch({ taskId, engine, message, source: 'ui' });
+      await mutateStore((st) => { st.queues = {}; }, false, true); // no runner here
+      return r.sessionId!;
+    };
+    /** What a session holds once the switch's message and the turns after it ran. */
+    const said = (id: string, at: string, ...texts: string[]) => {
+      edges.history[id] = [...(edges.history[id] ?? []), ...texts.flatMap((text, i) => [
+        { role: 'user', text, timestamp: `2026-10-20T${at}:0${i}Z`, ...(i === 0 ? { hints: [{ kind: 'engine-switch', text: 'what came before' }] } : {}) },
+        { role: 'assistant', text: `Answer to ${text}`, timestamp: `2026-10-20T${at}:0${i}Z` },
+      ])];
+    };
+    const codex = await go('codex', 'On Codex.');
+    said(codex, '11:00', 'On Codex.', 'More.', 'And more.');
+    expect(await go('claude', 'Back.')).toBe(sid);
+    said(sid, '12:00', 'Back.');
+    expect(await go('codex', 'Codex again.')).toBe(codex);
+    said(codex, '13:00', 'Codex again.', 'Still Codex.');
+    expect(await go('claude', 'Back once more.')).toBe(sid);
+
+    const { taskSessionsAnswer } = await import('../../../src/web/routes/engine-switch-v1.js');
+    const { sessions } = await taskSessionsAnswer(await getTask(taskId)) as { sessions: Array<Record<string, never>> };
+    const row = (id: string) => sessions.find((r) => String(r.session_id) === id)!;
+    expect(row(codex).switched_from).toMatchObject({ session_id: sid, carried: 'whole', from_turns: 2 });
+    expect(row(codex).resumes).toMatchObject([{ session_id: sid, from_turns: 1, carried_turns: 1 }]);
+    expect(row(sid).switched_from).toBeUndefined();
+    expect(row(sid).resumes).toMatchObject([{ session_id: codex, from_turns: 3, carried_turns: 3 }, { session_id: codex, from_turns: 2, carried_turns: 2 }]);
+    expect(row(sid).resumed).toEqual((row(sid).resumes as unknown[])[1]);
+  });
+
   it('an engine that cannot load an old session (Gemini) gets a new session on the way back', async () => {
     const { taskId } = await taskOn('claude');
     const gem = (await requestEngineSwitch({ taskId, engine: 'gemini', message: 'On Gemini.', source: 'ui' })).sessionId!;

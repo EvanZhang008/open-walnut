@@ -18,9 +18,10 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { isKnownEngine } from '../../core/agents/engine-registry.js'
 import { isFollower } from '../../core/server-role.js'
-import type { SessionEffort, SessionEngine, SessionMode, SessionRecord, Task } from '../../core/types.js'
+import type { SessionEffort, SessionEngine, SessionMode, SessionRecord, SwitchResume, Task } from '../../core/types.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { endForGoneClient } from '../client-gone.js'
+import { turnEvidenceAt } from '../../core/sessions/turn-evidence.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
@@ -29,7 +30,18 @@ export const engineSwitchV1Router = Router()
 
 
 
-/** One row of GET /tasks/:id/sessions. */
+/** What of the conversation went along into `r`, null when its record does not say (an older Walnut's). */
+function carriedInto(s: NonNullable<SessionRecord['engineSwitch']>): 'whole' | 'summary' | 'part' | null {
+  if (s.carriedAs === 'brief') return s.newestOnly ? 'part' : 'summary'
+  if (s.partial || s.trimmedTurns > 0) return 'part'
+  return s.carriedAs ? 'whole' : null
+}
+
+const resumeRow = (x: SwitchResume) => ({
+  session_id: x.fromSessionId, engine: x.fromEngine ?? 'claude', at: x.at, carried_turns: x.carriedTurns, from_turns: x.fromTurns ?? null,
+})
+
+/** One row of GET /tasks/:id/sessions. `message_count` counts starts of its process, not messages: never shown. */
 export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined) {
   return {
     session_id: r.claudeSessionId,
@@ -43,19 +55,21 @@ export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined
     process_status: r.process_status,
     active: r.claudeSessionId === activeId,
     ...(r.supersededBy ? { superseded_by: r.supersededBy } : {}),
+    // Started with no message, and no sign of a turn since.
+    ...(r.startedIdle && !r.firstTurnAt && !turnEvidenceAt(r) ? { no_turns: true } : {}),
     ...(r.engineSwitch ? {
       switched_from: {
         session_id: r.engineSwitch.fromSessionId, engine: r.engineSwitch.fromEngine ?? 'claude',
         model: r.engineSwitch.fromModel ?? null, at: r.engineSwitch.at,
         carried_turns: r.engineSwitch.carriedTurns, trimmed_turns: r.engineSwitch.trimmedTurns,
+        carried: carriedInto(r.engineSwitch), from_turns: r.engineSwitch.fromTurns ?? null,
         compacted: r.engineSwitch.compacted === true, transcript_path: r.engineSwitch.transcriptPath ?? null,
       },
     } : {}),
     ...(r.resumedBySwitch ? {
-      resumed: {
-        session_id: r.resumedBySwitch.fromSessionId, engine: r.resumedBySwitch.fromEngine ?? 'claude',
-        at: r.resumedBySwitch.at, carried_turns: r.resumedBySwitch.carriedTurns,
-      },
+      resumed: resumeRow(r.resumedBySwitch),
+      // Every resume, oldest first: where in its conversation each stretch on another engine stands.
+      resumes: [...(r.resumedBySwitch.earlier ?? []), r.resumedBySwitch].map(resumeRow),
     } : {}),
   }
 }

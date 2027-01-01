@@ -14,17 +14,28 @@ export interface TaskSessionRow {
   cwd: string | null;
   started_at: string | null;
   last_active_at: string | null;
+  /** Starts of its process, not messages: never shown. */
   message_count: number;
   process_status: string;
   active: boolean;
   superseded_by?: string;
+  /** It started with no message and no turn ran in it since. */
+  no_turns?: boolean;
   switched_from?: {
     session_id: string; engine: string; model: string | null; at: string;
     carried_turns: number; trimmed_turns: number; compacted: boolean; transcript_path: string | null;
+    /** What of the conversation went along; null or absent when its record does not say. */
+    carried?: 'whole' | 'summary' | 'part' | null;
+    /** The turns the session it took over from had of its own in that stretch, null when not known. */
+    from_turns?: number | null;
   };
   /** A switch back to this session's engine resumed it with the turns it missed (the latest one). */
-  resumed?: { session_id: string; engine: string; at: string; carried_turns: number };
+  resumed?: TaskSessionResume;
+  /** Every such resume, oldest first. */
+  resumes?: TaskSessionResume[];
 }
+
+export interface TaskSessionResume { session_id: string; engine: string; at: string; carried_turns: number; from_turns?: number | null }
 
 export interface TaskSessionsAnswer {
   taskId: string;

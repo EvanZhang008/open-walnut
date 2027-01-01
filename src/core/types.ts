@@ -4423,6 +4423,15 @@ export interface AutoPermissionDenial {
   unchecked?: { tools: string[]; reason: string; version?: string };
 }
 
+/** One switch back to a session the task used before (SessionRecord.resumedBySwitch). */
+export interface SwitchResume {
+  fromSessionId: string; fromEngine?: SessionEngine; at: string;
+  /** How many turns it was given that it had missed. */
+  carriedTurns: number;
+  /** As engineSwitch.fromTurns. */
+  fromTurns?: number;
+}
+
 export interface SessionRecord {
   claudeSessionId: string;
   taskId: string;
@@ -4505,6 +4514,10 @@ export interface SessionRecord {
     carriedTurns: number; trimmedTurns: number; compacted?: boolean; transcriptPath?: string;
     /** How the conversation came: the old transcript itself continued, its text in the first message, or a brief of it (absent: before this was kept). */
     carriedAs?: 'transcript' | 'text' | 'brief';
+    /** With `brief`: no summary could be written, so only the newest part went along. */
+    newestOnly?: true;
+    /** The turns the session it took over from had of its own in that stretch (engine-switch-resume.ts ownTurns); absent when not known. */
+    fromTurns?: number;
     /** The text it started from was not all of the old session's context (cut to fit, or its start could not be read). */
     partial?: true;
     /** Set when the switch moved the task to another host (task_move): where it ran before. */
@@ -4523,7 +4536,11 @@ export interface SessionRecord {
   leftContext?: { fingerprint: string; messages: number; at: string };
   /** Set when a switch back to this session's engine resumed it (the latest such resume):
    *  the session it took over from, and how many turns it was given that it had missed. */
-  resumedBySwitch?: { fromSessionId: string; fromEngine?: SessionEngine; at: string; carriedTurns: number; /** As engineSwitch.marks. */ marks?: true };
+  resumedBySwitch?: SwitchResume & {
+    /** As engineSwitch.marks. */ marks?: true;
+    /** The resumes before this one, oldest first: the chat shows each stretch on another engine where it happened. */
+    earlier?: SwitchResume[];
+  };
   /** Started with no message (an org router, an idle engine switch): its CLI writes no transcript
    *  until the first message reaches it, so a missing transcript reads as no conversation yet,
    *  never "History unavailable" (src/core/sessions/history-not-written.ts). */

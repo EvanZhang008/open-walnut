@@ -327,6 +327,11 @@ export async function renderOwnTurns(messages: readonly SessionHistoryMessage[])
   return { text: out.join('\n\n'), turns: turns.length };
 }
 
+/** How many turns `messages` hold, as renderOwnTurns counts them. */
+export function turnCount(messages: readonly SessionHistoryMessage[]): number {
+  return splitTurns(messages).turns.length;
+}
+
 /** One message of the conversation as text, the unit the budget keeps or drops. */
 interface Piece {
   text: string;

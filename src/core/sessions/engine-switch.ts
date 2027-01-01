@@ -50,7 +50,7 @@ import type { EngineSwitchState, WaitingEnginePick, SessionEffort, SessionEngine
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
-import { contextFingerprint, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
+import { contextFingerprint, ownTurns, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
 import { claimForSession, dropPicks, joinAsked, keepPick, newestLeftPick, picksUpTo, picksWaiting, stillWanted, unsentWords, withoutTaken, type AskedWords } from './engine-switch-picks.js';
 import { folderRunIn, owedFrom, takeoverPlace } from './engine-switch-place.js';
 import { carriedPermission } from './carried-permission.js';
@@ -1560,7 +1560,8 @@ async function handOver(
       marks: true,
       fromSessionId: old.claudeSessionId, ...(old.engine ? { fromEngine: old.engine } : {}),
       ...((old.cliModel || old.model || old.acpModel) ? { fromModel: old.cliModel || old.model || old.acpModel } : {}),
-      at, carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns, carriedAs: prepared.carriedAs, ...(prepared.carried.partial ? { partial: true as const } : {}),
+      at, carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns, carriedAs: prepared.carriedAs, ...(prepared.newestOnly ? { newestOnly: true as const } : {}),
+      ...(prepared.fromTurns !== undefined ? { fromTurns: prepared.fromTurns } : {}), ...(prepared.carried.partial ? { partial: true as const } : {}),
       compacted: prepared.compacted, ...(prepared.transcriptPath ? { transcriptPath: prepared.transcriptPath } : {}),
       ...(state.move ? { fromHost: normalizeHost(old.host), ...(old.cwd ? { fromCwd: old.cwd } : {}), ...(prepared.leftCopies?.length ? { leftCopies: prepared.leftCopies } : {}) } : {}),
     },
@@ -1929,6 +1930,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const tracker = await import('../session-tracker.js');
   const waiting = (await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => undefined))?.switchContext?.text;
   const unread = summary ? undefined : waiting;
+  const fromTurns = ownTurns(old, ctx, !!waiting);
   const brief = summary ? { ...summary, asked: !!state.brief }
     : state.brief && ctx.messages.length ? { ...await briefOf(task, old, ctx.messages, oldHost), by: 'walnut' as const, asked: true } : undefined;
   const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
@@ -1992,10 +1994,11 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const { mode, codexPreset } = state.to.permission_mode ? { mode: state.to.permission_mode, codexPreset: undefined } : await carriedPermission(old, engine, host);
   const { model, effort, subagentModel } = kept;
   const carriedAs = fork ? 'transcript' as const : brief ? 'brief' as const : 'text' as const;
+  const newestOnly = !!brief && 'byModel' in brief && brief.byModel === false;
   return {
-    carriedAs, carry: { as: brief && !('byModel' in brief && brief.byModel === false) ? 'summary' as const : brief ? 'part' as const : carried.partial ? 'part' as const : 'whole' as const, ...(brief ? { by: brief.by } : {}) }, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
+    carriedAs, newestOnly, fromTurns, carry: { as: brief && !newestOnly ? 'summary' as const : brief ? 'part' as const : carried.partial ? 'part' as const : 'whole' as const, ...(brief ? { by: brief.by } : {}) }, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
-    ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
+    ...(resume && resumeBlock ? { resume: { ...resume, fromTurns, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };
 }
 

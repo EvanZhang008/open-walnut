@@ -19,7 +19,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { SessionHistoryMessage } from '../session-history.js';
-import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.js';
+import type { EngineSwitchState, SessionEngine, SessionRecord, SwitchResume } from '../types.js';
 import { log } from '../../logging/index.js';
 import type { EngineSwitchResult } from './engine-switch.js';
 import { landHeldRows, stashSwitchContext, type HeldRow } from './engine-switch-io.js';
@@ -30,7 +30,7 @@ import { takeoverPlace } from './engine-switch-place.js';
 import { carryPersonStop } from './person-stop.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import {
-  carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, type ActiveContext,
+  carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, turnCount, type ActiveContext,
 } from './engine-switch-context.js';
 import { estimateTokens } from './token-estimate.js';
 
@@ -79,6 +79,30 @@ function ownPart(ctx: ActiveContext, resumed: boolean): SessionHistoryMessage[] 
   if (at < 0) return null;
   const own = ctx.messages.slice(at);
   return own.some((m) => m.role === 'system' && m.systemVariant === 'compact') ? null : own;
+}
+
+/**
+ * How many turns `old` had of its own since it took the task over (since its start, for the task's first
+ * session), for the line that stands for that stretch in the chat. `waits`: it still holds the context it took
+ * over, so no message reached it. Undefined when it cannot be told: compacted since, read only in part, or a
+ * transcript that continues another session's.
+ */
+export function ownTurns(old: SessionRecord, ctx: ActiveContext, waits: boolean): number | undefined {
+  if (waits) return 0;
+  if (ctx.source === 'history-cache') return undefined;
+  if (!old.resumedBySwitch && old.engineSwitch?.carriedAs === 'transcript') return undefined;
+  const own = ownPart(ctx, !!old.resumedBySwitch);
+  return own ? turnCount(own) : undefined;
+}
+
+/** The most resumes kept beside the latest one. */
+const EARLIER_RESUMES_MAX = 100;
+
+/** The resume record of a session taken up again now, the ones before it kept in order. */
+function nextResume(before: SessionRecord['resumedBySwitch'], now: SwitchResume): NonNullable<SessionRecord['resumedBySwitch']> {
+  const { marks: _marks, earlier = [], ...last } = before ?? { at: '' };
+  const all = last.at ? [...earlier, last as SwitchResume] : earlier;
+  return { ...now, marks: true, ...(all.length ? { earlier: all.slice(-EARLIER_RESUMES_MAX) } : {}) };
 }
 
 async function contextTokens(messages: readonly SessionHistoryMessage[]): Promise<number> {
@@ -202,7 +226,7 @@ export async function planResume(args: {
  * message is queued to let the caller start a new session instead.
  */
 export async function resumeEarlier(
-  taskId: string, state: EngineSwitchState, old: SessionRecord, plan: ResumePlan & { message: string; context?: string },
+  taskId: string, state: EngineSwitchState, old: SessionRecord, plan: ResumePlan & { message: string; context?: string; fromTurns?: number },
   transcriptPath: string | undefined, held: HeldRow[],
 ): Promise<EngineSwitchResult> {
   const tracker = await import('../session-tracker.js');
@@ -218,7 +242,10 @@ export async function resumeEarlier(
   await tracker.updateSessionRecord(prev.claudeSessionId, {
     archived: false, archive_reason: undefined, supersededBy: undefined,
     ...carriedRowInto(left!, into!, !!(left!.resumedBySwitch ?? left!.engineSwitch)?.marks),
-    resumedBySwitch: { fromSessionId: old.claudeSessionId, ...(old.engine ? { fromEngine: old.engine } : {}), at, carriedTurns: plan.missedTurns, marks: true },
+    resumedBySwitch: nextResume(into!.resumedBySwitch, {
+      fromSessionId: old.claudeSessionId, ...(old.engine ? { fromEngine: old.engine } : {}), at, carriedTurns: plan.missedTurns,
+      ...(plan.fromTurns !== undefined ? { fromTurns: plan.fromTurns } : {}),
+    }),
     ...(state.to.effort ? { effort: state.to.effort } : {}),
   });
   // No message: nothing runs now; the missed turns wait for the session's next message.
