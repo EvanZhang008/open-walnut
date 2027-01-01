@@ -314,8 +314,10 @@ async function saveTaskReport(
   const knowingHis = async (r: StatusReport, untold = false): Promise<StatusReport | null> => {
     const was = task.status_report;
     if (by === 'human' || r.state !== 'needs' || !r.ask?.trim() || r.decision_owner) return null;
-    const his = await (await import('../org/thread-report-ask.js')).hisWordsTo(task.id, reportWords(r, r.ask_id), openQuestion(was) && was.ask_id === r.ask_id ? decisionSinceOf(was) : null);
-    return his && (r.ask_distinct || his.back || (untold && await (await import('../ask-repeat.js')).refuseOverWords(task.id, 'report', reportWords(r, r.ask_id), his, known?.taskId).catch(asReportError))) ? askedKnowing(r, his.at) : null;
+    // One the session says is new has an id made for this try alone: its words find what he wrote, and what the task has replied to is of the earlier one.
+    const isNew = !!readDeclared(given.ask_id, undefined).isNew, q = reportWords(r, isNew ? undefined : r.ask_id);
+    const his = await (await import('../org/thread-report-ask.js')).hisWordsTo(task.id, q, openQuestion(was) && was.ask_id === r.ask_id ? decisionSinceOf(was) : null);
+    return his && (!isNew || his.waits) && (r.ask_distinct || his.back || (untold && await (await import('../ask-repeat.js')).refuseOverWords(task.id, 'report', q, his, known?.taskId).catch(asReportError))) ? askedKnowing(r, his.at) : null;
   };
   let given = reportOfChange(raw, by, known && by !== 'self' ? known.title : undefined, nowMs);
   // One it asked before, named by its id: that one is what it asks (org/ask-named-again.ts).

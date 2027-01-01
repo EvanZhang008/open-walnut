@@ -272,6 +272,16 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     }
   })
 
+  it.each([true, false].flatMap((own) => [['presses a choice', 'Pear'], ['types words of his own', 'Anything that lasts.']].map(([how, words]) => [own ? 'a card of the task' : 'a card Walnut opened', how!, words!, own] as const)))('he answers a question on %s, the report puts a new one in the same words, and he %s there: the next new one is told once what he wrote, and then goes through', async (_on, _how, words, own) => {
+    const w = await node('Garden'); await answered(w, HOWS[0], { own })
+    expect((await puts(w, { ask_id: 'new' })).status).toBe(200)
+    const on = (await cardsOf(w)).find((t) => stateOf(t) === 'needs' && !t.closed)!.id
+    await says(w, on, words); await reads(w); await settled(w)
+    const no = await puts(w, { ask_id: 'new' }); expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain(words)
+    for (let i = 0; i < 2; i++) expect((await puts(w, { ask_id: 'new' })).status).toBe(200)
+    expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)])
+  })
+
   it.each(Object.keys(WHEN).flatMap((when) => Object.keys(AGAIN).map((what) => [when, what] as const)))('he types words of his own on the card; %s; its report puts it again (%s): told once what he wrote, with no word on what they decide, and then it goes through', async (when, what) => {
     const w = await node('Garden'); await answered(w, HOWS[2]); await WHEN[when]!(w)
     const waited = await needsYou(w), more = await AGAIN[what]!(w), no = await puts(w, more)
@@ -303,7 +313,11 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     if (!shown) await more()
     for (let i = 0; i < 3 && (await puts(w)).status !== 200; i++);
     await vi.waitFor(async () => { await settled(w); expect(await needsYou(w)).toHaveLength(1) }, SOON)
-    if (shown) { await more(); expect((await puts(w)).status).toBe(200) }
+    if (shown) {
+      // New words of his are told once as the first ones were, and the question stays before him meanwhile.
+      await more(); const no = await puts(w); expect(no.status).toBe(409); expect(no.text).toContain('And the shed has pine.'); expect(await needsYou(w)).toHaveLength(1)
+      expect((await puts(w)).status).toBe(200)
+    }
     await settled(w); expect(await needsYou(w)).toHaveLength(1)
     await turnWithNoReport(w); await settled(w); expect(await needsYou(w)).toHaveLength(1)
   })
