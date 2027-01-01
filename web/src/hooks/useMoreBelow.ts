@@ -21,7 +21,8 @@
  * come to the foot or leave it with no scroll and no resize (a key that takes the place of a room its
  * own size), so any change in the rows' tree reads again, once a frame.
  */
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { insideLayerRelease } from '@/utils/layer-release-mark';
 
 /** Pixels below the fold that still read as the list's end, not as more rows. */
@@ -29,7 +30,8 @@ const SLACK = 12;
 
 export function useMoreBelow(ref: RefObject<HTMLElement | null>, deps: readonly unknown[], opts: { content?: boolean; solidFoot?: boolean } = {}): boolean {
   const { content = false, solidFoot = false } = opts;
-  const [more, setMore] = useState(false);
+  // Read many times for one answer (four frames, every resize and scroll): set only when it changes.
+  const [more, setMore] = useSetOnChange(false);
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
