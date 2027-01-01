@@ -132,7 +132,8 @@ const USER_STATUS_SITES: Record<string, { n: number; kind: 'writer' | 'view'; wh
   'src/core/phase.ts': { n: 1, kind: 'writer', why: 'the Done stamp of a completion, inside the task write' },
   'src/core/task-manager.ts': { n: 2, kind: 'writer', why: 'the Done stamp and its clear on reopen, inside the task write' },
   'src/replica/away-status.ts': { n: 1, kind: 'view', why: "a host replica's reader: the status derived now, never stored" },
-  'src/core/task-projection.ts': { n: 2, kind: 'view', why: "the phone's projection row, and that row with a turn stopped from the phone laid over it (leader/stopped-turns.ts)" },
+  'src/core/companion-sessions.ts': { n: 1, kind: 'view', why: "one task's row in an answer of a follower, with the status that is newer here laid over it (leader/status-here.ts)" },
+  'src/core/task-projection.ts': { n: 3, kind: 'view', why: "the phone's projection row, and that row with the status that is newer here (leader/status-here.ts) and a turn stopped from the phone (leader/stopped-turns.ts) laid over it" },
   'src/core/task-bulk-get.ts': { n: 1, kind: 'view', why: "task_get_bulk's row" },
   'src/core/org/thread-report-ask.ts': { n: 1, kind: 'view', why: 'the held read of a task beside the questions a refused close keeps, each drawn on its own card' },
   'src/core/org/team-note.ts': { n: 2, kind: 'view', why: "a team note's view of a task, and of its work beside a question it asks the user (workNewsOf)" },
@@ -140,7 +141,7 @@ const USER_STATUS_SITES: Record<string, { n: number; kind: 'writer' | 'view'; wh
   'src/ops/tasks.ts': { n: 1, kind: 'view', why: "task_get's answer" },
   'src/ops/task-execution.ts': { n: 1, kind: 'view', why: "an answer's fields" },
   'src/ops/task-answers.ts': { n: 3, kind: 'view', why: 'answer rows' },
-  'src/web/routes/tasks.ts': { n: 3, kind: 'view', why: 'response rows, a turn stopped from the phone laid over one (leader/stopped-turns.ts)' },
+  'src/web/routes/tasks.ts': { n: 4, kind: 'view', why: 'response rows; the status that is newer here (leader/status-here.ts) and a turn stopped from the phone (leader/stopped-turns.ts) laid over one' },
   'src/web/routes/task-actions-v1.ts': { n: 1, kind: 'view', why: "the action's answer" },
 }
 

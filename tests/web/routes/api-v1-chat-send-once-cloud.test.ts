@@ -409,9 +409,10 @@ describe('a relay that may have reached the primary: the primary decides (send-o
       // Answered by its own deadline while the relay is still unanswered, not by the
       // relay's end: no stream error has come yet, and the one wait on the claim was
       // armed for the POST's 20 s budget at most (what is left of it; a busy machine only
-      // shortens it), inside the phone's 30 s. (The server's own 60 s timer is not it.)
+      // shortens it), inside the phone's 30 s. (The server's own 60 s timer is not it, nor are
+      // its 15 s asks that the primary read its journal, which this one never does: companion-journal.ts.)
       expect(sse.events.filter((e) => e.event === 'error')).toEqual([])
-      const claimWait = delays.filter((d) => d >= 10_000 && d < 30_000)
+      const claimWait = delays.filter((d) => d >= 10_000 && d < 30_000 && d !== 15_000)
       expect(claimWait, `timers armed during the repeat: ${delays.join(', ')}`).toHaveLength(1)
       expect(claimWait[0]).toBeLessThanOrEqual(20_000)
 

@@ -104,8 +104,10 @@ export function registerSessionChatRpc(): void {
         message: data.message, cwd: text('cwd') ?? '', host: text('host'), taskId: text('taskId'), project: text('project'),
         mode: text('mode'), model: text('model'), effort: text('effort'), engine: text('engine'), needsPrimary: [!text('cwd') && !text('taskId') && 'a start that names no folder'], source: 'web-ui',
       })
-      const error = own?.kind === 'answer' ? own.body.error as { message?: string } | undefined : own ? { message: 'Your Mac just came back. Start again in a moment.' } : undefined
-      if (error) throw new Error(error.message)
+      if (own?.kind === 'answer') {
+        const error = own.body.error as { code?: string; message?: string } | undefined
+        if (error) throw refusal(error.code ?? 'not_started', error.message ?? 'Nothing was started. Start again in a moment.', own.status)
+      } else if (own) throw refusal('primary_back', 'Your Mac just came back. Start again in a moment.', 409)
       if (own) return
     }
     // One session per task (core/sessions/one-session-per-task.ts): a start for a
