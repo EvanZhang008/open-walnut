@@ -47,6 +47,7 @@
  * - `requests_untitled` is named alone too, and only counts: Requests on open cards with no title, and the AI's messages in none (thread-requests-untitled.ts).
  * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts), with what his typed answers did not mark read and the decisions stored as plain messages (thread-missed.ts).
  * - `decision_pairs` is named alone too: a decision and the answer beside it that were one block of one turn are one message (thread-decision-pairs.ts).
+ * - `moved_times` is named alone too: words a line with none gave a later time get the time they were filed back (thread-moved-times.ts).
  * - `question_words` is named alone too: a question that waits for his choice gets the words its card shows over it (thread-question-words.ts).
  * - `in_request` is named alone too: a card gets its Requests as records, and each message the id of the one it is in (request-records-step.ts).
  * - `last_word_id` is named alone too: a card gets the id of the message its words are (thread-last-id.ts); its dry run also counts the cards whose id and words no longer agree.
@@ -92,6 +93,7 @@ import { lastReportOf, type LastReport } from './thread-last-id.js';
 import type { MergesSaid } from './thread-merges-said.js';
 import type { IdsGiven } from './thread-message-ids.js';
 import type { AskIdGiven } from './thread-ask-ids.js';
+import type { MovedTimes } from './thread-moved-times.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import type { LostDecision, Missed, TypedMissed } from './thread-missed.js';
 import { BANDS, type UnseenRead } from './thread-read-unseen.js';
@@ -243,6 +245,8 @@ export interface ShapeReport {
   ask_ids?: { given: Listed<ThreadRef & { ask_id: string; was?: string }>; left: Listed<ThreadRef & { why: NonNullable<AskIdGiven['left']> }> };
   last_word_id?: LastReport;
   question_words?: QuestionWordsReport;
+  /** The replies `moved_times` gave the time they were filed back, and those it left as they are, with why. */
+  moved_times?: { put: Listed<MessageRef>; left: Listed<MessageRef & { why: MovedTimes['left'][number]['why'] }> };
   in_request?: RecordsReport;
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
@@ -622,6 +626,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
   if (asked.includes('ask_ids')) out.ask_ids = askIdsOf(threads);
+  if (asked.includes('moved_times')) out.moved_times = { put: listed(threads.flatMap(({ at: on, is }) => (is.moved?.put ?? []).map((reply) => ({ reply, ...on })))), left: listed(threads.flatMap(({ at: on, is }) => (is.moved?.left ?? []).map((x) => ({ ...x, ...on })))) };
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
   if (asked.includes('question_words')) out.question_words = questionWordsReportOf(threads);
   if (asked.includes('in_request')) out.in_request = recordsReportOf(threads);
