@@ -310,7 +310,6 @@ describe('the next look at a session whose host did not say whether it runs', ()
     const due = vi.spyOn(sessionStops as never as { again(): Promise<void> }, 'again')
     const drained = host.drain(stop(1), resume(2), { ...stop(3, LATER), sid: other } as OfflineRecord)
     await vi.waitFor(() => expect(due).toHaveBeenCalled())
-    await due.mock.results[0]!.value
     expect((await row()).stopRequest).toMatchObject({ state: 'pending' })
     free()
     await drained

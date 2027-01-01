@@ -7,11 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   connected: true, taken: true, up: 0, companion: true as boolean | null, leftOn: new Set<string>(), slept: 0,
-  flushed: [] as string[], reads: 0,
+  drains: new Map<string, Promise<void>>(), flushed: [] as string[], reads: 0,
 }))
 vi.mock('../../../src/core/sessions/owner-stop.js', () => ({ ownerConnection: async () => ({ connected: m.connected, linkUpSince: m.up, journalTaken: async () => m.taken }) }))
 vi.mock('../../../src/core/offline-merge/companion-read.js', () => ({ companionConfigured: async () => m.companion !== null, readCompanionNow: async () => { m.reads++; return m.companion === true } }))
 vi.mock('../../../src/core/offline-merge/asked-starts.js', () => ({ journalLeft: async (host: string) => m.leftOn.has(host) }))
+vi.mock('../../../src/core/offline-handover.js', () => ({ handoverOver: async (host: string) => { await m.drains.get(host) } }))
 vi.mock('../../../src/core/sessions/session-stop.js', () => ({ sessionStops: { flush: async (host: string) => { m.flushed.push(`stops:${host}`) } } }))
 vi.mock('../../../src/core/sessions/task-complete-stop.js', () => ({ flushTaskCompleteStops: async (host: string) => { m.flushed.push(`tasks:${host}`) } }))
 vi.mock('../../../src/lib/sleep-ledger.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/lib/sleep-ledger.js')>()), awakeBetween: (from: number, to: number) => to - from - m.slept, sleptBetween: () => m.slept }))
@@ -60,7 +61,16 @@ describe('what was done while this server was away', () => {
     expect(m.flushed).toEqual(flushed)
   })
 
-  it('unread, they are looked at again every minute, also when a drain that ran just then left nothing to hear of', async () => {
+  it('a drain that runs just then is waited for, not taken for a record that is left', async () => {
+    m.leftOn.add('devbox')
+    m.drains.set('devbox', new Promise((resolve) => { setTimeout(() => { m.leftOn.delete('devbox'); resolve() }, 5_000) }))
+    const left = awayWorkLeft('devbox', 'orchard')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await left).toBe(false)
+    m.drains.clear()
+  })
+
+  it('while a record is left there they are looked at again every minute', async () => {
     m.leftOn.add('devbox')
     expect(await readAwayWork('devbox')).toBe('known')
     expect(await awayWorkLeft('devbox', 'orchard')).toBe(true)

@@ -9,6 +9,7 @@
  * every AWAY_LOOK_AGAIN_MS. A companion that does not answer while the host does holds nothing for longer
  * than COMPANION_SILENT_MAX_MS of this server's awake time: then the host's journal alone decides.
  */
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { log } from '../../logging/index.js'
 import { awakeBetween, sleptBetween } from '../../lib/sleep-ledger.js'
 
@@ -79,8 +80,10 @@ async function read(host: string, connection?: HostLink): Promise<AwayWork> {
 
 /** Whether a record of the time away that may be of `taskId` is still to be read: one its drain left where it was. */
 export async function awayWorkLeft(host: string, taskId: string): Promise<boolean> {
-  const [{ journalLeft }, { COMPANION_HANDOVER_HOST }] = await Promise.all([
-    import('../offline-merge/asked-starts.js'), import('../companion-journal-drain.js')])
+  const [{ journalLeft }, { COMPANION_HANDOVER_HOST }, { handoverOver }] = await Promise.all([
+    import('../offline-merge/asked-starts.js'), import('../companion-journal-drain.js'), import('../offline-handover.js')])
+  // A drain that runs just now says what it leaves when it is over.
+  await Promise.all([handoverOver(host, AWAY_READ_MS), companionOpenSince.has(host) ? undefined : handoverOver(COMPANION_HANDOVER_HOST, AWAY_READ_MS)])
   const ofTask = `${host} ${taskId}`
   const onHost = await journalLeft(host, taskId)
   const onCompanion = await journalLeft(COMPANION_HANDOVER_HOST, taskId)
@@ -123,6 +126,8 @@ export function journalDrained(names: readonly string[], companion: boolean): vo
 }
 
 async function sendLateStops(host: string): Promise<void> {
+  // A server that stops for a leader switch writes no more: the next leader's links look.
+  if (homeWritesStopped()) return
   if (sending.has(host)) { lookAgain(host); return }
   sending.add(host)
   try {

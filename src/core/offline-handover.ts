@@ -174,10 +174,18 @@ export function runningHandover(journal: string): Promise<HandoverResult> | unde
  * asked-starts.ts asks by the records' host key, so it looks through every running one.
  */
 export function handoverRunningFor(hostKey: string): boolean {
-  for (const { conn } of running.values()) {
-    if (conn.hostKey === hostKey || journalOf(conn) === hostKey || (conn.aliases ?? []).includes(hostKey)) return true;
-  }
-  return false;
+  return handoversOf(hostKey).length > 0;
+}
+
+function handoversOf(hostKey: string): Promise<HandoverResult>[] {
+  return [...running.values()]
+    .filter(({ conn }) => conn.hostKey === hostKey || journalOf(conn) === hostKey || (conn.aliases ?? []).includes(hostKey))
+    .map(({ job }) => job);
+}
+
+/** Resolves once the handovers of `hostKey` that run now are over and what they left is noted, or after `maxMs`. Never asked from inside one. */
+export async function handoverOver(hostKey: string, maxMs: number): Promise<void> {
+  await settlesWithin(Promise.allSettled(handoversOf(hostKey)), maxMs);
 }
 
 /** Resolves when every running or due handover has finished (or after HANDOVER_WAIT_MS). */
