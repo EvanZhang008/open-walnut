@@ -278,6 +278,8 @@ final class TaskTransfers {
         }
     }
 
+    private func isFresh(_ one: Record) -> Bool { Date().timeIntervalSince(one.askedAt) < Self.askedAgainFor }
+
     private func lookFor(_ asked: Record) {
         var one = asked
         one.sent = true
@@ -307,7 +309,7 @@ final class TaskTransfers {
                     return await follow(one, nil)
                 }
                 if withdrawn.contains(one.id) { return forget(one) }
-                guard now.stillOn(one.from), Date().timeIntervalSince(one.askedAt) < Self.askedAgainFor else {
+                guard now.stillOn(one.from), isFresh(one) else {
                     return settle(one, .failed(Self.unknownEnd))
                 }
                 let job = try await api.transferTask(taskId: one.taskId, body: one.body)
@@ -316,7 +318,7 @@ final class TaskTransfers {
             } catch {
                 guard active[one.taskId] == one.id else { return }
                 guard Self.readAgain(after: error) else { return settle(one, .failed(error.localizedDescription)) }
-                guard Date().timeIntervalSince(one.askedAt) < Self.askedAgainFor else { return settle(one, .failed(Self.unknownEnd)) }
+                guard isFresh(one) else { return settle(one, .failed(Self.unknownEnd)) }
                 failures += 1
                 try? await Task.sleep(for: .seconds(min(15, 2 * failures)))
             }
