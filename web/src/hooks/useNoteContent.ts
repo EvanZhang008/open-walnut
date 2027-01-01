@@ -992,6 +992,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     firstReadRef.current = null;
     frontmatterRef.current = '';
     givenIdRef.current = null;
+    typedAsTextRef.current = null;
     lastWrittenRef.current = null;
     untypedRef.current = false;
     if (!notePath) {
