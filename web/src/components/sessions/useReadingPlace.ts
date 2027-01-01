@@ -59,6 +59,8 @@ const HOLD_LATE_MAX_MS = 10_000;
 /** The longest a kept place waits for its rows, or for a chat long enough to reach it (a slow load, an older page of history);
  *  rows that arrive in time are always tried first. */
 const PENDING_MS = 30_000;
+/** Rows a landing asks for at a time when it cannot tell which row fills the room over the kept one. */
+const REACH_ROWS = 8;
 const BOX_INPUTS = ['wheel', 'touchstart', 'touchmove'] as const;
 const PAGE_INPUTS = ['pointerdown', 'keydown'] as const;
 
@@ -76,6 +78,8 @@ export interface UseReadingPlaceArgs {
   renderNonce: string;
   /** Move the render window to the row at `index` (its request reaches back to `from`). */
   showRow: (from: number, index: number) => void;
+  /** The first of `messages` the render window draws: 0 when nothing above is left undrawn. */
+  drawnFrom: () => number;
   /** The load has settled: a kept row it does not hold is in no page of it yet... */
   loaded: boolean;
   /** ...unless the history has older rows than it holds (the lazy tail): then those are fetched. */
@@ -254,6 +258,30 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     hold.current = { stop, follow, place };
   }, [isAtBottom, stopHold, boxId]);
 
+  /** What the last reach asked for, and in which pass. */
+  const reachAsked = useRef<{ back: number; nonce: string } | null>(null);
+  /**
+   * The box stands at its very top and the kept line is still too high: the rows drawn hold less above that line than
+   * the reader had on screen (a chat loaded anew draws its last rows first). The window reaches back, in this commit,
+   * to the first row he had in view; where that one is drawn and what stood above it wears no id, a few rows at a
+   * time. True while those rows are to come. A box that reaches its place asks for nothing, and one whose rows did not
+   * come with the next pass stays as near as it got.
+   */
+  const reachBack = useLeanCallback((el: HTMLElement, place: ReadingPlace): boolean => {
+    if (place.atBottom || el.scrollTop > 0) return false;
+    const { messages, drawnFrom, showRow, renderNonce } = argsRef.current;
+    const from = drawnFrom();
+    const asked = reachAsked.current;
+    if (asked && from > asked.back) return asked.nonce === renderNonce;
+    if (from <= 0 || (placeDrift(el, place, boxId) ?? 0) >= -1) return false;
+    const first = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === place.rows[0]?.id);
+    const back = first >= 0 && first < from ? first : Math.max(0, from - REACH_ROWS);
+    isAtBottom.current = false;
+    reachAsked.current = { back, nonce: renderNonce };
+    showRow(back, first >= 0 ? first : back);
+    return true;
+  }, []);
+
   /** Apply the pending place if its rows are drawn; widen the window when not. */
   const tryRestore = useCallback((): void => {
     const p = pending.current;
@@ -268,6 +296,8 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       return;
     }
     if (result === 'restored') {
+      // The pass that draws what is missing comes before the paint, and this runs again after it.
+      if (reachBack(el, p.place)) return;
       pending.current = null;
       held.current = true;
       isAtBottom.current = false;
@@ -346,6 +376,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       ? { ...switched.place, atBottom: switched.place.atBottom && switched.from === pageKey }
       : getPlace(sessionId, pageKey);
     shownPlace.current = place ?? null;
+    reachAsked.current = null;
     if (!place) { pending.current = null; held.current = false; return; }
     pending.current = { key: pageKey, place, until: performance.now() + PENDING_MS };
     held.current = !place.atBottom;
@@ -381,8 +412,14 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
   // The rows it waits for may be drawn now.
   const { renderNonce, loaded, older } = a;
   useLayoutEffect(() => {
-    if (pending.current) tryRestore();
-  }, [renderNonce, loaded, older, tryRestore]);
+    if (pending.current) { tryRestore(); return; }
+    // Landed as near as the rows then held let it: older ones may be held now.
+    const el = containerRef.current;
+    const h = hold.current;
+    if (!h || !el) return;
+    h.follow();
+    reachBack(el, h.place);
+  }, [renderNonce, loaded, older, tryRestore, containerRef]);
 
   // Recording, while the page is on show.
   useEffect(() => {

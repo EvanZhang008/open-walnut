@@ -355,6 +355,22 @@ for (const [name, shownAfter] of [['loaded anew in view', null], ['moved by itse
   })
 }
 
+// A chat loaded anew draws its last rows first, and the ones above them a step a frame. These go from inside those first
+// rows (about 5,900 px here) to above them: near their edge the line is drawn, with less than a screen of rows over it.
+test('at every distance from the end, across the edge of the rows drawn first, every painted frame shows the line being read where it was', async ({ baseURL, storageState }) => {
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  await allRows(tab)
+  for (let from = 4_200; from < 6_000; from += 600) {
+    const stops = SIDS.map((_, i) => ({ ...END, name: `${from + i * 150} px over the end` }))
+    for (const i of stops.keys()) await readOverEnd(tab, i, from + i * 150)
+    await later(1_500)
+    await leaves(tab)
+    await tab.reload()
+    await stoodStill(tab, stops)
+  }
+  await send('Target.closeTarget', { targetId: tab.target })
+})
+
 // Before the cases that add a turn: with that turn as its last screen, a chat hardly grows with its map, and is never too short.
 test('read just over the end, a chat whose threads come seconds after its rows stands where it was read before they come and after', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))

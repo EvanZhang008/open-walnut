@@ -2131,6 +2131,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const readingPlace = useReadingPlace({
     sessionId, pageKey: readerPlaceKey(placeKeyOf(stackMode, currentKey), !!readerPane), view: stackMode ? 'stack' : 'linear',
     containerRef, isAtBottom, messages, renderNonce: `${messages.length}:${truncationOffset}:${windowNudge}`, showRow: showRows,
+    drawnFrom: () => renderWindowStart.current ?? 0,
     loaded: !loading && !phase2Pending && messages.length > 0,
     older: (olderHidden > 0 || olderWindowed) && !olderUnavailable, loadOlder: loadFullHistory,
     loading: () => writtenUnread.current,
