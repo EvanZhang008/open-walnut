@@ -9,14 +9,13 @@
  * changes: what the user has to read, to decide and to hear an answer to stays as it was (a question there still waits:
  * thread-requests.ts `noAnswer`). Where it would not, the summary stays as it is and is named. Pure.
  */
-import { asks } from './thread-merged-back.js';
 import { isRaw, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
 import { type ReadBy } from './thread-one-shape-once.js';
 import { Edit } from './thread-requests-edit.js';
 import { fileSummary, hisOwnWords } from './thread-requests-replies.js';
 import { isPointerThread } from './thread-requests.js';
-import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
-import { outlastsNextWrite, seenAlike, seesOf } from './thread-step-check.js';
+import { summaryUnsaid, unansweredOf, type Status5Thread } from './thread-status5.js';
+import { opened, outlastsNextWrite, seenAlike, seesOf, type Sees } from './thread-step-check.js';
 import { newReplyId } from './thread-reply-id.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -24,8 +23,14 @@ export interface SummarySaid {
   made: Raw;
   put?: { reply: string; unread: boolean; open: boolean; characters: number };
   /** Why the summary has no message still. */
-  left?: 'no_message' | 'would_change_more';
+  left?: 'no_message' | 'would_change_more' | 'next_write';
 }
+
+/**
+ * What the user sees, a question with no answer by whether it is owed one and not by its word: the message of an unread summary stands under the last
+ * of them, which reads as the user's to read while it is unread, as where a write files it, and waits for its answer all the same.
+ */
+const seesOwed = (t: OrgThread, now: number): Sees => ({ ...seesOf(t, now), waits: unansweredOf(opened(t) as unknown as Status5Thread) });
 
 export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
   const t = read(kept);
@@ -33,8 +38,10 @@ export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
   if (!t || t.reply_by === 'human' || isPointerThread(t) || !summaryUnsaid(t as unknown as Status5Thread)) return { made: kept };
   const to = place(kept, t);
   if (!to) return { made: kept, left: 'no_message' };
-  const was = asks(kept, read, now), is = asks(to.made, read, now);
-  if ((['unread', 'decisions', 'unanswered'] as const).some((k) => is[k] !== was[k])) return { made: kept, left: 'would_change_more' };
+  const is = read(to.made);
+  // A closed card whose summary is unread asks nothing of the user, and would with its message: it stays as it is.
+  if (!is || !seenAlike(seesOwed(t, now), seesOwed(is, now))) return { made: kept, left: 'would_change_more' };
+  if (!outlastsNextWrite(t, is, now)) return { made: kept, left: 'next_write' };
   return { made: to.made, put: { reply: to.reply.id as string, unread: !to.reply.acted, open: !t.closed, characters: String(to.reply.text).length } };
 }
 
@@ -42,7 +49,7 @@ export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
  * The same for the words of the card that are the user's own and in no user message (thread-requests-replies.ts hisOwnWords): stored as the user's, read,
  * answering nothing. Part of the step `old_texts` (thread-text-said.ts). What the user sees of the card stays, now and after the next write. Pure.
  */
-export function hisWordsSaid(kept: Raw, read: ReadBy, now: number): Omit<SummarySaid, 'left'> & { left?: SummarySaid['left'] | 'next_write' | 'decision'; length?: number } {
+export function hisWordsSaid(kept: Raw, read: ReadBy, now: number): Omit<SummarySaid, 'left'> & { left?: SummarySaid['left'] | 'decision'; length?: number } {
   const t = read(kept), words = t && !isPointerThread(t) ? hisOwnWords(t) : undefined;
   if (!t || !words || !summaryUnsaid(t as unknown as Status5Thread)) return { made: kept };
   const length = words.length;
