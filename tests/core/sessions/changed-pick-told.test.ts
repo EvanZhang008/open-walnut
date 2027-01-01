@@ -36,7 +36,7 @@ import { askKey } from '../../../src/core/same-ask.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { tellFoldAnswered } from '../../../src/core/sessions/ask-answer.js'
 import { runCardAnswers, tellCardAnswered, tellCardFollowers } from '../../../src/core/sessions/card-answered.js'
-import { followsAnswerOf, oweAnswer } from '../../../src/core/sessions/pick-follow.js'
+import { followsAnswerOf, leftUntold, oweAnswer } from '../../../src/core/sessions/pick-follow.js'
 import { runStandingEnded } from '../../../src/core/sessions/standing-asks.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../../src/core/task-manager.js'
 
@@ -443,6 +443,17 @@ describe('which answers of his on a card the pick rule tells a task', () => {
     ['an answer it is still owed the first note of', task('ask-oak', true), 'shed', 'th-a1', answer('ask-oak'), false],
     ['no follow at all', {}, 'shed', 'th-a1', answer('ask-oak'), false],
   ])('%s', (_what, t, node, thread, m, is) => {
-    expect(followsAnswerOf(t as never, node, thread, m)).toBe(is)
+    expect(followsAnswerOf(t as never, node, thread, m as never)).toBe(is)
+  })
+  // A button of a question a card only keeps open sends no id: his message keeps the question of its box, and one an older Walnut stored does not.
+  it.each([
+    ['on another question of the card', 'ask-elm', true, { follows: false, left: false }],
+    ['on the question it follows', 'ask-oak', true, { follows: true, left: false }],
+    ['on another question, stored with no word of which: left to the call made by hand', 'ask-elm', false, { follows: true, left: true }],
+    ['on the question it follows, stored with no word of which', 'ask-oak', false, { follows: true, left: false }],
+  ])('a choice pressed in the box of its question, %s', (_what, id, says, is) => {
+    const at = '2026-12-31T00:00:00.000Z', m = { id: 'tm-0002', at, text: 'Elm', from: 'human', via: 'follow-up', re: 'opener', ...(says ? { boxAsk: id } : {}) }
+    const card = { id: 'th-a1', messages: [m], opener: { replies: [{ id: 'rp-0001', name: 'r1', kind: 'ask', text: 'Which tree?', ask: 'Which tree?', askId: id, by: 'task:barn', at: '2026-12-30T00:00:00.000Z', filedAt: '2026-12-30T00:00:00.000Z', from: 'ask', options: ['Oak', 'Elm'], acted: { at, how: 'choice', pick: { label: 'Elm' } } }] } }
+    expect({ follows: followsAnswerOf(task('ask-oak') as never, 'shed', 'th-a1', m as never), left: leftUntold(task('ask-oak') as never, 'shed', 'th-a1', card as never, m as never) }).toEqual(is)
   })
 })

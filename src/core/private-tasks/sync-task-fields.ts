@@ -33,7 +33,7 @@ export const HERE_ONLY_FIELDS = [
   'engine_picks', 'start_host', 'launch_source', 'link_names', 'status_report', 'ask_answered',
   'asks_answered', 'asks_withdrawn', 'user_status', 'action_snoozes', 'brief', 'brief_refresh',
   'result_report', 'review_score', 'standing_asks', 'matter_news', 'last_words', 'work_words', 'owed_files',
-  'needs_recheck', 'card_follows', 'pick_follows', 'letter_follows', 'recheck_watch', 'watch',
+  'needs_recheck', 'card_follows', 'answers_told', 'pick_follows', 'letter_follows', 'recheck_watch', 'watch',
   'needs_marked_at', 'answers_listed_at', 'person_wrote', 'org_instructions', 'org_duties', 'org_start',
   'org_pins', 'start_queue', 'routine_start', 'team_stop', 'team_move', 'session_status',
   'plan_session_status', 'exec_session_status', 'reopens', 'start_failures', 'start_choices', 'start_move',

@@ -32,7 +32,7 @@ export const UNCOMPARED_TASK_FIELDS: Readonly<Record<string, string>> = {
   session_status_unavailable: 'not drawn', family_group_id: 'not drawn', auto_links: 'not drawn', link_record: 'not drawn (a search for one link reads it on the server)',
   created_by_op: 'not drawn', applied_ops: 'not drawn', ledger_desc: 'not drawn', walnut_agent: 'set at create',
   agent_id: 'set at create', status_report: 'drawn through user_status', work_words: 'drawn through user_status',
-  needs_recheck: 'not drawn', matter_news: 'not drawn', standing_asks: 'not drawn', answers_listed_at: 'not drawn', recheck_watch: 'not drawn', card_follows: 'not drawn', pick_follows: 'not drawn', letter_follows: 'not drawn',
+  needs_recheck: 'not drawn', matter_news: 'not drawn', standing_asks: 'not drawn', answers_listed_at: 'not drawn', recheck_watch: 'not drawn', card_follows: 'not drawn', answers_told: 'not drawn', pick_follows: 'not drawn', letter_follows: 'not drawn',
   start_move: 'not drawn (a restart reads it on the server)',
   team_move: 'not drawn (a restart reads it on the server)', owed_files: 'not drawn (the fetch of left files reads it on the server)',
   cwd_missing: 'not drawn', watch: 'not drawn (the server keeps who hears a task)',

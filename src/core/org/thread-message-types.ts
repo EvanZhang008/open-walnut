@@ -117,6 +117,11 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    */
   pressedReply?: true;
   /**
+   * The question that stands in the box he answered, by its id: a button of a question the card only keeps open sends the message that asked it and no
+   * id, so this alone says which question his message is to. Absent on one an older Walnut stored, which is read as it was then.
+   */
+  boxAsk?: string;
+  /**
    * How far the card before him went when he wrote or pressed this: the time the server filed the newest message it drew (box-ref.ts
    * BoxRef.drewTo), and which of them had not been on his screen (box-ref.ts drewLess). These, and what was filed after it, are his to
    * read (request-replied.ts hadBefore). Absent (the phone, a page from before,

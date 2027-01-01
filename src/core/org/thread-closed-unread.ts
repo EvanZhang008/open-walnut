@@ -29,7 +29,7 @@ import { endedAskThread } from './ask-threads.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { closedBy } from './thread-closed-by.js';
-import { countMerged, nothingMerged, type MergedUntold } from './thread-merged-untold.js';
+import { countMerged, nothingMerged, type MergedUntold, type UntoldAnswer } from './thread-merged-untold.js';
 import { repliesOn } from './thread-return.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 
@@ -65,8 +65,8 @@ export interface ClosedUnreadCount {
   threads: Array<{ task: string; thread: string; closed_at: string; replies: number }>;
   /** The other way round: cards still open on a completed task that nothing holds open (stuckOpen), by the day the task was completed. */
   stuck_open: { last_7_days: number; older: number };
-  /** Questions of other tasks a merge brought under a card, answered there, whose task was never told (thread-merged-untold.ts). */
-  merged: MergedUntold;
+  /** Questions of other tasks a merge brought under a card, and whether their task was told his answer there (thread-merged-untold.ts); `merged_untold`: each answer it is not known to have been told. */
+  merged: MergedUntold; merged_untold: UntoldAnswer[];
   /** Of tasks kept local, in the numbers above nowhere. `merged`: the task that asked, or the card's own, is one. */
   kept_local: { cards: number; stuck_open: number; merged: MergedUntold };
 }
@@ -134,13 +134,13 @@ function keptWith(id: string, byId: ReadonlyMap<string, Task>): boolean {
 export async function countClosedUnread(now = Date.now()): Promise<ClosedUnreadCount> {
   const [{ listThreadNodes, readThreads }, { taskStoreSnapshot }] = await Promise.all([import('./threads-store.js'), import('../task-manager.js')]);
   const byId = tasksByIdOf(await taskStoreSnapshot());
-  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], stuck_open: { last_7_days: 0, older: 0 }, merged: nothingMerged(), kept_local: { cards: 0, stuck_open: 0, merged: nothingMerged() } };
+  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], stuck_open: { last_7_days: 0, older: 0 }, merged: nothingMerged(), merged_untold: [], kept_local: { cards: 0, stuck_open: 0, merged: nothingMerged() } };
   for (const node of (await listThreadNodes()).sort()) {
     // A node whose task is gone says nothing of who may know of it.
     const { threads } = await readThreads(node), task = byId.get(node), kept = !task || keptWith(node, byId);
     if (!kept) { out.read.nodes += 1; for (const t of threads) countedIn(out.read, t); }
     const mergedOf = (asker: string): MergedUntold => (kept || !byId.has(asker) || keptWith(asker, byId) ? out.kept_local.merged : out.merged);
-    for (const t of threads) countMerged(t, node, threads, byId, now, mergedOf);
+    for (const t of threads) countMerged(t, node, threads, byId, now, mergedOf, (asker, one) => { if (mergedOf(asker) === out.merged) out.merged_untold.push(one); });
     if (task?.phase === 'COMPLETE') {
       const n = threads.filter((t) => stuckOpen(t, task.completed_at, now)).length;
       if (kept) out.kept_local.stuck_open += n; else out.stuck_open[now - Date.parse(task.completed_at ?? '') <= 7 * DAY ? 'last_7_days' : 'older'] += n;

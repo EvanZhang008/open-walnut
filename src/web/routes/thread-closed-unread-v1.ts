@@ -3,7 +3,11 @@
  * mark is set, no time moves.
  *
  *   GET /api/v1/thread-closed-unread[?totals=1]
- *       Ids and numbers only, never a title or a word of a card. `totals`: no list of threads.
+ *       Ids and numbers only, never a title or a word of a card. `totals`: no list of threads or answers.
+ *   POST /api/v1/thread-closed-unread/tell { question }
+ *       The task that asked `question`, brought by a merge onto a card where the user answered it, is told that answer, once
+ *       (sessions/card-answered.ts tellMergedAnswer). Called by hand alone: nothing tells an old answer by itself. 409 with the reason when
+ *       there is nothing to tell.
  *
  * 503 primary_only on a replica. The count holds its answer COUNT_HOLD_MS, then 202 { running: true }: it goes on, and the next read
  * joins it or gets what it found.
@@ -11,7 +15,9 @@
 import { Router, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { TIMED_OUT, fail, primaryOnly, within } from './threads-read-hold.js'
+import { sendV1Error } from './v1-control-relay.js'
 import type { ClosedUnreadCount } from '../../core/org/thread-closed-unread.js'
+import type { TellMerged } from '../../core/sessions/card-answered.js'
 
 export const threadClosedUnreadV1Router = Router()
 
@@ -30,7 +36,27 @@ threadClosedUnreadV1Router.get('/thread-closed-unread', async (req: Request, res
     try { out = await within(run, COUNT_HOLD_MS) } catch (err) { if (going === run) going = null; throw err }
     if (out === TIMED_OUT) { res.status(202).json({ running: true }); return }
     if (going === run) going = null
-    const { threads, ...counts } = out
-    res.json(req.query.totals === '1' || req.query.totals === 'true' ? counts : { ...counts, threads })
+    const { threads, merged_untold, ...counts } = out
+    res.json(req.query.totals === '1' || req.query.totals === 'true' ? counts : { ...counts, merged_untold, threads })
+  } catch (err) { fail(req, res, err) }
+})
+
+const NOT_TOLD: Record<Exclude<TellMerged, 'sent'>, [number, string]> = {
+  no_question: [404, 'No card holds a question of that id that a merge brought there from another task.'],
+  not_answered: [409, 'The user has not answered that question on that card.'],
+  told: [409, 'The task that asked it was told his answer, or has it by its own report.'],
+  task_done: [409, 'The task that asked it is completed.'],
+  no_session: [409, 'The task that asked it has no session to tell.'],
+  not_sent: [502, 'The note was not sent. Nothing is marked: call again.'],
+}
+
+threadClosedUnreadV1Router.post('/thread-closed-unread/tell', async (req: Request, res: Response) => {
+  try {
+    if (isFollower()) { primaryOnly(res); return }
+    const question = (req.body as { question?: unknown } | undefined)?.question
+    if (typeof question !== 'string' || !question.trim()) { sendV1Error(res, 400, 'invalid', 'question: the id of the question, as the list gives it.'); return }
+    const how = await (await import('../../core/sessions/card-answered.js')).tellMergedAnswer(question.trim())
+    if (how === 'sent') { res.json({ sent: true }); return }
+    sendV1Error(res, NOT_TOLD[how][0], how, NOT_TOLD[how][1])
   } catch (err) { fail(req, res, err) }
 })

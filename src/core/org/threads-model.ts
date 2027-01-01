@@ -59,7 +59,7 @@ import { forNowMark, joinRefusal, oneMatterWords, waitsOnHisDecision } from './t
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
-import { repickBy, validRepick, type RepickThread } from './thread-repick.js';
+import { askInBox, repickBy, validRepick, type RepickThread } from './thread-repick.js';
 import { offersNoSuchPick, chosenInBox, pressedQuestion, repickedBy } from './pressed-question.js';
 import { homeOf } from './thread-home.js';
 import { asStored, changedFields } from './thread-kept-fields.js';
@@ -1128,6 +1128,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const drawn = !box ? null : pressed || (live && !input.reReplies?.length && input.reAt !== undefined ? replyDrawn(named!, box, input.reAt) : null);
   if (drawn) message.replyTo = { thread: named!.id, id: drawn.id };
   if (pressed) message.pressedReply = true;
+  const boxAsk = box ? askInBox(named as RepickThread, box, input.reReplies ?? (drawn ? [drawn.n.name] : []))?.askId : undefined;
+  if (boxAsk) message.boxAsk = boxAsk;
   // On a card his words open again the id says it all: the names beside it would answer a decision that card asked.
   if (box && input.reReplies?.length && !(reopened && drawn)) message.reReplies = input.reReplies;
   const boxSeen = !box || !live ? null

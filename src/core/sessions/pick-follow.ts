@@ -20,8 +20,9 @@ import { hisRepliesSince, isKeyOf, pointsAtCard } from '../org/card-pointer.js';
 import { answeredAsksOn, hisChoice } from '../org/his-answers.js';
 import { namesAnother } from '../org/same-question.js';
 import { decisionNamedIn } from '../org/thread-answer-facts.js';
+import { decisionNamedOn } from '../org/thread-picked.js';
 import { optionOf, pickNow, type PickNow, type RepickThread } from '../org/thread-repick.js';
-import type { OrgThread } from '../org/threads-model.js';
+import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import { askKey } from '../same-ask.js';
 import type { Task } from '../types.js';
 import { DECISION_ACK_NEXT } from '../org/decision-ack.js';
@@ -99,13 +100,24 @@ export async function followPick(taskId: string, told: { node: string; threadId?
 }
 
 /**
+ * A choice whose message says neither its question nor the one its box holds (ThreadMessage.boxAsk: an older Walnut stored it), on a card where the
+ * task was told his pick on another question: this rule took it for an answer to that one, and nobody was told it. It stays so, since its task may have
+ * gone on without it: it is told by hand alone (card-answered.ts tellMergedAnswer). Pure.
+ */
+export function leftUntold(task: Pick<Task, 'pick_follows'>, node: string, threadId: string, card: OrgThread, m: ThreadMessage): boolean {
+  const named = decisionNamedIn(m) || m.boxAsk || m.onQuestion?.named ? undefined : decisionNamedOn(card, m)?.toLowerCase();
+  return !!named && !!task.pick_follows?.some((p) => !p.owed && p.node === node && p.threadId === threadId && !!p.decision && p.decision.toLowerCase() !== named);
+}
+
+/**
  * Whether an answer of his on a card (`m`: a choice, or words the agent said answer a decision) is this rule's to tell `task`: the task
  * follows his answer to the decision `m` names there. One to another decision of that card (the same question asked again holds a new
- * id) is told as his new words there (card-answered.ts): this rule reads the followed decision alone and would never tell it. Pure.
+ * id) is told as his new words there (card-answered.ts): this rule reads the followed decision alone and would never tell it. The
+ * question of the box he answered counts as named: taken for an answer to the followed decision, such a choice would be told by nobody. Pure.
  */
-export function followsAnswerOf(task: Pick<Task, 'pick_follows'>, node: string, threadId: string, m: Parameters<typeof decisionNamedIn>[0] & Parameters<typeof namesAnother>[0]): boolean {
+export function followsAnswerOf(task: Pick<Task, 'pick_follows'>, node: string, threadId: string, m: Pick<ThreadMessage, 'answers' | 'repick' | 'boxAsk' | 'onQuestion'>): boolean {
   // The decision it names: as his answer (a choice pressed, words the agent marked), else as the question he wrote it on.
-  const named = decisionNamedIn(m)?.toLowerCase();
+  const named = (decisionNamedIn(m) ?? m.boxAsk)?.toLowerCase();
   const its = (decision: string): boolean => (named ? decision.toLowerCase() === named : !namesAnother(m, decision));
   return !!task.pick_follows?.some((p) => !p.owed && p.node === node && p.threadId === threadId && (!p.decision || its(p.decision)));
 }

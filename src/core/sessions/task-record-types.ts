@@ -148,6 +148,14 @@ export interface CardFollow {
   asked?: { id: string; ask: string };
 }
 
+/** His answer, told to the task, to a question of its own that a merge brought onto another task's card. */
+export interface AnswerTold {
+  /** The question's id, and the card where he answered it: its task or Org node, and its id. */
+  id: string; node: string; threadId: string;
+  /** The time of the newest word of his it was told. */
+  at: string;
+}
+
 // pick-follow.ts
 
 /** A card the task was told his pick on, whichever way: told again when another pick stands there. */

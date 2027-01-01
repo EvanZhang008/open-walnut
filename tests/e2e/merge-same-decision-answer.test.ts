@@ -30,11 +30,15 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { recordTold } from '../helpers/session-told.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { readThreads, rewriteThreads } from '../../src/core/org/threads-store.js'
 import { _resetThreadsBackendForTesting, threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
+import { waitingOnCard } from '../../src/core/org/asked-answer.js'
+import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
+import { mergedQuestions } from '../../src/core/org/thread-merged-untold.js'
+import { repliesOn } from '../../src/core/org/thread-return.js'
 import { boxWire, pressWire } from '../../src/core/org/box-ref.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
 
@@ -215,7 +219,8 @@ async function mergedAcross(d: Decision): Promise<{ garden: Node; shed: Node; be
 }
 
 describe.each([['files', false], ['the database', true]] as const)('on %s', (_store, onDb) => {
-  beforeAll(async () => { _resetThreadsBackendForTesting(onDb); await readThreads('none'); expect(threadsDbOnNow()).toBe(onDb) })
+  // Work of the store before may still hold it for a moment.
+  beforeAll(() => vi.waitFor(async () => { _resetThreadsBackendForTesting(onDb); await readThreads('none'); expect(threadsDbOnNow()).toBe(onDb) }, SOON))
 
   it.each([['the same choices', CAGE], ['other choices', NETS]] as const)('the task below asked with %s: it waits behind the lead\'s card, and his pick there answers it once, as his words', async (_how, asked) => {
     const { shed, bed, above } = await mergedAcross(asked)
@@ -306,6 +311,38 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     for (const d of [NETS, PATH]) expect(notes.filter((x) => x.includes(`"${d.ask}"`) && x.includes(said(d.ask))), d.ask).toHaveLength(1)
     await quiet(); expect(await notesOn(bed, above)).toHaveLength(2)
   })
+  const DOOR: Decision = { ask: 'What colour is the barn door?', picks: ['Red', 'Blue'] }
+  /** Bed's own card with these questions, merged into a card of Shed that asks nothing itself, or `own` of its own. */
+  async function plainMerged(asks: Decision[], own?: Decision): Promise<{ shed: Node; bed: Node; above: string }> {
+    const garden = await node('Garden'), shed = await node('Shed', garden.id), bed = await node('Bed', shed.id)
+    const made = async (w: Node, title: string): Promise<string> => { const r = await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title, text: `${title} came up.`, reply: 'Looking at it.', from: 'task', state: 'answered' }, w.sid); expect(r.status, r.text.slice(0, 300)).toBe(201); return (JSON.parse(r.text) as { thread: { id: string } }).thread.id }
+    const above = own ? await cardAsks(shed, 'The yard', own) : await made(shed, 'The yard'), below = await made(bed, 'The barn')
+    for (const d of asks) went(await call('PATCH', `/api/v1/tasks/${bed.id}/threads/${below}`, { state: 'needs', ask: d.ask, reply: `About it: ${d.ask}`, options: d.picks.map((label) => ({ label })), ...KIND }, bed.sid))
+    went(await call('PATCH', `/api/v1/tasks/${bed.id}/threads/${below}`, { merge_into: above, ...(own ? { decision: 'same' } : {}), left_open: 'none' }, shed.sid))
+    return { shed, bed, above }
+  }
+  const HOW = { press: (d: Decision) => d.picks[0]!, box: (d: Decision) => d.picks[0]!, typed: (d: Decision) => `As before, about ${d.ask.split(' ')[1]}.` }
+  type Way = keyof typeof HOW
+  /** A button of a question the card only keeps open sends the message that asked it and that question's name there (kept-question.ts), a button of the one it asks its id. */
+  const boxOf = (t: OrgThread, id: string): ReturnType<typeof boxWire> => { const r = repliesOn(t).find((x) => x.kind === 'ask' && x.askId === id)!, re = t.messages.find((m) => m.replies?.some((x) => x.askId === id))?.id ?? 'opener'; return boxWire({ re, at: r.at, replies: [r.name] }) }
+  const WAYS = (n: number, of: Way[] = ['press', 'box', 'typed']): Way[][] => (n ? WAYS(n - 1, of).flatMap((w) => of.map((x) => [...w, x])) : [[]])
+  const orders = (ds: readonly Decision[]): Decision[][] => (ds.length < 2 ? [[...ds]] : ds.flatMap((d, i) => orders([...ds.slice(0, i), ...ds.slice(i + 1)]).map((rest) => [d, ...rest])))
+  const name = (d: Decision): string => (d === DOOR ? 'door' : d === PATH ? 'path' : d === CAGE ? 'the lead\'s own' : 'net')
+  const saidTold = async (shed: Node, bed: Node, above: string) => { const rows = (await readThreads(shed.id)).threads; return mergedQuestions(rows.find((t) => t.id === above)!, shed.id, rows, new Map([[bed.id, await getTask(bed.id)]])) }
+  /** He answers each question of the merged card by its own buttons or its own field, in this order; each one of Bed's reaches Bed once. */
+  const answersEach = async (asks: Decision[], own: Decision | undefined, order: Decision[], ways: Way[], reply: boolean): Promise<void> => {
+    const { shed, bed, above } = await plainMerged(asks, own), did: string[] = []; let k = 0
+    for (const d of order) {
+      const on = await vi.waitFor(async () => { const all = waitingOnCard((await stored(shed, above))!); expect(all.map((w) => w.ask).sort(), 'every question not answered yet waits').toEqual(order.filter((x) => !did.includes(x.ask)).map((x) => x.ask).sort()); return all.find((w) => w.ask === d.ask)! }, SOON)
+      const way = d === own ? 'press' as const : ways[k++]!, words = HOW[way](d)
+      did.push(d.ask); await send(shed, words, { threadId: above, ...(way === 'box' ? boxOf((await stored(shed, above))!, on.id!) : pressWire({ ask: on.id!, ...(way === 'press' ? { pick: words } : {}) })) })
+      await vi.waitFor(async () => expect((await stored(shed, above))?.messages.at(-1)?.text).toBe(words), SOON)
+      if (d !== own) await vi.waitFor(async () => expect((await notesOn(bed, above)).filter((x) => x.includes(`"${d.ask}"`) && x.includes(words)), `${name(d)} by ${way}, after ${did.slice(0, -1).join(' | ')}: ${JSON.stringify([(await getTask(bed.id)).card_follows, (await getTask(bed.id)).pick_follows])}`).toHaveLength(1), { timeout: 5_000, interval: 50 })
+      if (reply) went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { reply: `Good, ${did.length}.` }, shed.sid))
+    }
+    await new Promise((r) => setTimeout(r, 200)); expect(await notesOn(bed, above)).toHaveLength(asks.length)
+    expect((await saidTold(shed, bed, above)).map((q) => q.told), 'the count says of each that it was told').toEqual(asks.map(() => 'yes'))
+  }
   it('the lead\'s card moves to another task before he answers: his answer there reaches the task below once, and a move onto that task itself needs no note', async () => {
     const { shed, bed, above } = await ownMerged(NETS), third = await node('Third')
     went(await call('POST', `/api/v1/tasks/${shed.id}/threads/${above}/move`, { to: third.id, why: 'The cage is theirs.' }))
@@ -331,10 +368,41 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     await both(told); await both(lost); await both(hidden); await picks(waits.shed, waits.above, CAGE.picks[0]!)
     await vi.waitFor(async () => expect(await notesOn(told.bed, told.above)).toHaveLength(1), SOON); await quiet()
     const before = JSON.stringify(await cardsOf(lost.shed)), is = await count()
-    expect(is.merged).toEqual({ ...was.merged, brought: was.merged.brought + 3, answered: was.merged.answered + 2, told_otherwise: was.merged.told_otherwise + 1, never_told: { ...was.merged.never_told, last_7_days: was.merged.never_told.last_7_days + 1 } })
-    expect(is.kept).toMatchObject({ brought: was.kept.brought + 1, answered: was.kept.answered + 1, never_told: { last_7_days: was.kept.never_told.last_7_days + 1 } })
+    expect(is.merged).toEqual({ ...was.merged, brought: was.merged.brought + 3, answered: was.merged.answered + 2, told: was.merged.told + 1, no_record: { ...was.merged.no_record, last_7_days: was.merged.no_record.last_7_days + 1 } })
+    expect(is.kept).toMatchObject({ brought: was.kept.brought + 1, answered: was.kept.answered + 1, no_record: { last_7_days: was.kept.no_record.last_7_days + 1 } })
     expect(await notesOn(lost.bed, lost.above)).toEqual([])
     expect(JSON.stringify(await cardsOf(lost.shed))).toBe(before)
+  })
+
+  it.each(['box', 'typed'] as const)('an answer (%s) its task was not told is listed by ids and times, and told once when the call is made by hand', async (way) => {
+    const { shed, bed, above } = await plainMerged([DOOR, PATH], CAGE), held = async (d: Decision) => waitingOnCard((await stored(shed, above))!).find((w) => w.ask === d.ask)!.id!
+    type Listed = { merged_untold: Array<Record<string, unknown>> }
+    const listed = async () => { const r = await call('GET', '/api/v1/thread-closed-unread'); went(r); return (JSON.parse(r.text) as Listed).merged_untold.filter((x) => x.asked_by === bed.id) }
+    const tell = (question: string) => call('POST', '/api/v1/thread-closed-unread/tell', { question })
+    const door = await held(DOOR), path = await held(PATH)
+    await send(shed, DOOR.picks[0]!, { threadId: above, ...boxOf((await stored(shed, above))!, door) })
+    await vi.waitFor(async () => expect(await notesOn(bed, above)).toHaveLength(1), SOON)
+    expect((await tell(path)).status, 'not answered yet').toBe(409)
+    // As a card left it whose end took the follow off with the answer unsaid.
+    const follows = (await getTask(bed.id)).card_follows
+    await updateTaskRaw(bed.id, (cur) => ({ card_follows: (cur.card_follows ?? []).filter((f) => f.decision !== path) }), { source: 'test' })
+    await send(shed, HOW[way](PATH), { threadId: above, ...(way === 'box' ? boxOf((await stored(shed, above))!, path) : pressWire({ ask: path })) })
+    await vi.waitFor(async () => expect((await listed()).map((x) => x.question)).toEqual([path]), SOON)
+    // A choice an older Walnut stored does not say its question, and its follow may still stand: the clock's pass never sends it by itself.
+    if (way === 'box') {
+      await rewriteThreads(shed.id, (kept) => { const f = kept as { threads: OrgThread[] }; return { file: { ...f, threads: f.threads.map((t) => (t.id === above ? { ...t, messages: t.messages.map(({ boxAsk: _said, ...m }) => m) } : t)) }, ids: new Set([above]) } })
+      await updateTaskRaw(bed.id, { card_follows: follows }, { source: 'test' })
+      await runCardAnswers()
+    }
+    await quiet(); expect(await notesOn(bed, above)).toHaveLength(1)
+    const [one] = await listed()
+    expect(one).toEqual({ record: way === 'box' ? 'not_told' : 'no_record', asked_by: bed.id, question: path, card: above, card_of: shed.id, merged_at: expect.any(String), answered_at: expect.any(String), how: way === 'box' ? 'choice' : 'words', still_waits: true, task_done: false, wrote_later: false })
+    expect((await tell('ask-nosuch1')).status).toBe(404); expect((await tell('')).status).toBe(400)
+    went(await tell(path))
+    const notes = await vi.waitFor(async () => { const all = await notesOn(bed, above); expect(all).toHaveLength(2); return all }, SOON)
+    expect(notes[1]).toContain(`He wrote it at ${String(one!.answered_at)}`); expect(notes[1]).toContain(`"${PATH.ask}"`); expect(notes[1]).toContain(HOW[way](PATH))
+    expect([(await tell(path)).status, (await tell(door)).status], 'told once').toEqual([409, 409])
+    expect(await listed()).toEqual([]); await quiet(); expect(await notesOn(bed, above)).toHaveLength(2)
   })
 
   it('the merge is taken back: the task below asks its own question again at once, and his pick on the lead\'s card leaves it alone', async () => {
@@ -380,4 +448,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     await picks(bed, card, WORDS)
     await nextReportAsksNothing(bed)
   })
+
+  const TWO = [DOOR, PATH], THREE = [DOOR, PATH, NETS]
+  // Every order of the two with the lead's own question, each answered each way; the lead writes between them in every second case.
+  it.each(orders([CAGE, ...TWO]).flatMap((order, i) => WAYS(2).map((ways, k) => [order.map(name).join(', '), ways.join(', '), (i + k) % 2 ? 'the lead writes in between' : 'nobody writes in between', order, ways, !!((i + k) % 2)] as const)))('two questions of the task below, he answers %s; its own by %s; %s: each answer reaches it once', (_o, _w, _r, order, ways, reply) => answersEach(TWO, CAGE, order, ways, reply))
+  it.each(orders(THREE).flatMap((its, i) => WAYS(3, ['box', 'typed']).filter((_w, k) => k % 3 === i % 3).map((ways) => { const order = i % 2 ? [CAGE, ...its] : [...its, CAGE]; return [order.map(name).join(', '), ways.join(', '), order, ways] as const })))('three questions of the task below, he answers %s; its own by %s: each answer reaches it once', (_o, _w, order, ways) => answersEach(THREE, CAGE, order, ways, false))
 })

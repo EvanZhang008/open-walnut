@@ -181,9 +181,12 @@ export function pickNow(t: RepickThread, askId?: string, until?: string): PickNo
   return undefined;
 }
 
+/** The question among the replies `names` of the box `re`. Pure. */
+export const askInBox = (t: Asked, re: string, names: readonly string[]): ThreadReply | undefined => holdersOf(t).find((h) => h.re === re)?.replies.find((x) => x.kind === 'ask' && names.includes(x.name));
+
 /** What `text`, sent to the box `re` naming the replies `names`, changes: his pick on the decision among them, when it is another of its options, or the send names one as pressed (`pressed`). Pure. */
 export function repickBy(t: RepickThread, re: string, names: readonly string[], text: string, pressed?: string): Repick | undefined {
-  const r = holdersOf(t).find((h) => h.re === re)?.replies.find((x) => x.kind === 'ask' && names.includes(x.name));
+  const r = askInBox(t, re, names);
   const pick = r && pickOf(r, t), next = r && (pressed !== undefined ? pickWithin(pressed, r.options ?? []) : optionOf({ text }, r.options ?? [], r.ask));
   return pick && next && next !== pick.label ? { was: pick.label, options: r.options!, ...(r.askId ? { askId: r.askId } : {}) } : undefined;
 }
