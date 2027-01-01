@@ -33,7 +33,7 @@ import { useKeptKeys } from './request-piece-keys';
 import { StandReadyContext, useReplyAtEnd } from './card-field-slot';
 import { FieldRightOver } from './open-reply';
 import { askedIn, eachWord, type Each } from './request-each';
-import { AckLine, COLLAPSE, DONE_WORD, doneOpen, innerLine, lostIn, requestLine, useHeld, useLine, useStandsDone, usePinnedTitle, useTitledItem } from './request-folds';
+import { AckLine, COLLAPSE, DONE_WORD, doneOpen, innerLine, lostIn, requestLine, useAckLine, useHeld, useLine, useStandsDone, usePinnedTitle, useTitledItem } from './request-folds';
 import { withoutPick } from './ConversationStatus';
 import { onlyDrawnIn, type RequestHead } from './request-runs';
 import { boxComes, comesOn } from './waits-on';
@@ -287,14 +287,18 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const asks = things.some((x) => x.wants), stands = standing(held, things), root = useRef<HTMLLIElement>(null);
   useStandsEnd(t.id, held, things, root, onFreed);
   // Opened from its own line he reads all of it, and so is an item of By conversation, and messages in no Request in a line he opened (`laid`).
-  const puts = !opened && !laid && !held.opened;
-  const [ackOpen, setAckOpen] = useLine(innerLine(t.id, id), (puts || !!opened) && things.some((x) => !stands.has(x.id)));
-  const shows = (id: string): boolean => !puts || ackOpen || stands.has(id), first = puts ? things.find((x) => !stands.has(x.id))?.id : undefined;
+  // One he opened so stays whole as a message in it asks him again: the line would come over what he pressed, and take it down (49 px). Till he folds it, or the card is drawn anew.
+  const inner = innerLine(t.id, id), openedIn = useRef<object | null>(null);
+  if (opened) openedIn.current = held;
+  else if (held.turns.get(inner) === false) openedIn.current = null;
+  const staysWhole = !opened && openedIn.current === held, lines = !opened && !laid && !held.opened, puts = lines && !staysWhole;
+  const { open: ackOpen, setOpen: setAckOpen, first } = useAckLine(inner, things, stands, puts, lines || !!opened);
+  const shows = (id: string): boolean => !puts || ackOpen || stands.has(id);
   overNow.current = writtenOver(things, shows);
   // A decision in it still waits: what he read beside it greys by itself, never the Request.
   const grey = (isGrey && !asks && !notYet.some((x) => waits(asSaid(x)))) || (readThere && !open && !asking);
   // What his words not sent are written on stays at a Hide all too: nothing there for that key to fold, or to count.
-  const doneIn = puts && things.some((x) => !x.his && !x.wants && !x.aside && !x.holds && stands.has(x.id));
+  const doneIn = lines && things.some((x) => !x.his && !x.wants && !x.aside && !x.holds && (staysWhole || stands.has(x.id)));
   useStandsDone(!!doneHere || doneIn);
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
   // A message whose status nobody served is asked for by its box alone (an older server).
@@ -503,7 +507,7 @@ export function MessagesOver({ b, t, now, tasks, words, leave, his, bubble, head
   const all = [...pieces.map((x): Item => ({ x })), ...his.map((m): Item => ({ m })), ...[...answered.values()].map((m): Item => ({ m }))].map((x, i) => ({ x, i })).sort((x, y) => itemAt(x.x).localeCompare(itemAt(y.x)) || x.i - y.i).map(({ x }) => x);
   const waitsAlone = standsAlone(t), answersOf = answeredIn(t), storedUnder = keptUnder(t), idOf = (x: Item): string => ('m' in x ? x.m.id : x.x.key);
   const things = all.map((x): Thing => ('m' in x ? { id: x.m.id, his: true, wants: waitsAlone(x.m) } : { id: x.x.key, names: pieceNames(x.x), his: false, asks: x.x.each.asks !== undefined, aside: x.x.each.status === 'wait', wants: asksOf(x.x, () => pressed.includes(x.x.key)), under: storedUnder(storedNames(x.x)), answered: answersOf(pieceNames(x.x)), acks: x.x.each.acks }));
-  const stands = standing(held, things), [open, setOpen] = useLine(innerLine(t.id, b.key), things.some((x) => !stands.has(x.id))), first = things.find((x) => !stands.has(x.id))?.id;
+  const stands = standing(held, things), { open, setOpen, first } = useAckLine(innerLine(t.id, b.key), things, stands);
   useStandsEnd(t.id, held, things, root);
   const draw = (x: Item): ReactNode => ('m' in x ? (answered.has(x.m.id) ? <AnswerGiven his={x.m} t={t} now={now} heads={heads} onShow={onShow} /> : bubble(x.m))
     : <Responses b={b} x={x.x} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} only={NOWHERE} apart to={null} />);

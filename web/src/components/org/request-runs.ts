@@ -161,10 +161,11 @@ export const askedFirst = (t: OrgThread, h: RequestHead | undefined): string | u
 /**
  * A card's runs in the order they read, "Request 1" before "Request 2": a Request by when it was first asked, words of the
  * node and a decision by when they came. By the answer's time (the boxes' own order) an older question answered late stood under a newer
- * one, and moved as its answer came; neither of these times ever changes. Pure.
+ * one, and moved as its answer came; neither of these times ever changes. Older words with no title (`guest`, onlyDrawnIn) only stand in the run
+ * and place none that has a box of its own: a title that came for a question between the two put that Request 1 under Request 2. Pure.
  */
-export function inAskedOrder<X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(runs: readonly X[][], asked: (run: readonly X[]) => string | undefined = () => undefined): X[][] {
-  const at = (run: readonly X[]): string => { const said = runAt(run), first = asked(run); return first && first < said ? first : said; };
+export function inAskedOrder<X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(runs: readonly X[][], asked: (run: readonly X[]) => string | undefined = () => undefined, guest: (b: X['b']) => boolean = () => false): X[][] {
+  const at = (run: readonly X[]): string => { const own = run.filter((x) => !guest(x.b)), said = runAt(own.some((x) => x.b.kind !== 'decision' && !x.b.card) ? own : run), first = asked(run); return first && first < said ? first : said; };
   return runs.map((run, i) => ({ run, i, at: at(run) })).sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i).map((x) => x.run);
 }
 

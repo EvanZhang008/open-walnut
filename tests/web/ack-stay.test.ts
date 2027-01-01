@@ -7,7 +7,7 @@
  * the card's last box greys the card whole, one grey. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, refusePress, stayAcked, stayBoxes, stayChose } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, readByAnswer, refusePress, stayAcked, stayBoxes, stayChose } from '../../web/src/components/org/ack-stay'
 import { endOf, nextEnd, overAt } from '../../web/src/components/org/ack-stay-ends'
 import { drawStays, dropStay, releaseBoxes, releaseIds, settleStays, stayedIn } from '../../web/src/components/org/ack-stay-draw'
 import { COVER_OPACITY, OUT_MS, REDUCED_FADE_MS, closePlan, glideMs } from '../../web/src/components/org/close-motion'
@@ -262,6 +262,28 @@ describe('a box he acknowledges while its card stays', () => {
     const m = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
     const own = { ...TWO, messages: TWO.messages.map((x, i) => (i === 0 ? { ...x, answer: { text: 'It is up and flowering.', at: iso(2) } } : x)) } as unknown as OrgThread
     expect(settleStays(m, [own], listed([own]))).toBe(NO_STAYS)
+  })
+})
+
+describe('what his answer on a card read says that he replied, before the server has filed it', () => {
+  const ROW = { ...BEANS, state: 'needs' } as unknown as OrgThread, NEWS = 'rp-plot0000001', OLDER = 'rp-plot0000002'
+  it('a card greyed whole by his answer: the message it read, not one an Acknowledge of his read before', () => {
+    const m = stayChose(stayBoxes(NO_STAYS, ROW, [OLDER], T0), ROW, T0, 'Chose Pine', false)
+    expect([NEWS, OLDER, undefined].map((id) => readByAnswer(m, ROW.id, id))).toEqual([true, false, false])
+  })
+  it('not one the card called read before he answered: its word stays as it was', () => {
+    const was = { ...ROW, status5: { messages: { [NEWS]: 'read', [OLDER]: 'acknowledged' } } } as unknown as OrgThread
+    expect([NEWS, OLDER].map((id) => readByAnswer(stayChose(NO_STAYS, was, T0, 'Chose Pine', false), was.id, id))).toEqual([true, false])
+    // A press calls it by its number, the status list by its own id.
+    expect([NEWS, OLDER].map((id) => readByAnswer(stayChose(NO_STAYS, was, T0, 'Chose Pine', false), was.id, '#12 A2', id))).toEqual([true, false])
+  })
+  it('a card that goes on waiting for him: what went grey with the decision, and nothing else', () => {
+    const m = stayChose(NO_STAYS, ROW, T0, 'Chose Pine', true, undefined, [{ id: NEWS, at: iso(-2) }])
+    expect([NEWS, OLDER].map((id) => readByAnswer(m, ROW.id, id))).toEqual([true, false])
+  })
+  it('never for an Acknowledge, of the card or of its question', () => {
+    expect(readByAnswer(stayAcked(NO_STAYS, ROW, T0), ROW.id, NEWS)).toBe(false)
+    expect(readByAnswer(stayChose(NO_STAYS, ROW, T0, 'Acknowledged', false), ROW.id, NEWS)).toBe(false)
   })
 })
 

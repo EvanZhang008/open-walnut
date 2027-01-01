@@ -66,7 +66,7 @@ interface Props {
 const repliesIn = (to: BoxReplyTo, request: Parameters<typeof LightAnswer>[0]['request'], t: OrgThread, now: number): BoxReplyTo => ({ ...to, stays: true, request, keyClass: 'btn-message', lead: (s) => <SentTime s={s} t={t} now={now} /> });
 
 export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone, asks, live, follows, onShow, snooze, children }: Props) {
-  const { own, names, stay: mine, done: pressed, status, needs } = useEach(t, each, read);
+  const { own, names, stay: mine, done: pressed, status, replied, needs } = useEach(t, each, read);
   const foot = useContext(ReadTogether), root = useRef<HTMLDivElement>(null);
   useHadOnScreen(root, watchedAs(t, each, needs));
   // The press on a lone answer names the box too, so its Undo is the Request's.
@@ -97,7 +97,7 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
         <div className="org-request-foot">
           <span className="org-request-when">
             {!until && <span title={p.at ? fullTime(p.at) : undefined}><LiveWhen t={t} live={live}>{p.at ? <LightTime at={p.at} now={now} /> : ''}</LiveWhen></span>}
-            {says && !each.untouched && <span className="org-request-says" aria-live="polite" data-needs={needs && !done && !seat?.acked ? '' : undefined} {...(until ? { title: `Said ${fullTime(p.at)}` } : {})}>{until ? `${eachWord('wait')} until ${pointInTimeBrief(until, { now })}` : eachWord(says, each.ended, stay.followed || each.replied, each.later)}</span>}
+            {says && !each.untouched && <span className="org-request-says" aria-live="polite" data-needs={needs && !done && !seat?.acked ? '' : undefined} {...(until ? { title: `Said ${fullTime(p.at)}` } : {})}>{until ? `${eachWord('wait')} until ${pointInTimeBrief(until, { now })}` : eachWord(says, each.ended, replied || stay.followed, each.later)}</span>}
           </span>
           {(done || !needs) && says && !each.untouched && <StayRing threadId={t.id} names={was.current} row />}
           {!live && <CardBoxMenu live label="More for this answer" onShow={onShow} snooze={each.reply ? answerSnooze(t, leave, each.reply.id, each.status, each.own?.id) : snooze} copy={p.text?.trim() ? p.text : null} />}

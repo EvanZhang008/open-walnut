@@ -194,6 +194,21 @@ export const repliesWithin = (ids: readonly (string | undefined)[] | undefined):
 /** The key of the one line in a Request. */
 export const innerLine = (thread: string, id: string): string => `request-read\n${thread}\n${id}`;
 /**
+ * That line, `key`, among `things`, top to bottom, of which `stands` are in sight without it: whether it is open, how to turn it, and the
+ * thing it stands over (`first`; none: it is not drawn). Open, it stays over the same one till he folds it or the card is drawn anew, also once
+ * that one, or all it held, asks him again: gone or further down, it took the message he had pressed with it. `puts`: a line is drawn here
+ * at all; `on`: the card's Expand all turns it, also where none is drawn.
+ */
+export function useAckLine(key: string, things: ReadonlyArray<{ id: string; names?: readonly (string | undefined)[] }>, stands: ReadonlySet<string>, puts = true, on = puts): { open: boolean; setOpen: (open: boolean) => void; first: string | undefined } {
+  const held = useHeld(), at = useRef<{ held: Held; names: readonly (string | undefined)[] } | null>(null), was = at.current;
+  const namesOf = (x: (typeof things)[number]) => [x.id, ...(x.names ?? [])];
+  const over = things.find((x) => !stands.has(x.id));
+  const kept = puts && was?.held === held && held.turns.get(key) ? things.find((x) => namesOf(x).some((n) => !!n && was.names.includes(n))) : undefined;
+  const [open, setOpen] = useLine(key, on && !!(over ?? kept)), first = puts ? (open ? kept : undefined) ?? over : undefined;
+  at.current = open && first ? { held, names: namesOf(first) } : null;
+  return { open, setOpen, first: first?.id };
+}
+/**
  * The one line of what he is through with in a Request (request-stands.ts), where the first of it stands. It says no more than that he is through.
  * Open, each of them stands where it was said, among what stood open, so nothing is ever made anew as it goes in the line or comes out.
  */

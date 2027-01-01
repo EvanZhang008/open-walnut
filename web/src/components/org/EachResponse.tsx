@@ -7,7 +7,7 @@
 import { useContext, useRef, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
-import { boxGreyed, cardGreyed, readBefore } from './ack-stay';
+import { boxGreyed, cardGreyed, readBefore, readByAnswer } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { EACH_ROWS } from './leave-motion-names';
 import { CardAside, MESSAGE_KEYS } from './message-keys';
@@ -54,7 +54,11 @@ export function useEach(t: OrgThread, each: Each, read: boolean) {
   const done = stay.on || (read && each.status !== 'wait');
   const now = done && each.status === 'read' ? 'acknowledged' : each.status, aside = useContext(CardAside);
   const status = aside && now && needsHimBy(now) ? 'wait' : now;
-  return { own, names: pressed.current, stay, done, status, needs: status === 'read' || status === 'decide' };
+  // His answer to a question of the card read it, and the card is drawn as it stood then: the server's word may be over it already and the act
+  // that says how is not, so it said "Acknowledged" till he left (2027-01-01).
+  const answered = useAckStaysOf((m) => readByAnswer(m, t.id, own?.id, each.reply?.id)) && !each.unread && !each.ended;
+  const replied = stay.followed || !!each.replied || (answered && (each.status === 'acknowledged' || (done && each.status === 'read')));
+  return { own, names: pressed.current, stay, done, status, replied, needs: status === 'read' || status === 'decide' };
 }
 
 /**
@@ -72,7 +76,7 @@ const askOf = (t: OrgThread): { id?: string; at?: string | undefined } =>
 const asked = (t: OrgThread, r: { id?: string; at?: string | undefined }): Drawn => ({ thread: t.id, ids: [r.id ?? `asks ${r.at ?? ''}`], at: r.at, decides: true });
 
 export function EachResponse({ t, each, leave, read, menu, only, apart, when, children }: EachProps) {
-  const { own, names, stay, done, status: said, needs: waits } = useEach(t, each, read);
+  const { own, names, stay, done, status: said, replied, needs: waits } = useEach(t, each, read);
   const root = useRef<HTMLDivElement>(null);
   useHadOnScreen(root, watchedAs(t, each, waits));
   // The question it asks, closed without choosing: in the seat every message has its Acknowledge in (decision-ack-key.tsx).
@@ -92,7 +96,7 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
     <div ref={root} className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={from && seenFrom(from)} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       <DecisionAckPlace.Provider value={placeSeat}>{children}</DecisionAckPlace.Provider>
       <div className="org-request-foot">
-        <span className="org-request-when">{when}{says && <> <span className="org-request-dot">{'\u00b7'}</span> <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>
+        <span className="org-request-when">{when}{says && <> <span className="org-request-dot">{'\u00b7'}</span> <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, replied, each.later)}</span></>}</span>
         {/* Read by his press on the whole card too: the ring knows which of its messages that press read. */}
         {says && !needs && <StayRing threadId={t.id} names={names.map((a) => a.id)} row />}
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}

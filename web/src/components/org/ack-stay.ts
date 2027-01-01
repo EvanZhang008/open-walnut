@@ -555,6 +555,17 @@ export function boxFollowed(m: AckStays, id: string, ackId: string | undefined):
 }
 
 /**
+ * His answer on the card, an option or words of his, read that box: a message he had before him as he answered, which no press of its own
+ * read and the card did not call read then. It says he replied, as the server files it (request-replied.ts), from his press on. His
+ * Acknowledge of the question says its own word. `reply`: its name in the status list, where a press calls it by its number. Pure.
+ */
+export function readByAnswer(m: AckStays, id: string, ackId: string | undefined, reply = ackId): boolean {
+  const s = m.stays.get(id);
+  if (!ackId || !s?.said || ackedStay(s)) return false;
+  return s.whole ? !s.boxes.has(ackId) && (s.row as { status5?: { messages?: Record<string, string> } }).status5?.messages?.[reply ?? ackId] !== 'acknowledged' : !!s.choseReads?.includes(ackId);
+}
+
+/**
  * That box of the card stands greyed in it (never in a card greyed whole: one grey, not two); with
  * `at` (the time the box shows), only as he saw it: the same entry filed anew since is live. Pure.
  */

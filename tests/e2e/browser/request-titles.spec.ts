@@ -115,11 +115,15 @@ for (const s of SIZES) {
     for (const w of words) await expect(fish.getByText(w)).toBeVisible()
     await still(page, '1-untitled', s)
 
-    const row0 = await bare(), first = await top(fish.getByText(words[0]!))
+    // The line he reads, at the middle of the view: each Request takes a head and a field of its own, and what is over that line gives the room (2026-12-29).
+    const parts = ['Why does the pump', words[0]!, 'Did the fish mind', words[1]!, 'When does the new belt', words[2]!].map((x) => card.getByText(x).first())
+    const tops = () => Promise.all(parts.map(top)), view = (await page.locator('[data-testid="threads-only-view"]').boundingBox())!, middle = (Math.max(0, view.y) + Math.min(s.h, view.y + view.height)) / 2
+    const row0 = await bare(), first = await tops(), reads = first.reduce((best, y, i) => (Math.abs(y - middle) < Math.abs(first[best]! - middle) ? i : best), 0)
     await title([{ in: '#1', title: 'Pump stops at night' }, { in: '#3', title: 'Day the belt comes' }])
     await expect.poll(async () => ((await row()).requests as unknown[] | undefined)?.length, { message: 'the store has them' }).toBe(3)
     await expect(boxes, 'each is its own at once').toHaveCount(3)
-    expect(Math.abs((await top(pump.getByText(words[0]!))) - first), 'the first words keep their place').toBeLessThan(1.5)
+    expect(await names(), 'in the order he asked, with no reload').toEqual(['Request 1', 'Request 2', 'Request 3'])
+    expect(Math.abs((await tops())[reads]! - first[reads]!), 'the line he reads keeps its place').toBeLessThan(1.5)
     await expect(card.getByRole('button', { name: 'Acknowledge', exact: true }), 'each still asks him to read').toHaveCount(3)
     await still(page, '2-titled-while-looking', s)
     await page.getByTestId('org-threads-view-time').first().click()

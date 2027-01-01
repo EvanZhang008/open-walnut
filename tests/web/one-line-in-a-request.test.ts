@@ -325,6 +325,35 @@ describe.each(LOOKS)('%s', (_look, light) => {
     expect(drawn(more)).toEqual(['Acknowledged', 'his 6', 'unread 7', 'unread 9'])
   })
 
+  // The line of what he is through with came over the message he had marked unread, and took it down 49 px under his pointer.
+  it('a Request he opened from its line stays whole as a message in it asks him again: no line comes over it, till he folds it', async () => {
+    const quiet: Said[] = (['his', 'read', 'read'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 })), again: Said[] = quiet.map((x) => (x.n === 2 ? { ...x, kind: 'unread' } : x))
+    await draw(thread(quiet), 'the List')
+    expect(drawn(quiet)).toBe('line')
+    await press('[data-testid="org-thread-box-line"]')
+    const all = (of: readonly Said[]) => of.map((x) => `${x.kind} ${x.n}`)
+    expect(drawn(quiet), 'opened').toEqual(all(quiet))
+    await draw(thread(again), 'the List')
+    expect(drawn(again), 'nothing came between').toEqual(all(again))
+    if (light) return
+    await press('[data-testid="org-request-all"]')
+    expect(drawn(again), 'folded by him').toEqual(['his 0', 'Acknowledged', 'unread 2'])
+    await press('[data-testid="org-request-read"]')
+    expect(drawn(again), 'his line stays where he pressed it').toEqual(['his 0', 'AcknowledgedCollapse', 'read 1', 'unread 2'])
+  })
+
+  it('the line he opened stays where it stands as what it held asks him again, one and then all of it, till he folds it', async () => {
+    const some: Said[] = (['his', 'read', 'read', 'unread'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 })), again = (...ns: number[]): Said[] => some.map((x) => (ns.includes(x.n) ? { ...x, kind: 'unread' } : x))
+    await draw(thread(some), 'the List')
+    await press('[data-testid="org-request-read"]')
+    for (const now of [some, again(1), again(1, 2)]) {
+      await draw(thread(now), 'the List')
+      expect(drawn(now)).toEqual(['his 0', 'AcknowledgedCollapse', ...now.slice(1).map((x) => `${x.kind} ${x.n}`)])
+    }
+    await press('[data-testid="org-request-read"]')
+    expect(drawn(again(1, 2)), 'folded, there is nothing for a line to hold').toEqual(['his 0', 'unread 1', 'unread 2', 'unread 3'])
+  })
+
   it('one he reads as its minute ends goes in the line once he has scrolled on', async () => {
     const more: Said[] = [...EXAMPLE, { kind: 'unread', n: 8, min: 300 }]
     let reads = 'w7x'

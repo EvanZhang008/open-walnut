@@ -78,6 +78,18 @@ describe('the order of a card\'s runs', () => {
     const runs = [[x('m2', '02', '03')], [x('u1', null, '04')], [x('m1', '01', '09'), x('m5', '05', '06')]]
     expect(inAskedOrder(runs).map((r) => r[0]!.b.key)).toEqual(['m1', 'm2', 'u1'])
   })
+  it('older words with no title that only stand in a Request do not place it: a question between the two that gets its title stands over it', () => {
+    const said = (id: string, req: number, more: Record<string, unknown> = {}) => m(id, req, { readsNothing: true, ...more, replies: [{ name: 'A1', id: `r${id}`, at: '2026-12-23T10:00:00.000Z', filedAt: '2026-12-23T10:00:00.000Z', kind: 'answer', from: 'answer', placed: true, text: `answer ${id}` }] })
+    const t = thread([said('m1', 57), said('m2', 58), said('m3', 59, { asks: 'The fish' })])
+    const titled = thread([said('m1', 57), said('m2', 58, { asks: 'The pump' }), said('m3', 59, { asks: 'The fish' })])
+    const draw = (x: OrgThread): string[][] => {
+      const guest = (b: Box) => onlyDrawnIn(x, b, () => false), heads = cardHeads(x), line = x.messages.map((y) => ({ b: box(y.id, x) }))
+      const { runs } = firstDrawn('th-guest', { open: line.map((y) => y.b), earlier: [] }, () => false, () => [], (b) => runOfBox(heads, b), false, guest)
+      return inAskedOrder(runsOf(line, (b) => runs.get(b.key)!), undefined, guest).map((r) => r.map((y) => y.b.key))
+    }
+    expect(draw(t)).toEqual([['m1', 'm2', 'm3']])
+    expect(draw(titled)).toEqual([['m2'], ['m1', 'm3']])
+  })
 })
 
 describe('what he has in front of him keeps its place', () => {
