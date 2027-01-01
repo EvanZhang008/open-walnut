@@ -10,7 +10,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 const w = vi.hoisted(() => ({ hosts: {} as Record<string, object>, conn: null as null | { send: (cmd: string, p: Record<string, unknown>) => Promise<unknown> }, asked: [] as string[] }))
 vi.mock('../../../src/constants.js', () => createMockConstants())
 vi.mock('../../../src/core/config-manager.js', async (orig) => ({ ...await orig<object>(), getConfig: async () => ({ hosts: w.hosts }) }))
-vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({ ...await orig<object>(), connectedDaemonWith: async () => w.conn }))
+vi.mock('../../../src/core/daemon-capable-connection.js', async (orig) => ({ ...await orig<object>(), connectedDaemonWith: async () => w.conn }))
 vi.mock('../../../src/core/session-tracker.js', async (orig) => ({ ...await orig<object>(), getSessionByClaudeId: async (id: string) => ({ claudeSessionId: id, cwd: '/home/w/demo', host: POD }) }))
 
 const POD = 'pod-demo-1'
@@ -57,6 +57,15 @@ describe('the Changes page of a deleted pod', () => {
     await saveChanges(POD, [SID]); gone()
     const [a, b] = (await savedChanges(POD, SID))!.groups[0].files
     expect(a).toMatchObject({ after: '', partial: true }); expect(b).toMatchObject({ after: 'new\n', partial: false })
+  })
+  it('a second delete, from a new checkout without the old text, keeps the diffs of the first', async () => {
+    await saveChanges(POD, [SID]); text = { 'a.txt': ['', ''], 'b.txt': ['new\n', 'newer\n'] }
+    await saveChanges(POD, [SID]); gone()
+    expect((await savedChanges(POD, SID))!.groups[0].files.map((f) => [f.before, f.after])).toEqual([['one\n', 'two\n'], ['new\n', 'newer\n']])
+  })
+  it('out of time, the list is kept and says what is missing', async () => {
+    await saveChanges(POD, [SID], 0); gone()
+    expect((await savedChanges(POD, SID))!.groups[0].files.map((f) => f.partial)).toEqual([true, true])
   })
   it('a pod that does not answer stops nothing', async () => {
     w.conn = { send: async () => { throw new Error('the link was lost') } }

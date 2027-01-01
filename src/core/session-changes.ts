@@ -652,6 +652,8 @@ export async function computeSessionChangesSwr(
  * answers. null = nothing was ever computed here.
  */
 export async function peekSessionChanges(sessionId: string, host?: string): Promise<SessionChangesResult | null> {
+  const kept = await keptWithItsPod(sessionId, host);
+  if (kept) return { ...toLightResult(kept), light: true };
   const key = cacheKey(sessionId, host);
   const entry = cacheGet(key);
   if (entry) return { ...toLightResult(entry.result), stale: true, light: true };

@@ -176,7 +176,9 @@ describe('its cluster or its link is away when its time comes', () => {
     expect(await closePodIfSafe('demo-1')).toBe('skipped'); expect(closed).toEqual([])
   })
   it('what a program left running wrote while the copy was made keeps it', async () => {
-    world.left = async () => { write(path.join(copy(), 'late.txt'), 'written by a server left running'); return ['bun dist/server.js'] }
+    // At the last moment before the second look: while what it changed was read for the Changes page.
+    world.saveChanges = async () => { write(path.join(copy(), 'late.txt'), 'written by a server left running') }
+    world.left = async () => ['bun dist/server.js']
     setClosingDepsForTest(world)
     await kept(/uncommitted|untracked/)
   })

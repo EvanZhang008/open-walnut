@@ -463,6 +463,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     let verdict: Awaited<ReturnType<typeof look>>
     try {
       verdict = await look()
+      if (verdict.ok) await deps.saveChanges(name, (await deps.sessionsOn(name)).filter((s) => s.ran).map((s) => s.id))
       // A program left running may have written or committed while the copy was made: everything once more, now that it takes seconds.
       const left = verdict.ok ? await deps.left(name) : []
       if (!left || left.length) {
@@ -472,7 +473,6 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     } catch (err) { return await keep(`it could not be checked (${errText(err)})`, err) }
     if (!verdict.ok) return await keep(verdict.reasons.slice(0, 4).join('; '))
     const { saved } = verdict
-    await deps.saveChanges(name, (await deps.sessionsOn(name)).filter((s) => s.ran).map((s) => s.id))
 
     why = await deps.busy(name)
     if (why) return await keep(why, undefined, true)
