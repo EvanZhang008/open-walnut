@@ -87,6 +87,25 @@ describe('an older hold\'s write while the line anchor puts the reader\'s line b
     expect(followResumes(leave, c.state.scrollTop + 50, 0)).toBe(true);
   });
 
+  // WebKit can take a write of the observer's phase back at the frame's end: the next frame makes it again.
+  it('a write the browser takes back is told of once, however often it is made again', async () => {
+    const told: number[] = [];
+    let leave: FollowLeave | null = { leftAt: READER_AT + 60, highestSinceLeft: READER_AT };
+    const { c, read } = await open(READER_AT, (by) => { told.push(by); leave = leaveKept(leave, by); });
+    // A wider box: every row over his line is shorter.
+    c.state.width = 900;
+    for (let i = 0; i < ROWS; i++) c.above[i] = 92;
+    page.resized(c.box);
+    const put = c.state.scrollTop;
+    expect(put).toBeLessThan(READER_AT);
+    for (let i = 0; i < 2; i++) { c.state.scrollTop = READER_AT; page.frame(); }
+    frames();
+    expect(lineAnchorDrift(c.box, read)).toBe(0);
+    expect(told.reduce((sum, by) => sum + by, 0)).toBe(put - READER_AT);
+    // 10 px up, near the end: no return to it.
+    expect(followResumes(leave, c.state.scrollTop - 10, 70)).toBe(false);
+  });
+
   function frames() { for (let f = 0; f <= CHASE_FRAMES; f++) page.frame(); }
   /** Full screen and back: the box wider, its rows shorter, then the column's width again. Between the
    *  exit's resize and the chase's next frame, the window's restore: what lies between the reader's

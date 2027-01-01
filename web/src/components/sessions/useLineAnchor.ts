@@ -202,6 +202,9 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
      *  revert takes it there, and the box found there was moved by nobody else. */
     let revertTo = NaN;
     const reverted = (top: number) => Math.abs(top - revertTo) <= 1;
+    /** Where the box stood before the line was first put back, and how much of the way from there `onKept` was told of. */
+    let toldFrom = 0;
+    let told = 0;
     /** Where the browser clamped the box in a layout the observer did not see (NaN: none since the last read; `clampedTo`). */
     let clampTop = NaN;
     // The box's size and scroll as it is drawn: read by the first read (readSoon below, a callback
@@ -295,6 +298,8 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       chasing = true;
       chased = a;
       let before = el.scrollTop;
+      // Found where the last chase's write was taken back to: the way is still the one told of.
+      if (Number.isNaN(revertTo) || !reverted(before)) { toldFrom = before; told = 0; }
       revertTo = before;
       /** Where this hook left the box: its own write, never another writer's (see the header). */
       const wrote = () => {
@@ -304,7 +309,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       };
       /** What this hook's last step left (NaN until the first is written). */
       let left = NaN;
-      chaseHeld = (by) => { left += by; before += by; revertTo = before; };
+      chaseHeld = (by) => { left += by; before += by; toldFrom += by; revertTo = before; };
       step();
       left = wrote();
       let frames = 0;
@@ -337,9 +342,10 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     /** Put `a`'s line back. Left off the end while the follow paths think it follows
      *  (the clamp's echo): the reader's place is announced, so they let go properly. */
     const putBack = (a: LineAnchor) => {
-      const from = el.scrollTop;
       applyLineAnchor(el, a);
-      if (el.scrollTop !== from) kept.current?.(el.scrollTop - from);
+      // The whole way, less what was told of it: a write WebKit took back is made again and is no second move.
+      const by = el.scrollTop - toldFrom - told;
+      if (by !== 0) { told += by; kept.current?.(by); }
       if (isAtBottom.current && offEnd()) el.dispatchEvent(new Event(READER_SCROLL_EVENT));
     };
     // The reader's input is his: stop putting the old line back.
