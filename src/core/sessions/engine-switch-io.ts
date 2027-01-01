@@ -371,6 +371,11 @@ export async function deliverLanded(sessionId: string): Promise<void> {
   bus.emit(EventNames.SESSION_SEND, { sessionId, ...(taskId ? { taskId } : {}), message: '' }, ['session-runner'], { source: 'engine-switch' });
 }
 
+/** A slash command row stays as typed (a hint in front would make it a plain prompt). */
+export const canCarry = (r: HeldRow): boolean => !r.message.trimStart().startsWith('/');
+/** The row's message with what the switch carries in front. */
+export const carrying = (r: HeldRow, context: string): string => `${context}\n\n${r.message}`;
+
 /**
  * A switch with no message runs no turn (2026-11-05 review: a "ready" turn cost a model call,
  * left a line in the chat and put the task on the user's list): the context it carried waits for
@@ -378,9 +383,8 @@ export async function deliverLanded(sessionId: string): Promise<void> {
  * (they reach the queue without a send); otherwise the session record holds it for the next send.
  */
 export async function stashSwitchContext(sessionId: string, text: string, switchId: string, rows: HeldRow[]): Promise<HeldRow[]> {
-  // A slash command row stays as typed (a hint in front would make it a plain prompt).
-  const first = rows.findIndex((r) => r.status !== 'parked' && !r.message.trimStart().startsWith('/'));
-  if (first >= 0) return rows.map((r, i) => (i === first ? { ...r, message: `${text}\n\n${r.message}` } : r));
+  const first = rows.findIndex((r) => r.status !== 'parked' && canCarry(r));
+  if (first >= 0) return rows.map((r, i) => (i === first ? { ...r, message: carrying(r, text) } : r));
   // A row not here yet (a host's session) gets it when it arrives: never a throw that fails a
   // switch whose new session runs (held-session-marks.ts).
   const { writeMarksWhenHere } = await import('./held-session-marks.js');

@@ -6,7 +6,7 @@
 export const RPC_METHODS: ReadonlySet<string> = new Set([
   'browser:logs',
   'chat', 'chat:stop',
-  'session:delete-queued', 'session:edit-queued', 'session:editing-queued', 'session:get-queue', 'session:interrupt', 'session:send',
+  'session:delete-queued', 'session:edit-queued', 'session:get-queue', 'session:interrupt', 'session:queue-editor', 'session:send',
   'session:stream-subscribe', 'session:team-agent-subscribe', 'session:team-agent-unsubscribe', 'session:team-info', 'session:team-send',
   'set-interest',
   'terminal:attach', 'terminal:close', 'terminal:cwd', 'terminal:input', 'terminal:kill', 'terminal:list', 'terminal:open',

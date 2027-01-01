@@ -37,7 +37,7 @@ export const WS_RPC_TABLE: Readonly<Record<string, RpcRow>> = {
   'chat:stop': { kind: 'write', away: 'needs-leader', why: 'ask_needs_mac' },
   'session:start': { kind: 'write', away: 'needs-leader', why: 'session_writes_need_mac' },
   'session:interrupt': { kind: 'write', away: 'needs-leader', why: 'session_writes_need_mac' },
-  'session:editing-queued': { kind: 'write', away: 'needs-leader', why: 'session_writes_need_mac' },
+  'session:queue-editor': { kind: 'write', away: 'needs-leader', why: 'session_writes_need_mac' },
   'session:edit-queued': { kind: 'write', away: 'needs-leader', why: 'session_writes_need_mac' },
   'session:delete-queued': { kind: 'write', away: 'needs-leader', why: 'session_writes_need_mac' },
   'session:team-send': { kind: 'write', away: 'needs-leader', why: 'session_writes_need_mac' },

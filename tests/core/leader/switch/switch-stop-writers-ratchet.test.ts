@@ -383,6 +383,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/core/sessions/subtask-notices.ts': 'the 3 s coalesce timers that flush edge notices into a session\'s queue',
   'src/core/sessions/turn-end-wait.ts': 'the turn-end wait\'s timer',
   'src/core/sessions/queue-after-turn.ts': 'the per-session release timers',
+  'src/core/sessions/edit-hold.ts': 'the end of an open editor\'s lease, a timer per message: endEditHold asks before it puts the row back in line, and the next server finds it in the queue file',
   'src/core/session-queue-spool.ts': 'the spool watch\'s drain',
   'src/core/pull-requests/pr-watch.ts': 'the task-link follow (an event) besides its clock',
   'src/core/history-ready-refresh.ts': 'a host\'s reconnect pass (a link event), which writes ready history views: asked once its wake turn is granted',

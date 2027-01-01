@@ -72,7 +72,7 @@ export async function endEditHold(messageId: string): Promise<void> {
     const held = Object.entries((await readQueueFileFresh()).queues).find(([, rows]) => rows.some((r) => r.id === messageId && isEditHold(r)));
     if (!held) return;
     const sessionId = held[0];
-    const { deliverLanded, fenceNow, pendingSwitchContext } = await import('./engine-switch-io.js');
+    const { canCarry, carrying, deliverLanded, fenceNow, pendingSwitchContext } = await import('./engine-switch-io.js');
     const fence = await fenceNow(sessionId);
     // A switch that had only this message to land left what it carries on the record, for the session's next message: this one.
     const context = await pendingSwitchContext(sessionId);
@@ -83,9 +83,8 @@ export async function endEditHold(messageId: string): Promise<void> {
       row.status = 'pending';
       if (fence === null) delete row.stopFence;
       else if (fence !== undefined) row.stopFence = fence;
-      // A slash command stays as typed (engine-switch-io.ts stashSwitchContext).
-      const carries = !!context && !row.message.trimStart().startsWith('/');
-      if (carries) row.message = `${context.text}\n\n${row.message}`;
+      const carries = !!context && canCarry(row);
+      if (carries) row.message = carrying(row, context.text);
       return { carries };
     }, true, true);
     if (!out) return;

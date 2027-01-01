@@ -13,7 +13,7 @@ const RENEW_MS = 20_000;
 
 function say(messageId: string, open: boolean): void {
   // Not said (the connection is down, an older server): the message goes when its turn comes, as it always did.
-  wsClient.sendRpc('session:editing-queued', { messageId, open }).catch((e: Error) => log.warn('queued-edit', 'the server was not told of the editor', { messageId, open, error: e.message }));
+  wsClient.sendRpc('session:queue-editor', { messageId, open }).catch((e: Error) => log.warn('queued-edit', 'the server was not told of the editor', { messageId, open, error: e.message }));
 }
 
 /** The edit ended with nothing to save. */

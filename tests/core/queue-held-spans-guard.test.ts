@@ -94,6 +94,7 @@ describe('a delivered row that is queued again is measured from then', () => {
     'src/core/session-queue-park.ts': { times: 3, how: 'out of parked: parkRow called handedBack' },
     'src/core/sessions/cold-hold.ts': { times: 1, how: 'out of parked' },
     'src/core/sessions/delivery-retry.ts': { times: 1, how: 'out of parked' },
+    'src/core/sessions/edit-hold.ts': { times: 1, how: 'out of parked' },
     'src/core/sessions/engine-switch-io.ts': { times: 2, how: 'out of parked' },
     'src/core/sessions/session-stop.ts': { times: 1, how: 'out of parked' },
     'src/core/sessions/unread-lines.ts': { times: 1, how: 'handedBack' },

@@ -173,10 +173,10 @@ describe('a quote put in the composer leaves the chat where he reads', () => {
     expect(panel).toMatch(/const sendKeepsPlaceOn = useExperimental\('chat_send_keeps_place'\)/)
   })
 
-  it('the quote paths all bump the one prefill count, and the other count has one writer', () => {
+  it('the quote paths all bump the one prefill count, and no quote path bumps the other count', () => {
     // A passage, a card, a diff selection, a terminal block: each bumps prefillNonce (gated above), none the scroll counter.
     expect(codeLines(panel, 'setPrefillNonce(').length).toBeGreaterThanOrEqual(7)
-    expect(codeLines(panel, 'setComposerScrollNonce(').length, 'two writers of the other counter: requestComposerFocus and revealChatForPrefill').toBe(2)
+    expect(codeLines(panel, 'setComposerScrollNonce(').length, 'the writers of the other counter: requestComposerFocus, revealChatForPrefill, and words sent from an earlier session that arrive here').toBe(3)
   })
 })
 

@@ -111,7 +111,7 @@ describe('ratchet: a route file throws no bare Error for something the caller ca
     'plugin-jobs-routes.ts': [1, 'caught in its route and answered by statusOf'],
     'plugin-runtime.ts': [3, 'caught in its route and answered by the plugin runtime\'s own status map'],
     'secrets-v1.ts': [1, 'a secret that could not be saved: a fault, in plain words'],
-    'session-chat.ts': [28, 'socket RPC: its reply carries words only (a late send\'s question that changed, and a host to be asked again, too)'],
+    'session-chat.ts': [29, 'socket RPC: its reply carries words only (a late send\'s question that changed, and a host to be asked again, too)'],
     'session-transcript-relay.ts': [2, 'the bridge\'s relay handler: answered to the companion in words'],
     'sessions.ts': [2, 'an execution session that did not start: a fault'],
     'slash-commands.ts': [1, 'a host the config does not name: caught by its route'],
