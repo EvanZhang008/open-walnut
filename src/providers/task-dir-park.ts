@@ -142,8 +142,16 @@ async function heldOnNetwork(lender: string, git: GitRunner): Promise<string[]> 
 const treeObjects = async (repo: string, commit: string, git: GitRunner): Promise<string[]> =>
   nul(await git(repo, ['ls-tree', '-r', '-t', '-z', '--full-tree', commit])).flatMap((l) => /^\d{6} (?:blob|tree) ([0-9a-f]+)\t/.exec(l)?.[1] ?? [])
 
+/** The disk-write ledger of the server this runs in (daemon-runtime-types.ts noteDiskWrite). */
+type NoteWrite = (file: string, bytes: number) => void
+
+async function writeNoted(file: string, text: string, noteWrite?: NoteWrite): Promise<void> {
+  await fsp.writeFile(file, text)
+  noteWrite?.(file, Buffer.byteLength(text))
+}
+
 /** What HEAD and the index need that no network remote of a lender holds, in a pack of the clone's own of at most `maxBytes`. False: it cannot stand on its own. */
-async function ownItsObjects(repo: string, gitDir: string, lenders: string[], maxBytes: number, git: GitRunner): Promise<boolean> {
+async function ownItsObjects(repo: string, gitDir: string, lenders: string[], maxBytes: number, git: GitRunner, noteWrite?: NoteWrite): Promise<boolean> {
   const need = new Set(nul(await git(repo, [...QUIET, 'ls-files', '-s', '-z'])).flatMap((e) => /^1[02]\d{4} ([0-9a-f]+) /.exec(e)?.[1] ?? []))
   need.add((await git(repo, ['rev-parse', '--verify', 'HEAD^{commit}'])).trim())
   need.add((await git(repo, ['rev-parse', '--verify', 'HEAD^{tree}'])).trim())
@@ -154,7 +162,7 @@ async function ownItsObjects(repo: string, gitDir: string, lenders: string[], ma
   const hash = (await git(repo, ['pack-objects', '-q', base], [...need].map((id) => `${id}\n`).join(''))).trim()
   if ((await fsp.stat(`${base}-${hash}.pack`)).size <= maxBytes) {
     // A later `git gc` here leaves out what the lender holds that day, and with it this pack, unless it is marked to stay.
-    await fsp.writeFile(`${base}-${hash}.keep`, 'Walnut: what this parked checkout needs, whatever becomes of the repository it borrows from\n')
+    await writeNoted(`${base}-${hash}.keep`, 'Walnut: what this parked checkout needs, whatever becomes of the repository it borrows from\n', noteWrite)
     return true
   }
   for (const ext of ['idx', 'rev', 'pack']) await fsp.unlink(`${base}-${hash}.${ext}`).catch(() => { /* not written */ })
@@ -235,6 +243,7 @@ export async function parkCheckout(repoDir: string, ctx: {
   git: GitRunner; writeGit: GitRunner; dryRun?: boolean
   stopped?: () => boolean
   unused: () => boolean | Promise<boolean>
+  noteWrite?: NoteWrite
 }): Promise<ParkResult> {
   const { git, writeGit } = ctx
   try {
@@ -245,7 +254,7 @@ export async function parkCheckout(repoDir: string, ctx: {
     if (!(await gitVersionOk(repo, git))) return stays('git is older than 2.37')
     // Settings of ours and no file away: an ended run stopped before the files went.
     if ((await fsp.readFile(path.join(gitDir, 'info', 'sparse-checkout'), 'utf8').catch(() => '')).trim() === NO_PATH && !ctx.dryRun
-      && !marksFilesAway(await git(repo, [...QUIET, 'ls-files', '-v', '-z']))) await (await writeSettings(repo, gitDir, writeGit))()
+      && !marksFilesAway(await git(repo, [...QUIET, 'ls-files', '-v', '-z']))) await (await writeSettings(repo, gitDir, writeGit, ctx.noteWrite))()
     const odd = await oddSetting(repo, git)
     if (odd) return stays(odd)
     if (await operationInProgress(repo, git)) return stays('an operation in progress')
@@ -262,8 +271,8 @@ export async function parkCheckout(repoDir: string, ctx: {
     const before = await statusOf(repo, git)
     const putTimesBack = await timesOf(repo, gitDir)
     try {
-      if (lenders.length > 0 && !(await ownItsObjects(repo, gitDir, lenders, bytes * OWN_PACK_SHARE, git))) return stays('it cannot keep what it borrows')
-      const takeBack = await writeSettings(repo, gitDir, writeGit)
+      if (lenders.length > 0 && !(await ownItsObjects(repo, gitDir, lenders, bytes * OWN_PACK_SHARE, git, ctx.noteWrite))) return stays('it cannot keep what it borrows')
+      const takeBack = await writeSettings(repo, gitDir, writeGit, ctx.noteWrite)
       try {
         // A git command of a session since the files were read: another branch may be checked out now.
         const now = await lstat(path.join(gitDir, 'index'))
@@ -284,7 +293,7 @@ export async function parkCheckout(repoDir: string, ctx: {
 }
 
 /** The note and git's own sparse settings, before the index says which files are away. Returns what takes them back. */
-async function writeSettings(repo: string, gitDir: string, git: GitRunner): Promise<() => Promise<void>> {
+async function writeSettings(repo: string, gitDir: string, git: GitRunner, noteWrite?: NoteWrite): Promise<() => Promise<void>> {
   const info = path.join(gitDir, 'info')
   // The index first: with the settings gone and a file still marked as away, git would never show a
   // change of it, and the removal rule would take the checkout for clean. git ends both together. When
@@ -303,9 +312,9 @@ async function writeSettings(repo: string, gitDir: string, git: GitRunner): Prom
     await fsp.mkdir(info, { recursive: true })
     const exclude = path.join(info, 'exclude')
     const excluded = await fsp.readFile(exclude, 'utf8').catch(() => '')
-    if (!excluded.split('\n').includes(`/${PARKED_NOTE}`)) await fsp.writeFile(exclude, `${excluded}${excluded && !excluded.endsWith('\n') ? '\n' : ''}/${PARKED_NOTE}\n`)
-    await fsp.writeFile(path.join(repo, PARKED_NOTE), NOTE_TEXT)
-    await fsp.writeFile(path.join(info, 'sparse-checkout'), `${NO_PATH}\n`)
+    if (!excluded.split('\n').includes(`/${PARKED_NOTE}`)) await writeNoted(exclude, `${excluded}${excluded && !excluded.endsWith('\n') ? '\n' : ''}/${PARKED_NOTE}\n`, noteWrite)
+    await writeNoted(path.join(repo, PARKED_NOTE), NOTE_TEXT, noteWrite)
+    await writeNoted(path.join(info, 'sparse-checkout'), `${NO_PATH}\n`, noteWrite)
     await git(repo, ['config', 'extensions.worktreeConfig', 'true'])
     await git(repo, ['config', '--worktree', 'core.sparseCheckoutCone', 'false'])
     await git(repo, ['config', '--worktree', 'core.sparseCheckout', 'true'])

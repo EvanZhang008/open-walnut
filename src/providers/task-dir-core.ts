@@ -249,6 +249,8 @@ export interface PruneOptions {
   lenders?: () => Promise<BorrowAnswer | null>
   /** For `worktree prune` after a removal: a git the stop does not end. */
   cleanupGit?: GitRunner
+  /** The server's disk-write ledger. */
+  noteWrite?: (file: string, bytes: number) => void
   /**
    * Park each repo that stays (task-dir-park.ts), untouched since `idleBefore` and holding no folder of
    * the item's `keepPaths`; an item that names none keeps its repos whole. `openPaths`: read right before one is parked.
@@ -261,10 +263,11 @@ type PrunedDir = PruneResult['pruned'][number]
 async function parkInto(done: PrunedDir, dir: string, repoDir: string, ctx: {
   git: GitRunner; cleanupGit?: GitRunner; dryRun?: boolean; stop?: SweepStop
   openPaths: () => Promise<string[] | null>; unused: () => Promise<boolean>
+  noteWrite?: (file: string, bytes: number) => void
 }): Promise<{ later: boolean }> {
   const realDir = await real(repoDir)
   const res = await parkCheckout(repoDir, {
-    git: ctx.git, writeGit: cleanupGitOf(ctx), dryRun: ctx.dryRun, stopped: () => !!ctx.stop?.(),
+    git: ctx.git, writeGit: cleanupGitOf(ctx), noteWrite: ctx.noteWrite, dryRun: ctx.dryRun, stopped: () => !!ctx.stop?.(),
     unused: async () => {
       if (!(await ctx.unused())) return false
       const open = await ctx.openPaths().catch(() => null)
@@ -398,7 +401,7 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
       const idle = async () => await unused() && (await repoTouchedAt(repoDir, git)) < park!.idleBefore
       if (keepPaths!.some((p) => within(p, realRepo))) continue
       if (!(await idle())) { parkLater = true; continue }
-      if ((await parkInto(done, dir, repoDir, { git, cleanupGit: opts.cleanupGit, dryRun: opts.dryRun, stop: opts.stop, openPaths: park!.openPaths, unused: idle })).later) parkLater = true
+      if ((await parkInto(done, dir, repoDir, { git, cleanupGit: opts.cleanupGit, noteWrite: opts.noteWrite, dryRun: opts.dryRun, stop: opts.stop, openPaths: park!.openPaths, unused: idle })).later) parkLater = true
     }
     // Stopped inside it: what went is reported, nothing is stamped, and the rest is asked again.
     if (stoppedHere) {
@@ -444,6 +447,8 @@ export interface RepoPruneOptions {
   lenders?: () => Promise<BorrowAnswer | null>
   /** For `worktree prune` after a removal: a git the stop does not end. */
   cleanupGit?: GitRunner
+  /** The server's disk-write ledger. */
+  noteWrite?: (file: string, bytes: number) => void
 }
 
 /** A task id, or the id with the folders its recorded sessions work in (each keeps the clone holding it). */
@@ -552,7 +557,7 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
       if (stoppedHere) break
       const since = n === 0 ? Math.min(parkLatestBefore, opts.idleBefore) : opts.idleBefore
       if (r.at >= since || r.kind !== 'work' || done.repos.includes(path.relative(dir, r.dir)) || keepPaths.some((k) => within(k, r.real))) continue
-      await parkInto(done, dir, r.dir, { git, cleanupGit: opts.cleanupGit, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.openPaths, unused: async () => !opts.stop?.() && (await repoTouchedAt(r.dir, git)) < since })
+      await parkInto(done, dir, r.dir, { git, cleanupGit: opts.cleanupGit, noteWrite: opts.noteWrite, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.openPaths, unused: async () => !opts.stop?.() && (await repoTouchedAt(r.dir, git)) < since })
     }
     // Stopped inside it: what went is reported, it is not stamped, and the rest is asked again.
     if (stoppedHere) {

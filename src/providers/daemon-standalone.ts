@@ -7421,7 +7421,7 @@ async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Rec
     const openPaths = cmd.live === true ? taskDirOpenPaths(stop) : undefined
     const result = buildsOnly
       ? await pruneTaskBuilds(TASK_DIR_ROOT, ids, { busy, idleBefore, liveIdleBefore, openPaths, git: sweepGit(stop), stop })
-      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop), ...(typeof cmd.parkBefore === 'number' && Number.isFinite(cmd.parkBefore) ? { park: { openPaths: taskDirOpenPaths(stop), idleBefore: Math.min(cmd.parkBefore, Date.now() - 3_600_000) } } : {}) })
+      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, noteWrite: options.noteDiskWrite, stop, lenders: taskDirLenders(stop), ...(typeof cmd.parkBefore === 'number' && Number.isFinite(cmd.parkBefore) ? { park: { openPaths: taskDirOpenPaths(stop), idleBefore: Math.min(cmd.parkBefore, Date.now() - 3_600_000) } } : {}) })
     if (result.pruned.length > 0 || result.kept.length > 0) logMsg('info', buildsOnly ? 'task dir builds pruned' : 'task dirs pruned', { pruned: result.pruned, kept: result.kept })
     return { ...result }
   })
@@ -7440,7 +7440,7 @@ async function cmdTaskDirPruneRepos(ws: ServerWebSocket<WsData>, id: number, cmd
     // Read anew right before each removal (pruneOpenTaskRepos asks once per clone it is about to delete).
     const openPaths = taskDirOpenPaths(stop)
     const parkLatestBefore = typeof cmd.parkLatestBefore === 'number' && Number.isFinite(cmd.parkLatestBefore) ? { parkLatestBefore: cmd.parkLatestBefore } : {}
-    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { idleBefore, ...parkLatestBefore, openPaths, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
+    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { idleBefore, ...parkLatestBefore, openPaths, git: sweepGit(stop), cleanupGit: sweepCleanupGit, noteWrite: options.noteDiskWrite, stop, lenders: taskDirLenders(stop) })
     const pruned = result.pruned.filter((p) => p.repos.length > 0)
     if (pruned.length > 0) logMsg('info', 'task dir idle repos removed', { pruned })
     const parked = result.pruned.filter((p) => p.parked || p.whole).map(({ taskId, parked, whole }) => ({ taskId, parked, whole }))

@@ -206,7 +206,10 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
     const first = clone(dir, 'first', now - 9 * DAY, (r) => { write(path.join(r, 'src/new.txt'), big(9)); git(r, 'add', '.'); git(r, 'commit', '-qm', 'beside') }, '--shared')
     const second = path.join(dir, 'second')
     git(dir, 'clone', '-q', '--shared', first, second)
-    expect((await parkCheckout(second, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })).parked).toBe(true)
+    const noted: string[] = []
+    expect((await parkCheckout(second, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true, noteWrite: (file, bytes) => { if (bytes > 0) noted.push(path.basename(file)) } })).parked).toBe(true)
+    // The disk-write ledger hears each file this writes itself (git's own writes are another process's).
+    expect(noted).toEqual(expect.arrayContaining(['exclude', PARKED_NOTE, 'sparse-checkout']))
     const packs = path.join(second, '.git/objects/pack')
     const pack = fs.readdirSync(packs).find((f) => f.endsWith('.idx'))!
     const blobs = git(second, 'verify-pack', '-v', path.join(packs, pack)).split('\n').filter((l) => / blob /.test(l)).map((l) => l.split(' ')[0])
