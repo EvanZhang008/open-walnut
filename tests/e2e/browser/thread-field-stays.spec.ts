@@ -144,7 +144,7 @@ for (const [i, [view, w, h]] of PLACES.entries()) {
     await shown(card, field)
   })
 
-  test(`another question comes as he speaks his answer: ${where}`, async ({ page, request }) => {
+  test(`another question comes as he speaks his answer, which goes to the first: ${where}`, async ({ page, request }) => {
     test.setTimeout(180_000)
     await useSyntheticMic(page)
     const engine = await stubEngine(page), n = `3${i}`, { task, card } = await drawn(page, request, n, asking(n, FIRST), view, [w, h]), field = fieldOf(card, FIRST)
@@ -167,6 +167,9 @@ for (const [i, [view, w, h]] of PLACES.entries()) {
     engine.phase = 'recovered'
     await mic.click()
     await expect(field, 'all he said, what came after the question too').toHaveValue(FULL, { timeout: 20_000 })
+    // Sent, it is the answer to the question he spoke it for, and the other one waits on.
+    await field.press('Enter')
+    await expect.poll(() => answers(request, task, n), { timeout: 20_000 }).toMatchObject({ [FIRST.ask]: ['reply'], [SECOND.ask]: ['waits'] })
   })
 }
 

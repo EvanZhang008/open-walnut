@@ -470,6 +470,9 @@ test('above the chat, a dictation into his answer holds the card, his caret else
   await expect(field, 'his spoken words, in the field he spoke into').toHaveValue(FULL, { timeout: 20_000 })
   await expect(card).toContainText(FIRST.ask)
   await page.screenshot({ path: `${STILLS}/dictated.png`, animations: 'disabled' })
+  // Sent, it is the answer to the question he spoke it for, and the other one waits on.
+  await field.press('Enter')
+  await expect.poll(() => kept(request, task, n), { timeout: 20_000 }).toEqual([['reply'], ['waits']])
 })
 
 for (const by of ['the arrows to another thread and back', 'the key that says one more waits'] as const) test(`above the chat, the question that waits comes as he steps on with the bar's keys: ${by}`, async ({ page, request }) => {
