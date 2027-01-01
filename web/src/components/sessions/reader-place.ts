@@ -281,6 +281,8 @@ export function keepFrom(box: HTMLElement, place: ReaderPlace, mark: Mark, el: E
  */
 export interface KeptLine { keys: string[]; tag: string; said: string; nth: number; top: number }
 
+const KEPT_KEYS = 2;
+
 /** A short sum of an element's words. */
 function saidIn(el: Element): string {
   const words = el.textContent ?? '';
@@ -293,7 +295,8 @@ function saidIn(el: Element): string {
 export function linesToKeep(box: HTMLElement): KeptLine[] {
   const lines = readerPlaceIn(box)?.lines ?? [];
   return lines.filter((m) => m.nth >= 0 && m.keys.length > 0)
-    .map((m) => ({ keys: m.keys, tag: m.tag, said: saidIn(m.el), nth: m.nth, top: Math.round(m.top * 10) / 10 }));
+    // A run of many calls wears a key for each: the first say which row it is.
+    .map((m) => ({ keys: m.keys.slice(0, KEPT_KEYS), tag: m.tag, said: saidIn(m.el), nth: m.nth, top: Math.round(m.top * 10) / 10 }));
 }
 
 /** What each kept line is drawn as, once found: asked for again every frame while a place is held. */
@@ -303,8 +306,10 @@ const drawnLines = new WeakMap<KeptLine, Element>();
 export function keptLineAt(box: HTMLElement, line: KeptLine): { top: number; bottom: number } | null {
   const was = drawnLines.get(line);
   if (was?.isConnected && box.contains(was)) { const at = standing(was); if (at) return at; }
+  const length = Number.parseInt(line.said, 10);
   for (const row of box.querySelectorAll<HTMLElement>(rowsWearing(line.keys))) {
-    const el = [...row.getElementsByTagName(line.tag)].filter((e) => saidIn(e) === line.said)[line.nth];
+    // By their length first: a line not drawn yet is looked for every frame, among all of its row's.
+    const el = [...row.getElementsByTagName(line.tag)].filter((e) => (e.textContent ?? '').length === length && saidIn(e) === line.said)[line.nth];
     const at = el ? standing(el) : null;
     if (el && at) { drawnLines.set(line, el); return at; }
   }
