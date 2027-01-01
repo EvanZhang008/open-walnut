@@ -303,7 +303,7 @@ rt = max(rts, key=order)
 # The smallest screen first: an SE, then a mini, then the plain small one of a year (iPhone 17e).
 def small(t):
     n = t["name"]
-    return 3 if n.startswith("iPhone SE") else 2 if n.endswith(" mini") else 1 if re.match(r"iPhone \d+e$", n) else 0
+    return 3 if n.split()[1:2] == ["SE"] else 2 if n.endswith(" mini") else 1 if re.match(r"\S+ \d+e$", n) else 0
 at = max((t for t in types(rt) if small(t)), key=small, default=None) if sys.argv[1:] == ["1"] else None
 print(rt["identifier"], (at or (types(rt) or rt["supportedDeviceTypes"])[-1])["identifier"])' "$SMALL") \
       || refuse 69 "no iOS simulator runtime on this Mac (Xcode > Settings > Components)" missing
