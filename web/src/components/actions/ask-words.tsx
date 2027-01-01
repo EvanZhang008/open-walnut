@@ -12,13 +12,16 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useS
 import type { Task } from '@open-walnut/core';
 import type { ActionItem } from '@open-walnut/user-status';
 import type { ImageAttachment } from '@/api/chat';
+import type { OrgThread } from '@/api/org-threads';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { FieldNote } from '@/components/org/thread-sending';
+import { questionOf } from './ask-pages';
 import { AskedContext, useDecisionField } from '@/components/org/card-field-slot';
 import { LOOK_MS, writesIn } from '@/components/org/answer-held';
-import { WENT_LINE, writtenForLine, type OpenDecision } from '@/components/org/card-field-target';
+import { WENT_LINE, decisionOf, writtenForLine, type OpenDecision } from '@/components/org/card-field-target';
 import { answerMessage } from '@/components/org/org-ask-form';
-import { askedDrafts, begunFor, goneWords } from '@/components/org/thread-box-draft';
+import { asAsked } from '@/components/org/kept-question';
+import { askedDrafts, begunFor, draftOfAsked, goneWords, keepAsked } from '@/components/org/thread-box-draft';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { composesIn } from '@/utils/composer-caret-keep';
@@ -26,8 +29,6 @@ import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { log } from '@/utils/log';
 import { resolveTaskSessionId } from '@/utils/session-status';
 
-/** What names an item's question, the same while the item goes by its words (ActionItem.decision). */
-export const questionOf = (i: Pick<ActionItem, 'id' | 'decision'>): string => i.decision ?? i.id;
 /** Where the words for a task's asks are kept: no thread has such an id. */
 const placeOf = (taskId: string): string => `task-${taskId}`;
 const askedBy = (i: ActionItem): OpenDecision => ({ id: questionOf(i), ask: i.summary, question: i.summary });
@@ -36,6 +37,19 @@ export const useAskedOf = (taskId: string, i: ActionItem | undefined) => {
   const id = i && questionOf(i), words = i?.summary ?? '';
   return useMemo(() => (id === undefined ? null : { id: placeOf(taskId), asked: { id, ask: words, question: words }, named: true as const }), [taskId, id, words]);
 };
+
+/** The words he writes for the task's ask on the card of the thread that holds it (ThreadAskCard.tsx, a task with no Threads) are this task's too: kept by the same record, they are found here once it asks something else. */
+export function useThreadAskWords(taskId: string, held: { t: OrgThread; it: ActionItem } | null): void {
+  const at = held && JSON.stringify([held.t.id, decisionOf(asAsked(held.t)), askedBy(held.it)]);
+  useEffect(() => {
+    if (!at) return undefined;
+    const [thread, its, asked] = JSON.parse(at) as [string, OpenDecision, OpenDecision];
+    let draft = draftOfAsked(thread, its);
+    const keep = () => { draft = draftOfAsked(thread, its) ?? draft; if (draft) keepAsked(placeOf(taskId), asked, draft, true); };
+    keep();
+    return onDraftKeys(keep);
+  }, [taskId, at]);
+}
 
 /** The fields of the card in `root` that take words. */
 const fieldsOf = (root: Element | null): HTMLTextAreaElement[] => [...(root?.querySelectorAll<HTMLTextAreaElement>('.ask-card .org-answer-words textarea[data-draft-key]') ?? [])];

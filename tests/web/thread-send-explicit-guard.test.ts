@@ -43,6 +43,7 @@ const ANSWER_TEXT: Record<string, { n: number; why: string }> = {
   'src/core/user-status.ts': { n: 1, why: 'the one writer (askAnswerText)' },
   'src/core/card-answer.ts': { n: 1, why: 'its reader\'s head (cardAnswerReadings); it writes none' },
   'web/src/components/org/org-ask-form.ts': { n: 1, why: 'answerMessage: an ask\'s answer, its form\'s wording' },
+  'web/src/components/org/ThreadAskCard.tsx': { n: 1, why: 'words from the card he still writes on for a question of the task asked no more: his own press, and the text says which question' },
   'web/src/components/actions/ask-words.tsx': { n: 1, why: 'words he began for a question of the task asked no more: his own press, and the text says which question' },
   'web/src/components/org/OrgInlineAnswer.tsx': { n: 4, why: 'an ask\'s own controls: its box, an option, a multi-choice Send, its Acknowledge' },
   'ios-native/Walnut/Views/Tasks/ActionNeededView.swift': { n: 6, why: 'the phone\'s ask row: the writer, its wrapper, its box, its option buttons, its Acknowledge' },

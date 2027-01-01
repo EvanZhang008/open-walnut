@@ -373,7 +373,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     />
   );
   // Its choices and his own answer, in its box; a card with no boxes has them in its answer row. A letter has its own.
-  const asked = useMemo(() => ({ id: t.id, asked: decisionOf(asks), box: boxes.decision?.key }), [t.id, asks, boxes.decision?.key]);
+  const asked = useMemo(() => ({ id: t.id, asked: decisionOf(asks), box: boxes.decision?.key, ask: t.ask_id }), [t.id, t.ask_id, asks, boxes.decision?.key]);
   const choices = <AskedContext.Provider value={asked}><DecisionChoices t={asks} onFollowUp={answerBelow} state={state} field={{ owner: undefined }} /></AskedContext.Provider>;
   const heldAnswer = isLetter ? <ThreadLetterAnswer t={asks} leave={leave} /> : onItem ? <ThreadChoiceAnswer t={asks} leave={leave} /> : null;
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).

@@ -18,6 +18,7 @@ const CALLERS: Record<string, string> = {
   'components/sessions/reply-thread-line.tsx': 'the chat row opens it under the message first (ThreadInPlaceContext)',
   'components/org/ThreadLinkOpener.tsx': 'reached only when no window opener is set (utils/thread-link-open.ts asks openThreadHere first)',
   'components/org/TopThread.tsx': 'Show all, on a thread of the task it stands above',
+  'components/actions/SessionActionStrip.tsx': 'the card of words he did not send, on a thread of the task it stands above; in a chat that shows its Threads, there',
   'components/org/ThreadAskCard.tsx': 'the list of the task whose ask it is',
   'components/org/ThreadIdMark.tsx': 'the id of a card, on the node whose list draws it; on a card read elsewhere it copies (SeenElsewhere)',
   'components/artifacts/ArtifactMade.tsx': HERE_FIRST,

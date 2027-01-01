@@ -23,7 +23,7 @@ import { replyBoxOf, type CardBox, type CardBoxes } from './thread-card-boxes-mo
  * The decision open in the card now (its slot holds an entry, not held by the user's choice): decisionOf names it.
  * `id` and `ask` say which decision it is; `question` is only the words its line shows.
  */
-export interface OpenDecision { id: string; ask: string; question: string }
+export interface OpenDecision { id: string; ask: string; question: string; /** Of the thread's own ask: the id it is asked by, the same as when it was its task's. */ askId?: string }
 
 /**
  * Which decision the card asks, by the thread's own record of it, the same while its drawing changes
@@ -34,10 +34,10 @@ export interface OpenDecision { id: string; ask: string; question: string }
  * rename of the thread would make the same open letter "no longer open". The title is only the words
  * the line shows where the decision has none of its own.
  */
-export function decisionOf(t: { ask?: string; title: string; heldAsk?: { id: string; ask: string }; letter?: { id: string }; choice?: { board: string; id: string } }): OpenDecision {
+export function decisionOf(t: { ask?: string; title: string; heldAsk?: { id: string; ask: string }; letter?: { id: string }; choice?: { board: string; id: string }; askId?: string }): OpenDecision {
   const id = t.heldAsk ? `ask:${t.heldAsk.id}` : t.letter ? `letter:${t.letter.id}` : t.choice ? `choice:${t.choice.board}:${t.choice.id}` : 'own';
   const ask = t.heldAsk?.ask ?? t.ask ?? '';
-  return { id, ask, question: ask || t.title };
+  return { id, ask, question: ask || t.title, ...(id === 'own' && t.askId ? { askId: t.askId } : {}) };
 }
 
 /** What the field's words were begun for. */

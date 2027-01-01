@@ -401,7 +401,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // Words he left on one that is in the line no more: its whole card, those words in its field.
   const openLeft = (t: OrgThread) => {
     const of = byConversation([t], shared, now, facts, made);
-    unsentInto(t.id, of.flatMap(boxesIn).map((b) => b.key), of[0] && boxesIn(of[0]).at(-1)?.key);
+    const boxes = of.flatMap(boxesIn);
+    // With no box to reply on, they stand at the closed card's end, where they are kept.
+    if (boxes.length || !t.closed) unsentInto(t.id, boxes.map((b) => b.key), of[0] && boxesIn(of[0]).at(-1)?.key);
     const id = threadKey(t);
     landed.current = drawn.current = null;
     setBackTo({ was: { id, t, c: { id, t, b: null } as unknown as Conversation, decides: false, asks: false, needs: false, name: t.title, said: '' }, key: id, id, thread: t.id, name: t.title, ack: undefined, word: '', at: Date.now(), left: true });

@@ -72,9 +72,7 @@ const SURFACES: Record<string, { kind: Kind; why: string }> = {
   'web/src/components/org/org-ask-form.ts': { kind: 'line', why: 'askSummary: the words of a rail row, drawn by OrgTaskRail, which turns a thread\'s Needs you to its card first' },
   'web/src/components/actions/ActionNeeded.tsx': { kind: 'none', why: 'the Action needed items: a thread is no item (action-needed.ts ACTION_KIND_OF_SOURCE)' },
   'web/src/components/org/thread-card-decision.tsx': { kind: 'none', why: 'the thread card\'s own decision; the items it reads are what else a close left him, one line above the choices' },
-  'web/src/components/org/OrgThreads.tsx': { kind: 'none', why: 'the thread card itself' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { kind: 'none', why: 'a thread\'s Board choice, answered on the thread card' },
-  'web/src/components/org/ThreadDecisionOnly.tsx': { kind: 'none', why: 'a thread\'s own decision, drawn inside that thread\'s card in the chat; the status item it reads is the held ask of that thread' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { kind: 'none', why: 'a thread\'s decision letter, answered on the thread card' },
   'web/src/components/org/org-answered.ts': { kind: 'none', why: 'tells an answered ask from a new one' },
   'web/src/components/org/OrgBrief.tsx': { kind: 'none', why: 'the Brief\'s freshness key' },
@@ -94,7 +92,7 @@ const GUARDED_MOUNT: Record<string, RegExp[]> = {
     /<ActionNeeded task=\{task\} \{\.\.\.\(held \? \{ accepts: \(i: \{ id: string \}\) => i\.id !== held\.item \}/,
   ],
   'web/src/components/org/ThreadAskCard.tsx': [
-    /const own = askThreadOf\(task\.user_status\);\s*const held = own \? null : heldAskThreadOf\(task\.user_status\);[\s\S]*if \(!ref \|\| \(held && !t\)\) return null;[\s\S]*<ThreadItem\b/,
+    /const own = [^;\n]* : askThreadOf\(task\.user_status\);\s*const held = own \? null : shown \?\? null;[\s\S]*const t = held \? held\.t :[\s\S]*if \(!ref\) return null;[\s\S]*<ThreadItem\b/,
   ],
 }
 
@@ -108,7 +106,7 @@ const HELD_MOUNTS: Record<string, { why: string; re?: RegExp }> = {
   'web/src/components/actions/SessionActionStrip.tsx': { why: 'the strip above a holder only\'s chat: the held thread\'s card, the item left out (a keeper\'s top lists the thread itself: stripItems)', re: /const held = useHeldAskThread\(task\);[\s\S]*\{held && <ThreadAskCard\b[\s\S]*it\.id !== held\?\.item/ },
   'web/src/components/org/OrgThreads.tsx': { why: 'the thread card itself: its held AskCard is the item, under threads_one_card or ask_threads', re: /const held = holds && !closed && !asked \? t\.heldAsk : undefined;/ },
   'web/src/components/actions/ActionNeeded.tsx': { why: 'the item cards themselves, mounted by the files above' },
-  'web/src/components/org/thread-card-decision.tsx': { why: 'the thread card drawn as boxes: its held ask card\'s parts (useAskCardParts) in its decision box, its tools in the card\'s foot (round 2, B1; one tree with the other kinds, 2026-12-17)', re: /const ask = useAskCardParts\(kind === 'held' && heldItem && owner && held \? \{\s*task: owner, item: heldItem,/ },
+  'web/src/components/org/thread-card-decision.tsx': { why: 'the thread card drawn as boxes: its held ask card\'s parts (useAskCardParts) in its decision box, its tools in the card\'s foot (round 2, B1; one tree with the other kinds, 2026-12-17)', re: /const ask = useAskCardParts\(kind === 'held' && heldItem && owner && held \? \{\s*task: owner, item: askSlot\?\.alone \?\? heldItem,/ },
   'web/src/components/tasks/SearchAskLine.tsx': { why: 'a search hit folded to one line; opened, its items as a search result (the answer still files on the thread: thread-capture.ts)' },
 }
 

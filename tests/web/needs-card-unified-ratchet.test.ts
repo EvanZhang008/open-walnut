@@ -139,7 +139,7 @@ describe('every source of choices keeps its buttons on a thread card', () => {
     const threads = read('web/src/components/org/OrgThreads.tsx');
     const held = /const heldItem = [^\n]+/.exec(threads)?.[0] ?? '';
     expect(held, 'the thread card takes the held item whatever its kind').not.toMatch(/kind ===/);
-    expect(threads).toMatch(/<AskCard task=\{owner\} item=\{heldItem\}/);
+    expect(threads).toMatch(/<AskCard task=\{owner\} item=\{askSlot\?\.alone \?\? heldItem\}/);
     const card = read('web/src/components/actions/ActionNeeded.tsx');
     for (const kind of ACTION_KINDS) expect(card, `AskCard answers a ${kind}`).toMatch(new RegExp(`['"]${kind}['"]`));
   });

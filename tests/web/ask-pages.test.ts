@@ -192,7 +192,7 @@ describe('an ask answered on its thread card is answered in the task\'s block to
 
   it('the thread card answers a held ask through that mark', () => {
     const card = readFileSync(join(WEB, '../org/ThreadAskCard.tsx'), 'utf8');
-    expect(card).toMatch(/askSlot: \{ onAnswer: answeredHeld\b/);
+    expect(card).toMatch(/askSlot: \{ onAnswer: alone \? wentAlone : answeredHeld\b/);
     expect(card).toMatch(/const answeredHeld = [\s\S]{0,400}markAskAnswered\(task\.id, item, items, said\)[\s\S]{0,200}if \(failure\) unmark\(\)/);
   });
 });

@@ -81,7 +81,7 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   // Which question stood as he began "Reply to thread...", beside its draft: a JSON record, never his words.
   'components/org/thread-light-reply.tsx': { 'forKey(draft)': { calls: 1, why: 'record' } },
   // What he had before him as he began a reply, beside its draft: a JSON record, never his words.
-  'components/org/words-begun.ts': { 'seenKey(draft)': { calls: 2, why: 'record' } },
+  'components/org/words-begun.ts': { 'seenKey(draft)': { calls: 2, why: 'record' }, 'asksKey(draft)': { calls: 1, why: 'record' }, key: { calls: 1, why: 'record' } },
   'components/tasks/QuickTaskComposer.tsx': { QUICK_TASK_DRAFT: { calls: 1, why: 'form' } },
   'components/board/BoardReplyDock.tsx': { draftKey: { calls: 2, why: 'seed' }, baseKey: { calls: 1, why: 'seed' } },
   'pages/MainPage.tsx': { 'draftComposerKey(leftmostDraft.id)': { calls: 1, why: 'check' } },

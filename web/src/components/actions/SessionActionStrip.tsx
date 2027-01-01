@@ -8,7 +8,7 @@
  * first thread there instead (org/TopThread.tsx), under the items that are not threads yet (a live
  * prompt, an approval), which still lead as they do today and are not counted in its "1 / N".
  */
-import { memo, useMemo, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useContext, useMemo, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { ActionItem } from '@open-walnut/user-status';
 import { keepsThreads } from '@open-walnut/keeps-threads';
@@ -30,6 +30,7 @@ import { tryingSizes } from '@/utils/size-try';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useNow } from '@/components/approvals/ApprovalPrompts';
 import { ActionNeeded } from './ActionNeeded';
+import { WordsLeft, useThreadAskWords, useWordsLeft } from './ask-words';
 import { AskFoldLine, FOLD_WORDS } from './AskFold';
 import { useAsksStill } from './ask-pages';
 import { overOnCard } from '@/components/org/answered-asks-here';
@@ -44,6 +45,11 @@ import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
 import { useAnswerHeld } from '@/components/org/answer-held';
+import { LeftWords } from '@/components/org/OneCardFoot';
+import { useOpenThread } from '@/components/org/open-thread';
+import { askThreadFocus } from '@/components/org/thread-focus';
+import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
+import { useLeftUnsent } from '@/components/org/words-not-sent';
 
 const NONE_UNDELIVERED: readonly UndeliveredAnswer[] = [];
 
@@ -62,7 +68,8 @@ export const SessionActionStrip = memo(function SessionActionStrip({ task, sessi
   // A leader the user turned Threads off for (threads_modes) shows none of its threads here either.
   const modes = useExperimental('threads_modes');
   if (top && task && keepsThreads(task, everyTask, modes)) return <SessionTop task={task} sessionId={sessionId} actions={on} threadsOpen={threadsOpen} float={float} undelivered={undelivered} />;
-  if (!on || !task?.user_status?.actions?.length) return null;
+  // A task that asks nothing now may still have the card he writes an answer on.
+  if (!on || !task) return null;
   return <PlainStrip task={task} sessionId={sessionId} />;
 });
 
@@ -122,10 +129,14 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
   const awake = (task.user_status?.actions ?? []).filter((it) => awakeAt(it, now));
   // Its thread's card is fitted as the first thread of a chat with Threads is; the items alone keep to their third, scrolling.
   const going = useRef<(() => void) | null>(null);
-  const room = useTopRoom(!!held && !hidden && awake.length > 0, false, false, going);
+  const room = useTopRoom(!!held && !hidden, false, false, going);
+  // Words for a question over since stand under what it asks now, as under the item's own card: with no Threads there is no other place to open them in.
+  const all = task.user_status?.actions ?? [];
+  useThreadAskWords(task.id, held);
+  const words = useWordsLeft(room, task.id, all, held?.it ?? all.find((it) => it.kind === 'ask'));
   const rest = held ? awake.filter((it) => it.id !== held.item) : awake;
   const turn = useStripTurn(task.id, held && !hidden ? rest.length : 0);
-  if (!awake.length) return null;
+  if (!awake.length && !held && !words.left.length) return null;
   // The same room as the top of a chat with Threads (top-thread.css .session-top).
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
   return (
@@ -134,10 +145,13 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
       {hidden
         ? <StripLine task={task} items={awake} onShow={() => setHidden(false)} />
         : (<>
-          {!turn.on && <>{held && <ThreadAskCard task={task} onClose={() => setHidden(true)} {...(rest.length ? { bar: <StripKey items={rest} onShow={turn.take} /> } : {})} />}</>}
-          {rest.length > 0 && <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now) && it.id !== held?.item} onHide={() => setHidden(true)} />}
-          {held && turn.on && <StripLine task={task} items={awake.filter((it) => it.id === held.item)} onShow={turn.back} />}
+          {!turn.on && <>{held && <ThreadAskCard task={task} held={held} onClose={() => setHidden(true)} {...(rest.length ? { bar: <StripKey items={rest} onShow={turn.take} /> } : {})} />}</>}
+          {/* Beside a card he still writes on, though the task asks something else, that is one key over it: a card of its own took the room from his field. */}
+          {rest.length > 0 && (!held?.over || turn.on) && <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now) && it.id !== held?.item} onHide={() => setHidden(true)} />}
+          {held && turn.on && <StripLine task={task} items={[held.it]} onShow={turn.back} />}
         </>)}
+      {/* The items' own block says them where it is drawn. */}
+      {(hidden || !rest.length) && <WordsLeft task={task} sessionId={sessionId} {...words} />}
     </div>
     </ChatBeside.Provider>
   );
@@ -708,7 +722,9 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at).filter(asksStill) : [];
   // Threads being worked on keep the top's one line even with none for him.
   const topShown = list.length > 0 && !threadsOpen;
-  const shown = items.length > 0 || topShown;
+  // Words he stepped on from, on a card closed since: said under the card that came in its place (words-not-sent.tsx).
+  const left = useLeftUnsent(threadsOpen ? null : threads.threads, task.id, paged.t?.id), openThread = useOpenThread(), host = useContext(ReplyThreadContext);
+  const shown = items.length > 0 || topShown || left.length > 0;
   const [hidden, setHidden] = useTopHidden();
   const turn = useStripTurn(task.id, topShown && !hidden ? items.length : 0);
   const going = useRef<(() => void) | null>(null);
@@ -731,6 +747,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => asksStill(it) && stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
       {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} live={answering.live} onStepOn={answering.stepOn} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
         {...(turn.on ? { onUnfold: turn.back } : items.length > 0 ? { stripKey: <StripKey items={items} onShow={turn.take} /> } : {})} />)}
+      {left.length > 0 && <LeftWords key={paged.t?.id ?? ''} of={left} onOpen={(t) => { if (host?.chat === task.id) { askThreadFocus(task.id, t.id); host.showOwn(); } else openThread(task.id, t.id); }} />}
     </div>
     </ChatBeside.Provider>
   );

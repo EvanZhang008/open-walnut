@@ -226,10 +226,11 @@
 .top-thread-pos { flex: none; font-variant-numeric: tabular-nums; color: var(--fg); font-weight: 500; white-space: nowrap; }
 /* The strip's items where the strip has no room (snug and tighter, above): the bar says how many wait and brings them
    (SessionActionStrip StripKey). A card with no bar of its own has one for this alone, its × at the end of that row. */
-.session-top:not([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-bar .is-strip-key,
-.session-top:not([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-bar.is-strip-bar { display: none; }
+.session-top:not([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-bar:not(.is-over) .is-strip-key,
+.session-top:not([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-bar.is-strip-bar:not(.is-over) { display: none; }
 .top-thread-bar.is-strip-bar { min-height: 24px; padding: 0 26px 0 8px; }
-.session-top:is([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) > .thread-ask-card.has-strip-bar > .thread-ask-card-close { top: 0; }
+.session-top:is([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) > .thread-ask-card.has-strip-bar > .thread-ask-card-close,
+.session-top > .thread-ask-card.is-over > .thread-ask-card-close { top: 0; }
 .top-thread-bar.is-strip-bar > .top-thread-elsewhere:first-child { margin-left: 0; }
 .top-thread-bar > .top-thread-elsewhere { flex: 0 1 auto; min-width: 0; }
 .top-thread-bar > .top-thread-elsewhere > .top-thread-elsewhere-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

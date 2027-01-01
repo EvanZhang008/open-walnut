@@ -77,7 +77,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   heldWords?: HeldDecision | null;
   leave: CardLeave; onFollowUp: OnFollowUp; state: OrgThreadsState;
   /** The list's own answer and tools for a held ask (the lead's Tasks page). */
-  askSlot?: { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode };
+  askSlot?: { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode; /** The item as it is answered by itself, on no thread: its task asks something else since (ThreadAskCard.tsx). */ alone?: ActionItem };
   box: BoxesProps;
   /** The card head names the thread, its title and its line (threads_conversation_status): a question its title says by whole words is not drawn again. */
   head?: boolean;
@@ -95,7 +95,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   // Its letter waits for nothing any more: the question is answered in the card's own field, like any other.
   const byLetter = useAnswersLetter(given), kind = put === 'letter' && !byLetter ? 'needs' : put;
   const fields = useAnswerFields(true);
-  const boxKey = boxes.decision?.key, asks = useMemo(() => (kind ? { id: t.id, asked: decisionOf(t), box: boxKey } : null), [kind, t, boxKey]);
+  const boxKey = boxes.decision?.key, asks = useMemo(() => (kind ? { id: t.id, asked: decisionOf(t), box: boxKey, ask: t.heldAsk?.id ?? t.askId } : null), [kind, t, boxKey]);
   const source = threadSummarySource(t);
   const words = (text: string) => <AgentText compact inline {...source} text={text} shortLinks testId="org-thread-decision-ask" />;
   // The held decision's description (the node's reply, whole), once: drawn as a box's answer is.
@@ -114,7 +114,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   // field, his focus and his words in it (2026-12-17: the held kind drew them inside AskCard, the
   // others beside it, and each flip mounted every box field anew).
   const ask = useAskCardParts(kind === 'held' && heldItem && owner && held ? {
-    task: owner, item: heldItem, thread: t, background: null, greys: leave.greys,
+    task: owner, item: askSlot?.alone ?? heldItem, ...(askSlot?.alone ? {} : { thread: t }), background: null, greys: leave.greys,
     onAnswer: (id, said, drewTo, pressed) => { const gone = leave.answer(said, drewTo, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; },
     ...(heldAbove ? { questionAbove: true } : {}), ...(askSlot?.tools ? { tools: askSlot.tools } : {}),
   } : null);

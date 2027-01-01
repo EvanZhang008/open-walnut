@@ -15,6 +15,9 @@ import { sameQuestion } from '../../../../src/core/asks-through-turn';
 import { onTasksHeard } from '@/api/task-heard';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 
+/** What names an item's question, the same while the item goes by its words (ActionItem.decision). */
+export const questionOf = (i: Pick<ActionItem, 'id' | 'decision'>): string => i.decision ?? i.id;
+
 /** One ask answered from here: the item as it was, what was said, its place among the pages, and
  *  the other asks shown with it (it stays only beside one of them: a later ask starts afresh).
  *  `gone`: the status has dropped it since, so the same id coming back is a new ask; who saw it leave, see `AsksBy`. `onCard`: on the thread card that held it.

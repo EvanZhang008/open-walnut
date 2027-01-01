@@ -48,6 +48,7 @@ import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { missingStays, useStayRows } from './stay-row-read';
 import { AckStaysStoreContext, stayAttrsOf, staysModel, useAckStaysOf, type StayAttrs } from './ack-stay-store';
 import type { Writers } from './closed-reason';
+import { answerFields, useWrittenHeld } from './answer-held';
 import { goneBetween, goneKey, stayGone } from './gone-stay';
 import { answeredThereBetween, anyUntold, asSeenTill, picksFollowed, stayThere } from './answered-there-stay';
 import { NoStayClock } from './stay-ring';
@@ -162,7 +163,7 @@ const keepAs = (name: string) => (m: AckStays): void => { if (m.stays.size) kept
 const keepUnder = (name: { readonly current: string | undefined }) => (m: AckStays): void => { if (name.current) keepAs(name.current)(m); };
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
-export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
+export function useAckStay(served: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
   const every = !!opts?.every;
   const tillInput = !!opts?.placeTillInput;
   const folds = !!opts?.folds;
@@ -190,6 +191,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
   const [refused, setRefused] = useState<readonly string[]>([]);
   const base = on && held.key === key ? held.m : NO_STAYS;
+  // A card he writes on is taken by no other's write: it greys only once he is through with his words (answer-held.ts).
+  const given = useWrittenHeld(served, key, (t) => on && !base.stays.has(t.id) && (!drawnOnly || openCards.current.has(t.id) || answerFields(t).length > 0));
   // The node's rows, with a held card's own row read on its own when the list holds it no more (stay-row-read.ts).
   const { rows: live, away } = useStayRows(opts?.node ?? key, given.threads, base);
   // The page's minute, only while a card is greyed (minute-clock.ts): what his view lists is read at it.

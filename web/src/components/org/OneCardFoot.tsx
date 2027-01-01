@@ -18,6 +18,7 @@ import { cardDraftKey, unsentOn } from './thread-box-draft';
 import { wordsIn, wordsToField } from './words-taken-back';
 import { useVoiceSent } from './voice-sent';
 import { whyNotSent } from './kept-press';
+import { forgetBegun } from './words-begun';
 
 /** What he did last here. */
 export interface Did { /** What it says he did, where no press of a box does. */ say?: string; /** An Acknowledge of a question beside the thread's own, which waits still (ack-grace.ts). */ grace?: string; /** What he had chosen there before, and had gone: with this taken back, it is the last he did again. */ before?: Did; /** The thing as he left it, for the way back to it. */ was: Shown; /** It asked him to decide as he answered: `was` is after it. */ asked?: true; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
@@ -122,7 +123,10 @@ export function LeftWords({ of, onOpen }: { of: readonly OrgThread[]; onOpen: (t
   const [gone, setGone] = useState<ReadonlyMap<string, ReadonlyArray<readonly [key: string, held: string]>>>(new Map()), going = useRef(gone), [all, setAll] = useState(false);
   going.current = gone;
   // Only what stood here at his press: words he wrote there since, from another place, are kept.
-  useEffect(() => () => { for (const held of going.current.values()) for (const [k, was] of held) if (draftNow(k) === was) discardDraft(k); }, []);
+  const ends = useRef(() => {});
+  ends.current = () => { for (const held of going.current.values()) for (const [k, was] of held) if (draftNow(k) === was) { discardDraft(k); forgetBegun(k); } };
+  // A page that is reloaded or closed ends with no unmount.
+  useEffect(() => { const go = () => ends.current(); window.addEventListener('pagehide', go); return () => { window.removeEventListener('pagehide', go); go(); }; }, []);
   const drop = (id: string, on: boolean) => setGone((g) => { const next = new Map(g); if (on) next.set(id, unsentOn(id).map((k) => [k, draftNow(k)] as const)); else next.delete(id); return next; });
   const left = of.filter((t) => ids.includes(t.id)), shown = all ? left : left.slice(-2);
   return left.length === 0 ? null : (

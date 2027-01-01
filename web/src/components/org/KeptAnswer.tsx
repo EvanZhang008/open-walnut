@@ -31,7 +31,7 @@ import { useLightCard } from './light-card';
 import { GaveContext, useHeldWords } from './held-press';
 import { ACK_WORD, choseWord, REPLIED_WORD } from './stay-words';
 import { questionKey } from './one-card-still';
-import { forgetBegun, hadTo, noteBegun } from './words-begun';
+import { forgetBegun, hadTo, noteAsks, noteBegun } from './words-begun';
 import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { FollowUpRefused } from './thread-follow-up-send';
 import { DecisionAckKey } from './decision-ack-key';
@@ -121,7 +121,7 @@ function KeptAnswer({ t, live, to, here, onGave }: { t: OrgThread; live: OrgThre
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
           onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider></LightOptionsPlace>}
         <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} draft={draft} kept={{ held: !!gave, words: gave?.typed }} field={
-          <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={ownField} draft={draft} held={!!gave} answers={ALWAYS} onWords={(v) => { if (!gave) noteBegun(draft, v, null, undefined, hadTo(t)); }} onSend={typed} />
+          <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={ownField} draft={draft} held={!!gave} answers={ALWAYS} onWords={(v) => { if (!gave) { noteBegun(draft, v, null, undefined, hadTo(t)); noteAsks(draft, v.trim() ? id : undefined); } }} onSend={typed} />
         } /></div></StayInRow.Provider>
         <DecisionAckKey waits={ackKey} acked={!!gave?.acked} onAck={gave ? null : () => { setWhy(''); send(DECISION_ACK_TEXT).catch((e: unknown) => setWhy(e instanceof FollowUpRefused ? e.message : 'Not sent. Try again.')); }} />
         {why && <div className="org-answer-error" role="alert">{why}</div>}

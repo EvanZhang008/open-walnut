@@ -7,6 +7,7 @@
  */
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Task } from '@open-walnut/core';
+import type { ActionItem } from '@open-walnut/user-status';
 import { cardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { DecisionOnly } from '@/components/sessions/thread-refs-context';
@@ -18,6 +19,7 @@ import { answersChoice } from './ThreadChoiceAnswer';
 import { answersLetter } from './ThreadLetterAnswer';
 import type { OnFollowUp } from './thread-follow-up-send';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
+import { askItemOf, useAskItem } from './answer-held';
 import { asAsked } from './kept-question';
 import { useCardBoxes } from './thread-card-boxes';
 import { storedOfHeld, type CardBox } from './thread-card-boxes-model';
@@ -42,10 +44,10 @@ const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').
  * holds its task's ask draws the boxes of the thread as stored). One reading for this box and for the
  * Time view's conversations (thread-time-model.ts). Pure.
  */
-export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: ReadonlySet<string>; oneCard: boolean; askThreads: boolean }) {
+export function decisionOf(t: OrgThread, a: { owner: Task | undefined; shared: ReadonlySet<string>; oneCard: boolean; askThreads: boolean; /** The ask's item as its card holds it (answer-held.ts useAskItem). */ item?: ActionItem | undefined }) {
   const asks = asAsked(t);
   const held = (a.oneCard || a.askThreads) && !t.closed && !t.askedIn ? t.heldAsk : undefined;
-  const heldItem = held ? a.owner?.user_status?.actions?.find((i) => i.id === held.id && !i.snoozedUntil) : undefined;
+  const heldItem = held ? a.item ?? askItemOf(held.id, a.owner) : undefined;
   const kind = decisionKindOf({ t: asks, held: !!held, item: !!heldItem && !!a.owner, oneCard: a.oneCard, letter: answersLetter(asks), choice: !t.closed && answersChoice(asks) });
   const words = held ? heldDecisionOf(t, wholeQuestion(heldItem, held.ask), a.shared) : null;
   return { kind, held, heldItem, words, stored: held ? storedOfHeld(t, words?.boxReply ?? null) : t };
@@ -78,7 +80,8 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const leave = useLeaveCard(state, t.id);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
-  const { kind: asksNow, held, heldItem, words, stored } = useMemo(() => decisionOf(t, { owner, shared, oneCard, askThreads }), [t, owner, shared, oneCard, askThreads]);
+  const item = useAskItem(t, owner);
+  const { kind: asksNow, held, heldItem, words, stored } = useMemo(() => decisionOf(t, { owner, shared, oneCard, askThreads, item }), [t, owner, shared, oneCard, askThreads, item]);
   const kind = asksNone || (answered && t === live) ? null : asksNow;
   const heldWords = useMemo(() => (words && flat(words.detail) === flat(said) ? { ...words, detail: '' } : words), [words, said]);
   const view = useMemo(() => cardView(stored, shared, { reply: true }), [stored, shared]);

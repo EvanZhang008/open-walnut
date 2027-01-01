@@ -88,12 +88,14 @@ const { ThreadDecisionOnly } = await import('../../web/src/components/org/Thread
 const { initComposerCaretKeep } = await import('../../web/src/utils/composer-caret-keep')
 
 type Went = { text: string; box?: { re: string; replies?: string[] } }
+/** The question each send of `went` names, where it names one. */
+let named: (string | undefined)[] = []
 let went: Went[] = [], takes = true, saved: unknown
 // What a card of a task below sends goes to that task by its own path: the server's answer is the thread as it is then.
 vi.mock('../../web/src/components/org/thread-follow-up-send', async (real) => ({
   ...(await real<object>()),
-  replyBelow: async (_to: unknown, _key: unknown, text: string, _images: unknown, from: { box?: Went['box'] }) => {
-    went.push({ text, ...(from.box ? { box: from.box } : {}) })
+  replyBelow: async (_to: unknown, _key: unknown, text: string, _images: unknown, from: { box?: Went['box']; press?: { ask?: string } }) => {
+    named.push(from.press?.ask); went.push({ text, ...(from.box ? { box: from.box } : {}) })
     return { thread: saved, message: { id: 'tm-0c00000000a1', at: new Date().toISOString(), text, via: 'follow-up' } }
   },
 }))
@@ -104,7 +106,7 @@ let root: Root | null = null
 let host: HTMLElement
 beforeAll(async () => { wrapLocalStorageWrites(); await initDraftSync() })
 beforeEach(() => {
-  went = []; takes = true
+  went = []; named = []; takes = true
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -121,7 +123,7 @@ async function leave() { focused = null; if (root) { const was = root; root = nu
 /** A reload: the card drawn from nothing. */
 async function again() { await leave(); root = createRoot(host) }
 
-const follow = async (_id: string, text: string, _images?: unknown, box?: Went['box']) => { went.push({ text, ...(box ? { box } : {}) }); return takes }
+const follow = async (_id: string, text: string, _images?: unknown, box?: Went['box'], _took?: unknown, _seen?: unknown, press?: { ask?: string }) => { named.push(press?.ask); went.push({ text, ...(box ? { box } : {}) }); return takes }
 const source = (t: Thread) => ({ threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {}, leave: () => () => {} }) as never
 function List({ t, alone, asks }: { t: Thread; alone: boolean; asks: boolean }) {
   const task = owner(asks), list = useAckStay(source(t), 'node-garden', { every: true } as never)
@@ -183,7 +185,7 @@ describe('words he wrote for one question', () => {
     expect(gone()).toBe(1)
   })
 
-  it('stand under the card once it asks another, with that said, and go as a plain reply', async () => {
+  it('stand under the card once it asks another, with that said, and go as a plain reply that names the question they were written for', async () => {
     await draw(asking(BARK))
     await type(answer()!, SAYS)
     await draw(asking(BED))
@@ -192,8 +194,9 @@ describe('words he wrote for one question', () => {
     expect(host.textContent).toContain(GONE_LINE)
     await send(holding(SAYS)!)
     expect(went).toHaveLength(1)
-    // A reply to a message, by its name: an answer to what is asked names none, or the question.
+    // A reply to a message, by its name, and the question they were for by its own: no answer to what is asked now.
     expect(went[0]).toMatchObject({ text: SAYS, box: { re: expect.any(String) } })
+    expect(named[0]).toBe(BARK.askId)
     expect(options()).toEqual(['Delete', 'Keep'])
     expect(answer()!.value).toBe('')
   })

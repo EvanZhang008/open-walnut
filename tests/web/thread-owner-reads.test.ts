@@ -30,6 +30,7 @@ const HANDED: Record<string, string> = {
   backingNode: 'src/core/org/thread-at-work.ts', isOrgNode: 'src/core/org/org-tree.ts', resolveTaskSessionId: 'web/src/utils/session-status.ts',
   placeViewer: `${CARDS}/useThreadPlaces.ts`, useGroupsByState: `${CARDS}/thread-list-place.ts`, otherOwner: `${CARDS}/thread-card-answer.tsx`,
   useItemDetails: `${CARDS}/thread-light-item-details.tsx`, decisionOf: `${CARDS}/ThreadDecisionOnly.tsx`, factsOf: `${CARDS}/OneCardView.tsx`,
+  askItemOf: `${CARDS}/answer-held.ts`, useAskItem: `${CARDS}/answer-held.ts`,
 }
 /** Where a card holding its task's own ask takes the task whole: it goes by the task's identity (thread-item-same.ts sameOwner). */
 const HELD_ASK = new Set(['AskCard', 'useAskCardParts'])

@@ -46,6 +46,7 @@ const CARD: Record<string, Kind> = {
   LateLine: as('banner'),
   // "Outdated" with its reason (threads_organize, ThreadOutdated.tsx): one more line of words among the card's lines.
   ThreadOutdated: as('banner'),
+  WordsAtEnd: never('words he left on a closed card: the top draws one he writes on as it was before the close'),
   AskedIn: as('banner'),
   'org-thread-held-said': never('drawn only off the boxed card (!boxed): there it is a box'),
   'org-thread-held-ask': as('banner'),

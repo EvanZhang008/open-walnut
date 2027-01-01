@@ -12,7 +12,7 @@
  */
 import { clearDraft, draftHash, draftHolds, moveDraft, draftKey, draftKeysWith, onDraftKeys, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { NOT_SENT } from './not-sent';
-import { begunOn, moveBegun } from './words-begun';
+import { asksOf, begunOn, moveBegun, noteAsks } from './words-begun';
 import { decisionOf, lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
 import { askedAs } from './kept-question';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -50,13 +50,15 @@ export const boxDraftKey = (threadId: string, key: string): string => draftKey('
 export const decisionDraftKey = (threadId: string, { id, ask }: OpenDecision): string => draftKey('thread-follow', threadId, 'decision', draftHash(id === 'own' ? `${id}\n${ask}` : id));
 /** The field of a task's ask, wherever that is answered (OrgInlineAnswer.tsx). */
 export const askReplyDraftKey = (sessionId: string | null | undefined, askId: string): string => draftKey('ask-reply', String(sessionId), askId);
+/** `key` is the field of the ask `askId`, in whichever session it is asked. */
+export const repliesToAsk = (key: string, askId: string): boolean => key.startsWith(draftKey('ask-reply', '')) && key.endsWith(`:${askId}`);
 
 /** Beside a decision's key: the key his words for it are under, where its field has one of its own kind (an ask's, a letter's, a Board choice's). */
 const AT = ':at';
 /** Every question of the thread he has written words for: its own key, and the draft they are in. */
 function decisionDrafts(threadId: string): Array<{ key: string; draft: string }> {
   const of = draftKey('thread-follow', threadId, 'decision');
-  return draftKeysWith(FOLLOW).filter((k) => (k === of || k.startsWith(`${of}:`)) && !k.endsWith(':seen') && !k.endsWith(`:${NOT_SENT}`)).flatMap((k) => {
+  return draftKeysWith(FOLLOW).filter((k) => (k === of || k.startsWith(`${of}:`)) && !['seen', 'asks', NOT_SENT].some((x) => k.endsWith(`:${x}`))).flatMap((k) => {
     if (!k.endsWith(AT)) return [{ key: k, draft: k }];
     const draft = readDraftJson<unknown>(k);
     return typeof draft === 'string' ? [{ key: k.slice(0, -AT.length), draft }] : [];
@@ -72,8 +74,15 @@ export const heldAsks = (t: OrgThread): string[] => t.messages.flatMap((m) => ((
 export const wroteAnswer = (threadId: string): boolean => decisionDrafts(threadId).length > 0;
 /** The drafts that hold words he wrote for a question the thread does not ask now (`asked`: all it does). One an older version kept with no question named is none it asks. */
 export const goneWords = (threadId: string, asked: readonly OpenDecision[]): string[] => { const open = askedDrafts(threadId, asked); return [...new Set(decisionDrafts(threadId).map((d) => d.draft))].filter((d) => !open.has(d) && draftHolds(d)); };
-/** The drafts his words for the questions `asked` are in. */
-export const askedDrafts = (threadId: string, asked: readonly OpenDecision[]): ReadonlySet<string> => { const keys = new Set(asked.map((a) => decisionDraftKey(threadId, a))); return new Set([...keys, ...decisionDrafts(threadId).filter((d) => keys.has(d.key)).map((d) => d.draft)]); };
+/**
+ * The drafts his words for the questions `asked` are in. A question is the same one by its id, whoever asks it: its task's report, or the
+ * thread itself once the report asks another beside it, where its field has another key (words-begun.ts asksOf).
+ */
+export const askedDrafts = (threadId: string, asked: readonly OpenDecision[]): ReadonlySet<string> => {
+  const keys = new Set(asked.map((a) => decisionDraftKey(threadId, a))), ids = new Set(asked.flatMap((a) => a.askId ?? (a.id.startsWith('ask:') ? a.id.slice(4) : [])));
+  const held = new Set([...ids].map((id) => decisionDraftKey(threadId, { id: `ask:${id}`, ask: '', question: '' })));
+  return new Set([...keys, ...decisionDrafts(threadId).filter((d) => keys.has(d.key) || held.has(d.key) || ids.has(asksOf(d.draft) ?? '')).map((d) => d.draft)]);
+};
 /** The field `draft` of the question `asked`, of a kind with a key of its own: said beside the question while it holds words, so they are found once the thread asks it no more. `named`: with the question itself, for a place that says it then (begunFor). */
 export function keepAsked(threadId: string, asked: OpenDecision, draft: string, named = false): void {
   const key = decisionDraftKey(threadId, asked), at = `${key}${AT}`, had = readDraftJson<unknown>(at);
@@ -128,6 +137,8 @@ export function wordsBackFrom(threadId: string, decision: OpenDecision, into: st
   const reply = box === undefined ? null : boxReplyDraftKey(threadId, box), own = decisionDraftKey(threadId, decision);
   // Begun in the question's own key, where this place answers it in a field of its kind's.
   if (own !== into && shownDraft(own).trim() && !shownDraft(into).trim()) moveWords(own, into);
+  // Or in the field it had while another asked it: the same question by its id.
+  for (const from of askedDrafts(threadId, [decision])) if (from !== into && shownDraft(from).trim() && !shownDraft(into).trim()) moveWords(from, into);
   for (const [from, to] of [[cardDraftKey(threadId), cardTargetKey(threadId)], ...(reply ? [[reply, begunKey(reply)]] : [])] as Array<[string, string]>) {
     if (shownDraft(into).trim()) return;
     if (shownDraft(from).trim() && sameLock(parsedLock(readDraftJson<unknown>(to)), lockOf(decision))) moveWords(from, into, to);
@@ -155,8 +166,8 @@ const DECISION = 'decision';
 
 /** A draft of a card's field or Reply: the thread he wrote it on, and the message (or the card's own words) it is a Reply to. */
 interface Wrote { key: string; thread: string; to?: string }
-/** The records kept beside a Reply's draft: what it was begun for, what he had before him, that it did not go. */
-const BESIDE: ReadonlySet<string> = new Set(['for', 'seen', 'at', NOT_SENT]);
+/** The records kept beside a Reply's draft: what it was begun for, the question it names, what he had before him, that it did not go. */
+const BESIDE: ReadonlySet<string> = new Set(['for', 'seen', 'asks', 'at', NOT_SENT]);
 /** The message a box's key starts with. */
 const messageIn = (key: string | undefined): string | undefined => key?.split(':')[0];
 const parsed = new WeakMap<readonly string[], Wrote[]>();
@@ -236,5 +247,9 @@ export const unsentOn = (threadId: string): string[] => [...new Set([...draftKey
 /** Those words brought in sight, whatever became of the question they were for: what waits in the Reply of one of its boxes (`boxes`) stands there; the rest goes into the Reply of the box `box` (none: the card's own field). */
 export function unsentInto(threadId: string, boxes: readonly string[], box: string | undefined): void {
   const into = box ? boxReplyDraftKey(threadId, box) : cardDraftKey(threadId), stands = new Set(boxes.map((k) => boxReplyDraftKey(threadId, k)).concat(into));
-  for (const k of unsentOn(threadId)) if (!stands.has(k)) moveDraft(k, into);
+  for (const k of unsentOn(threadId)) if (!stands.has(k)) {
+    // They still name their question there, unless other words of his stand in that field.
+    const asks = draftHolds(into) ? undefined : asksOf(k);
+    if (moveDraft(k, into)) { noteAsks(k, undefined); if (asks) noteAsks(into, asks); }
+  }
 }

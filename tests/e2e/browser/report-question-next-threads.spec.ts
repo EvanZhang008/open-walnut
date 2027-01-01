@@ -1,0 +1,273 @@
+/**
+ * A task's report asks a question, drawn as a card of its Threads, and asks another one while he types his answer. The card he writes on
+ * stays, his caret and every letter with it, above the chat, in the List and on Card; the new question waits beside it. Words he did not
+ * send are there, or said with a key that opens them, after a reload. Sent, they go to the question they were written for, and the new one
+ * waits on. Real server, real keys, invented garden words. With Threads kept out of it: report-question-next.spec.ts.
+ */
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { FULL, stubEngine, useSyntheticMic } from './stt-failure-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+import { removeTask, send, startNode } from './thread-reply-card-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const STILLS = process.env.MY_OUT ?? 'test-results/report-question-next-threads'
+const FLAGS = [...PROD, 'action_needed_everywhere', 'top_thread', 'ask_threads', 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_ack_every_card', 'threads_kept_by_walnut', 'threads_reply_said']
+const SIZES = [[1568, 995], [390, 844]] as const
+const FIRST = { ask: 'Pine bark or oak bark?', ask_options: [{ label: 'Pine' }, { label: 'Oak' }] }
+const SECOND = { ask: 'May I dig out the old rose bed?', ask_options: [{ label: 'Dig it out' }, { label: 'Leave it' }] }
+const OVER = 'The bark is ordered already'
+const WORDS = 'Yes, the coarse one please', MORE = ', two bags for the long bed'
+const made: string[] = []
+let release: RestoreServerFlags | undefined
+
+test.describe.configure({ mode: 'parallel' })
+test.setTimeout(240_000)
+test.beforeAll(async ({ request }) => {
+  if (PORT === 3456) throw new Error('These checks write tasks: run them on a test server, never production')
+  release = await holdServerFlags(request, (await discoverBrowserFixture(PORT)).walnutHome, { ...LIVE_THREADS_FLAGS, ...Object.fromEntries(FLAGS.map((k) => [k, true])) })
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of made) await removeTask(request, id) })
+
+interface Row { id: string; title: string; state: string; closed?: { why?: string } }
+const rowsOf = async (request: APIRequestContext, task: string): Promise<Row[]> => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Row[] }).threads
+const report = async (request: APIRequestContext, { task, sid }: { task: string; sid: string }, q: object) => {
+  const res = await request.put(`/api/v1/tasks/${task}/report`, { headers: { 'x-walnut-caller-sid': sid }, data: { state: 'needs', ask_kind: 'single', user_kind: 'user_own', user_kind_why: 'Only he knows the garden', ...q } })
+  expect(res.ok(), await res.text()).toBe(true)
+}
+const panelOf = (page: Page, sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+type Where = 'top' | 'strip' | 'list' | 'card'
+const open = async (page: Page, sid: string, where: Where): Promise<Locator> => {
+  const panel = panelOf(page, sid)
+  if (where === 'top' || where === 'strip') return panel.getByTestId('session-top')
+  const pane = panel.getByTestId('threads-only-view')
+  await pane.getByTestId(where === 'list' ? 'org-threads-view-list' : 'org-threads-view-card').click({ timeout: 60_000 })
+  return pane
+}
+async function asked(page: Page, request: APIRequestContext, [w, h]: readonly [number, number], where: Where) {
+  const { task: { id: task } } = await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Long bed ${where} ${w} ${STAMP}`, project: `Garden ${STAMP}`, source: 'local' })
+  made.push(task)
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, where === 'strip' ? { threads_on: false } : { threads_on: true, ...(where === 'top' ? {} : { threads_only: true }) })
+  await send(request, 'patch', `/api/tasks/${task}`, { phase: 'NEED_ACTION' })
+  await report(request, { task, sid }, FIRST)
+  await expect.poll(async () => (await rowsOf(request, task)).map((t) => t.title), { timeout: 60_000 }).toEqual([FIRST.ask])
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page); await pinPageFlags(page, FLAGS, []); await seedColumns(page, [sid]); await loadHome(page)
+  const root = await open(page, sid, where), id = (await rowsOf(request, task))[0]!.id
+  const ask = ((await (await request.get(`/api/tasks/${task}`)).json()) as { task: { status_report: { ask_id: string } } }).task.status_report.ask_id
+  return { task, sid, root, id, ask }
+}
+const still = (page: Page, name: string) => page.screenshot({ path: `${STILLS}/${name}.png`, animations: 'disabled' })
+/** What is drawn of the question `id`: its card, or on Card the one on show. */
+const cardOf = (root: Locator, where: Where, id: string) => (where === 'card' ? root.getByTestId('one-card-list') : root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`))
+
+const says = async (request: APIRequestContext, sid: string): Promise<string> =>
+  ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? ''
+const caretOf = (field: Locator) => field.evaluate((el) => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])
+const asksNow = async (request: APIRequestContext, task: string) => (await rowsOf(request, task)).filter((t) => !t.closed && t.state === 'needs').map((t) => t.title)
+/** The report asks the second question and says that the first is over (`close_why`); `beside`: it says nothing of it, and the first waits on. */
+async function moveOn(request: APIRequestContext, at: { task: string; sid: string }, beside = false) {
+  await report(request, at, { ...SECOND, ...(beside ? {} : { close_why: OVER }) })
+  // On a card of its own each, or, with Threads off, the two of them among the task's own questions.
+  if (beside) await expect.poll(async () => {
+    const { task } = (await (await request.get(`/api/tasks/${at.task}`)).json()) as { task: { user_status?: { actions?: Array<{ summary: string }> } } }
+    return [...new Set([...(task.user_status?.actions ?? []).map((i) => i.summary), ...await asksNow(request, at.task)])].sort()
+  }, { timeout: 30_000 }).toEqual([SECOND.ask, FIRST.ask])
+  else await expect.poll(async () => (await rowsOf(request, at.task)).find((t) => t.title === FIRST.ask)?.closed?.why, { timeout: 60_000 }).toBeTruthy()
+}
+/** The field of the panel that holds `words`, where he can send them. */
+async function fieldWith(page: Page, sid: string, words: string): Promise<Locator> {
+  const all = panelOf(page, sid).locator('textarea:not([aria-disabled="true"])').filter({ visible: true }), values = () => all.evaluateAll((x) => x.map((f) => (f as HTMLTextAreaElement).value))
+  await expect.poll(values, { timeout: 20_000 }).toContain(words)
+  return all.nth((await values()).indexOf(words))
+}
+/**
+ * His `words` are with the agent and the new one waits. They are stored on the first question's card by the id of that question; a task with
+ * no Threads has no such card (`chat`), and is told in the message itself which question they are for.
+ */
+async function named(request: APIRequestContext, { task, sid, id, ask }: { task: string; sid: string; id: string; ask: string }, words: string, chat = false) {
+  await expect.poll(() => says(request, sid), { timeout: 60_000 }).toContain(chat ? `Answer to "${FIRST.ask}": ${words}` : words)
+  const { threads } = (await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; onQuestion?: { askId?: string } }> }> }
+  const his = threads.flatMap((t) => t.messages.filter((m) => m.text.includes(words)).map((m) => [t.id, m.onQuestion?.askId]))
+  expect(his, 'the card and the question they are stored on').toEqual(chat ? [] : [[id, ask]])
+  expect(await asksNow(request, task), 'the new question waits').toEqual([SECOND.ask])
+}
+const WHERE = ['top', 'strip', 'list', 'card'] as const
+
+for (const [w, h] of SIZES) for (const where of WHERE) test(`the report asks another question as he types: his card, words and caret stay, and they are said after a reload: ${where}, ${w}`, async ({ page, request }) => {
+  const { task, sid, root, id, ask } = await asked(page, request, [w, h], where)
+  const card = cardOf(root, where, id), field = card.locator('textarea').filter({ visible: true }).first()
+  await field.click({ timeout: 60_000 })
+  await page.keyboard.type(WORDS)
+  // He goes back into his words, and types on in the middle of them as the question changes.
+  const at = WORDS.indexOf(' please')
+  for (let i = WORDS.length; i > at; i--) await page.keyboard.press('ArrowLeft')
+  const typing = page.keyboard.type(MORE, { delay: 90 })
+  await moveOn(request, { task, sid })
+  await typing
+  // The page has heard of it, and its next looks are over.
+  await page.keyboard.press('Shift', { delay: 3_000 })
+  const whole = WORDS.slice(0, at) + MORE + WORDS.slice(at)
+  await still(page, `live-${where}-${w}`)
+  await expect(field).toHaveValue(whole)
+  await expect(field).toBeFocused()
+  expect(await caretOf(field), 'his caret, where he typed').toEqual([at + MORE.length, at + MORE.length])
+  await expect(field).toBeInViewport({ ratio: 1 })
+  await expect(card).toContainText(FIRST.ask)
+  await expect(card).not.toContainText('Dropped by')
+  // The new one waits beside it, said in one line over his card.
+  if (where === 'strip') await expect(root).toContainText('1 more waits on you')
+  if (where === 'top') await expect(root).toContainText('Decision on')
+  await page.reload()
+  const again = await open(page, sid, where)
+  await expect(again).toContainText(SECOND.ask, { timeout: 60_000 })
+  if (where === 'strip') {
+    // With no Threads there is no other place for them: they stand under the new question, in a field of their own.
+    const own = again.getByTestId('ask-words-left').locator('textarea')
+    await expect(own).toHaveValue(whole)
+    await expect(again.getByTestId('ask-words-left')).toContainText(FIRST.ask)
+    await still(page, `reload-${where}-${w}`)
+    await own.click()
+  } else {
+    const left = again.getByTestId('one-card-left-words')
+    await expect(left).toContainText('Not sent')
+    await expect(left).toContainText(WORDS.slice(0, 20))
+    await still(page, `reload-${where}-${w}`)
+    await left.getByTestId('one-card-left-open').click()
+    await (await fieldWith(page, sid, whole)).click()
+    await still(page, `opened-${where}-${w}`)
+  }
+  await page.keyboard.press('Enter')
+  await named(request, { task, sid, id, ask }, whole, where === 'strip')
+  await still(page, `sent-${where}-${w}`)
+})
+
+for (const [w, h] of SIZES) for (const where of WHERE) test(`another question comes beside the one he answers: his card, words and caret stay, and are there after a reload: ${where}, ${w}`, async ({ page, request }) => {
+  const { task, sid, root, id, ask } = await asked(page, request, [w, h], where)
+  const card = cardOf(root, where, id), field = card.locator('textarea').filter({ visible: true }).first()
+  await field.click({ timeout: 60_000 })
+  await page.keyboard.type(WORDS)
+  const typing = page.keyboard.type(MORE, { delay: 90 })
+  await moveOn(request, { task, sid }, true)
+  await typing
+  await page.keyboard.press('Shift', { delay: 3_000 })
+  await still(page, `beside-${where}-${w}`)
+  await expect(field).toHaveValue(WORDS + MORE)
+  await expect(field).toBeFocused()
+  expect(await caretOf(field)).toEqual([(WORDS + MORE).length, (WORDS + MORE).length])
+  await expect(field).toBeInViewport({ ratio: 1 })
+  await expect(card).toContainText(FIRST.ask)
+  // The bar says that the other one waits, once.
+  if (where === 'strip') { await expect(root).toContainText('1 more waits on you'); await expect(root.getByTestId('thread-ask-card-more')).toHaveCount(0) }
+  await page.reload()
+  const again = await open(page, sid, where)
+  await expect(again).toContainText(/Pine bark or oak bark|May I dig out/, { timeout: 60_000 })
+  await page.keyboard.press('Shift', { delay: 2_000 })
+  await still(page, `beside-reload-${where}-${w}`)
+  // The first question waits on: its card is there, or one press of the bar away.
+  const his = async () => (await panelOf(page, sid).locator('textarea').filter({ visible: true }).evaluateAll((x) => x.map((f) => (f as HTMLTextAreaElement).value))).includes(WORDS + MORE)
+  if ((where === 'top' || where === 'strip') && !await his()) await again.getByRole('button', { name: /^(\d+ more waits? on you|Decision on)/ }).first().click()
+  if (where === 'card' && !await his()) await page.keyboard.press('ArrowRight')
+  await (await fieldWith(page, sid, WORDS + MORE)).click()
+  await page.keyboard.press('Enter')
+  await named(request, { task, sid, id, ask }, WORDS + MORE, where === 'strip')
+  await still(page, `beside-sent-${where}-${w}`)
+})
+
+test('the card opened again has them in its field, and they name the question they were written for', async ({ page, request }) => {
+  const { task, sid, root, id, ask } = await asked(page, request, SIZES[0], 'list')
+  await cardOf(root, 'list', id).locator('textarea').filter({ visible: true }).first().click({ timeout: 60_000 })
+  await page.keyboard.type(WORDS)
+  await moveOn(request, { task, sid })
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  const went = new Promise<string | undefined>((done) => page.on('websocket', (ws) => ws.on('framesent', (f) => { const x = String(f.payload); if (x.includes('session:send') && x.includes(WORDS)) done((JSON.parse(x) as { payload: { threadAsk?: string } }).payload.threadAsk) })))
+  await page.reload()
+  const again = await open(page, sid, 'list')
+  await again.getByTestId('one-card-left-open').click({ timeout: 60_000 })
+  await cardOf(again, 'list', id).getByText('Reopen', { exact: true }).click()
+  await expect.poll(async () => (await rowsOf(request, task)).find((t) => t.id === id)?.closed).toBeFalsy()
+  await page.keyboard.press('Shift', { delay: 2_000 })
+  await still(page, 'reopened-list-1568')
+  await (await fieldWith(page, sid, WORDS)).click()
+  await page.keyboard.press('Enter')
+  expect(await went, 'the question the send names').toBe(ask)
+  // That question ended and was opened again by hand: they stand under it as his reply.
+  await expect.poll(() => says(request, sid), { timeout: 60_000 }).toContain(WORDS)
+  const { threads } = (await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; re?: string }> }> }
+  expect(threads.flatMap((t) => t.messages.filter((m) => m.text.includes(WORDS)).map((m) => [t.id, m.re]))).toEqual([[id, 'opener']])
+  expect(await asksNow(request, task), 'the new question waits').toEqual([SECOND.ask])
+})
+
+test('Discard lets them go, and nothing says them after a reload', async ({ page, request }) => {
+  const { task, sid, root, id } = await asked(page, request, SIZES[0], 'top')
+  await cardOf(root, 'top', id).locator('textarea').filter({ visible: true }).first().click({ timeout: 60_000 })
+  await page.keyboard.type(WORDS)
+  await moveOn(request, { task, sid })
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  // He steps on to the new question: what he left on the other is said under it.
+  await root.getByTestId('top-thread-prev').click()
+  await expect(root).toContainText(SECOND.ask)
+  const left = root.getByTestId('one-card-left-words')
+  await expect(left).toContainText(WORDS, { timeout: 10_000 })
+  await still(page, 'stepped-top-1568')
+  await left.getByTestId('one-card-left-drop').click()
+  await expect(left).toContainText('Discarded')
+  await page.reload()
+  const again = await open(page, sid, 'top')
+  await expect(again).toContainText(SECOND.ask, { timeout: 60_000 })
+  await expect(again.getByTestId('one-card-left-words')).toHaveCount(0)
+})
+
+for (const where of WHERE) test(`letters an input method composes, and a recording, hold his card till their words are in: ${where}`, async ({ page, request }) => {
+  await useSyntheticMic(page)
+  const engine = await stubEngine(page, '')
+  const { task, sid, root, id } = await asked(page, request, SIZES[0], where)
+  const card = cardOf(root, where, id), field = card.locator('textarea').filter({ visible: true }).first(), mic = card.locator('.mic-btn').filter({ visible: true }).first()
+  await field.click({ timeout: 60_000 })
+  const cdp = await page.context().newCDPSession(page)
+  for (const text of ['n', 'ni']) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  await moveOn(request, { task, sid })
+  await page.keyboard.press('Shift', { delay: 2_000 })
+  await cdp.send('Input.imeSetComposition', { text: 'nih', selectionStart: 3, selectionEnd: 3 })
+  // "ni", as the input method writes it.
+  await cdp.send('Input.insertText', { text: '\u4f60' })
+  await expect(field).toHaveValue('\u4f60')
+  await expect(field).toBeFocused()
+  // Emptied while he speaks: the recording alone holds it.
+  await page.keyboard.press('Backspace')
+  await mic.click()
+  await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
+  await page.keyboard.press('Shift', { delay: 2_500 })
+  await expect(mic, 'it records on').toHaveClass(/mic-recording/)
+  engine.phase = 'recovered'
+  await mic.click()
+  await expect(field).toHaveValue(FULL, { timeout: 20_000 })
+  await expect(card).toContainText(FIRST.ask)
+})
+
+for (const [w, h] of SIZES) for (const where of WHERE) test(`sent from the card he wrote on, they go to the question they are for, and the new one waits: ${where}, ${w}`, async ({ page, request }) => {
+  const { task, sid, root, id, ask } = await asked(page, request, [w, h], where)
+  const field = cardOf(root, where, id).locator('textarea').filter({ visible: true }).first()
+  await field.click({ timeout: 60_000 })
+  await page.keyboard.type(WORDS)
+  await moveOn(request, { task, sid })
+  await page.keyboard.press('Shift', { delay: 2_500 })
+  await page.keyboard.type(MORE)
+  await page.keyboard.press('Enter')
+  await named(request, { task, sid, id, ask }, WORDS + MORE, where === 'strip')
+  await page.keyboard.press('Shift', { delay: 3_000 })
+  await still(page, `went-${where}-${w}`)
+  expect(await asksNow(request, task), 'the new question waits').toEqual([SECOND.ask])
+  await expect(root).toContainText(where === 'top' ? 'Decision on' : SECOND.ask)
+  await expect(root.getByTestId('one-card-left-words')).toHaveCount(0)
+  await expect(root.getByTestId('ask-words-left')).toHaveCount(0)
+  // What he answered asks him no more.
+  if (where !== 'card') await expect(cardOf(root, where, id).getByTestId('org-answer-option').and(root.locator(':enabled'))).toHaveCount(0)
+})

@@ -69,19 +69,35 @@ export const hadToAnswer = (t: OrgThread, draft?: string): string | undefined =>
 
 /** `was` (begunWith) is what the words of `draft` were begun with; null: nothing is known of it. */
 export function putBegun(draft: string, was: ReturnType<typeof begunWith>): void {
-  if (was) writeDraftJson(seenKey(draft), was); else forgetBegun(draft);
+  if (was) writeDraftJson(seenKey(draft), was); else if (readDraftJson<unknown>(seenKey(draft)) !== undefined) clearDraft(seenKey(draft));
 }
 
 export function forgetBegun(draft: string): void {
-  if (readDraftJson<unknown>(seenKey(draft)) !== undefined) clearDraft(seenKey(draft));
+  for (const key of [seenKey(draft), asksKey(draft)]) if (readDraftJson<unknown>(key) !== undefined) clearDraft(key);
 }
 
-/** His words go from one field to the other (a decision that left, a Reply that takes the card's words): what he had before him goes with them, and that they did not go. */
+const asksKey = (draft: string): string => `${draft}:asks`;
+/**
+ * The question the words of `draft` are for, by the id a send names it with (box-ref.ts PressRef), kept beside them: brought back once that
+ * question is over (the card opened again, a reload), or moved to another field, they still say which one they answer. Gone with them.
+ */
+export function asksOf(draft: string): string | undefined {
+  const id = readDraftJson<unknown>(asksKey(draft));
+  return typeof id === 'string' && id ? id : undefined;
+}
+/** `ask`: the question their field asks now; undefined: the field is empty. Written only where that changes something. */
+export function noteAsks(draft: string, ask: string | undefined): void {
+  if (asksOf(draft) === ask) return;
+  if (ask) writeDraftJson(asksKey(draft), ask); else clearDraft(asksKey(draft));
+}
+
+/** His words go from one field to the other (a decision that left, a Reply that takes the card's words): what he had before him goes with them, the question they are for, and that they did not go. */
 export function moveBegun(from: string, to: string): void {
   moveNotSent(from, to);
-  const was = begunWith(from);
+  const was = begunWith(from), asks = asksOf(from);
   forgetBegun(to);
   if (was) putBegun(to, was);
+  noteAsks(to, asks);
   forgetBegun(from);
 }
 

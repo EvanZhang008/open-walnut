@@ -245,7 +245,7 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
   );
   // Its own thread's ask is that thread: its card (ThreadAskCard), whose state line has the dot.
   if (task && askThreadOf(task.user_status)) return <ThreadAskCard task={task} head={named} onAnswer={answers.start} foldPlace="org-alert" />;
-  if (task && held) return <ThreadAskCard task={task} head={named} onAnswer={answers.start} foldPlace="org-alert" tools={quote} />;
+  if (task && held) return <ThreadAskCard task={task} held={heldThread} head={named} onAnswer={answers.start} foldPlace="org-alert" tools={quote} />;
   if (fold.folded) {
     return (
       <AskFoldLine testId="org-alert-folded" showTestId="org-alert-show" onShow={fold.show} lead={isAsk(a) ? 'Waits on you' : 'To look at'} className="org-alert-folded"

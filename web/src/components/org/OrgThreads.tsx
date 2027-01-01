@@ -87,6 +87,8 @@ import { ThreadLetterAnswer, answersLetter, useAnswersLetter } from './ThreadLet
 import { ThreadChoiceAnswer, answersChoice } from './ThreadChoiceAnswer';
 import { useThreadLinkInList } from './thread-link-in-list';
 import { askThreadFocus, goToHim, useFocusedThread } from './thread-focus';
+import { LeftWords } from './OneCardFoot';
+import { useLeftUnsent } from './words-not-sent';
 import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -112,7 +114,7 @@ import { throughWith, throughWithEarlier, useOpenTillHeLeaves } from './open-til
 import { useReplacedLater } from './replaced-words-later';
 import { boxKeysOf } from './thread-box-draft';
 import { CardField } from './thread-card-field';
-import { sendsFrom, type BoxReplyTo } from './thread-box-reply';
+import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { ConversationList, type TimeListHandle } from './ThreadTimeList';
 import { listToTop, ThreadNews, useTimeTurn } from './thread-news';
 import { useForHim } from './time-for-him';
@@ -215,6 +217,8 @@ import '@/styles/notice-card.css';
 import { LoadingState } from '@/components/common/EmptyState';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { useLostMarked } from './undelivered-answers';
+import { useAskItem } from './answer-held';
+import type { ActionItem } from '@open-walnut/user-status';
 
 /** Where Walnut's stand-in summary line comes from (core/org/thread-view.ts SummaryLine). */
 const STAND_IN_SOURCE: Record<Exclude<NonNullable<SummaryLine['from']>, 'none'>, (name: string) => string> = {
@@ -261,7 +265,7 @@ const knownHere = (t: OrgThread): boolean => !t.askedIn && !t.owner && isKnown(t
 const closedWords = (t: OrgThread, w: Writers, now: number): ReactNode => <>{`${closedReason(t, w)} \u00b7 `}<Ago at={t.closed!.at} now={now} /></>;
 
 /** A held ask drawn outside the Threads view (ThreadAskCard): its answer predicted on the click, and the list's own tools left of its Snooze. */
-export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode }
+export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode; /** thread-card-decision.tsx */ alone?: ActionItem }
 
 /** A card drawn compact, its newest entry alone. `keysBelow`: with the list's own look (threads_keys_below), as a card under a chat reply is. */
 interface CompactCard { onShowAll: () => void; keysBelow?: boolean }
@@ -352,7 +356,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // It holds the task's own ask (core/org/thread-report-ask.ts): the card IS that ask, with its box.
   const held = holds && !closed && !asked ? t.heldAsk : undefined;
   // Any kind of item: the task's ask, a question or a prompt its session waits on (taskAskNow).
-  const heldItem = held ? owner?.user_status?.actions?.find((i) => i.id === held.id && !i.snoozedUntil) : undefined;
+  const askItem = useAskItem(t, owner), heldItem = held ? askItem : undefined;
   // The decision's words, each once (thread-decision-words.ts): its question only where the title does
   // not say it, its background above the choices (the node's own words for it, whole), and nothing of
   // it under the field; a summary that is a follow-up's answer or an earlier update stays in its box.
@@ -648,7 +652,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
           {heldItem && owner
-            ? <AskCard task={owner} item={heldItem} thread={t} {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={heldWords?.detail ?? null} onAnswer={(id, said, drewTo, pressed) => { const gone = leave.answer(said, drewTo, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
+            ? <AskCard task={owner} item={askSlot?.alone ?? heldItem} {...(askSlot?.alone ? {} : { thread: t })} {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={heldWords?.detail ?? null} onAnswer={(id, said, drewTo, pressed) => { const gone = leave.answer(said, drewTo, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
             : <CardWords testId="org-thread-held-question"><AgentText text={heldText} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
       )}
@@ -678,6 +682,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           </CardWords>}
           {standIn && !live && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
+      {/* A closed card has no field of its own: words he began on it and did not send stand at its end, and go from there. */}
+      {closed && boxInputOn && !boxInput && <WordsAtEnd t={t} asks={false} boxes={boxes} to={boxReply} />}
       {liveOwn && <LiveOwnRow t={t} />}
       {!lightHead && <TaskChips t={t} state={state} node={owner?.id} ids={known ? NO_CHIPS : chips} />}
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx). Once, on the card in its own group: never again on its copy in Watching. */}
@@ -954,6 +960,8 @@ function OrgThreadsCards({ name, owner, state: served, tasks, onFollowUp, now: n
   if (!cardsTree.one) cameAsCard.current = false;
   // A thread link to a card of this list goes to that card (experiment threads_ref_cards).
   useThreadLinkInList(rootRef, owner?.id, all);
+  // Words he left on a thread closed since (words-not-sent.tsx); Card says them in its foot.
+  const leftUnsent = useLeftUnsent(cardsTree.one ? null : all, `${owner?.id ?? ''}/${cardsTree.time || (cardsTree.tree ? 'tree' : 'list')}`);
   const inGroups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // Time (threads_time_view, ThreadTimeList.tsx): every thread in one plain list, newest first, no group and no fold line;
   // By conversation draws a list of its own, so there no card is held here.
@@ -1107,6 +1115,7 @@ function OrgThreadsCards({ name, owner, state: served, tasks, onFollowUp, now: n
       <ThreadOrganize node={owner?.id} bar={(key) => <ThreadListBar sweep={sweep} three={cardsTree.timeOn} {...(watchBar && owner ? { watch: <ThreadWatchBar node={owner.id} threads={inBar.threads} update={inBar.update} />, watching: inBar.threads.length > 0 } : {})} filter={places && <PlacesKey node={foldNode} p={places} seat={seat} onPlaces={onPlaces} />} line={cardsTree.wayKey} lineKey={cardsTree.wayMenu}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
+      {leftUnsent.length > 0 && owner && <LeftWords of={leftUnsent} onOpen={(t) => askThreadFocus(owner.id, t.id)} />}
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {fromTasks.choices && <ThreadOriginFilter choices={fromTasks.choices} counts={time !== 'conversation'} pick={fromTasks.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], fromTasks.pick, p)); fromTasks.setPick(p); }} />}
       {/* The Tree is these same lists, each family together, every card as its row (thread-cards-tree.tsx TreeFrame). There, no Watching and no card lifted to the top: one row per thread, in its own group. */}

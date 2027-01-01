@@ -60,14 +60,14 @@ import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-car
 import type { ThreadBox } from './thread-follow-up-send';
 import type { PressRef } from '../../../../src/core/org/box-ref';
 import type { CardLeave } from './useLeaveCard';
-import { asBegun, forgetBegun, hadTo, moveBegun, noteBegun, type AsBegun } from './words-begun';
+import { asBegun, asksOf, forgetBegun, hadTo, moveBegun, noteBegun, type AsBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
 
 /** How a card sends his words from one of its boxes, and the node whose card it is. None: nothing can take them. */
 export interface BoxReplyTo {
   owner: Task | undefined;
-  send: (b: Box, text: string, images?: ImageAttachment[]) => Promise<boolean>;
+  send: (b: Box, text: string, images?: ImageAttachment[], /** The question they are for, by its id, asked no more: a reply as any other, and no word on another question. */ ask?: string) => Promise<boolean>;
   /** Another option of a decision he made, sent to that decision's own box (decided-parts.tsx): the card stays as it is. */
   pick: (at: ThreadBox, label: string, stands: string | undefined) => Promise<boolean>;
   /** His answer to a question the thread keeps open, named by itself (KeptAnswer.tsx). */
@@ -98,7 +98,7 @@ export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, t
 
 /** Every way his words go from a box of the card `t`; `post` sends them, with what they name. */
 export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox, press?: PressRef) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'pick' | 'answer'> => ({
-  send: (b, text, images) => replyFromBox(leave, t, b, text, (box) => post(text, images, box)),
+  send: (b, text, images, ask) => replyFromBox(leave, t, b, text, (box) => post(text, images, box, ask ? { ask } : undefined)),
   pick: (at, label, stands) => sendPick(`${t.id}\n${at.re}\n${at.replies?.join(' ') ?? ''}`, label, stands, () => post(label, undefined, { ...at, drewTo: hadTo(t) })),
   answer: (box, text, images, press) => {
     // The page draws what the send names: the question by its name, and how far the card went for him.
@@ -304,7 +304,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
     const back = () => { if (mine) settle(mine, 'failed'); flushSync(() => { leaves(mine); setBefore((all) => all.filter((s) => s !== mine)); }); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
     onWay.current++;
-    const ok = await to.send(asBegun(draft, at, !!wrote), text, images).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current--; });
+    const ok = await to.send(asBegun(draft, at, !!wrote), text, images, asksOf(draft)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current--; });
     if (ok && mine) settle(mine, 'taken');
     if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t), over?.()); }
     // Words he typed while it was on its way stay, in the open field; so does the field he is in and typed nothing in yet, unseen under what he sent.

@@ -20,7 +20,7 @@ export function TaskAsks({ task }: { task: Task }) {
   const held = useHeldAskThread(task);
   const others = held ? (task.user_status?.actions ?? []).some((i) => i.id !== held.item) : !!task.user_status?.actions?.length;
   return (<>
-    {askThreadOf(task.user_status) || held ? <ThreadAskCard task={task} /> : null}
+    {askThreadOf(task.user_status) || held ? <ThreadAskCard task={task} held={held} /> : null}
     {others ? <ActionNeeded task={task} {...(held ? { accepts: (i: { id: string }) => i.id !== held.item } : {})} /> : null}
   </>);
 }

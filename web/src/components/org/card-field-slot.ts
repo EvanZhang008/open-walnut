@@ -9,8 +9,9 @@ import type { SentInPlace } from './sent-in-place';
 import type { StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { OpenDecision } from './card-field-target';
-import { onDraftKeys } from '@/utils/drafts';
+import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { draftOfAsked, keepAsked, wordsBackFrom } from './thread-box-draft';
+import { noteAsks } from './words-begun';
 
 export interface CardFieldSlot {
   /** What he sent from a Reply stands in its place (sent-in-place.ts). */
@@ -45,7 +46,7 @@ export const DecisionAloneContext = createContext(false);
  * The question a decision box asks, around its controls: the thread, the question, and the key of its box. `named`: the ask of a task
  * (actions/ask-words.tsx), whose field may be given another key while it asks the same question, and keeps the question beside his words.
  */
-export const AskedContext = createContext<{ id: string; asked: OpenDecision; box?: string | undefined; named?: true } | null>(null);
+export const AskedContext = createContext<{ id: string; asked: OpenDecision; box?: string | undefined; named?: true; /** The id a send from that field names the question with. */ ask?: string | undefined } | null>(null);
 
 /** The key of that question's field: the one his words for it are under, for as long as it is drawn; else `own`. */
 export function useKeptKey(own: string): string {
@@ -65,7 +66,7 @@ export function useDecisionField(draft: string | null): void {
   useEffect(() => {
     if (!of || !draft || past) return undefined;
     wordsBackFrom(of.id, of.asked, draft, of.box);
-    const keep = () => keepAsked(of.id, of.asked, draft, of.named);
+    const keep = () => { keepAsked(of.id, of.asked, draft, of.named); if (of.ask) noteAsks(draft, draftHolds(draft) ? of.ask : undefined); };
     keep();
     const off = onDraftKeys(keep);
     // Once its composer has put down his last letters.

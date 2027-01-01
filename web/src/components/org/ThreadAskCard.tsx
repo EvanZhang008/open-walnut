@@ -29,22 +29,25 @@
  * still holds the item (heldThreadOf); until then the row draws the item's own card
  * (useHeldAskThread says which), never nothing and never both.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
-import { askThreadOf, heldAskThreadOf, type HeldAskThread } from '@open-walnut/user-status';
+import { askThreadOf, heldAskThreadOf, type ActionItem, type HeldAskThread } from '@open-walnut/user-status';
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import type { ImageAttachment } from '@/api/chat';
+import type { OrgThread } from '@/api/org-threads';
 import type { PressRef } from '../../../../src/core/org/box-ref';
 import { threadFollowUp, type ThreadBox } from './thread-follow-up-send';
 import type { AckSeen } from './thread-left';
 import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
-import { markAskAnswered } from '@/components/actions/ask-pages';
+import { markAskAnswered, questionOf } from '@/components/actions/ask-pages';
+import { answerMessage } from './org-ask-form';
 import { AgentText } from '@/components/common/AgentText';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { DisclosureButton } from '@/components/controls';
 import { CardTextFolds } from './thread-card-text';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { taskTextSource } from '@/utils/agent-text-source';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -55,6 +58,7 @@ import { answeredHoldOf, predictAnswered } from './org-answered';
 import { useNamedTasks } from './useNamedTasks';
 import { useLeaveMotion } from './useLeaveMotion';
 import { useOrgThreads } from './useOrgThreads';
+import { stillHis, useWrittenHeld } from './answer-held';
 import { useOpenThread } from './open-thread';
 import { heldThreadOf, threadShown, waitingThreads } from './thread-ask-model';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -66,20 +70,34 @@ import { WaitsKey, waitsWords } from './WaitsKey';
 /** The fold line's and the ×'s words, as the list's other rows say them. */
 const FOLD_LABEL = 'Fold it to one line: it still waits on you';
 
+/** The task's ask a thread holds: its item, and that thread as its card draws it. */
+export interface HeldAskShown extends HeldAskThread { t: OrgThread; it: ActionItem; /** The task asks something else since: it stands for the words he writes on it. */ over: boolean; /** They went: what the task asks now may come. */ went: () => void }
+
 /**
  * The thread holding the task's ask item, once it is read and still holds it (heldThreadOf); null
  * otherwise, and the row draws the item's own card. Every surface that draws the item asks this
  * first (tests/web/thread-ask-surfaces-guard.test.ts).
+ *
+ * The one he writes an answer on stays, as drawn, when the task asks something else meanwhile (answer-held.ts): what it asks now is
+ * drawn beside it by its item, and comes as its own thread's card once his words went.
  */
-export function useHeldAskThread(task: Task | null | undefined): HeldAskThread | null {
-  const ref = heldAskThreadOf(task?.user_status);
-  const threads = useOrgThreads(ref ? task!.id : undefined, !!ref);
-  const now = useMinuteNow(!!ref);
-  return ref && heldThreadOf(threads.threads, ref, now) ? ref : null;
+export function useHeldAskThread(task: Task | null | undefined): HeldAskShown | null {
+  const ref = heldAskThreadOf(task?.user_status), drawn = useRef<{ task: string; held: HeldAskThread; it: ActionItem; /** The task asks something else since. */ over: boolean } | null>(null), sent = useRef<string | null>(null);
+  const was = drawn.current && drawn.current.task === task?.id ? drawn.current.held : null;
+  const threads = useOrgThreads(ref || was ? task!.id : undefined, !!ref || !!was), now = useMinuteNow(!!ref || !!was);
+  const rows = useWrittenHeld(threads, task?.id ?? '', (t) => t.id === was?.id && sent.current !== t.id).threads;
+  const his = was && was.id !== ref?.id ? heldThreadOf(rows, was, now) : undefined;
+  const held = his && sent.current !== his.id && stillHis(his, drawn.current!.over) ? was : ref, over = !!held && held !== ref, t = held ? heldThreadOf(rows, held, now) : undefined;
+  const it = held && held === was ? drawn.current!.it : task?.user_status?.actions?.find((i) => i.id === held?.item);
+  useLayoutEffect(() => { drawn.current = held && t && it ? { task: task!.id, held, it, over } : null; if (held?.id !== sent.current) sent.current = null; });
+  const went = useLeanCallback(() => { sent.current = drawn.current?.held.id ?? null; }, []);
+  return useMemo(() => (held && t && it ? { ...held, t, it, over, went } : null), [held?.id, held?.item, held?.ask, t, it, over, went]); // eslint-disable-line react-hooks/exhaustive-deps -- what it says, not the object it is read into
 }
 
-export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-ask', tools, onClose, bar }: {
+export function ThreadAskCard({ task, held: shown, head, onAnswer, foldPlace = 'task-thread-ask', tools, onClose, bar }: {
   task: Task;
+  /** The ask a thread holds, as the surface that draws this card read it (useHeldAskThread); none: the task's own thread asks. */
+  held?: HeldAskShown | null;
   /** The task, named as the list names its other rows (a link that opens it); none under its own row. */
   head?: ReactNode;
   /** The list's own "answered" (the Org page's answers.start); else the store's prediction alone. */
@@ -93,8 +111,9 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   /** Above a chat: a key over the card, where the room has it (what else waits on him there, SessionActionStrip StripKey). */
   bar?: ReactNode;
 }) {
-  const own = askThreadOf(task.user_status);
-  const held = own ? null : heldAskThreadOf(task.user_status);
+  // One he still writes on, though the task asks something else, goes before what the task asks now.
+  const own = shown && heldAskThreadOf(task.user_status)?.id !== shown.id ? null : askThreadOf(task.user_status);
+  const held = own ? null : shown ?? null;
   const ref = own ?? held;
   const threads = useOrgThreads(ref ? task.id : undefined, !!ref);
   const now = useMinuteNow(!!ref);
@@ -103,9 +122,10 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   const store = useTaskStoreActions();
   const openThread = useOpenThread();
   const all = threads.threads;
-  const t = held ? heldThreadOf(all, held, now) : ref ? threadShown(all, ref, now) : undefined;
+  const t = held ? held.t : ref ? threadShown(all, ref, now) : undefined;
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   const tasks = useNamedTasks(t?.tasks);
+  const over = held?.over ? held.it : undefined, alone = useMemo(() => over && { ...over, hold: over.hold ?? questionOf(over) }, [over]);
   const fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
   // Its thread's card that leaves fades (threads_close_motion), in either form of the card.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -113,7 +133,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   const [wholeAsk, setWholeAsk] = useState<string | null>(null);
   useLeaveMotion(rootRef, task.id, 'early');
   // A held ask draws only as its thread: not read, or gone, the row draws the item (useHeldAskThread).
-  if (!ref || (held && !t)) return null;
+  if (!ref) return null;
   const data = { 'data-task-id': task.id, 'data-thread-id': t?.id ?? ref.id } as const;
   const words = t ? t.ask?.trim() || t.title : ref.ask;
   if (fold.folded) {
@@ -152,26 +172,37 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
     const settle = answered(task.id);
     return (failure) => { if (failure) unmark(); settle(failure); };
   };
+  // Asked no more: the answer goes by itself to the question it is for (sessions/hold-box.ts), and what the task asks now waits on.
+  const wentAlone = (): AnswerSettle => (failure) => { if (!failure) held?.went(); };
   // `seen`: his choice or reply here names every entry the card drew at his press (thread-follow-up-send.ts OnFollowUp).
   const followUp = sessionId ? async (threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox, _took?: (messageId: string) => void, seen?: readonly AckSeen[], press?: PressRef): Promise<boolean> => {
+    // The task asks something else since: his words say which question they are for, and answer no other, as they do under the new one's card (actions/ask-words.tsx).
+    if (held && !(task.user_status?.actions ?? []).some((i) => questionOf(i) === questionOf(held.it))) {
+      const had: PressRef = { ...press, ask: questionOf(held.it) };
+      const ok = await send(sessionId, answerMessage(undefined, held.ask, { words: text }), images, { threadPress: had }).catch(() => false);
+      if (ok) held.went();
+      return ok;
+    }
     const settle = answered(task.id);
     const ok = await threadFollowUp(send, sessionId)(threadId, text, images, box, undefined, seen, press).catch(() => false);
     settle(ok ? undefined : { message: 'Not sent. Try again.' });
     return ok;
   } : null;
   // Others of its threads waiting: the list of them, the task's Threads (not this card again).
-  const more = all ? waitingThreads(all, now).filter((w) => w.id !== t.id).length : ref.more;
+  // The one the task asks now, while he writes on this one, is said by the key over the card.
+  const said = held?.over && bar ? heldAskThreadOf(task.user_status)?.id : undefined;
+  const more = all ? waitingThreads(all, now).filter((w) => w.id !== t.id && w.id !== said).length : ref.more;
   // Above a chat (its × folds the strip) it is the top's card: fitted in the same room by the same rule (SessionActionStrip useTopRoom).
   const above = !!onClose;
   // What it asks him besides, in the rows a low window leaves out: said by the bar that window draws.
   const left = above ? leftWith(t, task.user_status?.actions) : [], others = above ? besideBox(t, true).length + left.length : 0, barred = !!bar || others > 0;
   const asking = `${t.id}|${words}`, whole = above && wholeAsk === asking;
   return (
-    <div ref={rootRef} className={`thread-ask-card has-close${above ? ' top-thread' : ''}${barred ? ' has-strip-bar' : ''}`} data-testid="thread-ask-card" {...(above ? { 'data-form': 'card' } : {})} {...(whole ? { 'data-ask-whole': '' } : {})} {...data}>
+    <div ref={rootRef} className={`thread-ask-card has-close${above ? ' top-thread' : ''}${barred ? ' has-strip-bar' : ''}${barred && held?.over ? ' is-over' : ''}`} data-testid="thread-ask-card" {...(above ? { 'data-form': 'card' } : {})} {...(whole ? { 'data-ask-whole': '' } : {})} {...data}>
       {close}
       {/* Drawn where the room holds its question to a few lines (top-thread.css): with Threads off there is no Threads view to read it whole in. */}
       {above && <DisclosureButton expanded={whole} className="thread-ask-card-whole" data-testid="thread-ask-whole" onClick={() => setWholeAsk(whole ? null : asking)}>{whole ? 'Show less' : 'Show all'}</DisclosureButton>}
-      {barred ? <div className="top-thread-bar is-strip-bar">{bar}{others > 0 && <WaitsKey words={waitsWords(others, !!bar)} testId="top-thread-more-asked" className="is-asked-key" title={left.length ? `${left.join('; ')}: open its thread whole` : 'Another decision on this card waits on you: open its thread whole'} onShow={() => openThread(task.id, t.id, undefined, { beside: true })} />}</div> : null}
+      {barred ? <div className={`top-thread-bar is-strip-bar${held?.over ? ' is-over' : ''}`}>{bar}{others > 0 && <WaitsKey words={waitsWords(others, !!bar)} testId="top-thread-more-asked" className="is-asked-key" title={left.length ? `${left.join('; ')}: open its thread whole` : 'Another decision on this card waits on you: open its thread whole'} onShow={() => openThread(task.id, t.id, undefined, { beside: true })} />}</div> : null}
       {headLine}
       {/* The same folds as the card of a chat with Threads (a long answer opens in the block of its words), and its form: the list's own, a Request with
           its keys pinned under it, has no room there (2026-12-29: its choices and field were not drawn, or lay over the chat). */}
@@ -179,7 +210,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
       <ul className={`org-thread-list${above ? ' top-thread-list' : ''}`} {...COVER_LIST_PROPS}>
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
           name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false}
-          {...(held ? { askSlot: { onAnswer: answeredHeld, ...(tools ? { tools } : {}) } } : {})} />
+          {...(held ? { askSlot: { onAnswer: alone ? wentAlone : answeredHeld, ...(alone ? { alone } : {}), ...(tools ? { tools } : {}) } } : {})} />
       </ul>
       </KeysBelowPlace.Provider></CardTextFolds.Provider>
       {more > 0 && (

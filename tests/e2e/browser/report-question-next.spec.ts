@@ -21,7 +21,8 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const STILLS = process.env.MY_OUT ?? 'test-results/report-question-next'
 const SIZES = [[1568, 995], [800, 600], [390, 844]] as const
 const FIRST = { ask: 'Pine bark or oak bark?', ask_options: [{ label: 'Pine' }, { label: 'Oak' }] }
-const SECOND = { ask: 'May I dig out the old rose bed?', ask_options: [{ label: 'Dig it out' }, { label: 'Leave it' }] }
+// The report says that the first is over, or that one would wait on beside it (core/open-ask-kept.ts).
+const SECOND = { ask: 'May I dig out the old rose bed?', ask_options: [{ label: 'Dig it out' }, { label: 'Leave it' }], close_why: 'The bark is ordered already' }
 const WORDS = 'Yes, the coarse one please', MORE = ', two bags for the long bed'
 const made: string[] = []
 let release: RestoreServerFlags | undefined
