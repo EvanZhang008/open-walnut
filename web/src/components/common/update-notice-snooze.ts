@@ -32,8 +32,9 @@ export function writeSnooze(identity: string, now = Date.now()): UpdateSnooze {
 /** Hidden while the 30 minutes run, and after them for the very update that was dismissed. */
 export function isSnoozed(snooze: UpdateSnooze | null, identity: string, now: number): boolean {
   if (!snooze) return false;
-  // A clock set back far past the snooze must not hide the notice for days.
-  if (snooze.until - now > SNOOZE_MS) return snooze.identity === identity;
+  // A clock set back far past the snooze must not hide the notice for days. Far: `now` is the page's minute
+  // clock, which stands up to a minute or more behind the time the × was written with.
+  if (snooze.until - now > 2 * SNOOZE_MS) return snooze.identity === identity;
   return now < snooze.until || snooze.identity === identity;
 }
 

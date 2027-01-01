@@ -14,6 +14,11 @@ describe('update notice snooze', () => {
     expect(isSnoozed(s, 'app:1:2:3', T + 60_000)).toBe(true);
   });
 
+  it('hides them from the press on, read on the minute clock, which stands behind it', () => {
+    const s = { identity: 'web:a', until: T + SNOOZE_MS };
+    for (const behind of [1, 59_999, 3 * 60_000]) expect(isSnoozed(s, 'web:b', T - behind), `${behind} ms behind`).toBe(true);
+  });
+
   it('after them shows a newer update and keeps the dismissed one hidden', () => {
     const s = { identity: 'web:a', until: T + SNOOZE_MS };
     expect(isSnoozed(s, 'web:b', T + SNOOZE_MS)).toBe(false);
