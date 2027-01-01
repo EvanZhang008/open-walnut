@@ -159,6 +159,8 @@ final class ChatThreadCardsUITests: XCTestCase {
                     return (409, ["error": ["code": "threads_off", "message": "Threads are off for this task"]])
                 }
                 return (200, ["threads": [Self.hose(state), Self.bulbs(state)], "closed_count": 0, "shown_count": 2])
+            case ("GET", "\(task)/threads/\(Self.bulbsID)"), ("GET", "\(task)/threads/\(Self.hoseID)"):
+                return (200, ["task_id": Self.taskID, "thread": path.hasSuffix(Self.bulbsID) ? Self.bulbs(state) : Self.hose(state)])
             case ("PATCH", "\(task)/threads/\(Self.bulbsID)"), ("PATCH", "\(task)/threads/\(Self.hoseID)"):
                 if let undo = json["unack"] as? [String: Any] { state.undo(undo) } else { state.acknowledge(json) }
                 return (200, ["task_id": Self.taskID, "thread": path.hasSuffix(Self.bulbsID) ? Self.bulbs(state) : Self.hose(state)])
