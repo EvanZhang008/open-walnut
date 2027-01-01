@@ -1105,6 +1105,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
     ...(by === 'human' ? { his: true as const } : {}),
   });
+  // Its question is the one another task asks: who waits on this card waits there.
+  if (owner) await (await import('../sessions/pointer-follows.js')).pointersFollow(taskId, id);
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -1648,6 +1650,8 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
   }
   // His replies on their way go with it, to the session that owns it now (thread-reply-follow.ts).
   await (await import('./thread-reply-follow.js')).repliesFollowMove(from.task, to.task, threadId, left);
+  // So do the tasks that left their own decision to it, before a status is read from the move.
+  await (await import('../sessions/pointer-follows.js')).pointersFollow(from.task, threadId);
   emit({ taskId: to.task, kind: 'moved', threadId });
   emit({ taskId: from.task, kind: 'moved', threadId });
   return moved;

@@ -262,7 +262,9 @@ describe('no card takes a decision that is not his to answer now (review 2026-12
 
   it('the takes all live in one file, but for the ones that keep a question beside the one asked now', () => {
     // Each runs only for a question found neither answered nor over (open-ask-kept.ts askFactsOf).
-    expect([...takers].sort()).toEqual(['src/core/org/ask-beside-ask.ts', 'src/core/org/ask-named-again.ts', TAKE_FILE])
+    expect([...takers].sort()).toEqual(['src/core/org/ask-beside-ask.ts', 'src/core/org/ask-named-again.ts', TAKE_FILE, 'src/core/sessions/pointer-follows.ts'])
+    // The card its question was left to came to the task: its fold is under that very card, so only an answer in his place is asked for.
+    expect(code(readFileSync(path.join(ROOT, 'src/core/sessions/pointer-follows.ts'), 'utf8'))).toMatch(/askNotHisNow\(\{ \.\.\.task, user_status: undefined \}, task\.status_report\)\) return false;[\s\S]*?takenOff\(/)
     expect(code(readFileSync(path.join(ROOT, 'src/core/org/ask-named-again.ts'), 'utf8'))).toMatch(/await askFactsOf\(task, own[\s\S]*?const beside = same \|\| !over \? own : undefined;[\s\S]*?reportNow\(cur, \{ \.\.\.one, on: kept, twin \}, beside, /)
   })
 

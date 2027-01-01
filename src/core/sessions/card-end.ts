@@ -30,8 +30,9 @@ export type CardEnd =
   | { how: 'closed'; byHim: boolean }
   /** changed: it asks him another decision. gone: not on its task's list, or no such task. */
   | { how: 'changed' | 'gone' }
-  /** The card is still open and he may write on it, but nobody asks him there: settled or put aside by its task, or its task is complete. */
-  | { how: 'off' | 'done' };
+  /** The card is still open and he may write on it, but nobody asks him there: settled or put aside by its task (`at`: its question is the one this task asks, which goes on), or its task is complete. */
+  | { how: 'off'; at?: string }
+  | { how: 'done' };
 
 /** The ends after which nothing he writes there is this decision's any more. */
 export const endsForGood = (e: CardEnd | null): boolean => !!e && e.how !== 'off' && e.how !== 'done';
@@ -45,7 +46,8 @@ export function cardEnd(card: OrgThread | undefined, holder: Pick<Task, 'phase' 
   if (card.closed) return { how: 'closed', byHim: closedByHim(card) };
   if (wentOn) return { how: 'changed' };
   if (holder.phase === 'COMPLETE' || holder.status === 'done') return { how: 'done' };
-  return asksHim(card) || card.state === 'new' || card.state === 'working' ? null : { how: 'off' };
+  if (asksHim(card) || card.state === 'new' || card.state === 'working') return null;
+  return { how: 'off', ...(card.askOwner ? { at: card.askOwner.task } : {}) };
 }
 
 /** What happened to the card, after "The card ... " or "That card ". `beside`: the other lines of that note, so a call one of them gives is not given twice. Pure. */
@@ -56,7 +58,7 @@ export function endWords(e: CardEnd, beside = ''): string {
     case 'closed': return e.byHim ? 'was closed by him' : 'was closed';
     case 'changed': return 'went on to another question';
     case 'gone': return 'is no longer there';
-    case 'off': return 'asks him nothing any more: its task settled it or put it aside';
+    case 'off': return e.at ? `asks nothing itself: task ${e.at} asks him its question` : 'asks him nothing any more: its task settled it or put it aside';
     case 'done': return 'asks him nothing any more: its task is complete';
   }
 }

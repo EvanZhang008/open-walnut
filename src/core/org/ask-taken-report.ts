@@ -134,10 +134,10 @@ export function underCardsId(stamped: StatusReport, card: Pick<OrgThread, 'askId
 }
 
 /** `next` (the report asking nothing of its own) remembering the ask of `was` that card `thread` took (none: it waits beside the one `next` asks), beside the ones `was` kept (the same decision taken again replaces its older take). Pure. */
-export function takenOff(next: StatusReport, was: StatusReport, thread: string, at: string): StatusReport {
+export function takenOff(next: StatusReport, was: StatusReport, thread: string, at: string, left?: AskTaken['left']): StatusReport {
   const ask: Partial<StatusReport> = {};
   for (const f of ASK_FIELDS) if (was[f] !== undefined) (ask as Record<string, unknown>)[f] = was[f];
-  const taken: AskTaken = { thread, at, ask, asked_at: was.at, ...(thread ? {} : { beside: true as const }) };
+  const taken: AskTaken = { thread, at, ask, asked_at: was.at, ...(thread ? {} : { beside: true as const }), ...(left ? { left } : {}) };
   return withChain(next, [...takenAsksOf(was).filter((e) => !sameTaken(e, taken)), taken]);
 }
 

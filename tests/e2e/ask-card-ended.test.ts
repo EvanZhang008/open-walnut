@@ -171,7 +171,9 @@ const moves = (over: Record<string, unknown>, pointerOnly: boolean) => async (c:
 /** `back`: told, its own ask is on him again too, since nothing he wrote is left where the card was; else it reads Waiting, and the note is its only wake. `asksAnew`: another question on the very card, so which one a reply that names none answered is not certain (card-pointer.ts). */
 /** A place it may not be told, by ids with the call that reads it. */
 const MOVED_BY_IDS = /, was moved to the task [0-9a-z-]+ \(thread_get \{[^}]*\} reads it\)\./
-interface Ending { back?: boolean; how: string; end: (c: Case) => Promise<unknown>; says: RegExp; later?: number; quiet?: boolean; open?: boolean; asksAnew?: boolean }
+/** `untold`: how it ends for a subtask with no word of his: its pointer went with the card (ask-card-follows.test.ts), and the new holder asks something else there. `onward`: it ended there as it did here. `follows`: the question waits there still, no end. */
+interface Ending { untold?: RegExp; onward?: true; follows?: true; back?: boolean; how: string; end: (c: Case) => Promise<unknown>; says: RegExp; later?: number; quiet?: boolean; open?: boolean; asksAnew?: boolean }
+const WENT_ON = /, has asked him in other words since, he replied there, and nobody read whether that was to your decision/
 const ENDINGS: Ending[] = [
   { how: 'closed by him', end: closes(() => ({ how: 'acked', at: now(), by: 'human' })), says: /, was closed by him\./ },
   { how: 'closed by its session', end: closes(() => ({ how: 'dropped', at: now(), by: 'agent', told: true })), says: /, was closed\./ },
@@ -186,7 +188,7 @@ const ENDINGS: Ending[] = [
     says: /, was merged into card th-ce1d\d{4} "Kept card about bulbs" of "Planner of bed \d{4}" \(/,
   },
   {
-    how: 'merged into a card of another task',
+    how: 'merged into a card of another task', onward: true,
     end: async (c) => {
       const kept = c.th.replace('ce0d', 'ce2d')
       const to = await keeper(`Bulb order ${c.th}`)
@@ -196,13 +198,13 @@ const ENDINGS: Ending[] = [
     // The move is an end by itself: a pass between the two names the task alone.
     says: /, was (merged into card th-ce2d\d{4} "Bulbs for all beds" of|moved to) "Bulb order th-ce0d\d{4}" \(/,
   },
-  { how: 'moved to another task leaving a pointer', back: true, end: moves({}, true), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
-  { how: 'moved to another task leaving a copy', end: moves({}, false), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
-  { how: 'moved to a task kept local leaving a pointer', back: true, end: moves(PRIVATE, true), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
+  { how: 'moved to another task leaving a pointer', back: true, untold: WENT_ON, end: moves({}, true), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
+  { how: 'moved to another task leaving a copy', untold: WENT_ON, end: moves({}, false), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
+  { how: 'moved to a task kept local leaving a pointer', back: true, untold: WENT_ON, end: moves(PRIVATE, true), says: /, was moved to "Greenhouse plan th-ce0d\d{4}" \(/ },
   { how: 'moved to a task of another area leaving a copy', end: moves(WALLED, false), says: MOVED_BY_IDS, quiet: true },
   { how: 'moved to a task of another area', back: true, end: moves({ router_area_id: 'area-mail' }, true), says: MOVED_BY_IDS, quiet: true },
   {
-    how: 'handed to the task that waits on it',
+    how: 'handed to the task that waits on it', follows: true,
     end: (c) => moveThread({ threadId: c.th, from: { task: c.holder, title: 'Planner' }, to: { task: c.s.id, title: c.s.title }, by: `task:${c.holder}`, kind: 'hand' }),
     says: /, was moved to your own Threads\.[\s\S]*It is yours now/,
   },
@@ -279,7 +281,8 @@ describe('a subtask told of his words still waits on the card, and the card is',
 })
 
 describe('a subtask waits on a card nobody wrote on, and the card is', () => {
-  it.each(ENDINGS)('$how: its own ask is back on him with no note, and its session is told why at its next look', async ({ end, says, quiet }) => {
+  it.each(ENDINGS.filter((e) => !e.follows))('$how: its own ask is back on him with no note, and its session is told why at its next look', async ({ end, says: saysTold, untold, quiet }) => {
+    const says = untold ?? saysTold
     const c = await pointing()
     await end(c)
     await settle()
@@ -291,7 +294,7 @@ describe('a subtask waits on a card nobody wrote on, and the card is', () => {
     expect(why).toContain(c.th)
     // The same words as the note's, in the line's own sentence.
     expect(why).toMatch(new RegExp(says.source.replace(/^, /, 'That card ').replace(/\\\.[\s\S]*$/, '')))
-    expect(why).toContain('he wrote nothing there to it, so your own ask is before him again')
+    expect(why).toContain(untold ? 'so your own ask is before him again' : 'he wrote nothing there to it, so your own ask is before him again')
     if (quiet) for (const w of ['Greenhouse', 'Heating', 'Words only']) expect(why).not.toContain(w)
     if (quiet) await runsAnyway(c, why, 'Heat the glass house at night?')
   })
@@ -564,16 +567,19 @@ describe('a card that lists another task and has another title since', { timeout
     await runsAnyway(hidden, notes(hidden)[1]!, 'What would each cost?')
   })
 
-  it.each(ENDINGS)('$how: the line that says why its own ask is back', async ({ how, end, says }) => {
+  it.each(ENDINGS.filter((e) => !e.follows))('$how: the line that says why its own ask is back', async ({ how, end, says: saysTold, untold, onward }) => {
+    const says = untold ?? saysTold
     const [hidden, shown, plain] = await each(pointing, end)
     await clock(HOUR)
     const [byId, why] = [await lineOf(hidden), await lineOf(shown)]
     expect(sameFor(shown, why)).toBe(sameFor(plain, await lineOf(plain)))
-    for (const line of [byId, why]) expect(line).toContain('and he wrote nothing there to it, so your own ask is before him again: keep it only if you still need it')
+    if (!untold) for (const line of [byId, why]) expect(line).toContain('and he wrote nothing there to it, so your own ask is before him again: keep it only if you still need it')
     expect(why).toMatch(new RegExp(says.source.replace(/^, /, 'That card ').replace(/\\\.[\s\S]*$/, '')))
-    if (!/is no longer there/.test(why)) expect(why).toContain(`You had left this decision to c${byName(shown)}. That card `)
+    // Where its pointer went, the card is told as it is there.
+    if (untold || onward) for (const c of [hidden, shown]) expect(await lineOf(c)).toMatch(new RegExp(`^You had left this decision to card ${c.th} ${c === shown ? '".+" of ".+"' : 'of the task [0-9a-z-]+'}(?<!${c.holder})`))
+    else if (!/is no longer there/.test(why)) expect(why).toContain(`You had left this decision to c${byName(shown)}. That card `)
     if (unknown(how)) return
-    expect(byId).toContain(`You had left this decision to c${byIds(hidden)}. That card `)
+    if (!untold && !onward) expect(byId).toContain(`You had left this decision to c${byIds(hidden)}. That card `)
     tellsNothing(byId)
     // Only where it went is there a place to read: by ids, for it may not be told that one either.
     if (/^(merged into|moved to)/.test(how)) await runsAnyway(hidden, byId, how.startsWith('merged') ? 'Order the bulbs from the market?' : 'Heat the glass house at night?')
@@ -741,7 +747,8 @@ describe('a card that lists another task and has another title since', { timeout
     await deleteTask(to)
     await hears(c)
     const text = heard === 'told' ? notes(c)[1]! : await lineOf(c)
-    expect(text).toContain(`was moved to the task ${to} and is no longer there`)
+    // With no word of his told, it waited on the card there already.
+    expect(text).toContain(heard === 'told' ? `was moved to the task ${to} and is no longer there` : `card ${c.th} of the task ${to}. That card is no longer there`)
     expect(text).not.toMatch(/thread_get|Greenhouse|[Rr]ead the card/)
   })
 

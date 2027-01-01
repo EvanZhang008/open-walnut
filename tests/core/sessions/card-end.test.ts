@@ -23,7 +23,9 @@ describe('how a card a task waits on ended', () => {
     // needs: he is asked there. new, working: its task has his words and moves the card next.
     expect([...waits].sort()).toEqual(['needs', 'new', 'working'])
     // A card that only points at a task's own ask asks him nothing itself.
-    expect(cardEnd(card({ askOwner: { taskId: 't-1' } } as never), open, false)).toEqual({ how: 'off' })
+    const points = cardEnd(card({ askOwner: { task: 't-1' } } as never), open, false)!
+    expect(points).toEqual({ how: 'off', at: 't-1' })
+    expect(endWords(points)).toBe('asks nothing itself: task t-1 asks him its question')
   })
 
   it('nothing waits on a card whose task is complete or gone, whatever its state', () => {

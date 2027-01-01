@@ -23,8 +23,8 @@ describe('the doors of a same-decision pointer', () => {
   it('nothing else makes a stored pointer', () => {
     // decision-twins.ts: a report that names by its id the decision a card of the task above or below asks him already.
     expect(where(/\bpointerTo\(/)).toEqual(['core/decision-owner.ts', 'core/org/card-pointer.ts', 'core/sessions/decision-twins.ts'])
-    // report-set.ts also marks the pointer it holds as told (markCardAnswerTold); status-question.ts only drops one.
-    expect(where(/\bdecision_owner:/)).toEqual(['core/decision-owner.ts', 'core/sessions/decision-twins.ts', 'core/sessions/report-set.ts', 'core/sessions/status-question.ts'])
+    // report-set.ts also marks the pointer it holds as told (markCardAnswerTold); status-question.ts only drops one, and pointer-follows.ts where its card came to the task itself.
+    expect(where(/\bdecision_owner:/)).toEqual(['core/decision-owner.ts', 'core/sessions/decision-twins.ts', 'core/sessions/pointer-follows.ts', 'core/sessions/report-set.ts', 'core/sessions/status-question.ts'])
   })
 
   it('a place is refused for being outside the tree only after the card was asked whether the task is on it', () => {

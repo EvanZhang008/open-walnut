@@ -43,7 +43,7 @@ const QUESTION: Record<string, readonly string[]> = {
   ],
   'whether the same question is asked in two places, and which place holds it': [
     'core/decision-owner.ts', 'core/same-ask-tree.ts', 'core/same-ask.ts', 'core/sessions/owner-answered.ts', 'core/sessions/standing-asks.ts',
-    'core/sessions/standing-pointer.ts', 'core/sessions/letter-pointer.ts', 'core/sessions/letter-answered.ts', 'core/sessions/matter-news.ts', 'core/sessions/decision-twins.ts',
+    'core/sessions/standing-pointer.ts', 'core/sessions/pointer-follows.ts', 'core/sessions/letter-pointer.ts', 'core/sessions/letter-answered.ts', 'core/sessions/matter-news.ts', 'core/sessions/decision-twins.ts',
   ],
   'the question\'s card': [
     'core/org/ask-threads.ts', 'core/org/card-decision.ts', 'core/org/held-send.ts', 'core/org/held-through-box.ts', 'core/org/reply-card-decision.ts', 'core/org/thread-ack-outcome.ts',

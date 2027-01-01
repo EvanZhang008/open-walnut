@@ -31,6 +31,8 @@ export interface AskTaken {
   next_at?: string;
   /** It waits beside the report's own question (ask-beside-ask.ts), on a card of its own or on none (`thread` empty): no card took it. An older build keeps it unread. */
   beside?: true;
+  /** The task had left it to that card on another task, which came to it since (sessions/pointer-follows.ts): the pointer it had, which goes on with the card when that leaves again. An older build keeps it unread. */
+  left?: StatusReport['decision_owner'];
 }
 const validTaken = (t: unknown): t is AskTaken => {
   const x = t as AskTaken | null;
