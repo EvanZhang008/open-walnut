@@ -256,7 +256,14 @@ export function createSessionActs(deps: SessionActDeps) {
     deps.journal(home, { act: 'spoke', sid, actId: last.actId, requestedAt: new Date(deps.now()).toISOString() })
   }
 
-  return { interrupt, queue, holds, around, spoke }
+  /** The messages the primary of `home` still queues for `sid` that a person reworded here, in their new words: the last change of each counts. */
+  function reworded(home: string, sid: string): Array<{ id: string; text: string; at: string }> {
+    const last = new Map<string, SessionActRecord>()
+    for (const r of deps.pending(home)) if (r.sid === sid && r.rowId !== undefined) last.set(r.rowId, r)
+    return [...last.values()].flatMap((r) => r.act === 'queue-edit' && r.rowId && r.text !== undefined ? [{ id: r.rowId, text: r.text, at: r.requestedAt }] : [])
+  }
+
+  return { interrupt, queue, holds, around, spoke, reworded }
 }
 
 export type SessionActs = ReturnType<typeof createSessionActs>

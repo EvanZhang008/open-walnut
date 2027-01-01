@@ -8,8 +8,9 @@
  *   stop        the stop the Mac's terminate sends, with who asked for it
  *   interrupt   end the running turn, the process stays ('leader-control-v2')
  *   queue       remove or reword a message the Mac still queues for it ('leader-control-v2')
+ *   waiting     a read: the messages the host knows to wait in it ('leader-waiting-v1', waiting-there.ts)
  *
- * The last two are asked of a host whose process manager says it has them (`takesActs`); for an older
+ * The interrupt and the queue change are asked of a host whose process manager says it has them (`takesActs`); for an older
  * one the caller relays to the Mac as before. The Mac does each act once itself when it takes the host
  * back (core/offline-merge/apply-session-act.ts).
  *
@@ -24,6 +25,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ProjectedSession, SessionProjection } from '../session-projection.js'
 import { noteTurnStopped } from './stopped-turns.js'
+import { WAITING_CAPABILITY } from './waiting-there.js'
 
 export interface HostControlAnswer { status: number; body: Record<string, unknown> }
 
@@ -50,6 +52,8 @@ export interface HostControlDeps {
 }
 
 const CONTROL_TIMEOUT_MS = 20_000
+/** A list someone looks at: no longer than the primary's own (session-extras-v1.ts QUEUE_PRIMARY_TIMEOUT_MS). */
+const WAITING_TIMEOUT_MS = 8_000
 const ACTS_CAPABILITY = 'leader-control-v2'
 /** An answer takes the chat's limit (core/answer-pictures.ts). */
 const MAX_ANSWER_PICTURES = 5
@@ -282,7 +286,14 @@ export function createHostSessionControl(deps: HostControlDeps) {
     return r.answer
   }
 
-  return { target, permission, mode, currentMode, stop, takesActs, interrupt, queue }
+  /** The messages the host knows to wait in the session; null: it does not read them, or did not answer. */
+  async function waiting(t: LeadHost): Promise<Record<string, unknown> | null> {
+    if (deps.hasCapability?.(t.host, WAITING_CAPABILITY) !== true) return null
+    const r = await callLeadHost(deps, t, 'leader.control', { action: 'waiting' }, WAITING_TIMEOUT_MS)
+    return r.ok ? r.reply : null
+  }
+
+  return { target, permission, mode, currentMode, stop, takesActs, interrupt, queue, waiting }
 }
 
 let instance: ReturnType<typeof createHostSessionControl> | null = null

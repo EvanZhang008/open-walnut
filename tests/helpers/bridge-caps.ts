@@ -13,6 +13,8 @@ export const BRIDGE_CAPS = [
   'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1',
   // A person's interrupt and queue change of a session whose host the companion leads.
   'leader-control-v2',
+  // The messages that wait in a session there, read while the companion leads it.
+  'leader-waiting-v1',
   // The companion's "ask again" for an approval the leader keeps, passed through.
   'ask-again-v1',
   // A message the companion routes may start a session stopped on the host; a task's session started there,

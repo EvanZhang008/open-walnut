@@ -718,6 +718,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/checkout-share-run.ts',
   // What became of a line (send-dedupe-v1): same import-or-inline rule.
   'src/providers/line-fate-core.ts',
+  // The messages that wait in a session here (leader-waiting-v1): same import-or-inline rule.
+  'src/providers/waiting-lines-core.ts',
   // read-history's lean tail (the newest lines a transcript reader uses): same import-or-inline rule.
   'src/providers/stream-lean-tail-core.ts',
   // The companion's direct commands to a session of another engine (engine-direct-v1).

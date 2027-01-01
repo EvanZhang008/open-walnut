@@ -1,6 +1,10 @@
 /**
- * A session the primary started on the companion's machine a moment before it left stays listed, read and written to
- * after the companion restarts, however long ago that was (daemon-spawn-journal.ts startedSince, leader/own-started.ts).
+ * What is shown of the sessions on the companion's machine around an absence of the primary:
+ *
+ *   - one the primary started a moment before it left stays listed, read and written to after the companion restarts,
+ *     however long ago that was (daemon-spawn-journal.ts startedSince, leader/own-started.ts);
+ *   - the messages that wait in a session the primary started are read from the machine that runs it, and the list
+ *     says that the primary may hold more (providers/waiting-lines-core.ts, leader/waiting-there.ts).
  *
  * Real: two servers, their stores and journals, the process manager, the mock CLI's processes, and the restart.
  */
@@ -32,7 +36,7 @@ const gardenTask = async (title: string): Promise<string> => {
 describe('the companion\'s machine around an absence', () => {
   it('both are up, and the copies are whole', async () => { await w.ready() }, 400_000)
 
-  it('a session started as the primary left is still there after the companion restarts', async () => {
+  it('a session started as the primary left is still there after the companion restarts, and the lines that wait in it are read', async () => {
     const id = await gardenTask('Weed bed five')
     const end = path.join(w.replica.box.projects, 'weeding-done')
     const sid = (await mac('POST', `/api/v1/tasks/${id}/start`, { message: `snapshot-long-turn:900000 until:${end}` })).sessionId as string
@@ -47,8 +51,17 @@ describe('the companion\'s machine around an absence', () => {
     await w.waitFor(w.leads, 90_000, 'the companion to lead its machine again')
     await w.waitFor(() => listed(sid), 20_000, 'the session in the list after the restart')
     expect((await w.phone('GET', `/api/v1/sessions/${sid}`)).status).toBe(200)
-    expect((await w.phone('POST', `/api/v1/sessions/${sid}/messages`, { messageId: 'qm-mobile-bed-5', text: 'snapshot-clean-turn:watered' })).status).toBe(202)
+
+    const none = await w.phone('GET', `/api/v1/sessions/${sid}/queue`)
+    expect(none).toMatchObject({ status: 200, body: { messages: [], partial: true, note: expect.stringContaining('cannot be shown') } })
+    expect((await w.phone('POST', `/api/v1/sessions/${sid}/messages`, { messageId: 'qm-mobile-bed-5', text: 'Then water it' })).status).toBe(202)
+    const waits = await w.waitFor(async () => {
+      const r = await w.phone('GET', `/api/v1/sessions/${sid}/queue`)
+      return r.body.messages?.length ? r.body : undefined
+    }, 30_000, 'the message among those that wait')
+    expect(waits).toMatchObject({ partial: true, messages: [{ id: 'qm-mobile-bed-5', words: 'Then water it', stage: 'written' }] })
+
     fs.writeFileSync(end, '')
-    await w.waitFor(() => w.stream(sid).includes('"result":"watered"'), 30_000, 'the answer to the message')
+    await w.waitFor(async () => (await w.phone('GET', `/api/v1/sessions/${sid}/queue`)).body.messages?.length === 0, 30_000, 'the message to be read')
   }, 400_000)
 })

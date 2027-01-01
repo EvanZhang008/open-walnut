@@ -522,11 +522,17 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
         res.json({ messages: held, partial: true })
         return
       }
-      // This companion leads the session's host: the Mac is away, so nobody here can read its queue, and it
-      // is not asked. Said at once and plainly: a change of a message the phone shows is still taken
-      // (queueChangeHere), and "restarting or busy" read as if this would come back in a moment.
+      // This companion leads the session's host: the Mac is away and is not asked. The session's machine
+      // says what waits in it (core/leader/waiting-there.ts); what only the Mac has cannot be known, and
+      // the list says so.
       const lead = operated ? null : await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
-      // One that started with the Mac away has no message there: what this companion holds is the whole list.
+      const there = lead ? await (await import('../../core/leader/waiting-there.js')).waitingThere(lead.target, held) : null
+      if (there) {
+        res.json(there)
+        return
+      }
+      // A machine that does not read them (an older Walnut server, another engine). One that started with
+      // the Mac away has no message there: what this companion holds is the whole list.
       if (lead && await (await import('../../core/companion-sessions.js')).primaryNeverHeardOf(sessionId)) {
         res.json({ messages: held })
         return

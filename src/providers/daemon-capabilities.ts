@@ -430,6 +430,9 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // still queues; each once by its actId, journaled as a `session-act` record for a primary that drains
   // the kind. Said in the bridge hello too: without it the companion relays both to the primary.
   'leader-control-v2',
+  // 'leader-waiting-v1' (waiting-lines-core.ts): `leader.control {action: 'waiting'}` reads the messages that wait in
+  // the session as this machine knows them. Said in the bridge hello: without it the companion says it cannot read them.
+  'leader-waiting-v1',
   // 'follower-v1' (docs/plan/walnut-servers-everywhere.md, "One kind of link"):
   // the server this daemon started for a Walnut says so with `follower.hello
   // {walnutId, home, token}` (the token the daemon started it with), asks

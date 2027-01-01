@@ -511,6 +511,7 @@ SOURCES=(
   src/providers/checkout-share.ts
   src/providers/checkout-share-run.ts
   src/providers/line-fate-core.ts
+  src/providers/waiting-lines-core.ts
   src/providers/stream-lean-tail-core.ts
   src/providers/engine-direct.ts
   src/providers/engine-direct-capability.ts

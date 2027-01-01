@@ -1038,7 +1038,7 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * engine-direct-v1: the direct commands and leader.control mean a session of any engine (engine-direct.ts).
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, ENGINE_DIRECT_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', 'leader-waiting-v1', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, ENGINE_DIRECT_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,
@@ -4651,6 +4651,7 @@ async function cmdLeaderSettings(ws: ServerWebSocket<WsData>, id: number, cmd: R
  * And 'leader-control-v2' (session-act-core.ts), each once by its actId:
  *   interrupt {actId, requestedAt, person?}            ends the running turn, the process stays
  *   queue {actId, requestedAt, messageId, change, text?, by?}  removes or rewords a message the Mac still queues, as `by`
+ * And 'leader-waiting-v1', a read: waiting {}          the messages this machine knows to wait in the session
  */
 const STOP_NEEDS = 'leader.control: a stop needs stopRequestId and requestedAt'
 function stopAskOf(cmd: Record<string, unknown>): { stopRequestId: string; requestedAt: string; by: string | undefined } {
@@ -4715,6 +4716,10 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
     offlineHost.noteStop(f.home, sid, { id: stopRequestId, requestedAt, by, idle: !holdsLiveProcess(sid) })
     logMsg('info', 'leader.control: stopping a session for the companion', { sid, epoch: cmd.epoch, stopRequestId, by })
     return cmdStop(ws, id, stop)
+  }
+  if (cmd.action === 'waiting') {
+    if (engine) return sendError(ws, id, 'leader.control: the messages of a session of this engine are not read here', { errorKind: 'not_supported' })
+    return sendOk(ws, id, { lines: holdsLiveProcess(sid) ? await core.linesWaiting(sid) : [], reworded: sessionActs.reworded(f.home, sid) })
   }
   if (cmd.action === 'interrupt' || cmd.action === 'queue') {
     const r = cmd.action === 'interrupt' ? await sessionActs.interrupt(f.home, sid, cmd) : await sessionActs.queue(f.home, sid, cmd)

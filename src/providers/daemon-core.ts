@@ -23,6 +23,7 @@ import { networkCausedAuthError } from './network-cause-core.js'
 import { settledTurnEnd, streamBirthMs, type FoldState } from './daemon-fold.js'
 import { createRegistryWriter, registryArgsDir, type PackedArgs } from './registry-writer-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
+import { newWaitingScan, scanWaiting, waitingLines, type WaitingLine } from './waiting-lines-core.js'
 import { lineFateScan, lineFateVerdict, lineReachedSession, lineTornEnd, lineWriteBegun, lineWriteCut, lineWrittenPart, transcriptLineScan, transcriptLineVerdict, type LineFate, type LineFateKind, type LineFateScan, type LineReached, type LineWritten, type TranscriptLineScan } from './line-fate-core.js'
 import { clause } from '../utils/format.js'
 import { sharedLoopBudget, type LoopBudget } from './loop-budget.js'
@@ -526,6 +527,8 @@ export interface DaemonCore<S extends CoreSessionData = CoreSessionData> {
   lineReachedBefore: (jsonlPath: string, uuid: string, messageIds: string[]) => Promise<LineReached | null>
   /** The message ids of the lines written whole under these uuids (session-act-core.ts: what an interrupt cancelled). */
   idsOfLines: (sid: string, uuids: string[]) => Promise<string[]>
+  /** The lines the session's CLI holds unread now, oldest first (waiting-lines-core.ts). */
+  linesWaiting: (sid: string) => Promise<WaitingLine[]>
   /**
    * Append a walnut-injected user marker line to the session's stream file.
    * The CLI never echoes stdin user messages to its stream-json stdout, so
@@ -1770,6 +1773,17 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     return [...out]
   }
 
+  async function linesWaiting(sid: string): Promise<WaitingLine[]> {
+    const session = sessions.get(sid)
+    if (!session?.pid) return []
+    // The records first: a line written after that read is missing from this answer, never shown with no words.
+    let records = ''
+    await scanTail(lineRecordPath(session.jsonlPath), LINE_RECORD_SCAN_BYTES, (text) => { records += text })
+    const scan = newWaitingScan()
+    await scanTail(session.jsonlPath, DEDUPE_SCAN_BYTES, (text) => scanWaiting(scan, text))
+    return waitingLines(scan, records, session.pid)
+  }
+
   /** Validate markers before writing the first FIFO byte: a bad entry only reports an error and never leaves a half delivery. */
   function normalizeMarkers(markers: unknown): { markers: UserMarkerInput[] } | { error: string } {
     if (markers === undefined || markers === null) return { markers: [] }
@@ -2094,6 +2108,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     handleLineFateQuery,
     lineReachedBefore,
     idsOfLines,
+    linesWaiting,
     handleAppendUserMarker,
   }
 }

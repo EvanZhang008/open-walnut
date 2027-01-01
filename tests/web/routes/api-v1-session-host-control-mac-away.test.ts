@@ -336,6 +336,36 @@ describe('an interrupt while the companion leads the session\'s host', () => {
   })
 })
 
+describe('the messages that wait in a session, while the companion leads its host', () => {
+  const list = () => request(createApp()).get(`/api/v1/sessions/${B}/queue`)
+
+  it('are read from the machine that runs it; the list says the Mac may have more', async () => {
+    hostCaps.add('leader-waiting-v1')
+    hostAnswers({ 'control:waiting': () => ({
+      ok: true,
+      lines: [{ id: 'qm-1', text: 'Count the beds', at: '2026-12-01T00:00:00.000Z' }],
+      reworded: [{ id: 'qm-2', text: 'Water bed two', at: '2026-12-01T00:01:00.000Z' }, { id: 'qm-1', text: 'Count them', at: '' }],
+    }) })
+    const r = await list()
+    expect(r.status).toBe(200)
+    expect(r.body.messages.map((m: Record<string, unknown>) => [m.id, m.words, m.stage, m.status])).toEqual([
+      ['qm-1', 'Count the beds', 'written', 'processing'], ['qm-2', 'Water bed two', 'waiting', 'pending'],
+    ])
+    expect(r.body).toMatchObject({ partial: true, note: expect.stringContaining('it has not sent to this session yet') })
+    hostAnswers({ 'control:waiting': () => ({ ok: true, lines: [], reworded: [] }) })
+    expect((await list()).body).toMatchObject({ messages: [], partial: true })
+  })
+
+  it('a machine that does not read them, or did not answer: the plain word that they cannot be read, and never an empty list', async () => {
+    hostCaps.add('leader-control-v2')
+    for (const say of [null, () => ({ ok: false, error: 'not of this engine', errorKind: 'not_supported' })]) {
+      if (say) { hostCaps.add('leader-waiting-v1'); hostAnswers({ 'control:waiting': say }) }
+      const r = await list()
+      expect([r.status, r.body.error?.code]).toEqual([503, 'bridge_offline'])
+    }
+  })
+})
+
 describe('a queued message the Mac holds, while the companion leads the session\'s host', () => {
   it('is removed and reworded through that host', async () => {
     hostAnswers({ 'control:queue': () => ({ ok: true }) })
