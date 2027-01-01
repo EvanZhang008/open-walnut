@@ -24,8 +24,8 @@
  *     on or the box has been still for a while: what lands late inside it, above the middle,
  *     would else move the message the jump just showed (`at`; 2026-12-13: 68 px, with the middle
  *     line held).
- * The place is read while nothing is changing (never in render), moves with every scroll, and is
- * put back (`settle`) after each commit of the chat, before it paints, and whenever a row changes
+ * The place is read while nothing is changing (never in render), moves with every scroll, is read again
+ * once the box has come to rest (`atRest`), and is put back (`settle`) after each commit of the chat, before it paints, and whenever a row changes
  * size by itself (a ResizeObserver over the rows: a child's own commit, a picture, a code block)
  * or the room the rows have in the box does (the padding that clears what lies over its top).
  *
@@ -45,6 +45,7 @@ import type { RouteShownSignal } from '@/contexts/RouteShownContext';
 import { LAYER_RELEASE_ATTR } from '@/utils/layer-release-mark';
 import { endLayerRelease, layerReleaseOut } from './release-offscreen-layers';
 import { pointerHeld } from '@/utils/still-watch';
+import { whenPressServed } from '@/utils/press-served';
 import { ROWS_HELD_EVENT } from './line-anchor';
 import { keepFrom, placeShift, pressable, readerPlaceIn, sendsInto, type ReaderPlace } from './reader-place';
 import { pressOnScrollbar } from '@/utils/scrollbar-press';
@@ -160,6 +161,8 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
     let heldTop = NaN;
     /** The last scroll event that told of a move (this hold's own writes tell of none: the place is read after each). */
     let scrolledAt = -Infinity;
+    /** The read once the box has come to rest (`atRest`). */
+    let restTimer: ReturnType<typeof setTimeout> | undefined;
     /** The frame that looks again for a jump's target the chat was not reading at (`seekTarget`). */
     let seek = 0;
     /** When it stops looking: a jump's time from the jump itself, which no scroll renews. */
@@ -302,6 +305,18 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
         if (!jump) letGo();
         adopt();
       }
+      clearTimeout(restTimer);
+      restTimer = setTimeout(() => whenPressServed('reader at rest', atRest, atRest), SCROLL_QUIET_MS);
+    };
+    /**
+     * The box came to rest: what it shows now is what the reader reads, however short the way there. A line read
+     * before it was up to a quarter of a screen from the middle, and held there, what wrapped again between that
+     * line and the middle moved the one he reads.
+     */
+    const atRest = () => {
+      if (!place || pressed || place.moved === 0) return;
+      settle('resize');
+      adopt();
     };
     /** The pressed control is the place no more. */
     const letGo = () => {
@@ -424,6 +439,9 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       stopChase();
       if (seek) cancelAnimationFrame(seek);
       clearTimeout(pressTimer);
+      clearTimeout(restTimer);
+      // A rest still waiting for a press to be served finds no place to read again.
+      place = null;
       unwatchRows();
       frame?.disconnect();
       box.removeEventListener(ROWS_HELD_EVENT, onRowsHeld);
