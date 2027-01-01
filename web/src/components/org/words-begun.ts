@@ -25,7 +25,7 @@ interface Seen { key: string; ack: Ack | null }
 /** `at`, `more`: the times of the messages it draws, its own words' and those beside them. */
 type SeenBox = Pick<Seen, 'key' | 'ack'> & { at?: string; more?: ReadonlyArray<{ at: string }> };
 /** A box as his send from it names it. `upTo`: the last moment he had before him in it, null when that was none of it; left out, the box as it is drawn. */
-export interface AsBegun { upTo?: string | null; drewTo?: string; /** The questions of the thread his words leave open (held-press.ts LeavesOpen). */ leaves?: string[] }
+export interface AsBegun { upTo?: string | null; drewTo?: string; /** The questions of the thread his words leave open (held-press.ts LeavesOpen). */ leaves?: string[]; /** The question he answered whose own Reply this is, by the id of the message that asked it: his words are on that one (box-reply-ref.ts answeredAskOf). */ onAsk?: string }
 
 const newestOf = (b: SeenBox): string | undefined => [b.at, ...(b.more ?? []).map((x) => x.at)].filter((x): x is string => !!x).sort().at(-1);
 

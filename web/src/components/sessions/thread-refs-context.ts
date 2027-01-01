@@ -9,7 +9,7 @@ export const ThreadInPlaceContext = createContext<((threadId: string) => void) |
 
 /** What a decision drawn alone tells the chat card around it: its box says the card's words now, and what he chose there. */
 /** `there`: he answered it elsewhere, no press on this card. */
-export interface BoxSays { says: boolean; chose?: string; there?: boolean }
+export interface BoxSays { says: boolean; chose?: string; there?: boolean; /** The question he chose on, by the id of the message that asked it. */ on?: string }
 
 /** What the chat card around a decision drawn alone says already: its words, `asked` where they asked for a decision (`row`: its message), and `onSays`, told what the decision's box says. */
 /** `keep`: what his choice's grey is kept under while the page lives (AckStayOpts.keep): the card's row is drawn anew as its turn ends. */

@@ -874,15 +874,21 @@ A phone reads the switch as `threads_light_card_phone` (`GET /api/v1/config`, `s
 - **His words in a box reply to the whole Request** (a reply deals with all that stood there, so
   none of it should still wait to be acknowledged). Every message of the Request that box is in, as the card draws it,
   that stood there when he sent is read as his reply, and every decision waiting there ends with his words (one whose option
-  they name holds that pick; the agent's line names each question that ended). What came after stays his to read, and so does
+  they name holds that pick; the agent's line names each question that ended, by its id). Words at the foot of a Request name no
+  question, so where they ended two, or one that had waited beside a question he answered before, they are the answer of neither:
+  the page draws them as a message of the Request and each of those questions as "No longer asked", never "Replied"
+  (`ended-for-none.ts`, read by `decision-ended.ts` and `decision-answer.ts`). What came after stays his to read, and so does
   another Request. A press on an option, and words that are only the name of one, read the Request the same way but answer
   that one question alone: another decision waiting there stays (a choice must not leave the update over it still asking to be read).
   So does an option of a letter or a Board choice, and words in its own field, given on the card: the page says so with the answer
   (`threadDrewTo`, how far the card he pressed on went), and `held-thread-model.ts` `readWithItem` reads the Request. Answered in the inbox
   or on the Board, where he had not the card before him, the item ends and reads nothing else there.
   An option two questions waiting there offer is the pick of neither (`onQuestion.several`), or, typed in the field of one, of that one alone. His act on a reply, Acknowledge, and
-  words in no box of a Request do what they did. One place says it: `src/core/org/request-replied.ts` (`handledBy`,
-  `hadBefore`; `tests/core/org/request-replied.test.ts`).
+  words in no box of a Request do what they did. Words in a question's own field, and in the Reply of one he answered, name that
+  question by its id and are about it alone, whatever waits beside it: the Reply of an answered question sends the id of the message that
+  asked it (`threadReply`; `box-reply-ref.ts` `answeredAskOf`, on a card in the chat `answeredAskAmong`), for only the page knows which
+  question it drew over that key (a sentence right after a pick must never be stored as the answer of the question beside it). One place says it: `src/core/org/request-replied.ts` (`handledBy`,
+  `hadBefore`; `tests/core/org/request-replied.test.ts`, `tests/core/org/words-after-pick.test.ts`, `tests/e2e/browser/words-after-pick.spec.ts`).
 - **"Reply to thread..."** (`thread-light-reply.tsx`) is a key until he presses it, then a field in the foot's own row,
   under the card's one draft key, so words he began are there however the card is drawn again. On a narrow card it takes
   all of the row, its end where the key ended, and the other keys go under it: opened at the very bottom of a phone, his

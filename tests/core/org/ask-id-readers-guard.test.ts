@@ -41,7 +41,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/ask-named-again.ts#underId': 5,
   'src/core/org/ask-named-again.ts#placedBack': 2,
   // The question the card's own place asks now is not one left open.
-  'src/core/org/thread-requests-write.ts#keepDecisions': 2,
+  'src/core/org/thread-requests-write.ts#keepDecisions': 3,
   'src/core/org/request-records.ts#placeLess': 2,
   'src/core/org/thread-pressed.ts#pressOf': 2,
   'src/core/org/thread-ask-ids.ts#askIdGiven': 5,

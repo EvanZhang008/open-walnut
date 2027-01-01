@@ -26,6 +26,7 @@ import { storedOfHeld, type CardBox } from './thread-card-boxes-model';
 import { asksAlone } from './light-request';
 import { heldDecisionOf, wholeQuestion } from './thread-decision-words';
 import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
+import { askedUnder } from '../../../../src/core/org/kept-served';
 import { decidedStands } from './thread-decided';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { useCardFieldSlot } from './card-field-slot';
@@ -102,13 +103,13 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   }, [all, said, beside, asksNone]);
   // Greyed where it stands after his choice, as a card is (useAckStay.tsx).
   const greyed = !asksNone && !!stay?.whole;
-  const chose = stay?.said ? stay.word : undefined, there = !!stay?.there;
+  const chose = stay?.said ? stay.word : undefined, there = !!stay?.there, on = stay?.said ? askedUnder(stay.row)?.r.id : undefined;
   // The card's words asked this, and the thread says it in words written since (thread_update): said once, as it stands
   // now, since both versions of the one ask would make the card needlessly tall.
   const drawn = kind === 'held' || kind === 'behind' ? heldWords?.detail : boxes.decision?.text;
   const says = !!asked && !!drawn?.trim() && !repeatsTitle(drawn, { title: t.title, question: t.heldAsk?.ask ?? t.ask })
     && sameAsk(t, asked.row);
-  useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}), ...(there ? { there } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, there, onSays]);
+  useLayoutEffect(() => { onSays?.({ says, ...(chose ? { chose } : {}), ...(there ? { there } : {}), ...(on ? { on } : {}) }); return () => onSays?.({ says: false }); }, [says, chose, there, on, onSays]);
   // Messages with no question among them stand at the item's own edge (styles/thread-requests.css), and go on so when one comes.
   const plain = useRef(!kind && !!beside);
   // One he answered in this item stands where he answered it, though the thread asks nothing now (thread-decided.ts).

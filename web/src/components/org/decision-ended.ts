@@ -14,6 +14,7 @@ import { pickLabelOf } from '../../../../src/core/org/thread-repick';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { isLost, type MayBeLost } from '../../../../src/core/org/thread-line-over';
 import { OPENER_KEY } from '../../../../src/core/org/thread-status5';
+import { endedForNone } from './ended-for-none';
 import { ACK_WORD, REPLIED_WORD, choseWord } from './stay-words';
 
 export type EndedHow = 'replied' | 'history';
@@ -56,6 +57,8 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
   if (how !== 'replied') return undefined;
   const on = holdersOf(t).find((h) => (r ? h.replies?.includes(r) : h.replies?.some((x) => x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
   const replies = on?.replies ?? [], asked = r ?? replies.find((x) => x.id === key);
+  // Words of his that were for none of several ended it: asked no more, and no answer of his.
+  if (asked && endedForNone(t, asked)) return { how: 'history' };
   // Told of the first post itself: the question is that post, kept as a reply under it.
   const pick = (asked && pickedOn(t, asked, replies)) ?? (replies.some((x) => x.id === key) ? undefined : replies.filter((x) => x.kind === 'ask').map((x) => pickLabelOf(x, t)).find(Boolean));
   const same = asked ? sameQuestion(asked, replies) : replies, lost = same.some((x) => isLost(t, x)) ? (t as MayBeLost).lost!.word : undefined;

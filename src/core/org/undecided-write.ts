@@ -25,15 +25,15 @@ import { asksDecision, heldOnClose, keptDecisions, leftOpen, ofItem, saysVoid, u
  * several they say not which, so each waits for its own. On a card this write opens again, a close had ended them: the agent's
  * write leaves them so (`shut`), and his words answer one as they do on an open card.
  */
-export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boolean, answer: { words: (since: string) => Msg | undefined; settle: (r: ThreadReply, m: Msg) => ThreadReply }): void {
+export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boolean, answer: { /** His new words since it was asked that name no other question. */ words: (r: ThreadReply) => Msg | undefined; settle: (r: ThreadReply, m: Msg) => ThreadReply }): void {
   if (!eachMessageRead()) return;
   const was = new Edit(before), shut = !!before.closed, kept = shut ? heldOnClose(before) : keptDecisions(before), isVoid = shut ? !his : saysVoid(before, e.t), why = shut ? undefined : e.t.outdated?.why;
   // Words of his filed here by the agent (they came by chat) are his answer as those he typed on the card are.
   const own = before.state !== 'needs' || !kept[0]?.askId || !before.askId || kept[0].askId === before.askId;
   // Of several his words answer the one whose choice they are, whole (a card in the installed app sends no more than that): the newest that offers it, the one his card asks.
   // A pick that names its question (ask_id) is of that one alone.
-  const which = kept.length > 1 ? [...kept].sort((a, b) => b.at.localeCompare(a.at)).find((r) => { const m = answer.words(r.at); const named = m && decisionNamedIn(m); return !!m && (!named || named.toLowerCase() === r.askId?.toLowerCase()) && !!pickedIn(r, m); }) : kept[0];
-  const said = own && which ? answer.words(which.at) : undefined;
+  const which = kept.length > 1 ? [...kept].sort((a, b) => b.at.localeCompare(a.at)).find((r) => { const m = answer.words(r); const named = m && decisionNamedIn(m); return !!m && (!named || named.toLowerCase() === r.askId?.toLowerCase()) && !!pickedIn(r, m); }) : kept[0];
+  const said = own && which ? answer.words(which) : undefined;
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];
     const stood = undecidedOn(before, was.head(key)?.replies() ?? [], e.t);

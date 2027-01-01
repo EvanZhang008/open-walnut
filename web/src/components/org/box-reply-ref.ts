@@ -8,7 +8,9 @@
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { NO_REPLY } from '../../../../src/core/org/box-ref';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
-import { eachOf } from './request-each';
+import { questionNameOf } from '../../../../src/core/org/ask-earlier';
+import { answeredByHim, validReplies, type ThreadReply } from '../../../../src/core/org/thread-requests';
+import { askedIn, eachOf } from './request-each';
 import { besideOwn, ownWords } from './request-more-answers';
 import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ReplyRef } from './drawn-keys';
@@ -42,6 +44,7 @@ const taken = (t: OrgThread, ref: ThreadBox, had?: string, leaves: readonly stri
 export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefined {
   const ref: ThreadBox = wordsRefOf(t, b);
   if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' }, b.drewTo, b.leaves);
+  if (b.onAsk) return taken(t, { ...ref, reply: b.onAsk }, b.drewTo);
   const { before, after } = besideOwn(b), drawn = [...before, ownWords(b), ...after];
   const over = b.upTo === undefined ? drawn.at(-1) : drawn.filter((x) => b.upTo !== null && x.at <= b.upTo!).at(-1);
   // Of words begun with none of this box before him nothing is read: its name alone would read what he has not seen.
@@ -50,11 +53,28 @@ export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefin
   return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref, b.drewTo, b.leaves);
 }
 
+/**
+ * The question he is through with that box `b` of `t` draws right over its own Reply, by the id of the message that asked it: what he
+ * writes there is a word more on that one and ends no other (request-replied.ts). None at the foot of a Request, whose Reply is the whole Request's. Pure.
+ */
+export function answeredAskOf(t: OrgThread, b: Box): string | undefined {
+  const { before, after } = besideOwn(b), over = [...before, ownWords(b), ...after].at(-1);
+  // As the thread has it: a card held at his press draws it as it asked him yet.
+  return !over?.askOf || askedIn(t, b, over) ? undefined : asksOf(t).find((r) => questionNameOf(r) === over.askOf)?.id;
+}
+
+const asksOf = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask');
+/** The same for a card in the chat, whose words are the replies `its`: the one question it drew, once he answered it. Two: its Reply is of neither by name. Pure. */
+export function answeredAskAmong(t: OrgThread, its: readonly Pick<ReplyRef, 'id'>[]): string | undefined {
+  const drawn = asksOf(t).filter((r) => its.some((x) => x.id === r.id));
+  return drawn.length === 1 && answeredByHim(drawn[0]!) ? drawn[0]!.id : undefined;
+}
+
 /** What a reply on the one reply `r` of `t` names: the message of his it is under, else the first post. Undefined: the thread holds it no more. Pure. */
-export function replyRefBox(t: OrgThread, r: ReplyRef): ThreadBox | undefined {
+export function replyRefBox(t: OrgThread, r: Pick<ReplyRef, 'id'> & Partial<ReplyRef>): ThreadBox | undefined {
   const holds = (x: unknown): boolean => ((x as { replies?: Array<{ id?: string }> } | undefined)?.replies ?? []).some((y) => y.id === r.id);
   const re = t.messages.find(holds)?.id ?? (holds(t.opener) ? 'opener' : undefined);
-  return re ? taken(t, { re, at: r.at, reply: r.id }) : undefined;
+  return re ? taken(t, { re, ...(r.at ? { at: r.at } : {}), reply: r.id }) : undefined;
 }
 
 /** `ref` names a place alone: nothing there is read by it (NO_REPLY). Pure. */

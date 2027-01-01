@@ -354,7 +354,7 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
     await (await openReply(decision))(SAID[0]!)
     await draw(now({ messages: [...past, mine[0]] }))
     await (await openReply(decision))(SAID[1]!)
-    expect(went.map((w) => w.box), 'his answer names no box, the line after it the Request, and no reply there to read').toEqual([undefined, { re: WATERED, replies: ['A0'] }])
+    expect(went.map((w) => w.box), 'his answer names no box, the line after it the Request and the question it is on, and no reply there to read').toEqual([undefined, { re: WATERED, replies: ['A0'], reply: question.id }])
     await draw(now({ messages: [...past, ...mine] }))
     const said = 'The net is up at the gate.', reply = { answer: { text: said, at: iso(2) }, replies: [{ id: 'rp-0c00000000b3', name: 'C1', at: iso(2), filedAt: iso(2), kind: 'answer', text: said, from: 'answer', placed: true }] }
     await draw(now({ state: 'answered', reply: said, replyAt: iso(2), updatedAt: iso(2), messages: [...past, mine[0], { ...mine[1], ...reply }] }))

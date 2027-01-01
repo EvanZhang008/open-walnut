@@ -6,7 +6,8 @@
  *
  * Which decision they answer: words that name none (a Reply, the foot of the card) answer each one that waits in that Request
  * and he had before him; the one whose option they name holds that pick, and an option two of them offer picks none
- * (OnQuestion.several). Words typed in a decision's own field, and a press on an option, name that decision and answer it
+ * (OnQuestion.several). Words typed in a decision's own field, in the Reply of one he answered (`pressedReply`, the message that asked
+ * it), and a press on an option, name that decision and are about it
  * alone: another decision there waits on. An id no message of the card holds answers nothing.
  *
  * Asked by the write of his words (threads-model.ts fileMessage, for the old read marks and the state), by the requests
@@ -28,7 +29,7 @@ import { pickedAlone } from './thread-repick.js';
 import { markedAnswer } from './thread-said.js';
 import { askStands, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply, type ThreadRequestView } from './thread-requests.js';
 
-type Said = Pick<ThreadMessage, 'at' | 'text' | 'via' | 'images' | 'delivery' | 're' | 'reReplies' | 'replyTo' | 'chose' | 'act' | 'onQuestion' | 'beside' | 'drewTo'>;
+type Said = Pick<ThreadMessage, 'at' | 'text' | 'via' | 'images' | 'delivery' | 're' | 'reReplies' | 'replyTo' | 'pressedReply' | 'chose' | 'act' | 'onQuestion' | 'beside' | 'drewTo'>;
 type On = RequestThread & { state?: string; askId?: string };
 
 /** `m` is one option of `r`, and nothing more. */
@@ -44,10 +45,12 @@ function repliedTo(t: On, m: Said): { its: ThreadRequestView[]; field?: ThreadRe
   // A result that came after it does not hide it: an answer sent as one arrives still reads what stood before the question.
   const asks = askNamed(all, on) ?? (m.re || on ? undefined : ownAsk(all, t)), named = asks?.r.id ?? m.replyTo?.id;
   const home = asks?.q ?? (named ? all.find((q) => q.replies.some((r) => r.id === named)) : undefined) ?? all.find((q) => (m.re === 'opener' ? !q.messageIds.length && q.from !== 'person' : !!m.re && q.messageIds.includes(m.re)));
-  const own = asks?.r ?? home?.replies.find((r) => r.kind === 'ask' && m.reReplies?.includes(r.name));
+  // The Reply of a question he answered names it by the message that asked it: a word more on that one. A `replyTo` of no such press is the server's own reading.
+  const replied = m.pressedReply && home?.replies.find((r) => r.kind === 'ask' && r.id === m.replyTo!.id);
+  const own = asks?.r ?? replied ?? home?.replies.find((r) => r.kind === 'ask' && m.reReplies?.includes(r.name));
   const press = !!own && alone(own, m);
   // Typed in the field of `own`: they name it by its id, or their box draws questions alone (a question the card keeps open, KeptAnswer.tsx).
-  const itself = !!own && (m.re ? !m.replyTo && !!m.reReplies?.every((name) => home?.replies.some((r) => r.name === name && r.kind === 'ask')) : !!on);
+  const itself = !!own && (own === replied || (m.re ? !m.replyTo && !!m.reReplies?.every((name) => home?.replies.some((r) => r.name === name && r.kind === 'ask')) : !!on));
   if (!home || (!press && on && !m.re && m.via !== 'follow-up')) return { its: [] };
   return { its: wholeOf(t, all, home), ...(own ? { field: own } : {}), ...(press ? { press } : {}), ...(itself ? { alone: true as const } : {}) };
 }

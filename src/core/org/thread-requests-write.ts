@@ -364,7 +364,7 @@ function summariesSaid(live: readonly Edit[], curThreads: ReadonlyMap<string, Or
 function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
   if (!before || isPointerThread(before) || e.t.closed) return;
   const his = e.t.by === 'human';
-  keepUndecided(e, before, at, his, { words: (since) => (answerBeforeAskNow() ? answerOf(e, before, since) : undefined), settle: settledBy });
+  keepUndecided(e, before, at, his, { words: (r) => (answerBeforeAskNow() ? answerOf(e, before, r.at, r.askId) : undefined), settle: settledBy });
   // The task's own question shows on the card by its place, not by the card's state: his words after it answer it all the
   // same (ask-threads.ts repliedSinceAsk), on the message that keeps it.
   const place = his && answerBeforeAskNow() && before.state !== 'needs' ? before.reportAsk : undefined, said = place && answerOf(e, before, place.at, place.id);

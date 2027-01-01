@@ -66,7 +66,7 @@ async function answersItsRequest(input: FollowUpArrival, box: BoxRef): Promise<b
   if (!t || !(t.letter || t.choice)) return false;
   const [{ handledBy }, { ofItem }] = await Promise.all([import('./request-replied.js'), import('./undecided.js')]);
   const at = new Date(input.inSession?.sentAt ?? Date.now()).toISOString();
-  const said = { at, text: input.text, via: 'follow-up' as const, re: box.re, ...(input.images?.length ? { images: input.images } : {}), ...(box.replies ? { reReplies: [...box.replies] } : {}), ...(box.reply ? { replyTo: { thread: t.id, id: box.reply } } : {}) };
+  const said = { at, text: input.text, via: 'follow-up' as const, re: box.re, ...(input.images?.length ? { images: input.images } : {}), ...(box.replies ? { reReplies: [...box.replies] } : {}), ...(box.reply ? { replyTo: { thread: t.id, id: box.reply }, pressedReply: true as const } : {}) };
   return handledBy(t as never, said).ends.some((w) => ofItem(w.r, t));
 }
 

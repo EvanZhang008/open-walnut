@@ -91,7 +91,8 @@ import { EarlierVersions } from './EarlierVersions';
 import { earlierAsksOf } from '../../../../src/core/org/ask-earlier';
 import { ChangePickContext } from './decided-parts';
 import { pickPlaceOn } from './pick-change';
-import { hadTo } from './words-begun';
+import { hadTo, type AsBegun } from './words-begun';
+import { askedUnder } from '../../../../src/core/org/kept-served';
 import { eachOf } from './request-each';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
@@ -239,10 +240,12 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   // None while it waits on him: his own answer is the last of its options.
   const answered = !!useChoiceHeld(t.id) || !!at?.decided, stands = overOf(t), later = useAskedAgain(t.id, b.at), again = stands ?? later, askedAgain = answered ? null : again;
   // Its words are the question's, whatever the thread asks next. Those of an earlier version, kept by the box, are drawn in it as it waits and are its own from his press on.
-  const asks = useRef('');
-  if (!answered || !asks.current) asks.current = replyKeyOf(live);
+  const asks = useRef(''), asked = useRef<string | undefined>(undefined);
+  if (!answered || !asks.current) { asks.current = replyKeyOf(live); asked.current = askedUnder(live)?.r.id; }
   const replyKey = at?.decided ? replyKeyOf(at.decided.row) : asks.current;
-  const box: Box = { ...b, key: replyKey, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) };
+  // Answered, its Reply is on that question, by name: the one it asked him while it waited, for the thread may ask another by now.
+  const onAsk = !answered ? undefined : at?.decided ? askedUnder(at.decided.row)?.r.id : asked.current;
+  const box: Box & Pick<AsBegun, 'onAsk'> = { ...b, key: replyKey, ...(onAsk ? { onAsk } : {}), ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) };
   const replies = useMemo(() => (reply && light ? saysWhen(reply, live, now) : reply), [reply, light, live, now]);
   const taken = useBoxReply(live, box, replies, answered ? [box] : [box, { ...box, key: DECISION_BOX }]);
   const draft = boxReplyDraftKey(t.id, replyKey);

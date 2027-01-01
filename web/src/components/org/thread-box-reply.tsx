@@ -38,7 +38,7 @@ import { clearDraft, draftHolds, onDraftKeys, shownDraft, subscribeDraft, writeD
 import { jumpTo } from '@/hooks/scroll-jump';
 import { typingOutside } from '@/utils/focus-unless-typing';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { boxReplyRef, readsNone } from './box-reply-ref';
+import { answeredAskOf, boxReplyRef, readsNone } from './box-reply-ref';
 import { CardFieldSlotContext } from './card-field-slot';
 import { GONE_LINE, answersLine, decisionOf, firstWords } from './card-field-target';
 import { askedNow, keptQuestionOf } from './kept-question';
@@ -182,7 +182,7 @@ export function WordsAtEnd({ t, asks, one = false, boxes, to }: { t: OrgThread; 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
  * `run`: the boxes this one Reply stands for (a Request's). `request`: that Request, whose card draws all he sent from here (`sent`) as messages of his in it.
  * `only`: that draft alone, one more field. `over`: what stands right over the Request's field now, by its names (request-stands.ts writtenOver). */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string, over?: () => readonly string[]): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Words of his not sent stand in it. */ writes?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
+export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string, over?: () => readonly string[]): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Words of his not sent stand in it. */ writes?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
   const own = boxReplyDraftKey(t.id, b.key);
   // Drawn anew once words are saved here after it was drawn: the last ones typed on a card as it was merged away.
   useSyncExternalStore(onDraftKeys, () => (only ? '' : repliesIn(t, run).join('\n')));
@@ -201,6 +201,8 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const wrote = draft === own ? null : draftIn(t, run, draft);
   // That box as it is where its send names that message; else the message alone, which reads nothing.
   const at = !wrote || (only && to?.request !== undefined) ? b : boxRefOf(wrote.box, t.messages).re === wrote.m ? wrote.box : { ...wrote.box, ackId: wrote.m, ack: null };
+  // What his words are typed on as he sends them: the question over this Reply, where he answered it.
+  const typedOn = (): Box & AsBegun => { const onAsk = request === undefined && at === b && (!only || to?.request !== undefined) ? b.onAsk ?? answeredAskOf(t, b) : undefined; return { ...asBegun(draft, at, !!wrote), ...(onAsk ? { onAsk } : {}) }; };
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null), [, taller] = useReducer((n: number) => n + 1, 0);
@@ -295,7 +297,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.(), leavesOpen?.(t));
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
-    const begun = asBegun(draft, at, !!wrote), leaving = [...new Set([...(begun.leaves ?? []), ...(leavesOpen?.(t) ?? [])])], its = leaving.length ? { ...begun, leaves: leaving } : begun;
+    const begun = typedOn(), leaving = [...new Set([...(begun.leaves ?? []), ...(leavesOpen?.(t) ?? [])])], its = leaving.length ? { ...begun, leaves: leaving } : begun;
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
     const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft, undefined, leaving), height: root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, its)?.re, ...(leaving.length ? { leaves: leaving } : {}), run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
     // In a Request his words are a message over the field at once, and the field, with all under it, stays where it is.

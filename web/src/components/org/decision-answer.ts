@@ -13,6 +13,7 @@ import { waysRead } from '../../../../src/core/org/thread-repick';
 import { answeredByHim, isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import type { Ended } from './decision-ended';
+import { endedForNone } from './ended-for-none';
 import { optionAndWords } from './option-words';
 import { isWord } from './request-reactions';
 import { ownPart, runOfBox, type RequestHead } from './request-runs';
@@ -24,7 +25,7 @@ type Said = OrgThreadMessage & { answers?: { ask_id: string }; took?: { askId?: 
 
 const READ = new WeakMap<object, ReadonlyMap<ThreadReply, OrgThreadMessage[]>>();
 
-/** His messages that answered each question put to him on `t`, the one that ended it first. One he took back is none, and an Acknowledge answers nothing (decision-ack.ts). */
+/** His messages that answered each question put to him on `t`, the one that ended it first. One he took back is none, and an Acknowledge answers nothing (decision-ack.ts), nor do words that ended several (ended-for-none.ts). */
 export function answersIn(t: Pick<OrgThread, 'opener' | 'messages'>): ReadonlyMap<ThreadReply, OrgThreadMessage[]> {
   const had = READ.get(t);
   if (had) return had;
@@ -36,7 +37,7 @@ export function answersIn(t: Pick<OrgThread, 'opener' | 'messages'>): ReadonlyMa
     const id = answeredAsk(m), ended = newest(asks.filter((r) => answeredByHim(r) && r.acted!.at === m.at));
     // One id may be asked again later: his words are for the asking he had before him.
     const r = ended ?? (id ? newest(asks.filter((x) => x.askId === id && x.at <= m.at)) : undefined);
-    if (r) out.set(r, ended ? [m, ...(out.get(r) ?? [])] : [...(out.get(r) ?? []), m]);
+    if (r && !(r.acted?.at === m.at && endedForNone(t, r))) out.set(r, ended ? [m, ...(out.get(r) ?? [])] : [...(out.get(r) ?? []), m]);
   }
   READ.set(t, out);
   return out;

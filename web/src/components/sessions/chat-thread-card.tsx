@@ -99,6 +99,7 @@ import { answeredItsAsk, keepsReply, saidKeysOf } from './chat-card-stored-reply
 import { CHAT_CARD_ROWS, CardFoot, FootRoom, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
+import { answeredAskAmong } from '@/components/org/box-reply-ref';
 import { ChatCardHoldContext, useCardReply } from './chat-card-reply';
 import { CHOSE_BEFORE_MS, SEEN_BY, answeredWord, cardAckOf, cardGreyOf, chosenOn, greyedHead, headOverChoice } from './chat-thread-card-grey';
 import { useAskHeld, useNoteAsking } from './chat-card-ask-held';
@@ -357,12 +358,13 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   }, [t, key, state, holder, marksAt, seenMarks, seenCard, pressUndo]);
 
   const elsewhere = elsewhereWord(at);
-  // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
-  // One of another task has its keys only: words to it go from its own card, which the title opens.
-  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, replies, rowAt) : null), [here, t, standing?.foot, shared, now, answer?.box, replies, rowAt]);
   // Its decision's box says these words, as they were written again since.
   // What he chose, while that stands there: the head says it too, never still "Needs you".
-  const [{ says: boxSays, chose, there: choseThere }, setBox] = useState<BoxSays>({ says: false });
+  const [{ says: boxSays, chose, there: choseThere, on: choseOn }, setBox] = useState<BoxSays>({ says: false });
+  // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
+  // One of another task has its keys only: words to it go from its own card, which the title opens.
+  // From his press on, his words there are on the question he picked on, the press still on its way or not; later, on the one its row asked.
+  const target = useMemo(() => (here && t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null, replies, rowAt, choseOn ?? answeredAskAmong(t, (filed.replies ?? []).map((id) => ({ id })))) : null), [here, t, standing?.foot, shared, now, answer?.box, replies, rowAt, choseOn, filed]);
   // It did not reach the agent: the head and the decision's last row say so in place of "Chose ..." (undelivered-answers.tsx).
   // Read off the thread as it is now: the decision's own card holds the row it had at his press.
   const undelivered = useContext(ChatUndelivered);

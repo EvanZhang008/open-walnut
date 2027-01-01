@@ -397,6 +397,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/answered-there-stay.ts#nameOf': { how: 'own', why: 'the question a card asked, among the ended ones of that very card' },
   'web/src/components/org/answered-there-stay.ts#picksFollowed': { how: 'own', why: 'the same question on that very card, for the pick that stands now' },
   'web/src/components/org/ack-stay-draw.ts#choiceTakenBack': { how: 'own', why: 'the same card before and after an answer taken back: that very question asked again' },
+  'web/src/components/org/ended-for-none.ts#endedForNone': { how: 'own', why: 'a question of a card against another of the same Request: the same one asked again is no second question' },
   'web/src/components/org/decision-ended.ts#endedOf': { how: 'own', why: 'an ended message of a card against the later asking of that very question on the same card' },
   'web/src/components/org/kept-question.ts#askNameOf': { how: 'own', why: 'one stored question\'s own name, to hold his press to that question of that very card' },
   'web/src/components/org/kept-question.ts#boxAskOf': { how: 'own', why: 'the name of the question this very card\'s box asks now, to tell it from the one his press answered' },

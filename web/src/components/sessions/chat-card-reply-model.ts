@@ -49,14 +49,14 @@ export const UNDELIVERED_OWNER = 'its task';
 /** Where a card's Reply is filed: the thread, and what it names there (none: a plain Follow up of the thread). */
 export interface ReplyTarget { threadId: string; box?: ThreadBox }
 
-/** Where the Reply of the card whose part is box `box` of `t` (null: in no box) is filed; `replies`: the replies its words are (PartStanding.replies); `rowAt`: when the card was written. Pure. */
-export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: number, box: string | null, replies: readonly ReplyRef[] = [], rowAt?: string): ReplyTarget {
+/** Where the Reply of the card whose part is box `box` of `t` (null: in no box) is filed; `replies`: the replies its words are (PartStanding.replies); `rowAt`: when the card was written; `onAsk`: the question this card put to him and he is through with, by its message's id: his Reply here is on that one, and ends no other. Pure. */
+export function replyTargetOf(t: OrgThread, shared: ReadonlySet<string>, now: number, box: string | null, replies: readonly ReplyRef[] = [], rowAt?: string, onAsk?: string): ReplyTarget {
   const boxes = boxesOfCard(t, cardView(t, shared, { reply: true }), shared, false, now);
   // Only a box the server finds on this thread (its message, its first post, its summary).
   const named = (b: { ackId: string }) => namesBoxOf(t, b.ackId);
   const own = box ? [...boxes.open, ...boxes.earlier].find((b) => b.key === box && named(b)) : undefined;
   const newest = takesBoxInput(t) ? [...boxes.open].reverse().find(named) : undefined;
-  const ref = own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && boxUnread(newest.ackId, rowAt));
+  const ref = (onAsk && replyRefBox(t, { id: onAsk })) || (own ? boxReplyRef(t, own) : (replies[0] && replyRefBox(t, replies[0])) || (newest && boxUnread(newest.ackId, rowAt)));
   // A chat card shows nothing written after it, whichever way names its box.
   return { threadId: t.id, ...(ref ? { box: { ...ref, ...(rowAt ? { drewTo: rowAt } : {}) } } : {}) };
 }
