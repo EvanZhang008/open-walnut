@@ -9,6 +9,7 @@ import path from 'node:path'
 import { log } from '../../logging/index.js'
 import { writeJsonFile } from '../../utils/fs.js'
 import type { SessionChangesResult, SessionFileChange } from '../../providers/session-changes-core.js'
+import { patience } from './patience.js'
 import { isGonePod, savedRoot } from './saved.js'
 
 /** Of one file (before and after together), of one conversation, and for all of a pod's: past it a file is listed without its text, marked partial. */
@@ -34,7 +35,7 @@ async function read(pod: string, sid: string): Promise<SessionChangesResult | nu
 }
 
 /** The list of a conversation with every file's text, read while the pod still answers. */
-async function changesNow(pod: string, sid: string, until: number): Promise<SessionChangesResult | null> {
+async function changesNow(pod: string, sid: string, time: { over(): boolean }): Promise<SessionChangesResult | null> {
   const { getSessionByClaudeId } = await import('../session-tracker.js')
   const record = await getSessionByClaudeId(sid)
   if (!record) return null
@@ -49,7 +50,7 @@ async function changesNow(pod: string, sid: string, until: number): Promise<Sess
   for (const g of list.groups) {
     const files: SessionFileChange[] = []
     for (const f of g.files) {
-      const now = !list.light ? f : Date.now() < until ? (await fetchSessionFileChangeViaDaemon(sid, record.cwd, pod, f.filePath))?.file : undefined
+      const now = !list.light ? f : !time.over() ? (await fetchSessionFileChangeViaDaemon(sid, record.cwd, pod, f.filePath))?.file : undefined
       const full = empty(now) ? before.get(f.filePath) ?? now : now
       const size = full ? full.before.length + full.after.length : 0
       const fits = !!full && size <= FILE_MAX_CHARS && size <= left
@@ -63,11 +64,11 @@ async function changesNow(pod: string, sid: string, until: number): Promise<Sess
 
 /** Kept for the page alone: one that cannot be had is no reason to keep the pod, its commits are elsewhere. */
 export async function saveChanges(pod: string, sessions: readonly string[], maxMs = SAVE_MAX_MS): Promise<void> {
-  const until = Date.now() + maxMs
+  const time = patience(maxMs)
   for (const sid of sessions) {
     if (!SESSION_ID_RE.test(sid)) continue
     try {
-      const now = await changesNow(pod, sid, until)
+      const now = await changesNow(pod, sid, time)
       if (now) await writeJsonFile(fileOf(pod, sid), now, { mode: 0o600, durable: true })
     } catch (err) {
       log.session.warn('pods: what a conversation changed was not kept', { pod, sessionId: sid, error: err instanceof Error ? err.message : String(err) })

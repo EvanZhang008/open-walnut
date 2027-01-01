@@ -11,6 +11,11 @@ const w = vi.hoisted(() => ({ hosts: {} as Record<string, object>, conn: null as
 vi.mock('../../../src/constants.js', () => createMockConstants())
 vi.mock('../../../src/core/config-manager.js', async (orig) => ({ ...await orig<object>(), getConfig: async () => ({ hosts: w.hosts }) }))
 vi.mock('../../../src/core/daemon-capable-connection.js', async (orig) => ({ ...await orig<object>(), connectedDaemonWith: async () => w.conn }))
+// What the list falls back to when the pod's own Walnut server does not answer: nothing dials from here.
+vi.mock('../../../src/core/daemon-file-reader.js', async (orig) => {
+  const real = await orig<Record<string, unknown>>()
+  return { ...real, DaemonFileReader: class { constructor() { throw new Error('the pod does not answer') } } }
+})
 vi.mock('../../../src/core/session-tracker.js', async (orig) => ({ ...await orig<object>(), getSessionByClaudeId: async (id: string) => ({ claudeSessionId: id, cwd: '/home/w/demo', host: POD }) }))
 
 const POD = 'pod-demo-1'
