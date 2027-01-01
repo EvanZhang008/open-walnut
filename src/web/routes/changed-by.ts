@@ -68,3 +68,9 @@ export async function changedBy(req: Request): Promise<string> {
   const who = caller?.kind === 'session' && caller.record.taskId ? `task:${caller.record.taskId}` : 'agent'
   return `${who}${via}${callerUnprovenOf(req) ? ' (unproven)' : ''}`
 }
+
+/** Who asks for a session to stop through a route, as its record keeps it (sessions/end-cause.ts): the one reading of every stop route. */
+export async function stopAskerOf(req: Request): Promise<string> {
+  const sid = callerSidHeader(req)
+  return sid ? (await import('../../core/sessions/host-lost.js')).stopperOf(sid) : changedBy(req)
+}

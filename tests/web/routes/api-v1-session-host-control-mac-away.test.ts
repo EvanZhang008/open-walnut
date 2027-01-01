@@ -75,6 +75,8 @@ import { latestKnownStop, stopAskUnconfirmed } from '../../../src/core/sessions/
 const B = 'bbbbbbbb-2222-4222-8222-222222222222'
 const M = 'cccccccc-3333-4333-8333-333333333333'
 const X = 'eeeeeeee-5555-4555-8555-555555555555'
+/** A session of the Mac's that asks for things here. */
+const CALLER = 'dddddddd-6666-4666-8666-666666666666'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function createApp() {
@@ -92,6 +94,7 @@ async function writeCopy(exportedAt = new Date(Date.now() - 60_000).toISOString(
     sessions: [
       { id: B, host: 'devbox', title: 'Fix the build', process_status: 'running', started_at: '', last_active_at: '', message_count: 2, mode: 'default' },
       { id: M, host: '', process_status: 'idle', started_at: '', last_active_at: '', message_count: 1 },
+      { id: CALLER, task_id: 't-caller', host: 'devbox', process_status: 'idle', started_at: '', last_active_at: '', message_count: 1 },
       { id: X, host: 'devbox', process_status: 'idle', started_at: '', last_active_at: '', message_count: 1, engine: 'codex' },
     ],
   })
@@ -269,6 +272,16 @@ describe('a stop while the companion leads the session\'s host', () => {
     const forced = await request(createApp()).post(`/api/v1/sessions/${B}/terminate`).send({ force: true })
     expect(forced.status).toBe(200)
     expect(hostCalls('devbox').at(-1)?.[2].force).toBe(true)
+  })
+
+  it('tells the host who asked: a person, a session by its task, a script', async () => {
+    hostAnswers({ 'control:stop': () => ({ ok: true, stopped: true }) })
+    const press = (headers: Record<string, string>) => request(createApp()).post(`/api/v1/sessions/${B}/terminate`).set(headers).send({})
+    await press({})
+    await press({ 'x-walnut-caller-sid': CALLER })
+    await press({ 'x-walnut-caller-sid': 'not-a-session-it-knows' })
+    await press({ 'x-walnut-caller-kind': 'automation' })
+    expect(hostCalls('devbox').map((c) => c[2].by)).toEqual(['human', 'task:t-caller', 'session:not-a-session-it-knows', 'agent'])
   })
 
   it('a stop the host has not confirmed is the Mac\'s stop_pending, and the ask stays open', async () => {

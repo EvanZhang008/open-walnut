@@ -4642,17 +4642,19 @@ async function cmdLeaderSettings(ws: ServerWebSocket<WsData>, id: number, cmd: R
  *
  *   permission {requestId, allow, message?, answers?}  answers the pending can_use_tool
  *   mode {mode}                                        set_permission_mode, kept for the Mac
- *   stop {stopRequestId, requestedAt, force?}          the user stop the Mac's terminate sends,
- *                                                      journaled first (the Mac records it by its id)
+ *   stop {stopRequestId, requestedAt, by?, force?}     the stop the Mac's terminate sends, journaled
+ *                                                      first (the Mac records it by its id, as `by`'s)
  * And 'leader-control-v2' (session-act-core.ts), each once by its actId:
  *   interrupt {actId, requestedAt, person?}            ends the running turn, the process stays
  *   queue {actId, requestedAt, messageId, change, text?}  removes or rewords a message the Mac still queues
  */
 const STOP_NEEDS = 'leader.control: a stop needs stopRequestId and requestedAt'
-function stopAskOf(cmd: Record<string, unknown>): { stopRequestId: string; requestedAt: string } {
+function stopAskOf(cmd: Record<string, unknown>): { stopRequestId: string; requestedAt: string; by: string | undefined } {
   return {
     stopRequestId: typeof cmd.stopRequestId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cmd.stopRequestId) ? cmd.stopRequestId : '',
     requestedAt: typeof cmd.requestedAt === 'string' && cmd.requestedAt.length <= 40 && Number.isFinite(Date.parse(cmd.requestedAt)) ? cmd.requestedAt : '',
+    // Who asked, as the companion says it; an older one says nothing, and the server records that it is not known.
+    by: typeof cmd.by === 'string' && cmd.by.length <= 300 ? cmd.by : undefined,
   }
 }
 
@@ -4660,10 +4662,10 @@ function stopAskOf(cmd: Record<string, unknown>): { stopRequestId: string; reque
 async function controlEngine(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, row: EngineRow): Promise<void> {
   // What a mode means to an engine, and what it is allowed, is the server's to say (acp-permission-posture.ts).
   if (cmd.action === 'mode') return sendError(ws, id, 'leader.control: ' + ENGINE_MODE_WAITS, { errorKind: 'needs_server' }, 'info')
-  const { stopRequestId, requestedAt } = stopAskOf(cmd)
+  const { stopRequestId, requestedAt, by } = stopAskOf(cmd)
   if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
-  offlineHost.noteStop(row.home, row.sid, { id: stopRequestId, requestedAt })
-  logMsg('info', 'leader.control: stopping an engine session for the companion', { sid: row.sid, epoch: cmd.epoch, stopRequestId })
+  offlineHost.noteStop(row.home, row.sid, { id: stopRequestId, requestedAt, by })
+  logMsg('info', 'leader.control: stopping an engine session for the companion', { sid: row.sid, epoch: cmd.epoch, stopRequestId, by })
   const r = await engines.stop(row, stopRequestId)
   if (r.ok) return sendOk(ws, id, r.fields)
   sendError(ws, id, r.error, { errorKind: r.errorKind })
@@ -4695,18 +4697,19 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
   }
   if (cmd.action === 'stop') {
     // The stop's id and time come from the companion: the server records the same stop when it is back.
-    const { stopRequestId, requestedAt } = stopAskOf(cmd)
+    const { stopRequestId, requestedAt, by } = stopAskOf(cmd)
     if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
     // As the Mac's terminate: a session that keeps scheduled jobs stops only when the user confirms.
     if (session && cmd.force !== true && assembleSessionSnapshot(session).cronActive) {
       return sendError(ws, id, 'leader.control: this session owns scheduled jobs; confirm the stop', { errorKind: 'cron_owner' })
     }
-    // A person asked for it on a phone; the session is this Walnut's (ownerOf above).
+    // Asked for, by whoever `by` names, and not a reaper's (stop-provenance.ts: what 'human' says here, as the
+    // Mac's own stops do); the session is this Walnut's (ownerOf above).
     const stop = { sid, reason: 'user', home: f.home, initiator: 'human', stopRequestId }
     const refusal = stopOwnerRefusal(sid, stop)
     if (refusal) return sendOk(ws, id, { stopped: false, ...refusal })
-    offlineHost.noteStop(f.home, sid, { id: stopRequestId, requestedAt })
-    logMsg('info', 'leader.control: stopping a session for the companion', { sid, epoch: cmd.epoch, stopRequestId })
+    offlineHost.noteStop(f.home, sid, { id: stopRequestId, requestedAt, by })
+    logMsg('info', 'leader.control: stopping a session for the companion', { sid, epoch: cmd.epoch, stopRequestId, by })
     return cmdStop(ws, id, stop)
   }
   if (cmd.action === 'interrupt' || cmd.action === 'queue') {

@@ -16,8 +16,6 @@ import { acpWorkerReplyAlive, statusReplyAlive } from '../../providers/daemon-st
 
 type StopRequest = NonNullable<SessionRecord['stopRequest']>
 
-/** Who asked for `request` and why; undefined on one recorded before stops kept it. */
-const causeOf = (request: StopRequest): EndCause | undefined => (request.by ? { by: request.by, why: request.why ?? 'unknown' } : undefined)
 /** What a settled request keeps of the one that was asked. */
 const asked = (request: StopRequest): Pick<StopRequest, 'id' | 'requestedAt' | 'by' | 'why' | 'over'> => ({
   id: request.id, requestedAt: request.requestedAt, ...(request.by ? { by: request.by, why: request.why } : {}),
@@ -201,7 +199,7 @@ export class SessionStopCoordinator {
       const waiting = current.stopRequest?.state === 'pending' ? current.stopRequest : undefined
       // A person who presses Stop while another's stop still waits for its host makes that stop theirs, as a
       // task's stop does over one of Walnut's own.
-      const held = waiting && causeOf(waiting)
+      const held = waiting && endCauseOf(waiting)
       const theirs = !!held && !!cause && outranks(cause, held)
       // A switch's stop names those before it (switch-stop.ts): one still waiting is the switch's from here
       // on. A person's Stop over a switch's is a Stop again.
@@ -736,7 +734,7 @@ export const sessionStops = new SessionStopCoordinator({
       } : since ? (since.pid !== undefined ? { pid: since.pid } : {}) : request.state === 'confirmed' ? {
         process_status: 'stopped' as const, pid: undefined,
         errorMessage: undefined, activity: undefined,
-        ...endStamp(row, causeOf(request)),
+        ...endStamp(row, endCauseOf(request)),
       } : {}),
     }), (current) => current.stopRequest?.id === request.id && current.stopRequest.state === 'pending')
   },
@@ -745,7 +743,7 @@ export const sessionStops = new SessionStopCoordinator({
     return updateSessionRecordConditionally(sid, (row) => ({
       ...(extra ?? {}), stopRequest: request, hostLost,
       process_status: 'stopped' as const, pid: undefined, errorMessage: undefined, activity: undefined,
-      ...endStamp(row, causeOf(request)),
+      ...endStamp(row, endCauseOf(request)),
     }), (current) => current.stopRequest?.id === request.id && current.stopRequest.state === 'pending')
   },
   probe: async (host) => (await import('./host-lost.js')).probeHost(host),

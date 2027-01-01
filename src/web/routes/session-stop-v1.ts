@@ -78,8 +78,8 @@ export async function refuseOnlyMacStops(res: Response, sessionId: string): Prom
 }
 const ONLY_MAC_STOPS = "This session can't be reached right now, and your Mac isn't connected. Nothing was sent: stop it again when your Mac is back."
 
-/** CLOUD: relay the stop to the primary and answer the phone. */
-export async function cloudTerminate(res: Response, sessionId: string, force: boolean, person: boolean): Promise<void> {
+/** CLOUD: relay the stop to the primary and answer the phone. `by`: who asked (changed-by.ts stopAskerOf), told on every way it goes. */
+export async function cloudTerminate(res: Response, sessionId: string, force: boolean, by: string): Promise<void> {
   // A session its host judges, the Mac away and its host not linked: refused, never a direct path.
   const ops = await import('../../core/session-channel/companion-host-ops.js')
   const route = await ops.hostRoute(sessionId)
@@ -93,7 +93,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
   // A session its host judges, the Mac away: its host stops it over its listener link, as the Mac
   // hands a stop to it (companion-host-ops.ts stopViaHost); the Mac reads the stop from the host's row.
   if (route.kind === 'operated') {
-    const a = await ops.stopViaHost(route.t, { force, by: person ? 'human' : 'agent' })
+    const a = await ops.stopViaHost(route.t, { force, by })
     if (!a.ok) {
       // Refused by the host (crons armed, not its session) or a host too old to take it: nothing was noted there.
       const code = (a.answer.body.error as { code?: unknown } | undefined)?.code
@@ -110,7 +110,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
   // (core/leader/host-session-control.ts), and the Mac records the same stop later.
   const lead = await leadHostOf(sessionId)
   if (lead) {
-    const request = { id: randomUUID(), requestedAt: new Date(stopAskedAt).toISOString() }
+    const request = { id: randomUUID(), requestedAt: new Date(stopAskedAt).toISOString(), by }
     const a = await lead.control.stop(lead.target, force, request)
     if (a.status === 200) await noteStopAnswered(sessionId, stopAskedAt, a.body.stopRequest)
     // Refused (scheduled jobs, not found, not this Walnut's): nothing was noted on the host.
@@ -123,7 +123,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
     return
   }
   const fate: { notSent?: boolean } = {}
-  const reply = await driveControlRelay(res, 'terminate', sessionId, { force, person }, undefined, fate)
+  const reply = await driveControlRelay(res, 'terminate', sessionId, { force, by, person: by === 'human' }, undefined, fate)
   // No stop was recorded when the ask never reached a socket (the Mac off the
   // companion: gate r3, N3), when the primary refused it (cron_owner, not
   // found), or when nobody could take it (no primary behind the daemon, an

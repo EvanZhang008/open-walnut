@@ -990,7 +990,7 @@ import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait
 import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } from '../../core/hosts/read-progress.js'
 import { keepProbeFresh } from '../../core/sessions/host-history-probe-keep.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
-import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
+import { callerSidHeader, callerSidOrOutside, changedBy, stopAskerOf } from './changed-by.js'
 import { isPersonWriting } from './person-caller.js'
 
 /**
@@ -4053,8 +4053,7 @@ sessionsRouter.post('/:sessionId/terminate', async (req: Request, res: Response,
   log.web.info('session terminate: request received', { sessionId })
   try {
     const force = req.body?.force === true || req.query?.force === '1'
-    const { stopperOf } = await import('../../core/sessions/host-lost.js')
-    const result = await terminateSession(sessionId, { force, by: callerSidHeader(req) ? await stopperOf(callerSidHeader(req)) : await changedBy(req), why: 'asked' })
+    const result = await terminateSession(sessionId, { force, by: await stopAskerOf(req), why: 'asked' })
     log.web.info('session terminate: complete', { sessionId, durationMs: Date.now() - startedAt })
     res.json(result)
   } catch (err) {

@@ -8,7 +8,7 @@
  */
 import type { SessionRecord } from '../types.js'
 import { STOP_PARKED_REASON } from '../relay-fates.js'
-import { endReadsAsPersons, isPersonsEnd, type EndCause, type EndWhy } from './end-cause.js'
+import { endReadsAsPersons, isPersonsEnd, UNKNOWN_ASKER, type EndCause, type EndWhy } from './end-cause.js'
 
 const WHY_WORDS: Readonly<Record<EndWhy, string>> = {
   asked: '',
@@ -47,7 +47,7 @@ function causeFor(row: StoppedRow, record: EndedRecord): EndCause | 'person' | u
 /** The words for `row`, set aside by a stop. `titleOf`: a task's title, for a stop another task asked for. */
 export function stoppedRowWords(row: StoppedRow, record: EndedRecord | null | undefined, titleOf: (taskId: string) => string | undefined = () => undefined): string {
   const cause = record ? causeFor(row, record) : undefined
-  if (!cause) return `Session stopped${RETRY}`
+  if (!cause || (cause !== 'person' && cause.by === UNKNOWN_ASKER)) return `Session stopped${RETRY}`
   if (cause === 'person' || isPersonsEnd(cause)) return STOP_PARKED_REASON
   const title = cause.by.startsWith('task:') ? titleOf(cause.by.slice('task:'.length)) : undefined
   const who = cause.by === 'walnut' || cause.by === 'task_completed' ? 'Walnut'

@@ -52,15 +52,25 @@ export type EndWhy =
  */
 export const PERSON_BY_TEAM = 'team:human'
 
-/** `by`: 'human' (a person), PERSON_BY_TEAM, 'task:<id>', 'session:<id>', 'agent', or 'walnut'. */
+/**
+ * Whoever asked for the stop did not reach the record: a machine on its way was from before stops carried
+ * it. Never read as a person, and never as one of Walnut's own reasons: it was asked for, so nothing of
+ * Walnut's own brings the session back (stopWasAsked), for it may have been a person.
+ */
+export const UNKNOWN_ASKER = 'unknown'
+
+/** The asker another machine, a journal or a relay names: its word when it is a name, else UNKNOWN_ASKER. */
+export const askerFrom = (said: unknown): string => (typeof said === 'string' && /^\S[^\x00-\x1f\x7f]{0,299}$/.test(said) ? said : UNKNOWN_ASKER)
+
+/** `by`: 'human' (a person), PERSON_BY_TEAM, 'task:<id>', 'session:<id>', 'agent', 'walnut', or UNKNOWN_ASKER. */
 export interface EndCause { by: string; why: EndWhy }
 
-/** The cause a stop names; one an older Walnut asked for names its author only ('task_completed' for that), or nothing. */
+/** The cause a stop names; one an older Walnut asked for names its author only ('task_completed' for that), or nobody. */
 export function endCauseOf(asked: { by?: string; why?: EndWhy } | undefined): EndCause {
-  const by = asked?.by || 'walnut'
+  const by = asked?.by || UNKNOWN_ASKER
   if (asked?.why) return { by, why: asked.why }
   if (by === 'task_completed') return { by: 'walnut', why: 'task_completed' }
-  return { by, why: /^(?:human$|agent|task:|session:)/.test(by) ? 'asked' : 'unknown' }
+  return { by, why: /^(?:human$|unknown$|agent|task:|session:)/.test(by) ? 'asked' : 'unknown' }
 }
 
 /** The end is a person's: they asked for this session, or its team, to stop. */
@@ -75,23 +85,19 @@ export const outranks = (next: EndCause, held: EndCause): boolean => rankOf(next
 type EndStamp = Partial<Pick<SessionRecord, 'status_reason' | 'status_changed_by' | 'endCause'>>
 
 /**
- * The reason and author a stop writes on `row` with its 'stopped'. `cause` undefined: a stop recorded
- * by a Walnut from before causes, which could be a person's and is kept as theirs. Empty: the end the
- * row has stands (one already made on purpose, unless this one outranks it), and an archive ends
- * nothing in a session that had stopped.
+ * The reason and author a stop writes on `row` with its 'stopped'. Empty: the end the row has stands (one
+ * already made on purpose, unless this one outranks it), and an archive ends nothing in a session that had
+ * stopped.
  */
-export function endStamp(row: SessionRecord, cause: EndCause | undefined, personReason: 'user_terminated' | 'user_stopped' = 'user_terminated'): EndStamp {
-  if (!cause || isPersonsEnd(cause)) return { status_reason: personReason, status_changed_by: 'user', endCause: undefined }
+export function endStamp(row: SessionRecord, cause: EndCause, personReason: 'user_terminated' | 'user_stopped' = 'user_terminated'): EndStamp {
+  if (isPersonsEnd(cause)) return { status_reason: personReason, status_changed_by: 'user', endCause: undefined }
   if (endedOnPurpose(row) && !(row.endCause && outranks(cause, row.endCause))) return {}
   if (cause.why === 'archived' && row.process_status === 'stopped') return {}
   return { status_reason: 'expected_teardown', status_changed_by: 'system', endCause: { by: cause.by, why: cause.why } }
 }
 
-/** endStamp for the stop `row` itself holds (stopRequest). One from before stops kept their asker reads as a person's. */
-export function stopRequestStamp(row: SessionRecord): EndStamp {
-  const asked = row.stopRequest
-  return endStamp(row, asked?.by ? { by: asked.by, why: asked.why ?? 'unknown' } : undefined)
-}
+/** endStamp for the stop `row` itself holds (stopRequest). */
+export const stopRequestStamp = (row: SessionRecord): EndStamp => endStamp(row, endCauseOf(row.stopRequest))
 
 /** The words on a row that say its end was a person's (never with a person's word since: person-stop.ts holds that). */
 type EndWords = { status_reason?: string; status_changed_by?: string; endCause?: EndCause }

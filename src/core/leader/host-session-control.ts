@@ -5,7 +5,7 @@
  *
  *   permission  answer the prompt the session waits on
  *   mode        change its permission mode (the host keeps it for the Mac)
- *   stop        the user stop the Mac's terminate sends
+ *   stop        the stop the Mac's terminate sends, with who asked for it
  *   interrupt   end the running turn, the process stays ('leader-control-v2')
  *   queue       remove or reword a message the Mac still queues for it ('leader-control-v2')
  *
@@ -206,12 +206,12 @@ export function createHostSessionControl(deps: HostControlDeps) {
 
   /**
    * POST /sessions/:id/terminate. Same result shape as the Mac's. `request` is
-   * the stop request this companion made (a fresh id): the host notes it, and
-   * the Mac records the same one when it takes the host back.
+   * the stop request this companion made (a fresh id, and who asked for it: end-cause.ts): the
+   * host notes it, and the Mac records the same one when it takes the host back.
    */
-  async function stop(t: LeadHost, force: boolean, request: { id: string; requestedAt: string }): Promise<HostControlAnswer> {
+  async function stop(t: LeadHost, force: boolean, request: { id: string; requestedAt: string; by: string }): Promise<HostControlAnswer> {
     const started = Date.now()
-    const r = await control(t, 'stop', { stopRequestId: request.id, requestedAt: request.requestedAt, ...(force ? { force: true } : {}) })
+    const r = await control(t, 'stop', { stopRequestId: request.id, requestedAt: request.requestedAt, by: request.by, ...(force ? { force: true } : {}) })
     if (!r.ok) {
       // The host's own stop errors ("stop: …"): it has not confirmed the process ended.
       const message = String((r.answer.body.error as { message?: unknown } | undefined)?.message ?? '')

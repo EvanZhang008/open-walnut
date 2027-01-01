@@ -63,6 +63,7 @@ describe('a message a stop set aside', () => {
     [{ by: 'walnut', why: 'task_completed' }, 'Session stopped by Walnut because its task was completed; retry explicitly to send'],
     [{ by: 'walnut', why: 'unknown' }, 'Session stopped by Walnut; retry explicitly to send'],
     [{ by: 'task:t-gone', why: 'asked' }, 'Session stopped by another task; retry explicitly to send'],
+    [{ by: 'unknown', why: 'asked' }, 'Session stopped; retry explicitly to send'],
     [{ by: 'agent', why: 'asked' }, 'Session stopped by an agent; retry explicitly to send'],
   ])('%o', async (cause, words) => {
     const id = await stopBy(cause)

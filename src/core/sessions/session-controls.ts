@@ -1464,8 +1464,10 @@ async function runControlRelay(action: string, sessionId: unknown, params: unkno
         break;
       }
       case 'terminate': {
-        const { terminateSession } = await import('./session-lifecycle.js');
-        result = await terminateSession(sessionId, { force: p.force === true, by: p.person !== false ? 'human' : 'agent', why: 'asked' }) as unknown as Record<string, unknown>;
+        const [{ terminateSession }, { askerFrom }] = await Promise.all([import('./session-lifecycle.js'), import('./end-cause.js')]);
+        // A companion from before stops carried who asked says only whether a person did, or nothing.
+        const by = askerFrom(p.by ?? (p.person === true ? 'human' : p.person === false ? 'agent' : undefined));
+        result = await terminateSession(sessionId, { force: p.force === true, by, why: 'asked' }) as unknown as Record<string, unknown>;
         break;
       }
       case 'restart': {

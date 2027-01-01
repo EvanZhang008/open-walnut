@@ -60,7 +60,7 @@ const resume = (e: Engine, messageId: string, message: string, stopFence: string
 const control = (e: Engine, action: string, more: Record<string, unknown>) => bridge.request('leader.control', { walnutId: WALNUT, epoch, sid: e.sid, action, ...more })
 const stop = async (e: Engine): Promise<string> => {
   const stopRequestId = randomUUID()
-  expect(await control(e, 'stop', { stopRequestId, requestedAt: new Date().toISOString() })).toMatchObject({ ok: true })
+  expect(await control(e, 'stop', { stopRequestId, requestedAt: new Date().toISOString(), by: 'session:s-1' })).toMatchObject({ ok: true })
   lastStop.set(e.sid, stopRequestId)
   return stopRequestId
 }
@@ -274,6 +274,8 @@ describe.skipIf(!BUN)('a session of another engine while its server is away (a r
     const drained = await macCall({ cmd: 'offline.drain', home: HOME, kinds: ['session-act'] })
     const kinds = (drained.records as any[]).map((r) => r.act ?? r.kind)
     expect(kinds.filter((k) => k === 'stop')).toHaveLength(4)
+    // Each with who asked for it, as the companion said.
+    expect((drained.records as any[]).filter((r) => r.kind === 'stop').map((r) => r.by)).toEqual(Array(4).fill('session:s-1'))
     expect(kinds.filter((k) => k === 'interrupt')).toHaveLength(4)
     expect(kinds).toContain('queue-remove')
     // Until it took them, its words for that session wait here.

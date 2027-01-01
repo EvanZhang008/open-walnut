@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { blankComments } from '../../helpers/source-literals.js'
 import { sourceFiles } from '../../helpers/source-sites.js'
@@ -26,7 +27,8 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { personStopped } from '../../../src/core/org/thread-recheck.js'
 import { completeTaskSessions, createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { classifySessionError, isRescuableStoppedRecord } from '../../../src/core/session-error-kind.js'
-import { endCauseOf, PERSON_BY_TEAM } from '../../../src/core/sessions/end-cause.js'
+import { askerFrom, endCauseOf, PERSON_BY_TEAM, stopWasAsked } from '../../../src/core/sessions/end-cause.js'
+import { handleSessionControlRelay } from '../../../src/core/sessions/session-controls.js'
 import { endedByPerson, endedOnPurpose } from '../../../src/core/sessions/ended-since.js'
 import { sessionWaitHoldsOff } from '../../../src/core/sessions/endpoint-wait.js'
 import { END_DECIDED_REASONS } from '../../../src/core/sessions/owner-stop.js'
@@ -190,11 +192,13 @@ describe('a stop its host confirms later', () => {
     expect(await record()).toMatchObject({ status_reason: 'user_terminated', status_changed_by: 'user' })
   })
 
-  it('one an older Walnut left waiting names nobody: it stays a person\'s, never resumed by itself', async () => {
+  it('one an older Walnut left waiting names nobody: recorded as not known, never as a person\'s, and never resumed by itself', async () => {
     m.reply = CONFIRMED
     await updateSessionRecord(SID, { stopRequest: { id: 'old-stop', requestedAt: new Date().toISOString(), state: 'pending' } })
     await sessionStops.request(SID, { by: 'walnut', why: 'archived' })
-    expect(await record()).toMatchObject({ status_reason: 'user_terminated', status_changed_by: 'user' })
+    const rec = await record()
+    expect(rec).toMatchObject({ status_reason: 'expected_teardown', status_changed_by: 'system', endCause: { by: 'unknown', why: 'asked' } })
+    expect(stopWasAsked(rec)).toBe(true)
   })
 })
 
@@ -203,10 +207,31 @@ it('a stop an older leader hands over: its author alone, or nobody, which is not
   expect(endCauseOf({ by: 'walnut' })).toEqual({ by: 'walnut', why: 'unknown' })
   expect(endCauseOf({ by: 'task:mk1' })).toEqual({ by: 'task:mk1', why: 'asked' })
   await terminateSession(SID, { force: true } as never)
-  expect(await record()).toMatchObject({ status_changed_by: 'system', endCause: { by: 'walnut', why: 'unknown' } })
+  expect(await record()).toMatchObject({ status_changed_by: 'system', endCause: { by: 'unknown', why: 'asked' } })
   await updateSessionRecord(SID, { process_status: 'running', status_reason: 'message_sent', status_changed_by: 'session-runner' })
   await terminateSession(SID, { force: true, by: 'human' } as never)
   expect(await record()).toMatchObject({ status_reason: 'user_terminated', status_changed_by: 'user' })
+})
+
+describe('a stop the companion relays', () => {
+  it.each([
+    ['names its asker', { by: 'task:mk1', person: false }, { by: 'task:mk1', why: 'asked' }],
+    ['of a build that says only that it was no person', { person: false }, { by: 'agent', why: 'asked' }],
+    ['of a build that says nothing', {}, { by: 'unknown', why: 'asked' }],
+  ])('%s', async (_name, params, endCause) => {
+    await handleSessionControlRelay('terminate', SID, { force: true, ...params })
+    expect(await record()).toMatchObject({ status_changed_by: 'system', endCause })
+  })
+
+  it.each([['names them', { by: 'human', person: true }], ['of a build before names', { person: true }]])('a person\'s, %s', async (_name, params) => {
+    await handleSessionControlRelay('terminate', SID, { force: true, ...params })
+    expect(await record()).toMatchObject({ status_reason: 'user_terminated', status_changed_by: 'user' })
+  })
+
+  it('a word that is no name is nobody, and never a person', () => {
+    for (const said of [undefined, null, '', ' human', 'a\nb', 'x'.repeat(301), 1, true, {}]) expect(askerFrom(said)).toBe('unknown')
+    for (const said of ['human', 'task:mk1', 'agent via host:devbox (unproven)']) expect(askerFrom(said)).toBe(said)
+  })
 })
 
 describe('the class: no new way of ending a session reads as a person\'s', () => {
@@ -228,5 +253,39 @@ describe('the class: no new way of ending a session reads as a person\'s', () =>
       .filter((c) => !/^\s*$/.test(c[1]!) && !/\bwhy\b/.test(c[1]!) && !/, (?:opts|cause)\)|\bEndCause\b/.test(c[1]!))
       .map((c) => `${file}: ${c[0].slice(0, 90)}`))
     expect(silent).toEqual([])
+  })
+
+  it('every stop that goes to another machine, or is kept for one, carries who asked for it', () => {
+    const at: string[] = [], silent: string[] = []
+    for (const { file } of files) {
+      const text = readFileSync(path.join(root, file), 'utf8')
+      if (!/requestedAt|'terminate'|'terminateSession'/.test(text)) continue
+      const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+      const names = (o: ts.ObjectLiteralExpression): string[] => o.properties.map((p) => (p.name ? p.name.getText(sf) : p.getText(sf)))
+      const note = (what: ts.Node, carries: boolean): void => {
+        at.push(file)
+        if (!carries) silent.push(`${file}:${sf.getLineAndCharacterOfPosition(what.getStart(sf)).line + 1}`)
+      }
+      const visit = (n: ts.Node): void => {
+        if (ts.isObjectLiteralExpression(n) && names(n).includes('requestedAt')) {
+          const own = names(n), parent = n.parent
+          // A stop's own fields: on the wire, in a journal, handed to what keeps it, or written on a record. Not the
+          // answer to a stop or a withdrawn one (it says the state the stop reached), nor an act that is no stop (an actId).
+          const kept = ts.isCallExpression(parent) && /(?:noteStop|\.stop)$/.test(parent.expression.getText(sf))
+          const stop = own.includes('stopRequestId') || kept || (own.includes('id') && !own.includes('actId') && !/state: (?:'confirmed'|'failed'|request\.state)/.test(n.getText(sf)))
+          if (stop) note(n, /\bby\b/.test(n.getText(sf)))
+        }
+        if (ts.isCallExpression(n) && n.arguments.some((a) => ts.isStringLiteral(a) && a.text === 'terminate')) note(n, /\bby\b/.test(n.getText(sf)))
+        if (ts.isObjectLiteralExpression(n) && /member: 'terminateSession'/.test(n.getText(sf)) && names(n).includes('member')) note(n, /\bby\b/.test(n.getText(sf)))
+        ts.forEachChild(n, visit)
+      }
+      visit(sf)
+    }
+    // The doors known today: the companion's route, its ask of a host, that host's journal (two engines), its record here, the relay.
+    expect([...new Set(at)]).toEqual(expect.arrayContaining([
+      'src/core/leader/host-session-control.ts', 'src/core/offline-handover.ts', 'src/core/session-channel/companion-host-ops.ts',
+      'src/providers/daemon-standalone.ts', 'src/providers/offline-host-core.ts', 'src/web/routes/session-stop-v1.ts',
+    ]))
+    expect(silent, 'say who asked for the stop (sessions/end-cause.ts): `by`, or the session it ends reads as stopped by nobody known').toEqual([])
   })
 })

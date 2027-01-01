@@ -566,7 +566,7 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     const noId = await request('oldbox', 'leader.control', { walnutId: WALNUT, epoch: 2, sid: C, action: 'stop' })
     expect(noId).toMatchObject({ ok: false, errorKind: 'bad_request' })
     expect((await request('oldbox', 'status', { sid: C })).alive).toBe(true)
-    const r = await request('oldbox', 'leader.control', { walnutId: WALNUT, epoch: 2, sid: C, action: 'stop', stopRequestId: STOP_ID, requestedAt: '2026-10-10T10:00:00.000Z' }, 20_000)
+    const r = await request('oldbox', 'leader.control', { walnutId: WALNUT, epoch: 2, sid: C, action: 'stop', stopRequestId: STOP_ID, requestedAt: '2026-10-10T10:00:00.000Z', by: 'task:mk1' }, 20_000)
     expect(r, JSON.stringify(r)).toMatchObject({ ok: true, stopped: true })
     expect((await request('oldbox', 'status', { sid: C })).alive).toBe(false)
     // B on the same host keeps running.
@@ -643,7 +643,7 @@ describe.skipIf(!BUN)('the Mac is gone and the cloud companion takes over (real 
     expect(drained('oldbox')[5]).toMatchObject({ kind: 'settings', sid: B, cliModel: 'sonnet[1m]' })
     // The prompt answer leaves nothing for the Mac; the stop is the companion's, by its id.
     expect(drained('oldbox')[6]).toMatchObject({ kind: 'delivery', toSessionId: B })
-    expect(drained('oldbox')[7]).toMatchObject({ kind: 'stop', sid: C, stopRequestId: 'dddddddd-4444-4444-8444-444444444444', requestedAt: '2026-10-10T10:00:00.000Z' })
+    expect(drained('oldbox')[7]).toMatchObject({ kind: 'stop', sid: C, stopRequestId: 'dddddddd-4444-4444-8444-444444444444', requestedAt: '2026-10-10T10:00:00.000Z', by: 'task:mk1' })
     expect(drained('devbox')).toEqual([
       expect.objectContaining({ kind: 'delivery', fromSessionId: B, toSessionId: A, requestId, reply: true }),
       expect.objectContaining({ kind: 'settings', sid: A, effort: 'low' }),

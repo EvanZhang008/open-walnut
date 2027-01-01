@@ -309,12 +309,13 @@ export type OfflineRecord =
    */
   | { seq: number; at: number; online?: true; kind: 'settings'; sid: string; cliModel?: string; effort?: string; mode?: string }
   /**
-   * A user stop the cloud companion sent while it led (leader.control), noted
+   * A stop the cloud companion sent while it led (leader.control), noted
    * before it runs: the server takes it as its own stop request (same id) and
    * runs it through its own stop path when it takes the host back, so a phone
-   * message is fenced by the same stop on both servers.
+   * message is fenced by the same stop on both servers. `by`: who asked for it (sessions/end-cause.ts);
+   * none from a companion or a host of before that, which the server records as not known.
    */
-  | { seq: number; at: number; online?: true; kind: 'stop'; sid: string; stopRequestId: string; requestedAt: string }
+  | { seq: number; at: number; online?: true; kind: 'stop'; sid: string; stopRequestId: string; requestedAt: string; by?: string }
   /**
    * A stopped session this host resumed itself to hand it a trigger fire no server claimed
    * (deliverTrigger), a person's message (deliverHuman) or another session's (startForMessage, with
@@ -1791,8 +1792,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId })
   }
 
-  function noteStop(home: string, sid: string, stop: { id: string; requestedAt: string }): void {
-    append(home, { kind: 'stop', sid, stopRequestId: stop.id, requestedAt: stop.requestedAt })
+  function noteStop(home: string, sid: string, stop: { id: string; requestedAt: string; by: string | undefined }): void {
+    append(home, { kind: 'stop', sid, stopRequestId: stop.id, requestedAt: stop.requestedAt, ...(stop.by ? { by: stop.by } : {}) })
   }
 
   /** The last stop asked for `sid` that its server has not taken yet: what a message sent before it is refused by (engine-direct.ts). */

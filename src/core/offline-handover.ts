@@ -26,6 +26,7 @@ import { thisMachine } from './own-machine.js';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
 import type { OfflineRecord } from '../providers/offline-host-core.js';
+import { askerFrom, endCauseOf, outranks } from './sessions/end-cause.js';
 import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
 import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, noteCompanionHolds, noteCompanionWrites, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
@@ -1835,8 +1836,7 @@ async function applyRecord(
       return;
     }
     case 'stop': {
-      // The user stopped the session through the companion while it led (or a plugin
-      // job's task_stop stopped its task's session on the host). It
+      // Someone stopped the session through the companion while it led: the record says who. It
       // becomes this server's own stop request, same id and time, so the phone's
       // next message is fenced by the stop it saw; handover() then runs it
       // through the usual stop path, which parks the queued messages and finds
@@ -1851,14 +1851,18 @@ async function applyRecord(
         return;
       }
       // A press made here since stands on top of it, by its own time (sessions/stop-press.ts).
-      const again = existing.stopRequest?.state === 'pending' ? existing.stopRequest.again : undefined;
+      const waiting = existing.stopRequest?.state === 'pending' ? existing.stopRequest : undefined;
+      const again = waiting?.again;
+      // And a person's Stop that waits here stays theirs, whoever stopped it over there after them.
+      const asked = endCauseOf({ by: askerFrom(record.by), why: 'asked' });
+      const cause = waiting && outranks(endCauseOf(waiting), asked) ? endCauseOf(waiting) : asked;
       await updateSessionRecord(record.sid, { stopRequest: {
-        id: record.stopRequestId, requestedAt: record.requestedAt, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
+        id: record.stopRequestId, requestedAt: record.requestedAt, by: cause.by, why: cause.why, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
         ...(again && Date.parse(again.at) > Date.parse(record.requestedAt) ? { again } : {}),
       } });
       stopsToRun.set(host, (stopsToRun.get(host) ?? new Map<string, string>()).set(record.sid, record.stopRequestId));
       result.replayed++;
-      log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: (record as { actor?: { kind?: string } }).actor?.kind ?? 'companion' });
+      log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: askerFrom(record.by) });
       return;
     }
   }

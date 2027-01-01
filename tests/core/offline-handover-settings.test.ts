@@ -117,7 +117,7 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     findByClaudeId.mockReturnValue(undefined)
     const { result, acks } = await replay([stop(1)])
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
-    expect(updateSessionRecord).toHaveBeenCalledWith(SID, { stopRequest: { id: STOP, requestedAt: '2026-10-10T10:00:00.000Z', state: 'pending', doneAt: '2026-10-10T10:00:00.000Z' } })
+    expect(updateSessionRecord).toHaveBeenCalledWith(SID, { stopRequest: { id: STOP, requestedAt: '2026-10-10T10:00:00.000Z', by: 'unknown', why: 'asked', state: 'pending', doneAt: '2026-10-10T10:00:00.000Z' } })
     expect(settleDrained.mock.calls.map((c: unknown[]) => c.slice(0, 2))).toEqual([[SID, STOP]])
     expect(acks).toEqual([1])
   })

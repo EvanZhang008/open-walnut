@@ -43,7 +43,7 @@ import { isImageAttachError } from './images.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
-import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
+import { callerSidHeader, callerSidOrOutside, stopAskerOf } from './changed-by.js'
 import { isPersonWriting } from './person-caller.js'
 import { routeIsPerson, routeSource, routeStopper } from '../../core/sessions/send-sent-by.js'
 import { keepsStopped } from '../../core/sessions/person-stop.js'
@@ -458,17 +458,18 @@ sessionLifecycleV1Router.post('/sessions/:id/terminate', async (req: Request, re
     const sessionId = validSid(req, res)
     if (!sessionId) return
     const force = (req.body ?? {}).force === true
+    // Read before anything else is waited for: a stand-in's mark ends with its connection.
+    const by = await stopAskerOf(req)
     if (await refuseSessionControl(req, res, sessionId, 'stop')) return
     if (await relaysToPrimary(sessionId)) {
       const { cloudTerminate } = await import('./session-stop-v1.js')
-      await cloudTerminate(res, sessionId, force, routeStopper(req) === 'person')
+      await cloudTerminate(res, sessionId, force, by)
       return
     }
     const { terminateSession } = await import('../../core/sessions/session-lifecycle.js')
     const { sendStopNotDone } = await import('./session-stop-v1.js')
     try {
-      const { stopperOf } = await import('../../core/sessions/host-lost.js')
-      const result = await terminateSession(sessionId, { force, by: callerSidHeader(req) ? await stopperOf(callerSidHeader(req)) : await changedBy(req), why: 'asked' })
+      const result = await terminateSession(sessionId, { force, by, why: 'asked' })
       if (await sendStopNotDone(res, sessionId, result)) return
       res.status(200).json(result)
     } catch (err) {

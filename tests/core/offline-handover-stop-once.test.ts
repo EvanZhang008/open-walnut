@@ -29,6 +29,7 @@ import { _resetAwayWorkForTesting } from '../../src/core/sessions/away-work.js'
 import { _setFirstStopLookForTesting, sessionStops, STOP_OVERTAKEN, STOP_UNCLEAR } from '../../src/core/sessions/session-stop.js'
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { stopWasAsked } from '../../src/core/sessions/end-cause.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
 
 const S = 'cccccccc-1111-4222-8333-888888888888'
@@ -153,6 +154,27 @@ describe('a stop made while this server was away, taken when it is back', () => 
     await host.drain(stop(1))
     expect(await row()).toMatchObject({ process_status: 'stopped', stopRequest: { id: STOP, state: 'confirmed' } })
     expect(host.looked).toEqual([])
+  })
+
+  it.each([
+    ['a person', { by: 'human' }, { status_reason: 'user_terminated', status_changed_by: 'user', endCause: undefined }],
+    ['another task', { by: 'task:mk1' }, { status_reason: 'expected_teardown', status_changed_by: 'system', endCause: { by: 'task:mk1', why: 'asked' } }],
+    ['a script', { by: 'agent' }, { status_reason: 'expected_teardown', status_changed_by: 'system', endCause: { by: 'agent', why: 'asked' } }],
+    ['nobody it names (an older companion or host)', {}, { status_reason: 'expected_teardown', status_changed_by: 'system', endCause: { by: 'unknown', why: 'asked' } }],
+    ['something that is no name', { by: { human: true } }, { endCause: { by: 'unknown', why: 'asked' } }],
+  ])('the record says who asked for it: %s', async (_name, asker, end) => {
+    const host = makeHost({ fence: STOP, pid: null })
+    await host.drain({ ...stop(1), ...asker } as unknown as OfflineRecord)
+    const now = await row()
+    expect({ ...now, endCause: now.endCause ?? undefined }).toMatchObject({ process_status: 'stopped', ...end })
+    // Whoever it was, no clock of Walnut's own brings it back.
+    expect(stopWasAsked(now)).toBe(true)
+  })
+
+  it('a person\'s Stop that waits here stays theirs, though a task stopped it over there after them', async () => {
+    await updateSessionRecord(S, { stopRequest: { id: LATER, requestedAt: AT, state: 'pending', by: 'human', why: 'asked' } })
+    await makeHost({ fence: STOP, pid: null }).drain({ ...stop(1), by: 'task:mk1' } as unknown as OfflineRecord)
+    expect(await row()).toMatchObject({ status_reason: 'user_terminated', status_changed_by: 'user', stopRequest: { id: STOP, by: 'human' } })
   })
 
   it.each(['throws', 'refuses'] as const)('no word on whether it runs (%s) is no end: the stop waits, unsent, and is settled by the next look', async (silent) => {
