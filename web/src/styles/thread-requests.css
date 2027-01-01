@@ -55,6 +55,8 @@
 .org-request-asked.goes-on { margin-top: -2px; }
 /* What he was answered before a decision, a row of its own over it: no name line and no last row, so their room is its own. */
 .org-thread-box.is-request > .org-request-asked:only-child { padding-block: 12px 12px; }
+/* An item drawn with no question in it has no edge inside it: with none named, the room above its messages is none too. */
+.thread-time-item:not(.thread-light) .thread-decision-only[data-plain] { --request-edge: initial; }
 /* Clear of the shade over the pinned last row, with the emoji on his bubble's corner (message-reactions.css). */
 .org-request-asked:has(+ .org-thread-box-last) { padding-bottom: 26px; }
 /* What he sent from here, over the row with its field: as far under the message before it as once it is filed, or all over it moved then. */

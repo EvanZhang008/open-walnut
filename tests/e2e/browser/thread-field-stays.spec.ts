@@ -204,8 +204,8 @@ for (const [i, view] of (['list', 'conversation'] as const).entries()) {
     const { field, was } = await writes(page, card, SECOND)
     await stays(page, field, was, 9)
     // News of the agent ends what the page holds of his press.
-    await nodeSays(request, task, idOf(n), { state: 'answered', reply: 'I bought the pine.' })
-    await expect(card).toContainText('I bought the pine.', { timeout: 30_000 })
+    await nodeSays(request, task, idOf(n), { state: 'answered', reply: 'Pine bark suits the bed.' })
+    await expect(card).toContainText('Pine bark suits the bed.', { timeout: 30_000 })
     await stays(page, field, was, 9)
   })
 
@@ -279,6 +279,56 @@ for (const [i, [w, h]] of ([[1568, 995], [390, 844]] as const).entries()) for (c
       const now = await answers(request, task, n)
       expect(waits.map((x) => now[x.ask]), 'the newer ones wait still').toEqual(waits.map(() => ['waits']))
     }
+  })
+}
+
+// The Reply at the foot of the one card on show: what comes on that card stands over it, and the field stands where it stood.
+const answered = (n: string) => ({
+  id: idOf(n), title: `Rose bed ${n} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(15), latest: 'The bed is dug.', state: 'answered', reply: 'The bed is dug.', replyAt: at(15),
+  messages: [{ id: `tm-0000c5${n}001`, at: at(50), text: 'what about the rose bed', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [{ name: 'A1', id: `rp-0000c5${n}001`, at: at(15), filedAt: at(15), placed: true, kind: 'answer', from: 'answer', text: 'The bed is dug.' }] }],
+})
+for (const [i, [view, w, h]] of ([['card', 1568, 995], ['card', 390, 844], ['list', 1568, 995], ['conversation', 1568, 995]] as const).entries()) for (const [k, what] of (['an answer', 'a question'] as const).entries()) {
+  test(`${what} comes as he writes in the Reply at the foot: ${NAMES[view]}, ${w}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `9${i}${k}`, thread = { ...answered(n), ask: 'The bed is dug.' } as unknown as ReturnType<typeof asking>
+    const { task, card } = await drawn(page, request, n, thread, view, [w, h], view === 'card' ? [] : below(n)), field = card.locator('textarea:visible').last()
+    await card.getByTestId('org-thread-box-reply').click()
+    await page.keyboard.type('Yes, this')
+    await page.keyboard.press('Shift', { delay: 2_500 })
+    await marks(field)
+    const was = await reads(field)
+    if (k) await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, user_kind: 'user_own', user_kind_why: 'Only he knows the garden' })
+    else await nodeSays(request, task, idOf(n), { state: 'answered', reply: ['Pine bark keeps the soil sour.', 'The path beside the bed is clear.', 'Roses like the morning sun.'].join('\n\n') })
+    await expect(card).toContainText(k ? SECOND.ask : 'keeps the soil sour', { timeout: 30_000 })
+    await framesDrawn(page, 4)
+    await stays(page, card.locator(`[${MARK}]`), was, 9)
+    await page.keyboard.type(' too', { delay: 20 })
+    await expect(card.locator(`[${MARK}]`)).toHaveValue('Yes, this too')
+  })
+}
+
+for (const [i, [w, h]] of ([[1568, 995], [390, 844]] as const).entries()) {
+  test(`another question comes as he speaks in the Reply at the foot: ${NAMES.card}, ${w}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    await useSyntheticMic(page)
+    const engine = await stubEngine(page), n = `c${i}0`, { task, card } = await drawn(page, request, n, asking(n, FIRST), 'card', [w, h]), foot = card.getByTestId('org-thread-box-reply').last()
+    await foot.getByRole('button').click()
+    const mic = foot.locator('.mic-btn'), field = foot.locator('textarea')
+    await mic.click()
+    await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
+    await expect(field).not.toHaveValue('', { timeout: 20_000 })
+    await marks(field)
+    const was = await reads(field)
+    await asks(request, task, n, SECOND)
+    await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+    await framesDrawn(page, 4)
+    const now = await reads(field)
+    expect([now.same, Math.abs(now.top - was.top) <= 2], `the same field where it stood: ${was.top}, now ${now.top}`).toEqual([true, true])
+    await expect(mic, 'his recording runs on').toHaveClass(/mic-recording/)
+    await expect(mic, 'and the key that ends it is in sight').toBeInViewport({ ratio: 1 })
+    engine.phase = 'recovered'
+    await mic.click()
+    await expect(field).toHaveValue(FULL, { timeout: 20_000 })
   })
 }
 

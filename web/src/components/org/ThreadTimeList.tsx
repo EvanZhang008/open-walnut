@@ -36,7 +36,6 @@ import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import { FOCUS_MARK_MS, THREAD_ITEM, bringUnderBar } from './thread-focus';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
-import { ThreadCardBoxes } from './thread-card-boxes';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { Bubble } from './thread-bubble';
 import { standingIn } from './decision-answer';
@@ -134,11 +133,9 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   const reply: BoxReplyTo | null = inputOn ? { owner, stays: true, stood: (s, on) => onStood(t.id, s, on), ...sendsFrom(leave, t, (text, images, box, press) => onFollowUp!(t.id, text, images, box, undefined, undefined, press)) } : null;
   // Every box of its Request, drawn as the card draws one; a read one waits for nothing: its time alone at its foot.
   const boxes = useMemo(() => ({ decision: null, open: boxesIn(c).filter((x) => x.kind !== 'decision').map((x) => (c.read ? { ...x, waits: false as const } : x)), earlier: [] }), [c]);
-  // A decision stands in its Request, also where that holds nothing else.
-  // Drawn with one once, it is drawn the same way without it: another question in it keeps its field (question-seats.ts).
-  const asked = b.kind === 'decision', its = useMemo(() => asked && (!!c.run || !!requestOf(c)), [asked, c]), stood = useRef(false);
-  if (its) stood.current = true;
-  const inRequest = stood.current, decision = asked || inRequest;
+  // A decision stands in its Request, also where that holds nothing else; one of no Request stands by itself. All else is drawn
+  // the one way, with a question in it or none: one that comes, or goes, keeps the field he writes in (question-seats.ts).
+  const asked = b.kind === 'decision', inRequest = useMemo(() => !asked || !!c.run || !!requestOf(c), [asked, c]);
   // One kept whole folds by its Clear all, and by this once that is gone.
   const folds = kept ? c.read && !greyed : c.read || greyed;
   const light = useLightCard(), asks = asked && asksHere(t) && !c.past && !c.read;
@@ -154,12 +151,8 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
       <NewsKey thread={t.id} />
       <span className="thread-time-when" data-fit-sub="" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>
     </div>}
-    {decision
-      ? (<>
-        {!inRequest && standingIn(b).map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
-        <DecisionAloneContext.Provider value={true}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" answered={c.past || c.read} reply={reply} {...(inRequest ? { beside: boxes.open } : {})} {...(foot ? { foot } : {})} /></DecisionAloneContext.Provider>
-      </>)
-      : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded decides={false} reply={reply} {...(foot ? { foot } : {})} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
+    {!inRequest && standingIn(b).map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
+    <DecisionAloneContext.Provider value={true}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" answered={c.past || c.read} reply={reply} {...(inRequest ? { beside: boxes.open } : {})} {...(foot ? { foot } : {})} {...(asked ? {} : { asksNone: true, ...(owner ? { chatSid: resolveTaskSessionId(owner) } : {}) })} /></DecisionAloneContext.Provider>
     {first && <WordsAtEnd t={t} asks={asksHere(t)} boxes={null} to={reply} />}
   </LongAnswersOf.Provider>);
 }
