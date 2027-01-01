@@ -73,10 +73,16 @@ export function onScreen(el: HTMLElement): boolean {
   return far > 0 && (clear(top + half) || clear(bottom - half));
 }
 
-/** Words in `body` said after `from` have not been on his screen, nor stand there at this press; so too where none of them is drawn. For the Card view, whose card he is on may get more (OneCardView.tsx). */
-export function newsUnseen(body: Element, from: string): boolean {
+/** What puts a question to him, with choices of its own. */
+const ASKS = '[data-each="decide"], [data-decision-box]';
+/**
+ * Words in `body` said after `from` have not been on his screen, nor stand there at this press; so too where none of them is drawn. For the
+ * Card view, whose card he is on may get more (OneCardView.tsx). `option`: the one he presses. Another question with choices of its own
+ * says nothing of what he picks here, so it is left out: it waits on, unread, where it stands.
+ */
+export function newsUnseen(body: Element, from: string, option?: Element): boolean {
   const all = [...body.querySelectorAll<HTMLElement>('[data-said-at]')].filter((el) => el.dataset.saidAt! > from);
-  return !all.length || all.some((el) => el.hasAttribute(UNSEEN) && !onScreen(el));
+  return !all.length || all.some((el) => el.hasAttribute(UNSEEN) && !(option && el.matches(ASKS) && !el.contains(option)) && !onScreen(el));
 }
 
 /** One answer as it is drawn, or a card of the chat, which may hold several (`ids`). `also`: what else its words say, drawn nowhere else, each by its own time where it has one. `at`: when it was said. */

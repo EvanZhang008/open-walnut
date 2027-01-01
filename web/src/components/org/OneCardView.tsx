@@ -496,6 +496,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (elsewhere) { if (enter) { e.preventDefault(); if (news1.length) showFresh(); else mic.leaving(() => { step(1); dealtAt.current = inputPressedAt(e); }); } return; }
     if (digit) {
       const key = keys.options[Number(e.key) - 1];
+      if (newsFirst(key)) { e.preventDefault(); return; }
       // An option out of sight comes in sight, and that is all: he never picks what he does not see.
       if (key) { e.preventDefault(); if (!inSight(body, key)) toChoices(key); else key.click(); }
       return;
@@ -562,8 +563,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     passNews(l); seen();
     return true;
   };
-  const newsFirst = () => {
-    if (!newsHere || hadNews()) return false;
+  // `option`: the choice he presses, which no other question's coming holds back (had-on-screen.ts newsUnseen).
+  const newsFirst = (option?: Element | null) => {
+    if (!newsHere || hadNews() || (option && landed.current && !newsUnseen(bodyRef.current!, landed.current.newest, option))) return false;
     showFresh();
     return true;
   };
@@ -597,7 +599,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     keepUnread(changes ? now1!.t.id : null);
     // It goes the way of words, and is none: its line is the pick's, with the wait and the Undo of it.
     if (changes && landed.current) landed.current.skip += 1;
-    pressedIn.current = true; if (outOfUse(e) || early(e) || ((e.target as Element).closest(READS_ALL) && newsFirst())) { e.preventDefault(); e.stopPropagation(); return; }
+    pressedIn.current = true; if (outOfUse(e) || early(e) || ((e.target as Element).closest(READS_ALL) && newsFirst((e.target as Element).closest('.org-answer-options')))) { e.preventDefault(); e.stopPropagation(); return; }
     // An option is his answer to that one question, whatever else came: it counts, and the new words, unread still, come in sight after it.
     pressedOn.current = ancestorsOf(e.target as Element, bodyRef.current);
   };

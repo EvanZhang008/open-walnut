@@ -403,6 +403,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     // Past the time in which a second quick press is taken for the card before (SETTLE_MS).
     await framesDrawn(page, 40)
     const shed = await thing(page).getAttribute('data-thing')
+    // It came by his send: a press within 0.4 s of that is the second of two quick ones, and picks nothing (OneCardView.tsx early).
+    await page.keyboard.press('Shift', { delay: 500 })
     await options(page).filter({ hasText: 'Tin' }).click()
     await expect(page.locator(`[data-testid="one-card-list"][data-thing="${shed}"]`)).toHaveCount(0)
     await expect.poll(async () => (await threadsOf(request, w)).find((t) => t.title === 'The shed')?.state).not.toBe('needs')

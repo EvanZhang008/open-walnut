@@ -238,6 +238,12 @@ for (const [i, view] of (['list', 'conversation'] as const).entries()) {
   })
 }
 
+/** Each question as the store has it: how he answered each message that asked it, or that it waits. */
+async function answers(request: APIRequestContext, task: string, n: string): Promise<Record<string, string[]>> {
+  const t = ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }> }).threads.find((x) => x.id === idOf(n))!
+  return Object.fromEntries([FIRST, SECOND, THIRD].map((q) => [q.ask, t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.ask === q.ask).map((r) => r.acted?.how ?? 'waits')]))
+}
+
 // Two questions wait on one card, each in the seat it was first drawn in: his press on an option answers the question it stands under.
 for (const [i, [view, w, h]] of ([['list', 1568, 995], ['list', 390, 844], ['card', 1568, 995], ['card', 390, 844]] as const).entries()) for (const [k, held] of (['nothing', 'words'] as const).entries()) {
   test(`one press on an option of the question that came second answers that one, ${held} in the field of the first: ${NAMES[view]}, ${w}`, async ({ page, request }) => {
@@ -250,12 +256,29 @@ for (const [i, [view, w, h]] of ([['list', 1568, 995], ['list', 390, 844], ['car
     const sent: string[] = []
     page.on('request', (r) => { if (r.method() === 'POST' && /thread/.test(r.postData() ?? '')) sent.push(`${new URL(r.url()).pathname} ${r.postData()!.slice(0, 600)}`) })
     await card.getByTestId('org-answer-option').filter({ hasText: SECOND.options[0]! }).click()
-    const how = async () => {
-      const t = ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }> }).threads.find((x) => x.id === idOf(n))!
-      return Object.fromEntries([FIRST, SECOND].map((q) => [q.ask, t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.ask === q.ask).map((r) => r.acted?.how ?? 'waits')]))
-    }
+    const how = () => answers(request, task, n)
     await expect.poll(how, { timeout: 20_000, message: 'the second is answered' }).not.toMatchObject({ [SECOND.ask]: ['waits'] }).catch((e: Error) => { throw new Error(`${e.message}\nsent ${JSON.stringify(sent)}`) })
     expect((await how())[FIRST.ask], `the first waits still; sent ${JSON.stringify(sent)}`).toEqual(['waits'])
+  })
+}
+
+// Three wait on one card: he answers them from the oldest to the newest, one press each, and never loads the page between.
+for (const [i, [w, h]] of ([[1568, 995], [390, 844]] as const).entries()) for (const [k, how] of (['stood there', 'came as he looked'] as const).entries()) {
+  test(`three questions on one card are answered by one press each, the oldest first, where the newer two ${how}: ${NAMES.card}, ${w}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `b${i}${k}`, { task, sid, card } = await drawn(page, request, n, asking(n, FIRST), 'card', [w, h])
+    for (const q of [SECOND, THIRD]) { await asks(request, task, n, q); await expect(card).toContainText(q.ask, { timeout: 30_000 }) }
+    if (!k) await opened(page, sid, n, 'card', [w, h])
+    await expect(card).toContainText(FIRST.ask, { timeout: 30_000 })
+    const waits = [FIRST, SECOND, THIRD]
+    while (waits.length) {
+      const q = waits.shift()!
+      await page.keyboard.press('Shift', { delay: 2_500 })
+      await card.getByTestId('org-answer-option').filter({ hasText: q.options[0]! }).click()
+      await expect.poll(async () => (await answers(request, task, n))[q.ask], { timeout: 20_000, message: `"${q.ask}" is answered by that press` }).not.toEqual(['waits'])
+      const now = await answers(request, task, n)
+      expect(waits.map((x) => now[x.ask]), 'the newer ones wait still').toEqual(waits.map(() => ['waits']))
+    }
   })
 }
 
