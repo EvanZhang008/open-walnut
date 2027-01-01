@@ -80,7 +80,7 @@ async function landed() {
   // The commit that switches the view swaps the rows before the timeline's own layout effects run.
   function Rows({ view }: { view: View }) { useLayoutEffect(() => { c.state.view = view }, [view]); return null }
   function Timeline({ view }: { view: View }) {
-    useReadingPlace({ sessionId: 's', pageKey: '', view, containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, loaded: true, older: false, loadOlder: () => {} })
+    useReadingPlace({ sessionId: 's', pageKey: '', view, containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, drawnFrom: () => 0, loaded: true, older: false, loadOlder: () => {} })
     return createElement(Rows, { view })
   }
   const show = (view: View) => act(async () => { root!.render(createElement(Timeline, { view })) })

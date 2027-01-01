@@ -77,7 +77,7 @@ describe('a chat box reading place', () => {
     const isAtBottom = useRef(false)
     useReadingPlace({
       sessionId: 's1', pageKey: 'main', view: 'conversation', containerRef: ref, isAtBottom,
-      messages: [], renderNonce: '', showRow: () => {}, loaded: true, older: false, loadOlder: () => {},
+      messages: [], renderNonce: '', showRow: () => {}, drawnFrom: () => 0, loaded: true, older: false, loadOlder: () => {},
     })
     return createElement('div', {
       className: 'session-history',

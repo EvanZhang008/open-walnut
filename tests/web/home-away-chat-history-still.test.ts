@@ -197,7 +197,7 @@ describe('useReadingPlace watches the page it is on', () => {
     const el = box()
     const containerRef = { current: el }
     const isAtBottom = { current: false }
-    const args = { sessionId: 's-1', pageKey: 'root', view: 'linear', containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, loaded: true, older: false, loadOlder: () => {} }
+    const args = { sessionId: 's-1', pageKey: 'root', view: 'linear', containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, drawnFrom: () => 0, loaded: true, older: false, loadOlder: () => {} }
     function Timeline() {
       draws++
       useReadingPlace(args)

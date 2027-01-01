@@ -65,8 +65,12 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
   const now = Date.now.bind(Date), fetched = window.fetch.bind(window)
   Date.now = () => now() + Number(sessionStorage.getItem('pw-skew') ?? 0)
   window.fetch = async (input, init) => {
-    const res = await fetched(input, init)
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+    // The rows this device keeps are drawn before the server answers, as they are when it is not busy: an answer that
+    // comes first brings 40 rows and none above them, and no place over those can be reached until the rest comes.
+    const sid = sessionStorage.getItem('pw-copy-first') && url.pathname.match(/^\/api\/sessions\/(pw-place-chat-\d-session)\/history$/)?.[1]
+    while (sid && !boxOf(sid)?.querySelector('[data-message-id]')) await new Promise(requestAnimationFrame)
+    const res = await fetched(input, init)
     // Chats whose questions are all in rows older than those a load brings: none of the rows here is one.
     if (sessionStorage.getItem('pw-questions-far') && /^\/api\/sessions\/pw-place-chat-\d-session$/.test(url.pathname)) {
       return Response.json(JSON.parse(await res.text(), (key, value) => (key === 'threadAnchors' && Array.isArray(value) ? value.map((a) => ({ ...a, msgId: `far-${a.msgId}` })) : value)))
@@ -117,7 +121,7 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
     }
     return null
   }
-  const seen = sids.map(() => ({ frames: 0, off: [] as Array<{ ms: number; px: number }>, most: 0, last: null as number | null, rows: 0, grewAt: 0, rooms: [] as string[] }))
+  const seen = sids.map(() => ({ frames: 0, off: [] as Array<{ ms: number; px: number; rows: number; over: number }>, most: 0, last: null as number | null, rows: 0, grewAt: 0, rooms: [] as string[] }))
   const w = window as unknown as { pwLook: typeof look; pwSeen: typeof seen; pwShownAt?: number; pwSocket?: WebSocket; pwReadsHere: (moved: string[]) => void; pwScrollsToldLate?: number }
   // He went on to another place in these chats: what stands on screen now is what must stand from here on.
   w.pwReadsHere = (moved) => { for (const s of moved) { was = { ...was, [s]: look(s)! }; Object.assign(seen[sids.indexOf(s)]!, { frames: 0, off: [], most: 0, last: null }) } }
@@ -148,7 +152,7 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
           const box = boxOf(sid)!, room = `${box.dataset.threadMap ?? 'no room'}${box.querySelector('.thread-map') ? ', drawn' : ''}`
           if (s.rooms.at(-1) !== room) s.rooms.push(room)
           if (Math.abs(px) > Math.abs(s.most)) s.most = Math.round(px * 10) / 10
-          if (Math.abs(px) > stillPx) s.off.push({ ms: Math.round(performance.now() - w.pwShownAt!), px: Math.round(px * 10) / 10 })
+          if (Math.abs(px) > stillPx) s.off.push({ ms: Math.round(performance.now() - w.pwShownAt!), px: Math.round(px * 10) / 10, rows, over: Math.round(box.scrollTop) })
         })
       }
       frame()
@@ -291,6 +295,15 @@ async function allRows(tab: Tab): Promise<void> {
   await expect.poll(async () => { const now = await tall(); still = now === was ? still + 1 : 0; was = now; return still }, { timeout: 2 * MIN, intervals: [500], message: 'every chat has all its rows' }).toBeGreaterThanOrEqual(8)
 }
 
+/** Each chat's place is written down for the next load as it stands on screen now. */
+const placesWritten = (tab: Tab) => expect.poll(() => tab.run<number>(`${JSON.stringify(SIDS)}.filter((s) => {
+  const box = document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history'), top = box.getBoundingClientRect().top;
+  return Object.values(JSON.parse(localStorage.getItem('walnut:reading-place.v1:' + s) ?? '{}')).some((p) => p.rows.length > 0 && p.rows.every((r) => {
+    const row = box.querySelector('[data-message-id="' + r.id + '"]');
+    return row && Math.abs(row.getBoundingClientRect().top - top - r.top) < 1;
+  }));
+}).length`), { timeout: MIN, message: 'every place is written' }).toBe(SIDS.length)
+
 /** What stands on screen now is what must stand there after the load. */
 const leaves = (tab: Tab) => tab.run(`(() => { sessionStorage.setItem('pw-was', JSON.stringify(Object.fromEntries(${JSON.stringify(SIDS)}.map((s) => [s, window.pwLook(s)])))); window.firstPage = true })()`)
 
@@ -309,8 +322,8 @@ async function movesItself(tab: Tab, shownAfter: number): Promise<void> {
 /** Every frame painted since the page is in view showed each chat's row where the reader left it. */
 async function stoodStill(tab: Tab, stops: Stop[]): Promise<void> {
   await expect.poll(() => tab.run<boolean>(`!window.firstPage && performance.now() - (window.pwShownAt ?? Infinity) > ${WATCH_MS} && window.pwSeen.every((s) => s.frames > 0 && performance.now() - s.grewAt > ${QUIET_MS})`).catch(() => false), { timeout: 2 * MIN, message: 'every chat has drawn its rows in view' }).toBe(true)
-  const seen = await tab.run<Array<{ frames: number; off: Array<{ ms: number; px: number }>; most: number; last: number | null; rows: number }>>('window.pwSeen')
-  const said = seen.map((s, i) => `${stops[i]!.name}: ${s.frames} frames, ${s.off.length} off${s.off.length ? `, ${s.off.slice(0, 6).map((o) => `${o.px} px at ${o.ms} ms`).join(', ')}` : ''}, at most ${s.most} px, last ${s.last}, ${s.rows} rows`)
+  const seen = await tab.run<Array<{ frames: number; off: Array<{ ms: number; px: number; rows: number; over: number }>; most: number; last: number | null; rows: number }>>('window.pwSeen')
+  const said = seen.map((s, i) => `${stops[i]!.name}: ${s.frames} frames, ${s.off.length} off${s.off.length ? `, ${s.off.slice(0, 6).map((o) => `${o.px} px at ${o.ms} ms (${o.rows} rows, ${o.over} px over the view)`).join(', ')}` : ''}, at most ${s.most} px, last ${s.last}, ${s.rows} rows`)
   console.log(said.join('\n'))
   for (const [i, s] of seen.entries()) {
     expect.soft(s.frames, `${stops[i]!.name}: the reader's row was drawn`).toBeGreaterThan(0)
@@ -318,8 +331,8 @@ async function stoodStill(tab: Tab, stops: Stop[]): Promise<void> {
   }
 }
 
-/** Each chat gets a turn at the end of its transcript. */
-async function addTurn(): Promise<void> {
+/** Each chat gets a turn at the end of its transcript, with `steps` calls before its answer. */
+async function addTurn(steps = 0): Promise<void> {
   const turn = Date.now().toString(16).padStart(12, '0').slice(-12)
   const { fixtureRoot, walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
   const files = [fixtureRoot, walnutHome, path.dirname(walnutHome)].map((root) => path.join(root, '.claude', 'projects')).filter((d) => fs.existsSync(d))
@@ -327,16 +340,18 @@ async function addTurn(): Promise<void> {
   for (const [i, sessionId] of SIDS.entries()) {
     const file = files.map((d) => path.join(d, `${sessionId}.jsonl`)).find((f) => fs.existsSync(f))
     if (!file) throw new Error(`no transcript of ${sessionId}`)
-    const uuid = (k: number) => `0e5fc${i}0${k}-0000-4aaa-8bbb-${turn}`
+    const uuid = (k: number) => `0e5fc${i}${k.toString(16).padStart(2, '0')}-0000-4aaa-8bbb-${turn}`
     const line = (k: number, type: string, content: unknown) => `${JSON.stringify({ uuid: uuid(k), parentUuid: k ? uuid(k - 1) : null, sessionId, timestamp: new Date().toISOString(), type, message: { role: type, content } })}\n`
     const text = Array.from({ length: 8 }, (_, k) => `Late page ${k} is read after the older ones, and keeps its own slot until the next flush.`).join('\n\n')
-    fs.appendFileSync(file, line(0, 'user', 'And the pages that came late?') + line(1, 'assistant', [{ type: 'text', text }]))
+    const calls = Array.from({ length: steps }, (_, k) => line(2 * k + 1, 'assistant', [{ type: 'tool_use', id: `toolu_late_${i}_${turn}_${k}`, name: 'Bash', input: { command: `count page ${k}` } }])
+      + line(2 * k + 2, 'user', [{ type: 'tool_result', tool_use_id: `toolu_late_${i}_${turn}_${k}`, content: `page ${k} counted` }])).join('')
+    fs.appendFileSync(file, line(0, 'user', 'And the pages that came late?') + calls + line(2 * steps + 1, 'assistant', [{ type: 'text', text }]))
   }
 }
 
 /** The turn is there, and the page is told of it. */
-async function turnComes(tab: Tab): Promise<void> {
-  await addTurn()
+async function turnComes(tab: Tab, steps = 0): Promise<void> {
+  await addTurn(steps)
   await tab.run(`(() => { for (const sessionId of ${JSON.stringify(SIDS)}) window.pwSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'session:batch-completed', data: { sessionId, messageIds: [] }, seq: Date.now() }) })) })()`)
 }
 
@@ -360,10 +375,11 @@ for (const [name, shownAfter] of [['loaded anew in view', null], ['moved by itse
 test('at every distance from the end, across the edge of the rows drawn first, every painted frame shows the line being read where it was', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))
   await allRows(tab)
+  await tab.run(`sessionStorage.setItem('pw-copy-first', '1')`)
   for (let from = 4_200; from < 6_000; from += 600) {
     const stops = SIDS.map((_, i) => ({ ...END, name: `${from + i * 150} px over the end` }))
     for (const i of stops.keys()) await readOverEnd(tab, i, from + i * 150)
-    await later(1_500)
+    await placesWritten(tab)
     await leaves(tab)
     await tab.reload()
     await stoodStill(tab, stops)
@@ -626,5 +642,24 @@ test('read a little over its end, a chat whose earlier rows are drawn on a busy 
   await expect.poll(async () => Math.min(...await gapsNow(tab)), { timeout: 30_000, message: 'the turn is drawn under every chat, and none follows it' }).toBeGreaterThan(200)
   await later(3_000)
   for (const [i, px] of (await offNow(tab)).entries()) expect.soft(Math.abs(px ?? Infinity), `chat ${i + 1}: and after a turn came`).toBeLessThanOrEqual(STILL_PX)
+  await send('Target.closeTarget', { targetId: tab.target })
+})
+
+// Last: the turn stays in these chats. Its calls draw as one shut line, so the rows a load draws first hold little but the answer.
+test('the answer of a turn of a hundred steps, read with what was asked in view over it, stands still in every painted frame of a load', async ({ baseURL, storageState }) => {
+  const stops = [100, 250, 400, 550].map((px) => ({ ...END, name: `${px} px over the end`, top: px }))
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  await allRows(tab)
+  const ends = () => tab.run<string[]>(`${JSON.stringify(SIDS)}.map((s) => [...document.querySelectorAll('.session-panel[data-session-id="' + s + '"] .session-history [data-message-id]')].at(-1).dataset.messageId)`)
+  const before = await ends()
+  await turnComes(tab, 100)
+  await expect.poll(async () => (await ends()).filter((id, i) => id !== before[i]).length, { timeout: MIN, message: 'every chat has the new answer' }).toBe(SIDS.length)
+  await allRows(tab)
+  for (const [i, stop] of stops.entries()) await readOverEnd(tab, i, stop.top)
+  await placesWritten(tab)
+  await tab.run(`sessionStorage.setItem('pw-copy-first', '1')`)
+  await leaves(tab)
+  await tab.reload()
+  await stoodStill(tab, stops)
   await send('Target.closeTarget', { targetId: tab.target })
 })

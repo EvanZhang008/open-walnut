@@ -1,6 +1,6 @@
 /**
  * A kept place read near the edge of the rows a chat draws first goes back at once
- * (web/src/components/sessions/useReadingPlace.ts `reachBack`).
+ * (web/src/components/sessions/useReadingPlace.ts `reachAbove`).
  *
  * A chat loaded anew draws its last rows first and the ones above them a step a frame. With the kept line among those
  * first rows but less than a screen of them over it, the box stood at its very top with the line still too high, and
@@ -29,13 +29,15 @@ let root: ReturnType<typeof createRoot> | undefined
 beforeEach(() => { clearPlacesForTest() })
 afterEach(async () => { await act(async () => { root?.unmount() }); root = undefined; vi.restoreAllMocks() })
 
-/** A chat of `count` rows of 100 px in a box 800 px tall, which draws its rows from `first` on; `nameless`: the rows that wear no id. */
-async function open({ count, first, nameless = () => false, rows = count, deaf = false }: { count: number; first: number; nameless?: (i: number) => boolean; rows?: number; deaf?: boolean }) {
+/** A chat of `count` rows of 100 px in a box 800 px tall, which draws its rows from `first` on; `nameless`: the rows that wear
+ *  no id; `flat`: those that add no height. */
+async function open({ count, first, nameless = () => false, rows = count, deaf = false, flat = () => false }: { count: number; first: number; nameless?: (i: number) => boolean; rows?: number; deaf?: boolean; flat?: (i: number) => boolean }) {
   const ids = Array.from({ length: count }, (_, i) => `m${i}`)
   const box = document.createElement('div') as HTMLDivElement
   document.body.append(box)
   let scrollTop = 0
-  const full = () => box.children.length * ROW
+  const tall = (row: Element) => (row.hasAttribute('data-flat') ? 0 : ROW)
+  const full = () => [...box.children].reduce((n, row) => n + tall(row), 0)
   Object.defineProperties(box, {
     isConnected: { get: () => true },
     clientWidth: { get: () => 600 }, offsetWidth: { get: () => 600 }, clientHeight: { get: () => VIEW }, scrollHeight: { get: () => Math.max(VIEW, full()) },
@@ -60,7 +62,8 @@ async function open({ count, first, nameless = () => false, rows = count, deaf =
       box.replaceChildren(...ids.slice(start).map((id, k) => {
         const row = document.createElement('div')
         if (!nameless(start + k)) row.setAttribute('data-message-id', id)
-        row.getBoundingClientRect = () => rect([...box.children].indexOf(row) * ROW - scrollTop, ROW)
+        if (flat(start + k)) row.setAttribute('data-flat', '')
+        row.getBoundingClientRect = () => rect([...box.children].slice(0, [...box.children].indexOf(row)).reduce((n, r) => n + tall(r), 0) - scrollTop, tall(row))
         return row
       }))
     }
@@ -116,6 +119,19 @@ describe('a place read near the edge of the first rows drawn', () => {
     setPlace('s', '', { rows: [{ id: 'm62', top: 420, height: ROW }], width: 600, atBottom: false, at: Date.now() })
     const chat = await open({ count: 100, first: 60, nameless: (i) => i < 62 })
     expect((await chat.show('m62')).top).toBe(420)
+  })
+
+  // The steps of a turn draw as one shut fold: hundreds of rows with no height of their own. Each ask draws the whole chat
+  // once before the first paint, and React ends a chat that asks 50 times in a row.
+  it.each([100, 391, 492, 2000])('over rows that add no height (%i of them) a landing asks a few times at most', async (steps) => {
+    const line = steps + 20
+    setPlace('s', '', { rows: [{ id: `m${line}`, top: 270, height: ROW }], width: 600, atBottom: false, at: Date.now() })
+    const chat = await open({ count: line + 11, first: line - 29, flat: (i) => i >= 20 && i < line })
+    const stands = await chat.show(`m${line}`)
+    expect(chat.asked.length).toBeLessThanOrEqual(6)
+    // What six asks reach past stands at its place by the first paint; a longer turn lands as near as it gets, and is held.
+    expect(stands.top).toBe(steps < 500 ? 270 : 0)
+    expect(chat.landing()).toBe(true)
   })
 
   it('a chat with nothing above the rows it holds is asked for none, and reaches as soon as older rows are held', async () => {

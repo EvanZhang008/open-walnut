@@ -4403,11 +4403,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // With the experiment chat_reader_anchor on, the one place goes back (reader-anchor.ts `put`:
     // the line the reader reads, a jump's target), and the rows' own place below only when it
     // holds none: then where this step leaves the box is the reader's place from here on.
+    // While a kept place holds the box its landing asked for these rows, and its own row goes back.
     // Told to the line anchor as a hold (useLineAnchor `toldAsHeld`): a chase putting the reader's
     // line back goes on putting it back.
     if (!readerAnchor.put(true)) {
       readerAnchor.moved();
       toldAsHeld(lineAnchor, el, () => {
+        if (readingPlace.resized()) return;
         if (!windowBoundOn) {
           if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;
           else el.scrollTop = el.scrollHeight - p.dist;

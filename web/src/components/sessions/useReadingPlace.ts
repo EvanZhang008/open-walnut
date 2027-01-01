@@ -59,8 +59,13 @@ const HOLD_LATE_MAX_MS = 10_000;
 /** The longest a kept place waits for its rows, or for a chat long enough to reach it (a slow load, an older page of history);
  *  rows that arrive in time are always tried first. */
 const PENDING_MS = 30_000;
-/** Rows a landing asks for at a time when it cannot tell which row fills the room over the kept one. */
+/** Rows a landing asks for first when it cannot tell which row fills the room over the kept one; twice as many each time
+ *  after that. Rows may add no height at all (the steps of a turn draw as one shut fold), and each ask draws the whole
+ *  chat once before the first paint: six asks reach past every row a loaded page holds, and no more are made. */
 const REACH_ROWS = 8;
+const REACH_ASKS = 6;
+/** A landing that has asked for no rows above it yet. */
+const NO_REACH = { asks: 0, rows: 0, nonce: '' };
 const BOX_INPUTS = ['wheel', 'touchstart', 'touchmove'] as const;
 const PAGE_INPUTS = ['pointerdown', 'keydown'] as const;
 
@@ -258,26 +263,28 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     hold.current = { stop, follow, place };
   }, [isAtBottom, stopHold, boxId]);
 
-  /** What the last reach asked for, and in which pass. */
-  const reachAsked = useRef<{ back: number; nonce: string } | null>(null);
+  /** What this landing asked for above the rows drawn: how often, back to how many rows from the end, in which pass. */
+  const reach = useRef(NO_REACH);
   /**
    * The box stands at its very top and the kept line is still too high: the rows drawn hold less above that line than
    * the reader had on screen (a chat loaded anew draws its last rows first). The window reaches back, in this commit,
-   * to the first row he had in view; where that one is drawn and what stood above it wears no id, a few rows at a
-   * time. True while those rows are to come. A box that reaches its place asks for nothing, and one whose rows did not
-   * come with the next pass stays as near as it got.
+   * to the first row he had in view; where that one is drawn, or is not among the rows held, a few rows back and twice
+   * as many each time (REACH_ROWS), since rows above may add no height.
+   * True while rows asked for in this pass are to come. A box that reaches its place asks for nothing, and one whose rows did
+   * not come with the next pass stays as near as it got.
    */
-  const reachBack = useLeanCallback((el: HTMLElement, place: ReadingPlace): boolean => {
+  const reachAbove = useLeanCallback((el: HTMLElement, place: ReadingPlace): boolean => {
     if (place.atBottom || el.scrollTop > 0) return false;
     const { messages, drawnFrom, showRow, renderNonce } = argsRef.current;
     const from = drawnFrom();
-    const asked = reachAsked.current;
-    if (asked && from > asked.back) return asked.nonce === renderNonce;
-    if (from <= 0 || (placeDrift(el, place, boxId) ?? 0) >= -1) return false;
+    const r = reach.current;
+    if (messages.length - from < r.rows) return r.nonce === renderNonce;
+    if (from <= 0 || r.asks >= REACH_ASKS) return false;
+    if ((placeDrift(el, place, boxId) ?? 0) >= -1) return false;
     const first = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === place.rows[0]?.id);
-    const back = first >= 0 && first < from ? first : Math.max(0, from - REACH_ROWS);
+    const back = first >= 0 && first < from ? first : Math.max(0, from - REACH_ROWS * 2 ** r.asks);
     isAtBottom.current = false;
-    reachAsked.current = { back, nonce: renderNonce };
+    reach.current = { asks: r.asks + 1, rows: messages.length - back, nonce: renderNonce };
     showRow(back, first >= 0 ? first : back);
     return true;
   }, []);
@@ -297,7 +304,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     }
     if (result === 'restored') {
       // The pass that draws what is missing comes before the paint, and this runs again after it.
-      if (reachBack(el, p.place)) return;
+      if (reachAbove(el, p.place)) return;
       pending.current = null;
       held.current = true;
       isAtBottom.current = false;
@@ -376,7 +383,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       ? { ...switched.place, atBottom: switched.place.atBottom && switched.from === pageKey }
       : getPlace(sessionId, pageKey);
     shownPlace.current = place ?? null;
-    reachAsked.current = null;
+    reach.current = NO_REACH;
     if (!place) { pending.current = null; held.current = false; return; }
     pending.current = { key: pageKey, place, until: performance.now() + PENDING_MS };
     held.current = !place.atBottom;
@@ -418,7 +425,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const h = hold.current;
     if (!h || !el) return;
     h.follow();
-    reachBack(el, h.place);
+    reachAbove(el, h.place);
   }, [renderNonce, loaded, older, tryRestore, containerRef]);
 
   // Recording, while the page is on show.

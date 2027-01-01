@@ -86,7 +86,7 @@ async function landed() {
   const wait = { loading: false }
   let api: ReadingPlaceApi | undefined
   function Timeline({ chat = 's' }: { chat?: string }) {
-    api = useReadingPlace({ sessionId: chat, pageKey: '', view: 'linear', containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, loaded: true, older: false, loadOlder: () => {}, loading: () => wait.loading, onLanded: () => over.push(clock) })
+    api = useReadingPlace({ sessionId: chat, pageKey: '', view: 'linear', containerRef, isAtBottom, messages: [], renderNonce: '0', showRow: () => {}, drawnFrom: () => 0, loaded: true, older: false, loadOlder: () => {}, loading: () => wait.loading, onLanded: () => over.push(clock) })
     return null
   }
   const began = clock
