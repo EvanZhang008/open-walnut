@@ -4,7 +4,7 @@
  *
  * No list of its own. Every op of the registry goes by the rules that decide a call of it: the gateway's
  * (`everyHost`: backup-gateway.ts takenFromEveryHost), then, on its own machine, the `host` rows
- * (companion-own-server.ts isOwnServerOp) by the copies its route needs, held or not
+ * (companion-own-server.ts isOwnServerOp) and its sessions' stop (isOwnStopOp), by the copies its route needs, held or not
  * (replica/companion-own-reads.ts), and what is held for the primary by the decision table
  * (replica/away-op-decisions.ts). An op with neither a binding nor declared `routes` counts as answered
  * when the gateway takes it; tests/e2e/companion-own-machine-ops-e2e.test.ts holds this list to what each
@@ -13,7 +13,7 @@
 import type { HttpBinding, WalnutOp } from '../../ops/registry.js'
 import { AWAY_OP_DECISIONS } from '../../replica/away-op-decisions.js'
 import { heldHere, ownMachineReadNeeds, ownMachineWriteTaken, type OwnMachineNeed } from '../../replica/companion-own-reads.js'
-import { isOwnServerOp } from './companion-own-server.js'
+import { isOwnServerOp, isOwnStopOp } from './companion-own-server.js'
 
 export interface AnswersNow {
   /** Work here now. */
@@ -69,7 +69,7 @@ export async function answersNow(rule: {
     const row = AWAY_OP_DECISIONS[op.name]
     if (!row || row.companion?.answer === 'daemon') continue
     const taken = !LEFT_BY_ITS_ROUTE.includes(op.name)
-      && (rule.everyHost(op.name) || (isOwnServerOp(op.name) && await routesAnswer(op, held)))
+      && (rule.everyHost(op.name) || isOwnStopOp(op.name) || (isOwnServerOp(op.name) && await routesAnswer(op, held)))
     if (taken) out.answers.push(op.name)
     else if (row.answer === 'held' || row.companion?.answer === 'held') out.held.push(op.name)
     else out.needsPrimary.push(op.name)

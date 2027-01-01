@@ -108,6 +108,19 @@ let ops: ReadonlySet<string> | undefined
 export function isOwnServerOp(name: string): boolean {
   return (ops ??= new Set(opsAnsweredHere())).has(name)
 }
+/**
+ * The ops that stop a session of this machine. The companion leads it, so it stops one for an agent there as it
+ * does for the person on the phone (web/routes/session-stop-v1.ts leadHostOf); no other host stops one by itself,
+ * so the table of its `host` rows has none of them. Which session it is, its route is asked (stopsHere).
+ */
+const OWN_STOP_OPS: readonly string[] = ['task_stop']
+export const isOwnStopOp = (name: string): boolean => OWN_STOP_OPS.includes(name)
+
+/** Whether session `sid` runs on this companion's own machine, and it leads that machine and may stop it there now. */
+export async function stopsHere(sid: string): Promise<boolean> {
+  return (await (await import('./host-session-control.js')).getHostSessionControl().then((c) => c.target(sid)))?.host === CLOUD_BOX_HOST_ALIAS
+}
+
 
 /** How a route of a replica says the primary must do it: each is answered before the route does anything. */
 const NEEDS_PRIMARY_CODES: readonly string[] = ['needs_leader', 'not_supported_cloud', 'leader_only']

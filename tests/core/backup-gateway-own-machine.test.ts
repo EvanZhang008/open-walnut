@@ -63,6 +63,13 @@ describe('a call of the companion\'s own machine that its route refused', () => 
     }
   })
 
+  it('a stop of a session is given to its route, for this machine alone; one the route leaves to the primary stopped nothing', async () => {
+    const stop = { name: 'task_stop', args: { id: 'mgarden1' } }
+    expect(await refused({ code: 'conflict', message: 'That session owns scheduled jobs', status: 409 }, stop)).toMatchObject({ errorCode: 'internal', api: { status: 409, code: 'conflict' } })
+    expect(await refused({ code: 'needs_leader', message: 'x' }, stop)).toMatchObject({ errorCode: 'hub_unreachable', detail: { why: 'own_machine' } })
+    expect(await refused({ code: 'conflict', message: 'x', status: 409 }, { ...stop, ownServer: false })).toMatchObject({ errorCode: 'hub_unreachable', detail: { why: 'op' } })
+  })
+
   it('any other refusal is the route\'s own answer', async () => {
     expect(await refused({ code: 'not_found', message: 'No such session', status: 404 })).toMatchObject({ errorCode: 'internal', api: { status: 404, code: 'not_found' } })
   })

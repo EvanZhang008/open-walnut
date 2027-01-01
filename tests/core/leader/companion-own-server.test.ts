@@ -84,7 +84,7 @@ describe('the reads answered from the copies', () => {
     return new Promise((resolve, reject) => {
       let status = 200
       const res = { status: (n: number) => { status = n; return res }, set: () => res, json: () => resolve(status) }
-      const mw = ownMachineReads({ from: async () => mine, held: async (n) => held.includes(n) })
+      const mw = ownMachineReads({ from: async () => mine, held: async (n) => held.includes(n), stops: async (sid) => sid === 'here' })
       mw({ method, path } as Request, res as unknown as Response, ((err?: unknown) => (err ? reject(err as Error) : resolve('route'))) as NextFunction)
     })
   }
@@ -99,5 +99,8 @@ describe('the reads answered from the copies', () => {
     expect(await ask('PUT', '/config', [])).toBe(503)
     expect(await ask('PUT', '/config', [], false)).toBe('route')
     expect(await ask('POST', '/tasks/start-check', ['tasks'])).toBe(503)
+    // A session of this machine is stopped for an agent as for the person; one elsewhere, and any other control, is the primary's.
+    for (const act of ['terminate', 'interrupt']) expect([await ask('POST', `/v1/sessions/here/${act}`, []), await ask('POST', `/v1/sessions/away/${act}`, [])]).toEqual(['route', 503])
+    expect(await ask('POST', '/v1/sessions/here/restart', [])).toBe(503)
   })
 })

@@ -215,8 +215,12 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     const { task } = await addTask({ title: 'Prune the apple trees', project: 'Orchard', pinned: false })
     const { task: other } = await addTask({ title: 'Order compost', project: 'Orchard', parent_task_id: task.id })
     const sid = await start('snapshot-long-turn:900000', task.id)
-    await waitFor(() => stream(sid).includes('"state":"running"'), 60_000, 'running')
-    await waitFor(() => boxHolds(sid), 120_000, 'the companion\'s own copy of the session')
+    const { task: crates } = await addTask({ title: 'Stack the crates', project: 'Orchard', parent_task_id: task.id })
+    const worker = await start('snapshot-long-turn:900000', crates.id)
+    for (const s of [sid, worker]) {
+      await waitFor(() => stream(s).includes('"state":"running"'), 60_000, 'running')
+      await waitFor(() => boxHolds(s), 120_000, 'the companion\'s own copy of the session')
+    }
     await waitFor(() => { try { return fs.readFileSync(path.join(replica.box.data, 'cache', 'replica', 'config.json'), 'utf8').includes('companion_own_machine') } catch { return false } }, 120_000, 'the switch at the companion')
     // The machine's own copy names the session, and its task and that task's child with it.
     await waitFor(() => hostSliceNamesSession(sid), 120_000, 'the machine\'s copy')
@@ -256,6 +260,12 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     const sub = (await call(sid, 'task_create', { title: 'Weigh the apples', description: 'By the crate', record_only: true })).result
     expect(sub?.id, JSON.stringify(sub)).toBeTruthy()
 
+    // It stops a session there as the person does; never itself.
+    expect(status.answersHere).toContain('task_stop')
+    const stopped = await call(sid, 'task_stop', { id: crates.id })
+    expect(stopped, JSON.stringify(stopped)).toMatchObject({ ok: true, result: { status: 'terminated', sessionId: worker } })
+    expect(await call(sid, 'task_stop', { id: task.id })).toMatchObject({ ok: false, error: { message: expect.stringContaining('cannot stop itself') } })
+
     // The phone: the queue that is on the Mac is said to be there, at once; a turn he stopped is not running any more.
     const queue = await phone('GET', `/api/v1/sessions/${sid}/queue`)
     expect(queue, JSON.stringify(queue)).toMatchObject({ status: 503, body: { error: { code: 'bridge_offline', message: expect.stringContaining('cannot be read now') } } })
@@ -275,6 +285,7 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     await waitFor(async () => (await getTask(other.id)).phase === 'COMPLETE', 60_000, 'the Mac to take the close')
     expect(await getTask(other.id)).toMatchObject({ priority: 'immediate' })
     expect(await getTask(task.id)).toMatchObject({ phase: 'IN_PROGRESS' })
+    await waitFor(async () => (await getSessionByClaudeId(worker))?.stopRequest?.state === 'confirmed', 60_000, 'the Mac to take the stop')
     const landed = await waitFor(() => getTask(sub.id).catch(() => null), 60_000, 'the Mac to take the subtask')
     expect({ parent: landed.parent_task_id, pinned: !!landed.pinned }).toEqual({ parent: task.id, pinned: false })
   }, 420_000)

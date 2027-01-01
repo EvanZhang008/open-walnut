@@ -9,7 +9,8 @@
  * own plugins, its own session store) would be given as the user's. The twin list for a host that
  * keeps no copy is copyless-reads.ts.
  *
- * A write is let through where a host's own server would take it (ownMachineWriteTaken).
+ * A write is let through where a host's own server would take it (ownMachineWriteTaken), and so is the stop of a
+ * session of this machine, which its route does for the phone as well (companion-own-server.ts stopsHere).
  *
  * Only a call this server makes to itself for that machine is looked at (fromOwnMachine): a phone,
  * a browser and every other host pass by untouched.
@@ -18,7 +19,7 @@ import type { IncomingMessage } from 'node:http'
 import type { NextFunction, Request, Response } from 'express'
 import { NEEDS_LEADER_HEADERS, NEEDS_LEADER_MESSAGE, needsLeaderBody } from '../core/replication/needs-leader.js'
 import { KIND_NOT_COPIED } from '../core/replication/kinds/gate.js'
-import { answersAsOwnServer } from '../core/leader/companion-own-server.js'
+import { answersAsOwnServer, stopsHere } from '../core/leader/companion-own-server.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../core/hosts/cloud-box-host.js'
 import { fromHost } from '../core/hosts/session-host-origin.js'
 import { CALLER_OP_HEADER } from '../lib/caller-name.js'
@@ -127,10 +128,14 @@ export function ownMachineWriteTaken(method: string, apiPath: string): boolean {
   return journals(d.row?.localAway ?? d.away) && d.row?.companionOwn !== true
 }
 
+/** A stop or an interrupt of one session: its id. */
+const STOP = /^\/v1\/sessions\/([A-Za-z0-9_-]+)\/(?:terminate|interrupt)$/
+
 /** Mounted on /api on the companion, after the auth middleware and before every route of it (web/server.ts). */
-export function ownMachineReads(deps: { from?: typeof fromOwnMachine; held?: typeof heldHere } = {}) {
+export function ownMachineReads(deps: { from?: typeof fromOwnMachine; held?: typeof heldHere; stops?: typeof stopsHere } = {}) {
   const from = deps.from ?? fromOwnMachine
   const held = deps.held ?? heldHere
+  const stops = deps.stops ?? stopsHere
   return (req: Request, res: Response, next: NextFunction): void => {
     const m = req.method.toUpperCase()
     const reads = m === 'GET' || m === 'HEAD' || (m === 'POST' && READING_POSTS.some((re) => re.test(req.path.replace(/^\/v1(?=\/)/, ''))))
@@ -138,6 +143,8 @@ export function ownMachineReads(deps: { from?: typeof fromOwnMachine; held?: typ
       if (!(await from(req))) return next()
       if (!reads) {
         if (ownMachineWriteTaken(m, `/api${req.path}`)) return next()
+        const stopped = m === 'POST' ? STOP.exec(req.path)?.[1] : undefined
+        if (stopped && await stops(stopped)) return next()
         log.leader.info('companion: a write of its own machine needs the primary', { method: m, path: req.path })
         res.status(503).set(NEEDS_LEADER_HEADERS).json(needsLeaderBody('own_machine_write', NEEDS_LEADER_MESSAGE))
         return

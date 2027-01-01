@@ -56,7 +56,7 @@ import { COMPANION_FIELD_OPS } from '../offline-merge/companion-task-fields.js'
 import { planCompanionFieldCall } from './companion-field-calls.js'
 import { notTakenForLog, type NotTakenWhy } from './not-taken-why.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
-import { isOwnServerOp, linkFailed, mayHaveRunWords, needsPrimaryOf, wroteNothing } from './companion-own-server.js'
+import { isOwnServerOp, isOwnStopOp, linkFailed, mayHaveRunWords, needsPrimaryOf, wroteNothing } from './companion-own-server.js'
 import { takeOwnMachineWrites } from './own-machine-writes.js'
 import { noteTurnGoesOn } from './stopped-turns.js'
 import { OWN_ANSWERS_CAPABILITY, OWN_TASK_WRITES_CAPABILITY } from '../../providers/wait-hand-core.js'
@@ -616,7 +616,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     if (typeof payload.argsFile === 'string') return needsPrimary('args_in_file', 'A call whose arguments ride in a file')
     const ownServer = !!deps.ownServerOf && await deps.ownServerOf(host)
     // Taken only because this box is that machine's own server: what is taken from every host is answered as for every host.
-    const added = ownServer && !takenFromEveryHost(name) && isOwnServerOp(name)
+    const added = ownServer && !takenFromEveryHost(name) && (isOwnServerOp(name) || isOwnStopOp(name))
     const refusedTest = gatewayTakes(name) || added ? await testRunRefusal(name) : null
     if (refusedTest) return refusedTest
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
