@@ -16,7 +16,6 @@ import { asksAnswer, hasOwnAnswer, isInterim } from '../../../../src/core/org/th
 import { answerTo } from '../../../../src/core/org/thread-said';
 import { isTold, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { status5Of, type Status5Thread } from '../../../../src/core/org/thread-status5';
-import type { ServedRequest } from '../../../../src/core/org/requests-served';
 import type { ServedStatus5 } from './conversation-status';
 import { saidWith } from './decision-answer';
 import { pressSaid } from './option-words';
@@ -67,12 +66,14 @@ export function comesOn(t: OrgThread, tasks: readonly Task[]): (m: OrgThreadMess
   const waits = waitsOn(t);
   return (m) => waits(m) && !(m.answer?.handedTo && answeredUnder(m) && restsWith(m.answer.handedTo, tasks));
 }
+/** What is read here of a Request as the server serves it (requests-served.ts ServedRequest, whose module is the server's: no type of it here). */
+interface ServedWork { ids: readonly string[]; at_work?: boolean; with?: readonly string[] }
 /**
  * Whether the agent works on the Request that the message `id` opened, as the server serves it (requests-served.ts `at_work`, which the phone's line
  * says): the agent said so, or has not acted on a choice of his there. No sentence of his waits then, so comesOn cannot tell, and the line of a
  * Request he had picked an option in said "Acknowledged" on a card that said WIP. Not one it handed to tasks that all rest. Pure.
  */
-export function atWorkOn(t: OrgThread & { requests?: readonly ServedRequest[] }, tasks: readonly Task[]): (id: string) => boolean {
+export function atWorkOn(t: OrgThread & { requests?: readonly ServedWork[] }, tasks: readonly Task[]): (id: string) => boolean {
   return (id) => {
     const r = t.requests?.find((x) => x.ids.includes(id)), to = r?.with ?? t.messages.flatMap((m) => (r?.ids.includes(m.id) ? m.answer?.handedTo ?? [] : []));
     return !!r?.at_work && !(to.length && restsWith(to, tasks));
