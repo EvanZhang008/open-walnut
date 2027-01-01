@@ -333,7 +333,7 @@ export class SessionAutoRecover {
    * hand-back or asker notice beats it. A death of a start recovery itself made is
    * that attempt's failure (settle requeues it): true, nothing new is taken on.
    * Returns whether recovery owns it. `sent`: the start went out and its answer was lost; its machine is asked
-   * before anything is started again (askedFirst).
+   * before anything is started again (neverReachedIt).
    */
   noteStartDied(record: SessionRecord, sent = false): boolean {
     const sid = record.claudeSessionId
@@ -966,7 +966,7 @@ export class SessionAutoRecover {
    * there: true, the start is given once more, under the same id. No word yet: asked again, for as long as a start
    * that never went out waits for its host; past that the words wait for a Retry.
    */
-  private async askedFirst(item: QueueItem, rec: SessionRecord, loss: SessionRestartLoss): Promise<boolean> {
+  private async neverReachedIt(item: QueueItem, rec: SessionRecord, loss: SessionRestartLoss): Promise<boolean> {
     const sid = item.sid
     const said = await (this.deps.startThere?.(rec) ?? Promise.resolve(null)).catch(() => null)
     if (said?.words === 'there') {
@@ -1006,7 +1006,7 @@ export class SessionAutoRecover {
         return
       }
       if (loss.cause === 'start_died' && loss.before?.startSent) {
-        if (!await this.askedFirst(item, rec, loss)) return
+        if (!await this.neverReachedIt(item, rec, loss)) return
       } else if (isLive(rec)) {
         // A human, a peer or a trigger got there first; the note rode on it
         // (marking it told). A record that reads live with no message behind it
