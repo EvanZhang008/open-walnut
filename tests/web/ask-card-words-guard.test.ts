@@ -31,10 +31,10 @@ describe('an ask card never sits inside a row that is a button', () => {
   // its name alone, so a box to type in or a card's own buttons inside one are lost. Every place that
   // draws the cards on a task's row puts them under the row, in its "...-actions-below" holder.
   it('every row that draws the cards draws them under it', () => {
-    // A row draws them through RowAsks (its thread's card, then its items), which only RowAsks mounts.
+    // A row draws them through RowAsks (its thread's card, then its items), which only TaskAsks mounts.
     const grep = (what: string) => execFileSync('git', ['grep', '-n', '--untracked', what, '--', 'web/src'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
     const uses = [
-      ...grep('<ActionNeeded\\b').filter((l) => !/variant="strip"/.test(l) && !l.startsWith('web/src/components/actions/RowAsks.tsx:')),
+      ...grep('<ActionNeeded\\b').filter((l) => !/variant="strip"/.test(l) && !l.startsWith('web/src/components/actions/TaskAsks.tsx:')),
       ...grep('<RowAsks\\b'),
     ]
     expect(uses.length, 'rows that draw the cards').toBeGreaterThan(0)

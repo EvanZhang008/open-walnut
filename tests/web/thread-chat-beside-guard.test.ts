@@ -33,7 +33,7 @@ const NO_CHAT: Record<string, string> = {
   // chat while the page shows that chat (OrgNodeDetail `shown === 'chat'`). The rail does not say
   // so yet: its cards offer no Show in chat.
   [`${ORG}/OrgTaskRail.tsx`]: 'a node\'s Threads in the Org page\'s side bar: its chat is beside them only while the page shows it, and the rail does not say so yet',
-  'web/src/components/actions/RowAsks.tsx': 'a task row\'s asks in a list: no chat beside a row',
+  'web/src/components/actions/TaskAsks.tsx': 'a task row\'s asks in a list, or under a plugin\'s own item: no chat beside it',
 }
 
 /** The way to the chat each surface gives: the provider's value, as written, never a condition. */

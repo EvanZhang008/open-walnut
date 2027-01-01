@@ -37,6 +37,9 @@ describe('every list row\'s cards follow "Show thread cards"', () => {
     const card = code(ROW_ASKS)
     expect(card).toMatch(/if \(!useRowCardsSwitch\(\)\.shown\) return null;/)
     expect(exportsOf(card)).toEqual(['RowAsks'])
+    // The cards themselves have two mounts: a list's row, behind the switch, and a plugin's page, which
+    // draws a task's asks beside the thing it is about and is no list of rows.
+    expect(walk('web/src').filter((f) => /<TaskAsks\b/.test(code(f))).sort()).toEqual([ROW_ASKS, 'web/src/plugins/views.tsx'])
     const src = code(SWITCH)
     expect(exportsOf(src)).toEqual(['useRowCardsSwitch', 'useRowHasAsks'])
     expect(src).toMatch(/export function useRowHasAsks\(task: Task, isDone: boolean\): boolean \{\n\s*return useRowCardsSwitch\(\)\.shown && hasAsks\(task, isDone\);/)

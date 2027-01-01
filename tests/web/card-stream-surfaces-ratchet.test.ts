@@ -36,7 +36,7 @@ const READERS = ['useLiveFor', 'useLiveWords', 'useLiftedLive', 'useCardStreamSe
 
 /** Mounts of a stream reader with no session's stream around them, keyed `file <Component>`: why. */
 const NO_STREAM: Record<string, string> = {
-  // A held ask: a task row's asks (RowAsks), the Org rail's Needs you, a chat's action strip. The
+  // A held ask: a task row's asks (TaskAsks), the Org rail's Needs you, a chat's action strip. The
   // card holds a question that waits for his answer, so no reply of its own is being written while
   // it shows; the reply comes after he answers and streams on the thread's own list (and in the
   // strip, the chat's own TopThread). On a list of rows, streaming each would also track one

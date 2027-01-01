@@ -10,10 +10,12 @@ import { PluginSettingsForm } from '@/components/settings/PluginSettingsForm'
 import { BoxMic, type BoxMicHandle } from '@/components/common/BoxMic'
 import { ContentActionButtons } from '@/components/content/ContentActionButtons'
 import { RouteLine } from '@/components/router/RouteLine'
+import { TaskAsks } from '@/components/actions/TaskAsks'
+import { useStoreTask } from '@/contexts/TasksContext'
 import { Checkbox, Chip, Radio, SegmentedControl, Tabs, ToggleSwitch } from '@/components/controls'
 import type { ContentItem } from '@/utils/content-actions'
 import { lazy, Suspense, useCallback, useRef, type RefObject } from 'react'
-import type { CheckboxViewProps, ChipViewProps, DrawingViewProps, RadioViewProps, SegmentedViewProps, SwitchViewProps, TabsViewProps } from '../../../packages/plugin-api/src/web'
+import type { CheckboxViewProps, ChipViewProps, DrawingViewProps, RadioViewProps, SegmentedViewProps, SwitchViewProps, TabsViewProps, TaskAsksViewProps } from '../../../packages/plugin-api/src/web'
 import { LoadingState } from '@/components/common/EmptyState'
 
 const DrawingWorkspace = lazy(() => import('@/components/drawing/DrawingWorkspace').then((module) => ({ default: module.DrawingWorkspace })))
@@ -60,6 +62,12 @@ function SwitchView(props: SwitchViewProps) {
 
 function ChipView({ pressed, onClick, children, ...props }: ChipViewProps) {
   return <Chip {...props} pressed={pressed} onClick={() => onClick()}>{children}</Chip>
+}
+
+/** A task's asks, from the one task store: a task the store does not hold, or one that is done, asks nothing. */
+function TaskAsksView({ taskId }: TaskAsksViewProps) {
+  const task = useStoreTask(taskId)
+  return task && task.phase !== 'COMPLETE' ? <div className="plugin-task-asks"><TaskAsks task={task} /></div> : null
 }
 
 function CalendarView() {
@@ -197,6 +205,7 @@ export function createPluginViews(pluginId: string): PluginViews {
     ContentActions,
     DrawingView,
     RouteLine,
+    TaskAsks: TaskAsksView,
     Segmented: SegmentedView,
     Tabs: TabsView,
     Checkbox: CheckboxView,

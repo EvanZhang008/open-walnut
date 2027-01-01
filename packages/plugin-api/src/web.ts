@@ -533,6 +533,13 @@ export interface WebUiService {
      */
     RouteLine?: PluginComponent<RouteLineViewProps>
     /**
+     * What one task asks the person now (a question with its choices, an approval, a letter), as the
+     * same cards Home draws under the task's row: an answer here is that answer, and every other
+     * place shows it at once. Draw it beside the thing the task is about. It renders nothing for a
+     * task that asks nothing. Optional on the views object: feature-detect.
+     */
+    TaskAsks?: PluginComponent<TaskAsksViewProps>
+    /**
      * Walnut's own choice controls, so a pick in your App looks and works as every other one in the
      * console (one look per kind: a round segmented track, round tabs, the one checkbox). Draw these
      * instead of your own; a class of yours passed as `className` only places them. Optional on the
@@ -665,6 +672,11 @@ export interface ChipViewProps {
   disabled?: boolean
   className?: string
   'data-testid'?: string
+}
+
+/** The task whose asks `TaskAsks` draws. */
+export interface TaskAsksViewProps {
+  taskId: string
 }
 
 /** One item as your plugin entered it into the router: its kind, account and message id. */

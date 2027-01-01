@@ -11,7 +11,7 @@
  *     words for another purpose. A new file fails until it is classified.
  *  2. No file builds the pointer line 'Answer the thread "..."' (one owed-item key, kept for the
  *     records it matches, is listed with why).
- *  3. A task row mounts its asks through RowAsks only, and the node's Needs you row turns to the
+ *  3. A task row mounts its asks through RowAsks (TaskAsks) only, and the node's Needs you row turns to the
  *     thread card before it draws the plain ask card.
  *  4. Experiment ask_threads: a task's ask item a thread holds (user-status.ts heldAskThreadOf) is
  *     that thread's card on every surface that mounts the task's items, and that item is left out of
@@ -53,7 +53,7 @@ const drawsNeeds = (t: string): boolean => HANDLES_STATUS.test(t) && READS_WORDS
 type Kind = 'card' | 'top' | 'line' | 'none'
 const SURFACES: Record<string, { kind: Kind; why: string }> = {
   'web/src/components/org/OrgTaskRail.tsx': { kind: 'card', why: 'a node\'s Needs you list: AskRow draws ThreadAskCard' },
-  'web/src/components/actions/RowAsks.tsx': { kind: 'card', why: 'under every task row (Home\'s sections, the other tabs): ThreadAskCard' },
+  'web/src/components/actions/TaskAsks.tsx': { kind: 'card', why: 'under every task row (RowAsks: Home\'s sections, the other tabs) and in a plugin\'s page: ThreadAskCard' },
   'web/src/components/org/ThreadAskCard.tsx': { kind: 'card', why: 'the thread card for a task\'s Needs you: ThreadItem' },
   'web/src/components/actions/SessionActionStrip.tsx': { kind: 'top', why: 'the chat\'s top: a task that keeps threads draws them through TopThread (experiment top_thread); the strip lists only items' },
   'web/src/components/tasks/status-sections.ts': { kind: 'line', why: 'a row\'s own line' },
@@ -88,7 +88,7 @@ const GUARDED_MOUNT: Record<string, RegExp[]> = {
     // The held ask's card keeps the list's Quote, left of its Snooze.
     /const heldThread = useHeldAskThread\(task\);[\s\S]*if \(task && held\) return <ThreadAskCard\b[^>]*tools=\{quote\}/,
   ],
-  'web/src/components/actions/RowAsks.tsx': [
+  'web/src/components/actions/TaskAsks.tsx': [
     /const held = useHeldAskThread\(task\);/,
     /\{askThreadOf\(task\.user_status\) \|\| held \? <ThreadAskCard\b/,
     /<ActionNeeded task=\{task\} \{\.\.\.\(held \? \{ accepts: \(i: \{ id: string \}\) => i\.id !== held\.item \}/,
@@ -103,7 +103,7 @@ const GUARDED_MOUNT: Record<string, RegExp[]> = {
  * (ask_threads): the held thread's card with the item left out, or why it is not.
  */
 const HELD_MOUNTS: Record<string, { why: string; re?: RegExp }> = {
-  'web/src/components/actions/RowAsks.tsx': { why: 'under every task row: the held thread\'s card, the item left out', re: /useHeldAskThread\(task\)/ },
+  'web/src/components/actions/TaskAsks.tsx': { why: 'under every task row: the held thread\'s card, the item left out', re: /useHeldAskThread\(task\)/ },
   'web/src/components/org/OrgTaskRail.tsx': { why: 'a node\'s Needs you list: the held thread\'s card with Quote', re: /useHeldAskThread\(task\)/ },
   'web/src/components/actions/SessionActionStrip.tsx': { why: 'the strip above a holder only\'s chat: the held thread\'s card, the item left out (a keeper\'s top lists the thread itself: stripItems)', re: /const held = useHeldAskThread\(task\);[\s\S]*\{held && <ThreadAskCard\b[\s\S]*it\.id !== held\?\.item/ },
   'web/src/components/org/OrgThreads.tsx': { why: 'the thread card itself: its held AskCard is the item, under threads_one_card or ask_threads', re: /const held = holds && !closed && !asked \? t\.heldAsk : undefined;/ },
@@ -154,9 +154,9 @@ describe('every surface that draws a task\'s Needs you draws its thread\'s as th
     expect(text(file)).not.toMatch(/Answer the thread|Answer its thread/)
   })
 
-  it('a task row mounts its asks through RowAsks, and the node\'s Needs you row turns to the thread first', () => {
+  it('a task row mounts its asks through RowAsks (TaskAsks), and the node\'s Needs you row turns to the thread first', () => {
     const rows = web.filter((f) => /<ActionNeeded\b(?![^>]*variant="strip")/.test(f.text)).map((f) => f.file).sort()
-    expect(rows).toEqual(['web/src/components/actions/RowAsks.tsx', 'web/src/components/tasks/SearchAskLine.tsx'])
+    expect(rows).toEqual(['web/src/components/actions/TaskAsks.tsx', 'web/src/components/tasks/SearchAskLine.tsx'])
     const rail = text('web/src/components/org/OrgTaskRail.tsx')
     const row = rail.slice(rail.indexOf('function AskRow('))
     expect(row.indexOf('askThreadOf(task.user_status)')).toBeGreaterThan(0)

@@ -1,5 +1,5 @@
 import type { ContentAction, ContentItem } from '../../../packages/plugin-api/src/content-actions'
-import type { CheckboxViewProps, ChipViewProps, RadioViewProps, RouteLineViewProps, SegmentedViewProps, SwitchViewProps, TabsViewProps } from '../../../packages/plugin-api/src/web'
+import type { CheckboxViewProps, ChipViewProps, RadioViewProps, RouteLineViewProps, SegmentedViewProps, SwitchViewProps, TabsViewProps, TaskAsksViewProps } from '../../../packages/plugin-api/src/web'
 import type { ComponentType, RefObject } from 'react'
 
 export interface Disposable {
@@ -393,6 +393,8 @@ export interface PluginViews {
   ContentActions: ComponentType<{ item: ContentItem; size?: 'buttons' | 'compact' }>
   /** Where Walnut's router sent one item (which router processed it, then its decision), Mail's own line. */
   RouteLine: ComponentType<RouteLineViewProps>
+  /** What one task asks the user now, as the cards its row on Home shows, answered in place. */
+  TaskAsks: ComponentType<TaskAsksViewProps>
   /** The shared choice controls (components/controls), so a plugin's pick is the console's own. */
   Segmented: ComponentType<SegmentedViewProps>
   Tabs: ComponentType<TabsViewProps>
