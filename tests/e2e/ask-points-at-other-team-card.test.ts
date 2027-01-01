@@ -301,8 +301,14 @@ describe('a task leaves its decision to a card of another team', () => {
     const r = await pointAt(s, id)
     expect(r.status, r.text).toBe(200)
     await waitsThere(s, id)
-    // Another question on that card is none it left there.
+    // A new question on the card leaves the one he has not answered waiting beside it (undecided-write.ts), so the task's
+    // question is still there to point at: it may be left there again.
+    const asked = (await cardOf(id)).askId!
     await changeCard(id, { ask: 'Sell the tansy at the gate?', askId: 'ask-tans0009', reply: 'Sell the tansy at the gate?' })
+    expect((await pointAt(s, id)).status).toBe(200)
+    // He answers the task's question: from then on the card asks only another one, none it left there.
+    await replyOnThread({ viewer: other, node: other, threadId: id, text: 'Yes, this week', askId: asked, pick: 'o1', by: 'human', at: new Date().toISOString() })
+    await settle()
     expect((await pointAt(s, id)).status).toBe(409)
   })
 
