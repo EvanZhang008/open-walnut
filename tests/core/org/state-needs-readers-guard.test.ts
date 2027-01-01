@@ -74,7 +74,8 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/reply-card-stop.ts': [1, 'line'],
   'src/core/org/reply-card-told.ts': [1, 'line'],
   'src/core/org/reply-card.ts': [1, 'line'],
-  'src/core/org/reply-card-lines.ts': [1, 'line'],
+  // A line's own state, and whether the card waits on him still: its state, or a question of it that stands.
+  'src/core/org/reply-card-lines.ts': [2, 'judge'],
   'src/core/org/reply-held-decision.ts': [2, 'own'],
   'src/core/org/reply-part-answers.ts': [7, 'line'],
   'src/core/org/reply-said.ts': [2, 'line'],
