@@ -30,7 +30,7 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { endOf } from './ack-stay-ends';
 import { useStayMinutes } from './stay-minute';
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayUnread, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, type Stay, rowOf } from './ack-stay';
+import { answerStood, ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayUnread, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, type Stay, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 import { answersReadWith, boxesReadWith, cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 import { asAsked, heldAsAsked } from './kept-question';
@@ -407,7 +407,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       // every press. The card greys whole "Followed up" where it stands, as from its own field (hold); with something
       // else on it still his, the words are only told to the stay it has, which they must not end (hisActSince).
       const owed = elseWaits(latest.current, threadId, drawnAcks.current.get(threadId), row);
-      setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : sentInBox ? stayChose(h.m, row, Date.now(), REPLIED_WORD, false, words ?? '') : stayFollowedCard(h.m, row, Date.now(), words ?? '') }));
+      setHeld((h) => ({ key: h.key, m: owed ? pressWordsOn(h.m, threadId, words ?? '') : sentInBox ? stayChose(h.m, row, Date.now(), answerStood(h.m.stays.get(threadId)) ?? REPLIED_WORD, false, words ?? '') : stayFollowedCard(h.m, row, Date.now(), words ?? '') }));
     }
     given.heard(threadId, saved, words, box, drewTo);
   }, [given.heard, live, every, sentInBox]);
@@ -454,7 +454,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const askId = how === 'choice' ? asAsked(row).askId : undefined;
     const mine: PickOut<Stay | undefined> = { was: latest.current.stays.get(threadId), ...(askId ? { asks: `${threadId}\n${askId}` } : {}) };
     picksOut.current.push(mine);
-    const word = choiceWord(row, how, words, pressed);
+    const word = (followUp ? answerStood(mine.was) : undefined) ?? choiceWord(row, how, words, pressed);
     // What he sent, drawn where the field was from his send on (stay-sent.ts): his words, or the option he clicked marked.
     // With the decision box greyed alone too, whatever holds the question: else the field stood empty and greyed, his
     // words nowhere on the card till the page was drawn anew (2026-12-29, a letter's).

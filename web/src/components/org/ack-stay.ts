@@ -364,6 +364,9 @@ export function choiceWord(row: OrgThread, how: LeaveHow, words?: string, presse
   return said.pick ? choseWord(said.text) : REPLIED_WORD;
 }
 
+/** What a card in its stay goes on saying once he writes on it again: what he answered its decision with. A later sentence is no other answer to it, here as in the store. None where he answered none, or only acknowledged it. Pure. */
+export const answerStood = (s: Stay | undefined): string | undefined => (s?.said && !ackedStay(s) ? s.word : undefined);
+
 /** The word a greyed card or box of it says for his choice, if it was his choice that greyed it. Pure. */
 export function choseWordOf(m: AckStays, id: string, ackId?: string): string | undefined {
   const s = m.stays.get(id);

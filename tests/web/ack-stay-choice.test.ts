@@ -18,8 +18,8 @@ import { pageFrames, pressed } from './page-frames'
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
 
 const { AckStayDrawnContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
-const { ACK_STAY_MS, DECISION_BOX, boxGreyed, cardGreyed, choseWordOf } = await import('../../web/src/components/org/ack-stay')
-const { REPLIED_WORD, choseWord } = await import('../../web/src/components/org/stay-words')
+const { ACK_STAY_MS, DECISION_BOX, NO_STAYS, answerStood, boxGreyed, cardGreyed, choseWordOf, stayChose } = await import('../../web/src/components/org/ack-stay')
+const { ACK_WORD, REPLIED_WORD, choseWord } = await import('../../web/src/components/org/stay-words')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type AckStays = import('../../web/src/components/org/ack-stay').AckStays
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -183,6 +183,14 @@ describe('his choice on a decision', () => {
     await pressed(() => { done!(false) })
     expect(out!.greyed.stays.size).toBe(0)
     expect(settle).toHaveBeenCalledWith(false, undefined, undefined)
+  })
+
+  it('what the card goes on saying once he writes on it again is his answer to its decision, and nothing where he only acknowledged it', () => {
+    const t = decision('th-basil0000015')
+    for (const [word, stands] of [[choseWord(NOW), choseWord(NOW)], [REPLIED_WORD, REPLIED_WORD], [ACK_WORD, undefined]] as const) for (const owed of [false, true]) {
+      expect(answerStood(stayChose(NO_STAYS, t, T0, word, owed, NOW).stays.get(t.id))).toBe(stands)
+    }
+    expect(answerStood(undefined)).toBeUndefined()
   })
 
   it('a decision typed in its field greys the card saying "Replied", also with threads_leave_at_once off (hold)', async () => {

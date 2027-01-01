@@ -33,6 +33,7 @@ import { DecidedPick, useDecisionField } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread } from '@/api/org-threads';
+import { optionWithWords } from './option-words';
 import { HeldField } from './stay-said';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
 import { useSessionSend } from '@/hooks/useSessionSend';
@@ -367,12 +368,13 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
   // A failed session: its probe says so, or the task's status names the failure as its ask.
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
-  const reply = (text: string, images?: ImageAttachment[], said?: string, pick?: string): Promise<boolean> => {
+  /** `words`: his own, with a `pick` or alone. The card says both parts from his send on, as it does drawn anew. */
+  const reply = (text: string, images: ImageAttachment[] | undefined, words: string, pick?: string): Promise<boolean> => {
     const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }), ...(isDecisionAck(text) ? { saw: questionSaid(summary, (alert.form?.options ?? []).map((o) => o.label)) } : {}) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold, ...(pick === undefined ? {} : { pick }) } } : pick !== undefined && alert.itemId ? { threadPress: { ask: alert.itemId, pick } } : undefined).catch(() => false).then((ok) => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });
-    return ack.send(isDecisionAck(text), go, () => onSend(said, undefined, pick !== undefined));
+    return ack.send(isDecisionAck(text), go, () => onSend(pick === undefined ? words : optionWithWords(pick, words), undefined, pick !== undefined));
   };
   const retry = () => {
     const settle = onSend('Retry');
@@ -394,8 +396,8 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
       draftKey={askReplyDraftKey(sessionId, alert.itemId ?? alert.taskId)}
       sessionId={sessionId}
       taskId={alert.taskId}
-      // What he chose here is told from his own words by the thread's options alone, and these name none of theirs: nothing is said as typed.
-      untold={failed || shape === 'yes_no' || shape === 'multi'}
+      // A Retry is pressed, and no answer to say as typed.
+      untold={failed}
       onSend={(t, images) => {
         // The words are the answer: a picture goes with them, never as "(no answer)".
         if (!t.trim() && images?.length) { onSend()({ message: 'Add a few words to go with the picture.' }); return kept; }
@@ -407,7 +409,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
     <>
       {failed && <AskOptions testId="org-answer-retry" options={[{ value: 'retry', label: 'Retry', title: 'Start the failed session again' }]} alone onPick={async () => { retry(); return true; }} />}
       {(shape === 'yes_no' || shape === 'single') && options.length > 0 && (
-        <AskOptions testId="org-answer-form" options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))} {...(recommended ? { recommended } : {})} onPick={(id, words, images) => reply(answerMessage(alert.form, summary, { picked: [id], words }), images, options.find((o) => o.id === id)?.label, options.find((o) => o.id === id)?.label)} />
+        <AskOptions testId="org-answer-form" options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))} {...(recommended ? { recommended } : {})} onPick={(id, words, images) => reply(answerMessage(alert.form, summary, { picked: [id], words }), images, words, options.find((o) => o.id === id)?.label)} />
       )}
       {shape === 'multi' && options.length > 0 && (
         <div className="org-answer-multi" data-testid="org-answer-multi">
@@ -425,7 +427,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
             className="btn btn-sm btn-primary"
             data-testid="org-answer-send-picked"
             disabled={!picked.size}
-            onClick={() => { const on = options.filter((o) => picked.has(o.id)), said = on.map((o) => o.label).join(', '); pressOption(fields, (words, images) => reply(answerMessage(alert.form, summary, { picked: on.map((o) => o.id), words }), images, said, said)); }}
+            onClick={() => { const on = options.filter((o) => picked.has(o.id)), said = on.map((o) => o.label).join(', '); pressOption(fields, (words, images) => reply(answerMessage(alert.form, summary, { picked: on.map((o) => o.id), words }), images, words, said)); }}
           >Send{picked.size ? ` ${picked.size}` : ''}</button>
         </div>
       )}

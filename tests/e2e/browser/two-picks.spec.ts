@@ -28,6 +28,10 @@ type Row = { id: string; closed?: unknown; heldAsk?: unknown; state: string; ope
 const CASES = {
   ticked: { own: false, ask: 'Which trees go by the gate', words: '', stored: ['choice', 'The oak, The pine'], word: 'Chose The oak, The pine', marked: ['The oak', 'The pine'] },
   typed: { own: true, ask: 'Which tree goes by the pond', words: 'The oak', stored: ['choice', 'The oak'], word: 'Chose The oak', marked: ['The oak'] },
+  // Words he typed beside his ticks go with them, and stand where he typed them from his send on.
+  noted: { own: false, ask: 'Which trees go by the wall', words: 'Only if the soil is deep', stored: ['choice', 'The oak, The pine'], word: 'Chose The oak, The pine', marked: ['The oak', 'The pine'] },
+  // A sentence he writes at the foot of the Request after his pick is no other answer to the question.
+  after: { own: true, ask: 'Which tree goes by the path', words: 'The oak', then: 'Leave room for a bench beside it.', stored: ['choice', 'The oak'], word: 'Chose The oak', marked: ['The oak'] },
   over: { own: true, ask: 'Which tree goes by the shed', words: 'The oak\nis too dark there', stored: ['reply', ''], word: 'Replied', marked: [] },
 } as const
 
@@ -75,11 +79,20 @@ for (const [w, h] of SIZES) for (const from of ['list', 'conversation'] as const
     const card = saidCards(c.pane, c.id, from).filter({ hasText: x.ask }).first(), box = card.locator('[data-decision-box]').last()
     await expect(box).toContainText('keeps the wind off', { timeout: 60_000 })
     await box.scrollIntoViewIfNeeded()
-    if (how === 'ticked') {
+    if (!x.own) {
+      if (x.words) await box.locator('textarea').first().fill(x.words)
       for (const t of x.marked) await box.getByTestId('org-answer-check').filter({ hasText: t }).click()
       await page.screenshot({ path: `${OUT}/${w}-${from}-${how}-ticked.png` })
       await box.getByTestId('org-answer-send-picked').click()
     } else { const field = box.locator('textarea').first(); await field.fill(x.words); await field.press('Enter') }
+    const then = 'then' in x ? x.then : how === 'noted' ? x.words : ''
+    if ('then' in x) {
+      await expect(card, 'his choice first').toContainText(x.word, { timeout: 30_000 })
+      const foot = card.locator('textarea:not([aria-disabled="true"]):not([disabled])').filter({ visible: true })
+      if (!await foot.count()) await card.getByText('Reply', { exact: true }).filter({ visible: true }).last().click()
+      await foot.last().fill(x.then); await foot.last().press('Enter')
+      await expect(card.getByText(x.then).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
+    }
     const look = async (when: string) => {
       // At his press the view he answered in alone: another one is drawn anew from what is stored.
       for (const view of when === 'pressed' ? [from] : (['list', 'conversation'] as const)) {
@@ -108,6 +121,7 @@ for (const [w, h] of SIZES) for (const from of ['list', 'conversation'] as const
           await page.screenshot({ path: `${OUT}/${w}-${from}-${how}-${when}-${view}-${theme}.png`, animations: 'disabled' })
         }
         const text = (await at.innerText()).replace(/\s+/g, ' ')
+        if (then) expect(text, `${view}, ${when}: his own words`).toContain(then)
         if (x.stored[0] === 'reply') expect(text, `${view}, ${when}`).not.toContain('Chose')
         // At his press the ticks stay as he set them; drawn anew, each option he chose is marked.
         const marked = at.locator('[data-chosen="true"], .org-answer-check.is-on')
