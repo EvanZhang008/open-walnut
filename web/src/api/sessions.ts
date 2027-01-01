@@ -9,6 +9,7 @@ import type { ImageAttachment } from './chat';
 import type { SessionHistoryMessage } from '@/types/session';
 import type { RowLine } from '../../../src/core/org/row-lines';
 import { log } from '@/utils/log';
+import { foundGone, foundThere } from '@/utils/found-gone';
 import { noteFullReadCut } from '@/utils/session-open-latency';
 import { personHasPressed, personWaits } from '@/utils/press-served';
 import type { HostStatus } from './hosts';
@@ -864,9 +865,10 @@ export async function fetchSession(sessionId: string, opts?: Pick<SessionRecordR
     seedSessionStatus(res.session, 'rest:session');
     seedSessionTitle(res.session);
     rememberRecord(sessionId, res.session);
+    foundThere(sessionId);
     return res.session;
   } catch (err) {
-    if (err instanceof ApiError && err.status === 404) { lastRecords.delete(sessionId); return null; }
+    if (err instanceof ApiError && err.status === 404) { lastRecords.delete(sessionId); foundGone(sessionId); return null; }
     // The caller stopped waiting (its signal): nothing failed.
     if (err instanceof DOMException && err.name === 'AbortError' && opts?.signal?.aborted) throw err;
     log.warn('session', 'fetchSession failed (transient — NOT treating as missing)', {

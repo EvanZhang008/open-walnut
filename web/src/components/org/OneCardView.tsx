@@ -70,6 +70,7 @@ import { isImeKey } from '@/utils/ime-key';
 import { HoldsHisField } from './HoldsHisField';
 import { isResting } from './open-reply';
 import { frameLater } from '@/utils/frame-later';
+import { foundGone } from '@/utils/found-gone';
 import { snapshotOf, storedView, viewKey, writeView } from '@/utils/view-memory';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import '@/styles/thread-time.css';
@@ -173,6 +174,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const [queue, setQueue] = useState<CardQueue>(() => {
     // What he answered on a page that ended and has not gone yet is no question any more. What he answered on this one it knows, the other question of the thread among it.
     const held = new Set([...heldBefore(), ...voicesOnWay()]), open = his.filter((x) => !(byId.get(x.id)!.asks && held.has(byId.get(x.id)!.t.id))), was = wasAt(node);
+    if (was && !his.some((x) => x.id === was.id)) foundGone(was.id);
     return openQueue(open, open.find((x) => x.id === guard.from)?.id ?? (was && (open.find((x) => x.id === was.id) ?? open.find((x) => threadKey(byId.get(x.id)!.t) === was.thread))?.id));
   });
   // The other way of it is another line of things: it opens at the thread he is on.

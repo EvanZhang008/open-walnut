@@ -12,6 +12,7 @@
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { fullscreenPlace } from '@/hooks/fullscreen-owner';
 import { captureRunning } from './dictation-live';
+import { isGone } from './found-gone';
 import { insideAwayHome } from './home-away';
 import { pageHeld } from './page-hold';
 import { STAND_IN } from '@/components/org/thread-list-read';
@@ -114,7 +115,7 @@ function chatMoved(was: ReadingPlace, box: HTMLElement): Moved | null {
 function listMoved(was: ListPlace, list: HTMLElement): Moved | null {
   // Another window's choice is its own (window-own.ts), so another view here is one this page put there.
   if (viewIn(list) !== was.view) return lost('threads view');
-  if (was.card !== undefined && cardIn(list) !== was.card) return lost('current card');
+  if (was.card !== undefined && cardIn(list) !== was.card) return (isGone(was.card) ? unknown : lost)('current card');
   if (!was.row) return null;
   const box = scrollBoxOf(list) ?? list;
   // Titles that wait for their cards: every row under them still moves.
@@ -138,20 +139,24 @@ function rowMoved(name: RowList, was: RowPlace, doc: Document): Moved | null {
 
 /**
  * What of `was` does not stand on the page now as it stood, named for the log: never what it says. Lost
- * is what he can see: a place put back wrong, a panel or a list that is not there. A session closed from
- * another device meanwhile reads as lost too: the page cannot tell, and staying on a build costs less than a
- * page that came back short. Only a row that is gone from its list, or that the list ends too soon to reach,
- * is not known. What is no place of his (a card's height, a task watched from his phone) is not compared.
+ * is what he can see: a place put back wrong, a panel or a list that is not there. What is over is not known: a
+ * panel whose session the server has no more, a card of the Card view that needs him no more (found-gone.ts), a row
+ * that is gone from its list or that the list ends too soon to reach. He may have dealt with it from his phone, hours
+ * after the move. What is no place of his (a card's height, a task watched from his phone) is not compared.
  */
 export function movedFrom(was: PageLook, doc: Document = document, path: string = location.pathname): Moved | null {
   if (was.path !== path) return lost('page');
   let not: Moved | null = null;
   const found: Array<() => Moved | null> = [];
-  if (was.full !== null && all(doc, FULL).length === 0) found.push(() => lost('full screen'));
+  // With a session that is gone goes all that stood in its panel: its chat, its list, a full screen of it, the cursor.
+  const over = Object.keys(was.panels).filter(isGone), ofGone = (key: string): boolean => over.some((id) => key.includes(id));
+  if (over.length > 0) found.push(() => unknown('session panel'));
+  if (was.full !== null && !ofGone(was.full) && all(doc, FULL).length === 0) found.push(() => lost('full screen'));
   const panels = panelsIn(doc), chats = chatsIn(doc), lists = listsIn(doc);
-  const stood = Object.keys(was.panels), stand = [...panels.keys()];
+  const stood = Object.keys(was.panels).filter((id) => !over.includes(id)), stand = [...panels.keys()].filter((id) => !over.includes(id));
   if (stood.join(' ') !== stand.join(' ')) found.push(() => lost(stood.every((id) => panels.has(id)) ? 'session panels' : 'session panel'));
   for (const [id, views] of Object.entries(was.panels)) {
+    if (over.includes(id)) continue;
     const panel = panels.get(id);
     found.push(() => {
       if (!panel) return lost('session panel');
@@ -162,10 +167,10 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
       return shut.some((v) => all(panel, `[data-header-id="${v}"]`).length > 0) ? lost('panel view') : unknown('panel view');
     });
   }
-  for (const [key, place] of Object.entries(was.chats)) found.push(() => { const box = chats.get(key); return box ? chatMoved(place, box) : lost('chat'); });
-  for (const [key, place] of Object.entries(was.lists)) found.push(() => { const list = lists.get(key); return list ? listMoved(place, list) : lost('threads list'); });
+  for (const [key, place] of Object.entries(was.chats)) if (!ofGone(key)) found.push(() => { const box = chats.get(key); return box ? chatMoved(place, box) : lost('chat'); });
+  for (const [key, place] of Object.entries(was.lists)) if (!ofGone(key)) found.push(() => { const list = lists.get(key); return list ? listMoved(place, list) : lost('threads list'); });
   for (const [name, place] of Object.entries(was.rows ?? {})) found.push(() => rowMoved(name as RowList, place, doc));
-  if (was.cursor !== undefined) found.push(() => (emptyComposer(doc.activeElement) === was.cursor ? null : lost('cursor')));
+  if (was.cursor !== undefined && !ofGone(was.cursor)) found.push(() => (emptyComposer(doc.activeElement) === was.cursor ? null : lost('cursor')));
   for (const read of found) {
     const one = read();
     if (one?.lost) return one;

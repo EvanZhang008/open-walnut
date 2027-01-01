@@ -8,6 +8,7 @@ import { parseHTML } from 'linkedom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { holdCapture, holdDictationMic, holdLiveTake } from '../../web/src/utils/dictation-live'
+import { foundGone, foundThere } from '../../web/src/utils/found-gone'
 import { holdPage } from '../../web/src/utils/page-hold'
 import { backToRow, cursorBack, rowBox } from '../../web/src/utils/self-move-back'
 import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
@@ -299,6 +300,22 @@ describe('what counts as having come back', () => {
     expect(was.lists['n1@page']!.card).toBe('r5')
     expect(movedFrom(was, on('r5'), '/')).toBeNull()
     expect(movedFrom(was, on('r9'), '/')).toEqual({ part: 'current card', lost: true })
+    // Dealt with on his phone meanwhile: the view opened at it and it was none of his any more.
+    foundGone('r5')
+    try { expect(movedFrom(was, on('r9'), '/')).toEqual({ part: 'current card', lost: false }) } finally { foundThere('r5') }
+  })
+
+  it('a session the server has no more is not known, with all that stood in its panel; a loss beside it still is one', () => {
+    const two = (...ids: string[]) => pageOf(ids.map((id) => `<div class="session-panel" data-session-id="${id}"><div class="session-history" data-box data-h="500" data-top="900"><p data-message-id="m-${id}" data-y="40"></p></div></div>`).join(''))
+    const was: PageLook = { ...lookAt(two('s1', 's2', 's3'), '/'), full: 'home|s2', cursor: 'draft:chat:s2' }
+    expect(movedFrom(was, two('s1', 's3'), '/')).toEqual({ part: 'full screen', lost: true })
+    foundGone('s2')
+    try {
+      expect(movedFrom(was, two('s1', 's3'), '/')).toEqual({ part: 'session panel', lost: false })
+      expect(movedFrom(was, two('s1', 's2', 's3'), '/'), 'its panel still closing').toEqual({ part: 'session panel', lost: false })
+      expect(movedFrom(was, two('s3', 's1'), '/')).toEqual({ part: 'session panels', lost: true })
+      expect(movedFrom(was, two('s1'), '/')).toEqual({ part: 'session panel', lost: true })
+    } finally { foundThere('s2') }
   })
 
   describe.each<[string, (rows: string, top: number) => string, (id: string, y: number) => string]>([
