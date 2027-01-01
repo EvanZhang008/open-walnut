@@ -431,10 +431,11 @@ When main has no commit CI passed for days (2026-12-29: 430 to 840 commits a day
 over three hours, and most of each run's failures new), a stable is cut beside it. Main goes on
 as it is, and nothing about "all green before it ships" changes:
 
-1. **Cut** `release/<x.y.z>` at a commit of main whose CI run had few failures and that the
-   maintainer's own install has run for half a day (the soak a nightly gets):
+1. **Cut** `release/<x.y.z>` at a commit of main at least 12 hours old (the soak a nightly gets)
+   whose CI run went to its end, with few failures:
    `gh api repos/{owner}/{repo}/git/refs -f ref=refs/heads/release/<x.y.z> -f sha=<commit>`.
-   It must hold the last stable's code, or an update would take that away.
+   It must hold the last stable's code, or an update would take that away. The cut does not move:
+   a fix it lacks is picked onto it, for a newer commit brings hours of changes no run tested.
 2. **Fix on main, then pick.** `git cherry-pick -x <main's commit>`, unchanged, and not one main
    reverted since. Then ask `bun run release -- <x.y.z> --dry-run`: it checks the branch before
    it asks about CI, so a pick that no longer matches main's shows before a run of three hours. A
@@ -442,6 +443,9 @@ as it is, and nothing about "all green before it ships" changes:
    commits back) counts as main's when picking the commit its `-x` line names gives the same
    files again. One that conflicts needs what it builds on picked first, or a
    newer cut. Not green after two days: cut again from a newer commit, under the same rule.
+   Push no new pick while a run of CI goes on: gather what it finds and push that as one batch
+   when it ended, for each push starts the whole of CI again. Only a fault that loses data or
+   shows something private interrupts a run.
 3. **Test** with the whole of CI: `gh workflow run ci.yml --ref release/<x.y.z>`. A job GitHub
    gave no machine is run again; one that ran and failed is fixed.
 4. **Release** from a clean checkout of the branch: `bun run release -- <x.y.z> [--notes <file>]`
