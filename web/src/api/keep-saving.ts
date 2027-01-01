@@ -26,6 +26,8 @@ import { WriteSuperseded, writeRetryable } from './write-retry';
 
 /** The wait before each resend; the last one repeats. */
 const WAITS_MS = [600, 2_000, 4_000, 8_000, 15_000];
+/** The wait before resend `i` (0-based). */
+export const resendWaitMs = (i: number): number => WAITS_MS[Math.min(i, WAITS_MS.length - 1)]!;
 export const KEEP_SAVING_LIMIT_MS = 2 * 60_000;
 
 /** `send` until the server answers it, or the wall clock passes `giveUpAt`: then its last failure. */
@@ -34,7 +36,7 @@ export async function untilAnswered<T>(send: () => Promise<T>, giveUpAt: number,
     try { return await send(); }
     catch (err) {
       if (!writeRetryable(err)) throw err;
-      const wait = Math.min(WAITS_MS[Math.min(i, WAITS_MS.length - 1)]!, Math.max(0, giveUpAt - Date.now()));
+      const wait = Math.min(resendWaitMs(i), Math.max(0, giveUpAt - Date.now()));
       await new Promise((r) => setTimeout(r, wait));
       if (superseded?.()) throw new WriteSuperseded();
       if (Date.now() >= giveUpAt) throw err;
