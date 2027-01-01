@@ -18,6 +18,7 @@ import { formatModelName } from '@/hooks/useSessionUsage';
 import { log } from '@/utils/log';
 import { pointInTime } from '@/utils/time';
 import { AgentText } from '@/components/common/AgentText';
+import { LoadEarlierButton } from './ChatEarlierBlock';
 import { earlierParts, type ChatEarlierMessage } from './chat-earlier-parts';
 import { useKeepPlaceBelow } from './earlier-rows-place';
 import { markOpenedOnPurpose } from './EngineSwitch';
@@ -143,9 +144,7 @@ function EarlierSessionBlock({ stage, onOpen }: { stage: Stage; onOpen?: (sid: s
           {failed === 'unreadable' && <UnavailableState size="row" title={read ? 'The earlier turns could not be read' : 'This session could not be read'} onRetry={() => load(read)} />}
           {(failed === 'nothing' || (read && parts.length === 0 && !read.more)) && <p className="chat-earlier-steps" data-testid="task-earlier-nothing">Nothing was said here.</p>}
           {read?.more === 'page' && failed === null && (
-            <button type="button" className="session-show-earlier-btn" disabled={asked === 'older'} onClick={() => load(read)}>
-              {asked === 'older' ? 'Loading earlier turns…' : 'Load earlier turns'}{/* empty-state-ok: button label */}
-            </button>
+            <LoadEarlierButton loading={asked === 'older'} onClick={() => load(read)} />
           )}
           {read?.more === 'elsewhere' && <p className="chat-earlier-steps">Its earlier turns are in the session itself.</p>}
           {parts.map((part) => part.kind === 'steps' ? (

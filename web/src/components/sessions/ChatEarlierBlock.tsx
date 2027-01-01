@@ -70,6 +70,15 @@ export function useChatEarlier(sessionId: string, enabled: boolean): ChatEarlier
   return state && fetched ? state.rows : NO_ROWS;
 }
 
+/** The key over a block's rows that brings the ones before them, as the chat's own looks. */
+export function LoadEarlierButton({ loading, onClick }: { loading?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="session-show-earlier-btn" disabled={loading} onClick={onClick}>
+      {loading ? 'Loading earlier turns…' : 'Load earlier turns'}{/* empty-state-ok: button label */}
+    </button>
+  );
+}
+
 export function ChatEarlierBlock({ rows }: { rows: readonly ChatEarlierMessage[] }) {
   const parts = useMemo(() => earlierParts(rows), [rows]);
   const windowRows = useMemo(() => parts.map(part => part.kind === 'steps' || part.row.kind === 'notification'
@@ -88,9 +97,7 @@ export function ChatEarlierBlock({ rows }: { rows: readonly ChatEarlierMessage[]
     <section ref={sectionRef} className="chat-earlier" data-testid="chat-earlier" aria-label="Earlier in this chat">
       <div className="chat-earlier-label">Earlier in this chat</div>
       {hidden > 0 && (
-        <button className="session-show-earlier-btn" onClick={showMore}>
-          Load earlier turns
-        </button>
+        <LoadEarlierButton onClick={showMore} />
       )}
       {parts.slice(hidden).map((part) => part.kind === 'steps' ? (
         <div key={`steps-${part.key}`} className="chat-earlier-steps">
