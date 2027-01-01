@@ -11,7 +11,7 @@ extension OrgThreadCard {
             // A place of its own in the list: a line that comes or goes here while he reads further down moves nothing.
             OrgLightPlace(thread: t.id, box: OrgLightCard.headKey, shows: true) {
                 VStack(alignment: .leading, spacing: 2) {
-                    OrgLightHeading(title: t.title, done: !c.waits, menu: lightMenu(c), focus: $titleFocus).modifier(OrgLightUnderHeading(card: t.id)).walnutTouchRoom(.open).zIndex(1)
+                    OrgLightHeading(title: t.title, done: !c.waits, menu: lightMenu(c), focus: $titleFocus).walnutTouchRoom(.open).zIndex(1)
                     OrgThreadDescriptionRow(text: t.description, canEdit: !closed, draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey),
                                             light: .some(latestLine), thread: t, onSave: onDescribe)
                     // With no line to open them under, the tasks stand.

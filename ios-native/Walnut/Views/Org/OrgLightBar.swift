@@ -156,14 +156,6 @@ struct OrgLightOver<Head: View>: View {
     }
 }
 
-/// The card's own title while its heading is pinned over it: not drawn, or it reads twice. Its grey line and tag go on under the
-/// heading as everything else does: hidden too, they left a blank band that still took his finger.
-struct OrgLightUnderHeading: ViewModifier {
-    let card: String?
-    @Environment(\.orgLightPage) private var page
-    func body(content: Content) -> some View { content.opacity(card != nil && page?.look.pinned == card ? 0 : 1) }
-}
-
 /// "New" with the red dot: something came while he looks, and nothing he sees moved for it. A press goes to it.
 /// The key to what came while he looks, in a strip of its own at the page's end, as over the message box of a chat: floating over the
 /// list it lay on a box or an Undo and took the press meant for them. None while the keyboard is up: the box written in stands there.
