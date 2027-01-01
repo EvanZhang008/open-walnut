@@ -21,7 +21,7 @@ import { LOCAL_HOST, type TransferOptions } from '@/api/transfer';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { offeredEngines } from '@/utils/engines';
 import {
-  blockedReason, effectiveDir, effectiveMode, hostAway, hostKindLabel, hostLabel, hostLock, restLine, sourceLine, submitBlocker, withEngine,
+  blockedReason, effectiveDir, effectiveMode, hostAway, startsNewSession, hostKindLabel, hostLabel, hostLock, restLine, sourceLine, submitBlocker, withEngine,
   type DirChoice, type TransferForm,
 } from './transfer-model';
 import { launchLabel, TransferLaunchRows } from './TransferLaunchRows';
@@ -32,6 +32,9 @@ import { engineCaps } from '@/utils/engine-capabilities';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/transfer.css';
 import { ICON_CLOSE } from '../common/Icons';
+import { STOPS_TURN } from '@/components/sessions/EngineSwitch';
+import { useSessionStatusOf } from '@/hooks/useSessionStatus';
+import { useHostsAsked } from './hosts-asked';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/styles/header-fit.css';
 
@@ -71,6 +74,9 @@ export function useKeptWords({ options, form, busy, error, onChange }: Pick<Prop
     const message = shownDraft(messageDraft.key), customPath = shownDraft(pathDraft.key);
     if (!form!.message && message) patch.message = message;
     if (!form!.customPath && customPath) patch.customPath = customPath;
+    // Words a transfer that did not go through gave back (TransferDialogHost): kept like typed ones from here.
+    if (form!.message && !message) messageDraft.setText(form!.message);
+    if (form!.customPath && !customPath) pathDraft.setText(form!.customPath);
     if (Object.keys(patch).length) onChange(patch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasForm, taskId]);
@@ -108,7 +114,13 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
   // Transfer while the mic records waits for the final words, then transfers.
   const gate = useSendAfterDictation([messageMic], () => { messageMic.current?.clear(); messageDraft.clear(); pathDraft.clear(); onSubmit(); });
 
-  const blocker = options && form ? submitBlocker(options, form) : null;
+  // Said before it happens, as the engine picker does.
+  const runsNow = useSessionStatusOf(source?.sessionId, (st) => (st ? st.process_status === 'running' : null));
+  const running = runsNow ?? source?.running === true;
+  // A machine that has not said yet whether it is there, or what it can run: a moment, then it can be picked as before.
+  const hostsAsked = useHostsAsked(options);
+  const asked = form && source && form.host !== source.host && hostsAsked.has(form.host) ? `Checking ${hostLabel(form.host, options?.hosts)}\u2026` : null;
+  const blocker = options && form ? submitBlocker(options, form) ?? asked : null;
   const isNow = (engine: string, host: string) => !!source && source.engine === engine && source.host === host;
 
   let body: ReactNode;
@@ -156,7 +168,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
                 name={hostLabel(h.alias, options.hosts)}
                 now={source.host === h.alias}
                 // What kind of machine it is tells hosts apart; the one Walnut runs on needs no telling.
-                tag={away ? 'Not connected now' : h.alias !== LOCAL_HOST && h.kind && h.kind !== 'unknown' ? hostKindLabel(h.kind) : undefined}
+                tag={away ? 'Not connected now' : source.host !== h.alias && hostsAsked.has(h.alias) ? 'Checking\u2026' : h.alias !== LOCAL_HOST && h.kind && h.kind !== 'unknown' ? hostKindLabel(h.kind) : undefined}
                 sub={reason ?? undefined}
                 testId={`xfer-host-${h.alias}`}
               />
@@ -257,6 +269,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
         {error && <div className="wn-form-error xfer-error" role="alert" data-testid="xfer-error">{error}</div>}
         <div className="app-modal-actions xfer-actions wn-dialog-foot">
           {blocker && options?.source && !busy && <span className="xfer-hint" data-testid="xfer-hint">{blocker}</span>}
+          {!blocker && !busy && running && options && form && startsNewSession(options, form) && <span className="xfer-hint" data-testid="xfer-stops">Transfer {STOPS_TURN}.</span>}
           {busy && <span className="xfer-hint">You can close this. Walnut opens the task's session when it is ready.</span>}
           <button type="button" className="btn btn-ghost" onClick={onClose}>{busy ? 'Hide' : 'Cancel'}</button>
           <button

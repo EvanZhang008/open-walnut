@@ -208,7 +208,7 @@ import { useSessionControls } from '@/hooks/useSessionControls';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useEngineSettingsEntry } from './useEngineSettingsEntry';
 import { engineCaps } from '@/utils/engine-capabilities';
-import { EngineSwitchLine, leavingNote, useEngineSwitchPick } from './EngineSwitch';
+import { EngineSwitchLine, leavingNote, useEngineSwitchPick, STOPS_TURN } from './EngineSwitch';
 import type { SessionEffort } from '@open-walnut/core';
 import { minimizeHandler } from './panel-minimize';
 import { FileOpenHostContext, markFileOpenHost, type FileOpenHost } from '@/utils/file-open-host';
@@ -3500,7 +3500,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             providerLockReason={engineSwitch.enabled ? engineSwitch.providerLockReason : undefined}
             onPickerClose={engineSwitch.enabled ? engineSwitch.commit : undefined}
             onPickerCancel={engineSwitch.enabled ? engineSwitch.clear : undefined}
-            pickerNote={switchPick ? `Closing the picker switches this task to ${engineCaps(switchPick.engine, engineCatalog).displayName} with this conversation${session?.process_status === 'running' ? ', and stops the running turn' : ''}.` : engineSwitch.leaving ? leavingNote(engineSwitch.leaving, engineCaps(engineSwitch.leaving.engine, engineCatalog).displayName, engineUi.displayName) : undefined}
+            pickerNote={switchPick ? `Closing the picker switches this task to ${engineCaps(switchPick.engine, engineCatalog).displayName} with this conversation${session?.process_status === 'running' ? `, and ${STOPS_TURN}` : ''}.` : engineSwitch.leaving ? leavingNote(engineSwitch.leaving, engineCaps(engineSwitch.leaving.engine, engineCatalog).displayName, engineUi.displayName) : undefined}
             sourceNote={switchPick ? undefined : launchSourceNote}
           />
         ),
@@ -4851,6 +4851,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             waiting={engineSwitch.waiting}
             opening={engineSwitch.opening}
             ready={engineSwitch.ready}
+            readyOn={engineSwitch.readyOn}
+            earlierOf={engineSwitch.earlierOf}
+            sessionId={sessionId}
+            engine={session?.engine}
             onGoOn={engineSwitch.goOn}
             asked={engineSwitch.asked}
             onHandBack={handBack}

@@ -80,6 +80,7 @@ describe('knownAgainstTransfer', () => {
     const first = await knownAgainstTransfer(['codex'], hosts.slice(0, 1))
     expect(first.why('codex', 'box-7')).toBeNull()
     expect(first.asking).toBe(true)
+    expect(first.askingOf.size).toBe(1)
     await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
 
     answer({ ok: true, engines: { codex: { installed: false, version: null, reason: 'codex is not installed' } } })

@@ -4,8 +4,10 @@
  * The request lives here, not in the dialog: packing and copying a workspace
  * can take minutes, so the person may hide the dialog and keep working. The
  * answer still lands: success opens the task's
- * session on Home (the same path a fork's result takes); a refusal brings the
- * dialog back with the server's words and every choice as it was.
+ * session on Home (the same path a fork's result takes). A refusal shows in the dialog while that is in
+ * view, with every choice as it was; once it is gone (Walnut took the transfer, or the person hid it) it
+ * never comes back by itself over what is being typed: the line over the task's message box tells how it
+ * ended, and the choices wait for the next window.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -21,6 +23,8 @@ import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { redialHosts } from '@/api/sessions';
 import { operationErrorWords } from '@/utils/operation-error-words';
+import { TRANSFER_MISSED_EVENT, type TransferMissed } from '@/components/sessions/EngineSwitch';
+import { serverClockNow } from '@/utils/server-clock';
 import { TransferDialog } from './TransferDialog';
 
 interface TransferState {
@@ -154,20 +158,26 @@ export function TransferDialogHost() {
   const submit = useCallback(() => {
     const s = stateRef.current;
     if (!s?.options?.source || !s.form || s.busy) return;
-    const { taskId } = s;
-    const from = s.options.source.sessionId;
-    const body = buildTransferBody(s.options.source, s.form);
+    const { taskId, form } = s;
+    const { source } = s.options;
+    const from = source.sessionId;
+    const body = buildTransferBody(source, form);
+    // A second of room for the two clocks.
+    const asked = serverClockNow() - 1_000;
     kept.current.delete(taskId);
     setState({ ...s, busy: true, error: null });
     log.info('transfer', 'submit', { taskId, engine: body.engine, host: body.host, mode: body.mode, cwd: body.cwd });
-    const picks = picksOf(s.options.source, s.form);
+    const picks = picksOf(source, form);
     // Walnut works on it: the line over the task's message box says each step and holds Cancel, so the
     // window goes and the chat it covered is there to read and write in.
     const taken = () => {
       if (stateRef.current?.taskId !== taskId || !stateRef.current.visible) return;
       update((cur) => (cur && cur.taskId === taskId ? { ...cur, visible: false } : cur));
-      openSessionOnHome(from, navigate, { inPlaceOf: from });
+      shown = true;
+      openSessionOnHome(from, navigate, { inPlaceOf: from, taskId });
     };
+    /** The task's column was put in view when Walnut took it: its result opens no other one, and moves no page. */
+    let shown = false;
     transferTask(taskId, body, taken).then((res) => {
       log.info('transfer', 'done', { taskId, sameTask: res.sameTask === true, sessionId: res.sessionId, history: res.history });
       // On another page by now: it waits on Home, and the page being read stays.
@@ -178,7 +188,7 @@ export function TransferDialogHost() {
       // opens there, as every task opened on that page does (openTaskHere).
       // It goes on in the column of the session it came from: a second column would push another task
       // off the strip and leave the old one beside it.
-      if (res.sessionId) openSessionOnHome(res.sessionId, elsewhere ? () => {} : navigate, { inPlaceOf: from });
+      if (res.sessionId) openSessionOnHome(res.sessionId, elsewhere || shown ? () => {} : navigate, { inPlaceOf: from, taskId, ...(shown ? { standingOnly: true } : {}) });
       else openTaskHere(res.taskId, navigate);
     }).catch((err) => {
       const message = errorText(err);
@@ -190,7 +200,23 @@ export function TransferDialogHost() {
         update((cur) => (cur && cur.taskId === taskId ? null : cur));
         return;
       }
-      update((cur) => (cur && cur.taskId === taskId ? { ...cur, busy: false, error: message, visible: true } : cur));
+      const cur = stateRef.current;
+      if (cur?.taskId === taskId && cur.visible) { setState({ ...cur, busy: false, error: message }); return; }
+      // The two texts with them: the window they were typed in dropped their drafts when it sent them.
+      kept.current.set(taskId, { sessionId: from, patch: { ...picks?.patch, message: form.message, customPath: form.customPath } });
+      if (cur?.taskId === taskId) setState(null);
+      // Walnut no longer knows this transfer (a restart), or never answered: the task's own record says what became of it.
+      const unconfirmed = !(err instanceof ApiError) || code === 'transfer_not_found';
+      const missed = new CustomEvent<TransferMissed>(TRANSFER_MISSED_EVENT, {
+        cancelable: true,
+        detail: {
+          taskId, engine: form.engine, ...(form.host !== source.host ? { host: form.host } : {}),
+          error: unconfirmed ? 'Walnut stopped while it worked on it. If the task stays here, transfer it again.' : message,
+          ...(unconfirmed ? { unconfirmed: true } : {}), asked,
+        },
+      });
+      // No panel of the task on screen to tell it.
+      if (window.dispatchEvent(missed) && !unconfirmed) notify({ kind: 'hint', toastReason: 'failure', severity: 'warning', title: 'The transfer did not go through', body: message, dedupKey: `transfer:${taskId}`, persistent: false });
     });
   }, [notify, navigate]);
 

@@ -5,14 +5,19 @@
   align-items: center;
   gap: 6px 10px;
   margin: 4px 12px;
-  padding: 6px 10px;
+  padding: 6px 10px 6px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  /* A row's corner in the message box's family (styles/input-box.css: 20 px on one line reads as an oval). */
+  border-radius: var(--radius-md);
   background: var(--bg-secondary);
   color: var(--fg);
   font-size: var(--font-size-sm);
   line-height: 1.4;
 }
+/* A word on where the message goes, nothing to act on: no box of its own. */
+.engine-switch-line.is-quiet { margin-bottom: 0; padding-block: 2px; border-color: transparent; background: none; color: var(--fg-muted); }
+/* The line's keys stand together, beside the words or under them. */
+.engine-switch-keys { display: flex; flex-wrap: wrap; gap: 6px; }
 .engine-switch-line-error { border-color: var(--error); }
 /* A reason or an error is written by the server: a word of any length breaks, never under the keys. */
 .engine-switch-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }

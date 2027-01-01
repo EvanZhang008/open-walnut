@@ -67,7 +67,7 @@ transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Re
       const p = await readHostProfile(alias).catch(() => null)
       // The name a person knows the host by (the cloud box's alias is internal).
       const label = alias === LOCAL_HOST ? undefined : nameOf(alias)
-      return { alias, ...(label && label !== alias ? { label } : {}), kind: p?.kind ?? 'unknown', probedAt: p?.probed?.probedAt ?? null, ...(known.away.has(alias) ? { connected: false as const } : {}) }
+      return { alias, ...(label && label !== alias ? { label } : {}), kind: p?.kind ?? 'unknown', probedAt: p?.probed?.probedAt ?? null, ...(known.away.has(alias) ? { connected: false as const } : {}), ...(known.askingOf.has(alias) ? { asking: true as const } : {}) }
     }))
     res.json({
       taskId: task.id,
@@ -82,6 +82,7 @@ transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Re
         runningModel: session.model ?? null,
         effort: session.effort ?? null,
         permissionMode: session.mode ?? null,
+        ...(session.process_status === 'running' ? { running: true as const } : {}),
       } : null,
       engines,
       hosts: profiles,

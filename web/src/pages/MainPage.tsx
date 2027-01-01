@@ -1,4 +1,4 @@
-import { SESSION_GOES_ON_EVENT, type SessionGoesOn } from '@/utils/open-session';
+import { columnShowing, SESSION_GOES_ON_EVENT, type SessionGoesOn } from '@/utils/open-session';
 import { countRender } from '@/utils/render-count';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -126,6 +126,7 @@ import {
 } from './sessionColumns';
 import { usePhoneShownColumn } from './phone-shown-column';
 import { nextLine, useColumnCompleteClose } from './useColumnCompleteClose';
+import { standingColumn } from './task-column';
 import { columnOfTask, makeAdvance, type AdvanceInfo, type AdvanceResult } from './advance-after-complete';
 import { focusColumnComposer, focusTaskRow, noteKeyboardMove, personMovedSince, useHomeKeyboard } from './useHomeKeyboard';
 import { afterStrip } from './after-strip';
@@ -1367,16 +1368,19 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // openSessionOnHome (utils/open-session.ts) — deep links (e.g. notification
     // cards) open the session as a home-page column instead of /sessions.
     const handleOpenSession = (e: Event) => {
-      const { sessionId, inPlaceOf } = (e as CustomEvent).detail as { sessionId?: string; inPlaceOf?: string };
+      const { sessionId, inPlaceOf, taskId, standingOnly } = (e as CustomEvent).detail as { sessionId?: string; inPlaceOf?: string; taskId?: string; standingOnly?: boolean };
       if (!sessionId) return;
       // A session that goes on from one on the strip has its column already: that column's own panel
       // goes on to it where it stands, with what is typed there, once its reader is ready
-      // (EngineSwitch goOnTo). A second column would push another task off the strip.
-      const at = inPlaceOf && [sessionId, inPlaceOf].find(id => sessionColumnsRef.current.some(c => c.id === id));
-      if (at) {
-        phoneShown.opened(at);
-        if (inPlaceOf && at === inPlaceOf && at !== sessionId) window.dispatchEvent(new CustomEvent<SessionGoesOn>(SESSION_GOES_ON_EVENT, { detail: { from: inPlaceOf, to: sessionId } }));
-        return;
+      // (EngineSwitch goOnTo). Which one it is: task-column.ts.
+      if (inPlaceOf) {
+        const at = standingColumn(sessionColumnsRef.current, taskId ? taskMapRef.current.get(taskId) : undefined, sessionId, inPlaceOf);
+        if (at) {
+          if (!standingOnly) phoneShown.opened(at.id);
+          if (at.goesOn) window.dispatchEvent(new CustomEvent<SessionGoesOn>(SESSION_GOES_ON_EVENT, { detail: { from: at.id, to: sessionId } }));
+          return;
+        }
+        if (standingOnly) return;
       }
       openSessionOrToast(sessionId);
     };
@@ -1977,6 +1981,14 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // clicks, dock events, chat session-link clicks.
   const openSessionOrToast = useLeanCallback((sessionId: string, opts?: { restore?: boolean }) => {
     const current = sessionColumnsRef.current;
+    // Its task's column is on its way to it and waits for a reader: asked for now, it goes on there (a second column would show the task twice).
+    const waits = columnShowing(current, sessionId);
+    if (waits && waits !== sessionId) {
+      phoneShown.opened(waits);
+      yieldFullscreen('open-session');
+      window.dispatchEvent(new CustomEvent<SessionGoesOn>(SESSION_GOES_ON_EVENT, { detail: { from: waits, to: sessionId, now: true } }));
+      return;
+    }
     const next = addSessionColumn(current, sessionId, triageOpenRef.current, maxPanelsRef.current);
     if (next === current && !current.some(c => c.id === sessionId)) {
       // Pins below the ceiling grow the strip instead (panelBudget), so a refusal

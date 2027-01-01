@@ -125,6 +125,16 @@ export function submitBlocker(opts: TransferOptions, form: TransferForm): string
   return null;
 }
 
+/** Whether the task goes on in a new session, which ends what the one it has is doing: all but a change of model, effort or mode alone. */
+export function startsNewSession(opts: TransferOptions, form: TransferForm): boolean {
+  const source = opts.source;
+  if (!source) return false;
+  const dir = effectiveDir(form, source);
+  const otherDir = dir === 'custom' && form.customPath.trim().replace(/(.)\/+$/, '$1') !== source.cwd;
+  // As the request says it (buildTransferBody): a way nobody picked is no start from a summary.
+  return form.engine !== source.engine || form.host !== source.host || otherDir || form.mode === 'brief';
+}
+
 export function buildTransferBody(source: TransferSource, form: TransferForm): TransferBody {
   const dir = effectiveDir(form, source);
   const cwd = dir === 'auto' ? 'auto' : dir === 'custom' ? form.customPath.trim() : source.cwd ?? undefined;

@@ -30,6 +30,8 @@ export interface KnownAgainst {
   why: (engine: SessionEngine, host: string) => string | null;
   /** A connected machine is being asked about its engines behind this answer: read it again in a moment. */
   asking: boolean;
+  /** Those machines, by alias. */
+  askingOf: ReadonlySet<string>;
 }
 
 /** `hosts`: each other machine of the window, by alias, with the name it is shown under. */
@@ -51,6 +53,7 @@ export async function knownAgainstTransfer(engines: readonly SessionEngine[], ho
   return {
     away,
     asking: [...known.values()].some((k) => k?.asking),
+    askingOf: new Set([...known].filter(([, k]) => k?.asking).map(([alias]) => alias)),
     why: (engine, host) => {
       if (off.has(engine)) return engineOffSentence(engine);
       const name = names.get(host) ?? host;

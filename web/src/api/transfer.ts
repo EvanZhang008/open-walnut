@@ -2,7 +2,7 @@
  * Transfer a task to another engine or host, and read or edit what Walnut has
  * learned about a host (server: src/web/routes/transfer-v1.ts).
  */
-import { apiGet, apiPatch, apiPost } from './client';
+import { ApiError, apiGet, apiPatch, apiPost } from './client';
 
 /** This machine, as the transfer routes name it. */
 export const LOCAL_HOST = '__local__';
@@ -21,14 +21,16 @@ export interface TransferSource {
   runningModel?: string | null;
   effort?: string | null;
   permissionMode?: string | null;
+  /** It is answering now: a new session stops that turn. Absent: not, or an older server. */
+  running?: true;
 }
 
 export interface TransferOptions {
   taskId: string;
   source: TransferSource | null;
   engines: { id: string; displayName: string }[];
-  /** `connected: false`: not connected now, so it cannot be picked (absent: it is, or nothing is known against it). */
-  hosts: { alias: string; label?: string; kind: HostKind | string; probedAt: string | null; connected?: false }[];
+  /** `connected: false`: not connected now, so it cannot be picked (absent: it is, or nothing is known against it). `asking`: it is being asked about its engines. */
+  hosts: { alias: string; label?: string; kind: HostKind | string; probedAt: string | null; connected?: false; asking?: true }[];
   options: { engine: string; host: string; blockedReason?: string }[];
   /** A machine is being asked about its engines behind this answer: read it once more in a moment. */
   asking?: true;
@@ -117,7 +119,13 @@ export async function transferTask(taskId: string, body: TransferBody, onTaken?:
   while (answer.state === 'running') {
     if (Date.now() > deadline) throw new DOMException('transfer still running', 'TimeoutError');
     await new Promise((r) => setTimeout(r, POLL_EVERY_MS));
-    answer = await apiGet<TransferAnswer>(`/api/v1/transfers/${encodeURIComponent(answer.transferId)}`, undefined, { timeoutMs: 15_000, ...quiet });
+    const { transferId } = answer;
+    answer = await apiGet<TransferAnswer>(`/api/v1/transfers/${encodeURIComponent(transferId)}`, undefined, { timeoutMs: 15_000, ...quiet })
+      .catch((err: unknown) => {
+        if (err instanceof ApiError) throw err;
+        // No answer (Walnut is restarting, the link dropped): asked again. The job is still there, or Walnut says it is not.
+        return { state: 'running' as const, transferId };
+      });
   }
   return answer as TransferResult;
 }

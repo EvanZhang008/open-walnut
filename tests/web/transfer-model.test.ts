@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { TransferOptions, TransferSource } from '../../web/src/api/transfer';
-import { buildTransferBody, effectiveMode, formWithPicks, hostLock, initialForm, picksOf, restLine, submitBlocker, withEngine } from '../../web/src/components/transfer/transfer-model';
+import { buildTransferBody, effectiveMode, formWithPicks, hostLock, initialForm, picksOf, restLine, startsNewSession, submitBlocker, withEngine } from '../../web/src/components/transfer/transfer-model';
 
 const source: TransferSource = {
   sessionId: 's-1', engine: 'claude', host: '__local__', cwd: '/work/repo',
@@ -21,6 +21,18 @@ const options: TransferOptions = {
     { engine: 'codex', host: '__local__' }, { engine: 'codex', host: 'devbox', blockedReason: 'codex is not installed on devbox' },
   ],
 };
+
+describe('what ends the turn that runs', () => {
+  it('is a new session: another engine, host or folder, or a start from a summary; not a change of model, effort or mode', () => {
+    const form = initialForm(source);
+    for (const patch of [{ engine: 'codex' }, { host: 'devbox' }, { dir: 'custom' as const, customPath: '/work/other' }, { mode: 'brief' as const }]) {
+      expect(startsNewSession(options, { ...form, ...patch })).toBe(true);
+    }
+    for (const patch of [{}, { model: 'sonnet' }, { permissionMode: 'accept' }, { dir: 'custom' as const, customPath: '/work/repo/' }]) {
+      expect(startsNewSession(options, { ...form, ...patch })).toBe(false);
+    }
+  });
+});
 
 describe('transfer launch defaults', () => {
   it('starts on the source session\'s model, effort and permissions, and an untouched dialog sends none of them', () => {

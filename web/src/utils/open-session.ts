@@ -16,13 +16,39 @@ export interface OpenSessionOptions {
   /** Open the panel's Inbox tab; with a letter id, on that letter. */
   inboxLetterId?: string;
   inboxTab?: boolean;
-  /** The session this one goes on from (a transfer): its column becomes this one's, where it stands. */
+  /** The session this one goes on from (a transfer): its column becomes this one's, where it stands. The same id says only: show that task. */
   inPlaceOf?: string;
+  /** The task both are of: its column counts, whichever of its sessions stands there. */
+  taskId?: string;
+  /** Only where the task's column stands: none is opened for it, and a phone stays on the chat it shows. */
+  standingOnly?: boolean;
 }
 
 /** Told to the panel that shows `from`: its task goes on in `to` (components/sessions/EngineSwitch.tsx follows). */
 export const SESSION_GOES_ON_EVENT = 'walnut:session-goes-on';
-export interface SessionGoesOn { from: string; to: string }
+export interface SessionGoesOn {
+  from: string;
+  to: string;
+  /** The person asked for `to` itself, so a panel that stays for its reader goes on too. */
+  now?: true;
+}
+
+/** Panels that go on to another session and still show the one before (a reader further up, a conversation still being read): shown to next. */
+const goingOn = new Map<string, string>();
+/** A panel says where it goes on to, and that it did (`undefined`). */
+export function noteGoesOn(from: string, to: string | undefined): void {
+  if (to) goingOn.set(from, to); else goingOn.delete(from);
+}
+
+/**
+ * Which column a task has, of the ids on a strip: the one showing a session of `wanted` (in that order), else the one whose
+ * panel is on its way to one of them. The one place that is asked before a session of a task gets a column of its own.
+ */
+export function columnShowing(strip: readonly { id: string }[], ...wanted: (string | undefined)[]): string | undefined {
+  const ids = wanted.filter((id): id is string => !!id);
+  return ids.find((id) => strip.some((c) => c.id === id))
+    ?? strip.find((c) => { const to = goingOn.get(c.id); return !!to && ids.includes(to); })?.id;
+}
 
 export function openSessionOnHome(
   sessionId: string,
@@ -44,7 +70,9 @@ export function openSessionOnHome(
   // Both dispatches MUST stay synchronous in this tick; pushing either into a
   // microtask / rAF / flushSync splits the batch and lets the exit guard run
   // between them (pinned in tests/e2e/browser/fullscreen-yields-to-column-open.spec.ts).
-  window.dispatchEvent(new CustomEvent('main:open-session', { detail: { sessionId, ...(opts?.inPlaceOf ? { inPlaceOf: opts.inPlaceOf } : {}) } }));
+  window.dispatchEvent(new CustomEvent('main:open-session', { detail: {
+    sessionId, ...(opts?.inPlaceOf ? { inPlaceOf: opts.inPlaceOf } : {}), ...(opts?.taskId ? { taskId: opts.taskId } : {}), ...(opts?.standingOnly ? { standingOnly: true } : {}),
+  } }));
   // Park the tab request BEFORE the column mounts: the panel is what consumes it,
   // and it does not exist yet (session-inbox-link.ts explains the mailbox).
   //

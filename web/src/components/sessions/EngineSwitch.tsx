@@ -16,13 +16,17 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { SESSION_GOES_ON_EVENT, type SessionGoesOn } from '@/utils/open-session';
+import { noteGoesOn, SESSION_GOES_ON_EVENT, type SessionGoesOn } from '@/utils/open-session';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { localHostWords } from '@/utils/host-display-label';
 import { useHostDisplayLabels, useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { Task } from '@open-walnut/core';
 import type { SessionRecord } from '@/types/session';
+import { LOCAL_HOST } from '@/api/transfer';
 import { cancelEngineSwitch, switchTaskEngine, SwitchSuperseded } from '@/api/engine-switch';
+import { useEvent } from '@/hooks/useWebSocket';
+import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { browserGaveUp } from '@/utils/request-failure';
 import { engineEntry, hostEngineLockReason, resolveEngine } from '@/utils/engines';
 import type { EngineCatalogEntry } from '@/utils/engines';
@@ -45,6 +49,16 @@ type ServerSwitch = NonNullable<Task['engine_switch']>;
 /** Sessions the user opened on purpose from a task's earlier sessions: those stay as they are. */
 const openedOnPurpose = new Set<string>();
 export function markOpenedOnPurpose(sessionId: string): void { openedOnPurpose.add(sessionId); }
+
+/**
+ * A transfer whose window was gone ended without going through (TransferDialogHost): the line over the task's message box
+ * tells it, so no window comes back over what is being typed. Cancelled by the panel that took it.
+ */
+export const TRANSFER_MISSED_EVENT = 'walnut:transfer-missed';
+export interface TransferMissed { taskId: string; engine: string; host?: string; error: string; unconfirmed?: true;
+  /** When it was asked for, on the server's clock. */
+  asked: number;
+}
 
 /** A fetch that never got an answer ("Load failed", "Failed to fetch", a deadline), after every retry. */
 function noAnswer(err: unknown): boolean {
@@ -74,6 +88,9 @@ export function switchesEngine(
   return beingReplaced || !session.archive_reason?.startsWith('engine_switched:');
 }
 
+/** A switch or move that did not begin, or of which nobody knows; `host`: it was a move there. */
+export interface RefusedSwitch { engine: string; host?: string; error: string; unconfirmed?: boolean }
+
 export function useEngineSwitchPick(opts: {
   sessionId: string;
   session: SessionRecord | null | undefined;
@@ -89,12 +106,14 @@ export function useEngineSwitchPick(opts: {
   const [ready, setReady] = useState<string | null>(null);
   const readingUp = useRef(false);
   const onReadingUp = useLeanCallback((up: boolean) => { readingUp.current = up; if (!up) setHeld(false); }, []);
-  const [held, setHeld] = useState(false);
+  const [held, setHeld] = useSetOnChange(false);
   const [pick, setPick] = useState<EngineSwitchPick | null>(null);
   const pickRef = useRef<EngineSwitchPick | null>(null);
   pickRef.current = pick;
   // A switch the server refused before it began (an engine the host cannot run, say).
-  const [refused, setRefused] = useState<{ engine: string; error: string; unconfirmed?: boolean } | null>(null);
+  const [refused, setRefused] = useState<RefusedSwitch | null>(null);
+  // The same of a transfer, told by its window (TRANSFER_MISSED_EVENT): it gives way to what the task's record says.
+  const [missed, setMissed] = useSetOnChange<RefusedSwitch | null>(null);
   // Asked for and not yet seen on the server: the line says it starts at once.
   const [sending, setSending] = useState<string | null>(null);
   // The new session this panel opens next, read while the old conversation stays on screen.
@@ -106,7 +125,7 @@ export function useEngineSwitchPick(opts: {
   useResetOnChange(sessionId, () => {
     const now = task?.engine_switch?.session_id === sessionId ? task.engine_switch.to.engine : session?.engine;
     if (wentOnTo.current !== sessionId || pickRef.current?.engine === resolveEngine(now)) setPick(null);
-    setRefused(null); setSending(null); setOpening(null); setReady(null); setHeld(false);
+    setRefused(null); setMissed(null); setSending(null); setOpening(null); setReady(null); setHeld(false);
     openingRef.current = null;
   });
   // An on-purpose open belongs to the panel that showed the session next (review round 3: a shared
@@ -133,7 +152,7 @@ export function useEngineSwitchPick(opts: {
   const leavingRef = useRef(leaving);
   leavingRef.current = leaving;
   const onProviderSwitch = useCallback((provider: string) => {
-    setRefused(null);
+    setRefused(null); setMissed(null);
     const back = resolveEngine(provider) === current;
     const live = leavingRef.current;
     withdraw.current = back && !!unanswered.current;
@@ -168,6 +187,9 @@ export function useEngineSwitchPick(opts: {
   // The server's switch shown when the picker closed (an earlier one), so only a newer one ends `sending`.
   const serverIdRef = useRef<string | undefined>(undefined);
   serverIdRef.current = server?.id;
+  /** The task's newest switch, from whichever of its sessions. */
+  const lastSwitch = useRef(task?.engine_switch);
+  lastSwitch.current = task?.engine_switch;
   const sentOver = useRef<string | undefined>(undefined);
   const shownSidRef = useRef(sessionId);
   shownSidRef.current = sessionId;
@@ -216,12 +238,15 @@ export function useEngineSwitchPick(opts: {
   useEffect(() => {
     if (server && server.id !== sentOver.current && server.state !== 'pending') setSending(null);
   }, [server?.id, server?.state]);
+  // The task's record moved on: it tells how that transfer ended, in whichever session it is now.
+  useEffect(() => { setMissed(null); }, [task?.engine_switch?.id, task?.engine_switch?.state]);
   const newSid = task?.session_id;
   const replacedRef = useRef(onSessionReplaced);
   replacedRef.current = onSessionReplaced;
   /** On to the session that took over, once its conversation can be drawn: an empty pane never stands in between. */
   const goOnTo = useCallback((to: string) => {
     wentOnTo.current = to;
+    noteGoesOn(sessionId, to);
     if (openingRef.current === to) return;
     openingRef.current = to;
     setOpening(to);
@@ -231,20 +256,36 @@ export function useEngineSwitchPick(opts: {
   }, [sessionId]);
   const goOnNow = useLeanCallback((to: string) => { setReady(null); goOnTo(to); }, [goOnTo]);
   /** At once, or once the reader is back at the end of the chat (`held` ends) or asks for it. */
-  const follow = useLeanCallback((to: string) => {
-    if (readingUp.current && openingRef.current !== to) { setReady(to); setHeld(true); } else goOnNow(to);
-  }, [goOnNow]);
+  const follow = useLeanCallback((to: string, now?: boolean) => {
+    if (now || !readingUp.current || openingRef.current === to) { goOnNow(to); return; }
+    noteGoesOn(sessionId, to);
+    setReady(to); setHeld(true);
+  }, [goOnNow, sessionId]);
+  useEffect(() => () => noteGoesOn(sessionId, undefined), [sessionId]);
   useEffect(() => { if (ready && !held) goOnNow(ready); }, [goOnNow, held, ready]);
   // Told by the Transfer window, whose answer can come before the task's record does.
   useEffect(() => {
     if (!onSessionReplaced) return;
     const onGoesOn = (e: Event) => {
       const d = (e as CustomEvent<SessionGoesOn>).detail;
-      if (d?.from === sessionId && d.to !== sessionId) follow(d.to);
+      if (d?.from === sessionId && d.to !== sessionId) follow(d.to, d.now);
     };
     window.addEventListener(SESSION_GOES_ON_EVENT, onGoesOn);
     return () => window.removeEventListener(SESSION_GOES_ON_EVENT, onGoesOn);
   }, [follow, onSessionReplaced, sessionId]);
+  useEffect(() => {
+    const onMissed = (e: Event) => {
+      const d = (e as CustomEvent<TransferMissed>).detail;
+      if (!taskId || d?.taskId !== taskId || !enabled) return;
+      e.preventDefault();
+      // The task's record has that switch: done, failed, or running (again, after a restart). It tells the rest.
+      const { current: now } = lastSwitch;
+      if (now && (now.state === 'pending' || now.state === 'switching' || Date.parse(now.at) >= d.asked)) return;
+      setMissed({ engine: d.engine, ...(d.host ? { host: d.host } : {}), error: d.error, ...(d.unconfirmed ? { unconfirmed: true } : {}) });
+    };
+    window.addEventListener(TRANSFER_MISSED_EVENT, onMissed);
+    return () => window.removeEventListener(TRANSFER_MISSED_EVENT, onMissed);
+  }, [enabled, taskId]);
   useEffect(() => {
     if (!onSessionReplaced || !newSid || newSid === sessionId) return;
     if (server?.state !== 'done' || server.session_id !== newSid) return;
@@ -255,6 +296,13 @@ export function useEngineSwitchPick(opts: {
   // Two switches back to back (a pick that waited, a restart between them): the task's record names the second one already,
   // from a session this panel never showed, so the first one's `done` is never seen here.
   const passedTo = switchedPast(task, sessionId);
+  // The task came back to this very session while its reader was further up: there is nothing to go on to any more.
+  const cameBack = !!ready && newSid === sessionId && task?.engine_switch?.session_id === sessionId && task.engine_switch.state === 'done';
+  useEffect(() => {
+    if (!cameBack) return;
+    setReady(null); setHeld(false);
+    noteGoesOn(sessionId, undefined);
+  }, [cameBack, sessionId]);
   useEffect(() => {
     if (!onSessionReplaced || !passedTo || !watched.current) return;
     log.info('engine-switch', 'panel follows the task past the switch it watched', { sessionId, newSessionId: passedTo, taskId: task?.id });
@@ -270,12 +318,15 @@ export function useEngineSwitchPick(opts: {
   }, [onSessionReplaced, replacedBy, sessionId, task?.id, onPurpose]);
 
   return {
-    enabled, pick, setPick, onProviderSwitch, providerLockReason, armed, leaving, sendOptions, server, waiting: task?.engine_picks?.filter((p) => !p.send_to), markSent, commit, refused, sending, opening: opening !== null,
+    enabled, pick, setPick, onProviderSwitch, providerLockReason, armed, leaving, sendOptions, server, waiting: task?.engine_picks?.filter((p) => !p.send_to), markSent, commit, refused: refused ?? missed, sending, opening: opening !== null,
     /** The task went on, and this panel waits for its reader. */
-    ready: ready !== null, goOn: useLeanCallback(() => { if (ready) goOnNow(ready); }, [ready, goOnNow]), onReadingUp,
+    ready: ready !== null, readyOn: task?.engine_switch && task.engine_switch.session_id === ready ? task.engine_switch : undefined,
+    /** An earlier session of the task, opened on purpose: the task's own session, where what is sent from here goes. */
+    earlierOf: onPurpose && replacedBy && replacedBy !== sessionId ? { engine: task?.engine_switch?.session_id === replacedBy ? task.engine_switch.to.engine : undefined } : undefined,
+    goOn: useLeanCallback(() => { if (ready) goOnNow(ready); }, [ready, goOnNow]), onReadingUp,
     /** Resolves once Walnut answered the pick this panel made last. */
     asked: useLeanCallback(() => newest.current?.answer ?? Promise.resolve(), []),
-    clear: useCallback(() => { pickRef.current = null; setPick(null); setRefused(null); }, []),
+    clear: useCallback(() => { pickRef.current = null; setPick(null); setRefused(null); setMissed(null); }, []),
     /** The pick of a send that did not go out is picked again, unless another was made since. */
     putBack: useLeanCallback((was: EngineSwitchPick | null) => { if (!pickRef.current) setPick(was); }, []),
   };
@@ -287,6 +338,9 @@ export function leavingSwitch(task: Pick<Task, 'engine_switch'> | null | undefin
   if (s?.from_session_id !== sessionId || (s.state !== 'pending' && s.state !== 'switching')) return undefined;
   return { id: s.id, engine: s.to.engine, stoppable: s.state === 'pending' || !!s.step };
 }
+
+/** What a switch does to an answer that runs, said before it is asked for: in the picker, and in the Transfer window. */
+export const STOPS_TURN = 'stops the running turn';
 
 /** What the picker says while the task leaves its engine. */
 export function leavingNote(leaving: { stoppable: boolean }, to: string, on: string): string {
@@ -328,13 +382,36 @@ function reasonTail(reason: string | undefined): string {
 /** How a switch the person called off, or a later pick replaced, ends on the task's record: what was asked for, never a failure. */
 const CALLED_OFF: ReadonlySet<string> = new Set(['cancelled', 'replaced by a newer switch', 'This switch was cancelled or replaced']);
 
+/**
+ * The task's switch as the server said it last. The task a panel is given stays as it was while the person types
+ * (useHeldWhileTyping), so the line offered to cancel a summary written seconds ago. Only the line's words read it: the
+ * panel itself goes on when the typing lets its task through.
+ */
+function useSwitchNow(
+  taskId: string | undefined, sessionId: string | undefined, server: ServerSwitch | undefined, waiting: Task['engine_picks'],
+): { server: ServerSwitch | undefined; waiting: Task['engine_picks']; ahead: boolean } {
+  const [told, setTold] = useState<{ held: ServerSwitch | undefined; task: Pick<Task, 'engine_switch' | 'engine_picks'> } | null>(null);
+  const held = useCommittedRef(server);
+  useEvent('task:updated', (data: unknown) => {
+    const t = (data as { task?: Task } | null)?.task;
+    if (!taskId || t?.id !== taskId || t.engine_switch?.from_session_id !== sessionId) return;
+    setTold({ held: held.current, task: t });
+  });
+  if (!told || told.held !== server || !told.task.engine_switch) return { server, waiting, ahead: false };
+  const now = told.task.engine_switch;
+  return { server: now, waiting: told.task.engine_picks?.filter((p) => !p.send_to), ahead: now.state === 'done' && server?.state !== 'done' };
+}
+
 /** The composer's line about a switch: picked, waiting for the turn, starting, or failed. */
-export function EngineSwitchLine({ pick, server, waiting, refused, sending, opening, ready, onGoOn, asked, catalog, taskId, onHandBack, onUndo }: {
+export function EngineSwitchLine({ pick, server: shownServer, waiting: shownWaiting, refused, sending, opening: panelOpening, ready, readyOn, earlierOf, engine, sessionId, onGoOn, asked, catalog, taskId, onHandBack, onUndo }: {
   pick: EngineSwitchPick | null;
   server: ServerSwitch | undefined;
+  /** The session and engine of the panel this line is in. */
+  sessionId?: string;
+  engine?: string;
   /** Picks made while another switch of the task runs (core/sessions/engine-switch-picks.ts): the newest is next. */
   waiting?: Task['engine_picks'];
-  refused?: { engine: string; error: string; unconfirmed?: boolean } | null;
+  refused?: RefusedSwitch | null;
   /** The engine a closed picker just asked for, before the server's state arrives. */
   sending?: string | null;
   catalog: readonly EngineCatalogEntry[];
@@ -342,6 +419,10 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
   opening?: boolean;
   /** The switch is done, and the panel stays for a reader further up: `onGoOn` goes on to the new session. */
   ready?: boolean;
+  /** The switch that made the session the panel would go on to: it may be a later one than the panel's own. */
+  readyOn?: ServerSwitch;
+  /** The panel shows an earlier session, opened on purpose: what is typed here goes to the task's own (its engine, when known). */
+  earlierOf?: { engine?: string };
   onGoOn?: () => void;
   /** Resolves once Walnut answered the pick behind `sending`. */
   asked?: () => Promise<void>;
@@ -351,6 +432,9 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
   onUndo: () => void;
 }) {
   useServerPlatform();
+  const { server, waiting, ahead } = useSwitchNow(taskId, sessionId, shownServer, shownWaiting);
+  // Done, and the panel is about to go on: nothing to cancel any more.
+  const opening = panelOpening || ahead;
   const hostName = useHostDisplayLabels();
   const [busy, setBusy] = useState(false);
   const [dismissedFail, setDismissedFail] = useState<string | null>(null);
@@ -375,7 +459,8 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
   const takingOver = serverLive ? engineName(catalog, server?.to.engine) : toName;
   const held = server?.display_text ?? server?.message;
   // A move to another host (task_move) is the same switch with another host: it reads as a move.
-  const moveTo = server?.move ? (!server.to.host || server.to.host === '__local__' ? localHostWords() : hostName(server.to.host)) : null;
+  const placeOf = (sw: ServerSwitch): string => (!sw.to.host || sw.to.host === '__local__' ? localHostWords() : hostName(sw.to.host));
+  const moveTo = server?.move ? placeOf(server) : null;
   const asker = switchAsker(server, taskId);
   // What waits behind it goes next. Each has its own button, which stops that one alone.
   const next = waiting?.at(-1);
@@ -384,11 +469,11 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
   const cancelNext = next && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel({ only: next.id })}>Cancel {engineName(catalog, next.to.engine)}</button>;
   // With a pick behind it, the words go with that one or back to the box: "here" would stop both.
   const buttons = (only: string | undefined, sendHere: boolean) => (
-    <>
+    <span className="engine-switch-keys">
       {sendHere && !next && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel({ deliver: true })}>Send here instead</button>}
       <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel({ only })}>{moveTo ? 'Cancel move' : next ? `Cancel ${takingOver}` : 'Cancel'}</button>
       {cancelNext}
-    </>
+    </span>
   );
 
   // A person's pick waits for nothing: it is read at once (`step`), also before the run wrote it down as begun.
@@ -415,7 +500,7 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
       </div>
     );
   }
-  const asking = !!sending && !pick && server?.state !== 'switching';
+  const asking = !!sending && !pick && server?.state !== 'switching' && !ahead;
   if (step || asking) {
     // Nothing has moved yet, so it can be called off. The summary is the longest step, minutes on a long conversation: it says what is written and why.
     const summary = step === 'writing_summary';
@@ -432,9 +517,13 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
     );
   }
   if (ready && server?.state !== 'switching' && !pick && !opening) {
+    const on = readyOn ?? (server?.state === 'done' ? server : undefined);
+    const name = on && engineName(catalog, on.to.engine);
     return (
       <div className="engine-switch-line" role="status" data-testid="engine-switch-line" data-state="ready">
-        <span className="engine-switch-text">{moveTo ? <>This task is on <strong>{moveTo}</strong> now.</> : <><strong>{engineName(catalog, server?.to.engine)}</strong> has taken this task over.</>} This part stays open while you read.</span>
+        <span className="engine-switch-text">{on?.move ? <>This task is on <strong>{placeOf(on)}</strong> now.</>
+          : name && resolveEngine(on.to.engine) !== resolveEngine(engine) ? <><strong>{name}</strong> has taken this task over.</>
+            : 'This task goes on in a newer session.'} This part stays open while you read.</span>
         <button type="button" className="btn btn-sm" onClick={onGoOn}>Go on there</button>
       </div>
     );
@@ -485,12 +574,20 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, open
     );
   }
   if (refused && !pick) {
+    const what = refused.host ? `move to ${refused.host === LOCAL_HOST ? localHostWords() : hostName(refused.host)}` : `switch to ${engineName(catalog, refused.engine)}`;
     return (
       <div className="engine-switch-line engine-switch-line-error" role="alert" data-testid="engine-switch-line" data-state="refused">
         <span className="engine-switch-text">{refused.unconfirmed
-          ? <>The switch to {engineName(catalog, refused.engine)} is not confirmed: {refused.error}</>
-          : <>The switch to {engineName(catalog, refused.engine)} did not start: {refused.error}</>}</span>
+          ? <>The {what} is not confirmed: {refused.error}</>
+          : <>The {what} did not start: {refused.error}</>}</span>
         <button type="button" className="btn btn-sm" onClick={onUndo}>Dismiss</button>
+      </div>
+    );
+  }
+  if (!pick && earlierOf) {
+    return (
+      <div className="engine-switch-line is-quiet" data-testid="engine-switch-line" data-state="earlier">
+        <span className="engine-switch-text">This is an earlier session. What you send goes to the task&apos;s current one{earlierOf.engine ? `, on ${engineName(catalog, earlierOf.engine)}` : ''}.</span>
       </div>
     );
   }
