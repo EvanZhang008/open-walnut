@@ -397,6 +397,14 @@ describe('a hidden page moves itself to the build served', () => {
     expect(half).toBeGreaterThanOrEqual(SPREAD_MS / 2)
     expect(last).toBeGreaterThan(half)
     expect(last).toBeLessThanOrEqual(SPREAD_MS)
+    // The machine's clock set back an hour meanwhile makes it no longer.
+    const back = page()
+    back.at.chance = 0.999
+    createSelfMove(back.deps).behind('OLD')
+    back.at.t -= 60 * 60_000
+    back.show(true)
+    await back.pass(AWAY_MS)
+    expect(back.at.reloads).toBe(1)
     // Hidden after it heard, its ten minutes are longer than that wait: nothing is added to them.
     const p = page()
     p.at.chance = 0.999
@@ -462,6 +470,10 @@ describe('a hidden page moves itself to the build served', () => {
     await p.pass(AWAY_MS - 60_000)
     await sleeps(p, 60_000 + WOKE_MS)
     expect(p.at.reloads).toBe(1)
+    // Nor is it added to the wait: a hidden tab's timers run up to a minute late, each of them.
+    const slow = leaving()
+    for (let t = 0; t < AWAY_MS; t += 59_000) await sleeps(slow, 59_000)
+    expect(slow.at.reloads).toBe(1)
   })
 
   describe('he is back after the reload began, before the newer build has loaded', () => {

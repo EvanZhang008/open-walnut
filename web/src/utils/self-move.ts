@@ -223,25 +223,28 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
     offActivity = d.onActivity((hand) => { quietSince = d.now(); if (hand && leaving !== null) stayAfterAll(); });
   };
   const disarm = () => { if (timer !== null) { d.clearTimeout(timer); timer = null; } };
-  const arm = (ms: number) => {
+  const arm = (ms: number) => waitUntil(d.now() + ms);
+  /** In steps towards one end, so a step that runs a little late makes the whole wait no longer. */
+  const waitUntil = (end: number) => {
     disarm();
-    const step = Math.min(ms, STEP_MS), due = d.now() + step;
+    const due = Math.min(end, d.now() + STEP_MS);
     timer = d.setTimeout(() => {
       timer = null;
       if (d.now() - due > WOKE_MS) {
         quietSince = d.now();
         if (hiddenSince !== null) hiddenSince = quietSince;
         plan();
-      } else if (step < ms) arm(ms - step);
+      } else if (due < end) waitUntil(end);
       else void attempt();
-    }, step);
+    }, due - d.now());
   };
   /** How long until he counts as away, were nothing to happen meanwhile: 0 once he does. */
   const wait = (): number => Math.max(0, hiddenSince !== null ? AWAY_MS - (d.now() - hiddenSince) : IDLE_MS - (d.now() - quietSince));
   /** The wait still to go, and `atLeast` this long. */
   const plan = (atLeast = 0) => {
     if (stopped || running === null || trying || leaving !== null) return;
-    arm(Math.max(atLeast, wait(), notBefore - d.now()));
+    // Never longer than that wait can be: a clock set back would put its end far off.
+    arm(Math.max(atLeast, wait(), Math.min(SPREAD_MS, notBefore - d.now())));
   };
   /** He is back, or has his hand on it, while the page waits for the one that replaces it: that reload ends here. */
   const stayAfterAll = () => {
