@@ -239,6 +239,29 @@ describe('a send to a task while it changes engine in place is answered at once'
     expect(await rowsWith(sid, 'HERON')).toEqual([]);
   }, loadScaled(60_000));
 
+  it.each(STEPS)('held at %s, its chat and its sender read it as waiting, never as "Not delivered" with a Retry', async (step) => {
+    const { presentQueueRows } = await import('../../../src/core/sessions/host-queue-rows.js');
+    const { NO_LINE_WORDS } = await import('../../../src/core/sessions/queue-row-view.js');
+    const { deliveryWaitOf } = await import('../../../src/core/sessions/send-now.js');
+    const { SWITCH_HELD_REASON } = await import('../../../src/core/relay-fates.js');
+    const told: Array<{ messageId?: string; heldReason?: string }> = [];
+    bus.subscribe('held-told', (e) => { if (e.name === EventNames.SESSION_MESSAGE_QUEUED) told.push(e.data as never); }, { global: true });
+    const shownOf = async (sid: string) => presentQueueRows(await rowsWith(sid, 'HERON'), sid, NO_LINE_WORDS);
+    const { sid, out } = await midSwitch(step, async ({ taskId, sid: old }) => {
+      const row = await sendMessageToSession(old, 'Count the HERON nests.', { source: 'ui', taskId });
+      return { id: row.id, shown: await shownOf(old), wait: await deliveryWaitOf(row.id) };
+    });
+    bus.unsubscribe('held-told');
+    const { id, shown, wait } = out as { id: string; shown: unknown; wait: unknown };
+    expect(shown).toMatchObject([{ id, status: 'pending', heldReason: `${SWITCH_HELD_REASON}.` }]);
+    expect(shown).not.toMatchObject([{ parkedReason: expect.anything() }]);
+    expect(wait).toMatchObject({ state: 'waiting', reason: SWITCH_HELD_REASON });
+    expect(told.find((t) => t.messageId === id)).toMatchObject({ heldReason: `${SWITCH_HELD_REASON}.` });
+    // One left behind by a switch that is over waits for nothing: its reader keeps the Retry.
+    const left = { id: 'qm-left', sessionId: sid, message: 'HERON', status: 'parked' as const, parkedReason: SWITCH_HELD_REASON, enqueuedAt: new Date().toISOString() };
+    expect(await presentQueueRows([left], sid, NO_LINE_WORDS)).toMatchObject([{ status: 'parked' }]);
+  }, loadScaled(60_000));
+
   it('sent to the new session as it starts: an agent\'s is held with the rest; a person\'s waits, so their panel stays there', async () => {
     let his!: Promise<{ sessionId: string }>;
     const { sid, out, switching } = await midSwitch('rowGate', async ({ taskId }) => {

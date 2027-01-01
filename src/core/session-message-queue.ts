@@ -785,7 +785,7 @@ export async function sendMessageToSession(
     if (holdsRow) noteAfterTurnHold(sessionId);
     const holdsStop = heldForStop !== undefined && coldHold.isPersonStopHold(msg);
     const holdsCold = holdsStop || (heldCold !== undefined && coldHold.isColdHold(msg));
-    const heldShown = holdsCold ? await coldHold.heldViewOf(sessionId, msg.id) : undefined;
+    const heldShown = holdsCold || coldHold.waitsForNextSession(msg) ? await coldHold.heldViewOf(sessionId, msg.id) : undefined;
     if (holdsCold) {
       coldHold.noteColdHold(sessionId);
       log.session.info(holdsStop ? 'person stop: message held until a person speaks to the session' : 'cold hold: message held for the session\'s next wake', { sessionId, messageId: msg.id, source });

@@ -34,7 +34,8 @@ import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { demoAdmissionClosed } from './demo-admission.js';
-import { COLD_HOLD_REASON, PERSON_STOP_REASON } from '../relay-fates.js';
+import { COLD_HOLD_REASON, heldForNextSession, PERSON_STOP_REASON } from '../relay-fates.js';
+import { movingFrom } from './switch-flight.js';
 import { leaveParked } from '../queue-held-spans.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -62,6 +63,14 @@ export function isPersonStopHold(row: Pick<QueuedMessage, 'status' | 'parkedReas
   return row.status === 'parked' && row.parkedReason === PERSON_STOP_REASON;
 }
 
+/**
+ * Held for its task's next session, whose move or switch runs now: it goes there by itself. One whose switch is over
+ * with the row still here is no hold any more: its reader needs the Retry.
+ */
+export function waitsForNextSession(row: Pick<QueuedMessage, 'status' | 'parkedReason'> & { sessionId?: string }): boolean {
+  return row.status === 'parked' && heldForNextSession(row.parkedReason) && !!row.sessionId && movingFrom({ sessionId: row.sessionId }) !== undefined;
+}
+
 /** Every row that goes in with the session's next wake: the two holds are released together, in one line. */
 const isWakeHold = (row: Pick<QueuedMessage, 'status' | 'parkedReason'>): boolean => isColdHold(row) || isPersonStopHold(row);
 
@@ -78,7 +87,7 @@ export function coldHoldReleaseAt(row: Pick<QueuedMessage, 'parkedAt' | 'enqueue
 export function presentColdHold<T extends Pick<QueuedMessage, 'status' | 'parkedReason' | 'parkedAt' | 'enqueuedAt'>>(
   row: T, heldFirst?: Pick<QueuedMessage, 'parkedAt' | 'enqueuedAt'>,
 ): T & { heldReason?: string; heldRetryAt?: string; coldHold?: true } {
-  if (isPersonStopHold(row)) {
+  if (isPersonStopHold(row) || waitsForNextSession(row)) {
     const { parkedAt: _at, parkedReason, ...waiting } = row;
     return { ...waiting, status: 'pending', heldReason: `${parkedReason}.` } as unknown as T & { heldReason?: string };
   }
