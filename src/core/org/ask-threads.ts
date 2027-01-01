@@ -204,8 +204,12 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
  * shows is none, nor one answered there since. Pure.
  */
 export function askAsideOf(task: PlacedTask | null | undefined, threads: readonly OrgThread[], nowMs = Date.now()): ActionSnooze[] {
-  const shown = askPlacesOf(task, threads, nowMs), out: ActionSnooze[] = [];
-  const add = (id: string, t: OrgThread): void => { if (!shown.has(id) && !out.some((x) => x.id === id)) out.push({ id, until: t.snoozed!.until, at: t.snoozed!.at }); };
+  return [...askCardsAside(task, threads, nowMs)].map(([id, t]) => ({ id, until: t.snoozed!.until, at: t.snoozed!.at }));
+}
+/** The card put aside that holds each of those asks, by the ask's decision id. Pure. */
+export function askCardsAside(task: PlacedTask | null | undefined, threads: readonly OrgThread[], nowMs = Date.now()): Map<string, OrgThread> {
+  const shown = askPlacesOf(task, threads, nowMs), out = new Map<string, OrgThread>();
+  const add = (id: string, t: OrgThread): void => { if (!shown.has(id) && !out.has(id)) out.set(id, t); };
   for (const t of askThreadsServed(task, threads)) {
     if (t.reportAsk && openNotWaiting(t) && snoozedNow(t, nowMs) && !repliedSinceAsk(t, askTimeOf(task, t))) add(t.reportAsk.id, t);
   }

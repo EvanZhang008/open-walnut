@@ -8,11 +8,14 @@
  * `item` is the item's own id (an approval's apr-..., a prompt's request id, a letter's lt-..., a
  * Board choice id or an ask id), as `user_status.actions[].id` names it. A person or any task may
  * snooze (agent parity); the write records who. 404 action_not_found for an item the task does not
- * ask now, 400 for a time in the past or more than a year ahead.
+ * ask now, 400 for a time in the past or more than a year ahead. A question one of the task's cards asks
+ * is snoozed on that card when he does it (src/core/org/ask-snooze.ts), so the row and the card read one snooze.
  */
 import { Router, type Request, type Response } from 'express'
 import { role } from '../../core/server-role.js'
 import { writeSnooze } from '../../core/action-needed.js'
+import { snoozeAskOnCard } from '../../core/org/ask-snooze.js'
+import type { ThreadWriter } from '../../core/org/threads-model.js'
 import { resolveCaller } from '../../core/sessions/session-send-core.js'
 import { getTask, updateTaskRaw } from '../../core/task-manager.js'
 import { log } from '../../logging/index.js'
@@ -59,14 +62,17 @@ taskActionsV1Router.put('/tasks/:id/actions/:item/snooze', route(async (req, res
   const sid = wordsCallerSid(req)
   const caller = sid ? await resolveCaller(sid).catch(() => null) : null
   const by = !sid ? 'human' : caller?.kind === 'session' ? caller.record.taskId ? `task:${caller.record.taskId}` : 'session' : 'agent'
-  await updateTaskRaw(task.id, (cur) => ({ action_snoozes: writeSnooze(cur.action_snoozes, item, until, Date.now(), by) }),
+  // A question a card asks is put aside with its card when he does it (core/org/ask-snooze.ts): no second snooze of it stands on the
+  // item. An agent's snooze puts no question of his aside on a card (thread-view.ts snoozedNow), so that one stays on the item.
+  const onCard = by === 'human' || until === null ? await snoozeAskOnCard(task, item, until, by === 'session' ? 'agent' : by as ThreadWriter) : null
+  await updateTaskRaw(task.id, (cur) => ({ action_snoozes: writeSnooze(cur.action_snoozes, item, onCard ? null : until, Date.now(), by) }),
     { emitEvent: true, source: 'action-snooze' })
-  log.task.info(until ? 'action snoozed' : 'action unsnoozed', { taskId: task.id, item, until, by })
+  log.task.info(until ? 'action snoozed' : 'action unsnoozed', { taskId: task.id, item, until, by, onCard: !!onCard })
   // The row moves at once: derive this task's status again before answering.
   // Within a bound: a slow pass must not hold the answer past its caller's timeout (user-status-sync.ts).
   const { syncUserStatuses, STATUS_ANSWER_WAIT_MS } = await import('../../core/user-status-sync.js')
   const { withinMs } = await import('../../lib/within-ms.js')
   await withinMs(syncUserStatuses(new Set([task.id])).catch(() => 0), STATUS_ANSWER_WAIT_MS, 0)
   const row = await getTask(task.id).catch(() => task)
-  res.json({ task_id: task.id, item, snoozed_until: until, user_status: row.user_status ?? null })
+  res.json({ task_id: task.id, item, snoozed_until: onCard ? onCard.until : until, user_status: row.user_status ?? null })
 }))

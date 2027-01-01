@@ -24,6 +24,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
+import { status5Of } from '../../src/core/org/thread-status5.js'
 import { pressWire } from '../../src/core/org/box-ref.js'
 import { marksOnly } from '../../src/lib/threads-change.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -139,17 +140,43 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     page.close()
   }, 120_000)
 
-  it('a question put aside as an item of its task (Snooze this ask)', async () => {
+  it.each([['as it was first asked', false], ['asked again after his question about it', true]] as const)('a question put aside as an item of its task (Snooze this ask), %s: its card is the one put aside', async (_how, back) => {
     const w = await node('Hedge'), page = await new Page(w).open()
     await page.sees('asked', () => report(w), only, waits)
+    if (back) {
+      await page.sees('his question', () => page.say('Which one needs less water?', { threadId: page.rows[0]!.id }), only, { state: expect.any(String) })
+      await page.sees('asked again', () => report(w, { ask_more: 'The pear needs less.' }), only, waits)
+    }
+    /** One snooze, read by both: what the card says, and the row of its task. */
+    const both = async () => { await page.read(); const t = page.rows.find((x) => !x.closed)!, s = (await call('GET', `/api/v1/tasks/${w.id}`)).task.user_status; return { card: [status5Of(t as never, Date.now()).thread, t.snoozed?.until], row: [s.state, s.snoozed?.until] } }
     const item = async (): Promise<string> => (await call('GET', `/api/v1/tasks/${w.id}`)).task.user_status.actions.find((x: { kind: string }) => x.kind === 'ask').id
     const aside = async (ms: number): Promise<number> => { const due = Date.now() + ms; await call('PUT', `/api/v1/tasks/${w.id}/actions/${await item()}/snooze`, { until: new Date(due).toISOString() }); return due }
     let due = 0
-    await page.sees('the item snoozed', async () => { due = await aside(4_000) }, only, { state: 'pending' })
+    await page.sees('the item snoozed', async () => { due = await aside(4_000) }, only, { aside: true })
+    const until = new Date(due).toISOString()
+    expect(await both()).toEqual({ card: ['wait', until], row: ['waiting', until] })
     await page.sees('the item: time up', async () => {}, only, waits, due)
     // Put off once more: the end that counts is the later one.
-    await page.sees('snoozed again', async () => { await aside(3_000); due = await aside(7_000) }, only, { state: 'pending' })
+    await page.sees('snoozed again', async () => { await aside(3_000); due = await aside(7_000) }, only, { aside: true })
     await page.sees('snoozed again: time up', async () => {}, only, waits, due)
+    // Taken back on either side, it asks at once on both.
+    const asks = { card: ['decide', undefined], row: ['needs', undefined] }
+    for (const [side, take] of [['its card', () => patch(w, page.rows[0]!.id, { snooze: '' })], ['its row', async () => call('PUT', `/api/v1/tasks/${w.id}/actions/${await item()}/snooze`, { until: null })]] as const) {
+      await page.sees(`snoozed, then taken back on ${side}`, async () => { await aside(600_000) }, only, { aside: true })
+      await page.sees(`taken back on ${side}`, take, only, waits)
+      expect(await both(), side).toEqual(asks)
+    }
+    // The task's own snooze of the item rests its row, and it brings that one back; his own stands, and the answer says until when.
+    const byTask = async (at: string | null) => call('PUT', `/api/v1/tasks/${w.id}/actions/${await item()}/snooze`, { until: at }, w.sid)
+    const later = new Date(Date.now() + 600_000).toISOString()
+    await byTask(later)
+    expect((await both()).row, 'snoozed by the task').toEqual(['waiting', later])
+    await byTask(null)
+    expect(await both(), 'brought back by the task').toEqual(asks)
+    await page.sees('snoozed by him', async () => { await aside(600_000) }, only, { aside: true })
+    const his = (await both()).card[1]
+    expect((await byTask(null)).snoozed_until).toBe(his)
+    expect(await both(), 'his own stands').toEqual({ card: ['wait', his], row: ['waiting', his] })
     page.close()
   }, 120_000)
 
