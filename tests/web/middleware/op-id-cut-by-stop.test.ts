@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { opIdMiddleware } from '../../../src/web/middleware/op-id.js';
-import { _setLedgerFileForTesting, cutMarksTraceLine, lookupApplied, markOpsCutByStop, reserveJournaled, reserveOp, LOCAL_HOST } from '../../../src/core/offline-merge/ledger.js';
+import { _setLedgerFileForTesting, cutMarksTraceLine, lookupApplied, markOpsCutByStop, noteOwnStart, noteStartUnanswered, recordApplied, reserveJournaled, reserveOp, LOCAL_HOST } from '../../../src/core/offline-merge/ledger.js';
 import { resumeLeaderClocks, stopLeaderClocks } from '../../../src/lib/leader-clocks.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-op-cut-'));
@@ -137,6 +137,29 @@ describe('a write cut by its server\'s stop', () => {
     // A second mark (another exit listener) changes nothing.
     expect(markOpsCutByStop().marked).toBe(0);
     if (held.owner) held.finish(null);
+  });
+
+  it('a start this companion makes itself names the session it makes, until it is known to be a message or the primary\'s', () => {
+    const key = (opId: string) => ({ hostKey: LOCAL_HOST, home: HOME, opId, rev: 1 });
+    const start = { taskId: 'bed-1', sid: 'sid-1' };
+    for (const id of ['op-start', 'op-message']) { reserveOp(key(id), { route: 'POST /api/v1/sessions' }); noteOwnStart(id, start); }
+    noteOwnStart('op-message', null);
+    markOpsCutByStop();
+    expect(lookupApplied(key('op-start'))).toMatchObject({ outcome: 'cut', route: 'POST /api/v1/sessions', taskId: 'bed-1', startSid: 'sid-1' });
+    expect(lookupApplied(key('op-message'))?.startSid).toBeUndefined();
+  });
+
+  it('a start whose cut named nothing is named once it is made from the book; a finished write and another start keep their rows', () => {
+    const key = (opId: string) => ({ hostKey: LOCAL_HOST, home: HOME, opId, rev: 1 });
+    reserveOp(key('op-bare'), { route: 'POST /api/v1/sessions' });
+    markOpsCutByStop();
+    expect(lookupApplied(key('op-bare'))?.startSid).toBeUndefined();
+    recordApplied(key('op-done'), { outcome: 'applied', source: 'http' });
+    for (const id of ['op-bare', 'op-done', 'op-new']) noteStartUnanswered(HOME, id, { taskId: 'bed-1', sid: 'sid-1' });
+    noteStartUnanswered(HOME, 'op-new', { taskId: 'bed-2', sid: 'sid-2' });
+    expect(lookupApplied(key('op-bare'))).toMatchObject({ outcome: 'cut', route: 'POST /api/v1/sessions', taskId: 'bed-1', startSid: 'sid-1' });
+    expect(lookupApplied(key('op-done'))).toMatchObject({ outcome: 'applied' });
+    expect(lookupApplied(key('op-new'))).toMatchObject({ outcome: 'cut', taskId: 'bed-1', startSid: 'sid-1' });
   });
 
   it('is marked also after the stop stopped the home\'s clocks (a handover\'s quiesce does, web/handover/quiesce.ts)', () => {

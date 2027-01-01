@@ -215,6 +215,8 @@ const send: StartCoreDeps<CompanionWrite>['send'] = async (w, { sid, taskId, tex
   const { directToDaemonAllowed } = await import('../session-channel/host-judged-direct.js')
   if (!(await directToDaemonAllowed(sid, 'leader.deliver'))) return needsLeaderAnswer('target_host_judged', 'That session is run by its own host, which is not reachable through the cloud companion right now; nothing was sent. Try again in a minute.')
   const { bridgeRequest, BridgeOfflineError } = await import('../../web/ws/bridge-registry.js')
+  // From here on it is a message, which no one can look up afterwards.
+  for (const id of w.askedAs) noteOwnStart(id, null)
   try {
     const r = await bridgeRequest(CLOUD_BOX_HOST_ALIAS, 'leader.deliver', { walnutId: lead.walnutId, epoch: lead.epoch, delivery: {
       kind: 'peer', from: { sid: actor.sid, ...(from?.taskId ? { taskId: from.taskId } : {}), title, host: CLOUD_BOX_HOST_ALIAS },
@@ -322,14 +324,18 @@ export interface StartRequest { ref: string; body: Record<string, unknown>; opId
 
 /** One start as `asker`'s, whatever door it came through (start-doors.ts), or null: not this companion's to answer. */
 export async function startAs(asker: StartAsker, { ref, body, opId: given, requestId, isNew }: StartRequest): Promise<Said | null> {
+  const ids = [given, requestId].filter((id) => id !== undefined)
   const task = await startsOnOwnMachine(ref)
-  if (!task) return null
+  if (!task) { for (const id of ids) noteOwnStart(id, null); return null }
   const opId = given ?? mintOpId()
   const pressed: OwedStart = { taskId: task.id, opId, body, by: asker, at: Date.now() }
+  /** Its request's cut row names the start it is part of, from before the first write on: a restart meanwhile is answered by what became of that one (start-cut.ts). */
+  const nameStart = (of: string): void => { for (const id of ids) noteOwnStart(id, { taskId: task.id, sid: startSessionId(of, task.id) }) }
   let before: OwedStart | undefined
   let booked: Booked | undefined
   try {
     before = await owedStart(task.id)
+    nameStart(before?.opId ?? opId)
     // In the book before anything is asked, whatever is there already: no answer says that words are taken which are not.
     // Words for a task that has its session and is owed nothing are no start: its answer names the session.
     if (asker.person && hasWords(body) && (before || !(await hasSessionHere(task.id)))) booked = await bookPress(pressed)
@@ -343,8 +349,9 @@ export async function startAs(asker: StartAsker, { ref, body, opId: given, reque
   const debt = asker.person ? (booked ? (booked.how === 'new' ? undefined : booked.owed) : before) : undefined
   const own = debt?.by.person ? { ...debt.body, ...body, message: debt.body.message } : debt?.body
   const runs = debt?.opId ?? opId
+  nameStart(runs)
   const isFirst = before?.opId !== runs || isNew === true
-  const [w, ask] = await coreAsk(debt?.by ?? asker, task.id, own ?? body, runs, { askedAs: [given, requestId], first: isFirst && !before?.late, pressed: asker.person })
+  const [w, ask] = await coreAsk(debt?.by ?? asker, task.id, own ?? body, runs, { askedAs: ids, first: isFirst && !before?.late, pressed: asker.person })
   const press: Press = { task, person: asker.person, isFirst, how: booked?.how }
   if (isInHand(task.id, w.opId)) return toCaller(await inHandAnswer(task.id, w.opId), press)
   const release = takeInHand(task.id, w.opId)
@@ -417,14 +424,14 @@ export async function checkStartAs(asker: StartAsker, { pending, body, opId }: {
   return answer.answered || answer.status < 300 ? null : toCaller(answer, { task: pending, person: asker.person, isFirst: true })
 }
 
-async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined, o: { paying?: true; first?: boolean; pressed?: boolean; at?: number; askedAs?: Array<string | undefined> } = {}): Promise<[CompanionWrite, StartAsk]> {
+async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined, o: { paying?: true; first?: boolean; pressed?: boolean; at?: number; askedAs?: string[] } = {}): Promise<[CompanionWrite, StartAsk]> {
   const { person, sid, unproven } = by
   const actor: WriteActor = sid ? { kind: 'session', sid } : { kind: 'device', deviceId: 'person' }
   const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
     : { kind: 'session', mode: (await ownStarted().now())?.modes[sid!] as SessionMode | undefined }
   const opId = given ?? mintOpId()
   const owes: OwedStart = { taskId, opId, body, by, at: o.at ?? Date.now() }
-  return [writeOf({ opId, person, unproven, owes, askedAs: (o.askedAs ?? []).filter((id) => id !== undefined), ...(o.paying ? { paying: true } : {}), ...(o.first ? { first: true } : {}), ...(o.pressed ? { pressed: true } : {}), ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
+  return [writeOf({ opId, person, unproven, owes, askedAs: o.askedAs ?? [], ...(o.paying ? { paying: true } : {}), ...(o.first ? { first: true } : {}), ...(o.pressed ? { pressed: true } : {}), ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
 }
 
 const mintOpId = (): string => `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`

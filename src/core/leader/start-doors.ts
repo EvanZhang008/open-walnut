@@ -76,6 +76,16 @@ export async function launchOnOwnMachine(req: IncomingMessage, press: Press): Pr
 export async function launchAs(asker: StartAsker, press: Press): Promise<PressAnswer | null> {
   if (press.host !== CLOUD_BOX_HOST_ALIAS || !(await startsSessionsHere())) return null
   const id = press.id ?? crypto.randomUUID()
+  // It is this companion's own start until it is known to be the primary's: the lead is waited for some seconds, and a
+  // restart meanwhile, or any time after, is answered by what became of it (start-cut.ts).
+  const taskId = press.taskId ?? taskIdForKey(keyOf(id))
+  if (press.requestId) noteOwnStart(press.requestId, { taskId, sid: startSessionId(id, taskId) })
+  const answer = await launchOwn(asker, press, id)
+  if (press.requestId && answer?.kind !== 'answer') noteOwnStart(press.requestId, null)
+  return answer
+}
+
+async function launchOwn(asker: StartAsker, press: Press, id: string): Promise<PressAnswer | null> {
   const earlier = press.taskId ? null : await pressTask(id)
   if (earlier) {
     const already = await sessionOf(earlier, asker, id)
@@ -86,9 +96,6 @@ export async function launchAs(asker: StartAsker, press: Press): Promise<PressAn
   if (place === 'nobody') {
     return said(needsLeaderAnswer('machine_not_reached', 'The cloud companion does not reach the part of its machine that runs your Mac\'s sessions right now. Nothing was started. Try again in a moment.') as Said)
   }
-  // A press for a task of its own is never a message: it is its start from here on. One for a task that is there says so as it goes out (start-here.ts).
-  const own = press.taskId ? null : taskIdForKey(keyOf(id))
-  if (press.requestId && own) noteOwnStart(press.requestId, { taskId: own, sid: startSessionId(id, own) })
   const asked = {
     message: press.message, host: CLOUD_BOX_HOST_ALIAS, cwd: press.cwd,
     ...(press.mode ? { mode: press.mode } : {}), ...(press.model ? { model: press.model } : {}),

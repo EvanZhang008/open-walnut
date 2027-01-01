@@ -3,7 +3,7 @@
  *
  * The ledger refuses a cut write for good, for it may have been saved in part. A start here is the one write of
  * which that is known afterwards: its session id comes from its op id, and what it owes is on disk (starts-owed.ts). It takes nothing out of that book.
- * So the start named in its cut row (ledger.ts noteOwnStart, written as the start goes out) is answered with that very
+ * So the start named in its cut row (ledger.ts noteOwnStart, said before the first write of it) is answered with that very
  * session once it is there, and made now when there is none: the same op id is the same session, never a second. Any
  * other session of the task is not its answer: then it hears that the task has one, and nothing says that its words
  * are in it. A `task_start` that was a message to the task's session is no start, and is refused as any cut write.

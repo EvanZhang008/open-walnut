@@ -544,15 +544,25 @@ export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserv
 /** A start the companion makes on its own machine: its task, and the session its op id names. */
 export interface OwnStart { taskId: string; sid: string }
 
-/** The running write `opId` is a start this companion makes itself, and it goes out now: its cut row says so. Never said of a message. */
-export function noteOwnStart(opId: string, start: OwnStart): void {
-  for (const r of [...inFlight.values(), ...freedRunning]) if (r.key.opId === opId) r.startOf = start;
+/**
+ * The running write `opId` is a start this companion makes itself: its cut row says so. Said before anything of it is
+ * written, for a restart may come at any moment after that. Never true of a message, nor of a start the primary makes:
+ * `null` says that it is one of these after all, before it goes there.
+ */
+export function noteOwnStart(opId: string, start: OwnStart | null): void {
+  for (const r of [...inFlight.values(), ...freedRunning]) if (r.key.opId === opId) r.startOf = start ?? undefined;
 }
 
-/** Nobody was told what became of this start: the same press asked again under `opId` is looked up by it. */
+/**
+ * Nobody was told what became of this start: the same press asked again under `opId` is looked up by it. A cut row that
+ * names no start (the restart came before the start was noted, and after it was in the book) names it from now on.
+ */
 export function noteStartUnanswered(home: string, opId: string, { taskId, sid }: OwnStart): void {
   const key = { hostKey: LOCAL_HOST, home, opId, rev: 1 };
-  if (!lookupApplied(key)) recordApplied(key, { outcome: 'cut', source: 'http', taskId, startSid: sid });
+  const row = lookupApplied(key);
+  if (row && (row.outcome !== 'cut' || row.startSid)) return;
+  const { appliedAt: _at, ...kept } = (row ?? { outcome: 'cut', source: 'http' }) as LedgerEntry;
+  recordApplied(key, { ...kept, taskId, startSid: sid });
 }
 
 /**

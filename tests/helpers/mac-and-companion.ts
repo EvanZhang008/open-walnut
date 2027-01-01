@@ -64,8 +64,8 @@ export async function macAndCompanion(o: { quick?: true } = {}) {
   const macDials = (): void => { void pushBridgeConfigToHost('__local__'); void peekDaemonConnection(CLOUD_BOX_HOST_ALIAS)?.reconnectNow().catch(() => undefined) }
   const macReturns = (without = ''): void => { links.shut = without; macAway = false; if (o.quick) macDials() }
 
-  const phone = async (method: string, p: string, body?: unknown): Promise<{ status: number; body: any }> => {
-    const r = await fetch(`http://127.0.0.1:${replica.port}${p}`, { method, headers: { authorization: `Bearer ${replica.tokens.phone}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  const phone = async (method: string, p: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: any }> => {
+    const r = await fetch(`http://127.0.0.1:${replica.port}${p}`, { method, headers: { authorization: `Bearer ${replica.tokens.phone}`, 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     const text = await r.text(); let j: any = text; try { j = JSON.parse(text) } catch { /* text */ }
     return { status: r.status, body: j }
   }
