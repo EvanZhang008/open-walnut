@@ -49,6 +49,7 @@ const ANOTHER_API: Array<{ path: string; why: string }> = [
 /** Literals a function returns as a base its callers complete, each with where it is completed. */
 const BASES: Array<{ literal: string; why: string }> = [
   { literal: '/api/v1/human-inbox/${encodeURIComponent(letterId)}/items/${encodeURIComponent(itemId)}', why: 'itemRoute() in web/src/api/human-inbox-items.ts; every caller adds /prepare, /execute, /execution or /tasks' },
+  { literal: '/api/v1/vault', why: 'SETTINGS_ROUTES in src/core/settings-writes.ts: every settings write under it, never a request' },
   { literal: '/api/v1/stt', why: 'STT_TEST_RUN_GUARDED in src/web/middleware/stt-test-run.ts: the prefix that guard is mounted on, never a request' },
 ]
 
