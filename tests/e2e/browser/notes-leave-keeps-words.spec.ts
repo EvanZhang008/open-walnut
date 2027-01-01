@@ -133,6 +133,49 @@ test('the raw view of a note with two blank lines in a row: what is typed and wh
   await settledAs(page, request, p, 'Start of Lines.\n\n\nfour\nfive NEW\n\n\n\n\nend\n')
 })
 
+test('what the rendered view does not show, typed in the raw view, is in the note after the next words typed there', async ({ page, request }) => {
+  await openApp(page)
+  const raw = page.locator('.notes-raw-toggle-btn')
+  const source = async () => { await raw.click(); await expect(page.locator('.notes-raw-view .cm-content')).toBeFocused() }
+  await test.step('a comment, whose save did not get out before the note was left and opened again', async () => {
+    const other = await make(request, 'Next', 'Start of next.\n')
+    const p = await make(request, 'Remark', 'Start of it.\n\nend\n')
+    await openAt(page, p)
+    await source()
+    await page.locator('.notes-raw-view .cm-line', { hasText: 'end' }).click()
+    await page.keyboard.press('Home')
+    const saves = '**/api/notes-v2/content/**'
+    await page.route(saves, (route) => (route.request().method() === 'PUT' ? route.abort() : route.fallback()))
+    await page.keyboard.type('<!-- remember the milk -->\n\n', { delay: 15 })
+    await openAt(page, other)
+    await openAt(page, p)
+    await expect(raw).toHaveAttribute('aria-pressed', 'false')
+    await page.keyboard.type(' E', { delay: 15 })
+    await page.unroute(saves)
+    await settledAs(page, request, p, 'Start of it.\n\n<!-- remember the milk -->\n\nend E\n')
+  })
+  await test.step('frontmatter', async () => {
+    const p = await make(request, 'Plan', 'Start of it.\n')
+    const id = /^id: .+$/m.exec((await readNote(request, p))!)![0]
+    const file = () => readNote(request, p)
+    await openAt(page, p)
+    await source()
+    await page.keyboard.press('ControlOrMeta+Home')
+    await page.keyboard.type('---\ntitle: My plan\n---\n', { delay: 15 })
+    await expect.poll(file, { timeout: 30_000 }).toBe(`---\n${id}\ntitle: My plan\n---\nStart of it.\n`)
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('End')
+    await page.keyboard.type(' More.', { delay: 15 })
+    await expect.poll(file, { timeout: 30_000 }).toBe(`---\n${id}\ntitle: My plan\n---\nStart of it. More.\n`)
+    await raw.click()
+    await editor(page).getByText('Start of it. More.').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' And more.', { delay: 15 })
+    await expect.poll(file, { timeout: 30_000 }).toBe(`---\n${id}\ntitle: My plan\n---\nStart of it. More. And more.\n`)
+  })
+})
+
 test('typed on in the same line as soon as the note shows after a reload whose save never got out: one line, in one note', async ({ page, request }) => {
   await openApp(page)
   const saves = '**/api/notes-v2/content/**'
