@@ -79,10 +79,11 @@ export function outlastsNextWrite(t: OrgThread, made: OrgThread, now: number, af
   const is = seesOf(made, now), next = seesOf(after, now);
   if (next.closed !== is.closed) return false;
   if (seenAlike(is, next)) return true;
-  const without = seesOf(afterNextWrite(t, now), now), either = (a: string, b: string, c: string): boolean => a === b || a === c;
-  const files = unreadOf(next.words, is.words), itFiles = unreadOf(without.words, seesOf(t, now).words), beside = (x: Sees): number => x.unread - unreadOf(x.words, {});
-  // The decision that stands has a name of its own once the write has made it a message.
-  return Object.entries(is.words).every(([id, w]) => next.words[id] === w || (id in without.words ? next.words[id] === without.words[id] : id === ASKED && !(id in next.words)))
+  const was = seesOf(t, now), without = seesOf(afterNextWrite(t, now), now), either = (a: string, b: string, c: string): boolean => a === b || a === c;
+  const files = unreadOf(next.words, is.words), itFiles = unreadOf(without.words, was.words), beside = (x: Sees): number => x.unread - unreadOf(x.words, {});
+  // A message of `t` that says nothing after the write, as one of his nobody answered yet (status5Of `unanswered`), says the same without the
+  // step. The decision that stands has a name of its own once the write has made it a message.
+  return Object.entries(is.words).every(([id, w]) => next.words[id] === w || (id in without.words || id in was.words ? next.words[id] === without.words[id] : id === ASKED && !(id in next.words)))
     && files <= itFiles && either(next.thread, is.thread, without.thread) && either(next.waits.join(), is.waits.join(), without.waits.join())
     && (beside(next) === beside(is) || beside(next) === beside(without));
 }
