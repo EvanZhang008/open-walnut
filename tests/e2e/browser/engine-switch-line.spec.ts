@@ -79,6 +79,30 @@ async function sayMeanwhile(panel: Locator, words: string): Promise<void> {
   await expect(waiting.getByRole('button', { name: 'Delete' })).toBeAttached()
 }
 
+/** Opens the Transfer window of a panel's task and picks in it, up to the press of Transfer. */
+async function openTransfer(page: Page, panel: Locator, engine: string, carry = false): Promise<Locator> {
+  await panel.locator('.session-panel-title-meta .task-kebab-btn').click()
+  await openKebabGroup(page.locator('.task-kebab-menu:visible'), 'kebab-group-move')
+  await page.locator('.task-kebab-menu:visible [data-testid="task-kebab-transfer"]').click()
+  const dialog = page.getByTestId('transfer-dialog')
+  await dialog.getByTestId(`xfer-engine-${engine}`).click()
+  if (carry) await dialog.getByTestId('xfer-mode-carry').click()
+  return dialog
+}
+
+/** The task of every column, left to right (the mock may name a task anew, as `Side title: <its words>`). */
+const columnTitles = async (page: Page) => (await page.locator('.main-page-session-column .session-panel-title').allInnerTexts()).map((t) => t.trim().replace(/^Side title: /, ''))
+
+/** A task's row in the task panel. */
+const inList = (page: Page, title: string) => page.locator('#home-task-navigation').getByText(title).first()
+
+/** Scrolls a panel's chat up, off its end. */
+async function readUp(page: Page, panel: Locator): Promise<void> {
+  await panel.locator('.session-history').hover()
+  await page.mouse.wheel(0, -1500)
+  await expect(panel.getByRole('button', { name: /Scroll to bottom/ })).toBeVisible()
+}
+
 /** Notes every moment the chat of the panel showed no conversation, or a queued bubble with no words in it. */
 async function watchForHoles(page: Page): Promise<() => Promise<string[]>> {
   await page.evaluate(() => {
@@ -123,8 +147,9 @@ test('two picks: each has its own button, and the one left goes on with no hole 
   await fs.writeFile(holdFile, '')
   await pick(page, panel, 'codex')
   await expect(line(panel)).toContainText('Writing a summary', { timeout: 30_000 })
-  await pick(page, panel, 'opencode')
+  // Held for the first: both keep their turn.
   await sayMeanwhile(panel, 'Name a boat.')
+  await pick(page, panel, 'opencode')
   await expect(line(panel).getByRole('button', { name: 'Cancel OpenCode' })).toBeVisible()
   await expect(line(panel).getByRole('button', { name: 'Cancel Codex' })).toBeVisible()
   await shot(page, 'two-picks-1')
@@ -285,4 +310,133 @@ test('a waiting message whose editor is open is not sent: the editor goes on in 
   await expect(panel.locator('.session-msg-user').filter({ hasText: 'Name a boat.' })).toHaveCount(1)
   await expect(box(panel)).toHaveValue('')
   await shot(page, 'edit-3-saved')
+})
+
+test('nothing was sent to the first pick: the second takes its place, with one Cancel, and the task never goes through it', async ({ page }) => {
+  const panel = await answeredTask(page, 'Oil the gate.')
+  await fs.writeFile(holdFile, '')
+  await pick(page, panel, 'codex')
+  await expect(line(panel)).toContainText('Writing a summary', { timeout: 30_000 })
+  await pick(page, panel, 'opencode')
+  await expect(line(panel)).toContainText('OpenCode goes on from it', { timeout: 30_000 })
+  await expect(line(panel)).not.toContainText('Codex')
+  await expect(line(panel).getByRole('button', { name: /^Cancel/ })).toHaveCount(1)
+  await shot(page, 'mind-1-one-cancel')
+  await fs.rm(holdFile, { force: true })
+  await expect(panel.getByTestId('session-switch-ready')).toBeVisible({ timeout: 60_000 })
+  await expect(panel.locator('.session-history')).toContainText('OpenCode')
+  await expect(panel.locator('.session-history')).not.toContainText('Codex')
+  await shot(page, 'mind-2-done')
+})
+
+for (const at of ['left', 'right'] as const) {
+  test(`two transfers of the ${at} task while its reader is further up: both tasks keep their columns`, async ({ page }) => {
+    const long = Array.from({ length: 90 }, (_, i) => `Row ${i + 1} of the ${at} list.`).join('\n')
+    await answeredTask(page, `The ${at} neighbour.`)
+    const made = await answeredTask(page, `The ${at} mover.`)
+    await box(made).fill(long)
+    await box(made).press('Enter')
+    await expect(made.locator('.session-history .session-msg-assistant').filter({ hasText: 'Row 90' }).first()).toBeVisible({ timeout: 30_000 })
+    if (at === 'right') {
+      // The neighbour opened again comes to the left.
+      await page.locator(REAL_PANEL).nth(1).getByRole('button', { name: 'Close session panel' }).first().click()
+      await expect(page.locator('.main-page-session-column')).toHaveCount(1)
+      await inList(page, 'The right neighbour.').click()
+    }
+    await expect(page.locator('.main-page-session-column')).toHaveCount(2)
+    const order = await columnTitles(page)
+    const panel = page.locator(REAL_PANEL).nth(at === 'left' ? 0 : 1)
+    await expect(panel.locator('.session-history')).toContainText('Row 90')
+    await readUp(page, panel)
+    let dialog = await openTransfer(page, panel, 'opencode', true)
+    await dialog.getByTestId('xfer-submit').click()
+    await expect(line(panel)).toHaveAttribute('data-state', 'ready', { timeout: 60_000 })
+    await expect(line(panel)).toContainText('OpenCode has taken this task over.')
+    await expect(dialog).toHaveCount(0)
+    expect(await columnTitles(page)).toEqual(order)
+    await shot(page, `columns-${at}-1-held`)
+    dialog = await openTransfer(page, panel, 'claude')
+    await dialog.getByTestId('xfer-submit').click()
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 })
+    // Back on the session this very panel shows: nothing to go on to, and nothing to say.
+    await expect(line(panel)).toHaveCount(0, { timeout: 60_000 })
+    expect(await columnTitles(page)).toEqual(order)
+    await shot(page, `columns-${at}-2-back`)
+    dialog = await openTransfer(page, panel, 'codex', true)
+    await dialog.getByTestId('xfer-submit').click()
+    await expect(line(panel)).toContainText('Codex has taken this task over.', { timeout: 60_000 })
+    // The task clicked in the list while its column waits for the reader: it goes on there, in the same place.
+    await inList(page, `The ${at} mover.`).click()
+    await expect(line(panel)).toHaveCount(0, { timeout: 30_000 })
+    await expect(panel.locator('.session-history')).toContainText('Claude session', { timeout: 30_000 })
+    expect(await columnTitles(page)).toEqual(order)
+    await shot(page, `columns-${at}-3-clicked`)
+  })
+}
+
+test('Walnut goes away after it took a transfer: no window comes back over the edit being typed, and the line says how it ended', async ({ page }) => {
+  const panel = await answeredTask(page, 'Trim the hedge.')
+  await fs.writeFile(holdFile, '')
+  const dialog = await openTransfer(page, panel, 'codex')
+  // What a restart leaves: no answer for a while, then a server that never heard of this transfer.
+  let asked = 0
+  await page.route('**/api/v1/transfers/**', (route) => (++asked <= 2 ? route.abort()
+    : route.fulfill({ status: 404, json: { error: 'No such transfer on this server', code: 'transfer_not_found' } })))
+  await dialog.getByTestId('xfer-submit').click()
+  await expect(dialog).toBeHidden({ timeout: 15_000 })
+  await expect(line(panel)).toContainText('Writing a summary', { timeout: 30_000 })
+  await sayMeanwhile(panel, 'Name a boat.')
+  const waiting = panel.locator(QUEUED, { hasText: 'Name a boat.' }).first()
+  // One short text says it waits.
+  await expect(waiting.locator('..').locator('.thread-queue-note')).toHaveCount(0)
+  await expect(waiting.locator('..').getByText('Queued', { exact: true })).toBeVisible()
+  await shot(page, 'away-1-waits')
+  await waiting.hover()
+  await waiting.getByRole('button', { name: 'Edit' }).click()
+  const editor = panel.locator('.session-msg-edit textarea')
+  await expect(editor).toBeFocused()
+  await editor.press('End')
+  let typed = 'Name a boat.'
+  // Typed through the whole of it.
+  while (asked < 3) { await page.keyboard.type(' and'); typed += ' and' }
+  await page.keyboard.type(' paint it green, with a white rail along the side and a name that reads well from the quay.')
+  typed += ' paint it green, with a white rail along the side and a name that reads well from the quay.'
+  await expect(editor).toHaveValue(typed)
+  await expect(dialog).toHaveCount(0)
+  // As tall as its words.
+  expect(await editor.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+  await expect(line(panel)).toContainText('Writing a summary')
+  await shot(page, 'away-2-typing')
+  // The switch ends while the person types on: the line has nothing to cancel from then on.
+  await fs.rm(holdFile, { force: true })
+  const was = await panel.getAttribute('data-session-id')
+  const offered = await page.evaluateHandle(() => {
+    const seen: string[] = []
+    const t = setInterval(() => { const el = document.querySelector('[data-testid="engine-switch-line"]'); const now = el ? `${el.getAttribute('data-state')}:${!!el.querySelector('button')}` : ''; if (seen.at(-1) !== now) seen.push(now) }, 50)
+    return { seen, stop: () => clearInterval(t) }
+  })
+  for (let i = 0; i < 40 && await panel.getAttribute('data-session-id') === was; i++) { await page.keyboard.type(' so', { delay: 60 }); typed += ' so' }
+  await expect.poll(() => panel.getAttribute('data-session-id'), { timeout: 60_000 }).not.toBe(was)
+  await expect(editor).toHaveValue(typed, { timeout: 15_000 })
+  const seen = await offered.evaluate((o) => { o.stop(); return o.seen })
+  expect(seen.join(' ')).toContain('switching:false')
+  await expect(dialog).toHaveCount(0)
+  await shot(page, 'away-3-moved')
+})
+
+test('the Transfer window says it stops the running answer, and an earlier session says where its words go', async ({ page }) => {
+  const panel = await answeredTask(page, 'Paint the sign.')
+  await box(panel).fill('slow:60000 Say a long poem.')
+  await box(panel).press('Enter')
+  const dialog = await openTransfer(page, panel, 'codex')
+  await expect(dialog.getByTestId('xfer-stops')).toHaveText('Transfer stops the running turn.', { timeout: 20_000 })
+  await shot(page, 'window-1-stops')
+  await dialog.getByTestId('xfer-submit').click()
+  await expect(panel.locator('.session-history')).toContainText('Claude session', { timeout: 60_000 })
+  const part = panel.getByTestId('task-earlier-session').first()
+  await part.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.locator('.main-page-session-column')).toHaveCount(2)
+  const earlier = page.locator('[data-testid="engine-switch-line"][data-state="earlier"]')
+  await expect(earlier).toHaveText('This is an earlier session. What you send goes to the task\u2019s current one, on Codex.'.replace('\u2019', "'"))
+  await shot(page, 'earlier-1-open')
 })

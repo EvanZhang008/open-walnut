@@ -13,6 +13,14 @@ export const QUEUED_WHY_AFTER_MS = 60_000;
 /** A bubble that left the queue this long ago and history still lacks says so. */
 export const LEFT_QUEUE_NOTE_AFTER_MS = 60_000;
 
+/**
+ * The server's reason is that the task's next session takes it (core/relay-fates.ts SWITCH_HELD_REASON, MOVE_HELD_REASON).
+ * The line over the message box tells that switch step by step, so its bubble says only that it is queued.
+ */
+export function waitsForNextSession(reason: string | undefined): boolean {
+  return !!reason && /^Held (until its task's new session is ready|while its task moves to another host)\b/.test(reason);
+}
+
 export interface WaitLineInput {
   status: string;
   /** The enqueue time (the server's clock once the send answered). */

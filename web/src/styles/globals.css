@@ -15541,6 +15541,10 @@ td.usage-share-col {
   text-align: right;
 }
 
+/* One of them at a time: a note that says why a message waits stands for its state too. */
+.thread-queue-note ~ .session-msg-received-badge,
+.thread-queue-note ~ .session-delivery-meta:is(.is-sending, .is-queued) { display: none; }
+
 /* Delivered: confirmed sent to CLI — subtle confirmation badge */
 .session-msg-delivered {
   position: relative;

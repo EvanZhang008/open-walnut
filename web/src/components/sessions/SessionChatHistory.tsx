@@ -203,6 +203,8 @@ import type {
   SessionEngine, SessionHistoryMessage, SessionHistoryTool, SessionPinnedQuote, SessionThreadAnchor,
 } from '@/types/session';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
+import { fitRows } from '@/components/common/fit-rows';
+import { waitsForNextSession } from './queued-wait';
 import { endEditHold, useEditHold } from '@/hooks/queued-edit-hold';
 import { editLeftOpen, useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
 import { engineCaps } from '@/utils/engine-capabilities';
@@ -597,6 +599,15 @@ function EditableQueuedMessage({ queueId, message, onSave, onCancel }: {
   useQueuedEditGoesOn(queueId, textareaRef, settled);
   // Save (button or Enter) while the mic records waits for its last words.
   const gate = useSendAfterDictation([mic], save);
+
+  // As tall as its words, up to a dozen lines; then it scrolls.
+  useLayoutEffect(() => {
+    const box = textareaRef.current;
+    if (!box) return;
+    fitRows(box, 12);
+    // Its two 1 px edges lie inside its height.
+    box.style.height = `calc(${box.style.height} + 2px)`;
+  }, [value]);
 
   useEffect(() => {
     const box = textareaRef.current;
@@ -7200,6 +7211,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       && !heldIds.has(m.queueId) && !m.heldReason && !m.changing && !queuedBehind
       && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered');
 
+    const forNextSession = waitsForNextSession(heldIds.get(m.queueId) ?? m.heldReason);
+
     // The session's own words: where they are on their way to is nothing to show under them.
     if (isSaidBeside(m)) return saidLater.has(m) ? null : <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)} data-queue-id={m.queueId}>
         <SessionMessage message={m} opening={m.queueId === openingQueueId} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
@@ -7212,7 +7225,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {queuedBehind && (
           <QueueNote closeKey={`${m.queueId}|${answeringTitle}`}>Waits for “{answeringTitle}” to finish.</QueueNote>
         )}
-        {(heldIds.has(m.queueId) || !!m.heldReason) && (m.status === 'pending' || m.status === 'received') && (() => {
+        {(heldIds.has(m.queueId) || !!m.heldReason) && !m.changing && !forNextSession && (m.status === 'pending' || m.status === 'received') && (() => {
           const reason = heldIds.get(m.queueId) ?? m.heldReason ?? HELD_DEFAULT_REASON;
           const retryAt = heldRetryAt.get(m.queueId) ?? (heldIds.has(m.queueId) ? undefined : m.heldRetryAt);
           // A message the host did not take in time: Walnut sends it again by
@@ -7265,7 +7278,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         )}
         <OptimisticImagePreviews images={m.images} />
         <QueuedImageThumbs urls={m.images?.length ? undefined : m.imageUrls} />
-        <DeliveryMetaLine status={threadLineOn && m.thread && m.status === 'delivered' ? undefined : m.status} timestamp={m.timestamp} turnRunning={isStreaming} onRetry={() => onRetryFailed?.(m.queueId)} />
+        <DeliveryMetaLine status={threadLineOn && m.thread && m.status === 'delivered' ? undefined : m.status} timestamp={m.timestamp} turnRunning={isStreaming} forNextSession={forNextSession} onRetry={() => onRetryFailed?.(m.queueId)} />
         {m.status === 'received' && (
           <>
             <div className="session-msg-received-badge">{m.changing ? 'Deleting…' : 'Queued'}</div>

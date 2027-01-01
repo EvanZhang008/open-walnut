@@ -7,10 +7,11 @@ import { useEffect, useRef, useState } from 'react';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { ageOf, deliveryMeta, DELIVERED_FADE_AFTER_MS, STARTING_AFTER_MS, type DeliveryStatus } from './delivery-meta';
 
-export function DeliveryMetaLine({ status, timestamp, turnRunning, onRetry }: {
+export function DeliveryMetaLine({ status, timestamp, turnRunning, forNextSession, onRetry }: {
   status: DeliveryStatus;
   timestamp?: string;
   turnRunning: boolean;
+  forNextSession?: boolean;
   onRetry?: () => void;
 }) {
   const phone = usePhoneLayout();
@@ -38,6 +39,7 @@ export function DeliveryMetaLine({ status, timestamp, turnRunning, onRetry }: {
   const meta = deliveryMeta({
     status,
     turnRunning,
+    forNextSession,
     ageMs: age,
     deliveredForMs: deliveredAt.current === null ? 0 : now - deliveredAt.current,
   });

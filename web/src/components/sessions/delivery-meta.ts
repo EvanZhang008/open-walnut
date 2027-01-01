@@ -5,6 +5,7 @@
  *
  *   pending                      -> Sending...
  *   received, a turn is running  -> Queued: delivered when this turn ends
+ *   received, its task switches  -> Queued (the line over the message box says for what)
  *   received, no turn running    -> Sending... (the session is waking up)
  *   either, 5 s and still there  -> + Starting the session...
  *   delivered                    -> Delivered (fades after 2 s)
@@ -20,6 +21,8 @@ export interface DeliveryMetaInput {
   status: DeliveryStatus;
   /** The session is mid-turn (a queued line waits for that turn to end). */
   turnRunning: boolean;
+  /** It waits for its task's next session (an engine switch, a move). */
+  forNextSession?: boolean;
   /** ms since the user sent it. */
   ageMs: number;
   /** ms since it was delivered (only for 'delivered'). */
@@ -43,6 +46,7 @@ export const DELIVERED_FADE_AFTER_MS = 2000;
 export const DELIVERY_TEXT = {
   sending: 'Sending\u2026',
   queued: 'Queued: delivered when this turn ends',
+  waits: 'Queued',
   delivered: 'Delivered',
   failed: 'Not sent. Tap to retry.',
   starting: 'Starting the session\u2026',
@@ -58,6 +62,7 @@ export function deliveryMeta(i: DeliveryMetaInput): DeliveryMeta | null {
         fading: (i.deliveredForMs ?? 0) >= DELIVERED_FADE_AFTER_MS,
       };
     case 'received':
+      if (i.forNextSession) return { kind: 'queued', text: DELIVERY_TEXT.waits, retry: false, fading: false };
       if (i.turnRunning) return { kind: 'queued', text: DELIVERY_TEXT.queued, retry: false, fading: false };
       return sending(i.ageMs);
     case 'pending':
