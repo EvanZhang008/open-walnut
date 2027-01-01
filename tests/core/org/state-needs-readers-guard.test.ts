@@ -54,7 +54,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/ack-of-answered.ts': [1, 'own'],
   // Whether the card itself asks now: only then does it take the question of the decision it asks.
   'src/core/org/thread-question-given.ts': [1, 'own'],
-  'src/core/org/thread-question-words.ts': [1, 'old'],
   'src/core/org/ask-taken-report.ts': [1, 'task'],
   'src/core/org/card-decision.ts': [1, 'move'],
   'src/core/org/asked-answer.ts': [3, 'own'],

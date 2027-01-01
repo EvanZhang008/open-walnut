@@ -37,10 +37,8 @@ import type { ShapeStep } from './thread-one-shape-steps.js';
 export const SHAPES: readonly ShapeStep[] = [
   // Every card gets its Requests as records. The lead saw its dry run.
   'in_request',
-  // A waiting decision stored with no id gets one, so a press on it is his pick (thread-ask-ids.ts). Before question_words, which leaves one with none.
+  // A waiting decision stored with no id gets one, so a press on it is his pick (thread-ask-ids.ts).
   'ask_ids',
-  // A waiting question gets the words its card shows over it in its own message (thread-question-words.ts).
-  'question_words',
 ];
 /*
  * The steps that are to follow, once the lead has nodded to their numbers on his install, and the order they need:
