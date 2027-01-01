@@ -281,8 +281,11 @@ function heldAgain(w: KeptWrite): Hold | undefined {
 }
 /** The threads of the presses taken over so and not given to anyone yet (claimHold). */
 export const heldOver = (): string[] => holds.filter((h) => h.over && !h.claimed && heldUntil(h.id) !== null).map((h) => h.thread);
+const heldWrites = (): KeptWrite[] => keptWrites().filter((w) => w.thread && !w.refused && !w.unheard && heldFor(w) > 0 && !ownHold(w)?.back);
 /** The threads with an answer of his that has not gone yet, whichever page made it. */
-export const heldThreads = (): ReadonlySet<string> => new Set(keptWrites().flatMap((w) => (w.thread && !w.refused && !w.unheard && heldFor(w) > 0 && !ownHold(w)?.back ? [w.thread] : [])));
+export const heldThreads = (): ReadonlySet<string> => new Set(heldWrites().map((w) => w.thread!));
+/** Those with one a page made that ended since: what this page shows of them does not know it. */
+export const heldBefore = (): ReadonlySet<string> => new Set(heldWrites().filter((w) => Date.parse(w.at) < performance.timeOrigin).map((w) => w.thread!));
 /** What the press of `hold` chose, as the card says it: known from the write itself, so after a reload too. */
 export const heldPick = (hold: string): string => { const b = keptWrites().find((w) => w.hold === hold)?.body, pick = b?.threadPick; return typeof pick === 'string' ? `Chose ${pick}` : ''; };
 /** The hold of the press he just made on `thread`, for who undoes it; each is given once, so what he does there next has none. */

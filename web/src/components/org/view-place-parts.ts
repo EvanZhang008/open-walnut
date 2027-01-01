@@ -10,7 +10,9 @@ import type { OrgThread } from '@/api/org-threads';
 import { pickLabelOf } from '../../../../src/core/org/thread-repick';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { PlacedPart, ViewPlace } from './thread-cards-tree-model';
+import { questionNameOf } from './kept-question';
 import { replyIdOf } from './request-each';
+import { askName } from './request-pieces';
 import { STAND_IN } from './thread-list-read';
 
 /** How far under the view's top a line stands whose part began above it: clear of a pinned card name. */
@@ -96,7 +98,7 @@ export function foldOver(root: Element, t: OrgThread, label: (said: string) => b
   const held = from.flatMap((m) => (m.replies ?? []).flatMap((r) => { const said = r.kind === 'ask' ? pickLabelOf(r, t) : undefined; return said && label(said) ? [{ m, r }] : []; })).sort((a, b) => (a.r.acted?.at ?? '').localeCompare(b.r.acted?.at ?? '')).pop();
   if (!held) return null;
   const { m, r } = held, own = [...root.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"][data-folded]')].find((x) => drawn(x) && (x.dataset.entry === m.id || (!!m.req && x.dataset.n === `${m.req}`)));
-  const line = (m.id ? lineOf(root, `reply:${replyIdOf({ ...m, id: m.id }, r)}`) : undefined) ?? own ?? (m.id ? lineOf(root, m.id) : undefined);
+  const line = (m.id ? lineOf(root, `reply:${replyIdOf({ ...m, id: m.id }, r)}`) : undefined) ?? lineOf(root, askName(questionNameOf(r))) ?? own ?? (m.id ? lineOf(root, m.id) : undefined);
   return !line ? null : line.matches(SHUT) ? line : line.querySelector<HTMLElement>(SHUT);
 }
 type Holder = { id?: string; req?: number; reqNode?: string; replies?: ThreadReply[] };

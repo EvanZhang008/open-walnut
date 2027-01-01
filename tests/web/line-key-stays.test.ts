@@ -21,7 +21,7 @@ const { SCROLL_HOLD_EVENT } = await import('../../web/src/hooks/scroll-anchor')
 
 function Inside() {
   const [open, setOpen] = useState(false)
-  return h(AckLine, { open, onTurn: setOpen, holds: 3, of: [] })
+  return h(AckLine, { open, onTurn: setOpen, holds: [{}, {}, {}], of: [] })
 }
 const LINES = { 'in a Request': () => h(Inside), 'of handled Requests': () => h(RunLine, { id: 'th-0d0000000051', holds: 2, names: 'Requests 1 to 2', lost: '' } as never) } as const
 

@@ -24,9 +24,9 @@ type Box = CardBox<OrgThreadMessage>;
  * Follow up of the thread. `had`: how far the card went when he began his words (else as it is drawn now), said with it, less what
  * had not been on his screen.
  */
-const taken = (t: OrgThread, ref: ThreadBox, had?: string): ThreadBox | undefined => {
+const taken = (t: OrgThread, ref: ThreadBox, had?: string, leaves: readonly string[] = []): ThreadBox | undefined => {
   // A question whose own field holds his words is left open by these, as one never on his screen (thread-box-draft.ts heldAsks).
-  const drewTo = hadTo(t, undefined, had, heldAsks(t));
+  const drewTo = hadTo(t, undefined, had, [...heldAsks(t), ...leaves]);
   return takesBoxInput(t) || (ref.reply && !t.mergedInto && !t.movedTo) ? { ...ref, ...(drewTo ? { drewTo } : {}) } : undefined;
 };
 
@@ -41,13 +41,13 @@ const taken = (t: OrgThread, ref: ThreadBox, had?: string): ThreadBox | undefine
  */
 export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefined {
   const ref: ThreadBox = wordsRefOf(t, b);
-  if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' }, b.drewTo);
+  if (!namesBoxOf(t, ref.re)) return taken(t, { re: 'description' }, b.drewTo, b.leaves);
   const { before, after } = besideOwn(b), drawn = [...before, ownWords(b), ...after];
   const over = b.upTo === undefined ? drawn.at(-1) : drawn.filter((x) => b.upTo !== null && x.at <= b.upTo!).at(-1);
   // Of words begun with none of this box before him nothing is read: its name alone would read what he has not seen.
-  if (b.kind !== 'decision' && b.upTo !== undefined && !over) return taken(t, boxUnread(ref.re), b.drewTo);
+  if (b.kind !== 'decision' && b.upTo !== undefined && !over) return taken(t, boxUnread(ref.re), b.drewTo, b.leaves);
   const one = b.kind === 'decision' || b.live || readsNone(ref) || !over ? undefined : eachOf(t, b, over).reply;
-  return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref, b.drewTo);
+  return taken(t, one ? { ...ref, at: one.at, reply: one.id } : ref, b.drewTo, b.leaves);
 }
 
 /** What a reply on the one reply `r` of `t` names: the message of his it is under, else the first post. Undefined: the thread holds it no more. Pure. */

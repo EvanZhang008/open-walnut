@@ -32,6 +32,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, us
 import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
+import { LeavesOpen } from './held-press';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { clearDraft, draftHolds, onDraftKeys, shownDraft, subscribeDraft, writeDraft } from '@/utils/drafts';
 import { jumpTo } from '@/hooks/scroll-jump';
@@ -203,7 +204,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null), [, taller] = useReducer((n: number) => n + 1, 0);
   const keyRef = useRef<HTMLElement>(null);
-  const slot = useContext(CardFieldSlotContext);
+  const slot = useContext(CardFieldSlotContext), leavesOpen = useContext(LeavesOpen);
   // A send on its way owns what his words were begun over until it settles (the composer empties as it sends).
   const onWay = useRef(0);
   // threads_keys_below: what he sent stays greyed where he wrote it, at the field's height, so nothing under it moves
@@ -290,11 +291,12 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open || asMessage ? null : fieldStays(field, readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
   const onWords = (value: string) => {
     if (value) { makeRoom(); went.current = false; }
-    if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.());
+    if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.(), leavesOpen?.(t));
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
+    const begun = asBegun(draft, at, !!wrote), leaving = [...new Set([...(begun.leaves ?? []), ...(leavesOpen?.(t) ?? [])])], its = leaving.length ? { ...begun, leaves: leaving } : begun;
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft), height: root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, asBegun(draft, at, !!wrote))?.re, run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
+    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft, undefined, leaving), height: root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, its)?.re, ...(leaving.length ? { leaves: leaving } : {}), run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
     // In a Request his words are a message over the field at once, and the field, with all under it, stays where it is.
     if (mine && asMessage) { setPlace(replyStays(keyRef.current?.closest('[data-testid="org-thread-entry"]'))); setBefore((all) => [...all, mine]); }
     else if (mine) { makeRoom(); setSent(mine); }
@@ -304,9 +306,9 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
     const back = () => { if (mine) settle(mine, 'failed'); flushSync(() => { leaves(mine); setBefore((all) => all.filter((s) => s !== mine)); }); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
     onWay.current++;
-    const ok = await to.send(asBegun(draft, at, !!wrote), text, images, asksOf(draft)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current--; });
+    const ok = await to.send(its, text, images, asksOf(draft)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current--; });
     if (ok && mine) settle(mine, 'taken');
-    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t), over?.()); }
+    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t), over?.(), leaving); }
     // Words he typed while it was on its way stay, in the open field; so does the field he is in and typed nothing in yet, unseen under what he sent.
     if (!ok) back(); else if (holds()) makeRoom(mine); else if (!inside() && !onWay.current) setOpen(false);
     return ok;

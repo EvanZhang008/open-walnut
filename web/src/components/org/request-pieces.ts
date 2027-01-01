@@ -142,3 +142,4 @@ export function putOff(t: OrgThread, b: Box): string | undefined {
 export const pieceNames = (x: Piece): string[] => [x.key, ...(x.each.status || !x.p.at ? [] : [`at ${x.p.at}`]), ...(x.each.own ? [x.each.own.id] : []), ...(x.each.asks ? [askName(x.each.asks)] : [])];
 /** A question by the reply that asks it, the same in its own box and in its Request. */
 export const askName = (id: string): string => `ask ${id}`;
+export const namesAsk = (name: string): boolean => name.startsWith('ask ');

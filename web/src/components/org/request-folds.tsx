@@ -13,7 +13,8 @@ import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
 import type { Each } from './request-each';
-import { didOf } from './request-pieces';
+import { didOf, namesAsk } from './request-pieces';
+import type { Thing } from './request-stands';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { DONE_OPEN, onClearAll, standsOpen } from './ack-stay-release';
 import { drawAnew, drawsOther, heldNow, type Held } from './drawn-open';
@@ -196,11 +197,11 @@ export const innerLine = (thread: string, id: string): string => `request-read\n
  * The one line of what he is through with in a Request (request-stands.ts), where the first of it stands. It says no more than that he is through.
  * Open, each of them stands where it was said, among what stood open, so nothing is ever made anew as it goes in the line or comes out.
  */
-export function AckLine({ open, onTurn, holds, of }: { open: boolean; onTurn: (open: boolean) => void; /** How many stand behind it. */ holds: number; /** The answers in it. */ of: ReadonlyArray<{ each: Each }> }) {
-  const lost = lostIn(of.map((x) => didOf(x.each))), stays = useKeyStays();
+export function AckLine({ open, onTurn, holds, of }: { open: boolean; onTurn: (open: boolean) => void; /** What stands behind it. */ holds: ReadonlyArray<Pick<Thing, 'names'>>; /** The answers in it. */ of: ReadonlyArray<{ each: Each }> }) {
+  const asks = new Set(holds.flatMap((x) => (x.names ?? []).filter((n) => !!n && namesAsk(n)))), lost = lostIn(of.map((x) => didOf(x.each))), stays = useKeyStays();
   useStandsDone(open);
   return (
-    <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds} data-within={open ? undefined : repliesWithin(of.map((x) => x.each.own?.id))} data-open={open ? '' : undefined} {...doneOpen(open)}>
+    <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds.length} data-within={open ? undefined : [repliesWithin(of.map((x) => x.each.own?.id)), ...asks].filter(Boolean).join('\n') || undefined} data-open={open ? '' : undefined} {...doneOpen(open)}>
       <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={(e) => { stays(e.currentTarget); onTurn(!open); }} trailing={open ? COLLAPSE : lost && <span className="org-request-state">{lost}</span>}>{DONE_WORD}</DisclosureButton>
     </div>
   );

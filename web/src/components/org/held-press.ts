@@ -8,12 +8,15 @@
  */
 import { createContext, useContext } from 'react';
 import { holdPress } from '@/api/kept-writes';
+import type { OrgThread } from '@/api/org-threads';
 import type { WordsSend } from './answer-fields';
 
 /** The parts of a card are drawn in that view. */
 export const InCardView = createContext(false);
 /** Told as he answers a question the thread keeps open beside its own (KeptAnswer.tsx), by what the card says of it: no press of a box says so. */
 export const GaveContext = createContext<((thread: string, ask: string, gave: { word: string; grace?: string; counts: boolean } | null) => void) | null>(null);
+/** The questions of a thread the words he begins in a Reply leave open, by their reply ids: in the Card view he came back to another question of it, and writes about that one. */
+export const LeavesOpen = createContext<((t: OrgThread) => readonly string[]) | null>(null);
 export const HOLD_MS = 10_000;
 
 /** `asked`: what the options are of. `press`: runs his answer, held first where it goes out. */

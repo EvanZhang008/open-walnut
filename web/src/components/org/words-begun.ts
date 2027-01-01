@@ -25,7 +25,7 @@ interface Seen { key: string; ack: Ack | null }
 /** `at`, `more`: the times of the messages it draws, its own words' and those beside them. */
 type SeenBox = Pick<Seen, 'key' | 'ack'> & { at?: string; more?: ReadonlyArray<{ at: string }> };
 /** A box as his send from it names it. `upTo`: the last moment he had before him in it, null when that was none of it; left out, the box as it is drawn. */
-export interface AsBegun { upTo?: string | null; drewTo?: string }
+export interface AsBegun { upTo?: string | null; drewTo?: string; /** The questions of the thread his words leave open (held-press.ts LeavesOpen). */ leaves?: string[] }
 
 const newestOf = (b: SeenBox): string | undefined => [b.at, ...(b.more ?? []).map((x) => x.at)].filter((x): x is string => !!x).sort().at(-1);
 
@@ -34,21 +34,21 @@ const seenKey = (draft: string): string => `${draft}:seen`;
 const isAck = (x: unknown): x is Ack => !!x && typeof (x as Ack).id === 'string' && typeof (x as Ack).at === 'string';
 
 /** What he had before him as he began the words of `draft`, as kept beside it. */
-export function begunWith(draft: string): { key: string; at: string | null; newest?: string; card?: Ack[]; drewTo?: string; over?: string[] } | null {
+export function begunWith(draft: string): { key: string; at: string | null; newest?: string; card?: Ack[]; drewTo?: string; over?: string[]; leaves?: string[] } | null {
   const v = readDraftJson<unknown>(seenKey(draft));
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (typeof o.key !== 'string' || !(o.at === null || typeof o.at === 'string')) return null;
-  return { key: o.key, at: o.at, ...(typeof o.newest === 'string' ? { newest: o.newest } : {}), ...(typeof o.drewTo === 'string' ? { drewTo: o.drewTo } : {}), ...(Array.isArray(o.card) ? { card: o.card.filter(isAck) } : {}), ...(Array.isArray(o.over) ? { over: o.over.filter((x): x is string => typeof x === 'string') } : {}) };
+  return { key: o.key, at: o.at, ...(typeof o.newest === 'string' ? { newest: o.newest } : {}), ...(typeof o.drewTo === 'string' ? { drewTo: o.drewTo } : {}), ...(Array.isArray(o.card) ? { card: o.card.filter(isAck) } : {}), ...(Array.isArray(o.over) ? { over: o.over.filter((x): x is string => typeof x === 'string') } : {}), ...(Array.isArray(o.leaves) ? { leaves: o.leaves.filter((x): x is string => typeof x === 'string') } : {}) };
 }
 
 /** The field shows `value` now: its first words fix what he had before him; emptied, it is free again. Words kept with no `over` take what stands over them now. */
-export function noteBegun(draft: string, value: string, box: SeenBox | null, card?: readonly Ack[], drewTo?: string, over?: readonly string[]): void {
+export function noteBegun(draft: string, value: string, box: SeenBox | null, card?: readonly Ack[], drewTo?: string, over?: readonly string[], leaves?: readonly string[]): void {
   const was = value.trim() ? begunWith(draft) : null;
   if (!value.trim()) forgetBegun(draft);
-  else if (was) { if (over && !was.over) putBegun(draft, { ...was, over: [...over] }); } else {
+  else if (was) { const more = leaves?.filter((x) => !was.leaves?.includes(x)) ?? []; if ((over && !was.over) || more.length) putBegun(draft, { ...was, ...(over && !was.over ? { over: [...over] } : {}), ...(more.length ? { leaves: [...(was.leaves ?? []), ...more] } : {}) }); } else {
     const newest = box ? newestOf(box) : undefined;
-    writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null, ...(newest ? { newest } : {}), ...(card ? { card } : {}), ...(drewTo ? { drewTo } : {}), ...(over ? { over } : {}) });
+    writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null, ...(newest ? { newest } : {}), ...(card ? { card } : {}), ...(drewTo ? { drewTo } : {}), ...(over ? { over } : {}), ...(leaves?.length ? { leaves } : {}) });
   }
 }
 
@@ -105,6 +105,7 @@ export function moveBegun(from: string, to: string): void {
 export function asBegun<B extends SeenBox & { ackId?: string; messages?: ReadonlyArray<{ id: string }> }>(draft: string, b: B, strict = false): B & AsBegun {
   const was = begunWith(draft);
   if (was?.drewTo) b = { ...b, drewTo: was.drewTo };
+  if (was?.leaves) b = { ...b, leaves: was.leaves };
   if (!b.ack || (!was && !strict)) return b;
   // A box known by one reply's name would still name it, and the server reads what a send names: his message there instead.
   const upTo = was?.key === b.key ? was.newest ?? was.at : null;

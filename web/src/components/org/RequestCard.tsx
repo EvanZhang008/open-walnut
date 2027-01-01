@@ -362,7 +362,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // Who he waits for is named once in a Request, however many answers handed something on.
   const handedOn = new Set<string>();
   const answerHere = (g: Seg, x: Piece): ReactNode => { const to2 = x.own ? x.b.handedTo?.filter((n) => !handedOn.has(n)) : undefined; to2?.forEach((n) => handedOn.add(n)); return <Responses key={x.key} b={g.b} x={x} light={lightAnswer} handedTo={to2?.length || (x.own && x.b.handedTo && !x.b.handedTo.length) ? to2 : undefined} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} menus={all.length > 1} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} onGave={answers.onGave} />; };
-  const ackLine = first !== undefined && <AckLine key="line" open={ackOpen} onTurn={setAckOpen} holds={things.filter((x) => !stands.has(x.id)).length} of={all.filter((x) => !stands.has(x.key))} />;
+  const ackLine = first !== undefined && <AckLine key="line" open={ackOpen} onTurn={setAckOpen} holds={things.filter((x) => !stands.has(x.id))} of={all.filter((x) => !stands.has(x.key))} />;
   // What he sent from here, a message of his like the others, over the row with its field. Last till it is filed, then by its time as
   // after a reload: what the agent says next stands under it. What was being written as he sent it stays over it, written out too.
   const sentBefore = useRef<{ seen: Set<string>; over: Set<string> }>({ seen: new Set(), over: new Set() }).current;
@@ -507,7 +507,7 @@ export function MessagesOver({ b, t, now, tasks, words, leave, his, bubble, head
   const draw = (x: Item): ReactNode => ('m' in x ? (answered.has(x.m.id) ? <AnswerGiven his={x.m} t={t} now={now} heads={heads} onShow={onShow} /> : bubble(x.m))
     : <Responses b={b} x={x.x} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} only={NOWHERE} apart to={null} />);
   return <>{all.map((x) => <Fragment key={idOf(x)}>
-    {idOf(x) === first && <AckLine open={open} onTurn={setOpen} holds={things.filter((y) => !stands.has(y.id)).length} of={pieces.filter((y) => !stands.has(y.key))} />}
+    {idOf(x) === first && <AckLine open={open} onTurn={setOpen} holds={things.filter((y) => !stands.has(y.id))} of={pieces.filter((y) => !stands.has(y.key))} />}
     {(open || stands.has(idOf(x))) && draw(x)}
   </Fragment>)}{things.length > 0 && <span hidden ref={within} />}</>;
 }

@@ -227,13 +227,13 @@ export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null
   return boxes.length + own.length ? { keys: [...boxes, ...own] } : null;
 }
 /** The answer his Enter reads next in the Card view (OneCardView.tsx), one at each press, and what it ends with: never the whole card's key, which reads what he has not seen. Null: none has a key of its own. */
-export function nextReadOf(frame: Element): { key: HTMLButtonElement; answer: Element } | null {
+export function nextReadOf(frame: Element, pinned: (answer: Element) => number = () => 0): { key: HTMLButtonElement; answer: Element } | null {
   const of = (ids: readonly string[]) => ids.map((id) => `button[data-testid="${id}"]`).join(', '), box = (b: Element) => b.closest('.org-request-response, .org-thread-box');
   const keys = [...frame.querySelectorAll<HTMLButtonElement>(of([...SWEEP_ANSWER_KEYS, ...SWEEP_BOX_KEYS]))].filter((b) => pressable(b) && shownKey(b) && !isUnopened(b)), each = keys.filter((b) => b.matches(of(SWEEP_ANSWER_KEYS)));
   // Whichever kind of key it has; a box whose answers have keys of their own is read by those.
   const his = keys.filter((b) => each.includes(b) || !each.some((x) => box(b)?.contains(x))), view = frame.getBoundingClientRect();
-  // The first he sees any of; with none in sight, the topmost.
-  const key = his.find((b) => { const a = (box(b) ?? b).getBoundingClientRect(); return a.bottom > view.top + 8 && a.top < view.bottom - 8; }) ?? his[0];
+  // The first he sees any of (what stands under the names pinned over it is not in sight); with none in sight, the topmost.
+  const key = his.find((b) => { const el = box(b) ?? b, a = el.getBoundingClientRect(); return a.bottom > view.top + pinned(el) + 8 && a.top < view.bottom - 8; }) ?? his[0];
   return key ? { key, answer: box(key) ?? key } : null;
 }
 /** An answer of the card is left that he has not had on his screen: Enter reads it once he has been there. */
@@ -281,9 +281,9 @@ export function sweepOptionsOf(frame: Element, /** With those of a question he h
 }
 /** `el` is of a question kept open beside a thread's own that he has not answered, in a box or a Request greyed by what he did to the rest of it. */
 export const asksStill = (el: Element): boolean => !!el.closest('[data-testid="org-thread-kept-answer"]:not([data-answered])') && !el.closest('[inert], [data-ack-stay]');
-/** The options of the newest decision he answered on it, where he came back to change it by his own press (OneCardView.tsx): nowhere else does a number change one. */
-export function decidedOptionsOf(frame: Element): HTMLButtonElement[] {
-  const picks = [...frame.querySelectorAll<HTMLElement>(`${SWEEP_OPTION}[aria-pressed="true"]`)].filter((el) => el.getClientRects().length > 0);
+/** The options of the decision he answered on it with the option `pick` (none named: the last one it draws), where he came back to change it by his own press (OneCardView.tsx): nowhere else does a number change one. */
+export function decidedOptionsOf(frame: Element, pick?: Element): HTMLButtonElement[] {
+  const picks = pick ? [pick] : [...frame.querySelectorAll<HTMLElement>(`${SWEEP_OPTION}[aria-pressed="true"]`)].filter((el) => el.getClientRects().length > 0);
   return [...(picks.pop()?.closest('.org-answer-options')?.querySelectorAll<HTMLButtonElement>(SWEEP_OPTION) ?? [])];
 }
 
