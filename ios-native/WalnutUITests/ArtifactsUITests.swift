@@ -81,7 +81,9 @@ final class ArtifactsUITests: ThreadStagesUITestCase {
         shot("05-added")
         let off = app.buttons["Take \(ArtifactsData.addedName) off"].firstMatch
         XCTAssertTrue(off.waitForExistence(timeout: 5), "the added link cannot be taken off")
-        if !off.isHittable { app.swipeUp() }
+        // Under the field at the end of the list a row reads as hittable, and the press goes to the field.
+        let field = el("artifacts.add.field").frame
+        scrollIntoSight(app, off) { (field.minY - 260)...(field.minY - 16) }
         off.tap()
         XCTAssertTrue(pollUntil(timeout: 10) { !self.named("artifact.row", ArtifactsData.addedName).exists }, "it is still there")
         XCTAssertEqual(rows.removes, [ArtifactsData.added])
@@ -100,7 +102,8 @@ final class ArtifactsUITests: ThreadStagesUITestCase {
 
         // The card that holds none adds the first from its three dots.
         XCTAssertTrue(toCard(D.boat), "the other card is not on the page")
-        element(D.boat).descendants(matching: .any)["org.thread.more"].firstMatch.tap()
+        rest(1)
+        tap(try XCTUnwrap(dots(), "no three dots by the heading"))
         let adds = app.buttons["Add an artifact"].firstMatch
         XCTAssertTrue(adds.waitForExistence(timeout: 5), "the three dots add none")
         shot("07-the-three-dots")

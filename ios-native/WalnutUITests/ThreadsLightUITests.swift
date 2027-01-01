@@ -387,14 +387,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         return (top + 8)...max(top + 9, list.upperBound - 8)
     }
 
-    /// The three dots beside the heading under the bar, pinned or the card's own in its place.
-    func dots() -> XCUIElementSnapshot? {
-        guard let root = try? app.snapshot(), let bar = root.first(id: "org.threads.count")?.frame.maxY else { return nil }
-        let all = root.allNodes.filter { $0.identifier == "org.thread.more" && $0.frame.midY > bar }
-        guard let pinned = root.first(id: "org.threads.pinned")?.frame else { return all.min { $0.frame.minY < $1.frame.minY } }
-        return all.first { abs($0.frame.midY - pinned.midY) < 12 }
-    }
-
     /// The heading under the bar is `title`'s: pinned, or the card's own title in its place.
     func headed(_ title: String, _ when: String) {
         let pinned = readOnce(el("org.threads.pinned"))?.label
@@ -411,10 +403,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
             ids.contains { $0.hasSuffix(".") ? n.identifier.hasPrefix($0) : n.identifier == $0 } && (ids.contains(n.identifier) || !n.identifier.hasPrefix("org.thread.option.own")) && !n.frame.isEmpty
                 && n.frame.midY > band.lowerBound && n.frame.midY < band.upperBound
         }.min { $0.frame.minY < $1.frame.minY }
-    }
-
-    func tap(_ n: XCUIElementSnapshot) {
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: n.frame.midX, dy: n.frame.midY)).tap()
     }
 
     func reach(_ target: XCUIElement) {

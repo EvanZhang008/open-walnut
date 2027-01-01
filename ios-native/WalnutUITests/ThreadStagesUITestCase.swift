@@ -137,6 +137,18 @@ class ThreadStagesUITestCase: XCTestCase {
         return el.exists
     }
 
+    /// The three dots beside the heading under the bar, pinned or the card's own in its place.
+    func dots() -> XCUIElementSnapshot? {
+        guard let root = try? app.snapshot(), let bar = root.first(id: "org.threads.count")?.frame.maxY else { return nil }
+        let all = root.allNodes.filter { $0.identifier == "org.thread.more" && $0.frame.midY > bar }
+        guard let pinned = root.first(id: "org.threads.pinned")?.frame else { return all.min { $0.frame.minY < $1.frame.minY } }
+        return all.first { abs($0.frame.midY - pinned.midY) < 12 }
+    }
+
+    func tap(_ n: XCUIElementSnapshot) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: n.frame.midX, dy: n.frame.midY)).tap()
+    }
+
     func inSight(_ el: XCUIElement) -> Bool {
         guard el.isThere(within: 5) else { return false }
         _ = scrollList(app, el, tries: 10, searches: 3, band: { self.band }) { distanceIntoBand($0, self.band) }
