@@ -38,8 +38,10 @@ describe('starting a remote apply', () => {
     const { link, starts } = stub(caps, { survives })
     expect(await runApplyJob(link, job)).toEqual({ ok: 1 })
     expect(starts).toHaveLength(1)
-    const { jobId, argv, background, timeoutMs, caller, ...rest } = starts[0]
+    const { jobId, argv, background, timeoutMs, caller, walnutOwn, ...rest } = starts[0]
     expect({ jobId, argv, background, timeoutMs, caller }).toEqual({ jobId: job.jobId, argv: job.argv, background: true, timeoutMs: 2 * 60 * 60_000, caller: { task: 'standby-copy' } })
+    // Walnut's own program: that machine's guards are not asked about it (host-guards-core.ts).
+    expect(walnutOwn).toBe(true)
     // No taskId: the host would make a task folder for it.
     expect(rest).toEqual(extra)
   })
