@@ -9,6 +9,7 @@ import type { ReplyCardMessageFields } from './thread-reply-fields.js';
 import type { Repick } from './thread-repick.js';
 import type { RequestFields } from './thread-requests.js';
 import type { AskOption } from '../user-status.js';
+import type { ThreadSnoozed } from './thread-types.js';
 import type { ThreadState } from './threads-model-facts.js';
 import type { ThreadVia } from './thread-row-words.js';
 import type { UserKind } from './user-kind.js';
@@ -201,6 +202,11 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * nothing to read, and no answer. Additive: an older release keeps it unread.
    */
   reactions?: Reaction[];
+  /**
+   * The card was done, or put aside with its time, when this message made it the agent's turn. An emoji that says he is owed nothing puts
+   * that back (message-reactions.ts); a state anyone writes after it takes the record off (threads-model.ts). Additive: an older release keeps it unread.
+   */
+  cardWas?: { state: ThreadState; snoozed?: ThreadSnoozed };
   /**
    * Only an answer in its own Request stands for it (request-groups.ts answerStands): written on every message of his filed
    * while threads_request_response is on, so one stored before that rule reads as it did, until an answer comes while it still

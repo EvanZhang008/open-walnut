@@ -449,6 +449,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.clipped !== undefined && next.clipped !== true) delete next.clipped;
   if (next.asksNothing !== undefined && next.asksNothing !== true && !(isStr(next.asksNothing.by) && isStr(next.asksNothing.at) && Number.isFinite(Date.parse(next.asksNothing.at)))) delete next.asksNothing;
   if (next.reactions !== undefined && !validReactions(next.reactions)) delete next.reactions;
+  if (next.cardWas !== undefined && !['answered', 'pending', 'working'].includes(next.cardWas?.state)) delete next.cardWas;
   if (next.ownAnswer !== undefined && next.ownAnswer !== true) delete next.ownAnswer;
   if (next.passedAt !== undefined && !(isStr(next.passedAt) && Number.isFinite(Date.parse(next.passedAt)))) delete next.passedAt;
   if (next.asksAgain !== undefined && !(Array.isArray(next.asksAgain) && next.asksAgain.every(isStr))) delete next.asksAgain;
@@ -1181,7 +1182,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (acks) next.state = target.state !== 'needs' || keepsDecision ? target.state : owesHim(target, (m) => hisOwnMessage(m as ThreadMessage)) ? 'working' : 'answered';
     // He named this thread himself: that places it, no turn end judges it again.
     if (named) { delete next.forNow; delete next.chatOnly; }
-    const filed = next.messages[next.messages.length - 1];
+    const aside = !reopened && target.snoozed, stood = reopened ? 'answered' as const : target.state;
+    const was = stood === 'answered' || stood === 'pending' || (stood === 'working' && aside) ? { state: stood, ...(aside ? { snoozed: aside } : {}) } : undefined;
+    const moved = next.messages[next.messages.length - 1]!, filed = was && next.state === 'working' ? { ...moved, cardWas: was } : moved;
+    next.messages = [...next.messages.slice(0, -1), filed];
     return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(reopened ? { joined: 'reopened' as const } : {}) };
   }
   const thread: OrgThread = {
@@ -1763,6 +1767,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // The node's done (thread-done-kind.ts): a status line or its thread_update says it; any other move of its state or words ends it.
   if ((opts.line && patch.line_done === true) || (patch.done && by !== 'human' && next.state === 'answered' && (!!cur.doneAt || !stillHis(cur)))) next.doneAt = at;
   else if (next.doneAt && (patch.line_done === false || patch.state !== undefined || patch.answer_off !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
+  // Where the card stands is said anew: what it was before his messages is over (ThreadMessage.cardWas).
+  if (patch.state !== undefined && next.messages.some((m) => m.cardWas)) next.messages = next.messages.map(({ cardWas: _w, ...m }) => m);
   // The status answer's mark (lineState): a state it moves is its own, one it leaves keeps whose it
   // was; a state anyone else sets (or a close, a reopen) is no longer the answer's. But a close that moves
   // no state keeps the time a line took his decision off the card (lineEndedAsk).
@@ -2053,7 +2059,10 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // His words reach `into` now; under a summary carried from `from` they are where they were.
   // Each says the thread it came out of: a split of it later is an undo (ThreadMessage.mergedFrom).
   const moved = arrived(from, into, at, opts.replyTurn, carry?.top ?? 'into').map((m) => ({ ...m, mergedFrom: fromId, mergedAt: at }));
-  const messages = [...into.messages, ...moved].sort((a, b) => a.at.localeCompare(b.at));
+  // A thread of its own came in, not a chat message filed onto the card.
+  const named = !!from.titled || (opts.record !== false && !from.forNow && !from.chatOnly);
+  // What either card was before his messages says nothing of the two together (ThreadMessage.cardWas): at work, it stays so.
+  const messages = [...into.messages, ...moved].map(({ cardWas, ...m }) => (cardWas && !named ? { ...m, cardWas } : m)).sort((a, b) => a.at.localeCompare(b.at));
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
@@ -2066,8 +2075,6 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const turn = opts.stateStays ? {} : mergedState(from, into, opts.lineToCome ? undefined : opts.replyTurn);
   // The turns that wrote `from` wrote this thread from now on: their replies list it (turn-wrote.ts).
   const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites, fromId);
-  // A thread of its own came in, not a chat message filed onto the card.
-  const named = !!from.titled || (opts.record !== false && !from.forNow && !from.chatOnly);
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow), and its title finds
@@ -2334,8 +2341,8 @@ export interface SplitOptions {
 }
 
 /** The message with its join mark off, and the rule that placed it (`home`) with it: every door that takes the mark off (a split, the line kept apart, the status answer). Pure. */
-export function withoutJoin<M extends Pick<ThreadMessage, 'joined' | 'home'>>(m: M): Omit<M, 'joined' | 'home'> {
-  const { joined: _j, home: _h, ...rest } = m;
+export function withoutJoin<M extends Pick<ThreadMessage, 'joined' | 'home' | 'cardWas'>>(m: M): Omit<M, 'joined' | 'home' | 'cardWas'> {
+  const { joined: _j, home: _h, cardWas: _w, ...rest } = m;
   return rest;
 }
 

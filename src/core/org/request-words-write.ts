@@ -261,7 +261,9 @@ export async function writeRequestWords(taskId: string, cards: readonly CardTag[
   const { writeThreadsFor, readThreads } = await import('./threads-store.js');
   // Read before they are put in one Request, where an answer to one would stand for the other.
   const file = his === NO_HIS ? undefined : await readThreads(taskId), ids = new Set(file ? [...lines.keys()].map((x) => threadIdNow(file, x)) : []);
-  const waiting = new Set((file?.threads.filter((t) => ids.has(t.id)) ?? []).flatMap((t) => leftWaiting(t as unknown as RequestThread, his(t).map((m) => m.id))));
+  // One whose line says it is still owed was not passed over: the answer of its Request is its too, when it comes.
+  const owed = new Set(file ? [...lines].flatMap(([x, cs]) => (cs.some((c) => c.owed) ? [threadIdNow(file, x)] : [])) : []);
+  const waiting = new Set((file?.threads.filter((t) => ids.has(t.id)) ?? []).flatMap((t) => (owed.has(t.id) ? [] : leftWaiting(t as unknown as RequestThread, his(t).map((m) => m.id)))));
   for (const [thread, said] of by) {
     if (said.same || said.follows) refused.push(...await writeThreadsFor(taskId, (cur) => {
       const id = threadIdNow(cur, thread);

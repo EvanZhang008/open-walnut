@@ -3,7 +3,7 @@
  * a short thanks on a card is words like any, so the card goes working and waits on the agent, which says what it was:
  *   - words about the answer on the card and a bare done seen line: the seen mark alone does not close it;
  *   - a thanks on the card with a working line and words: the card working, the words under it;
- *   - a thanks, the agent's emoji alone on it: it asks nothing, the card as its line left it;
+ *   - a thanks, the agent's emoji alone on it: it asks nothing, and the card is answered again, as before the thanks;
  *   - a thanks, a done line with the emoji: answered, nothing of his waiting;
  *   - a thanks, a done line with no words: answered, and his thanks still waits;
  *   - a thanks answered with words and no line: the words its answer, the card working;
@@ -91,7 +91,7 @@ describe('his thanks on the card', () => {
     const id = await ask('Which rootstock for a small cherry?', 'Gisela 5 keeps a cherry small.')
     await onCard(id, THANKS, `<walnut-card thread="${id}" react="\ud83d\udc4d"/>`)
     const t = await card(id)
-    expect([t.state, t.closed, !!t.messages[1]?.asksNothing, t.messages[1]?.answer]).toEqual(['working', undefined, true, undefined])
+    expect([t.state, t.closed, !!t.messages[1]?.asksNothing, t.messages[1]?.answer]).toEqual(['answered', undefined, true, undefined])
   }, 120_000)
 
   it('his thanks, a done line with the emoji: answered, and nothing of his waits', async () => {

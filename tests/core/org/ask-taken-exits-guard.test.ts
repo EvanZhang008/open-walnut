@@ -124,6 +124,8 @@ const WRITERS: Record<string, string[]> = {
   // The agent said that words he wrote in the chat after the question answer it: that message stands on the card.
   'src/core/org/answer-said.ts': ['his message after the ask'],
   'src/core/org/asked-answer.ts': ['his message after the ask'],
+  // A card at work goes back to what it was before messages that ask for nothing (asItStood): never one out of needs, for those are not kept (ThreadMessage.cardWas).
+  'src/core/org/message-reactions.ts': ['state:answered', 'state:working'],
   'src/core/org/held-thread-model.ts': ['state:answered', 'closed.reacted', 'closed.by:human'],
   // Opened for a message filed on it: the question it was closed on is over, asked again as after that close.
   'src/core/org/news-opens-card.ts': ['state:answered'],

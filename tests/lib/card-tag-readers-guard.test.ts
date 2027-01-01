@@ -555,6 +555,9 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-turn-blocks.ts', 'cardSpans', 'lines', 'every line of one whole message, its inline openings moved first (messageBlocks)'],
     ['src/lib/card-turn-blocks.ts', 'readTurnBlocks', 'messages', 'its own definition (the line that names it)'],
     ['src/lib/card-turn-blocks.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages, each cut where it opens a thread again'],
+    ['src/lib/card-receipt.ts', 'cardSpans', 'lines', 'every line of one whole message, its inline openings moved first (an opening with an emoji and nothing below it)'],
+    ['src/lib/card-receipt.ts', 'cardSpans', 'lines', 'the same lines (which tags are only an emoji, and the words above them)'],
+    ['src/lib/card-receipt.ts', 'cardSpans', 'lines', 'the same lines, those words off (what stands below the last card line: looseWordsIn)'],
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readTurnBlocks', 'turnReplyTexts', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],
@@ -616,7 +619,7 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     // the same pairs (cardPairs `owners`), and keep only the threads the reader reads.
     expect([...new Set(callsOf('cardPairs'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
     // Its own module asks it which openings opened nothing, and both readers go by those spans.
-    expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-pairs.ts', 'src/lib/card-tag.ts', 'src/lib/card-turn-blocks.ts'])
+    expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-pairs.ts', 'src/lib/card-receipt.ts', 'src/lib/card-tag.ts', 'src/lib/card-turn-blocks.ts'])
     expect([...new Set(callsOf('withoutEmptyOpenings'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts', 'src/lib/card-turn-blocks.ts'])
     // The server reads a turn by its blocks only: read by its messages, a second block of one thread was on no card (2026-12-26).
     expect([...new Set(callsOf('readCardTurn'))].sort()).toEqual(['src/lib/card-stream.ts', 'src/lib/card-turn-blocks.ts'])

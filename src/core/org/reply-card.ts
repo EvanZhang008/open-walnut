@@ -52,7 +52,7 @@ import { writtenAsOne } from './thread-filings.js';
 import { cardLines } from './reply-card-lines.js';
 import { linesAnswering, writeAnswers } from './reply-card-answers.js';
 import { sawMessage, seenUpTo, type ReplySaw } from './reply-card-saw.js';
-import { reactsOnly, turnLeftAt } from './message-reactions.js';
+import { turnLeft, turnLeftAt } from './message-reactions.js';
 import { keepsThreads } from './keeps-threads.js';
 import { closedByHim } from './thread-closed-by.js';
 import { goesOnAsks, readByHisWords } from './thread-goes-on.js';
@@ -202,7 +202,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued, late: unread }, () => writeCards({ ...(joinHis ? { joinHis } : {}), loose, arrived, task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     const reacts = input.wordless || input.outrun ? [] : reads.flatMap((r) => r.reacts ?? []); // the emoji its lines put on his messages, after the words: they never stand for an answer (message-reactions.ts)
     if (reacts.length) {
-      const got = await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, readAll), at: endAt, by: `task:${task.id}`, alone: turnLeftAt(sessionId, Date.parse(endAt))?.only ?? reactsOnly(input.reply) });
+      const left = turnLeftAt(sessionId, Date.parse(endAt)) ?? turnLeft({ result: input.reply, replies: input.replies });
+      const got = await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, readAll), at: endAt, by: `task:${task.id}`, alone: left.only, placed: !left.loose });
       wrote.applied.push(...got.changed);
       // An emoji of a turn of no words that settled nothing, where messages of his still wait: the agent is told, with the line that would.
       if (got.idle.length) {

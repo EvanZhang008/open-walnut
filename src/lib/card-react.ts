@@ -31,6 +31,8 @@ export interface CardReact {
   ids?: string[];
   /** Its line says what he asked still waits for its answer (owed="yes", or a decision put to him). */
   open?: true;
+  /** Its line has no state: it says his message was received, and nothing else (card-receipt.ts). */
+  receipt?: true;
 }
 
 const PICTURE = String.raw`\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?`;
@@ -48,12 +50,14 @@ const NUMBER = /\scontinues="\s*#?(\d{1,6})\s*"/u, REQUEST = /\srequest="\s*#?(\
  * message would stand unanswered for ever.
  */
 const OWES = /\s(?:owed="yes"|needs="you"|ask=")/u;
-/** A tag that holds only the emoji and where it goes. */
+/** What makes a tag with an emoji a card line as well: where the matter stands, a question, or what he did. Any other part (latest=, a title) says nothing with no state. */
+const SAYS_MORE = /\s(?:open|state|needs|seen|ask|options|merge|words|decision|covers|supersedes|replaces)="/u;
+/** One that says an answer is still owed is read for its other parts, unless it has none but where its emoji goes. */
 const ALONE = /^\s*<walnut-card(?:\s+(?:react|thread|continues|request|owed)="[^"]*")+\s*\/>\s*$/u;
 
 export interface ReactsRead {
   reacts: CardReact[];
-  /** The spans that are only an emoji: no card line. */
+  /** The spans that are only a receipt, an emoji with no state (card-receipt.ts): no card line. */
   alone: CardSpan[];
 }
 
@@ -65,8 +69,9 @@ export function reactsOf(spans: readonly CardSpan[], textOf: (s: CardSpan) => st
     const tag = textOf(s), emoji = REACT.exec(tag)?.[1]?.trim();
     if (!emoji || !isOneEmoji(emoji)) continue;
     const thread = THREAD.exec(tag)?.[1], no = NUMBER.exec(tag)?.[1], request = REQUEST.exec(tag)?.[1], ids = IDS.exec(tag)?.[1]?.trim().split(/\s+/);
-    reacts.push({ emoji, ...(thread ? { thread } : {}), ...(no ? { no: Number(no) } : {}), ...(request && !no ? { request: Number(request) } : {}), ...(ids && !no ? { ids } : {}), ...(OWES.test(tag) ? { open: true as const } : {}) });
-    if (ALONE.test(tag)) alone.push(s);
+    const only = !SAYS_MORE.test(tag) && (!OWES.test(tag) || ALONE.test(tag));
+    reacts.push({ emoji, ...(thread ? { thread } : {}), ...(no ? { no: Number(no) } : {}), ...(request && !no ? { request: Number(request) } : {}), ...(ids && !no ? { ids } : {}), ...(OWES.test(tag) ? { open: true as const } : {}), ...(only && !OWES.test(tag) ? { receipt: true as const } : {}) });
+    if (only) alone.push(s);
   }
   return { reacts, alone };
 }

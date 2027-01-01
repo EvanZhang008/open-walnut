@@ -71,6 +71,7 @@ interface WithAsks extends AskedMessage, TypedIn {
   onQuestion?: OnQuestion; answers?: { ask_id?: string; stale?: boolean }; took?: { askId?: string; state?: string };
   replies?: ReadonlyArray<{ id?: string; name?: string; kind?: string; at?: string; askId?: string; acted?: unknown; noAnswer?: unknown }>;
   passedAt?: string;
+  reactions?: readonly unknown[];
 }
 /** His message the newest of the questions `is` keeps was put under, of those asked by `by` where it is given. */
 function lastUnder(messages: readonly WithAsks[], is: (r: NonNullable<WithAsks['replies']>[number]) => boolean, by?: string): string | undefined {
@@ -164,10 +165,10 @@ const named = (m: TypedIn): readonly string[] => (m.reReplies ?? []).filter((n) 
  * box belong to the question of that box, whatever stands before them (2026-12-26: his Reply in Request 1 went under
  * Request 2, asked later and not answered yet). After his words on a decision time says nothing: they are in the Request
  * that asked it, or a message of their own where none of his holds that question, and what he types next in no box may be
- * anything. Nor does it join one the agent passed over (ThreadMessage.passedAt): words came between, and a number takes one answer. Pure.
+ * anything. Nor does it join one the agent passed over (ThreadMessage.passedAt), nor one with its emoji on it: something came between, and a number takes one answer. Pure.
  */
 export function joinsAfter(messages: readonly WithAsks[], prev: WithAsks, m: WithAsks): boolean {
-  if (prev.passedAt) return false;
+  if (prev.passedAt || prev.reactions?.length) return false;
   const [was, now] = [typedAt(messages, prev), typedAt(messages, m)];
   // His words on a decision: his answer, or a line from its Reply after it, which names the place alone.
   const onAsk = (x: WithAsks): boolean => !!x.reReplies?.includes(NO_REPLY) || wroteOnAsk(x) || !!placeOf(messages, x);

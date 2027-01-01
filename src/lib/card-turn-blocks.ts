@@ -15,6 +15,7 @@
 import { CARD_TAG_NAME, cardSpans, type CardRead, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
 import { openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
+import { withoutReceiptWords } from './card-receipt.js';
 import { closesNow, pieceOf, readCardTurn } from './card-turn.js';
 
 const NAMED = /\sthread="([^"]*)"/u;
@@ -59,7 +60,9 @@ export interface TurnBlocks { reads: CardRead[]; texts: Array<string | undefined
  * reader that asks the turn's last message has all of it. Pure.
  */
 export function readTurnBlocks(messages: ReadonlyArray<string | undefined>, opts: Omit<CardReadOptions, 'carry' | 'last'> = {}): TurnBlocks {
-  const cut = messages.map((m) => (opts.reply ? messageBlocks(m) : [m]));
+  // Words above an emoji with no state are on no card (card-receipt.ts).
+  const without = messages.map((m) => (opts.reply && m ? withoutReceiptWords(m) : { text: m, notes: [] }));
+  const cut = without.map((m) => (opts.reply ? messageBlocks(m.text) : [m.text]));
   const texts = cut.flat(), out: TurnBlocks = { reads: [], texts: [], of: [] };
   const read = readCardTurn(texts, opts);
   for (const [i, blocks] of cut.entries()) {
@@ -69,6 +72,7 @@ export function readTurnBlocks(messages: ReadonlyArray<string | undefined>, opts
       Object.assign(last, { errors: mine.flatMap((r) => r.errors), unread: mine.flatMap((r) => r.unread), unnamed: mine.flatMap((r) => r.unnamed), tagged: true, ...(unclosed.length ? { unclosed } : {}), ...(left.length ? { left } : {}), ...(told.length ? { told } : {}) });
       for (const r of mine.slice(0, -1)) { r.errors = []; r.unread = []; r.unnamed = []; delete r.unclosed; delete r.left; delete r.told; }
     }
+    if (without[i]!.notes.length) last.notes = [...(last.notes ?? []), ...without[i]!.notes];
     out.reads.push(...mine); out.texts.push(...mine.map((_r, k) => (k < blocks.length ? blocks[k] : ''))); out.of.push(...mine.map(() => i));
   }
   return out;

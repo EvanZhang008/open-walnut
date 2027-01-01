@@ -16,7 +16,7 @@ describe('an emoji on a card line', () => {
   it('alone, with no thread: a reply of that line alone, no card, no error, nothing on the screen', () => {
     const text = `<walnut-card react="${UP}"/>`
     const r = readCardTags(text, OPTS)
-    expect([r.reacts, r.cards, r.errors, r.unnamed, r.text]).toEqual([[{ emoji: UP }], [], [], [], ''])
+    expect([r.reacts, r.cards, r.errors, r.unnamed, r.text]).toEqual([[{ emoji: UP, receipt: true }], [], [], [], ''])
     expect(isCardOnlyReply(text)).toBe(true)
     expect(stripCardTags(text)).toBe('')
     expect(reactsOnly(text)).toBe(true)
@@ -43,7 +43,9 @@ describe('an emoji on a card line', () => {
     const without = readCardTags(`The hose is 15 m.\n\n<walnut-card thread="${TH}" state="done"/>`, OPTS)
     expect(with_.cards).toEqual(without.cards)
     expect(with_.text).toBe(without.text)
-    expect(reactsOnly(`The hose is 15 m.\n<walnut-card react="${UP}"/>`)).toBe(false)
+    expect(reactsOnly(`The hose is 15 m.\n<walnut-card react="${UP}"/>\n<walnut-card thread="${TH}" state="done"/>`)).toBe(false)
+    // With no line of their own they are the chat's alone (card-receipt.ts): nothing for him to read on a card.
+    expect(reactsOnly(`The hose is 15 m.\n<walnut-card react="${UP}"/>`)).toBe(true)
   })
 
   it('inside a pair it is no part of its words', () => {

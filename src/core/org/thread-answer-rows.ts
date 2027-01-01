@@ -102,7 +102,7 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
 export function turnNamesThreads(rows: readonly AnswerRow[], at: number, own?: string): boolean {
   // Its own line says whether the turn's words are an answer: one at work, or that owes it still, says they are none (card-turn.ts endsOnWords).
   let ends: boolean | undefined;
-  const others = turnLinesHold(rows, at, own ? (r) => { ends ??= r.cards.length ? endsOnWords(r.cards.at(-1)!) : undefined; return r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own); } : readNamesThread);
+  const others = turnLinesHold(rows, at, own ? (r) => { ends ??= r.cards.length ? endsOnWords(r.cards.at(-1)!) : r.reacts?.at(-1)?.open ? false : undefined; return r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own); } : readNamesThread);
   return others || ends === false;
 }
 
@@ -260,7 +260,8 @@ export function answersFromRows(
     // A letter answer is answered in the letter's own thread (letterAnswerOf), never by the chat:
     // the node's next chat words may be about anything else, and a letter note would then show an
     // unrelated reply as its answer.
-    if (m.answer || m.via === 'letter' || others.has(m.id)) continue;
+    // Nor one the agent said asks for nothing: the words above its emoji are the chat's alone (lib/card-receipt.ts).
+    if (m.answer || m.asksNothing || m.via === 'letter' || others.has(m.id)) continue;
     const answer = read(m, i);
     // The reply the node took off this message stays off (thread-answer-off.ts).
     if (answer && answerMayAttach(m, answer)) out.set(m.id, source ? { ...answer, sid: source.sid, ...(source.host ? { host: source.host } : {}) } : answer);

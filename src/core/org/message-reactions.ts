@@ -15,8 +15,7 @@ import type { CardReact } from '../../lib/card-react.js';
 import { hasCardLine, reactsIn } from '../../lib/card-tag.js';
 import { turnAnswerParts } from '../sessions/turn-answer.js';
 import { SAME_END_MS } from '../sessions/turn-ends.js';
-import { splitInternalLines } from '../../lib/internal-lines.js';
-import { readTurnMarker } from '../../lib/turn-end-marker.js';
+import { looseWordsIn, readableWords, withoutReceiptWords } from '../../lib/card-receipt.js';
 import { inReplyTurn, type ReplyTurn } from './thread-question.js';
 import { personsReply } from './thread-answer-facts.js';
 import { Edit } from './thread-requests-edit.js';
@@ -28,9 +27,10 @@ import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } fro
 import { unansweredOf } from './thread-status5.js';
 
 type Saw = (t: OrgThread, m: ThreadMessage) => boolean;
-export interface TurnReacts { reacts: readonly CardReact[]; turn: ReplyTurn | undefined; saw: Saw; at: string; by: string; /** The turn left him no words. */ alone: boolean }
+export interface TurnReacts { reacts: readonly CardReact[]; turn: ReplyTurn | undefined; saw: Saw; at: string; by: string; /** The turn left him no words. */ alone: boolean; /** It left words, each with a card line of its own: an emoji with no state still says all there is to say of his message. */ placed?: boolean }
 
-const wordsOf = (reply: string): string => readTurnMarker(splitInternalLines(reply).text).text.trim();
+/** The words of `reply` he has to read: none of those above an emoji with no state (lib/card-receipt.ts). */
+const wordsOf = (reply: string): string => readableWords(withoutReceiptWords(reply).text);
 /** A reply that is only an emoji for him: no words, whatever other lines it holds. Pure. */
 export function reactsOnly(reply: string | undefined): boolean {
   return !!reply && reactsIn(reply).length > 0 && !wordsOf(reply);
@@ -82,6 +82,19 @@ export function reactedOwed(file: ThreadsFile, reacts: readonly CardReact[], owe
 }
 
 /**
+ * `t` as it stood before messages that ask for nothing made it the agent's turn (ThreadMessage.cardWas): done, or put aside until its time, when
+ * that is still to come. As it is while another message of his waits there, or where its state was said anew since. Pure.
+ */
+function asItStood(t: OrgThread, at: string): OrgThread {
+  const first = t.messages.find((m) => m.cardWas), was = first?.cardWas;
+  // A line that left it at work as it was says so by the time of its latest words.
+  if (!was || t.closed || t.state !== 'working' || (t.latest_at ?? '') > first!.at) return t;
+  const snoozed = was.snoozed && was.snoozed.until > at ? { snoozed: was.snoozed } : {}, messages = t.messages.map(({ cardWas: _w, ...m }) => m);
+  const back: OrgThread = { ...t, state: was.state === 'pending' && was.snoozed && !snoozed.snoozed ? 'working' : was.state, ...snoozed, messages };
+  return unansweredOf({ ...back, state: 'answered' } as never).length ? t : back;
+}
+
+/**
  * `file` with the turn's emoji on his messages, the threads that changed, and those where the emoji of a turn of no words settled nothing
  * while messages of his there still wait (`idle`, with them), for the agent to be told. Pure.
  */
@@ -97,15 +110,17 @@ export function withReactions(file: ThreadsFile, x: TurnReacts): { file: Threads
     // Said of all he wrote there that this turn read: two lines in a row get one emoji, on the newer, and neither waits on. A line that
     // names his messages by id says it of each of them, read in this turn or before, and of no other.
     const of = among(at.t, r);
-    const settles = (m: ThreadMessage) => x.alone && !r.open && !m.answer && m.asksNothing === undefined && personsReply(m) && x.saw(at.t, m)
+    const quiet = (x.alone || (!!x.placed && !!r.receipt)) && !r.open;
+    const settles = (m: ThreadMessage) => quiet && !m.answer && m.asksNothing === undefined && personsReply(m) && x.saw(at.t, m)
       && (r.ids ? r.ids.includes(m.id) : m === at.m || ((of?.(m) ?? true) && inReplyTurn(m, x.turn)));
     const settled = at.t.messages.filter(settles);
     const left = [...waiting].filter((id) => !settled.some((m) => m.id === id));
-    if (!settled.length && left.length && x.alone && !r.open) idle.set(at.t.id, left);
+    if (!settled.length && left.length && quiet) idle.set(at.t.id, left);
     const same = at.m.reactions?.at(-1)?.emoji === r.emoji;
     if (same && !settled.length) continue;
     const next = (m: ThreadMessage): ThreadMessage => ({ ...m, ...(m === at.m && !same ? { reactions: [{ emoji: r.emoji, at: x.at }] } : {}), ...(settles(m) ? { asksNothing: { by: x.by, at: x.at } } : {}) });
-    now = { ...now, threads: now.threads.map((y) => (y === at.t ? { ...y, messages: y.messages.map((m) => (m === at.m || settles(m) ? next(m) : m)) } : y)) };
+    const kept: OrgThread = { ...at.t, messages: at.t.messages.map((m) => (m === at.m || settles(m) ? next(m) : m)) };
+    now = { ...now, threads: now.threads.map((y) => (y === at.t ? (settled.length ? asItStood(kept, x.at) : kept) : y)) };
     changed.add(at.t.id);
   }
   return { file: now, changed: [...changed], idle: [...idle].map(([thread, waits]) => ({ thread, waits })) };
@@ -122,8 +137,8 @@ export async function writeReactions(taskId: string, x: TurnReacts): Promise<{ c
   return got;
 }
 
-/** What a turn left him: `only`, an emoji and nothing to read; `owed`, its line says his question still waits; `words`, something to read. */
-export interface TurnLeft { only: boolean; owed: boolean; words: boolean }
+/** What a turn left him: `only`, an emoji and nothing to read (words above an emoji with no state are none: lib/card-receipt.ts); `owed`, its line says his question still waits; `words`, something to read. */
+export interface TurnLeft { only: boolean; owed: boolean; words: boolean; /** Some of those words are on no card line. */ loose: boolean }
 /** Pure. */
 export function turnLeft(d: { result?: unknown; answerBefore?: unknown; replies?: readonly string[] }): TurnLeft {
   // What the turn told him: its last message, and the replies a Stop hook's note sent it on past (sessions/turn-answer.ts). A line
@@ -131,7 +146,7 @@ export function turnLeft(d: { result?: unknown; answerBefore?: unknown; replies?
   const words = turnAnswerParts(d).some((p) => !!wordsOf(p)) || (d.replies ?? []).some((p) => hasCardLine(p) && !!wordsOf(p));
   const reacts = [...new Set([...(d.replies ?? []), ...turnAnswerParts(d)])].flatMap((p) => reactsIn(p));
   const only = !words && reacts.length > 0;
-  return { only, owed: only && !!reacts.at(-1)!.open, words };
+  return { only, owed: only && !!reacts.at(-1)!.open, words, loose: words && turnAnswerParts(d).some(looseWordsIn) };
 }
 
 const SESSIONS_MAX = 2000;

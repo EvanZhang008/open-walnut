@@ -28,7 +28,7 @@ import { pickedOf, unansweredOf, withOthers, type Status5Thread } from './thread
 import { reachedAt } from './thread-reply-standing.js';
 import { requestKey, isTold, requestOn, validReplies, type RequestThread } from './thread-requests.js';
 
-type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; ownAnswer?: true; passedAt?: string };
+type His = { id: string; at: string; arrivedAt?: string; req?: number; reqNode?: string; reactsTo?: { req: number; reqNode?: string }; ownAnswer?: true; passedAt?: string; reactions?: readonly unknown[] };
 /** What a message of his keeps of the question and the replies he wrote it on. */
 type Picked = Parameters<typeof answeredAsk>[0] & { reReplies?: readonly string[] };
 /** A Request that waits: its newest waiting message's number and id, with the node that gave the number when another. */
@@ -90,7 +90,8 @@ export function notePassed(e: Changing, ids: ReadonlySet<string>, at: string, ap
  * thread without them; `at`: the write's time). Each that waited needs an answer of its own Request from now on. One those words
  * leave waiting was passed over, when the agent had it before the turn that says them began (`readTo`: what its last ended turn
  * read; not known, none was): what he asks there after is another question (request-groups.ts askedTogether). One out with a task was not.
- * `apart`: those words named the message they answer (notePassed).
+ * `apart`: those words named the message they answer (notePassed). Where they named none, one with the agent's emoji was not passed over, it is
+ * owed: an answer of its Request is its too, also where his newest words are put in that Request only after this write.
  */
 export function keepAsWaited(e: Changing, before: RequestThread, at: string, readTo: string | undefined, apart = false): void {
   if (!eachMessageRead()) return;
@@ -101,7 +102,7 @@ export function keepAsWaited(e: Changing, before: RequestThread, at: string, rea
   each((m) => !m.ownAnswer, { ownAnswer: true });
   if (!readTo) return;
   const out = new Set(withOthers(was)), still = new Set(unansweredOf(handedBack(e.t as Status5Thread)));
-  notePassed(e, new Set((e.msgs as unknown as readonly His[]).filter((m) => waited.has(m.id) && still.has(m.id) && !out.has(m.id) && reachedAt(m) <= readTo).map((m) => m.id)), at, apart);
+  notePassed(e, new Set((e.msgs as unknown as readonly His[]).filter((m) => waited.has(m.id) && still.has(m.id) && !out.has(m.id) && (apart || !m.reactions?.length) && reachedAt(m) <= readTo).map((m) => m.id)), at, apart);
 }
 
 /**
@@ -171,7 +172,8 @@ export const waitsOnceBack = (t: RequestThread, ids: readonly string[]): string[
 
 /**
  * `t` as words of the agent's written at `at` find it: a question an ended turn had read (`readTo`, as in keepAsWaited) and left waiting, with no word on the
- * card, is passed over once he asked another in the same Request since: two questions, not one, so words that name none do not stand for both. `t` itself where there is none. Pure.
+ * card, is passed over once he asked another in the same Request since: two questions, not one, so words that name none do not stand for both. One with the agent's emoji was not left without a word: it is owed,
+ * and the answer of its Request stands for it as for all he wrote there before. `t` itself where there is none. Pure.
  */
 export function leftBefore<T extends Pick<RequestThread, 'messages'>>(t: T, readTo: string | undefined, at: string): T {
   const his = t.messages as unknown as readonly His[], read = (m: His): boolean => reachedAt(m) <= readTo!;
@@ -179,7 +181,7 @@ export function leftBefore<T extends Pick<RequestThread, 'messages'>>(t: T, read
   const waits = new Set(waitsOnceBack(t as unknown as RequestThread, his.map((m) => m.id))), of = askedTogether(asItWaits(t) as unknown as RequestThread);
   const newer = his.filter((m) => waits.has(m.id) && !read(m)), since = new Set(newer.map((m) => of.get(m.id))), numbers = new Set(newer.map(numberOf));
   // Those of one number stay one question.
-  const left = (m: His): boolean => waits.has(m.id) && read(m) && !m.passedAt && since.has(of.get(m.id)) && !numbers.has(numberOf(m));
+  const left = (m: His): boolean => waits.has(m.id) && read(m) && !m.passedAt && !m.reactions?.length && since.has(of.get(m.id)) && !numbers.has(numberOf(m));
   return his.some(left) ? { ...t, messages: his.map((m) => (left(m) ? { ...m, ownAnswer: true as const, passedAt: at } : m)) } as unknown as T : t;
 }
 

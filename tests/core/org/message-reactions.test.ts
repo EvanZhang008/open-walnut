@@ -77,11 +77,11 @@ describe('a card where all he said got an emoji', () => {
 describe('what a turn left him', () => {
   const LINE = `<walnut-card react="${UP}"/>`, WIP = `<walnut-card thread="${A}" state="wip" react="${UP}" owed="yes" latest="On it"/>`
   it('an emoji alone, a line between tool calls or not', () => {
-    expect(turnLeft({ result: LINE })).toEqual({ only: true, owed: false, words: false })
-    expect(turnLeft({ result: LINE, replies: ['Saving that.', LINE] })).toEqual({ only: true, owed: false, words: false })
-    expect(turnLeft({ result: WIP })).toEqual({ only: true, owed: true, words: false })
+    expect(turnLeft({ result: LINE })).toEqual({ only: true, owed: false, words: false, loose: false })
+    expect(turnLeft({ result: LINE, replies: ['Saving that.', LINE] })).toEqual({ only: true, owed: false, words: false, loose: false })
+    expect(turnLeft({ result: WIP })).toEqual({ only: true, owed: true, words: false, loose: false })
     // The matter goes on, his message does not: only the line's own word keeps it owed.
-    expect(turnLeft({ result: WIP.replace(' owed="yes"', '') })).toEqual({ only: true, owed: false, words: false })
+    expect(turnLeft({ result: WIP.replace(' owed="yes"', '') })).toEqual({ only: true, owed: false, words: false, loose: false })
   })
   it('an answer earlier in the turn is something to read: the reply a Stop note sent on, or words for a card', () => {
     expect(turnLeft({ result: LINE, answerBefore: ['The hose is 15 m.'] }).only).toBe(false)
@@ -91,9 +91,9 @@ describe('what a turn left him', () => {
     expect(turnLeft({ result: `<walnut-card thread="${A}" state="done"/>`, answerBefore: [LINE], replies: [LINE, `<walnut-card thread="${A}" state="done"/>`] }).only).toBe(true)
   })
   it('hands nothing back; the later turn that answers does, though he wrote nothing since', () => {
-    const sent = at(11), end = Date.parse(at(12)), later = Date.parse(at(20)), says = { only: false, owed: false, words: true }, silent = { only: false, owed: false, words: false }
-    expect(personsAnswer(sent, end, undefined, { only: true, owed: false, words: false })).toEqual({ answered: false, reacted: 'settled' })
-    expect(personsAnswer(sent, end, undefined, { only: true, owed: true, words: false })).toEqual({ answered: false, reacted: 'owed' })
+    const sent = at(11), end = Date.parse(at(12)), later = Date.parse(at(20)), says = { only: false, owed: false, words: true, loose: false }, silent = { only: false, owed: false, words: false, loose: false }
+    expect(personsAnswer(sent, end, undefined, { only: true, owed: false, words: false, loose: false })).toEqual({ answered: false, reacted: 'settled' })
+    expect(personsAnswer(sent, end, undefined, { only: true, owed: true, words: false, loose: false })).toEqual({ answered: false, reacted: 'owed' })
     const owed = { turn_ended_at: at(12), reacted: 'owed' as const }
     expect(personsAnswer(sent, later, owed, silent)).toEqual({ answered: false, reacted: 'owed' })
     expect(personsAnswer(sent, later, owed, says)).toEqual({ answered: true })
