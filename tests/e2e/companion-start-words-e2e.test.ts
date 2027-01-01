@@ -33,6 +33,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { deleteTask, getTask, taskStoreForReplica } from '../../src/core/task-manager.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { oweStart } from '../../src/core/leader/starts-owed.js'
+import { startAs } from '../../src/core/leader/start-here.js'
 import { payOwedStarts } from '../../src/core/leader/starts-owed-pay.js'
 import { listQueuedOps } from '../../src/core/task-queue.js'
 import { LATE_START_MS, startWordsId } from '../../src/core/leader/start-late.js'
@@ -224,6 +225,16 @@ describe('other words while older ones are owed', () => {
     expect(t.description).toBe('Turn the compost')
     // Its machine was told who pressed, which is what its limit goes by.
     expect(c.pm.asked.at(-1)).toMatchObject({ person: true })
+  }, 60_000)
+
+  it('an agent over the hourly limit: its start is kept for the primary and told so once, never also said as not started', async () => {
+    const id = await c.bed()
+    c.pm.start = 'hour'
+    const r = await startAs({ person: false, sid: 'aa0e8400-e29b-41d4-a716-446655440031', unproven: false }, { ref: id, body: { message: 'Turn the compost' }, opId: crypto.randomUUID() })
+    expect(r, JSON.stringify(r)).toMatchObject({ status: 202, body: { started: false, kept_for_mac: true, kept_why: expect.stringContaining('the next one can start at 14:20 UTC') } })
+    expect(c.pm.asked.at(-1)).not.toHaveProperty('person')
+    expect((await getTask(id)).last_start?.state ?? 'none').not.toBe('failed')
+    expect(companionJournalRecords().filter((x) => x.kind === 'start-asked' && x.taskId === id)).toHaveLength(1)
   }, 60_000)
 
   it('the task closed: its words stay on it', async () => {
