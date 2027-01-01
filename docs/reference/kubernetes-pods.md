@@ -487,7 +487,7 @@ its own controller, caps and price, and `{ id: substrate, host: k8s-pods-substra
 | Kubernetes | 1.25 or later | 1.37 on EKS, and a kernel of 6.7 or later |
 | Asleep | a disk; programs ended | a snapshot; programs go on |
 | Its machine goes away | a new pod on the same disk | back to the last snapshot; what came after is lost |
-| Machines | one per awake pod, none when all sleep | one per awake pod and one spare, none when all sleep; Substrate's own programs keep one machine |
+| Machines | one per awake pod, none when all sleep | one per awake pod and `workers.spare` more, `workers.idle` when all sleep; Substrate's own programs keep one machine |
 | Network | anything the policy lets out | names on ports 443 and 80; no UDP, no SSH |
 
 What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an actor by itself:
@@ -540,7 +540,7 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   it has are files outside the repositories and the task directory, and running programs. For an earlier
   conversation or commit, see "An earlier copy, taken back" above;
 - the number of workers follows the awake pods (`workers` in `config.json`): one each and `spare` more,
-  none when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
+  and `idle` of them when all sleep. Karpenter makes a machine for a worker that has none and gives an empty one
   back (`nodes.yaml`). A pod that needs a machine first says so and waits up to 8 minutes for it.
   Those that wait are looked after together, every 2 seconds, first come first;
 - a machine without a pod's image takes a minute to get it. A throwaway actor brings each free machine
@@ -551,6 +551,15 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   Substrate, so nothing else is started in those seconds;
 - workers go only after `downAfterMinutes`, idle ones first, and never while a snapshot is still
   uploading from their machine;
+- `workers.spare` and `workers.idle` are our own numbers, not Substrate's: change them in `config.json` and
+  run `install-controller.sh` again. `idle` is 0 unless you set it, and then the first pod to wake after all
+  slept waits for a machine and its image, a minute or so (63 to 67 seconds, measured). With 1 a machine with
+  the images stays for it, day and night: at most the price of an hour (`awakeUsdPerHour`) times 730 more a
+  month, about $250 at $0.35. The estimate does not see it, so add it to `fixedUsdPerMonth`.
+  A machine that reaches its age (`expireAfter` in `nodes.yaml`, 20 days) leaves no gap: Karpenter makes no
+  other one first, but a worker pod may not be disrupted (`pool.yaml`), so the machine stays until that pod
+  goes. A kept one may so grow older than that. Then delete its worker pod while all sleep, for a new machine:
+  Substrate's node program cannot start again on an expired one;
 - a change cut short is finished on the next pass: Substrate leaves an actor half way when the
   program that asked for it ends.
 

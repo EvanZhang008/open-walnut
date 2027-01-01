@@ -38,7 +38,7 @@ export interface SubstrateOptions {
   /** For tests: how long a machine may take to hear that a pod of it ends. */
   answerMs?: number
   /** The number of workers follows the awake pods. Without it, there are as many as someone set. */
-  workers?: Pick<Workers, 'settle' | 'leaveDead' | 'silent'>
+  workers?: Pick<Workers, 'settle' | 'leaveDead' | 'silent' | 'idle'>
   log(line: string): void
   now?(): number
   pause?(ms: number): Promise<void>
@@ -399,8 +399,11 @@ export class SubstrateDriver implements PodDriver {
   private async warmNext(pass: { done: Set<string>; misses: number }): Promise<boolean> {
     const [all, workers] = [await this.allActors(), await this.workers()]
     this.noteImages(all, workers)
-    // With no pod at work there is no spare to ready: a free worker is leaving, or a new template waits for it.
-    if (this.waiting.length || this.seating.size || !all.some((a) => POD_NAME_RE.test(a.metadata?.name ?? '') && HAS_WORKER.has(a.status?.state ?? ''))) return false
+    // With no pod at work a free worker is leaving, or a new template waits for it, unless some are kept all the time.
+    const isPod = (a: AteActor) => POD_NAME_RE.test(a.metadata?.name ?? '')
+    const busy = all.filter((a) => a.metadata?.name !== WARM_UP && (HAS_WORKER.has(a.status?.state ?? '') || (!isPod(a) && !lastStored(a))))
+    const ready = busy.some((a) => isPod(a) && HAS_WORKER.has(a.status?.state ?? '')) || (!busy.length && !!this.o.workers?.idle)
+    if (this.waiting.length || this.seating.size || !ready) return false
     const free = this.free(all, workers)
     const template = this.templatesInUse(all).find((t) => !pass.done.has(t) && free.some((w) => !this.images.get(w)?.has(t)))
     if (!template) return false

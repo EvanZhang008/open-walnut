@@ -31,7 +31,7 @@ export function substrateDriver(c: Partial<SubstrateConfig>, kube: Kube, log: (l
   if (!(Number(c.snapshotGb) > 0) || !(Number(c.saveEveryMinutes) > 0)) throw new Error('snapshotGb and saveEveryMinutes must be numbers above 0')
   if (c.keepOldDays !== undefined && !(Number(c.keepOldDays) > 0)) throw new Error('keepOldDays must be a number above 0')
   const w = c.workers
-  if (w && (!w.namespace || !w.pool || !(Number(w.spare) >= 0) || !(Number(w.downAfterMinutes) >= 0))) throw new Error('workers needs namespace, pool, spare and downAfterMinutes')
+  if (w && (!w.namespace || !w.pool || !(Number(w.spare) >= 0) || !(Number(w.downAfterMinutes) >= 0) || !Number.isInteger(w.idle ?? 0) || (w.idle ?? 0) < 0)) throw new Error('workers needs namespace, pool, spare and downAfterMinutes, and idle is a whole number from 0 on')
   const dir = c.identityDir ?? '/var/run/ate'
   const router: RouterOptions = {
     host: 'atenet-router.ate-system.svc', port: 8444, serverName: 'atenet-router.ate-system.svc',

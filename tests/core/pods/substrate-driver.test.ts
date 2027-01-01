@@ -12,7 +12,7 @@ interface Snap { uuid: string; generation: number; owner: string; locality?: str
 const isStored = (x: Snap) => x.durableSnapshot.state === 'SNAPSHOT_STORAGE_STATE_COMPLETED'
 
 /** A Substrate that keeps actors in memory and records what it was asked. */
-function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; quiet?: (actor: string) => Promise<number>; scaling?: boolean; paused?: (t: number) => void; pulls?: (actor: string, stop?: AbortSignal) => Promise<void> | undefined; onItsWay?: (actor: string, verb: string) => Promise<void> | undefined; reading?: () => Promise<void>; stores?: boolean } = {}) {
+function fake(opts: { idle?: number; saveEveryMs?: number; firstSaveMs?: number; invited?: boolean; quiet?: (actor: string) => Promise<number>; scaling?: boolean; paused?: (t: number) => void; pulls?: (actor: string, stop?: AbortSignal) => Promise<void> | undefined; onItsWay?: (actor: string, verb: string) => Promise<void> | undefined; reading?: () => Promise<void>; stores?: boolean } = {}) {
   const actors = new Map<string, { state: string; template?: string; worker?: string; crash?: string; stored?: boolean; uploading?: boolean; snaps?: Snap[] }>()
   const tags = new Map<string, string>()
   let snapshots = 0
@@ -101,7 +101,7 @@ function fake(opts: { saveEveryMs?: number; firstSaveMs?: number; invited?: bool
     },
   } as unknown as Kube
   const start = () => new SubstrateDriver({
-    ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5 }, kube, () => {}, () => clock.t) } : {}),
+    ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5, ...(opts.idle !== undefined ? { idle: opts.idle } : {}) }, kube, () => {}, () => clock.t) } : {}),
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
     notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { if (noteFails.key === k && noteFails.left-- > 0) throw new Error('no answer'); notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(ms); clock.t += ms; opts.paused?.(clock.t) },
     answerMs: 5,
@@ -679,6 +679,38 @@ describe('the number of workers', () => {
     f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', stored: true }); f.pool.replicas = 2
     await f.driver.tick(); f.clock.t += 6 * MIN; await f.driver.tick()
     expect(f.pool.replicas).toBe(0)
+  })
+
+  it('keeps as many as set while every pod sleeps, with the images the pods use, and no more', async () => {
+    const f = fake({ scaling: true, idle: 1 })
+    f.actors.set(NAME, { state: 'ACTOR_STATE_SUSPENDED', template: 'old-2', stored: true }); f.pool.replicas = 3
+    await f.driver.tick(); await seconds(1)
+    expect(f.calls.filter((c) => c === 'create actor warm-up')).toHaveLength(2)
+    f.clock.t += 6 * MIN; await f.driver.tick()
+    expect(f.pool.replicas).toBe(1)
+    f.clock.t += 60 * MIN; await f.driver.tick(); f.clock.t += 6 * MIN; await f.driver.tick()
+    expect(f.pool.scaled).toEqual([1])
+    await f.driver.wake(NAME); await seconds(1)
+    expect((await f.one())?.state).toBe('awake')
+  })
+
+  it('makes the kept one too when there is none yet, and leaves it to a new template that waits', async () => {
+    const f = fake({ scaling: true, idle: 1 })
+    f.workers.clear()
+    await f.driver.tick()
+    expect(f.pool.scaled).toEqual([1])
+    f.workers.set('w1', 'WORKER_STATE_ACTIVE')
+    // Asleep and with no snapshot yet: so Substrate writes down the actor that waits for a worker.
+    f.actors.set('7717c633-0000-4000-8000-000000000000', { state: 'ACTOR_STATE_SUSPENDED', snaps: [] })
+    await f.driver.tick(); await seconds(1)
+    expect(f.calls).toEqual([])
+  })
+
+  it('never has fewer than the kept number, so a pod that wakes sends none of them away', async () => {
+    const f = fake({ scaling: true, idle: 4 })
+    awake(f, 1); f.pool.replicas = 4
+    await f.driver.tick(); f.clock.t += 6 * MIN; await f.driver.tick()
+    expect(f.pool.scaled).toEqual([])
   })
 
   it('keeps the machine a snapshot is still uploading from, unless that machine is gone', async () => {

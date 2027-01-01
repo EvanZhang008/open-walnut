@@ -1,5 +1,5 @@
 /**
- * How many worker pods Substrate has: one for each awake task and a few spare, none when all sleep.
+ * How many worker pods Substrate has: one for each awake task and a few spare, `idle` when all sleep.
  * Substrate keeps the number it was given, and the cluster makes a machine for a worker that has
  * none and gives an empty one back (infra/kubernetes/substrate/nodes.yaml).
  */
@@ -12,6 +12,8 @@ export interface WorkersConfig {
   pool: string
   /** Workers kept ready beyond the awake tasks, while any is awake. */
   spare: number
+  /** Never fewer than this, also while every task sleeps (default 0): each is a machine paid for day and night. */
+  idle?: number
   /** Minutes there must have been too many before some go. */
   downAfterMinutes: number
 }
@@ -40,6 +42,8 @@ export class Workers {
     this.podsPath = `/api/v1/namespaces/${c.namespace}/pods`
   }
 
+  get idle(): number { return this.c.idle ?? 0 }
+
   /**
    * The right number. `need` is read after the call, so who asks counts; those who ask while one
    * already waits its turn share it.
@@ -53,7 +57,7 @@ export class Workers {
 
   private async once(need: () => Promise<WorkerNeed>): Promise<void> {
     const [have, n] = [await this.replicas(), await need()]
-    const want = n.count > 0 ? n.count + this.c.spare : 0
+    const want = Math.max(this.idle, n.count > 0 ? n.count + this.c.spare : 0)
     if (have <= want) {
       this.tooManySince = undefined
       if (have < want) await this.scale(have, want)
