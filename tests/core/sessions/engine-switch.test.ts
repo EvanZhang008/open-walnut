@@ -44,6 +44,8 @@ const edges = vi.hoisted(() => ({
   outlives: new Set<string>(),
   /** What a remote host says it can run (core/agents/host-engines.ts). */
   hostEngines: {} as Record<string, Record<string, { installed: boolean; version: string | null; reason: string | null }>>,
+  /** What taking back a message on its way to a starting engine does (claude-code-session.ts withdrawUnsent); unset: none is. */
+  unsent: undefined as ((sid: string) => Promise<'none' | 'back' | 'gone'>) | undefined,
   /** His words a switch filed on the task's Threads (engine-switch-words.ts), with the session named. */
   filed: [] as Array<{ taskId: string; words: string | undefined; sid: string }>,
 }));
@@ -56,6 +58,7 @@ vi.mock('../../../src/providers/claude-code-session.js', async (orig) => {
   const sessionRunner = new Proxy(real.sessionRunner, {
     get: (t, k, r) => (k === 'hasWorkOutlivingTurn' ? (sid: string) => edges.outlives.has(sid)
       // A session in `outlives` has ended its model turn; the rest have no runner here.
+      : k === 'withdrawUnsent' ? async (sid: string) => edges.unsent?.(sid) ?? 'none'
       : k === 'isInTurn' ? (sid: string) => (edges.outlives.has(sid) ? false : null)
       : Reflect.get(t, k, r)),
   });
@@ -164,7 +167,7 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   edges.starts.length = 0; edges.stops.length = 0; edges.writes.length = 0;
-  edges.filed.length = 0; edges.reads.length = 0; edges.stuck.clear(); edges.failFile = false; edges.failStart = false; edges.gate = edges.rowGate = edges.readGate = undefined; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined;
+  edges.filed.length = 0; edges.reads.length = 0; edges.stuck.clear(); edges.failFile = false; edges.failStart = false; edges.gate = edges.rowGate = edges.readGate = undefined; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined; edges.unsent = undefined;
   // The queue store keeps a copy in memory: a row an earlier test left (no runner consumes it here) must not make this one busy.
   await mutateStore((st) => { st.queues = {}; }, false, true);
   owner.clear();
@@ -874,6 +877,99 @@ describe('engine switch inside a task', () => {
     const res = await requestEngineSwitch({ taskId, engine: 'codex', message: 'Now.', source: 'ui' });
     expect(res.state).toBe('done');
     expect((await getStore()).queues[res.sessionId!]?.map((r) => r.message)).toEqual(['not delivered yet']);
+  });
+
+  describe('a message on its way to an engine that is still starting', () => {
+    /** The row a delivery holds while its engine starts; `back`: what withdrawUnsent makes of it. */
+    const onItsWay = async (sid: string, message: string) => {
+      const put = (status: string) => mutateStore((st) => { st.queues[sid] = [{ id: 'qm-way', sessionId: sid, message, status, sentBy: 'person', enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+      await put('processing');
+      edges.unsent = async () => { await put('pending'); return 'back'; };
+    };
+
+    it('goes with the task, and the turn it never began is not told as cut', async () => {
+      const { taskId, sid } = await taskOn('opencode');
+      await onItsWay(sid, 'Name one HERON.');
+      const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      expect((await getStore()).queues[res.sessionId!]).toMatchObject([{ id: 'qm-way', status: 'pending', message: expect.stringContaining('Name one HERON.') }]);
+      expect((await getStore()).queues[sid] ?? []).toEqual([]);
+      expect((await getStore()).queues[res.sessionId!]![0].message).not.toContain(TURN_CUT_NOTE);
+    });
+
+    it('takes along the conversation that only it carried, once; the session it left has it still for a switch back', async () => {
+      const { taskId } = await taskOn('claude');
+      // Picked with no message: what it carries waits for the first one.
+      const idle = (await requestEngineSwitch({ taskId, engine: 'opencode', source: 'ui' })).sessionId!;
+      const waits = (await getSessionByClaudeId(idle))!.switchContext!.text;
+      expect(waits).toContain('the magic word is PELICAN');
+      await updateSessionRecord(idle, { switchContext: undefined } as never);
+      await onItsWay(idle, `${waits}\n\nName one HERON.`);
+      // The earlier Claude session must not be resumed: this is about a session that starts from what is carried.
+      const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      const [row] = (await getStore()).queues[res.sessionId!]!;
+      expect(row.message.split('the magic word is PELICAN')).toHaveLength(2);
+      expect(row.message.trimEnd().endsWith('Name one HERON.')).toBe(true);
+      expect(row.message).not.toContain('held no conversation');
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ carried: { as: 'whole' }, carried_turns: 1 });
+      expect((await getSessionByClaudeId(idle))!.switchContext!.text).toBe(waits);
+    });
+
+    it('one its engine has just taken is a turn: a switch that waits for turns waits for it', async () => {
+      const { taskId, sid } = await taskOn('opencode');
+      edges.unsent = async () => { await updateSessionRecord(sid, { process_status: 'running' } as never); return 'gone'; };
+      const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui', when: 'turn_end' });
+      expect(res).toMatchObject({ state: 'pending', waitsFor: 'turn' });
+      expect(edges.stops).toEqual([]);
+    });
+
+    it('and a person\'s switch stops it as it stops any turn, and says so', async () => {
+      _setSwitchTurnStopMsForTesting(1);
+      const { taskId, sid } = await taskOn('opencode');
+      await mutateStore((st) => { st.queues[sid] = [{ id: 'qm-way', sessionId: sid, message: 'Name one HERON.', status: 'processing', enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+      edges.unsent = async () => { await updateSessionRecord(sid, { process_status: 'running' } as never); return 'gone'; };
+      await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', turn_cut: true });
+    });
+  });
+
+  it('a session that holds nothing of the conversation hands on what the session before it held', async () => {
+    const { taskId, sid } = await taskOn('claude');
+    const empty = (await requestEngineSwitch({ taskId, engine: 'opencode', source: 'ui' })).sessionId!;
+    // What it was given is nowhere any more: no message of it, no record of it.
+    await updateSessionRecord(empty, { switchContext: undefined } as never);
+    const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+    const given = (await getSessionByClaudeId(res.sessionId!))!.switchContext!.text;
+    expect(given).toContain('the magic word is PELICAN');
+    expect(given).not.toContain('held no conversation');
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ from_session_id: empty, carried_turns: 1 });
+    expect((await getSessionByClaudeId(sid))?.archived).toBe(true);
+  });
+
+  describe('the phase of the task once its switch is done', () => {
+    const phase = async (taskId: string) => (await getTask(taskId)).phase;
+
+    it('a turn the switch stopped, with nothing left to answer: handed back, as its end would have', async () => {
+      _setSwitchTurnStopMsForTesting(1);
+      const { taskId } = await taskOn('claude', { status: 'running' });
+      await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' } as never);
+      await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      await vi.waitFor(async () => expect(await phase(taskId)).toBe('NEED_ACTION'));
+    });
+
+    it('a message that went along is still to be answered: in progress', async () => {
+      const { taskId, sid } = await taskOn('claude');
+      await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' } as never);
+      await mutateStore((s) => { s.queues[sid] = [{ id: 'qm-n', sessionId: sid, message: 'not delivered yet', status: 'pending', enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+      await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      expect(await phase(taskId)).toBe('IN_PROGRESS');
+    });
+
+    it.each(['WAITING', 'COMPLETE', 'NEED_ACTION'])('%s stays', async (was) => {
+      const { taskId } = await taskOn('claude');
+      await updateTaskRaw(taskId, { phase: was } as never);
+      await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
+      expect(await phase(taskId)).toBe(was);
+    });
   });
 
   it('a restart in the middle of a resume still sends its message, once', async () => {

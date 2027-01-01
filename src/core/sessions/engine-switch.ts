@@ -1289,9 +1289,11 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     log.session.info('engine switch: waited for its host\'s server', { taskId, switchId: state.id, sessionId: old.claudeSessionId, host: old.host, waitedMs: Date.now() - from });
     return true;
   };
+  // By its record as it is now: a turn that began since this run read it stands only there for an engine with no owner to ask.
+  const inTurnNow = async () => (await turnHold(await tracker.getSessionByClaudeId(old.claudeSessionId).catch(() => null) ?? old, { queue: false, owner: true })) === 'turn';
   // A turn that started meanwhile (a trigger, a message its host wrote in, a background command's end) is never cut: the switch waits for it.
   const parkedByTurn = async (): Promise<EngineSwitchResult | null> => {
-    if (retiredEarly || state.from_host_lost || (await turnHold(old, { queue: false, owner: true })) !== 'turn') return null;
+    if (retiredEarly || state.from_host_lost || !await inTurnNow()) return null;
     await tm.updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching' ? { engine_switch: { ...state, state: 'pending', left_running: undefined, background_cut: undefined } } : null), { source: 'engine-switch', emitEvent: true });
     return await parkedAgain('turn');
   };
@@ -1308,7 +1310,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       if (parked) return parked;
     }
     // A turn running now (its own message still reads `processing` in the queue, so the hold may say `queue`).
-    if (opts.now && !holdsNothing(hold) && (await turnHold(old, { queue: false, owner: true })) === 'turn') {
+    if (opts.now && (!holdsNothing(hold) || sent === 'gone') && await inTurnNow()) {
       state = { ...state, turn_cut: true, ...(hold === 'person' ? { asked_person: true as const } : {}) };
       // On the task before the stop: a run after a restart still tells the new session its turn was cut.
       let mine = false;
@@ -1998,7 +2000,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const given = before?.ctx ?? ctx;
   const giver = before?.from ?? old;
   const unread = summary ? undefined : waiting ?? before?.unread;
-  const fromTurns = ownTurns(old, ctx, !!waiting);
+  const fromTurns = await ownTurns(old, ctx, !!waiting);
   const brief = summary ? { ...summary, asked: !!state.brief }
     : state.brief && given.messages.length ? { ...await briefOf(task, giver, given.messages, oldHost), by: 'walnut' as const, asked: true } : undefined;
   const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...transcriptGaps, ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(given.messages, {

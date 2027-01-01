@@ -93,19 +93,30 @@ export function frameAsWalnut(text: string, source: string | undefined, label?: 
  */
 export function frameLooseText(text: string): string {
   if (!text.trim()) return text;
-  const segments = parseSessionEnvelopes(text) ?? [{ kind: 'text' as const, text }];
+  // Walnut's hint blocks (hints/hint-format.ts) are framed already, whole: personTextOf reads past them. Taken out first,
+  // because the context a switch carries quotes earlier messages with their envelopes in: read as envelopes of this
+  // message, they cut the block in two, and what it quoted stood as words of the person.
+  const parts: string[] = [];
+  let at = 0;
   let changed = false;
-  const out = segments.map((s) => {
-    if (s.kind === 'envelope') return s.envelope.raw;
-    // Walnut's hint blocks (hints/hint-format.ts) are framed already: personTextOf reads past them.
-    const blocks = hintBlocksIn(s.text);
-    let rest = s.text;
-    for (const b of blocks) rest = rest.replace(b, '');
-    if (!rest.trim()) return s.text;
-    changed = true;
-    return [...blocks, buildWalnutNote(rest.trim())].join('\n\n');
-  });
-  return changed ? out.filter((t) => t.trim()).join('\n\n') : text;
+  const loose = (piece: string) => {
+    if (!piece.trim()) return;
+    for (const s of parseSessionEnvelopes(piece) ?? [{ kind: 'text' as const, text: piece }]) {
+      if (s.kind === 'envelope') parts.push(s.envelope.raw);
+      else if (s.text.trim()) { changed = true; parts.push(buildWalnutNote(s.text.trim())); }
+    }
+  };
+  // A block quoted inside another message's envelope is that message's text.
+  const messages = (parseSessionEnvelopes(text) ?? []).flatMap((s) => (s.kind === 'envelope' ? [s.envelope.raw] : []));
+  for (const block of hintBlocksIn(text)) {
+    const from = text.indexOf(block, at);
+    if (from < 0 || messages.some((m) => { const start = text.indexOf(m); return start >= at && start < from && start + m.length >= from + block.length; })) continue;
+    loose(text.slice(at, from));
+    parts.push(block);
+    at = from + block.length;
+  }
+  loose(text.slice(at));
+  return changed ? parts.join('\n\n') : text;
 }
 
 /**

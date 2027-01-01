@@ -122,6 +122,18 @@ describe('frameLooseText (the net in front of every message)', () => {
     expect(frameLooseText(hint)).toBe(hint)
     expect(frameLooseText(`${hint}\n\n${a}`)).toBe(`${hint}\n\n${a}`)
   })
+  it('a hint block that quotes another message stays whole, and words beside it are still framed', () => {
+    const quoted = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'completed' }, body: 'The garden shed is painted.' })
+    const block = renderHintBlock('engine-switch', `### User\nPaint the shed\n\n### User\n${quoted}\n\n### Assistant\nIt is painted.`)
+    expect(frameLooseText(block)).toBe(block)
+    const framed = frameLooseText(`${block}\n\nThe workspace moved.`)
+    expect(framed.startsWith(`${block}\n\n<walnut-message`)).toBe(true)
+    expect(transcriptSentBy({ role: 'user', text: framed.slice(block.length).trim() })).toBe('agent')
+    // The other way round: a message whose words quote a hint block is one message.
+    const outer = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'completed' }, body: `It said:\n${renderHintBlock('rich-output', 'Use tables.')}\nThat is all.` })
+    expect(frameLooseText(outer)).toBe(outer)
+  })
+
   it('a framed note is a rider the timeline folds, so the person\'s words after it stay the body', () => {
     const lead = frameLooseText(`${a}\n\nIts status now (Walnut's record): Completed.\n\n${b}`)
     const split = splitLeadingRiders(`${lead}\n\nShip it.`)!
