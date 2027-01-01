@@ -15,7 +15,7 @@ vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: 
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { migrateSessionQueue } from '../../src/core/session-queue-park.js'
 import { endPersonStop, markPersonStop, personStopHolds, personStopNow } from '../../src/core/sessions/person-stop.js'
-import { stageAcpSessionIdMigration, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { getSessionByClaudeId, stageAcpSessionIdMigration, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { keptWork } from '../../src/lib/kept-work.js'
 import { harness, probeSetup, probeTeardown, SID, type Harness } from '../helpers/runner-probe-harness.js'
 
@@ -134,8 +134,10 @@ describe('a message sent while the session gets another id', () => {
     await replaced(acp, THIRD_ID)
     await markPersonStop(SID, 'person', 'turn')
     expect(await personStopNow(THIRD_ID)).toMatchObject({ by: 'person' })
-    expect(await personStopHolds(SID, 'agent')).not.toBeNull()
-    expect(await personStopHolds(SID, 'ui')).toBeNull()
+    const redirect = await getSessionByClaudeId(SID)
+    expect(redirect?.archived).toBe(true)
+    expect(await personStopHolds(SID, 'agent', redirect)).not.toBeNull()
+    expect(await personStopHolds(SID, 'ui', redirect)).toBeNull()
     expect(await personStopNow(THIRD_ID)).toBeNull()
     await enqueueMessage(SID, 'now the door')
     internals.drainAcpUnderNewId(acp, SID, true)

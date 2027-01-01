@@ -184,7 +184,8 @@ export async function undoPersonStop(sessionId: string, why: string): Promise<'o
 export async function personStopHolds(
   sessionId: string, source: string | undefined, row?: SessionRecord | null,
 ): Promise<PersonStop | null> {
-  const stop = row === undefined ? await personStopNow(sessionId) : heldByPersonStop(row);
+  // An archived row may be a replaced id's redirect, which holds no mark of its own.
+  const stop = row === undefined || row?.archived ? await personStopNow(sessionId) : heldByPersonStop(row);
   if (!stop) return null;
   if (!endsPersonStop(stop, source)) return stop;
   await endPersonStop(sessionId, `a message (${source})`);
