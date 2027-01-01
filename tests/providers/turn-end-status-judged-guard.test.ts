@@ -554,6 +554,7 @@ const PASSED_IN = new Map<string, { count: number; reason: string }>([
  * before the call, kept with its reason and the arguments as written (squashed), in order.
  */
 const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
+  ['src/core/session-health-monitor.ts > SessionHealthMonitor > checkInner', { args: ['updates'], reason: 'the end of a process its probe found gone, built before the call from the task\'s phase and whether its output holds a result: a value, run by nothing' }],
   ['src/core/hints/hint-send.ts > writeHintState', { args: ['patch'], reason: 'a patch the caller\'s change function built before the write: a value, run by nothing' }],
   ['src/core/sessions/instruction-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
   ['src/core/sessions/place-notice.ts > recordTold', { args: ['patch'], reason: 'the patch its predicate fills (CHANGES_OUTSIDE): a value, run by nothing' }],
@@ -564,6 +565,7 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
 
 /** Conditional writes judged since CHECKED was last counted whose functions change nothing: the site, and why it is one. */
 const JUDGED_CLEAN = new Map<string, string>([
+  ['src/core/session-health-monitor.ts > SessionHealthMonitor > checkInner > writeDeath', 'the end of a process its probe found gone (writeDeath); its predicate only compares the row\'s status, its time and its pid with the row that was probed, and a null answer means the turn ended or went on meanwhile, so that row stands'],
   ['src/core/pods/sessions-back.ts > bringBack', 'both patches are the loss mark alone, no status: a session brought back after its machine was lost, built from the row as it is in the write; their predicates only read that mark and whether its CLI is up, and a null answer means the mark is another loss\'s or its turn is not told yet'],
   ['src/core/sessions/task-complete-stop.ts > oweUntilAwayWorkKnown', 'the patch is the stop still owed to the host, no status; its predicate only asks that it is not owed already, and a null answer means it is'],
   ['src/core/sessions/kept-session-patch.ts > patchKeptSession', 'the patch is the note alone, no status, so a person\'s end stands; its predicate only compares the note with the one the text was settled against, and a lost race is read from the write\'s answer and settled again'],
