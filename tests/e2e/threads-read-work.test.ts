@@ -41,6 +41,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { log } from '../../src/logging/index.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
+import { SHAPES } from '../../src/core/org/thread-shapes.js'
 import { markClosedThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { treeAround } from '../../src/core/same-ask-tree.js'
@@ -181,8 +182,13 @@ beforeAll(async () => {
   await markClosedThreads()
   // The boot's status passes over the board, before anything is counted.
   await settleUserStatusSync()
-  // The start's own look for cards with nothing left for him (thread-settle-run.ts), 10 s in, reads every node.
-  await vi.waitFor(() => { expect(told.mock.calls.some(([what]) => what === 'org threads: settled sweep done')).toBe(true) }, { timeout: 60_000, interval: 200 })
+  // The start's own look for cards with nothing left for him (thread-settle-run.ts), 10 s in, reads every node. Beside it each
+  // step every install makes of its older cards (thread-shapes.ts) writes every node's file, and on a slow machine ends after it.
+  const logged = (what: string, step?: string): boolean => told.mock.calls.some(([said, more]) => said === what && (!step || (more as { step?: string } | undefined)?.step === step))
+  await vi.waitFor(() => {
+    expect(logged('org threads: settled sweep done'), 'the settled sweep').toBe(true)
+    for (const step of SHAPES) expect(logged('org threads: older cards changed by a step every install makes', step), step).toBe(true)
+  }, { timeout: 180_000, interval: 200 })
   told.mockRestore()
 }, 600_000)
 
