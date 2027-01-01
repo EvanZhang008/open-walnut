@@ -151,7 +151,7 @@ final class AnyFileUITests: XCTestCase {
     @MainActor func testAWebPageIsSharedAsItsFile() async throws { try await readsAndShares("page.html", "Garden club page") }
 
     /// A note's only line names the file, so a tap on that line is a tap on the name.
-    @MainActor private func opensFromANote(_ note: String, _ name: String, paints band: ClosedRange<Double>) async throws {
+    @MainActor private func openFileOfNote(_ note: String, _ name: String) async throws -> XCUIApplication {
         let app = try await openChat()
         app.tab(.notes).tap()
         let row = app.staticTexts[note]
@@ -161,6 +161,11 @@ final class AnyFileUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(editor, "hittable == true", timeout: 10))
         shot(app, "note-\(name)")
         editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 50, dy: 26)).tap()
+        return app
+    }
+
+    @MainActor private func opensFromANote(_ note: String, _ name: String, paints band: ClosedRange<Double>) async throws {
+        let app = try await openFileOfNote(note, name)
         XCTAssertTrue(element(app, "session.file.preview").waitForExistence(timeout: 30), "\(name) did not open from the note")
         let painted = await paints(app, band: band)
         shot(app, "note-open-\(name)")
@@ -171,7 +176,17 @@ final class AnyFileUITests: XCTestCase {
     }
 
     @MainActor func testARecordingInANoteOpensAndCanBeSaved() async throws {
-        try await opensFromANote("Oven bell", "bell.wav", paints: 0.16 ... 0.97)
+        let app = try await openFileOfNote("Oven bell", "bell.wav")
+        XCTAssertTrue(element(app, "session.media.player").waitForExistence(timeout: 30), "bell.wav did not open from the note")
+        XCTAssertTrue(app.staticTexts["Preparing media\u{2026}"].waitForNonExistence(timeout: 30))
+        shot(app, "note-open-bell.wav")
+        XCTAssertTrue(app.buttons["Play"].firstMatch.exists || app.buttons["Play/Pause"].firstMatch.exists, "no play button for bell.wav")
+        element(app, "session.media.share").tap()
+        shareSheet(app, "bell.wav")
+        // A file the player refuses takes the player away.
+        XCTAssertTrue(element(app, "session.media.player").exists)
+        XCTAssertFalse(element(app, "session.media.retry").exists)
+        done(app)
     }
     @MainActor func testAPDFInANoteOpensAndCanBeSaved() async throws {
         try await opensFromANote("Club plan", "plan.pdf", paints: 0.22 ... 0.9)

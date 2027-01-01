@@ -9,7 +9,7 @@ enum NoteFileReference {
 
     /// The types the server's note attachment route serves, pictures aside: ATTACHMENT_MIME in src/web/routes/notes-v2.ts
     /// and src/core/notes/linked-files.ts (kept the same by tests/ios/note-file-types-parity-guard.test.ts).
-    private static let served: Set<String> = [
+    static let served: Set<String> = [
         "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
         "m4a", "mp3", "wav", "aac", "aiff", "caf", "mp4", "m4v", "mov",
         "txt", "log", "srt", "csv", "tsv", "json", "html", "htm", "zip", "epub", "rtf", "pages", "numbers",
@@ -57,7 +57,7 @@ enum NoteFileReference {
     }
 }
 
-/// A file a note names, over the note.
+/// A file a note names, over the note. Presented with `sessionFileSheet`, which keeps its player.
 struct NoteFileSheet: View {
     struct Target: Identifiable, Equatable {
         let file: String
@@ -70,12 +70,20 @@ struct NoteFileSheet: View {
 
     var body: some View {
         NavigationStack {
-            AnyFileView(path: target.file, host: nil, loader: .noteFile(note: target.note))
+            content
                 .navigationTitle((target.file as NSString).lastPathComponent)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
                 }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if SessionMediaKind.isPlayable(target.file) {
+            SessionMediaView(path: target.file, host: nil, makeLoader: { .noteFile(note: target.note) })
+        } else {
+            AnyFileView(path: target.file, host: nil, loader: .noteFile(note: target.note))
         }
     }
 }

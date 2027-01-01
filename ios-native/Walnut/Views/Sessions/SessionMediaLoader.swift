@@ -6,8 +6,8 @@ enum SessionMediaKind: Equatable {
 
     static func forPath(_ path: String) -> Self? {
         switch (path as NSString).pathExtension.lowercased() {
-        case "mp4", "m4v", "mov": return .video
-        case "mp3", "m4a", "wav": return .audio
+        case "mp4", "m4v", "mov", "3gp": return .video
+        case "mp3", "m4a", "wav", "aac", "aif", "aiff", "caf", "flac": return .audio
         case "webm", "ogg", "oga", "ogv": return .unsupported
         default: return nil
         }
@@ -46,6 +46,14 @@ enum SessionMediaDownload {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 300
         return request
+    }
+
+    /// What the player plays. The server's media read knows only some of those types (RAW_INLINE_MIME in
+    /// src/web/routes/file-content.ts) and would read the others as text, so they come as a download.
+    static func mediaRequest(path: String, host: String?) throws -> URLRequest {
+        let known: Set<String> = ["mp4", "m4v", "mov", "mp3", "m4a", "wav"]
+        return try known.contains((path as NSString).pathExtension.lowercased())
+            ? request(path: path, host: host) : fileRequest(path: path, host: host)
     }
 
     /// The same read as a download: the exact bytes of a file of any type.
@@ -125,7 +133,7 @@ final class SessionMediaLoader {
          download: @escaping SessionMediaDownload.Download = { request in
              try await AppHTTP.session.download(for: request)
          },
-         makeRequest: @escaping (String, String?) throws -> URLRequest = SessionMediaDownload.request,
+         makeRequest: @escaping (String, String?) throws -> URLRequest = SessionMediaDownload.mediaRequest,
          unauthorized: @escaping SessionMediaDownload.NotifyUnauthorized = SessionMediaDownload.notifyUnauthorized,
          accepts: @escaping (String) -> Bool = SessionMediaKind.isPlayable) {
         self.directory = directory
