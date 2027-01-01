@@ -7,11 +7,14 @@
  * reading starts afresh:
  *   - the next line starts with a letter or `#` and stands below a blank line. No list, quote, table or
  *     paragraph goes on there, so markdown-it starts a new block at the top level, whatever was above;
- *   - but code whose fence is open and an HTML block that waits for its end go on: a piece that ends in
- *     one is not cut there (`closed`);
- *   - nor is one that leaves a tag open: what follows would be inside it. The DOM parser itself is asked;
+ *   - but code whose fence is open and an HTML block that waits for its end go on: no cut there (`ends`);
+ *   - nor where a tag is open: what follows would be inside it. The DOM parser itself is asked (`closes`);
  *   - link definitions hold for the whole note, so the pieces with a `[` are read with all of them.
- * Writing starts afresh at every block with text of its own: only a list looks at the block above it.
+ * A text with no such place is read as a whole, once.
+ *
+ * Writing starts afresh at a block with text of its own when the serializer has nothing left to do above it:
+ * a list looks at the block above it, and where marked texts touch, the serializer moves the marks of all but
+ * the last off the spaces and signs at their edges only while it writes the blocks below (`settled`).
  * tests/web/notes-roundtrip/note-pieces.test.ts holds both against the whole.
  */
 import { createDocument, type Editor } from '@tiptap/core';
@@ -25,13 +28,23 @@ interface Piece {
   tokens: Token[];
   /** The link definitions in it. */
   defines: References;
-  /** Nothing in it goes on in the text below. */
-  closed: boolean;
+  /** The lines a block starts on with no tag open above it. */
+  breaks: Set<number>;
+  /** By its blocks and tags, nothing in it goes on in the text below. */
+  ends: boolean;
+  /** It has HTML, which only the DOM parser can tell the end of. */
+  tags: boolean;
+  /** What `closes` found. */
+  closed?: boolean;
   /** Its blocks, once they were asked for. */
   blocks?: readonly Doc[];
 }
-interface Run { nodes: Doc[]; text: string }
-interface Read { pieces: Piece[]; refs: References | null; doc?: Doc; tokens?: Token[] }
+/** Blocks written in one go; `settled`: nothing of them waits for the blocks below. */
+interface Run { nodes: Doc[]; text: string; settled: boolean }
+/** What of the serializer's state is read here. A mark that was closed waits in `inlines` for its edges to be trimmed. */
+interface Writing { out: string; inlines: Array<{ start?: number; end?: number }> }
+type Write = (state: Writing, ...rest: unknown[]) => void;
+interface Read { pieces: Piece[]; doc?: Doc; tokens?: Token[] }
 
 /** About one line in this many that a piece could start with does start one: some 1,000 characters a piece. */
 const APART = 8;
@@ -40,6 +53,10 @@ const START = /(?:\r\n|\n|\r(?!\n))[ \t]*(?:\r\n|\n|\r)(?=([\p{L}#][^\r\n]{0,63}
 /** Texts of more than one piece kept as they were read: a save reads four. */
 const READS = 6;
 const CHECKBOX = /^<input class="task-list-item-checkbox"/;
+const TAG = /<!--[\s\S]*?-->|<(\/?)([a-z][^\s>/]*)(?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+const VOID = /^(?:area|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
+/** The first letters of a text, which tell it from another. */
+const headOf = (text: string): string => text.slice(0, 64);
 
 /** Told by its own words, so an edit elsewhere never moves where a piece starts. */
 function starts(line: string): boolean {
@@ -47,6 +64,8 @@ function starts(line: string): boolean {
   for (let i = 0; i < line.length; i++) hash = Math.imul(hash ^ line.charCodeAt(i), 0x01000193);
   return ((hash ^ (hash >>> 15)) >>> 0) % APART === 0;
 }
+
+const linesIn = (text: string): number => text.split(/\r\n|\n|\r/).length - 1;
 
 class Pieces {
   private readonly known = new Map<string, Piece>();
@@ -56,12 +75,25 @@ class Pieces {
   private readonly written = { top: new WeakMap<Doc, Run>(), below: new WeakMap<Doc, Run>() };
   /** The definitions the text being read has elsewhere. */
   private refs: References | null = null;
+  /** The heads of texts that had no place to cut: they are not tried in parts again. */
+  private readonly endless = new Set<string>();
+  /** The editor's parser, given the HTML of tokens that are read already. */
+  private readonly parser: { parse(text: string): string };
+  private html = '';
+  /** The editor's serializer, which tells its state. */
+  private readonly serializer: { serialize(content: Fragment): string };
+  private state: Writing | null = null;
 
   constructor(private readonly ed: Editor) {
     ed.storage.markdown.parser.parse(''); // it adds the editor's own rules to markdown-it
     this.md.core.ruler.before('block', 'note_references', (state: { env: { references?: References } }) => {
       if (this.refs) state.env.references = { ...this.refs };
     });
+    const { parser, serializer } = ed.storage.markdown;
+    this.parser = Object.create(parser, { md: { value: Object.create(parser.md, { render: { value: () => this.html } }) } }) as typeof parser;
+    const { nodes, marks } = serializer as unknown as { nodes: Record<string, Write>; marks: object };
+    const told = Object.fromEntries(Object.entries(nodes).map(([name, write]): [string, Write] => [name, (state, ...rest) => { this.state = state; write(state, ...rest); }]));
+    this.serializer = Object.create(serializer, { nodes: { value: told }, marks: { value: marks } }) as typeof serializer;
   }
 
   private get md() { return this.ed.storage.markdown.parser.md; }
@@ -69,8 +101,7 @@ class Pieces {
   doc(text: string): Doc {
     const read = this.read(text);
     if (!read.doc) {
-      const blocks = this.with(read.refs, () => read.pieces.map((p) => this.blocksOf(p)));
-      read.doc = this.ed.schema.topNodeType.create(null, blocks.flat());
+      read.doc = this.ed.schema.topNodeType.create(null, read.pieces.flatMap((p) => this.blocksOf(p)));
     }
     return read.doc;
   }
@@ -99,9 +130,9 @@ class Pieces {
         const own = JSON.stringify(refs);
         pieces = this.with(refs, () => pieces.map((p) => (p.text.includes('[') ? this.piece(p.text, own) : p)));
         // A definition can take a tag for a part of a link: then the pieces are not what they were cut as.
-        if (pieces.slice(0, -1).some((p) => !p.closed)) pieces = [this.piece(text, '')];
+        if (pieces.slice(0, -1).some((p) => !this.closes(p))) pieces = [this.piece(text, '')];
       }
-      read = { pieces, refs: pieces.length > 1 ? refs : null };
+      read = { pieces };
     }
     if (read.pieces.length > 1) {
       this.reads.set(text, read);
@@ -111,18 +142,12 @@ class Pieces {
   }
 
   private cut(text: string): Piece[] {
+    const places = [...text.matchAll(START)].filter((m) => starts(m[1]!)).map((m) => m.index + m[0].length);
     const pieces: Piece[] = [];
-    let from = 0, least = 0;
-    for (const m of text.matchAll(START)) {
-      const to = m.index + m[0].length;
-      if (to < least || !starts(m[1]!)) continue;
-      const piece = this.piece(text.slice(from, to), '');
-      // One that goes on is tried again at twice its length, so a tag open to the end costs two readings, not one a line.
-      if (!piece.closed) { least = from + 2 * piece.text.length; continue; }
-      pieces.push(piece);
-      from = to;
+    for (let from = 0, to: number; from < text.length || !pieces.length; from = to) {
+      to = this.endOf(text, from, places.filter((p) => p > from)) ?? text.length;
+      pieces.push(this.piece(text.slice(from, to), ''));
     }
-    pieces.push(this.piece(text.slice(from), ''));
     // The least used go first.
     for (const [key, p] of this.known) {
       if (this.size <= 200_000 + 8 * text.length) break;
@@ -132,6 +157,34 @@ class Pieces {
     return pieces;
   }
 
+  /** Which of `places` the piece from `from` ends at; undefined: it goes on to the end of the text. */
+  private endOf(text: string, from: number, places: number[]): number | undefined {
+    if (!places.length) return undefined;
+    const head = headOf(text.slice(from)), long = text.length - from;
+    const ends = (to: number): boolean => this.closes(this.piece(text.slice(from, to), ''));
+    if (!this.endless.has(head)) {
+      // What goes on is tried again at twice its length, while the tries together stay shorter than the text.
+      for (let i = 0, least = 0; i < places.length && (!i || (places[i]! - from) * 3 < long); i++) {
+        if (places[i]! - from < least) continue;
+        if (ends(places[i]!)) return places[i];
+        least = (places[i]! - from) * 2;
+      }
+    }
+    const { breaks } = this.piece(text.slice(from), '');
+    let line = 0, at = from;
+    for (const to of places) {
+      line += linesIn(text.slice(at, to));
+      at = to;
+      if (!breaks.has(line)) continue;
+      if (!ends(to)) break;
+      this.endless.delete(head);
+      return to;
+    }
+    if (this.endless.size > 100) this.endless.clear();
+    this.endless.add(head);
+    return undefined;
+  }
+
   private piece(text: string, refs: string): Piece {
     const key = `${refs}\n${text}`;
     let piece = this.known.get(key);
@@ -139,33 +192,52 @@ class Pieces {
     else {
       const env: { references?: References } = {};
       const tokens = this.md.parse(text, env) as Token[];
-      const lines = text.split(/\r\n|\n|\r/).length - 1;
-      piece = { text, lines, tokens, defines: refs ? {} : env.references ?? {}, closed: this.closes(text, tokens, lines) };
+      piece = { text, tokens, defines: refs ? {} : env.references ?? {}, ...this.openIn(tokens, linesIn(text)) };
       this.size += text.length;
     }
     this.known.set(key, piece);
     return piece;
   }
 
-  private closes(text: string, tokens: Token[], lines: number): boolean {
+  private openIn(tokens: Token[], lines: number): Pick<Piece, 'lines' | 'breaks' | 'ends' | 'tags'> {
+    const breaks = new Set<number>(), open: string[] = [];
     let last: Token | null = null, shows = false, tags = false;
     for (const t of tokens) {
-      if (t.level === 0 && t.map) { last = t; shows ||= t.type !== 'html_block'; }
-      tags ||= t.type === 'html_block' || !!t.children?.some((c) => c.type === 'html_inline' && !CHECKBOX.test(c.content));
+      if (t.level === 0 && t.map) {
+        // With no block of its own above (a comment alone) a piece would load as an empty paragraph.
+        if (shows && !open.length) breaks.add(t.map[0]);
+        last = t;
+        shows ||= t.type !== 'html_block';
+      }
+      for (const html of t.type === 'html_block' ? [t] : t.children?.filter((c) => c.type === 'html_inline' && !CHECKBOX.test(c.content)) ?? []) {
+        tags = true;
+        for (const [, end, name] of html.content.matchAll(TAG)) {
+          if (!name || VOID.test(name)) continue;
+          if (!end) { open.push(name.toLowerCase()); continue; }
+          const at = open.lastIndexOf(name.toLowerCase());
+          if (at >= 0) open.length = at;
+        }
+      }
     }
-    // With no block of its own (a comment alone) it would load as an empty paragraph.
-    if (!shows) return false;
     // One that ended has the blank line below it left over.
-    if ((last!.type === 'fence' || last!.type === 'html_block') && last!.map![1] >= lines) return false;
-    if (!tags) return true;
-    const body = new window.DOMParser().parseFromString(`<body>${this.md.render(text) as string}<wnut-end></wnut-end></body>`, 'text/html').body;
-    return body.lastChild?.nodeName.toLowerCase() === 'wnut-end';
+    const goesOn = (last?.type === 'fence' || last?.type === 'html_block') && last.map![1] >= lines;
+    return { lines, breaks, tags, ends: shows && !open.length && !goesOn };
+  }
+
+  private closes(p: Piece): boolean {
+    if (!p.ends || !p.tags) return p.ends;
+    return p.closed ??= new window.DOMParser().parseFromString(`<body>${this.htmlOf(p)}<wnut-end></wnut-end></body>`, 'text/html').body.lastChild?.nodeName.toLowerCase() === 'wnut-end';
+  }
+
+  private htmlOf(p: Piece): string {
+    const { renderer, options } = this.md as unknown as { renderer: { render(tokens: Token[], options: object, env: object): string }; options: object };
+    return renderer.render(p.tokens, options, {});
   }
 
   private blocksOf(p: Piece): readonly Doc[] {
     if (!p.blocks) {
-      const html = this.ed.storage.markdown.parser.parse(p.text) as string;
-      p.blocks = createDocument(html, this.ed.schema, this.ed.options.parseOptions).content.content;
+      this.html = this.htmlOf(p);
+      p.blocks = createDocument(this.parser.parse(p.text), this.ed.schema, this.ed.options.parseOptions).content.content;
     }
     return p.blocks;
   }
@@ -177,27 +249,51 @@ class Pieces {
 
   /** The document in the editor's spelling. */
   spell(doc: Doc): string {
-    const serialize = (nodes: readonly Doc[]): string => this.ed.storage.markdown.serializer.serialize(Fragment.from(nodes as Doc[])) as string;
-    const runs: Doc[][] = [];
-    doc.forEach((node) => {
-      const text = node.isTextblock ? node.firstChild?.text : undefined;
-      if (!runs.length || (text && starts(text.slice(0, 64)))) runs.push([node]); else runs[runs.length - 1]!.push(node);
-    });
-    let out = '';
-    for (const nodes of runs) {
-      // At the top of a note a mark is written another way than below a block.
-      const top = nodes === runs[0], place = top ? this.written.top : this.written.below;
-      let known = place.get(nodes[0]!);
-      if (!known || known.nodes.length !== nodes.length || !known.nodes.every((n, k) => n === nodes[k])) {
-        const text = top ? serialize(nodes) : serialize([this.ed.schema.nodes.horizontalRule!.create(), ...nodes]).slice('---\n\n'.length);
-        place.set(nodes[0]!, known = { nodes, text });
-      }
-      if (top) { out = known.text; continue; }
-      // Blocks that write nothing leave no blank line of their own: the whole tells where it goes.
-      if (!known.text) return serialize(doc.content.content);
-      out += (!out || out.endsWith('\n') ? '\n' : '\n\n') + known.text;
+    const blocks = doc.content.content, end = blocks.length;
+    const mayStart = (i: number): boolean => { const text = blocks[i]!.isTextblock ? blocks[i]!.firstChild?.text : undefined; return !!text && starts(headOf(text)); };
+    // At the top of a note a mark is written another way than below a block.
+    const place = (i: number): WeakMap<Doc, Run> => (i ? this.written.below : this.written.top);
+    const known = (i: number): Run | undefined => {
+      const run = place(i).get(blocks[i]!), next = i + (run?.nodes.length ?? 0);
+      return run?.nodes.every((n, k) => n === blocks[i + k]) && (next === end || (run.settled && mayStart(next))) ? run : undefined;
+    };
+    let out = '', i = 0;
+    const add = (run: Run): void => {
+      // Blocks that write nothing leave no blank line of their own.
+      if (run.text) out += (!i ? '' : !out || out.endsWith('\n') ? '\n' : '\n\n') + run.text;
+      i += run.nodes.length;
+    };
+    while (i < end) {
+      const run = known(i);
+      if (run) add(run); else this.write(blocks, i, mayStart, (nodes, text, settled) => { const made = { nodes, text, settled }; place(i).set(nodes[0]!, made); add(made); return i < end && !known(i); });
     }
     return out;
+  }
+
+  /**
+   * Writes the blocks from `first` on as the serializer writes the whole note, and gives what it wrote to `put`
+   * in runs, each ending where the next can start, until `put` says that what follows is written already.
+   */
+  private write(blocks: readonly Doc[], first: number, mayStart: (i: number) => boolean, put: (nodes: Doc[], text: string, settled: boolean) => boolean): void {
+    // A block that is not the first of the note is written below another one.
+    const above = first ? [this.ed.schema.nodes.horizontalRule!.create()] : [];
+    const content = Fragment.from([...above, ...blocks.slice(first)]);
+    content.forEach = (visit) => {
+      for (const node of above) visit(node, 0, 0);
+      let from = first, at = above.length ? this.state!.out.length + 2 : 0;
+      const settled = (): boolean => !this.state!.inlines.some((mark) => mark.start && mark.end);
+      for (let i = first; i < blocks.length; i++) {
+        if (i > from && this.state!.out.length > at && mayStart(i) && settled()) {
+          const { out } = this.state!;
+          if (!put(blocks.slice(from, i), out.slice(at), true)) return;
+          from = i;
+          at = out.length + (out.endsWith('\n') ? 1 : 2);
+        }
+        visit(blocks[i]!, 0, i - first + above.length);
+      }
+      put(blocks.slice(from), this.state!.out.slice(at), settled());
+    };
+    try { this.serializer.serialize(content); } finally { this.state = null; }
   }
 }
 

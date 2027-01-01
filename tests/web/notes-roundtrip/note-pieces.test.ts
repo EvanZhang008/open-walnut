@@ -12,6 +12,7 @@ import { layOut, makeNote, rng } from './keep-source-notes';
 import { EmptyAwareTaskItem } from '@/components/notes/extensions/empty-task-item';
 import { ListAutoJoin } from '@/components/notes/extensions/list-auto-join';
 import { normalizeForEditor } from '@/components/notes/notes-content-preprocess';
+import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
 import { piecesOf } from '@/components/notes/note-pieces';
 
 const editors: Editor[] = [];
@@ -31,13 +32,21 @@ afterEach(async () => {
 interface MdToken { type: string; tag: string; content: string; map: [number, number] | null; level: number; attrs: unknown; children: MdToken[] | null }
 const facts = (tokens: unknown): unknown => (tokens as MdToken[] | null)?.map((t) => [t.type, t.tag, t.content, t.map, t.level, t.attrs, facts(t.children)]);
 
+/** The whole's tokens as they are once their HTML was made, which fills in a picture's words. */
+function rendered(ed: Editor, text: string): unknown {
+  const md = ed.storage.markdown.parser.md as unknown as { parse(text: string, env: object): unknown; options: object; renderer: { render(tokens: unknown, options: object, env: object): string } };
+  const tokens = md.parse(text, {});
+  md.renderer.render(tokens, md.options, {});
+  return tokens;
+}
+
 /** `text` read and written by pieces and as a whole. */
 function sameAsWhole(ed: Editor, text: string, name: string): void {
   const { parser, serializer } = ed.storage.markdown;
   const whole: Doc = createDocument(parser.parse(text), ed.schema, ed.options.parseOptions);
   const pieces = piecesOf(ed), doc = pieces.doc(text);
   expect(doc.toJSON(), `the document of ${name}\n${text}`).toEqual(whole.toJSON());
-  expect(facts(pieces.tokens(text)), `the blocks and lines of ${name}\n${text}`).toEqual(facts(parser.md.parse(text, {})));
+  expect(facts(pieces.tokens(text)), `the blocks and lines of ${name}\n${text}`).toEqual(facts(rendered(ed, text)));
   const spelled = serializer.serialize(whole);
   expect(pieces.spell(doc), `the spelling of ${name}\n${text}`).toBe(spelled);
   expect(pieces.spell(whole), `the spelling of ${name}, no block known\n${text}`).toBe(spelled);
@@ -102,6 +111,49 @@ describe('a note read and written by pieces is the note read and written at once
       for (const again of [false, true]) expect(piecesOf(ed).spell(doc), `seed ${seed}${again ? ', written before' : ''}: ${doc.toString()}`).toBe(serializer.serialize(doc));
       const other = n.doc!.create(null, [...doc.content.content.slice(1), kinds[0]!()]);
       expect(piecesOf(ed).spell(other), `seed ${seed}, its blocks in another place: ${other.toString()}`).toBe(serializer.serialize(other));
+    }
+  });
+
+  // Nothing else holds this: where a save merges by lines, both sides it compares are written by pieces.
+  for (let part = 0; part < 4; part++) it(`marked texts that touch each other, part ${part + 1} of 4`, () => {
+    const ed = open(), { serializer } = ed.storage.markdown, n = ed.schema.nodes, m = ed.schema.marks;
+    const TEXTS = ['(see)', 'i', 'b.', '“x”', 'c ', ' b', '你好。', ' ', 'word', '*', '_a', '!', '[y]', 'two words', '.', '7)'];
+    const MARKS = [m.bold!.create(), m.italic!.create(), m.strike!.create(), m.code!.create(), m.link!.create({ href: 'https://e.x' })];
+    for (let seed = part * 5_000; seed < (part + 1) * 5_000; seed++) {
+      const r = rng(seed), some = <T,>(from: readonly T[]): T => from[Math.floor(r() * from.length)]!;
+      const inside = (): Doc[] => Array.from({ length: 1 + Math.floor(r() * 4) }, (_, i) => (i && r() < 0.05 ? n.hardBreak!.create() : ed.schema.text(some(TEXTS), MARKS.slice(0, 3).concat(r() < 0.2 ? MARKS.slice(3) : []).filter(() => r() < 0.4).reduce((set, mark) => mark.addToSet(set), [] as readonly (typeof MARKS)[number][]))));
+      const p = (): Doc => n.paragraph!.create(null, inside());
+      const cells = (type: string): Doc => n.tableRow!.create(null, [n[type]!.create(null, inside()), n[type]!.create(null, inside())]);
+      const block = (): Doc => {
+        const kind = r();
+        if (kind < 0.35) return p();
+        if (kind < 0.7) return n.paragraph!.create(null, ed.schema.text(`Plain ${Math.floor(r() * 400)}`));
+        if (kind < 0.76) return n.heading!.create({ level: 2 }, inside());
+        if (kind < 0.84) return n.bulletList!.create(null, [n.listItem!.create(null, p()), n.listItem!.create(null, [p(), p()])]);
+        if (kind < 0.9) return n.blockquote!.create(null, [p(), p()]);
+        if (kind < 0.95) return n.table!.create(null, [cells('tableHeader'), cells('tableCell')]);
+        return n.paragraph!.create();
+      };
+      const blocks = Array.from({ length: 2 + Math.floor(r() * 7) }, block), at = Math.floor(r() * blocks.length);
+      const other = [...blocks.slice(0, at), ...(r() < 0.5 ? [block()] : []), ...blocks.slice(at + 1)];
+      // The second note has the first one's blocks in it, written already, with another one or none at one place.
+      for (const [name, made] of [['first', blocks], ['written before', blocks], ['one block changed', other], ['and back', blocks]] as const) {
+        if (!made.length) continue;
+        const doc = n.doc!.create(null, made);
+        expect(piecesOf(ed).spell(doc), `seed ${seed}, ${name}: ${doc.toString()}`).toBe(serializer.serialize(doc));
+      }
+    }
+  });
+
+  it.each([['**(see)**_i_'], ['__b.__*it*'], ['**“x”**_i_'], ['_i___b.__*“x”*__b.__']])('typing below `%s` leaves that line as it is', (line) => {
+    const note = (typed: string): string => `Top line.\n\n${line}\n\nPear 74${typed}\n\nLast line.\n`, ed = open(note(''));
+    let seed = note('');
+    for (const typed of [...'abcdefghijklmnopqrstuvwxyz'].map((_, i, all) => all.slice(0, i + 1).join(''))) {
+      let at = 0;
+      ed.state.doc.descendants((node, pos) => { if (node.isTextblock && node.textContent.startsWith('Pear')) at = pos + node.nodeSize - 1; });
+      ed.view.dispatch(ed.state.tr.insertText(typed.at(-1)!, at));
+      seed = markdownKeepingSource(ed, seed);
+      expect(seed, `after ${typed}`).toBe(note(typed));
     }
   });
 
