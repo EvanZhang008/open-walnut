@@ -2585,6 +2585,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // Handle session click from chat: focus the associated task + open session column
   const handleSessionClick = useLeanCallback(async (sessionId: string) => {
     const recordOpen = recentOpenRecorder();
+    const detailOpen = !!focusedTask && !suppressDetail;
     openSessionOrToast(sessionId);
     // Fetch session to find its associated task
     try {
@@ -2592,7 +2593,11 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       if (session?.taskId) {
         const task = taskMapRef.current.get(session.taskId);
         // User locate action — bump nonce so TodoPanel auto-expands to it.
-        if (task) { recordOpen(task.id); setFocusScope('all'); setFocusedTask(task); setFocusNonce((n) => n + 1); }
+        if (task) {
+          recordOpen(task.id); setFocusScope('all'); setFocusedTask(task); setFocusNonce((n) => n + 1);
+          // The session's panel is what was asked for: the task's full-screen detail never opens over it (one already open stays).
+          if (!detailOpen) setSuppressDetail(true);
+        }
       }
     } catch { /* non-critical */ }
   }, [openSessionOrToast]);
