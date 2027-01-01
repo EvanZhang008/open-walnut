@@ -14,6 +14,8 @@ vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: 
 
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { migrateSessionQueue } from '../../src/core/session-queue-park.js'
+import { endPersonStop } from '../../src/core/sessions/person-stop.js'
+import { stageAcpSessionIdMigration, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { keptWork } from '../../src/lib/kept-work.js'
 import { harness, probeSetup, probeTeardown, SID, type Harness } from '../helpers/runner-probe-harness.js'
 
@@ -111,6 +113,16 @@ describe('a message sent while the session gets another id', () => {
     expect(sends).toEqual(['the first after the stop'])
     // A page that knows only an earlier id still finds the session.
     for (const id of [SID, from, THIRD_ID]) expect(internals.findAcpSession(id)).toBe(acp)
+  })
+
+  it('goes out when the word that ended the Stop was written to the id being replaced', async () => {
+    const { acp, sends } = fakeAcp()
+    await updateSessionRecord(SID, { engine: 'codex', acpRuntimeId: acp.runtimeId, process_status: 'idle', personStop: { id: 'stop-1', at: '2026-12-01T10:00:00.000Z', by: 'person', how: 'turn' } })
+    await stageAcpSessionIdMigration(SID, NEW_ID)
+    await endPersonStop(SID, 'a message (ui)')
+    await enqueueMessage(SID, 'go on with the shelf', { source: 'ui' } as never)
+    await replaced(acp)
+    await vi.waitFor(() => expect(sends).toEqual(['go on with the shelf']))
   })
 
   it('moves to the new id while a Stop is under way, and starts nothing beside it', async () => {

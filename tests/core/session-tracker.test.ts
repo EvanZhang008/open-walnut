@@ -37,6 +37,7 @@ import {
   getSessionsForTask,
   updateSessionRecord,
   updateSessionRecordConditionally,
+  getAcpIdentityReplacementTarget,
   batchUpdateSessionRecords,
   toSessionStatusSnapshot,
   emitSessionStatusChanged,
@@ -1637,6 +1638,24 @@ describe('ACP provider identity migration status versions', () => {
       statusRevision: original.statusRevision! + 2,
       statusUpdatedAt: redirect?.statusUpdatedAt,
     });
+  });
+
+  it('an update that still names the old id reaches the session, and is judged by its row', async () => {
+    await createSessionRecord('provider-old', 'task-1', 'proj', undefined, { initialProcessStatus: 'idle', engine: 'codex', acpRuntimeId: 'acp-runtime' });
+    const stop = { id: 'stop-1', at: '2026-12-01T10:00:00.000Z', by: 'person' as const, how: 'turn' as const };
+    await updateSessionRecord('provider-old', { personStop: stop });
+    await stageAcpSessionIdMigration('provider-old', 'provider-new');
+    expect((await getSessionByClaudeId('provider-new'))?.personStop).toEqual(stop);
+
+    const ended = await updateSessionRecordConditionally('provider-old', { personStop: undefined }, (row) => row.personStop?.id === stop.id);
+    expect(ended?.claudeSessionId).toBe('provider-new');
+    await updateSessionRecord('provider-old', { chatInputAt: '2026-12-01T10:01:00.000Z' });
+
+    const now = await getSessionByClaudeId('provider-new');
+    expect(now?.personStop).toBeUndefined();
+    expect(now).toMatchObject({ chatInputAt: '2026-12-01T10:01:00.000Z', archived: false });
+    // The redirect stays what it is until it is retired.
+    expect(getAcpIdentityReplacementTarget((await getSessionByClaudeId('provider-old'))!)).toBe('provider-new');
   });
 });
 

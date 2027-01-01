@@ -61,7 +61,7 @@ import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '../..')
-const DAEMON_BIN = path.join(REPO_ROOT, 'dist/daemon-binaries/daemon-darwin-arm64')
+const DAEMON_BIN = path.join(REPO_ROOT, `dist/daemon-binaries/daemon-${process.platform}-${process.arch}`)
 const WORKER_BUNDLE = path.join(REPO_ROOT, 'dist/daemon-binaries/acp-worker.js')
 const MOCK_AGENT = path.join(REPO_ROOT, 'tests/providers/mock-acp-agent.mjs')
 const MOCK_CLI = path.join(REPO_ROOT, 'tests/providers/mock-claude.mjs')

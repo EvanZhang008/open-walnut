@@ -3521,6 +3521,19 @@ function applyUpdateToSession(
 }
 
 /**
+ * The row an update of this id goes to. An id its provider replaced stays readable for a moment as a redirect, and who
+ * has not heard of the new id yet still writes to it: the write is about the session, so it goes to the session's row.
+ * Left on the redirect it was gone with it, and a person's word that ended a Stop ended it on the old row only: their
+ * message then waited as if the Stop still stood.
+ */
+function rowToUpdate(handle: Parameters<typeof prepared>[0], claudeSessionId: string): Record<string, any> | undefined {
+  const select = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?');
+  const row = select.get(claudeSessionId) as Record<string, any> | undefined;
+  const to = row && getAcpIdentityReplacementTarget({ archived: !!row.archived, archive_reason: row.archive_reason ?? undefined });
+  return (to && select.get(to) as Record<string, any> | undefined) || row;
+}
+
+/**
  * Update an existing session's fields.
  */
 export async function updateSessionRecord(
@@ -3543,9 +3556,7 @@ export async function updateSessionRecord(
       searchContentChanged = false;
       permissionChanged = false;
       afterCommit.length = 0;
-      const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
-        | Record<string, any>
-        | undefined;
+      const row = rowToUpdate(handle, claudeSessionId);
       if (!row) {
         throw new Error(`Session not found: ${claudeSessionId}`);
       }
@@ -3702,9 +3713,7 @@ export async function updateSessionRecordConditionally(
       searchContentChanged = false;
       permissionChanged = false;
       afterCommit.length = 0;
-      const row = prepared(handle, 'SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
-        | Record<string, any>
-        | undefined;
+      const row = rowToUpdate(handle, claudeSessionId);
       if (!row) return null;
       // The predicate reads the row whole (a notice's prompt hash, hint-send's prompt), unless the
       // caller judges the stub: the write itself goes from its stub.

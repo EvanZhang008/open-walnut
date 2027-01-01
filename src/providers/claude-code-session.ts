@@ -15415,7 +15415,10 @@ export class SessionRunner {
             }
             const providerSessionId = acpSession.sessionId ?? sendData.sessionId
             // Sent by a page that had not heard of the session's new id yet: its row waits under the old one.
-            if (providerSessionId !== sendData.sessionId) await migrateSessionQueue(sendData.sessionId, providerSessionId)
+            if (providerSessionId !== sendData.sessionId) {
+              await migrateSessionQueue(sendData.sessionId, providerSessionId)
+              if (stop) await (await import('../core/sessions/cold-hold.js')).releaseColdHolds(providerSessionId, 'a person spoke')
+            }
             await this.drainAcpQueue(acpSession, providerSessionId, { asked: true })
             void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait, sendData.sentAt, sendData.rows))
           } else if (this.sdkSessionMap.has(sendData.sessionId)) {
