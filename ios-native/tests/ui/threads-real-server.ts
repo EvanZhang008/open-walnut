@@ -105,7 +105,7 @@ async function until<T>(what: string, read: () => Promise<T | undefined | false 
   }
 }
 
-await call('PUT', '/api/config', { experimental: { ...LIVE_THREADS_FLAGS, message_reactions: true, threads_phone_light: true } })
+await call('PUT', '/api/config', { experimental: { ...LIVE_THREADS_FLAGS, message_reactions: true, threads_light_card: true } })
 await until('Threads are on', () => requestResponseNow())
 
 interface Walk { case: string; task: string; session: string; thread: string; sends: Send[]; replies: number }
