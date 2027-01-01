@@ -296,9 +296,12 @@ for (const [i, [w, h]] of ([[1568, 995], [390, 844]] as const).entries()) for (c
 }
 
 // He answers each question of a card, and may pick another option of the last one too while the agent has written nothing since (of each of
-// them, in every order: tests/web/three-picks-stay.test.ts).
+// them, in every order: tests/web/three-picks-stay.test.ts); and an answer he had before him goes with his pick, so nothing on the greyed
+// card says it needs him.
 const PICKS = [['list', 1568, 995], ['list', 390, 844], ['conversation', 1568, 995], ['conversation', 390, 844], ['lighter', 1568, 995], ['lighter', 390, 844], ['lighter conversation', 1568, 995], ['lighter conversation', 390, 844]] as const
 const optionOf = (card: Locator, label: string) => card.getByTestId('org-answer-option').filter({ hasText: label, visible: true })
+/** Where each option of the card stands, to a pixel. */
+const places = (card: Locator) => card.getByTestId('org-answer-option').filter({ visible: true }).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top))
 for (const [i, [view, w, h]] of PICKS.entries()) {
   test(`three questions of one card answered, another option of the last is still his to press: ${NAMES[view]}, ${w}`, async ({ page, request }) => {
     test.setTimeout(180_000)
@@ -311,6 +314,29 @@ for (const [i, [view, w, h]] of PICKS.entries()) {
     await expect(optionOf(card, FIRST.options[1]!), 'before the agent writes again').toBeEnabled({ timeout: 10_000 })
     await page.screenshot({ path: `${STILLS}/three-${view.replace(' ', '-')}-${w}.png` })
     await expect.poll(() => picked(request, task, n), { timeout: 20_000 }).toEqual(Object.fromEntries([FIRST, SECOND, THIRD].map((q) => [q.ask, q.options[0]])))
+  })
+
+  test(`an answer not read yet stands over the question he picks on, and nothing says it needs him then: ${NAMES[view]}, ${w}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `e${i}0`, thread = asking(n, FIRST), [his] = thread.messages
+    Object.assign(his!, { asks: 'Ready the rose bed', titledBy: 'ai' })
+    const said = (k: number, min: number, text: string, more: object = {}) => ({ name: `A${k}`, id: `rp-0000c5${n}00${k}`, at: at(min), filedAt: at(min), placed: true, kind: 'answer', from: 'answer', text, ...more })
+    his!.replies = [said(1, 40, 'The path is wet.', { acted: { how: 'ack', at: at(35) } }), said(2, 20, 'The path is swept.'), reply(n, FIRST, 15, 3)] as never[]
+    const { task, card } = await drawn(page, request, n, thread, view, [w, h]), option = optionOf(card, FIRST.options[1]!), says = card.getByText('Needs you', { exact: true }).filter({ visible: true })
+    await expect(says.first()).toBeVisible()
+    await option.scrollIntoViewIfNeeded()
+    await page.keyboard.press('Shift', { delay: 2_500 })
+    const was = await places(card)
+    await option.click()
+    await framesDrawn(page, 8)
+    await page.screenshot({ path: `${STILLS}/beside-${view.replace(' ', '-')}-${w}.png` })
+    await expect(says, 'from his press on').toHaveCount(0, { timeout: 1_000 })
+    const moved = async () => { const is = await places(card); return was.map((y, k) => Math.abs(y - is[k]!)).filter((by) => !(by <= 1)) }
+    expect(await moved(), 'nothing moves at his press').toEqual([])
+    await expect.poll(async () => (await picked(request, task, n))[FIRST.ask], { timeout: 20_000 }).toBe(FIRST.options[1])
+    await framesDrawn(page, 60)
+    await expect(says, 'and once it is stored').toHaveCount(0)
+    expect(await moved(), 'nor once it is stored').toEqual([])
   })
 }
 
