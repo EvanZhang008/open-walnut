@@ -48,6 +48,10 @@ ApprovalSheetUITests/testAPushLeadsWithItsSummaryAndApprovesWithATap	31.7	1
 ApprovalSheetUITests/testARequestThatRunsOutOfTimeWhileOpenSaysSo	49.0	1
 ApprovalSheetUITests/testAnOlderPinnedRequestIsStillApprovedHereWithATap	43.2	1
 ApprovalSheetUITests/testDenyDeniesAndSaysWhere	20.4	1
+ArtifactsUITests	270.0	3
+ArtifactsUITests/testTheOtherCardHasTheTagAndOffThereIsNothing	90.0	1
+ArtifactsUITests/testTheTagItsListAndAReviewsPage	90.0	1
+ArtifactsUITests/testTheTaskPageAndASearchForAReview	90.0	1
 AskQuestionCardUITests	96.3	4
 AskQuestionCardUITests/testEveryQuestionAndOptionIsOnScreen	18.1	1
 AskQuestionCardUITests/testSubmitGatesUntilAnsweredThenEmitsAnswers	22.4	1
