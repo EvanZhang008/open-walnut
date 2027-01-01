@@ -7,7 +7,7 @@
  *     branch its repository's configured source names, as itself or as the very same change under
  *     another hash (a land re-hashes commits);
  *   - every conversation on it and every file its tasks delivered are here, checked (saved.ts);
- *   - nothing runs in it, no message waits for it, and no open task has a session on it.
+ *   - nothing runs in it but what the task left behind at rest (manager.ts), no message waits for it, and no open task has a session on it.
  * Whatever is not known counts as not so: the pod stays, `task.pod.kept_reason` says why, and it is
  * looked at again every 6 hours. A reopened task calls it all off.
  *
@@ -159,6 +159,8 @@ export interface ClosingDeps {
   sleep(name: string): Promise<void>
   removeHost(name: string): Promise<void>
   busy(name: string): Promise<string | null>
+  /** What runs in it all the same: left behind by its task, it holds nothing (manager.ts). null: it did not say. */
+  left(name: string): Promise<string[] | null>
   pause(ms: number): Promise<void>
   /** Every session a record places on the pod. */
   sessionsOn(name: string): Promise<Array<{ id: string; taskId?: string; ran: boolean }>>
@@ -193,6 +195,7 @@ const real: ClosingDeps = {
   sleep: async (name) => (await import('./manager.js')).sleepPodQuiet(name),
   removeHost: async (name) => (await import('./manager.js')).removePodHost(name),
   busy: async (name) => (await import('./manager.js')).busyReason(name, false),
+  left: async (name) => await (await import('./host.js')).whatRunsIn(name),
   pause: (ms) => new Promise((r) => setTimeout(r, ms)),
   sessionsOn: async (name) => {
     const { listSessionsWhere } = await import('../session-tracker.js')
@@ -445,18 +448,27 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     why = await deps.busy(name)
     for (let looks = SETTLE_LOOKS; why && slept && looks > 0; looks--) { await deps.pause(SETTLE_LOOK_MS); why = await deps.busy(name) }
     if (why) return await keep(why, undefined, true)
-    let verdict: { ok: boolean; reasons: string[] }
-    let saved: SaveResult | null = null
-    try {
+    const look = async (): Promise<{ ok: boolean; reasons: string[]; saved: SaveResult | null }> => {
       const scan = parseScan(await deps.run(name, SCAN_SCRIPT, [String(COMMITS_MAX), String(PATCHES_MAX), String(REPOS_MAX)], 9 * 60_000))
       const elsewhere = await findElsewhere(name, scan, config)
       const sessions = await deps.sessionsOn(name)
       const tasks = await Promise.all([...new Set([taskId, ...sessions.flatMap((s) => (s.taskId ? [s.taskId] : []))])].map((id) => deps.task(id)))
       // Kept here even when its repositories hold it back: the conversations are safe from then on.
-      saved = scan.home ? await savePod(name, taskId, scan.home, { sessions: sessions.filter((s) => s.ran).map((s) => s.id), words: tasks.map(words).join('\n') }, { run: deps.run, relay: deps.relay }) : null
-      verdict = closeVerdict(scan, elsewhere, saved)
+      const kept = scan.home ? await savePod(name, taskId, scan.home, { sessions: sessions.filter((s) => s.ran).map((s) => s.id), words: tasks.map(words).join('\n') }, { run: deps.run, relay: deps.relay }) : null
+      return { ...closeVerdict(scan, elsewhere, kept), saved: kept }
+    }
+    let verdict: Awaited<ReturnType<typeof look>>
+    try {
+      verdict = await look()
+      // A program left running may have written or committed while the copy was made: everything once more, now that it takes seconds.
+      const left = verdict.ok ? await deps.left(name) : []
+      if (!left || left.length) {
+        log.session.info('pods: a done task left programs running in its pod', { taskId, pod: name, left: left?.slice(0, 5) })
+        verdict = await look()
+      }
     } catch (err) { return await keep(`it could not be checked (${errText(err)})`, err) }
     if (!verdict.ok) return await keep(verdict.reasons.slice(0, 4).join('; '))
+    const { saved } = verdict
 
     why = await deps.busy(name)
     if (why) return await keep(why, undefined, true)

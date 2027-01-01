@@ -82,8 +82,8 @@ source checkout. Files the task names outside the repository are copied to `brou
 Once a minute the leader looks at each awake pod. It sleeps after `idle_sleep_minutes` with no
 session open, no message waiting and no program of the task running (an idle session ends itself
 first, `session.local_idle_exit_minutes`). Not knowing keeps it awake. In the pod of a done task, a program
-that has run for over an hour was left behind by it (a development server nobody stopped) and holds neither
-the sleep nor the delete; on agent-sandbox, where a sleep ends it, only from 2 hours after the task was done. Asleep, there is no machine:
+that has run for over an hour with no terminal and under 5% of a core was left behind by it (a development
+server nobody stopped) and holds neither the sleep nor the delete; on agent-sandbox, where a sleep ends it, only from 2 hours after the task was done. Asleep, there is no machine:
 the home stays on its disk; `/tmp`, running programs and what was installed outside the home (apt
 packages, `/etc`) do not.
 

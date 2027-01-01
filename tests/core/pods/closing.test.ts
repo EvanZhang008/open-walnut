@@ -120,6 +120,7 @@ beforeEach(() => {
     sleep: async () => { task.pod.state = 'asleep'; events.push('slept') },
     removeHost: async () => { events.push('host removed') },
     busy: async () => busy,
+    left: async () => [],
     pause: async () => {},
     sessionsOn: async () => sessions,
     run,
@@ -172,6 +173,15 @@ describe('its cluster or its link is away when its time comes', () => {
   it('a server that handed its lead over during the look deletes nothing', async () => {
     world.run = async (h, script, args) => { at.follower = true; return run(h, script, args) }; setClosingDepsForTest(world)
     expect(await closePodIfSafe('demo-1')).toBe('skipped'); expect(closed).toEqual([])
+  })
+  it('what a program left running wrote while the copy was made keeps it', async () => {
+    world.left = async () => { write(path.join(copy(), 'late.txt'), 'written by a server left running'); return ['bun dist/server.js'] }
+    setClosingDepsForTest(world)
+    await kept(/uncommitted|untracked/)
+  })
+  it('and one that wrote nothing holds no delete', async () => {
+    world.left = async () => ['bun dist/server.js']; setClosingDepsForTest(world)
+    expect(await closePodIfSafe('demo-1')).toBe('closed')
   })
   it('a pod that was awake is not waited for', async () => {
     const c = world.client!(null as never); let waits = 0

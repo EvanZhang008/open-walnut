@@ -190,10 +190,10 @@ describe('a pod\'s working copy', () => {
 
 describe('what runs in a pod', () => {
   /** The script's awk, on a process list made here. */
-  const said = (rows: string[], ids = '', ages: Record<number, number> | null = null) => {
+  const said = (rows: string[], ids = '', ages: Record<number, number | [number, number, string]> | null = null) => {
     const bin = path.join(root, 'bin'); fs.mkdirSync(bin, { recursive: true })
     fs.writeFileSync(path.join(root, 'ps.txt'), rows.join('\n') + '\n')
-    fs.writeFileSync(path.join(root, 'ages.txt'), Object.entries(ages ?? {}).map(([pid, s]) => `${pid} ${s}\n`).join(''))
+    fs.writeFileSync(path.join(root, 'ages.txt'), Object.entries(ages ?? {}).map(([pid, s]) => `${pid} ${Array.isArray(s) ? s.join(' ') : `${s} 1 ?`}\n`).join(''))
     fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\ncase "$*" in *etimes*) cat ${path.join(root, 'ages.txt')}; exit;; esac\ncat ${path.join(root, 'ps.txt')}\necho "$PPID 900 /bin/sh -c this script"\necho "900 91 /bin/sh -c IFS= read -r gate"\n`, { mode: 0o755 })
     return execFileSync('/bin/sh', ['-c', WHAT_RUNS], { encoding: 'utf8', env: { ...process.env, WALNUT_IDS: ids, ...(ages ? { WALNUT_YOUNGER: '3600' } : {}), PATH: `${bin}:${process.env.PATH}` } }).trim()
   }
@@ -226,6 +226,13 @@ describe('what runs in a pod', () => {
     expect(said([...OWN, ...server, '610 91 make all'], '', { ...days, 600: 9_000, 601: 2, 610: 30 })).toBe('make all')
     expect(said([...OWN, ...server], '', { ...days, 600: 3_599, 601: 3_000 }).split('\n').sort()).toEqual(['bun /home/w/.local/state/open-walnut/tasks/t1/dist/server.js', 'node worker.js'])
     expect(said([...OWN, ...server])).toContain('dist/server.js')
+  })
+  it('and a terminal, or a program that computes, is never left out', () => {
+    const days = { 91: 400_000 }
+    expect(said([...OWN, '620 91 tmux new-session -d', '621 620 bash', '622 621 vim a.txt', '623 621 make deploy'], '', { ...days, 620: 9_000, 621: [9_000, 1, 'pts/3'], 622: [9_000, 1, 'pts/3'], 623: [15, 1, 'pts/3'] }).split('\n').sort()).toEqual(['make deploy', 'vim a.txt'])
+    expect(said([...OWN, '630 91 python train.py'], '', { ...days, 630: [9_000, 8_000, '?'] })).toBe('python train.py')
+    // A loop that starts one short heavy step after the other: what they used is its own.
+    expect(said([...OWN, '640 91 sh loop.sh', '641 640 python step.py'], '', { ...days, 640: [9_000, 8_000, '?'], 641: [5, 5, '?'] })).toContain('step.py')
   })
   it('a session and a command are seen, whatever Walnut paths their arguments name', () => {
     expect(said([...OWN, '200 91 /home/w/.local/share/claude/versions/2.1/claude -p --settings /home/w/.local/share/open-walnut/hooks.json'])).toContain('claude')

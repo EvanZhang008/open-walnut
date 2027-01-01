@@ -130,7 +130,7 @@ async function wantsToSay(name: string): Promise<void> {
 
 /**
  * What runs in it besides Walnut itself, asked once a minute of each that is awake; null: it did not say.
- * `youngerS`: only what has run for less than that many seconds.
+ * `youngerS`: without what has rested for that many seconds (pod-what-runs.ts).
  */
 export async function whatRunsIn(name: string, youngerS?: number): Promise<string[] | null> {
   await wantsToSay(name).catch(() => {})

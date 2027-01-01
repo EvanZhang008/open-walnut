@@ -808,7 +808,10 @@ export async function ensureAwake(name: string, why: string, deadlineMs: number)
  * counts this machine's awake time: while the leader slept nobody could write to it. */
 const quiet = new Map<string, number>()
 
-/** A program that has run this long in the pod of a done task was left behind by it (a development server nobody stopped): it holds nothing. */
+/**
+ * A program that has rested this long in the pod of a done task was left behind by it (a development server
+ * nobody stopped): it holds nothing. One in a terminal, or one that computes, still does.
+ */
 const LEFT_BEHIND_S = 60 * 60
 /** Where a sleep ends the programs, only this long after the task was done. A snapshot keeps them, so there it is at once. */
 const LEFT_BEHIND_AFTER_MS = 2 * 60 * 60_000
@@ -853,6 +856,7 @@ export async function sleepPodQuiet(name: string): Promise<void> {
   // That took a while: a message may have come, and work begun.
   const busy = await busyReason(name, (await polledStatus(b)).capabilities.includes('live-sleep'))
   if (busy) { quiet.set(name, Date.now()); return }
+  const left = task.phase === 'COMPLETE' ? await whatRunsIn(name) ?? [] : []
   dozing.add(name)
   try {
     await setPodRowOn(name, false)
@@ -863,7 +867,7 @@ export async function sleepPodQuiet(name: string): Promise<void> {
     throw err
   } finally { dozing.delete(name) }
   quiet.delete(name)
-  log.session.info('pods: asleep', { taskId: task.id, pod: name })
+  log.session.info('pods: asleep', { taskId: task.id, pod: name, ...(left.length ? { leftRunning: left.slice(0, 5) } : {}) })
 }
 
 export async function sleepPod(name: string): Promise<{ state: string }> {
