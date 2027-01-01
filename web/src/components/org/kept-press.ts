@@ -3,7 +3,7 @@
  * press goes from here, his words are not in their box as if never sent, and one the server refuses is
  * said on its card until he acts there again (kept beside it, so a reload says it too).
  */
-import { forgetRefusals, keepRefusal, keptWrites, resumeKeptWrites, TakenBack, type KeptEnd, type KeptWrite } from '@/api/kept-writes';
+import { forgetRefusals, keepRefusal, keptWrites, notSentOf, resumeKeptWrites, TakenBack, type KeptEnd, type KeptWrite } from '@/api/kept-writes';
 import '@/api/session-send';
 import { wsClient } from '@/api/ws';
 import { ApiError } from '@/api/api-error';
@@ -66,6 +66,11 @@ function lateWords(w: KeptWrite, err: unknown): string {
   if (err instanceof Error && (asksElseNow(err.message) || err.message === LATE_WORDS)) return err.message;
   if (err instanceof ApiError && errorBodyCode(err.body) === 'thread_changed') return LATE_WORDS;
   return failureWords(err);
+}
+/** Why what he sent on `thread` last did not go. */
+export function whyNotSent(thread: string): string {
+  const last = notSentOf(thread);
+  return last ? lateWords(last.w, last.err) : 'Not sent';
 }
 
 function ended(w: KeptWrite, end: KeptEnd): void {

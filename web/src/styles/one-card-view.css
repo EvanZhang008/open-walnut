@@ -26,6 +26,8 @@
 .one-card-did-words { flex: 0 1 auto; min-width: 0; display: flex; white-space: nowrap; }
 .one-card-did-name, .one-card-did-what { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .one-card-did-words .one-card-did-name { flex-shrink: 2; font-weight: 500; color: var(--fg-secondary); }
+/* Why it did not go is read whole: two lines in the room of one row. */
+.one-card-did-words[data-failed] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; line-height: 16px; }
 .one-card-did-one > .btn { flex: none; margin-inline-start: auto; }
 .one-card-did-goes { flex: none; color: var(--fg-secondary); font-variant-numeric: tabular-nums; }
 .one-card-unheard { flex: none; max-height: 40%; overflow-y: auto; margin: 0; padding: 4px 0 0; list-style: none; border-top: 1px solid var(--border); }

@@ -72,11 +72,14 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import '@/styles/thread-time.css';
 import '@/styles/one-card-view.css';
 import { foldOver } from './view-place-parts';
+import { tellKeeperOf } from '@/hooks/scroll-jump';
 
 /** A key pressed on the view, or with the focus nowhere. */
 type CardPress = Pick<globalThis.KeyboardEvent, 'key' | 'target' | 'defaultPrevented' | 'repeat' | 'metaKey' | 'ctrlKey' | 'altKey' | 'timeStamp' | 'preventDefault' | 'stopPropagation'> & { nativeEvent?: globalThis.KeyboardEvent };
 /** How long the keys of a card his answer brought do nothing: the second of two quick presses was made for the one before. */
 const SETTLE_MS = 400;
+/** How long a line he opened by Back has to draw what it holds. */
+const UNFOLD_FRAMES = 60;
 /** What of an answer stands over its key before that key is pinned at the foot: the fade and one line whole. */
 const FIRST_LINE_PX = 64;
 /** How long a question that came at an Enter keeps from the next one: a calm reader of short answers presses about once a second, and what comes has to be read first. */
@@ -340,13 +343,21 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const word = saysNow(staysNow(), d), t = threads.find((x) => threadKey(x) === threadKey(d.was.t));
     if (!t || !word.startsWith(CHOSE_WORD)) return;
     unfolding.current = d;
-    // A line in a line: the Request's, then the one in it.
-    for (let n = 0; n < 3; n++) {
-      const line = bodyRef.current && foldOver(bodyRef.current, t, (label) => word === choseWord(label));
-      if (!line) return;
-      line.click();
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      if (unfolding.current !== d || showPick(d)) return;
+    // A line in a line: the Request's, then the one in it. Each is turned once; what it holds may be drawn some frames later.
+    const turned = new Set<string>();
+    for (let n = 0; n < UNFOLD_FRAMES; n++) {
+      const body = bodyRef.current, line = body && foldOver(body, t, (label) => word === choseWord(label)), key = line?.textContent ?? '';
+      if (!body || unfolding.current !== d) return;
+      if (line && !turned.has(key)) {
+        turned.add(key);
+        line.click();
+        // Any press on the card ends what he came back for; this one is part of it.
+        unfolding.current = d;
+        forPick.current = at;
+      }
+      await new Promise((r) => requestAnimationFrame(r));
+      // The line he opened by it holds its place no more: what was in it is where he goes.
+      if (!line && turned.size > 0) { tellKeeperOf(body); if (showPick(d, true)) return; }
     }
   };
   const back = useLeanCallback((d: Did) => {

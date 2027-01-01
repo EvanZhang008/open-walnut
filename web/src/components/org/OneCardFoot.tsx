@@ -17,6 +17,7 @@ import { discardDraft, draftNow, onDraftKeys, shownDraft, writeDraft } from '@/u
 import { cardDraftKey, unsentOn } from './thread-box-draft';
 import { wordsIn, wordsToField } from './words-taken-back';
 import { useVoiceSent } from './voice-sent';
+import { whyNotSent } from './kept-press';
 
 /** What he did last here. */
 export interface Did { /** What it says he did, where no press of a box does. */ say?: string; /** An Acknowledge of a question beside the thread's own, which waits still (ack-grace.ts). */ grace?: string; /** The thing as he left it, for the way back to it. */ was: Shown; /** It asked him to decide as he answered: `was` is after it. */ asked?: true; /** One row each: the thing's id, and for a part of it that part. */ key: string; id: string; /** A part of it, the rest still waited. */ part?: true; thread: string; name: string; ack: string | undefined; /** What it said as he did it: the list lets go of that after a minute. */ word: string; /** What it said he chose before that: said again once he takes it back. */ had?: string; /** When (ms). */ at: number; /** He wrote; else he pressed. */ sent?: true; /** The press that waits before it goes (kept-writes.ts claimHold). */ hold?: string; /** It did not go, and is in the line again. */ failed?: true }
@@ -52,10 +53,10 @@ function DidOne({ d, last, here, changed, onBack, threadOf, told }: { threadOf: 
   const word = useAckStaysOf((m) => saysNow(m, d)), undo = useAckStaysOf((m) => ackFiled(m, d) || (d.word === ACK_WORD && m.stays.has(d.thread))), waits = [useDecisionWaits(d.thread, d.ack), useAckWaits(d.grace ?? '')].some(Boolean), sent = useVoiceSent(d.thread);
   // One he tried again and can still take back says that alone: an older one not heard has its own line (UnheardVoices).
   const voice = sent === 'unheard' && until !== null ? '' : sent, unheard = voice === 'unheard' ? unheardWrites(d.thread).pop() : undefined;
-  const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? [word.startsWith(CHOSE_WORD) ? word : '', 'Voice not sent'].filter(Boolean).join(', ') : d.failed ? 'Not sent' : word;
+  const said = voice === 'way' ? 'Sending your voice' : voice === 'unheard' ? [word.startsWith(CHOSE_WORD) ? word : '', 'Voice not sent'].filter(Boolean).join(', ') : d.failed ? whyNotSent(d.thread) : word;
   return (
     <div className="one-card-did-one" data-thing={d.id}>
-      <span className="one-card-did-words" title={[d.name, d.was.part, said].filter(Boolean).join(', ')}><b className="one-card-did-name">{d.name}</b>{said && <span className="one-card-did-what">{`\u00a0\u00b7 ${said}`}</span>}</span>
+      <span className="one-card-did-words" data-failed={(d.failed && !voice) || undefined} title={[d.name, d.was.part, said].filter(Boolean).join(', ')}><b className="one-card-did-name">{d.name}</b>{said && <span className="one-card-did-what">{`\u00a0\u00b7 ${said}`}</span>}</span>
       {changed && until === null && waits && <span className="one-card-did-changed" data-testid="one-card-changed" title="Something was said on it since">Changed</span>}
       {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes" {...(changed ? { 'data-changed': '', title: 'Something was said on it since' } : {})}>{`${changed ? 'Changed, sends' : 'sends'} in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
       {/* The next card says it again with its Play and Discard (UnheardVoices): here, where nothing moves, the one press that mends it. */}

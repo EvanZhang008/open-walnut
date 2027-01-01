@@ -311,9 +311,11 @@ export const wasTakenBack = (thread: string): boolean => tookBack.has(thread);
 const tookBack = new Set<string>();
 
 /** When what he sent on a thread last did not go, and why nothing says so elsewhere: the view that moved on with it brings it back. */
-const notSent = new Map<string, { at: number; id: string }>();
+const notSent = new Map<string, { at: number; w: KeptWrite; err: unknown }>();
 /** Whether something he sent on `thread` since `at` (ms) did not go. */
 export const notSentSince = (thread: string, at: number): boolean => (notSent.get(thread)?.at ?? 0) >= at;
+/** That one, and what it was refused with. */
+export const notSentOf = (thread: string): { w: KeptWrite; err: unknown } | undefined => notSent.get(thread);
 
 async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
   let say: ReturnType<typeof setTimeout> | undefined;
@@ -370,10 +372,10 @@ async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
 function start(w: KeptWrite, opts: KeptOpts, again = false): Promise<unknown> {
   listen();
   const run = carry(w, opts).then(
-    (answer) => { live.delete(w.id); if (w.thread && notSent.get(w.thread)?.id === w.id) notSent.delete(w.thread); forget(w.id); return answer; },
+    (answer) => { live.delete(w.id); if (w.thread && notSent.get(w.thread)?.w.id === w.id) notSent.delete(w.thread); forget(w.id); return answer; },
     (err: unknown) => {
       live.delete(w.id);
-      if (w.thread && !(err instanceof TakenBack)) notSent.set(w.thread, { at: Date.now(), id: w.id });
+      if (w.thread && !(err instanceof TakenBack)) notSent.set(w.thread, { at: Date.now(), w, err });
       if (!(err instanceof TakenBack)) log.warn('kept-writes', 'not taken', { id: w.id, how: w.how, method: w.method, path: w.path, thread: w.thread, error: err instanceof Error ? err.message : String(err) });
       // Said and not heard yet, whatever refused it (his Undo too), and one he tried again here: no box holds those words, so they stay.
       if (w.voice || again) { w.unheard = { why: err instanceof Error ? err.message : String(err), at: new Date().toISOString() }; store(w); } else forget(w.id);

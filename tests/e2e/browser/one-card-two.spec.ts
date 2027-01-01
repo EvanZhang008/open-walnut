@@ -6,11 +6,14 @@
  *  2. The newer answered, then the older, and the older taken back: it asks him again on this card at once.
  *  3. Once what he chose has folded to a line, Back shows it.
  *  4. 0 and V belong to the Request he reads, also where its field is not in sight yet.
+ *  5. A pick under a long answer whose beginning was never on his screen leaves that answer unread, in both ways.
+ *  6. A pick the server refused says why in the foot.
  *
  * Stills: LOOK_SHOTS (thread-look-helpers.ts).
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { armHold, holdSends } from './chat-card-send-hold'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { storedThreads } from '../../helpers/numbered-threads.js'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -55,9 +58,12 @@ test.beforeAll(async ({ request }) => {
     const withOther = (n: number, x: Pick<ReturnType<typeof two>, 'title' | 'messages'>) => ({ ...x, messages: [...x.messages, req(n, 2, 15, 'How is the roof?', [reply(n, 4, 12, { text: `The roof holds.\n\n${[LINES, LINES, LINES].join('\n\n')}` })])] })
     /** One question, with an answer over it and one he asked about before. */
     const one = (t: number, title: string) => { const x = two(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.filter((_, n) => n !== 1) }] } }
+    /** The question of a Request whose answer is longer than any card. */
+    const long = (t: number, title: string) => { const x = one(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.map((r, n) => (n ? r : { ...r, text: `Nine are whole.\n\n${[LINES, LINES, LINES].join('\n\n')}` })) }] } }
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
       two(1, 'The yard'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
+      long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'),
       { id: idOf(w, 7), title: 'The long row', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: Array.from({ length: 5 }, (_, n) => req(7, n + 1, 90 - n * 5, `How is part ${n + 1}?`, [reply(7, n + 1, 60 - n * 5, { text: `Part ${n + 1} is dug.\n\n${LINES}\n\n${LINES}` })])) },
       { id: idOf(w, 8), title: 'The lawn', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: [req(8, 1, 90, 'How is the lawn?', [reply(8, 1, 60, { text: 'It was cut.' })])] },
     ] }))
@@ -181,6 +187,32 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page).locator('[data-testid="org-thread-decision-ack"][data-cap="enter"]')).toHaveCount(1)
   })
 
+  for (const [n, title, way] of [[14, 'The ford', 'thread'], [15, 'The mill', 'request']] as const) test(`a pick under an answer whose beginning he has not had leaves it unread (${way})`, async ({ page, request }) => {
+    await open(page, w, way)
+    await go(page, title, 'The small one')
+    await framesDrawn(page, 60)
+    await still(page, `t-long-${way}`, w)
+    const begun = await thing(page).getByText('Nine are whole.').evaluateAll((all) => all.some((el) => el.getBoundingClientRect().top >= el.closest('[data-testid="one-card-body"]')!.getBoundingClientRect().top))
+    await option(page, 'The small one').click()
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('The small one')
+    const row = ((await (await request.get(`/api/v1/tasks/${leads.get(w)!.id}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ name: string; acted?: unknown }> }> }> }).threads.find((t) => t.id === idOf(w, n))!
+    expect(!!row.messages.flatMap((m) => m.replies ?? []).find((r) => r.name === 'A1')!.acted).toBe(begun)
+  })
+
+  test('a pick the server refused says why', async ({ page }) => {
+    await holdSends(page)
+    await open(page, w, 'thread')
+    await go(page, 'The moat', 'The small one')
+    await armHold(page, 0, 'Not sent: this asks you something else now.')
+    await option(page, 'The small one').click()
+    await expect(at(page, 'one-card-did')).toContainText('The moat')
+    await expect(at(page, 'one-card-did')).toContainText('Not sent: this asks you something else now.')
+    await framesDrawn(page, 30)
+    await still(page, 't-refused', w)
+    const words = at(page, 'one-card-did').locator('.one-card-did-words').last()
+    expect(await words.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'whole').toBe(true)
+  })
+
   for (const [title, how] of [['The stable', 'in a Request that stands'], ['The stile', 'with its whole Request']] as const) test(`what he chose has folded ${how}: Back opens that line and no other`, async ({ page }) => {
     await open(page, w, 'thread')
     if (title === 'The stable') {
@@ -198,6 +230,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await page.keyboard.press('z')
     await expect(option(page, 'The small one')).toBeVisible()
     await expect(option(page, 'The small one')).toHaveAttribute('data-chosen', 'true')
+    await expect(option(page, 'The small one'), 'where he looks').toBeInViewport()
+    await expect.poll(() => numbersOf(page, 'The small one')).toBe(true)
     await still(page, `t-unfolds-${title.slice(4)}`, w)
     expect(await shut.count(), 'no long answer is opened by it').toBe(had)
   })
