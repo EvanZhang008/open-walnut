@@ -1,7 +1,7 @@
 /**
  * Every key typed into a note is in that note after a reload, whenever the reload comes; after a crash,
  * all but the last second is (web/src/components/notes/unsaved-copies.ts keepAsPageGoes, useNoteContent
- * KEEP_TYPED_MS). Until 2026-12-31 what was typed since the last half second without a key was gone.
+ * KEEP_TYPED_MS). Before that, what was typed since the last half second without a key was gone.
  * And nothing else changes: not a line nobody typed in, and not a note someone else changed after the
  * words were in it (recover-unsaved.ts whatLanded).
  *
