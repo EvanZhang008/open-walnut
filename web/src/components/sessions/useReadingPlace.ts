@@ -50,8 +50,8 @@ const HOLD_MAX_MS = 4000;
  *  On a busy host such lines can come several seconds after a reload, and a card later still, both
  *  after HOLD_MS has passed: without the longer hold the reader would come back to a shifted place.
  *  The reader's own input still ends the hold at once.
- *  Nor does it end while the chat is too short under the kept row for the box to reach it: what is missing
- *  is still to come, and is waited for as rows not drawn yet are (PENDING_MS). What rewraps the rows taller
+ *  Nor does it end while the chat is too short under the kept row for the box to reach it, or too short over it
+ *  with rows above still to come: what is missing is waited for as rows not drawn yet are (PENDING_MS). What rewraps the rows taller
  *  (the threads' map beside them) can come long after the rows on a busy host, and a hold over by then
  *  would leave a chat read a little over its end standing at its end. */
 const HOLD_LATE_MS = 1500;
@@ -65,7 +65,7 @@ const PENDING_MS = 30_000;
 const REACH_ROWS = 8;
 const REACH_ASKS = 6;
 /** A landing that has asked for no rows above it yet. */
-const NO_REACH = { asks: 0, rows: 0, nonce: '' };
+const NO_REACH = { asks: 0, rows: 0, nonce: '', older: false };
 const BOX_INPUTS = ['wheel', 'touchstart', 'touchmove'] as const;
 const PAGE_INPUTS = ['pointerdown', 'keydown'] as const;
 
@@ -218,17 +218,23 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     let leftAt = el.scrollTop;
     /** The box stands at its end, the kept row still too low. */
     let short = false;
+    /** The box stands at its very top, the kept row still too high. */
+    let high = false;
+    /** Rows above the ones drawn are still to come: undrawn, on the server, or in a read that has not landed. */
+    const moreAbove = () => { const { loaded, older, drawnFrom } = argsRef.current; return !loaded || older || drawnFrom() > 0; };
     /** The time for what lands late counts from here: the landing, or when the chat was last too short to reach the row. */
     let lateFrom = startedAt;
     const follow = () => {
       if (el.clientWidth !== width) { width = el.clientWidth; settling(); }
       const drift = placeDrift(el, place, boxId);
-      short = false;
+      short = high = false;
       if (drift !== null && Math.abs(drift) > 1) {
         const from = el.scrollTop;
         el.scrollTop += drift;
-        short = drift - (el.scrollTop - from) > 1;
-        if (short) lateFrom = performance.now();
+        const left = drift - (el.scrollTop - from);
+        short = left > 1;
+        high = left < -1;
+        if (short || high) lateFrom = performance.now();
         // The kept row is back, with the box somewhere else than this hold last left it: something
         // landed late above it, and the next thing to land is put back too. A box that was scrolled
         // with no word of it (a window step) ends where it was, and gets no more time.
@@ -255,7 +261,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
       follow();
       const now = performance.now();
       // Not while the kept row waits for what makes the chat long enough, or rows for their late content: what comes is this hold's to put back.
-      const latest = short ? startedAt + PENDING_MS : argsRef.current.loading?.() ? lateFrom + HOLD_LATE_MAX_MS : 0;
+      const latest = short || (high && moreAbove()) ? startedAt + PENDING_MS : argsRef.current.loading?.() ? lateFrom + HOLD_LATE_MAX_MS : 0;
       if (now > until && now >= latest) { stop(); return; }
       raf = requestAnimationFrame(tick);
     };
@@ -263,28 +269,34 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     hold.current = { stop, follow, place };
   }, [isAtBottom, stopHold, boxId]);
 
-  /** What this landing asked for above the rows drawn: how often, back to how many rows from the end, in which pass. */
+  /** What this landing asked for above the rows drawn: how often, back to how many rows from the end, in which pass; and older rows of the server. */
   const reach = useRef(NO_REACH);
   /**
    * The box stands at its very top and the kept line is still too high: the rows drawn hold less above that line than
    * the reader had on screen (a chat loaded anew draws its last rows first). The window reaches back, in this commit,
    * to the first row he had in view; where that one is drawn, or is not among the rows held, a few rows back and twice
-   * as many each time (REACH_ROWS), since rows above may add no height.
+   * as many each time (REACH_ROWS), since rows above may add no height. With every row held drawn, the older ones are
+   * asked of the server, once: the line lands as near as it gets, and the hold puts it back as they come.
    * True while rows asked for in this pass are to come. A box that reaches its place asks for nothing, and one whose rows did
    * not come with the next pass stays as near as it got.
    */
   const reachAbove = useLeanCallback((el: HTMLElement, place: ReadingPlace): boolean => {
     if (place.atBottom || el.scrollTop > 0) return false;
-    const { messages, drawnFrom, showRow, renderNonce } = argsRef.current;
+    const { messages, drawnFrom, showRow, renderNonce, loaded, older, loadOlder } = argsRef.current;
     const from = drawnFrom();
     const r = reach.current;
     if (messages.length - from < r.rows) return r.nonce === renderNonce;
-    if (from <= 0 || r.asks >= REACH_ASKS) return false;
+    if (from > 0 ? r.asks >= REACH_ASKS : !older || !loaded || r.older) return false;
     if ((placeDrift(el, place, boxId) ?? 0) >= -1) return false;
+    if (from <= 0) {
+      reach.current = { ...NO_REACH, older: true };
+      loadOlder();
+      return false;
+    }
     const first = messages.findIndex((m) => (m.msgId ?? m.walnutMessageId) === place.rows[0]?.id);
     const back = first >= 0 && first < from ? first : Math.max(0, from - REACH_ROWS * 2 ** r.asks);
     isAtBottom.current = false;
-    reach.current = { asks: r.asks + 1, rows: messages.length - back, nonce: renderNonce };
+    reach.current = { ...r, asks: r.asks + 1, rows: messages.length - back, nonce: renderNonce };
     showRow(back, first >= 0 ? first : back);
     return true;
   }, []);

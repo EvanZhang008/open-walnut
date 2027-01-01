@@ -387,6 +387,20 @@ test('at every distance from the end, across the edge of the rows drawn first, e
   await send('Target.closeTarget', { targetId: tab.target })
 })
 
+// A load brings the last 400 rows of each chat, this row among the first of them: what filled the view above it is on the server.
+test('read where the rows a load brings begin, a chat is back at the line once the older rows over it came', async ({ baseURL, storageState }) => {
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  for (const i of SIDS.keys()) await readAt(tab, i, stopAt(2, 'ask', 500 + i * 150))
+  await placesWritten(tab)
+  await leaves(tab)
+  await tab.reload()
+  await rowsDrawn(tab)
+  await expect.poll(async () => (await offNow(tab)).every((px) => px !== null && Math.abs(px) <= STILL_PX), { timeout: MIN, message: 'every line is back where it was read' }).toBe(true)
+  await allRows(tab)
+  expect((await offNow(tab)).filter((px) => Math.abs(px ?? Infinity) > STILL_PX), 'and stays there').toEqual([])
+  await send('Target.closeTarget', { targetId: tab.target })
+})
+
 // Before the cases that add a turn: with that turn as its last screen, a chat hardly grows with its map, and is never too short.
 test('read just over the end, a chat whose threads come seconds after its rows stands where it was read before they come and after', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))

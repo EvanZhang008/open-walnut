@@ -14,6 +14,8 @@ import { clearPlacesForTest, setPlace } from '../../web/src/components/sessions/
 import { useReadingPlace, type ReadingPlaceApi } from '../../web/src/components/sessions/useReadingPlace'
 
 const VIEW = 800
+/** How often a chat asked the server for older rows. */
+let olderAsked = 0
 const ROW = 100
 const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 600, width: 600, x: 0, y: top, toJSON() {} }) as DOMRect
 
@@ -26,12 +28,12 @@ beforeAll(() => {
   })
 })
 let root: ReturnType<typeof createRoot> | undefined
-beforeEach(() => { clearPlacesForTest() })
-afterEach(async () => { await act(async () => { root?.unmount() }); root = undefined; vi.restoreAllMocks() })
+beforeEach(() => { clearPlacesForTest(); olderAsked = 0 })
+afterEach(async () => { await act(async () => { root?.unmount() }); root = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 /** A chat of `count` rows of 100 px in a box 800 px tall, which draws its rows from `first` on; `nameless`: the rows that wear
- *  no id; `flat`: those that add no height. */
-async function open({ count, first, nameless = () => false, rows = count, deaf = false, flat = () => false }: { count: number; first: number; nameless?: (i: number) => boolean; rows?: number; deaf?: boolean; flat?: (i: number) => boolean }) {
+ *  no id; `flat`: those that add no height; `older`: the rows it does not hold are on the server. */
+async function open({ count, first, nameless = () => false, rows = count, deaf = false, flat = () => false, older = false }: { count: number; first: number; nameless?: (i: number) => boolean; rows?: number; deaf?: boolean; flat?: (i: number) => boolean; older?: boolean }) {
   const ids = Array.from({ length: count }, (_, i) => `m${i}`)
   const box = document.createElement('div') as HTMLDivElement
   document.body.append(box)
@@ -72,7 +74,7 @@ async function open({ count, first, nameless = () => false, rows = count, deaf =
       sessionId: 's', pageKey: '', view: 'linear', containerRef, isAtBottom,
       messages: ids.slice(gone).map((msgId) => ({ msgId })), renderNonce: `${held}:${from}`,
       showRow: (back: number) => { asked.push(back + gone); if (!deaf) setFrom((n: number) => Math.min(n, back + gone)) },
-      drawnFrom: () => start - gone, loaded: true, older: false, loadOlder: () => {},
+      drawnFrom: () => start - gone, loaded: true, older: older && gone > 0, loadOlder: () => { olderAsked++ },
     } as Parameters<typeof useReadingPlace>[0])
     return null
   }
@@ -140,6 +142,34 @@ describe('a place read near the edge of the first rows drawn', () => {
     expect((await chat.show('m61')).top).toBe(100)
     expect(chat.asked).toEqual([])
     expect(await chat.rowsCome(100)).toEqual({ from: 58, top: 270 })
+  })
+
+  it('older rows on the server are asked for, once, and put the line back as they come', async () => {
+    readAt(58)
+    const chat = await open({ count: 100, first: 60, rows: 40, older: true })
+    expect((await chat.show('m61')).top).toBe(100)
+    expect([olderAsked, chat.landing()]).toEqual([1, true])
+    expect((await chat.rowsCome(41)).top).toBe(200)
+    expect(olderAsked).toBe(1)
+    expect((await chat.rowsCome(100)).top).toBe(270)
+  })
+
+  it('rows that come long after the landing still put the line back, while there are any to come', async () => {
+    for (const older of [true, false]) {
+      clearPlacesForTest()
+      readAt(58)
+      const chat = await open({ count: 100, first: 60, rows: 40, older })
+      let at = performance.now()
+      const frames: FrameRequestCallback[] = []
+      vi.spyOn(performance, 'now').mockImplementation(() => at)
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+      await chat.show('m61')
+      // Five seconds of frames: a hold that waits for nothing is over within two.
+      for (let i = 0; i < 10; i++) { at += 500; for (const cb of frames.splice(0)) cb(at) }
+      expect(chat.landing(), older ? 'rows to come' : 'none to come').toBe(older)
+      await act(async () => { root?.unmount() })
+      vi.restoreAllMocks()
+    }
   })
 
   it('rows asked for that do not come are not waited for: the place lands as near as it gets', async () => {
