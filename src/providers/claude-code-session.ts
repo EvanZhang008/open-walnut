@@ -277,6 +277,7 @@ import { takeModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
 import { switchingFrom } from '../core/sessions/switch-flight.js'
+import { redactAiOnly } from '../lib/ai-only-envelope.js'
 import { endPersonStop, keepsStopped, markPersonStop, personStopHolds, personStopNow, type StoppedBy } from '../core/sessions/person-stop.js'
 import { isPersonsEnd, type EndCause } from '../core/sessions/end-cause.js'
 import { holdQueueForPersonStop } from '../core/session-queue-park.js'
@@ -17233,7 +17234,7 @@ export class SessionRunner {
         message: data.message,
         // The line as it is stored, Walnut's blocks and all: a panel already open on this session shows it as a
         // reload does (useSessionSend.ts queuedRowText), never with the words meant for the model.
-        queuedText: data.message,
+        queuedText: redactAiOnly(data.message),
         source: 'session-start',
         ledgered: true,
       }, ['main-ai'], { source: 'session-start' })
