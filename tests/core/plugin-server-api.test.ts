@@ -234,6 +234,24 @@ describe('createServerPluginApi', () => {
     await context.dispose()
   })
 
+  it('a plugin that syncs reads no status words in a task event; any other plugin reads them', async () => {
+    const { api, context } = setup()
+    const got: Array<Record<string, unknown>> = []
+    api.events.on('task:', (event) => { got.push((event.data as { task: Record<string, unknown> }).task) })
+    const task = { id: 'evt-status', title: 'Rake the gravel', user_status: { state: 'needs', ask: 'Which seeds?' } }
+    const emit = async (): Promise<void> => {
+      bus.emit('task:updated', { task }, ['web-ui'], { source: 'test' })
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    await emit()
+    api.registry.sync({} as never)
+    await emit()
+    expect(got.map((t) => t.user_status)).toEqual([task.user_status, undefined])
+    expect(got[1]!.title).toBe('Rake the gravel')
+    expect(task.user_status.ask).toBe('Which seeds?')
+    await context.dispose()
+  })
+
   it('namespaces config, custom events, and persistent storage', async () => {
     const { api } = setup()
     const custom = vi.fn()

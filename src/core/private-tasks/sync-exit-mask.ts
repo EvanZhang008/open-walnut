@@ -26,6 +26,7 @@ import { CREDENTIAL_MASK, isBareCredentialLine, maskCredentialsUntold } from '..
 import type { Task } from '../types.js';
 import { readCleanKeys, writeCleanKeys } from './exit-clean-kept.js';
 import { mergeExitEcho } from './exit-echo-merge.js';
+import { HERE_ONLY_FIELDS, syncTaskView } from './sync-task-fields.js';
 
 /** The fields masked at the sync exit. */
 export const EXIT_MASKED_FIELDS = ['note', 'summary', 'conversation_log'] as const;
@@ -128,26 +129,29 @@ export function exitMaskedText(text: string): string {
 }
 
 /**
- * The masked view of each task, built before a poll hands them over, giving the loop back every ~20 ms
+ * The view of each task a plugin gets (masked, or `view`), built before a poll hands them over, giving the loop back every ~20 ms
  * (`breathe`), so the first poll after a start, when no text is cached yet, never holds it either.
  */
 export async function buildExitViews<T extends ExitFields>(
-  tasks: readonly T[], breathe: () => Promise<void>,
+  tasks: readonly T[], breathe: () => Promise<void>, view: (task: T) => T = exitMaskedTask,
 ): Promise<WeakMap<T, T>> {
   const views = new WeakMap<T, T>();
   await takeKeptClean();
   for (const t of tasks) {
     if (!t || views.has(t)) continue;
-    views.set(t, exitMaskedTask(t));
+    views.set(t, view(t));
     await breathe();
   }
   keepClean();
   return views;
 }
 
-/** The task as a service others read gets it: a copy with its exit fields masked, or the task itself when nothing changes. */
+/**
+ * The task as a service others read gets it: a copy with its exit fields masked and without what stays
+ * in Walnut (sync-task-fields.ts), or the task itself when nothing changes.
+ */
 export function exitMaskedTask<T extends ExitFields>(task: T): T {
-  let out = task;
+  let out = syncTaskView(task);
   for (const f of EXIT_MASKED_FIELDS) {
     const text = task[f];
     if (typeof text !== 'string' || !text) continue;
@@ -175,14 +179,15 @@ export function snapshotSent(copy: Record<string, unknown>): SentSnapshot {
  * What a plugin wrote on the copy it was handed (`task.ext = {...}`, a remote id set in place), put
  * on the task its caller holds: only the keys the plugin changed since the copy went out (`sent`),
  * so a field the caller changed meanwhile is never put back. The masked fields are never carried
- * back when the copy was masked.
+ * back when the copy was masked, and what stays in Walnut (sync-task-fields.ts), which the copy never
+ * held, is neither written nor deleted.
  *
  * With no `sent` (WALNUT_STORE_FREEZE=0: the plugin got the caller's task itself, or only a masked
  * shallow copy), every key that differs from the caller's is carried, as before the frozen store.
  */
 export function carryPluginWrites(original: Record<string, unknown>, copy: Record<string, unknown>, sent?: SentSnapshot, masked = true): void {
   if (original === copy) return;
-  const skip = new Set<string>(masked ? EXIT_MASKED_FIELDS : []);
+  const skip = new Set<string>(masked ? [...HERE_ONLY_FIELDS, ...EXIT_MASKED_FIELDS] : HERE_ONLY_FIELDS);
   if (sent === undefined) {
     for (const key of Object.keys(copy)) if (!skip.has(key) && copy[key] !== original[key]) original[key] = copy[key];
     for (const key of Object.keys(original)) if (!skip.has(key) && !(key in copy)) delete original[key];

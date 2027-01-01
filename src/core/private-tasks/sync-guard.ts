@@ -12,6 +12,7 @@
  * A refusal throws PrivateTaskBlockedError, which the push paths read as "kept local", not as a
  * failed push. What passes goes out to a service others read with its note, summary and log masked
  * (sync-exit-mask.ts, experiment sync_masks_credentials); the check above judged the whole words.
+ * No plugin gets the status, asks and last words kept on the row (sync-task-fields.ts).
  */
 import { log } from '../../logging/index.js';
 import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../leader/switch/doors.js';
@@ -21,6 +22,7 @@ import { matchPrivateWords } from './private-words.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import { acceptedWords, checkPushText, isNeutralText, type PushText } from './push-check.js';
 import { carryPluginWrites, exitMaskedTask, exitMaskedText, exitMasksFor, snapshotSent, type SentSnapshot } from './sync-exit-mask.js';
+import { syncTaskView } from './sync-task-fields.js';
 import { noteFrozenWriteError, pluginTaskCopy, STORE_FREEZE_ENABLED } from '../task-cache-rows.js';
 import { trackInFlight } from '../../utils/in-flight.js';
 
@@ -269,7 +271,7 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
           const tasks = Array.isArray(args?.tasks)
             ? args.tasks.filter((t) => !(isTask(t) && (t.source === 'local' || t.sync_hold)))
               // The plugin's own copies while the cached tasks are frozen (task-cache-rows.ts).
-              .map((t) => (STORE_FREEZE_ENABLED && isTask(t) ? pluginTaskCopy(t) : t))
+              .map((t) => (!isTask(t) ? t : STORE_FREEZE_ENABLED ? pluginTaskCopy(syncTaskView(t)) : syncTaskView(t)))
             : args?.tasks;
           return (value as (...a: unknown[]) => unknown).apply(target, [{ ...args, tasks }, ...rest]);
         };
@@ -280,12 +282,13 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
           await check(pluginId, prop, args);
           // What goes out to a service others read: the note and the summary with codes and passwords masked.
           const masked = writesOut(prop) && await exitMasksFor(pluginId) ? exitMaskedArgs(prop, args) : args;
+          const handed = masked.map((arg) => (isTask(arg) ? syncTaskView(arg) : arg));
           // The plugin's own copy of each task, nested values too: a cached task is frozen
           // (task-cache-rows.ts), and a plugin writes its remote ids into `task.ext` in place.
           // One copy per task the caller passed, however many arguments name it.
-          // WALNUT_STORE_FREEZE=0: the masked copy or the caller's task itself, as before.
+          // WALNUT_STORE_FREEZE=0: the view itself, or the caller's task when nothing of it was left out.
           const copies = new Map<unknown, { copy: Task; sent: SentSnapshot }>();
-          const sent = !STORE_FREEZE_ENABLED ? masked : masked.map((arg, i) => {
+          const sent = !STORE_FREEZE_ENABLED ? handed : handed.map((arg, i) => {
             if (!isTask(arg)) return arg;
             let own = copies.get(args[i]);
             if (!own) {
@@ -294,6 +297,7 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
             }
             return own.copy;
           });
+          const views = STORE_FREEZE_ENABLED ? [] : handed.map((arg, i) => (arg !== args[i] ? snapshotSent(arg as Record<string, unknown>) : undefined));
           try {
             return await (value as (...a: unknown[]) => unknown).apply(target, sent);
           } finally {
@@ -301,7 +305,7 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
             const carried = new Set<unknown>();
             sent.forEach((arg, i) => {
               if (arg === args[i] || !isTask(arg)) return;
-              if (!STORE_FREEZE_ENABLED) { carryBack(pluginId, prop, args[i], arg, undefined, true); return; }
+              if (!STORE_FREEZE_ENABLED) { carryBack(pluginId, prop, args[i], arg, views[i], masked[i] !== args[i]); return; }
               const own = copies.get(args[i]);
               if (!own || own.copy !== arg || carried.has(args[i])) return;
               carried.add(args[i]);

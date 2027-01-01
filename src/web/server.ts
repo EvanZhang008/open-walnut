@@ -8787,17 +8787,19 @@ function startPluginSyncPolling(): void {
         const { buildExitViews, exitEchoGuardOn, exitMaskedTask, exitMaskedText, exitMasksFor, reportExitConflict, EXIT_MASKED_FIELDS } = await import('../core/private-tasks/sync-exit-mask.js')
         const exitMasks = await exitMasksFor(plugin.id)
         const exitEchoes = await exitEchoGuardOn()
+        // Every service gets the rows without what stays in Walnut (private-tasks/sync-task-fields.ts).
+        const { syncTaskView } = await import('../core/private-tasks/sync-task-fields.js')
+        const viewOf = exitMasks ? exitMaskedTask : syncTaskView
         // Built here, breathing, so getTasks() (synchronous) only looks them up.
-        const exitViews: WeakMap<object, typeof localTasks[number]> = exitMasks
-          ? await buildExitViews(localTasks, breathe) : new WeakMap()
+        const exitViews: WeakMap<object, typeof localTasks[number]> = await buildExitViews(localTasks, breathe, viewOf)
         const shown = <T extends typeof localTasks[number]>(t: T): T => {
-          if (!exitMasks || !t) return t
+          if (!t) return t
           let view = exitViews.get(t)
-          if (!view) exitViews.set(t, view = exitMaskedTask(t))
+          if (!view) exitViews.set(t, view = viewOf(t))
           return view as T
         }
         const ctx: SyncPollContext = {
-          getTasks: () => (exitMasks ? localTasks.map(shown) : localTasks),
+          getTasks: () => localTasks.map(shown),
           updateTask: async (id, updates) => {
             await breathe()
             // pushInflight guard: skip pull update if task has active push

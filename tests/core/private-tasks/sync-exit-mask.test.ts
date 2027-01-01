@@ -25,6 +25,7 @@ vi.mock('../../../src/core/config-manager.js', async (importOriginal) => ({
 
 import { guardSync, setSyncGuardHooksForTest, SYNC_METHOD_DOORS, TASK_ARG_METHODS } from '../../../src/core/private-tasks/sync-guard.js'
 import { buildExitViews, exitMaskedTask, exitMaskedText, exitRuleRuns, restoreExitEcho } from '../../../src/core/private-tasks/sync-exit-mask.js'
+import { HERE_ONLY_FIELDS } from '../../../src/core/private-tasks/sync-task-fields.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { cleanHeldFor } from '../../../src/core/private-tasks/exit-clean-kept.js'
 import { keepLocalText } from '../../../src/core/pulled-patch.js'
@@ -257,7 +258,7 @@ const ECHO_PATHS: Array<[file: string, line: RegExp, why: string]> = [
 
 /** Where a plugin reads a task's note outside its sync's arguments, and what shows it the masked view there. */
 const VIEW_PATHS: Array<[file: string, line: RegExp]> = [
-  ['src/web/server.ts', /getTasks: \(\) => \(exitMasks \? localTasks\.map\(shown\) : localTasks\)/],
+  ['src/web/server.ts', /getTasks: \(\) => localTasks\.map\(shown\)/],
   ['src/web/server.ts', /return shown\(updatedTask\)/],
   ['src/core/plugins/plugin-task-shapes.ts', /return publicTask\(await exitMasksFor\(pluginId\) \? exitMaskedTask\(task\) : task\)/],
   // What a pull approves as outside already is the copy the service holds.
@@ -345,8 +346,11 @@ describe('the exit mask runs the rule once per text, and a poll never holds the 
 
   it('the sync poll builds its masked views before getTasks, never inside it', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/web/server.ts'), 'utf8')
-    expect(src).toMatch(/await buildExitViews\(localTasks, breathe\)/)
-    expect(src.indexOf('await buildExitViews(localTasks, breathe)')).toBeLessThan(src.indexOf('getTasks: () => (exitMasks'))
+    const built = src.indexOf('await buildExitViews(localTasks, breathe, viewOf)')
+    expect(built).toBeGreaterThan(-1)
+    // The masks off, the rows still go without what stays in Walnut.
+    expect(src).toContain('const viewOf = exitMasks ? exitMaskedTask : syncTaskView')
+    expect(built).toBeLessThan(src.indexOf('getTasks: () => localTasks.map(shown)'))
   })
 })
 
@@ -440,5 +444,45 @@ describe('a restart runs the rule only over the texts not known to be clean', ()
     expect(outside.match(/isBareCredentialLine\(|maskCredentials\w*\(/g)).toBeNull()
     expect(outside).toContain('const masked = exitRule(text);')
     expect(outside.match(/CleanKeys\(String\(exitRule\)/g)).toHaveLength(2)
+  })
+})
+
+describe('what stays in Walnut (sync-task-fields.ts)', () => {
+  // The words on a task's status can quote a card of another task, one kept local too.
+  const OTHER = 'Which seeds for the hidden bed?'
+  const row = (): Task => ({
+    ...task(), ext: {}, ...Object.fromEntries(HERE_ONLY_FIELDS.map((k) => [k, { text: OTHER }])),
+    user_status: { state: 'needs', ask: OTHER, asks: [{ text: OTHER }] },
+  }) as unknown as Task
+
+  it.each([[true, true], [true, false], [false, true]])('goes to no plugin with any method (masks %s, check %s), and the row keeps it', async (experiment, check) => {
+    setConfig({ experiment, check })
+    const got: string[] = []
+    const raw = new Proxy({}, {
+      get: (_t, prop) => (typeof prop === 'symbol' ? undefined : async (...args: unknown[]) => {
+        got.push(JSON.stringify(args))
+        ;(args[0] as Task).ext = { remote: 'r-1' }
+        return null
+      }),
+    }) as IntegrationSync
+    const guarded = guardSync(SVC, raw) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
+    for (const m of TASK_ARG_METHODS) {
+      const one = row()
+      const before = structuredClone(one)
+      await guarded[m]!(one, row())
+      expect(one, m).toEqual({ ...before, ext: { remote: 'r-1' } })
+    }
+    await guarded.deleteProjectRemote!({ project: 'Garden', tasks: [row()] })
+    expect(got).toHaveLength(TASK_ARG_METHODS.size + 1)
+    for (const sent of got) {
+      expect(sent).toContain('Set up the room')
+      expect(sent).not.toContain('hidden bed')
+    }
+  })
+
+  it('is left out of what a poll shows a service others read', () => {
+    expect(JSON.stringify(exitMaskedTask(row()))).not.toContain('hidden bed')
+    const plain = { id: 't-plain', source: SVC, title: 'Sand the door' } as Task
+    expect(exitMaskedTask(plain)).toBe(plain)
   })
 })

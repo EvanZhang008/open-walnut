@@ -61,6 +61,7 @@ import { pluginTaskView, publicFolder, publicPinGroup, publicTaskSummary, type F
 import { getDb } from '../task-db.js'
 import type { AgentDefinition, Task, TaskPhase } from '../types.js'
 import { pluginTaskCopy, STORE_FREEZE_ENABLED } from '../task-cache-rows.js'
+import { syncTaskView } from '../private-tasks/sync-task-fields.js'
 import type { TaskQuery } from '../task-query.js'
 import { registerOwnedAction, type ActionResult } from '../cron/actions.js'
 import { getSessionHookDispatcher } from '../session-hooks/index.js'
@@ -930,8 +931,12 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
           // The handler's own copy of the task (its nested values too): the store's are frozen
           // (task-cache-rows.ts), and every other subscriber reads this event. Switched off, the
           // event as it was published, as before.
-          const delivered = STORE_FREEZE_ENABLED && evTask && typeof evTask === 'object'
-            ? { ...event, data: { ...(event.data as object), task: pluginTaskCopy(evTask) } } : event
+          // A plugin that syncs gets it as its sync does, without what stays in Walnut (sync-task-fields.ts).
+          const row = evTask && typeof evTask === 'object'
+            ? contributions.sync ? syncTaskView(evTask) : evTask : undefined
+          const given = row && STORE_FREEZE_ENABLED ? pluginTaskCopy(row) : row
+          const delivered = given && given !== evTask
+            ? { ...event, data: { ...(event.data as object), task: given } } : event
           try { await handler(delivered as BusEvent) }
           catch (error) {
             if (stoppedUnder(`Event handler for ${event.name}`, error)) return
