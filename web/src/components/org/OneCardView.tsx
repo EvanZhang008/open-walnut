@@ -47,7 +47,7 @@ import type { ServedStatus5 } from './conversation-status';
 import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import { NewsLaterOf, useNewsLaterIn } from './useNewsLater';
 import { useReplacedLaterIn } from './replaced-words-later';
-import type { OrgThreadsState } from './useOrgThreads';
+import { ANSWER_FILED_MS, type OrgThreadsState } from './useOrgThreads';
 import { inputPressedAt } from '@/utils/input-time';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { hadAtPress, keepUnread, newsUnseen, UNSEEN } from './had-on-screen';
@@ -72,6 +72,7 @@ import { REQUEST_VIEW_PAGE } from './request-view-model';
 import '@/styles/thread-time.css';
 import '@/styles/one-card-view.css';
 import { foldOver } from './view-place-parts';
+import { pickFiled } from './pick-change';
 import { tellKeeperOf } from '@/hooks/scroll-jump';
 
 /** A key pressed on the view, or with the focus nowhere. */
@@ -315,7 +316,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const news1 = !fresh.length && cur && now1?.needs && landed.current?.id === at && (way === 'thread' ? newestOn(cur.t) : newestSaid(now1.c)) > landed.current.newest ? [now1] : fresh;
   // Words he is writing are never taken out of his hands.
   const [wroteOn, setWroteOn] = useState<string | null>(null);
-  const step = useLeanCallback((by: 1 | -1) => { dealtAt.current = -Infinity; setQueue((q) => (overHere && (by === 1 || q.ids.length < 2) ? dealtWith(q) : stepTo(q, by))); }, [overHere]);
+  const step = useLeanCallback((by: 1 | -1) => { dealtAt.current = -Infinity; unfolding.current = null; setQueue((q) => (overHere && (by === 1 || q.ids.length < 2) ? dealtWith(q) : stepTo(q, by))); }, [overHere]);
   // One he was through with that asks him again and stands here: what he did on it before is no last thing of its own.
   const foot = did.filter((d) => !!d.part || d.id !== at || !now1?.needs || !!d.hold), lastDid = foot[foot.length - 1];
   // What waits its ten seconds goes out as he left it: that something was said on it since, or that it was closed, is said beside its Undo.
@@ -478,11 +479,16 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const far = !!first && first.getBoundingClientRect().bottom - whole.getBoundingClientRect().top > body.clientHeight * 0.8, box = far || !first ? each : whole;
     if (changed) toSee(body, next, true); else toSee(body, box, !!first && !inSight(body, first));
   }, [left]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each press of his on it
+  /** His last pick there is on its way, or no read of the thread holds it yet: none can take its place, and the numbers wait for it. */
+  const pickOut = (t: OrgThread): boolean => {
+    const word = did.filter((d) => d.thread === t.id && !d.failed).map((d) => saysNow(staysNow(), d)).filter((w) => w.startsWith(CHOSE_WORD)).pop(), last = did.filter((d) => d.thread === t.id).pop();
+    return !heldThreads().has(t.id) && (keptWrites().some((w) => w.thread === t.id && !w.refused && !w.unheard) || (!!word && !!last && Date.now() - last.at < ANSWER_FILED_MS && !pickFiled(t, (label) => choseWord(label) === word)));
+  };
   const keysNow = (): CardKeys | null => {
     const body = bodyRef.current;
     // To change a pick, while he has its options before him: another question of the card has the numbers else.
     if (!body || !cur) return null;
-    const keys = cardKeysOf(body, (repicks && decidedOptionsOf(body).some((b) => inSight(body, b))) || (backTo?.id === at && !now1?.needs), keptWrites().some((w) => w.thread === cur.t.id && !w.refused && !w.unheard) && !heldThreads().has(cur.t.id)), says = micRef.current?.sendKey(), spoken = says?.closest('.reply-composer, .answer-box')?.querySelector<HTMLElement>('textarea'), voice = micRef.current?.micOf(spoken ?? keys.words) ?? null;
+    const keys = cardKeysOf(body, (repicks && decidedOptionsOf(body).some((b) => inSight(body, b))) || (backTo?.id === at && !now1?.needs), pickOut(cur.t)), says = micRef.current?.sendKey(), spoken = says?.closest('.reply-composer, .answer-box')?.querySelector<HTMLElement>('textarea'), voice = micRef.current?.micOf(spoken ?? keys.words) ?? null;
     // He spoke: Enter sends that, whatever else it would press, and V is the mic of that field.
     return { ...keys, voice, ...(says ? { enter: { key: says, of: says, closes: false } } : {}) };
   };

@@ -44,7 +44,7 @@ type Send = (sessionId: string, message: string, images?: ImageAttachment[], opt
 export class FollowUpRefused extends Error {}
 
 /** A refusal whose words say why, as the server writes them ("Not sent: ..."). */
-const SAYS_WHY = /^Not sent: /;
+export const SAYS_WHY = /^Not sent: /;
 
 /**
  * A card's Follow up into `sessionId`, through the composer's own send (useSessionSend). One from a

@@ -140,7 +140,7 @@ it('once the agent wrote after his pick, no option is a key', async () => {
 })
 
 // An answered question becomes the words of its box. Its messages must not be drawn anew for that: the pick would lose its mark, and its options would look open to press.
-it('of two decisions under one message, his pick on the older one stays marked and greyed while the newer one waits', async () => {
+it('of two decisions under one message, his pick on the older one stays marked while the newer one waits, and is his to change once it is filed', async () => {
   const t = card(RAKE, HOOKS, []), [m] = t.messages
   let file: Loose = { version: 1, taskId: 'garden', threads: [{ ...t, messages: [{ ...m, replies: [said(1, 'A1', 120, 'The beds are dug over.'), said(3, 'A2', 60, `About it: ${TUB}`, question(TUB, POTS, 'ask-old', LEFT)), { ...m.replies[0], name: 'A3' }] }] }] }
   const filing = (text: string, _box: unknown, press: Loose) => {
@@ -154,7 +154,8 @@ it('of two decisions under one message, his pick on the older one stays marked a
   const [zinc] = option('Zinc')
   await press('Zinc')
   for (const when of ['at his press', 'filed']) {
-    expect(looks(POTS), when).toEqual([[[true, 'true']], [[true, null]], [[true, null]]])
+    const shut = when === 'at his press'
+    expect(looks(POTS), when).toEqual([[[shut, 'true']], [[shut, null]], [[shut, null]]])
     expect(option('Zinc')[0], `${when}: the same key, never one drawn anew`).toBe(zinc)
     expect(looks(HOOKS), when).toEqual(HOOKS.map(() => [[false, null]]))
     await show()

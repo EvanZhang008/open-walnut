@@ -157,6 +157,8 @@ const byPress = (a: KeptWrite, b: KeptWrite): number => a.at.localeCompare(b.at)
 
 /** One refused on an earlier page stays kept, with why, for its card (keptRefusals). */
 export function keepRefusal(w: KeptWrite, why: string): void { const { body: _said, pictures: _shown, drafts: _boxes, ...kept } = w; store({ ...kept, refused: { why, at: new Date().toISOString() } }); }
+/** One he took back whose words no field took: they stay kept, for him to send or let go (unheardWrites). */
+export function keepUnsent(w: KeptWrite, why: string): void { const { after: _wait, hold: _press, ...kept } = w; store({ ...kept, unheard: { why, at: new Date().toISOString() } }); }
 /** He acted on the thread: what an earlier page could not save there is no longer said. */
 export function forgetRefusals(thread: string): void { for (const w of keptWrites()) if (w.refused && w.thread === thread) forget(w.id); }
 

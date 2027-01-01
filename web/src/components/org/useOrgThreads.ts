@@ -469,7 +469,7 @@ export function useThreadsSource(taskId: string | undefined, enabled: boolean): 
 }
 
 /** How long a read is waited for that holds an answer of his (answers). */
-const ANSWER_FILED_MS = 60_000;
+export const ANSWER_FILED_MS = 60_000;
 
 export function useOrgThreads(taskId: string | undefined, enabled: boolean): OrgThreadsState {
   // The store's writes only, never its rows: an open chat keeps this hook mounted, and the full

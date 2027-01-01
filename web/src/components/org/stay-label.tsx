@@ -135,10 +135,11 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, [contentedi
 /**
  * What still works on a greyed card: the stay's own label (its Undo), a key marked live (the chat
  * card's title and Reply), a message in a greyed box he has not read (EachResponse.tsx: his press was on
- * another part of it, and its Acknowledge stood there turned off), and its words, whose
+ * another part of it, and its Acknowledge stood there turned off; a question beside the answer he read in a Request that
+ * stands for it, too), and its words, whose
  * renderers mark their root live (utils/stay-live.ts), less a part of them marked quiet (it writes).
  */
-const STAY_LIVE = `.thread-ack-stay-label, [data-ack-stay-box] [data-needs-him], ${STAY_LIVE_SELECTOR}`;
+const STAY_LIVE = `.thread-ack-stay-label, :is([data-ack-stay-box], .org-request-asked) [data-needs-him], ${STAY_LIVE_SELECTOR}`;
 const isLive = (el: Element): boolean => !!el.closest(STAY_LIVE) && !el.closest(STAY_QUIET_SELECTOR) && !replyOff(el);
 /**
  * A question that waits on him inside a box whose words he acknowledged (a Request draws it in the box of the answer that came after

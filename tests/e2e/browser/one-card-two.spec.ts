@@ -62,7 +62,7 @@ test.beforeAll(async ({ request }) => {
     const long = (t: number, title: string) => { const x = one(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.map((r, n) => (n ? r : { ...r, text: `Nine are whole.\n\n${[LINES, LINES, LINES].join('\n\n')}` })) }] } }
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
-      two(1, 'The yard'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
+      two(1, 'The yard'), two(17, 'The quay'), two(18, 'The weir'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
       long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'),
       { id: idOf(w, 7), title: 'The long row', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: Array.from({ length: 5 }, (_, n) => req(7, n + 1, 90 - n * 5, `How is part ${n + 1}?`, [reply(7, n + 1, 60 - n * 5, { text: `Part ${n + 1} is dug.\n\n${LINES}\n\n${LINES}` })])) },
       { id: idOf(w, 8), title: 'The lawn', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: [req(8, 1, 90, 'How is the lawn?', [reply(8, 1, 60, { text: 'It was cut.' })])] },
@@ -109,6 +109,26 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await option(page, 'The deep one').scrollIntoViewIfNeeded()
     await page.keyboard.press('1')
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('The small one')
+  })
+
+  for (const [n, title, way] of [[17, 'The quay', 'thread'], [18, 'The weir', 'request']] as const) test(`back before the page has read his pick: the numbers are never the other question's (${way})`, async ({ page, request }) => {
+    await open(page, w, way)
+    await go(page, title, 'Zinc')
+    // Each read of the threads comes late, so his pick is taken long before the page knows it stands.
+    await page.route(/\/api\/v1\/tasks\/[^/]+\/threads/, async (r) => { if (r.request().method() === 'GET') await new Promise((go) => setTimeout(go, 3_000)); await r.fallback() })
+    await option(page, 'Zinc').click()
+    await expect(at(page, 'one-card-back').last()).toHaveText('Back')
+    await page.keyboard.press('z')
+    await framesDrawn(page, 2)
+    const wrong = await thing(page).evaluate(async (el) => {
+      const has = (label: string) => [...el.querySelectorAll('.org-answer-options')].some((x) => x.hasAttribute('data-picks') && x.textContent!.includes(label))
+      let other = 0
+      for (let n = 0; n < 900 && !has('Wood'); n++) { if (has('The small one')) other++; await new Promise((go) => requestAnimationFrame(go)) }
+      return { other, his: has('Wood') }
+    })
+    expect(wrong).toEqual({ other: 0, his: true })
+    await page.keyboard.press('2')
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('Wood')
   })
 
   for (const [title, way] of [['The barn', 'thread'], ['The attic', 'request']] as const) test(`the older of two questions taken back asks him again on this card (${way})`, async ({ page }) => {

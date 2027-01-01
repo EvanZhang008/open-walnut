@@ -3,7 +3,7 @@
  * press goes from here, his words are not in their box as if never sent, and one the server refuses is
  * said on its card until he acts there again (kept beside it, so a reload says it too).
  */
-import { forgetRefusals, keepRefusal, keptWrites, notSentOf, resumeKeptWrites, TakenBack, type KeptEnd, type KeptWrite } from '@/api/kept-writes';
+import { forgetRefusals, keepRefusal, keepUnsent, keptWrites, notSentOf, resumeKeptWrites, TakenBack, type KeptEnd, type KeptWrite } from '@/api/kept-writes';
 import '@/api/session-send';
 import { wsClient } from '@/api/ws';
 import { ApiError } from '@/api/api-error';
@@ -12,10 +12,11 @@ import { draftKeysWith, draftSentBack, markDraftSent, readDraft, settleSentDraft
 import { KEPT_ATTACHMENTS_PREFIX } from '@/utils/kept-attachments-key';
 import type { OrgThreadSkip } from '@/api/org-threads';
 import { log } from '@/utils/log';
-import { asksElseNow, QUESTION_CHANGED } from '../../../../src/core/org/box-ref';
+import { QUESTION_CHANGED } from '../../../../src/core/org/box-ref';
+import { SAYS_WHY } from './thread-follow-up-send';
 import { readNothing } from './org-threads-state';
 import { failureWords, LATE_WORDS, type WriteFailure } from './thread-write-failure';
-import { wordsToField } from './words-taken-back';
+import { wordsIn, wordsToField } from './words-taken-back';
 
 /** The words one kept write carries, as each of its boxes keeps them. */
 const wordsOf = (w: KeptWrite): string => { const b = w.body ?? {}; return String(b.message ?? b.text ?? b.freeText ?? '').trim(); };
@@ -63,7 +64,7 @@ function lateWords(w: KeptWrite, err: unknown): string {
   // Which of his picks it was: the question he picked it on is gone from the card.
   const pick = w.body?.threadPick;
   if (typeof pick === 'string' && pick && (err instanceof Error && err.message === QUESTION_CHANGED)) return `Not sent: you picked "${pick}" while Walnut was away, and this asks you something else now.`;
-  if (err instanceof Error && (asksElseNow(err.message) || err.message === LATE_WORDS)) return err.message;
+  if (err instanceof Error && (SAYS_WHY.test(err.message) || err.message === LATE_WORDS)) return err.message;
   if (err instanceof ApiError && errorBodyCode(err.body) === 'thread_changed') return LATE_WORDS;
   return failureWords(err);
 }
@@ -90,7 +91,7 @@ function ended(w: KeptWrite, end: KeptEnd): void {
     }
     // He took it back himself: his words are in their field again, and there is nothing to tell him.
     const back = end.err instanceof TakenBack;
-    if (back && !drafts.length) wordsToField(w, undefined);
+    if (back && !drafts.length && wordsIn(w).trim() && !wordsToField(w, undefined)) keepUnsent(w, 'Taken back');
     if (!back) {
       log.warn('kept-press', 'a press kept from an earlier page was refused', { id: w.id, threadId: w.thread, path: w.path, error: String(end.err) });
       const why = lateWords(w, end.err);

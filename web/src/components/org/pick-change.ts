@@ -10,7 +10,7 @@ import { useRef, useState } from 'react';
 import { wasTakenBack } from '@/api/kept-writes';
 import type { OrgThread } from '@/api/org-threads';
 import { asAsked } from './kept-question';
-import { repickHeld, repicksHeld, type RepickThread } from '../../../../src/core/org/thread-repick';
+import { pickNow, repickHeld, repicksHeld, type RepickThread } from '../../../../src/core/org/thread-repick';
 
 type PickPlace = NonNullable<ReturnType<typeof repickHeld>>;
 type Drawn = OrgThread & { repicks?: ReturnType<typeof repicksHeld> };
@@ -20,6 +20,9 @@ export function withRepicks(picture: OrgThread, live: OrgThread): OrgThread {
   const repicks = repicksHeld(live as RepickThread);
   return repicks ? { ...picture, repicks } as Drawn : picture;
 }
+
+/** The row `t`, as it was read, holds his pick `label`: till it does, no other can take its place. Pure. */
+export const pickFiled = (t: OrgThread, is: (label: string) => boolean): boolean => Object.keys(repicksHeld(t as RepickThread) ?? {}).some((id) => { const p = pickNow(t as RepickThread, id); return !!p && is(p.label); });
 
 /** Where another option of what `asked` puts to him goes (a question it keeps open too), from the row `t` the card draws; null: his pick stands, or is not filed yet. Pure. */
 export function pickPlaceOn(t: OrgThread, asked: OrgThread): PickPlace | null {
