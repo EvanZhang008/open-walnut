@@ -55,6 +55,7 @@ vi.mock('../../src/core/sessions/status-threads.js', async (importOriginal) => {
   }) as typeof real.applyThreadLines }
 })
 
+import { latestEnd } from '../../src/core/sessions/turn-ends.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -225,7 +226,11 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     const gate = await hisMessage('which way should the garden gate swing?')
     await replies([part(gate, 'Either way fits the post.', 'Either way fits')])
     await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === gate)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
+    const ended = latestEnd(SID, null) ?? 0
     await nextTurn('gate asked')
+    // The question is put in the turn of the line below, so after the end of the turn before is known. That end is told a moment later, or was told with the one before it.
+    await vi.waitFor(() => expect(latestEnd(SID, null) ?? 0).toBeGreaterThan(ended), { timeout: 3_000, interval: 20 }).catch(() => {})
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(latestEnd(SID, null) ?? 0))
     await patchThread(chat.leadId, gate, { state: 'needs', ask: 'Which way should the gate swing?', reply: 'Either way fits the post. Once you pick, I hang the gate that way.', options: choiceOptions('Inward', 'Outward'), user_kind: 'user_own', user_kind_why: 'he asked to pick the way his own gate swings' }, `task:${chat.leadId}`)
     await writeChat([{ type: 'user', text: peerNote('Look at the gate hinges.') }])
     const ids = await replies([`${part(gate, 'The gate swings inward now.', 'Swings inward')}\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
