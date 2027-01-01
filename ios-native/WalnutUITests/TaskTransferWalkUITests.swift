@@ -283,6 +283,8 @@ final class TaskTransferWalkUITests: XCTestCase {
         if app.navigationBars["Transfer"].exists { app.buttons["transfer.engine.codex"].tap(); shot("picked"); app.buttons["transfer.submit"].tap() }
         _ = app.navigationBars["Transfer"].waitForNonExistence(timeout: 20); rest(4); say("strip \(strip)"); shot("strip")
         write("Large words"); shot("strip-keyboard"); hideKeyboard(); waitLanded(40); shot("landed")
+        // The keyboard still up keeps the old chat on screen, and the menu would go with it as the new one comes.
+        if app.buttons["transfer.open"].exists { app.buttons["transfer.open"].tap(); rest(3) }
         world.plan = .init(refuse: (409, "engine_unavailable", "Codex is not available on buildbox: codex is not installed. Install it with: npm install -g @openai/codex"))
         openSheetLarge(); pick("transfer.engine.claude"); app.buttons["transfer.submit"].tap(); _ = app.alerts.firstMatch.waitForExistence(timeout: 10); shot("refused")
     }

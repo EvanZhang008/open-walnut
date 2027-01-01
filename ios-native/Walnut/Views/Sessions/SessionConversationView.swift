@@ -896,8 +896,8 @@ struct SessionConversationView: View {
     /// always on top: Back leads to where the task is.
     private func openMoved(_ next: WalnutSession) {
         if let place, TaskTransfers.shared.earlier(than: session.id)?.from != next.id { place.open(next) } else { forkedSession = next }
-        // The board still names the session the task left when the events feed is behind: a tap there would open it.
-        Task { await tasksStore?.loadTasks() }
+        // The board names a task's session from both lists, and the one the task left stands there while the events feed is behind: a tap would open it.
+        Task { await tasksStore?.loadSessions(); await tasksStore?.loadTasks() }
     }
 
     private func openEarlier() {
