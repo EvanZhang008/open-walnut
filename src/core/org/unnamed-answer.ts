@@ -234,8 +234,8 @@ export function stillWaiting(t: RequestThread, told = '', apart = false): Waitin
   return each.filter((ms) => reachedAt(ms[ms.length - 1]!) > told).map(asWaiting);
 }
 
-/** What a write says of the Requests that wait: its words answer none of them (`none`), ask him again over them (`asked`), went under those (`on`), stood there before and were not filed again (`again`), or a line of no words said done over them (`bare`). */
-export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 'again' | 'bare' | 'idle' | { on: number[]; /** How the card stands: a line that says more of them says the same. */ cardIs?: string | undefined } }
+/** What a write says of the Requests that wait: its words answer none of them (`none`), ask him again over them (`asked`), went under those (`on`), stood there before and were not filed again (`again`), or an emoji of a turn of no words settled none of them (`idle`). */
+export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 'again' | 'idle' | { on: number[]; /** How the card stands: a line that says more of them says the same. */ cardIs?: string | undefined } }
 
 /**
  * The line that says the waiting messages ask nothing, to copy: an emoji that names them by id marks each of them, and no other, in any
@@ -263,7 +263,7 @@ export function whichText(thread: string, { which, how }: WaitingSaid): string {
   // The line quotes the waiting message, so the agent sees what it passed over.
   if (how === 'asked') return `${thread}: your question is up, and he still waits for an answer to ${which.slice(0, NAMED_MAX).map((w) => `"${w.words}" (${w.id})`).join(', ')}${which.length > NAMED_MAX ? ` and ${which.length - NAMED_MAX} more` : ''}: he reads it as his words being ignored. Answer first, on a card line there with request="<its id>", then ask again what is still open.`;
   if (how === 'none') return `${thread}: ${wait} for an answer; these words name none, so they answer none. If they answer any, ${name}`;
-  if (how === 'bare' || how === 'idle') return `${thread}: ${wait} for an answer; ${how === 'bare' ? 'your line says done but has no words for it' : 'your emoji settled none of it'}. To answer it, write them over a line with request="<its id>", one for each. If it asks nothing, ${reactIt(thread, which)}`;
+  if (how === 'idle') return `${thread}: ${wait} for an answer; your emoji settled none of it. To answer it, write them over a line with request="<its id>", one for each. If it asks nothing, ${reactIt(thread, which)}`;
   if (how === 'again') return `${thread}: these words were there already and are not filed again; ${wait} for an answer. If they answer it, ${name}`;
   // Never to write them again: a line of no words that names both (answers-too.ts).
   // Of one number, only the message's id tells which waits: the words are said over it.
@@ -272,12 +272,9 @@ export function whichText(thread: string, { which, how }: WaitingSaid): string {
   return `${thread}: these words went to ${all(how.on.map((req) => ({ req })))}; ${wait} for an answer. If they answer ${which.length > 1 ? 'one' : 'it'} too, end with a line there of no words: state="${stateWord(how.cardIs)}" request="#${how.on[0]} ${too}".`;
 }
 
-/**
- * His messages of `his` (those the turn read) that still wait on `t` though a line of no words said done there: the agent is told at
- * that turn's end, once, for no later turn reads them. Code never guesses which ask nothing: the agent says so with an emoji. Pure.
- */
-export function bareDoneWaits(t: RequestThread, his: readonly string[]): WaitingRequest[] {
-  const waits = new Set(unansweredOf(t as unknown as Status5Thread)), mine = new Set(his);
+/** Those of his messages `ids` that still wait on `t`, each as its own Request, for a telling that names them (an emoji that settled none of them). Pure. */
+export function waitingOf(t: RequestThread, ids: readonly string[]): WaitingRequest[] {
+  const waits = new Set(unansweredOf(t as unknown as Status5Thread)), mine = new Set(ids);
   return (t.messages as unknown as readonly His[]).filter((m) => mine.has(m.id) && waits.has(m.id)).map((m) => asWaiting([m]));
 }
 

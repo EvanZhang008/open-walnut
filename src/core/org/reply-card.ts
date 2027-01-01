@@ -57,7 +57,6 @@ import { keepsThreads } from './keeps-threads.js';
 import { closedByHim } from './thread-closed-by.js';
 import { goesOnAsks, readByHisWords } from './thread-goes-on.js';
 import { threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
-import type { CardReact } from '../../lib/card-react.js';
 import { underAlready, underHisClose } from './thread-under.js';
 import { opWroteThisTurn, writeStaysUp, resetLineWrote, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
@@ -200,15 +199,15 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
     const words = await import('./turn-words.js'), lines = words.withGivenWords(nowFile, words.turnLines(nowFile, reads), cards, reads.length);
     const row = cards.length && (await turnThreadsOn()) ? (input.replyRow && !input.replyRow.unread ? lateRowFor(input.replyRow, input) : await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }, !!input.replyRow?.unread)) : undefined;
-    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued, late: unread }, () => writeCards({ reacts: input.wordless || input.outrun ? [] : reads.flatMap((r) => r.reacts ?? []), ...(joinHis ? { joinHis } : {}), loose, arrived, task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
+    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued, late: unread }, () => writeCards({ ...(joinHis ? { joinHis } : {}), loose, arrived, task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     const reacts = input.wordless || input.outrun ? [] : reads.flatMap((r) => r.reacts ?? []); // the emoji its lines put on his messages, after the words: they never stand for an answer (message-reactions.ts)
     if (reacts.length) {
       const got = await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, readAll), at: endAt, by: `task:${task.id}`, alone: turnLeftAt(sessionId, Date.parse(endAt))?.only ?? reactsOnly(input.reply) });
       wrote.applied.push(...got.changed);
       // An emoji of a turn of no words that settled nothing, where messages of his still wait: the agent is told, with the line that would.
       if (got.idle.length) {
-        const file = await (await import('./threads-store.js')).readThreads(task.id), { bareDoneWaits, waitsSaid } = await import('./unnamed-answer.js');
-        refuse(...got.idle.flatMap((i) => { const t = file.threads.find((y) => y.id === i.thread), which = t ? bareDoneWaits(t as never, i.waits) : []; return which.length ? [refusal.said(waitsSaid(i.thread, { which, how: 'idle' }))] : []; }));
+        const file = await (await import('./threads-store.js')).readThreads(task.id), { waitingOf, waitsSaid } = await import('./unnamed-answer.js');
+        refuse(...got.idle.flatMap((i) => { const t = file.threads.find((y) => y.id === i.thread), which = t ? waitingOf(t as never, i.waits) : []; return which.length ? [refusal.said(waitsSaid(i.thread, { which, how: 'idle' }))] : []; }));
       }
     }
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
@@ -239,7 +238,7 @@ interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread
  * `refuse`, and what is written goes into `out` as it is written, so a throw part way keeps it; its end
  * (reply-card-end.ts) lists every accepted line however it ends, from `refused`: a copy of the refusals.
  */
-async function writeCards(x: { reacts: readonly CardReact[]; joinHis?: (file: ThreadsFile, decided?: boolean, opens?: ReadonlySet<string>) => Promise<ThreadsFile>; cards: CardTag[]; mine: { asked: ReadonlySet<string>; said: readonly SaidRefusal[]; early: ReadonlyMap<string, string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; refused: () => readonly LineRefusal[]; out: CardsWritten; unwritten: LineUnwritten[]; lines: readonly import('./turn-words.js').TurnLine[]; own: TurnOwn; loose: readonly LooseWords[]; arrived: Arrived; task: Task; sessionId: string; bound: TurnBound; again?: string; prevEndedAt?: string; newer?: ReadonlySet<string> }): Promise<void> {
+async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, opens?: ReadonlySet<string>) => Promise<ThreadsFile>; cards: CardTag[]; mine: { asked: ReadonlySet<string>; said: readonly SaidRefusal[]; early: ReadonlyMap<string, string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; refused: () => readonly LineRefusal[]; out: CardsWritten; unwritten: LineUnwritten[]; lines: readonly import('./turn-words.js').TurnLine[]; own: TurnOwn; loose: readonly LooseWords[]; arrived: Arrived; task: Task; sessionId: string; bound: TurnBound; again?: string; prevEndedAt?: string; newer?: ReadonlySet<string> }): Promise<void> {
   const { task, sessionId, mine, refuse } = x, began = new Date().toISOString();
   // An end older than a write a newer turn made on a thread: its lines there are not written, only told; its words are still filed (turn-end-late.ts).
   const older = olderEndLines(x.cards, x.newer);
@@ -363,7 +362,6 @@ async function writeCards(x: { reacts: readonly CardReact[]; joinHis?: (file: Th
       for (const id of saidAgain(said.outcomes ?? [], cards)) repeats.add(id);
       await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: now.answering(all), saw: (t, m) => sawMessage(t, m, x.saw) && now.answers(t, m), read: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, loose: x.loose, arrived: x.arrived, lines: now.lines, asked: { sid: sessionId, began, since: [began, ...(mine.early?.values() ?? [])].sort()[0]! }, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}), saidByAsk, overHim: new Set(overHim.keys()), elsewhere: (write) => { elsewhere.push(write); } });
       saidOut.push(...await (await import('./request-words-write.js')).writeRequestWords(task.id, cards, (t, m) => sawMessage(t, m, x.saw), closing, (t) => turnMessages(t, x.turn, (m) => sawMessage(t, m, x.saw)))); // threads_request_response: what a line says of his newest message there
-      saidOut.push(...await bareDone(task.id, cards, x.reacts, (t) => turnMessages(t, x.turn, (m) => sawMessage(t, m, x.saw)).map((m) => m.id)));
       if (cards.some((c) => c.state === 'waiting' || c.state === 'done' || c.aside)) refuse(...await (await import('./reply-card-until.js')).writeUntil(task.id, cards, new Set(lines.spoke.map((s) => s.id)), nowFile, x.saw.endedAt)); // a snoozed line has a time: its until, the one that runs, or the default; a done one closes no card he put aside
     }); for (const write of elsewhere) await write(); await also.kept(new Set(lines.stays.map((s) => s.thread))); // words on another node's thread: after, never inside (thread-filings.ts)
     if (saidOut.some((x) => x.what === 'answers')) await dropAnswered(saidOut, async () => (await store.readThreads(task.id)).threads as never); // what the line said last can join two questions as one
@@ -458,21 +456,3 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
   return ended;
 }
 
-/**
- * What the agent is told at its turn's end of his messages that turn read and that still wait where its line said done with no words
- * (unnamed-answer.ts bareDoneWaits). A line that said wip or snoozed, one with seen="yes", and a thread an emoji of the turn is on are
- * told nothing: the work goes on there, or the agent said what his words were. Only the agent knows whether they ask anything.
- */
-async function bareDone(taskId: string, cards: readonly CardTag[], reacts: readonly CardReact[], his: (t: OrgThread) => string[]): Promise<SaidRefusal[]> {
-  if (!cards.some((c) => c.state === 'done' || c.state === 'answered') || reacts.some((r) => !r.thread)) return [];
-  const file = await (await import('./threads-store.js')).readThreads(taskId), onReact = new Set(reacts.map((r) => threadIdNow(file, r.thread!)));
-  const { bareDoneWaits, waitsSaid } = await import('./unnamed-answer.js');
-  // Words of a line are what stands above it (`part`, '' for none); a line read without them says nothing here.
-  const worded = (id: string): boolean => cards.some((c) => threadIdNow(file, c.thread) === id && c.part !== '');
-  return [...new Map(cards.filter((c) => !c.merge).map((c) => [threadIdNow(file, c.thread), c])).entries()].flatMap(([id, c]) => {
-    const t = file.threads.find((x) => x.id === id);
-    if (!t || (c.state !== 'done' && c.state !== 'answered') || c.seen || worded(id) || onReact.has(id)) return [];
-    const which = bareDoneWaits(t as never, his(t));
-    return which.length ? [waitsSaid(id, { which, how: 'bare' })] : [];
-  });
-}

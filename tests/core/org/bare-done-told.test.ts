@@ -1,6 +1,6 @@
 /**
- * A line that says done with no words over a message of his its turn read that still waits: the agent is told at that turn's end, once,
- * and code never guesses whether the message asks anything (src/core/org/reply-card.ts bareDone). Made-up pond data.
+ * A line that says done with no words over a message of his that still waits: the agent is told at that turn's end that a react on
+ * the line is enough where it asks nothing, and code never guesses whether the message asks anything (src/core/org/reply-card-told.ts noWords). Made-up pond data.
  */
 import fsp from 'node:fs/promises'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -63,18 +63,18 @@ const waits = async (): Promise<number[]> => { const t = await kept(), open = st
 const status = async () => status5Of(await kept() as never, Date.now()).thread
 const NEW = (title: string) => `request="new" title="${title}" about="Why it is wanted"`
 
-const TOLD = 'your line says done but has no words for it'
+const TOLD = 'no words, so he still waits there'
 const told = (notes: string[]) => notes.filter((x) => x.includes(TOLD))
 
 describe('a line of no words', () => {
-  it('that says done over a later question: it waits, and the agent is told once how to answer it or react', async () => {
+  it('that says done over a later question: it waits, and the agent is told how to answer it or react', async () => {
     await he('Why does the pump stop?'); await turn(['The timer.', `state="done" ${NEW('Find why the pump stops')}`])
     const loud = await he('And why is it loud?')
     const notes = told(await turn(['', 'state="done"']))
     expect([await waits(), notes.length]).toEqual([[2], 1])
-    expect(notes[0]).toContain(`(${loud}) waits for an answer; ${TOLD}. To answer it, write them over a line with request="<its id>", one for each. If it asks nothing, end a turn of no words with <walnut-card thread="${id}" react="\u{1F44D}" request="${loud}"/>.`)
-    // The next turn read nothing new of his: nothing is told again.
-    expect(told(await turn(['', 'state="done"']))).toEqual([])
+    expect(notes[0]).toContain('where he only told you something, react="\u{1f44d}" on that line is enough')
+    // Each line of no words while he waits there is told so (reply-card-told.ts noWords).
+    expect(told(await turn(['', 'state="done"']))).toHaveLength(1)
     expect(await waits()).toEqual([2])
   })
 
@@ -89,10 +89,10 @@ describe('a line of no words', () => {
 
   it('the line it is told to end a later turn with settles each message it names, and nothing else', async () => {
     await he('Why does the pump stop?'); await turn(['The timer.', `state="done" ${NEW('Find why the pump stops')}`])
-    await he('Thanks'); await he('ok')
+    const thanks = await he('Thanks'), ok = await he('ok')
     const notes = told(await turn(['', 'state="done"']))
     expect([notes.length, await waits()]).toEqual([1, [2, 3]])
-    const line = /<walnut-card thread="[^"]+" react="[^"]+" request="tm-[0-9a-z]+ tm-[0-9a-z]+"\/>/.exec(notes[0]!)![0]
+    const line = `<walnut-card thread="${id}" react="\ud83d\udc4d" request="${thanks} ${ok}"/>`
     // A later turn of no words, that line alone: both are settled, and nothing is told.
     const reply = line, endedAt = tick()
     const res = await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply, replies: [reply], endedAt, turn: { after: lastEnd, upTo: endedAt } as never })
@@ -120,8 +120,10 @@ describe('a line of no words', () => {
     }
   })
 
-  it('on the first question of a card: its latest line is its answer, as before, and nothing is told', async () => {
+  // latest= is never filed as his answer (reply-card-earlier.ts): the first question waits too, and the agent is told with the line for it.
+  it('on the first question of a card: its latest line is no answer; it waits, and the agent is told', async () => {
     await he('Why does the pump stop?')
-    expect([told(await turn(['', 'state="done"'])), await waits()]).toEqual([[], []])
+    const notes = told(await turn(['', 'state="done"']))
+    expect([notes.length, await waits()]).toEqual([1, [1]])
   })
 })
