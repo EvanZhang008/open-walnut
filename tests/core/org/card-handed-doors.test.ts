@@ -54,6 +54,7 @@ describe('every door that hands him a card', () => {
       'web/routes/org-threads-v1.ts': { author: 4, own: 0, why: 'thread_create and thread_update: a node or a task writes its own card (its parent, branch_of, set in the open\'s own write; a branch_of whose follow-up join was refused, written as asked: threads_followup_joins)' },
       'core/org/reply-card-decision.ts': { author: 3, own: 2, why: 'a decision line is its task\'s own card; a close on his words and the old thread answered beside a new decision hand him nothing' },
       'core/org/ask-on-reply.ts': { author: 1, own: 0, why: 'the question a turn\'s report asks, put on the card of the turn\'s reply: its task\'s own card, written as its thread_update would be' },
+      'core/org/ask-snooze.ts': { author: 0, own: 1, why: 'his Snooze of a question from its task\'s row, or its end: the card that asks it is put aside or comes back, and nothing new is handed to him' },
       'core/org/reply-card-op.ts': { author: 0, own: 1, why: 'the latest line alone of a card whose decision stays up: no ask, no state, no card handed to him' },
       'core/human-inbox/letter-to-thread.ts': { author: 0, own: 2, why: 'Walnut files a letter as an update of a thread: a decision letter goes through its own door (user-kind-letter.ts)' },
       'core/topics/topic-host.ts': { author: 0, own: 1, why: 'a topic\'s quiet thread, out of his sight' },
