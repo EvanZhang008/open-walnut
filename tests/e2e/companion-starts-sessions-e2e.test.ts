@@ -348,7 +348,8 @@ describe('where it may have started, nothing is kept and the caller hears so', (
     expect((await first).status).toBe(504)
     await link([LEADER_START_CAPABILITY])
     pm.start = 'full'
-    // The person's own second press takes the place of the one owed; anyone else's is not even asked for.
+    // The person's own second press is the one owed, made now; anyone else's is not even asked for. Nor is a session
+    // named that is not there, also while the payment of the first is out (2027-01-01: 409 with the id it would get).
     expect(await start(id)).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
     const second = await user('POST', `/api/v1/tasks/${id}/start`, {})
     expect(pm.asked.length).toBeGreaterThanOrEqual(2)
@@ -389,10 +390,16 @@ describe('while this machine\'s process manager is not reached', () => {
     await unlink()
     await linkFar()
     const second = await user('POST', `/api/v1/tasks/${id}/start`, {})
-    expect(second.status, JSON.stringify(second)).toBe(503)
     const far = await ask(devbox, 'task_start', { id })
-    expect(far, JSON.stringify(far)).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
-    expect(far.message).toContain('It may have started. Do not start it again')
+    // The payment of the first one may have asked that machine just before its link went: then the session is known, and named.
+    const { sid } = [...pm.runs.values()].find((x) => x.taskId === id)!
+    if (second.status === 503) {
+      expect(far, JSON.stringify(far)).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
+      expect(far.message).toContain('It may have started. Do not start it again')
+    } else {
+      expect(second.body.sessionId ?? second.body.existing_session_id, JSON.stringify(second)).toBe(sid)
+      expect(far, JSON.stringify(far)).toMatchObject({ ok: false, api: { status: 409, code: 'session_exists' }, detail: { sessionId: sid } })
+    }
     expect(kept(id)).toBe(0)
     await link([LEADER_START_CAPABILITY])
     expect([...pm.runs.values()].filter((x) => x.taskId === id)).toHaveLength(1)
