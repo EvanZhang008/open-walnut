@@ -76,11 +76,22 @@ export async function macAway(now = Date.now()): Promise<boolean> {
   const [{ bridgeForHost }, { getBackupLeader }] = await Promise.all([import('../../web/ws/bridge-registry.js'), import('../leader/backup-leader.js')])
   const s = (await getBackupLeader())?.status()
   if (!s) return !bridgeForHost(MAC_ALIAS).connected
-  if (s.leading.length > 0) return true
-  const quiet = now - s.primaryLastSeenAt
-  const restart = s.restartingUntil && s.restartingUntil > now ? s.restartingUntil - s.primaryLastSeenAt : 0
-  const window = bridgeForHost(MAC_ALIAS).connected ? Math.min(3 * LEADER_HEARTBEAT_MS, s.takeoverMs) : MAC_BLIP_MS
-  return quiet >= Math.max(window, restart)
+  return s.leading.length > 0 || quietNow(s, bridgeForHost(MAC_ALIAS).connected, s.primaryLastSeenAt, now)
+}
+
+type LeaderStatus = ReturnType<NonNullable<Awaited<ReturnType<typeof import('../leader/backup-leader.js').getBackupLeader>>>['status']>
+
+/** The `quiet` and `bridge` of macAway, counted from `heardAt`. */
+function quietNow(s: LeaderStatus, connected: boolean, heardAt: number, now: number): boolean {
+  const restart = s.restartingUntil && s.restartingUntil > now ? s.restartingUntil - heardAt : 0
+  const window = connected ? Math.min(3 * LEADER_HEARTBEAT_MS, s.takeoverMs) : MAC_BLIP_MS
+  return now - heardAt >= Math.max(window, restart)
+}
+
+/** A linked Mac quiet as macAway counts it, and nothing at all came from it since `heardAt` either (leader/mac-heard.ts). */
+export async function macQuiet(heardAt: number, now = Date.now()): Promise<boolean> {
+  const s = (await (await import('../leader/backup-leader.js')).getBackupLeader())?.status()
+  return !!s && quietNow(s, true, Math.max(heardAt, s.primaryLastSeenAt), now)
 }
 
 /** Sessions turned off for this companion (Settings): the listener shows and operates nothing. */

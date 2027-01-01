@@ -362,7 +362,8 @@ async function readTailViaBridge(host: string, sessionId: string, tailBytes: num
   const { bridgeRequest } = await import('../ws/bridge-registry.js')
   // Each window is bounded on its own, inside the page's TAIL_READ_BUDGET_MS, so a growing read
   // answers well within the phone's 30 s request timeout.
-  const res = await bridgeRequest(host, 'read-history', { sid: sessionId, tailBytes, lean: true }, TAIL_WINDOW_READ_MS)
+  const { readUnlessMacSleeps } = await import('../../core/leader/mac-heard.js')
+  const res = await readUnlessMacSleeps(host, () => bridgeRequest(host, 'read-history', { sid: sessionId, tailBytes, lean: true }, TAIL_WINDOW_READ_MS))
   if (res.ok !== true) throw new ReadRefusedError(typeof res.error === 'string' ? res.error : 'read-history refused')
   if (typeof res.main !== 'string') return null
   return tailReadOf(res, tailBytes, () => bridgeRequest(host, 'status', { sid: sessionId }, TAIL_STATUS_MS))

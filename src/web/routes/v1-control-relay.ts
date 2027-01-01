@@ -127,7 +127,7 @@ type PrimaryControlSend =
   | {
     ok: false
     error: unknown
-    /** The failure was BridgeOfflineError: nothing reached a socket. */
+    /** The failure was BridgeOfflineError (nothing reached a socket), or a read of a Mac that sleeps: nothing was done. */
     offline: boolean
     /** Latest bridge loss (epoch ms), read only on the offline path. */
     lastLossAt: number | null
@@ -141,6 +141,18 @@ type PrimaryControlSend =
  * on a Mac that is fine.
  */
 const CHEAP_READS = new Set<SessionControlAction>(['detail', 'controls', 'queue'])
+
+/**
+ * The actions that only read. Their deadline is not waited out on a Mac that sleeps (leader/mac-heard.ts
+ * readUnlessMacSleeps): each caller has another source, or a plain answer, and a read that ended so changed
+ * nothing. A new action that reads goes here (tests/web/routes/v1-control-relay-mac-asleep.test.ts).
+ */
+export const PRIMARY_READS: ReadonlySet<SessionControlAction> = new Set<SessionControlAction>([
+  ...CHEAP_READS, 'transcript', 'settings', 'cost', 'side-questions', 'workflow', 'plan', 'subagent-history',
+  'changes', 'changes.file', 'changes.refs', 'history', 'model-options', 'saved',
+  'server.files.list', 'server.files.resolve', 'server.files.locate', 'server.list-dirs', 'server.slash-commands',
+  'server.chat.messages', 'server.activity.detail',
+])
 
 async function sendControlToPrimary(
   action: SessionControlAction,
@@ -169,12 +181,17 @@ async function deliverControlToPrimary(
   const asked = params !== undefined || standInWire().standIn ? { params: { ...params, ...standInWire() } } : {}
   const payload = { action, sessionId, ...asked }
   const startedAt = Date.now()
-  const send = (budgetMs: number): Promise<Record<string, unknown>> =>
+  const ask = (budgetMs: number): Promise<Record<string, unknown>> =>
     registry.bridgeRequest(PRIMARY_BRIDGE_ALIAS, 'session.control', payload, budgetMs)
+  const { readUnlessMacSleeps, MacAsleepError } = await import('../../core/leader/mac-heard.js')
+  const send = (budgetMs: number): Promise<Record<string, unknown>> =>
+    PRIMARY_READS.has(action) ? readUnlessMacSleeps(PRIMARY_BRIDGE_ALIAS, () => ask(budgetMs)) : ask(budgetMs)
 
   try {
     return { ok: true, reply: await send(timeoutMs) }
   } catch (err) {
+    // A read a sleeping Mac did not make: as one with no bridge, and with no redial to wait for.
+    if (err instanceof MacAsleepError) return { ok: false, error: err, offline: true, lastLossAt: null, waitedMs: 0 }
     if (!isBridgeOffline(registry, err)) {
       return { ok: false, error: err, offline: false, lastLossAt: null, waitedMs: 0 }
     }
@@ -199,7 +216,7 @@ async function deliverControlToPrimary(
       // Final either way. A link that came back and is already gone again sent
       // nothing, but that is an outage rather than a blip, so it gets an answer
       // instead of a second wait; any other failure happened after the send.
-      const offline = isBridgeOffline(registry, sendErr)
+      const offline = sendErr instanceof MacAsleepError || isBridgeOffline(registry, sendErr)
       return {
         ok: false, error: sendErr, offline,
         lastLossAt: offline ? readLossClock(registry) : null, waitedMs: 0,

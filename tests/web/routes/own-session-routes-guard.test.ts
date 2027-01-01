@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { PRIMARY_READS } from '../../../src/web/routes/v1-control-relay.js'
 
 const ROUTES = path.resolve(import.meta.dirname, '../../../src/web/routes')
 const HANDLER = /^\w+Router\.(get|post|put|patch|delete)\(\s*'(\/sessions\/:id[^']*)'/gm
@@ -59,6 +60,16 @@ describe('a route about one session asks whose session it is', () => {
 
   it('a handler that relays asks it itself', () => {
     expect(all.filter((h) => RELAYS.test(h.code) && !/\brelaysToPrimary\(/.test(h.code)).map((h) => h.name)).toEqual([])
+  })
+
+  // A read asked of a sleeping Mac otherwise waits out its whole deadline (leader/mac-heard.ts readUnlessMacSleeps).
+  it('what a GET relays is known as a read, and what the others relay is not', () => {
+    const asked = (reads: boolean) => all.filter((h) => h.name.includes(' get ') === reads).flatMap((h) =>
+      [...h.code.matchAll(/\b(?:relayControlAction|driveControlRelay|tryControlRelay|callPrimaryControl)\((?:res,\s*)?'([^']+)'/g)].map((m) => m[1]!))
+    expect(asked(true).length).toBeGreaterThan(10)
+    expect(asked(true).filter((a) => !PRIMARY_READS.has(a as never))).toEqual([])
+    expect(asked(false).length).toBeGreaterThan(10)
+    expect(asked(false).filter((a) => PRIMARY_READS.has(a as never))).toEqual([])
   })
 
   it('each exception is still one', () => {

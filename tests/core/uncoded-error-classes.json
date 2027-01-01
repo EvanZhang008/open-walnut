@@ -152,6 +152,7 @@
   "LinkedCheckoutError",
   "ListenerNotLinked",
   "LockBusyError",
+  "MacAsleepError",
   "MacCannotMove",
   "MacRefusedError",
   "MailBodySnapshotError",

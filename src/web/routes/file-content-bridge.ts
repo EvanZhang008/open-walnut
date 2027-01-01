@@ -125,12 +125,13 @@ export async function readBridgeFile(
   host: string, params: Record<string, unknown>, signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const { bridgeRequest, bridgeForHost, BridgeOfflineError, BridgeLostError, lastBridgeLossAt, waitForBridge } = await import('../ws/bridge-registry.js')
+  const { readUnlessMacSleeps } = await import('../../core/leader/mac-heard.js')
   const startedAt = Date.now()
   const deadline = startedAt + FILE_RELAY_TIMEOUT_MS
   for (let attempt = 0; ; attempt++) {
     signal?.throwIfAborted()
     try {
-      return await bridgeRequest(host, 'fs.readBounded', params, attempt === 0 ? FILE_RELAY_TIMEOUT_MS : Math.max(1, deadline - Date.now()))
+      return await readUnlessMacSleeps(host, () => bridgeRequest(host, 'fs.readBounded', params, attempt === 0 ? FILE_RELAY_TIMEOUT_MS : Math.max(1, deadline - Date.now())))
     } catch (err) {
       if (!(err instanceof BridgeOfflineError || err instanceof BridgeLostError)) throw err
       const lostAt = lastBridgeLossAt(host)

@@ -526,6 +526,11 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
       // is not asked. Said at once and plainly: a change of a message the phone shows is still taken
       // (queueChangeHere), and "restarting or busy" read as if this would come back in a moment.
       const lead = operated ? null : await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
+      // One that started with the Mac away has no message there: what this companion holds is the whole list.
+      if (lead && await (await import('../../core/companion-sessions.js')).primaryNeverHeardOf(sessionId)) {
+        res.json({ messages: held })
+        return
+      }
       if (lead?.control.takesActs(lead.target) && await (await import('../../core/leader/companion-own-server.js')).ownMachineSwitchOn()) {
         if (held.length > 0) res.json({ messages: held, partial: true, note: MAC_AWAY_QUEUE })
         else sendError(res, 503, 'bridge_offline', MAC_AWAY_QUEUE)

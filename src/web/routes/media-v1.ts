@@ -102,7 +102,8 @@ async function fetchViaBridge(host: string, remotePath: string): Promise<HostPic
   try {
     const { bridgeRequest, bridgeForHost } = await import('../ws/bridge-registry.js')
     if (!bridgeForHost(host).connected) return { bytes: null, away: true }
-    const res = await bridgeRequest(host, 'fs.readImage', { path: remotePath }, 20_000)
+    const { readUnlessMacSleeps } = await import('../../core/leader/mac-heard.js')
+    const res = await readUnlessMacSleeps(host, () => bridgeRequest(host, 'fs.readImage', { path: remotePath }, 20_000))
     if (res.ok === true && typeof res.data === 'string') return { bytes: Buffer.from(res.data, 'base64'), away: false }
     return { bytes: null, away: !(typeof res.error === 'string' && HOST_SAID_NO.test(res.error)) }
   } catch { return { bytes: null, away: true } }

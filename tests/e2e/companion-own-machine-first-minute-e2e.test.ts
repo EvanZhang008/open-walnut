@@ -144,6 +144,9 @@ describe('the companion\'s own machine, the Mac gone', () => {
     expect((await as(me, 'task_sessions', { id: knots })).result.sessions.map((s: any) => s.session_id)).toEqual([sid])
     expect(JSON.stringify((await as(me, 'task_history', { id: knots })).result.messages)).toContain('tied')
     expect(await phone('GET', `/api/v1/sessions/${sid}/transcript`)).toMatchObject({ status: 200 })
+    // Nothing of it waits on the Mac, which never heard of it: its list of waiting messages is whole here. One the Mac started has its list there.
+    expect(await phone('GET', `/api/v1/sessions/${sid}/queue`)).toMatchObject({ status: 200, body: { messages: [] } })
+    expect(await phone('GET', `/api/v1/sessions/${me}/queue`)).toMatchObject({ status: 503, body: { error: { code: 'bridge_offline' } } })
     const sent = await as(me, 'task_send', { to: knots, text: 'snapshot-clean-turn:and-checked', expect_reply: false })
     expect(sent, JSON.stringify(sent)).toMatchObject({ ok: true, result: { targetSessionId: sid } })
     await waitFor(() => stream(sid).includes('and-checked'), 60_000, 'the message')

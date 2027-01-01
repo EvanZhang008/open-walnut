@@ -74,13 +74,26 @@ async function sessionsCopyAsOf(): Promise<number | null> {
  * (tests/core/leader/companion-session-readers-guard.test.ts).
  */
 export async function companionSessionRows(): Promise<SessionRecord[]> {
-  const [{ readCompanionSessions }, { ownStarted }, { hostStarted }] = await Promise.all([
-    import('./replication/kinds/sessions.js'), import('./leader/own-started.js'), import('./leader/host-started.js'),
-  ])
-  const copied = await readCompanionSessions()
+  const copied = await (await import('./replication/kinds/sessions.js')).readCompanionSessions()
+  return [...copied, ...await startedSince(copied)]
+}
+
+async function startedSince(copied: readonly SessionRecord[]): Promise<SessionRecord[]> {
+  const [{ ownStarted }, { hostStarted }] = await Promise.all([import('./leader/own-started.js'), import('./leader/host-started.js')])
   const sids = new Set(copied.map((s) => s.claudeSessionId))
   const inCopy = (sid: string): boolean => sids.has(sid)
-  return [...copied, ...(await Promise.all([ownStarted().rows(inCopy), hostStarted().sessions(inCopy)])).flat()]
+  return (await Promise.all([ownStarted().rows(inCopy), hostStarted().sessions(inCopy)])).flat()
+}
+
+/**
+ * Whether session `sid` started with the primary away and the primary has not been told of it: it keeps
+ * nothing of it, so what this companion and the session's machine know of it is all there is. False while
+ * the copy of the primary's sessions is not whole here.
+ */
+export async function primaryNeverHeardOf(sid: string): Promise<boolean> {
+  if (!(await sessionsCopyAsOf())) return false
+  const copied = await (await import('./replication/kinds/sessions.js')).readCompanionSessions()
+  return (await startedSince(copied)).some((s) => s.claudeSessionId === sid)
 }
 
 /** Every session of one task, archived and long stopped ones too, oldest first. */

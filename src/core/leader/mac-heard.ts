@@ -136,6 +136,42 @@ export async function unlessMacSleeps<T>(work: Promise<T>): Promise<T | null> {
   return Promise.race([done, asleep])
 }
 
+/** A read asked of the Mac ended, or was not asked, because the Mac sleeps: it read nothing. */
+export class MacAsleepError extends Error {
+  constructor() { super('the Mac does not answer now: it is asleep or out of reach'); this.name = 'MacAsleepError' }
+}
+
+/**
+ * Linked, and asleep by what is known already, with nothing asked: a ping went unanswered, or its
+ * heartbeat is quiet for as long as macAway counts and no byte came since. A Mac heard again is
+ * awake at once, also while this companion still leads a host.
+ */
+async function macKnownAsleep(): Promise<boolean> {
+  try {
+    const { bridgeForHost, bridgeLastInbound } = await import('../../web/ws/bridge-registry.js')
+    const heard = bridgeForHost(MAC_ALIAS).connected ? bridgeLastInbound(MAC_ALIAS) : null
+    if (heard === null) return false
+    if (silentSince === heard) return true
+    return (await import('../session-channel/companion-host-ops.js')).macQuiet(heard)
+  } catch { return false }
+}
+
+/**
+ * The one rule for a READ this companion makes of a host (a session's page, state, waiting messages,
+ * files): one that goes to the Mac is not asked while the Mac is known to sleep, and ends once the Mac
+ * leaves a ping unanswered, so its reader goes on to the machine the session runs on, or says at once
+ * what is missing. Before it, a chat of a session another host ran waited the relay's whole 10 s on a
+ * sleeping Mac at each opening, for a page that host gave in milliseconds. A Mac that is awake is asked as
+ * ever, with nothing added. Only for a read: a write that ended so may have been made.
+ */
+export async function readUnlessMacSleeps<T extends object>(host: string, read: () => Promise<T>): Promise<T> {
+  if (host !== MAC_ALIAS) return read()
+  if (await macKnownAsleep()) throw new MacAsleepError()
+  const got = await unlessMacSleeps(read())
+  if (got === null) throw new MacAsleepError()
+  return got
+}
+
 /** Under this, a byte after a relay went out says nothing of what a person did on the Mac since. */
 const ACTED_MS = 3_000
 
