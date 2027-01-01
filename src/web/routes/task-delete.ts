@@ -36,7 +36,7 @@ export async function deleteTaskAsked(req: Request, res: Response, id: string, f
   }
   const { task, ended } = result
   log.web.info(stopped.length ? 'task force-deleted (stopped sessions)' : 'task deleted', { taskId: task.id, source, ...(stopped.length ? { stoppedSessions: stopped.length } : {}) })
-  bus.emit(EventNames.TASK_DELETED, { id: task.id, task, ...(ended?.length ? { ended } : {}) }, ['web-ui'], { source })
+  bus.emit(EventNames.TASK_DELETED, { id: task.id, task, ended }, ['web-ui'], { source })
 }
 
 async function stoppedFromHere(req: Request, res: Response, sid: string): Promise<boolean> {

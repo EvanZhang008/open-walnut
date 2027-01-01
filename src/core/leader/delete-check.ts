@@ -66,5 +66,6 @@ export async function stillEnded(ids: readonly string[], at: string): Promise<st
 export async function sayDeleteNotDone(taskId: string, askedAt: string): Promise<void> {
   const when = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(askedAt) ? ` at ${askedAt.slice(11, 16)} UTC on ${askedAt.slice(0, 10)}` : ''
   const line = `A delete of this task, asked for${when} while this computer could not be reached, was not done: a session of it is running. Stop the session, then delete the task again.`
-  await (await import('../task-manager.js')).updateTaskRaw(taskId, (cur) => cur.note?.includes(line) ? null : { note: cur.note?.trim() ? `${cur.note.trim()}\n\n${line}` : line }, { source: 'delete-not-done', emitEvent: true })
+  const [{ updateTaskRaw }, { appendToSections }] = await Promise.all([import('../task-manager.js'), import('../note-sections.js')])
+  await updateTaskRaw(taskId, (cur) => cur.note?.includes(line) ? null : { note: appendToSections(cur.note, line) }, { source: 'delete-not-done', emitEvent: true })
 }
